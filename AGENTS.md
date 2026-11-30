@@ -1,0 +1,55 @@
+# ferrule
+
+Control panel wiring as code, the companion to pyrung (also Sam's). The design is mostly settled and still being stress-tested against real drawings; the code isn't started.
+
+## Read first
+
+1. `docs/design.md`: the language, class model, banks, calculations, checks.
+2. `docs/decisions.md`: what was decided and rejected. Don't relitigate a decision silently; if one has to change, add an entry.
+3. `examples/tumbler/`: a real 9-sheet package (PDF, local only) and its transcription (`tumbler.py`). This is the answer key.
+
+## Principles
+
+- **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, map), never missing.
+- **Fifteen words.** `Sheet power wire as load sense`, pin calls `.to() .ground() .shield() .across() .unused()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
+- **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
+- **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
+- **Uniform over clever.** One way to do each thing.
+- **Standards data from sources.** Ampacity, standard sizes, motor FLA, PLC limits are data files entered from current editions and spec sheets, never typed from memory.
+
+## Implementation notes
+
+- **Block mechanics.** `Sheet`, `power` and `wire` are context managers that push frames onto a context-local stack. `load()`/`sense()` attach to the innermost frame. Every element records its source order (sheet, block, row) for layout and numbering.
+- **Empty bodies.** Python can't see a body's text. A `wire` frame knows it was empty if nothing (load, sense, nested block) registered during it; then it must have been bound with `as` and the point used by a `power()` somewhere, checked at the end of the build.
+- **`as`.** `__enter__` returns a Point (or a tuple of Points for multi-line wires). Names stay bound after the block, which is what makes named points work.
+- **Device syntax.** `~dev` → `__invert__` returns its NC contact part (error if none). `dev("13")` → `__call__` labels the wire leaving that part. `dev.aux[2]` indexes contacts. Pin calls are generated from the device definition; unknown pin names raise immediately.
+- **Two passes.** Building the file only records. `ferrule.build(project)` then resolves points, numbers, terminals, banks and runs checks. Keep the recording layer free of electrical logic.
+- **No runtime dependencies in the core.** Rendering and exports can have optional extras.
+
+## Milestones
+
+1. **Model + recorder.** Primitives (design §5) and the block grammar. `examples/tumbler/tumbler.py` imports and records without errors.
+2. **Points and wire list.** Resolve circuit points, apply inline/map numbers, number the rest, freeze. Output a from-to wire list for Tumbler and compare with the PDF.
+3. **Checks.** The table in design §9, with fix-it messages. Each mistake in `examples/tumbler/README.md`'s table becomes a small test that reproduces it and expects the check to fire.
+4. **Locations, terminals, cables, banks.** Derive TB assignments and cable cores; `bank().options()` per design §6.
+5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
+6. **Rendering.** ANSI symbol set, rows, device blocks, feeders, title blocks, cross-references. Compare visually with the PDF.
+7. **Exports.** pyrung TagMap / I/O list, WireViz YAML, uniwire 2.0 JSON.
+
+Work in small vertical steps against Tumbler. Each milestone ends with tests that compare derived output to what the PDF shows.
+
+## Commands
+
+- **Install**: `uv sync --all-extras --dev`
+- **All (install + lint + test)**: `make`
+- **Test**: `make test` (`uv run pytest`)
+- **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files; CI runs `uv run python devtools/lint.py --check`.
+- **Build**: `make build`
+
+## PDFs stay out of git
+
+The repo is public. Reference drawings such as `examples/tumbler/Tumbler_Electrical_Package.pdf` live in the working tree only; `.gitignore` excludes `*.pdf`. Never force-add one. A test that needs the PDF skips when it is missing, so CI passes without it.
+
+## Open questions
+
+See design.md §11. Ask Sam rather than guess on shop practice (terminals, jumpers, colours, numbering).

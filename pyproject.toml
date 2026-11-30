@@ -68,6 +68,11 @@ bump = true
 [tool.hatch.build.targets.wheel]
 packages = ["src/ferrule"]
 
+[tool.hatch.build.targets.sdist]
+# Only what's needed to build and test. Keeps docs, examples and local reference PDFs out.
+only-include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]
+exclude = ["*.pdf", "*.PDF"]
+
 [tool.uv]
 required-version = ">=0.13.8"
 exclude-newer = "7 days"
