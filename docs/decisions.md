@@ -70,6 +70,7 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 28 | Over 10 positions: KN-2JCC12 comb between bars, or separate feeds | Comb costs one landing point on each terminal it joins. Default still open. |
 | 29 | ZIPLink for PLC I/O; sensor power leads to the common banks | Shop practice. |
 | 37 | One wire per screw clamp; a terminal position is never reused for a second wire | Shop practice. Two wires in one clamp is an error; doubling up has to be declared. |
+| 44 | Motor leads land straight on the overload: `direct` field conductors, no terminal or cable core | Shop practice. One of three crossing routes (`strip`, `cable`, `direct`); unassigned crossings get Options, and the pick is frozen in the map. |
 
 ## Scope and ecosystem
 

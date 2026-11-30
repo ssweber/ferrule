@@ -31,8 +31,9 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 8 | Wire 7 into R3 has no source | Fed from 24vac-A |
 | Sheets 4, 7 | HMI1 has power but no comms link to PLC1 | Ethernet |
 | Sheet 4 | LS4, a 3-wire prox, is drawn with two wires and no 0V lead | `Prox3W(...).neg(P0V)` |
+| Sheet 9 vs 4 | LS4 is on the machine, but cbl1 carries neither its signal (4) nor its 0V | Left to the build: spare cores 6 and 7 are one Option |
 | Sheet 4 | PLC1's GRD terminal is unconnected | Grounded (`.ground()`); earth pins can't be declared unused |
-| Sheet 2 | Motors drawn without a location | On the machine (`MACH`), so their leads cross a boundary |
+| Sheet 2 | Motors drawn without a location | On the machine (`MACH`); leads run `direct` to the overloads, the shop default |
 
 ## Transcription caveats
 
