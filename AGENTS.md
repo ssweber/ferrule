@@ -28,9 +28,9 @@ Control panel wiring as code, the companion to pyrung (also Sam's). The design i
 
 ## Milestones
 
-1. **Model + recorder.** Primitives (design §5) and the block grammar. `examples/tumbler/tumbler.py` imports and records without errors (except the deliberate `SOURCE_7`).
+1. **Model + recorder.** Primitives (design §5) and the block grammar. `examples/tumbler/tumbler.py` imports and records without errors.
 2. **Points and wire list.** Resolve circuit points, apply inline/map numbers, number the rest, freeze. Output a from-to wire list for Tumbler and compare with the PDF.
-3. **Checks.** The table in design §9, with fix-it messages. Tumbler should surface the drift listed in `examples/tumbler/README.md`.
+3. **Checks.** The table in design §9, with fix-it messages. Each mistake in `examples/tumbler/README.md`'s table becomes a small test that reproduces it and expects the check to fire.
 4. **Locations, terminals, cables, banks.** Derive TB assignments and cable cores; `bank().options()` per design §6.
 5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
 6. **Rendering.** ANSI symbol set, rows, device blocks, feeders, title blocks, cross-references. Compare visually with the PDF.

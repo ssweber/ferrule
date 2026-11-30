@@ -1,9 +1,8 @@
 """Tumbler electrical package, 9-sheet revision, transcribed into ferrule.
 
-Answer key for the DSL: every row below corresponds to a row on the PDF.
+Answer key for the DSL: every row below corresponds to a row on the PDF,
+corrected where the PDF is wrong or silent (see README.md).
 For illustration only, not a design for construction: see README.md.
-Contact types (NO/NC) are as drawn; the switch symbols for LS1-LS4 and
-TS1-TS2 are written without ~ where the PDF doesn't make NC clear.
 """
 from ferrule import *
 
@@ -27,15 +26,11 @@ with MAIN:
     C2   = Contactor("C2", aux="NO").coil_to(ACB)    # drawn as C2 + coil "R2 Blower"
     OL1  = Overload("OL1")                           # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2")                           # trip contact drawn as "C4 BlowerTOR"
-    # Motors were implicitly MAIN before Location blocks; kept there until checked
-    # against the PDF (they are on the machine, so their leads should cross to MACH).
-    MTR1 = Motor("MTR1", "RotateMotor").ground()
-    MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO").ground()   # closed at running speed
 
     PLC1 = Click("PLC1", "C0-10DD2E-D") \
             .c1(P0V).c2(P0V).v1(P24).v2(P24).c0(P24) \
-            .pin("24vdc", P24).pin("0V", P0V)
-    AI2  = Click("AI2", "C0-04THM")
+            .pin("24vdc", P24).pin("0V", P0V)             .unused("X7", "X8", "Y5", "Y6")             .ground()                                # GRD is unconnected on the PDF
+    AI2  = Click("AI2", "C0-04THM").unused("tc[2]", "tc[3]", "tc[4]")
     R5_8 = RelayModule("R5-8", "RS4N-DE").coil_common(P0V, jumpered=True)
     R4   = ControlRelay("R4", "SailRelay").coil_to(ACB)
 
@@ -45,16 +40,19 @@ with MAIN:
     TB4  = Strip("TB4")
 
 with MACH:
-    R3   = ControlRelay("R3").coil_to(ACB)
+    MTR1 = Motor("MTR1", "RotateMotor").ground()
+    MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO").ground()   # closed at running speed
+    R3   = IgnitionControl("R3", "IntermittentBurnerControl").to(ACB) # drawn as a relay: call-for-heat
+                                                                      # input A1-A2, valve output 1-2
     FU1  = Fuse("FU1")
-    LS1  = LimitSwitch("LS1", "Door")
-    LS2  = LimitSwitch("LS2", "Lint")
-    LS3  = AirflowSwitch("LS3", "Sail")
-    LS4  = LimitSwitch("LS4", "Rotate")
-    TS1  = TempSwitch("TS1", "CabinetLimit")
+    LS1  = LimitSwitch("LS1", "Door")                # NO, closed when the door is shut
+    LS2  = LimitSwitch("LS2", "Lint")                # NO
+    LS3  = LimitSwitch("LS3", "Sail")                # NO sail switch, closed by airflow
+    LS4  = Prox2W("LS4", "Rotate")                   # NO prox; drawn with two wires
+    TS1  = TempSwitch("TS1", "CabinetLimit")         # high limits: closed when cool, so ~ in rows
     TS2  = TempSwitch("TS2", "BurnerLoopOverheat")
     SV1  = GasValve("SV1").to(ACB)
-    TH1  = Thermocouple("TH1")
+    TH1  = Thermocouple("TH1", type="J")
 
 with HMIP:
     HMI1 = HMI("HMI1").to(P0V).ground()
@@ -113,16 +111,17 @@ with Sheet("Control"):
 with Sheet("HMI"):
     with power(P24):                        load(HMI1)
     with power(HORN):                       load(AS1)
+    PLC1.ethernet(HMI1.ethernet)                         # not drawn on the PDF
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT):
         with wire(LS3("24")):                            # airflow proven
             load(R4.coil)                                # SailRelay, read back on x3
-            with wire(MTR2.speed("25"), TS1("26"), TS2): # blower at speed, cabinet limit, overheat
-                load(R3.coil)
+            with wire(MTR2.speed("25"), ~TS1("26"), ~TS2):   # at speed, cabinet limit, overheat
+                load(R3.call)                            # call for heat
 
-    with power(SOURCE_7):                                # wire 7 has no source on the drawing
-        with wire(R3.contact("8")):         load(SV1)
+    with power(ACA):                                     # wire 7: from 24vac-A, not drawn on the PDF
+        with wire(R3.valve("8")):           load(SV1)
 
 with Sheet("Cables", show=[cbl1, cbl2]):
     ...
