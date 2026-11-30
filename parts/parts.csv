@@ -1,0 +1,14 @@
+part,vendor,type,ratings,last_bought,notes
+KN-T12BLK,AutomationDirect,terminal,awg=26-12; amps=20; volts=600; sccr_ka=100; color=black,,Default terminal; colour per rail
+KN-T12BLU,AutomationDirect,terminal,awg=26-12; amps=20; volts=600; sccr_ka=100; color=blue,,24 VDC +
+KN-T12GRY,AutomationDirect,terminal,awg=26-12; amps=20; volts=600; sccr_ka=100; color=gray,,0 VDC (to confirm)
+KN-T12WHT,AutomationDirect,terminal,awg=26-12; amps=20; volts=600; sccr_ka=100; color=white,,120 VAC neutral
+KN-2J12,AutomationDirect,jumper,poles=2; amps=24; volts=750,,For KN-T12; never cut
+KN-3J12,AutomationDirect,jumper,poles=3; amps=24; volts=750,,For KN-T12; never cut
+KN-4J12,AutomationDirect,jumper,poles=4; amps=24; volts=750,,For KN-T12; never cut
+KN-10J12,AutomationDirect,jumper,poles=10; amps=24; volts=750,,Default jumper; never cut
+KN-2JCC12,AutomationDirect,comb_jumper,poles=2,,Joins two bars under the clamp; uses one landing point on each terminal
+KN-T12SP4,AutomationDirect,terminal,awg=26-12; amps=20; common_points=4,,Not used yet; can replace a short jumpered bank
+C0-10DD2E-D,AutomationDirect,plc_cpu,inputs=8; outputs=6; out_amps_per_point=0.1,,Out limit from Sam's notes; confirm
+C0-04THM,AutomationDirect,plc_analog,channels=4; signal=thermocouple,,
+RS4N-DE,,relay_module,channels=4; coil_volts=24,,

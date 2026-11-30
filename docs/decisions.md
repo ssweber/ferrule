@@ -1,0 +1,81 @@
+# Decisions
+
+Each entry: what was decided, what was rejected, and why. Don't reverse one without adding a new entry here.
+
+## Language shape
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 1 | Python DSL, pyrung-style `with` blocks | YAML/JSON format; drawing-first GUI as the source | Text reads like the drawing, diffs cleanly, agents write it well, pyrung users already know the shape. Drawing-first tools must infer meaning from geometry. |
+| 2 | Header = path, body = what it feeds (pyrung's rung shape) | One flat call per row, `wire(a, b, end)` | Uniform with pyrung; the body is where loads and continuations go. |
+| 3 | Always `with wire(...)`, never bare `wire(...)` | Mixing statement and block forms | One form to remember. A short wire still fits on one line. |
+| 4 | `power()` names where a circuit starts, including subsets of lines and named points | Picking lines inside a wire header, `wire(L4, L12)` | A wire header holds only devices the current passes through. Choosing a start point is power's job. |
+| 5 | Two ways to continue: nesting and named points (`as`) | `.continued()` / `continued()` | "Continue from the last wire written" is implicit and ambiguous at fan-outs. Python keeps `as` names after the block, so named points are explicit and work across sheets. |
+| 6 | A nested `with wire` is a tee | A separate `branch()` | pyrung's branch is exactly a parallel path ANDed with its parent; nesting already says that. |
+| 7 | Named points cross files by import (`from sheet3 import AIR_OK`) | String registry, `power("AIR_OK")` | A typo fails immediately instead of creating a silent new point; imports show cross-sheet links. |
+| 8 | `with Sheet(...)` is layout only | Sheets as comments; sheets with electrical meaning | Comments can't feed the TOC, title blocks or cross-references. A sheet never changes a connection. |
+| 9 | An empty body `...` is allowed only on a named wire whose name is used | Requiring a load in every wire body | Needed for circuits that continue on another sheet (CALL_HEAT, HORN in Tumbler). |
+| 34 | Two feeds into one point (a HAND/AUTO selector) are written as one header: `Or(Sel.hand, And(Breaker, Relay, Sel.auto))`. When part of a path is shared with another row, name the point after it and start the branch there: `Or(Sel.hand, And(Feed, Relay, Sel.auto))`. A named point may appear only as the first element of an `Or` branch. | Two rows meeting at the common, which needs a looser empty-body rule (#9); merging by reusing an `as` name, which Python never shows the library; the selector's output as a Source with its feeds in the declaration, which hides the circuit from the sheet; contacts inside `power()` | The inline form needs no new rule. A shared prefix written twice trips "contact used twice", and allowing it would merge points silently. A named point merges only what was named. #9 stays as it is. |
+
+## Vocabulary
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 10 | `load()` for anything that consumes power | `out()` | `out` is pyrung's word for setting a bit; in wiring the same verb would mean the opposite thing at the PLC. "Line side / load side" is familiar. |
+| 11 | `sense()` for anything the PLC reads, digital or analog | `input()`; `land()` for everything; `load()` for inputs | `input` shadows a Python built-in. A separate verb separates signal from power at a glance, is checkable, and keeps inputs out of supply sizing. `land()` would lose the distinction. |
+| 12 | Generic pin calls `.to() .ground() .shield() .across()`; all others named after the pin | A growing set of named helper methods | Keeps the vocabulary fixed; the generic four match uniwire port functions. |
+| 13 | Thirteen words total, with a written rule for adding one | Adding words per device kind (`drive`, `feed`, `indicate`, `monitor`, `signal`, `pair`, `.feeds()`) | Each rejected word was a device type, a pin call or an existing role in disguise. |
+| 14 | Analog uses the same grammar: a thermocouple is a Source | A special `pair()` form | A signal is just another kind of potential. |
+| 35 | `comment("...")` above a `power` or `wire` block, as in pyrung; the renderer puts it in the row's description column. Fourteen words. | Python `#` comments; a `desc=` argument on each block | Python comments can't be rendered. It's pyrung's word with pyrung's rules (attaches to the next block; two in a row is an error), so it adds no new idea. |
+| 36 | `~` is the only way to say NC: plain name = the NO side, `~` = the NC side, for single contacts, form C changeovers and two-position selectors. Several contacts are indexed (`M1.aux[2]`, `~M1.aux[2]`). Selectors with three or more positions use `.pos("HAND")`. | `.no` / `.nc` part names | `.nc` invites `.no`, and then `PDS1` and `PDS1.no` are two ways to write the same thing. `~` already means this in pyrung. NO/NC stay pin names in the device definition. |
+| 38 | `.unused(...)`: a fifth generic pin call for pins left unconnected on purpose. Fifteen words. | Allowing unconnected pins silently; a per-project ignore list | Real drawings have spare relay channels, unused cable cores and fitted-but-unused modules; without it #15 errors everywhere. It names a case every multi-pin device shares and changes checks (no error, counted as a spare). Earth pins refuse it. |
+| 39 | `sense()` ends a row on any Input part: PLC inputs, a VFD's run inputs, a safety controller's inputs. The pyrung I/O-list check applies only to PLC addresses. Amends #11. | `load()` for non-PLC inputs; a separate word | A VFD forward input and a safety input are the same role as a PLC input: signal, not power, and kept out of supply sizing. |
+| 40 | Location by block: `with MAIN:` around declarations, using the Location object itself. Declarations only; a device or strip outside any block is an error. Blocks can be reopened. Location is build (what exists and where); sheets and the map are hookup. | `location=` on every device (also kept as a second way); a lowercase `location()` function; a class per location | No new word. Names stay at module level, so rows don't change. Removes the silent "no location means main panel" default, which decided terminals by guess. A class adds namespacing and templates, held until a multi-machine example needs it. Kept in declarations rather than the map because the blocks frame the file: you see what you're building. |
+| 41 | Mechanical links are a state table on each switching device: states, the drawn state, which contacts close in each. `~` = closed in the drawn state. Cam chart for selectors; declared blocks for modular operators; a mechanical interlock is its own device. | Per-device-kind link syntax; `.no`/`.nc`; links written in rows | One idea covers contactors, selectors, e-stops, overloads and interlocks. Defaults come from the device type, so most declarations write nothing. `~` matches the drafting convention (contacts drawn as on the shelf). |
+| 42 | Accessories (suppressors, add-on aux blocks, timer modules) are devices fitted to a host with `fitted=[...]`: BOM lines whose pins connect straight to the host's, located with the host. | Declaring accessories as separate devices wired with rows; a pin call per accessory | They have no wires or terminals, so rows would invent connections. A list on the host reads like the part being ordered. Enables fit checks and aux-block Options. |
+| 43 | A row lands on the physical point (`PLC1.x[1]`), never on a pyrung nickname (`x_DoorClosed`) | `sense(x_DoorClosed)` with pyrung tags imported | You land a wire on a screw, not a name. The nickname belongs to the logic; linking the two is the I/O-list check's job. |
+
+## Explicitness
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 15 | Every pin must be connected somewhere, or it's an error | Inferring a 3-wire sensor's 0V lead, PLC commons, coil returns from the block | Unstated connections are guesses. "Stated elsewhere" (declaration, map) is fine; "unstated" is not. |
+| 16 | Three levels: sheet, declarations, map | Everything inline on the row | Mirrors pyrung's tags / logic / TagMap; keeps sheets passing the glance test. |
+| 17 | Wire numbers inline as `Device("13")` or in the map | Type-hint syntax; bare numbers between devices; `.info()` lists | Type-hint targets can't start with a digit. `Device("L6,L7,L8")` keeps the number beside the device the wire leaves. |
+| 18 | A wire number belongs to the circuit point; freezing is per point | Per-wire freezing (uniwire's current `marks --write`) | Matches SkyCAD's nets: new wires on a frozen point (e.g. another sensor on the 24 VDC bus) inherit its number. |
+
+## Model
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 19 | Role belongs to the Part, not the Device | Device-level kinds | A contactor's coil is a Load and its contacts are Through; they appear on different sheets. |
+| 20 | Five roles: Source, Through, Load, Input, Transform | More kinds per device family | Covers PLC I/O, VFDs, sensors, valves, transformers, analog. |
+| 21 | Feed-through terminals come from Location, assigned in the map | Writing `TB2[1]` in rows | A sheet should mean the same whether a device is in the panel or the field. |
+| 22 | Symbols per part kind; devices may be drawn as blocks | Symbol per device | Parts of one device are drawn in different places. |
+| 23 | Comms as pin-to-pin calls; cable drawings via WireViz | A comms sub-language | Not power paths; WireViz already does harnesses well. |
+
+## Calculation vs judgement
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 24 | Classes return Options with facts; an agent picks; the library validates | The library choosing parts; the agent calculating | Calculations stay testable; choices stay reviewable as diffs. |
+| 25 | Standards tables (ampacity, sizes, motor FLA) are data files entered from current editions | Values from memory in code | Correctness and traceability. |
+| 26 | Selection preferences live in `parts/preferences.md` | `AGENTS.md` | `AGENTS.md` is the coding-agent instructions convention. |
+
+## Terminal banks (Sam's shop practice)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 27 | KN-T12 terminals, KN-2/3/4/10J12 jumpers, never cut | How the shop builds; stock holds each size. |
+| 28 | Over 10 positions: KN-2JCC12 comb between bars, or separate feeds | Comb costs one landing point on each terminal it joins. Default still open. |
+| 29 | ZIPLink for PLC I/O; sensor power leads to the common banks | Shop practice. |
+| 37 | One wire per screw clamp; a terminal position is never reused for a second wire | Shop practice. Two wires in one clamp is an error; doubling up has to be declared. |
+
+## Scope and ecosystem
+
+| # | Decision | Rejected | Why |
+| --- | --- | --- | --- |
+| 30 | US/ANSI drawing style first | IEC first | uniwire covers IEC; nobody covers US ladder-style control in open source. |
+| 31 | Compile to uniwire 2.0; render from ferrule's own files | Building on uniwire's model directly | uniwire's core is a power-distribution tree and control is deferred; layout order doesn't survive the trip. |
+| 32 | Out of scope: panel layout geometry, routing, free drawing, pneumatics | | Each is a product on its own. |
+| 33 | Name: `ferrule` (free on PyPI) | `wiregrid`, `rungwire`, `lineside`; `pywire`/`pycircuit` (taken) | Short, trade-specific. Note the unrelated Rust PDF parser `ferrules` (plural) on GitHub. |
