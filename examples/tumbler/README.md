@@ -30,13 +30,14 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 9 vs 4, 8 | Core colours: sheet 4 says #1 Red/White, #3 Red, #4 Red/Black; sheet 9 draws every core black | Black |
 | Sheet 8 | Wire 7 into R3 has no source | Fed from 24vac-A |
 | Sheets 4, 7 | HMI1 has power but no comms link to PLC1 | Ethernet |
+| Sheet 4 | LS4, a 3-wire prox, is drawn with two wires and no 0V lead | `Prox3W(...).neg(P0V)` |
 | Sheet 4 | PLC1's GRD terminal is unconnected | Grounded (`.ground()`); earth pins can't be declared unused |
 | Sheet 2 | Motors drawn without a location | On the machine (`MACH`), so their leads cross a boundary |
 
 ## Transcription caveats
 
-- LS1–LS3 are NO limit switches (LS3 is the sail switch); LS4 is a NO prox, drawn with two wires, so a 2-wire prox.
-- TS1 and TS2 are high limits in the call-for-heat string, so they're closed when cool and written `~TS1`, `~TS2`. This is inferred from how the circuit works, because the symbols aren't clear.
+- LS1–LS3 are NO limit switches (LS3 is the sail switch); LS4 is a NO 3-wire prox.
+- TS1 and TS2 are high limits in the call-for-heat string: closed when cool, written `~TS1`, `~TS2`.
 - R3 is an intermittent burner (ignition) control, drawn as a relay. Only the call-for-heat input and the valve output are drawn; its other terminals are omitted, as on the PDF.
 - TH1 is type J (not on the drawing).
 - Ratings (HP, VA, watts) aren't on the drawing and are omitted.

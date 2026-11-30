@@ -48,8 +48,8 @@ with MACH:
     LS1  = LimitSwitch("LS1", "Door")                # NO, closed when the door is shut
     LS2  = LimitSwitch("LS2", "Lint")                # NO
     LS3  = LimitSwitch("LS3", "Sail")                # NO sail switch, closed by airflow
-    LS4  = Prox2W("LS4", "Rotate")                   # NO prox; drawn with two wires
-    TS1  = TempSwitch("TS1", "CabinetLimit")         # high limits: closed when cool, so ~ in rows
+    LS4  = Prox3W("LS4", "Rotate").neg(P0V)          # NO 3-wire prox; the PDF omits the 0V lead
+    TS1  = TempSwitch("TS1", "CabinetLimit")         # high limits, closed when cool: ~ in rows
     TS2  = TempSwitch("TS2", "BurnerLoopOverheat")
     SV1  = GasValve("SV1").to(ACB)
     TH1  = Thermocouple("TH1", type="J")
