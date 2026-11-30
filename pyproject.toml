@@ -1,0 +1,127 @@
+# ---- Project Info and Dependencies ----
+
+[project.urls]
+Homepage = "https://pyrung.com"
+Repository = "https://github.com/ssweber/ferrule"
+
+[project]
+name = "ferrule"
+description = "Control panel wiring as code: drawings, wire lists and terminal plans from Python that reads like the schematic. Companion to pyrung."
+authors = [
+    { name="ssweber", email="57631333+ssweber@users.noreply.github.com" },
+]
+readme = "README.md"
+license = "MPL-2.0"
+requires-python = ">=3.11,<4.0"
+dynamic = ["version"]
+keywords = ["electrical", "control panel", "wiring", "schematic", "plc", "nfpa79", "pyrung"]
+
+# https://pypi.org/classifiers/
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+    "Typing :: Typed",
+]
+
+
+# ---- Main dependencies ----
+
+# None in the core. Rendering and exports get optional extras later.
+dependencies = []
+
+
+# ---- Dev dependencies ----
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+    "ruff>=0.16.0",
+    "ty>=0.0.65",
+]
+
+
+# ---- Build system ----
+
+# Dynamic versioning from:
+# https://github.com/ninoseki/uv-dynamic-versioning/
+
+[build-system]
+requires = ["hatchling", "uv-dynamic-versioning"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+vcs = "git"
+style = "pep440"
+bump = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ferrule"]
+
+[tool.uv]
+required-version = ">=0.13.8"
+exclude-newer = "7 days"
+exclude-newer-package = { ty = "0 days" }
+
+# ---- Settings ----
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = [
+    # See: https://docs.astral.sh/ruff/rules/
+    "E", # https://docs.astral.sh/ruff/rules/#error-e
+    "F", # https://docs.astral.sh/ruff/rules/#pyflakes-f
+    "UP", # https://docs.astral.sh/ruff/rules/#pyupgrade-up
+    "B", # https://docs.astral.sh/ruff/rules/#flake8-bugbear-b
+    "I", # https://docs.astral.sh/ruff/rules/#isort-i
+]
+ignore = [
+    "E501", # https://docs.astral.sh/ruff/rules/line-too-long/
+    "E402", # https://docs.astral.sh/ruff/rules/module-import-not-at-top-of-file/
+    "E731", # https://docs.astral.sh/ruff/rules/lambda-assignment/
+    # Rules that conflict with the ruff formatter.
+    # See: https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+    "W191",
+    "E111",
+    "E114",
+    "E117",
+    "D206",
+    "D300",
+    "Q000",
+    "Q001",
+    "Q002",
+    "Q003",
+    "COM812",
+    "COM819",
+    "ISC002",
+]
+
+[tool.ty.environment]
+# ty is Astral's extremely fast Python type checker
+# https://docs.astral.sh/ty/
+python-version = "3.11"
+root = ["./src", "./tests", "./devtools"]
+
+[tool.ty.src]
+# examples/ is written in the planned language and won't resolve until the library exists.
+exclude = ["examples"]
+
+[tool.ty.rules]
+# ty has issues with src-layout projects; the code runs correctly with Python.
+import-not-found = "ignore"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,66 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # Enable manual trigger.
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # Mandatory for OIDC.
+      contents: read
+    steps:
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@v6
+        with:
+          # Important for versioning plugins:
+          fetch-depth: 0
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+          python-version: "3.12"
+
+      - name: Set up Python (using uv)
+        run: uv python install
+
+      # main accepts only pull requests that pass CI, so the tests have already run on this
+      # commit. Publish only a commit that is on main.
+      - name: Check that the commit is on main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_SHA is not on main. Publish only a commit on main."
+            exit 1
+          fi
+
+      - name: Build package
+        run: uv build
+
+      - name: Check the built wheel
+        env:
+          # Empty on a manual run, which has no release tag.
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          wheel=$(ls dist/*.whl)
+          uv run --isolated --no-project --with "$wheel" --with packaging python -I - "${TAG#v}" <<'PY'
+          import importlib.metadata
+          import sys
+
+          import ferrule  # noqa: F401
+          from packaging.version import Version
+
+          version = importlib.metadata.version("ferrule")
+          print(f"The wheel imports as ferrule {version}.")
+          tag = sys.argv[1]
+          if tag and Version(tag) != Version(version):
+              print(f"::error::The wheel is ferrule {version}, but the release tag is v{tag}.")
+              sys.exit(1)
+          PY
+
+      - name: Publish to PyPI (using uv)
+        uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,0 +1,53 @@
+name: CI
+
+# No run on a push to main: a PR must be up to date to merge, so its run already
+# tested the merged tree.
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.14"]
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@v6
+        with:
+          # Important for versioning plugins:
+          fetch-depth: 0
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Python (using uv)
+        run: uv python install
+
+      - name: Install all dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run linting (read-only checks)
+        run: uv run python devtools/lint.py --check
+
+      - name: Run tests
+        run: uv run pytest
+
+  ci:
+    # The one required check: it fails unless every test job passed.
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" = "success"
