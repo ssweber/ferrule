@@ -19,7 +19,7 @@ from pathlib import Path
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.findings import Finding, RecordError, count
-from ferrule.lock import write_lock
+from ferrule.lock import lock_path, new_numbers, write_lock
 from ferrule.record import record
 from ferrule.wirelist import wire_list_csv
 
@@ -99,9 +99,10 @@ def _print_findings(findings: list[Finding], as_json: bool) -> None:
 
 def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: bool) -> None:
     stream = sys.stderr if quiet else sys.stdout
-    if write_lock(built):
-        added = len(built.new_numbers)
-        print(f"Wrote {_shown(built.lock_file or '')}: {count(added, 'new number')}.", file=stream)
+    lock = lock_path(file)
+    if write_lock(built, lock):
+        added = len(new_numbers(built))
+        print(f"Wrote {_shown(str(lock))}: {count(added, 'new number')}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{file.stem}.wires.csv"

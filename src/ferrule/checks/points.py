@@ -1,0 +1,137 @@
+"""Checks on points: shorts, bonds, pins put on two points, and bypassed parts."""
+
+from __future__ import annotations
+
+from ferrule.checks._common import bond_text, finding, joined, source_text, target_text
+from ferrule.findings import Finding, Where
+from ferrule.parts import Through
+from ferrule.project import py_name
+from ferrule.resolve import Conflict, Model
+
+
+def two_sources(model: Model) -> list[Finding]:
+    """Report each point that joins two sources, which shorts them."""
+    found = []
+    for point in model.points:
+        if len(point.sources) < 2:
+            continue
+        path = model.path(point.sources[0], point.sources[1])
+        # The connection that the drawing makes last is the one that closes the short.
+        where = max(path, key=lambda c: c.order).where if path else _first_where(model, point.index)
+        texts = [source_text(model, n) for n in point.sources]
+        found.append(
+            finding(
+                "two-sources",
+                where,
+                f"This connection joins {joined(texts)} on one point, which shorts them.",
+                "Connect it to one of them only. Each source needs its own point.",
+            )
+        )
+    return found
+
+
+def earth_bonds(model: Model) -> list[Finding]:
+    """Report each source that a connection bonds to the earth rail."""
+    return [
+        finding(
+            "earth-bond",
+            bond.connection.where,
+            f"{bond_text(model, bond.other_node)} is bonded to {bond_text(model, bond.earth_node)}.",
+            "Nothing to do if the bond is meant. If it is not, remove this connection.",
+            level="info",
+        )
+        for bond in model.bonds
+    ]
+
+
+def conflicting_pins(model: Model) -> list[Finding]:
+    """Report each `.pin()` that the build left out because it puts a pin on another point."""
+    return [_conflict(model, c) for c in model.conflicts]
+
+
+def _conflict(model: Model, conflict: Conflict) -> Finding:
+    decl = conflict.decl
+    rec = decl.device
+    pin = model.text(conflict.pin)
+    name = model.collected.nodes[conflict.pin].pin or ""
+    device = py_name(rec.tag)
+    target = target_text(decl)
+    if conflict.kind == "symmetric-fed":
+        row = conflict.row
+        assert row is not None and row.element is not None
+        written = row.element.written or row.element.text
+        return finding(
+            "symmetric-fed",
+            row.where,
+            f"{written}: the declaration at {decl.where} feeds {pin} from {target}, and this row "
+            f"feeds it from {model.text(row.a)}.",
+            f"Start the row from {target}, or pin the contact's other side.",
+        )
+    cause, change = _cause(conflict)
+    if conflict.kind == "linked-apart":
+        return finding(
+            "linked-apart",
+            decl.where,
+            f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target}, and "
+            f"{cause} puts {pin} on {conflict.other}.",
+            f"Leave {name} out of the jumpered pins, or {change} to {target}.",
+        )
+    written = decl.what if name in decl.function_pins else f'"{name}"'
+    return finding(
+        "pin-two-points",
+        decl.where,
+        f"{device}.pin({written}, ...) puts {pin} on {target}, and {pin} is already connected "
+        f"to {conflict.other}.",
+        f"Remove {name} from the .pin(), or change the connection to {conflict.other}.",
+    )
+
+
+def _cause(conflict: Conflict) -> tuple[str, str]:
+    """Return what put the pin on its other point, and what to change instead."""
+    if conflict.cause == "mount":
+        return "mounting", "fit the device elsewhere and move the pin"
+    if conflict.cause == "jumper":
+        return "the single-phase jumper", "move the jumpered pins"
+    if conflict.cause == "pin":
+        return f"the .pin() at {conflict.cause_where}", "change that .pin()"
+    return "a row", "move the row"
+
+
+def bypassed(model: Model) -> list[Finding]:
+    """Report each pole of a Through part whose two sides are on one point."""
+    found = []
+    first_use = {}
+    for el in sorted(model.collected.uses, key=lambda el: (el.where.file, el.where.line)):
+        first_use.setdefault((id(el.device), el.part), el)
+    for rec in model.project.devices:
+        for part_name, part in rec.parts.items():
+            if not isinstance(part, Through):
+                continue
+            for into, out in part.poles + part.nc:
+                a = model.point_of.get(model.collected.pin(rec, into.name))
+                b = model.point_of.get(model.collected.pin(rec, out.name))
+                if a is None or a != b:
+                    continue
+                el = first_use.get((id(rec), part_name))
+                where = el.where if el is not None else rec.where
+                written = (
+                    (el.written or el.text) if el is not None else f"{py_name(rec.tag)}.{part_name}"
+                )
+                point = model.points[a]
+                found.append(
+                    finding(
+                        "bypassed",
+                        where,
+                        f"{rec.tag}:{into.name} and {rec.tag}:{out.name} are both on "
+                        f"{point.name or point.id}, so {written} is bypassed.",
+                        f"Remove the connection that joins the two sides of {written}. Two rows "
+                        f"that land on one shared pin, one through {written} and one around it, "
+                        "join them.",
+                    )
+                )
+    return found
+
+
+def _first_where(model: Model, point: int) -> Where:
+    connections = [c for c in model.galvanic() if model.point_of.get(c.a) == point]
+    return connections[0].where

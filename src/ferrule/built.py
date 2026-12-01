@@ -3,23 +3,28 @@
 `ferrule.build()` returns a BuiltProject. It holds strings, numbers, lists and
 dicts only, so `as_dict()` gives JSON-ready data and nothing downstream needs
 the recorder. A pin is written `"TAG:PIN"`, such as `"LS1:2"`. A rail is
-written by its name, such as `"24vdc"` or `"L1"`.
+written by its name, such as `"24vdc"` or `"L1"`. Wires, bonds and devices
+refer to a point by its `id`.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding
 
-Numbering = Literal["sequential", "sheet-line"]
-NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
+if TYPE_CHECKING:
+    from ferrule.project import Numbering
 
 
 @dataclass(frozen=True)
 class BuiltPoint:
     """One circuit point: a set of pins that are connected.
+
+    `id` names the point in this build: its first pin in declaration order,
+    or its rail's name for a point with no pin. It does not change when rows
+    are reordered.
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor
@@ -36,14 +41,17 @@ class BuiltPoint:
     `rails` lists the rail and supply names on the point. A bond to earth
     leaves the two points apart, so it adds no name. `anchor` is the pin
     that keys the point's entry in the lock, for a derived or locked number.
+    `as_names` lists the names that `with wire(...) as NAME` gave the point.
     """
 
+    id: str
     name: str | None
     origin: Literal["rail", "inline", "lock", "derived"] | None
     pins: tuple[str, ...]
     rails: tuple[str, ...]
     wired: bool
     anchor: str | None = None
+    as_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -54,7 +62,9 @@ class BuiltWire:
     runs from the rail. The terminal it lands on is assigned in a later step.
     `kind` is `"wire"` for a wire a row or a `.pin()` asks for, and
     `"jumper"` for a wire that a device's options add, such as the
-    single-phase jumper. `file` and `line` point at the row or declaration.
+    single-phase jumper. `point` is the id of the point whose name the wire
+    carries. A wire that bonds a source to earth carries the earth point's
+    name. `file` and `line` point at the row or declaration.
     """
 
     number: str | None
@@ -64,6 +74,18 @@ class BuiltWire:
     sheet: str | None
     file: str
     line: int
+    point: str = ""
+
+
+@dataclass(frozen=True)
+class BuiltBond:
+    """A connection that bonds a source's point to the earth point, without joining them.
+
+    `point` and `earth` are point ids.
+    """
+
+    point: str
+    earth: str
 
 
 @dataclass(frozen=True)
@@ -80,27 +102,47 @@ class BuiltLink:
     fitted: bool
 
 
+@dataclass(frozen=True)
+class BuiltPart:
+    """One part of a device: its name in the type, its role, and its pins."""
+
+    name: str
+    role: str
+    pins: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BuiltDevice:
+    """One declared device, its parts, and the point that each pin is on.
+
+    `points` maps each pin name to the id of its point, or to None for a pin
+    that no connection reaches. `host` is the tag of the device that this one
+    is fitted to.
+    """
+
+    tag: str
+    type: str
+    description: str | None
+    part: str | None
+    location: str
+    host: str | None
+    parts: tuple[BuiltPart, ...]
+    points: dict[str, str | None]
+
+
 @dataclass
 class BuiltProject:
-    """Everything the build derived from a recorded project and the lock.
-
-    `lock` holds the lock's wire numbers after this build: the entries read
-    from the file, then `new_numbers`. `lock_file` is the lock that the build
-    read. `lock_ok` is False when the build could not read that file, or could
-    not add the new numbers to it safely. Then `write_lock()` leaves it alone.
-    """
+    """Everything the build derived from a recorded project and the lock."""
 
     project: str
     file: str | None
     numbering: Numbering
     points: list[BuiltPoint] = field(default_factory=list)
     wires: list[BuiltWire] = field(default_factory=list)
+    bonds: list[BuiltBond] = field(default_factory=list)
     links: list[BuiltLink] = field(default_factory=list)
+    devices: list[BuiltDevice] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
-    lock: dict[str, str] = field(default_factory=dict)
-    new_numbers: dict[str, str] = field(default_factory=dict)
-    lock_file: str | None = None
-    lock_ok: bool = True
     findings: list[Finding] = field(default_factory=list)
 
     @property

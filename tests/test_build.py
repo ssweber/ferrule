@@ -63,9 +63,9 @@ def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
         "15 and 16 are not jumpered together. Leave that link out when you fit the jumpers. "
         "If the two pins belong together, list both in one jumpered .pin().",
     ]
-    assert built.new_numbers == {"TS2:2": "27"}
+    assert ferrule.new_numbers(built) == {"TS2:2": "27"}
     assert (built.project, built.numbering) == ("Tumbler", "sequential")
-    assert built.lock_file == str(path.parent / "ferrule.lock")
+    assert built.file == str(path)
 
 
 def test_built_project_is_plain_data(tmp_path: Path) -> None:
@@ -350,12 +350,13 @@ def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
 
 
 def on_rail() -> str:
-    """Return a panel whose row writes the number 5 on a point of the rail P24.
+    """Return a panel whose row writes the number 5 on a point of the rail P0V.
 
-    The last row joins R1:A1, and so LS1:2, to P24.
+    The last row joins R1:A1, and so LS1:2, to P0V. That shorts R1's coil and
+    bypasses no switch.
     """
     text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
-    return text + "        load(R1)\n"
+    return text + "    with power(P0V): load(R1)\n"
 
 
 def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
@@ -363,7 +364,7 @@ def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
     finding = found(built.findings, "number-on-rail", path, 13)
     assert finding.level == "warning"
     assert finding.fix == "Remove the number 5."
-    assert numbers(built)["LS1:2"] == "P24"
+    assert numbers(built)["LS1:2"] == "P0V"
 
 
 def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -397,7 +398,7 @@ def test_a_new_row_gets_the_next_number(tmp_path: Path) -> None:
     assert numbers(first) == {"LS1:2": "1", "LS2:2": "2"}
     second = build_and_write(path, rows(1, 2, 3))
     assert numbers(second) == {"LS1:2": "1", "LS2:2": "2", "LS3:2": "3"}
-    assert second.new_numbers == {"LS3:2": "3"}
+    assert ferrule.new_numbers(second) == {"LS3:2": "3"}
 
 
 def test_a_removed_row_leaves_its_number_unused(tmp_path: Path) -> None:
@@ -442,11 +443,11 @@ def test_a_number_written_on_a_locked_point(tmp_path: Path) -> None:
     built = build_and_write(path, rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))'))
     assert [(f.code, f.level) for f in built.findings] == [("lock-renumbered", "warning")]
     assert numbers(built) == {"LS1:2": "1", "LS2:2": "50", "LS3:2": "3"}
-    assert built.new_numbers == {}
+    assert ferrule.new_numbers(built) == {}
     text = rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))')
     built = build_and_write(path, text.replace("wire(LS3)", "wire(LS3, R1.contact)"))
     # 2 stays reserved in the lock, and the next number follows 50.
-    assert built.new_numbers == {"R1:2": "51"}
+    assert ferrule.new_numbers(built) == {"R1:2": "51"}
 
 
 def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
@@ -602,12 +603,12 @@ def test_new_entries_go_under_any_numbers_header(tmp_path: Path, header: str) ->
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
     lock.write_text(f'# set by hand\n{header}\n"LS1:2" = "1"\n', encoding="utf-8")
-    assert build_and_write(path, rows(1, 2)).new_numbers == {"LS2:2": "2"}
+    assert ferrule.new_numbers(build_and_write(path, rows(1, 2))) == {"LS2:2": "2"}
     assert lock.read_text(encoding="utf-8").endswith(f'{header}\n"LS1:2" = "1"\n"LS2:2" = "2"\n')
     # A second build reads the file back and has nothing to add.
     second = build_and_write(path, rows(1, 2))
     assert [f.code for f in second.findings if f.where.file == str(lock)] == []
-    assert second.new_numbers == {}
+    assert ferrule.new_numbers(second) == {}
 
 
 @pytest.mark.parametrize(
@@ -625,7 +626,7 @@ def test_a_lock_the_build_cannot_add_to_is_left_alone(tmp_path: Path, text: str)
     built = ferrule.build(ferrule.record(path))
     assert numbers(built) == {"LS1:2": "1", "LS2:2": "2"}
     finding = found(built.findings, "lock-layout", lock, 2)
-    assert "can't add 1 new number to ferrule.lock," in finding.message
+    assert "can't add 1 new number to ferrule.lock." in finding.message
     assert "[numbers] header" in finding.fix
     assert ferrule.write_lock(built) is False
     assert lock.read_text(encoding="utf-8") == text
@@ -638,7 +639,7 @@ def test_a_lock_entry_the_build_skips_is_never_written_twice(tmp_path: Path) -> 
     lock.write_text(text, encoding="utf-8")
     built = build_and_write(path, rows(1, 2))
     found(built.findings, "lock-value", lock, 3)
-    assert built.lock_ok is False
+    assert ferrule.write_lock(built) is False
     assert lock.read_text(encoding="utf-8") == text
 
 
@@ -724,54 +725,77 @@ def test_two_rails_on_one_point(tmp_path: Path) -> None:
     assert "Connect it to one of them only." in finding.fix
 
 
-# R1:A1 lands on PE at line 9 and on P0V at line 10. HMI1's earth pin makes PE the earth rail.
+# PWS1's 0 V output is bonded to PE at line 5. The earth pins make PE the earth rail.
 BOND = """\
 from ferrule import *
 MAIN = Location("Main")
-P24, P0V, PE = Rail("P24"), Rail("P0V"), Rail("PE")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
 with MAIN:
+    PWS1 = PowerSupply("PWS1").pin(Earth, PE).pin("-", PE)
+    P24, P0V = PWS1.pos("P24"), PWS1.neg("P0V")
     HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE}).unused("ETH")
-    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
 with Sheet("S"):
+    with power(L1, L2, L3): load(PWS1)
     with power(P24): load(HMI1)
-    with power(PE): load(R1)
-    with power(P0V): load(R1)
 """
 
 
-def test_a_rail_bonded_to_earth_is_info_and_keeps_its_name(
+def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path, built = build_text(tmp_path, BOND, "panel.py")
-    assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 10)]
+    assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 5)]
     assert built.findings[0].message == "P0V is bonded to PE."
     assert (built.point("P0V").rails, built.point("PE").rails) == (("P0V",), ("PE",))
-    # The bond is a wire between the two points, and it carries the earth rail's name.
-    assert [(w.number, w.start, w.end) for w in built.wires] == [
-        ("P24", "P24", "HMI1:1"),
-        ("PE", "PE", "R1:A1"),
-        ("PE", "P0V", "R1:A1"),
-        ("P0V", "P0V", "HMI1:2"),
-        ("PE", "PE", "HMI1:3"),
-        ("P0V", "P0V", "R1:A2"),
+    assert "PWS1:-" in built.point("P0V").pins
+    assert [(b.point, b.earth) for b in built.bonds] == [
+        (built.point("P0V").id, built.point("PE").id)
     ]
+    # The bond is a wire between the two points, and it carries the earth rail's name.
+    wires = [(w.number, w.start, w.end, w.point) for w in built.wires]
+    assert ("PE", "PE", "PWS1:-", built.point("PE").id) in wires
+    assert ("P0V", "PWS1:-", "P0V", built.point("P0V").id) in wires
     # Info never fails a run, even with --strict.
     assert main(["check", "--strict", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
 
+def test_a_supply_output_whose_only_connection_is_a_bond_is_connected(tmp_path: Path) -> None:
+    # Without HMI1 and the supply names, PWS1:- reaches nothing but the bond to PE.
+    text = "\n".join(BOND.splitlines()[:5] + BOND.splitlines()[7:9]) + "\n"
+    _, built = build_text(tmp_path, text.replace('.pin("-", PE)', '.pin("-", PE).unused("+")'))
+    assert [(f.code, f.level) for f in built.findings] == [("earth-bond", "info")]
+
+
+def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None:
+    # Only a source's own pin is bonded to earth. R1:A1 is a coil pin, so this is a short.
+    text = BOND.replace(
+        '    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+    )
+    text += "    with power(PE): load(R1)\n    with power(P0V): load(R1)\n"
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "two-sources", path, 13)
+    assert "P0V" in finding.message and "PE" in finding.message
+
+
 def test_a_rail_is_earth_only_when_an_earth_pin_names_it(tmp_path: Path) -> None:
     text = BOND.replace("{Return: P0V, Earth: PE}", "{Return: P0V}")
+    text = text.replace('.pin(Earth, PE).pin("-", PE)', '.pin("-", PE)')
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "two-sources", path, 10)
-    assert "joins P0V and PE" in finding.message or "joins PE and P0V" in finding.message
+    # PE is a plain rail, so pinning the 0 V output to it is no bond.
+    assert "earth-bond" not in [f.code for f in built.findings]
+    finding = found(built.findings, "pin-two-points", path, 5)
+    assert finding.message == (
+        'PWS1.pin("-", ...) puts PWS1:- on PE, and PWS1:- is already connected to P0V.'
+    )
 
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
-    # Line 8 feeds HMI1:1 from P24. Pinning it to PE puts it on two points; it is no bond.
+    # Line 10 feeds HMI1:1 from P24. Pinning it to PE puts it on two points; it is no bond.
     text = BOND.replace("{Return: P0V, Earth: PE}", '{Return: P0V, Earth: PE, "1": PE}')
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "pin-two-points", path, 5)
+    finding = found(built.findings, "pin-two-points", path, 7)
     assert finding.message == (
         'HMI1.pin("1", ...) puts HMI1:1 on PE, and HMI1:1 is already connected to P24.'
     )
@@ -785,7 +809,7 @@ def test_a_label_that_takes_a_functions_only_pin_is_on_two_points(tmp_path: Path
         '.pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")',
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "pin-two-points", path, 5)
+    finding = found(built.findings, "pin-two-points", path, 7)
     assert finding.message == (
         'HMI1.pin("3", ...) puts HMI1:3 on P0V, and HMI1:3 is already connected to PE.'
     )

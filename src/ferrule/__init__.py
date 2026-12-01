@@ -9,8 +9,9 @@ imported by name.
 
 `ferrule.record(path)` runs a drawing file and returns what it declared and
 what each block said. `ferrule.build(project)` resolves that record into the
-built project: circuit points, wire numbers, the wire list and the findings.
-`ferrule.write_lock(built)` adds the new wire numbers to `ferrule.lock`. See
+built project: circuit points, devices, wire numbers, the wire list and the
+findings. `ferrule.new_numbers(built)` lists the numbers that the build
+derived, and `ferrule.write_lock(built)` adds them to `ferrule.lock`. See
 docs/design.md.
 """
 
@@ -49,6 +50,7 @@ from ferrule.findings import RecordError as RecordError
 from ferrule.findings import UnknownName as UnknownName
 from ferrule.findings import Where as Where
 from ferrule.grammar import And, Or, Sheet, comment, load, power, sense, wire
+from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Earth, Return, Shield, Supply

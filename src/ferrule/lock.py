@@ -151,28 +151,36 @@ def render_lock(numbers: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def new_numbers(built: BuiltProject) -> dict[str, str]:
+    """Return the numbers that *built* derived, keyed by each point's anchor pin.
+
+    These are the entries that `write_lock()` adds to the lock.
+    """
+    return {p.anchor: p.name for p in built.points if p.origin == "derived" and p.anchor and p.name}
+
+
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     """Add the new numbers of *built* to its lock file. Return True if the file changed.
 
-    *path* defaults to the lock that the build read. The file is left alone
-    when the build could not read it, and when there is nothing to add.
+    *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
+    that the build read, if it read another one. A missing lock is created.
+    The file is left alone when it can't be read, when the build has nothing
+    to add, and when the numbers can't be added without changing its meaning.
     """
-    target = Path(path) if path is not None else built.lock_file
-    if target is None or not built.lock_ok:
+    if path is None and built.file is None:
         return False
-    target = Path(target)
+    target = Path(path) if path is not None else lock_path(built.file or "")
+    new = new_numbers(built)
     if not target.exists():
-        text = render_lock(built.lock)
-        target.write_text(text, encoding="utf-8", newline="\n")
+        target.write_text(render_lock(new), encoding="utf-8", newline="\n")
         return True
-    if not built.new_numbers:
+    lock = read_lock(target)
+    new = {key: number for key, number in new.items() if key not in lock.numbers}
+    if not lock.ok or not new:
         return False
-    text = add_numbers(target.read_text(encoding="utf-8-sig"), built.new_numbers)
+    text = add_numbers(lock.text, new)
     if text is None:
-        raise ValueError(
-            f"{target} has a [numbers] table that the build can't add to. "
-            "Run ferrule check to see why."
-        )
+        return False
     target.write_text(text, encoding="utf-8", newline="\n")
     return True
 

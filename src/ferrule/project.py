@@ -12,7 +12,6 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.built import Numbering
 from ferrule.findings import Finding, Level, Where
 from ferrule.parts import Part, Pin
 
@@ -21,6 +20,8 @@ if TYPE_CHECKING:
     from ferrule.grammar import And, Or
 
 Verb = Literal["wire", "load", "sense", "power"]
+Numbering = Literal["sequential", "sheet-line"]
+NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 
 
 def py_name(tag: str) -> str:

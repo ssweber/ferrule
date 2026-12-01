@@ -1,0 +1,65 @@
+"""The checks: each one a function that reads the resolved model and returns findings.
+
+`CHECKS` lists every check, in the order their findings are reported for
+one line. A check reads the Model only, so a test can run one alone:
+
+    findings = two_sources(resolve(project, collect(project), lock))
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from ferrule.checks.lock import lock_layout
+from ferrule.checks.names import (
+    lock_contradicts,
+    lock_renumbered,
+    lock_stale,
+    name_two_points,
+    number_no_wire,
+    number_on_rail,
+    numbering,
+    two_names,
+)
+from ferrule.checks.pins import (
+    contact_twice,
+    device_unused,
+    fitted_location,
+    link_left_out,
+    single_phase,
+    unconnected_pins,
+    unused_connected,
+)
+from ferrule.checks.points import bypassed, conflicting_pins, earth_bonds, two_sources
+from ferrule.findings import Finding
+from ferrule.resolve import Model
+
+Check = Callable[[Model], list[Finding]]
+
+CHECKS: tuple[Check, ...] = (
+    fitted_location,
+    single_phase,
+    contact_twice,
+    conflicting_pins,
+    lock_stale,
+    two_names,
+    number_on_rail,
+    lock_contradicts,
+    lock_renumbered,
+    number_no_wire,
+    name_two_points,
+    numbering,
+    two_sources,
+    earth_bonds,
+    bypassed,
+    device_unused,
+    unused_connected,
+    unconnected_pins,
+    link_left_out,
+    lock_layout,
+)
+
+
+def run_checks(model: Model) -> list[Finding]:
+    """Return the findings of every check in `CHECKS` on *model*."""
+    return [found for check in CHECKS for found in check(model)]

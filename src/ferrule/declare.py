@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ferrule.built import NUMBERINGS, Numbering
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, to_element
 from ferrule.findings import RecordError
-from ferrule.project import Element, misused_point, py_name
+from ferrule.project import NUMBERINGS, Element, Numbering, misused_point, py_name
 
 
 class Project:
