@@ -556,6 +556,17 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
     assert (project.name, project.numbering) == ("Panel", "sequential")
 
 
+def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "sheet-line"\n\n[numbers]\n"LS1:2" = "7"\n', encoding="utf-8")
+    built = build_and_write(path, rows(1, 2, 3))
+    assert [(f.code, f.level) for f in built.findings] == [("lock-unknown", "warning")]
+    assert "'numbering'" in built.findings[0].message
+    assert built.numbering == "sequential"
+    assert numbers(built) == {"LS1:2": "7", "LS2:2": "8", "LS3:2": "9"}
+
+
 def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
