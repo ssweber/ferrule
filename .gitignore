@@ -185,3 +185,6 @@ cython_debug/
 # Reference drawings stay local: never commit PDFs (e.g. examples/tumbler/*.pdf).
 *.pdf
 *.PDF
+
+# Local sandbox for spikes and mocks
+scratchpad/

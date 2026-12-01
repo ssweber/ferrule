@@ -10,16 +10,18 @@ The full worked example is [`examples/tumbler/tumbler.py`](../examples/tumbler/t
 - **The shape of the code is part of the design.** How a file looks matters as much as what it means. Declarations are framed by Location blocks so you see what you're building and where; sheets are framed by `power` and `wire` so you see how it hooks up.
 - **Stated somewhere, not necessarily here.** Every pin of every device must be connected somewhere, or the tool reports an error. It doesn't have to be on the line you are reading. The tool never guesses a connection.
 - **Uniform over clever.** One way to do each thing. Sugar is added only when real drawings keep asking for it.
-- **Few words.** Fifteen words cover everything (section 3). Device quirks live in classes and surface as errors, not as things to remember.
+- **Few words.** Twelve words cover everything (section 3). Device quirks live in classes and surface as findings, not as things to remember.
 - **The library computes; the agent judges.** Classes calculate their own options and report the facts; an agent picks; the library validates the pick.
+- **A tool, not a spec.** A device class provides the minimum the build reads: its pins, its parts with their kinds, a state table if it switches, and which part the bare name means in a row. Ratings, pin functions and extra fields are optional. A check whose data is missing reports "not checked"; it never passes silently and never fails for it.
+- **Report every mistake.** A run collects every mistake into one report, each with its `file:line` and how to fix it. Only a Python error (a misspelt name, bad syntax) stops the run.
 
 Detail lives in three levels, mirroring pyrung's tags, logic and TagMap:
 
 | Level | Holds | Read when |
 | --- | --- | --- |
 | Sheets | `Sheet`, `power` and `wire` blocks: the circuits | Skimming the machine |
-| Declarations | What each device is: type, part, ratings, extra pins, returns, location | Checking a device |
-| Map | Wire numbers, terminal assignments, cable cores, gauges, colours, frozen state | Building or wiring the panel |
+| Declarations | What each device is: type, part, ratings, returns and other pins, factory lead colours, location | Checking a device |
+| Lock | `ferrule.lock`: every wire number, terminal, cable core, gauge and colour, whether derived or edited by hand (section 10) | Building, wiring or redlining the panel |
 
 **Not in scope:** panel layout geometry, wire routing and harnessing inside the panel, free-form drawing, pneumatics, mechanical drawings. Anything can be *connected*; only rows, device blocks and feeders are *drawn* well.
 
@@ -40,12 +42,12 @@ with Sheet("PLC"):
 | `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, or a named point. Three names = three-phase. |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
-| `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. |
+| `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. Allowed straight in a `power` body when nothing switches it (`with power(P24): load(HMI1)`). |
 | `sense(device)` | Ends on an input the PLC reads, digital or analog. |
 | `with wire(...)` inside a body | Continues from where the outer wire ends: a tee, like pyrung's `branch`. |
 | `with power(...)` inside a body | Starts again from some of the current lines or a named point, e.g. a transformer across two of three phases. |
 | `with wire(...) as NAME:` | Names the point at the end of the wire; `with power(NAME):` starts from it anywhere. Python keeps the name defined after the block. |
-| `with wire(...) as NAME: ...` | A wire that continues on another sheet. An empty body is allowed only when the wire is named and the name is used. |
+| `with wire(...) as NAME: ...` | A wire that continues elsewhere. An empty body is allowed only when the wire is named and the name is used, by a `power()` or as the target of a `.pin()`. |
 | `from sheet3 import AIR_OK` | Uses a named point from another sheet file; a typo fails at import. |
 | `~Device` | Use the device's normally closed contact. The plain name is the NO side. |
 | `Or(...)` branch starting at a named point | `Or(Sel.hand, And(FEED, Relay, Sel.auto))`: two feeds into one point, as at a HAND/AUTO selector. Only the first element of an `Or` branch may be a point. Without sharing, write the path inline instead. |
@@ -100,7 +102,11 @@ with power(VFD1.ao1, VFD1.acm):   sense(AI1.ch[2])     # 0-10 V from a VFD
 
 ### Communications and cables
 
-Ethernet, Modbus, RS-485 are not power paths: a pin-to-pin call, `PLC1.rs485(VFD1.rs485)`, with the cable type in the map, drawn as one labelled line. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
+Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`; which core carries which point is derived and kept in the lock. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
+
+**Connectors and cordsets.** A port is a connector with numbered pins (an M12 4-pin: 1 +V, 2, 3 0 V, 4). A cordset is a cable whose ends are two ports, and it joins their pins by number: `Cable("cs1", "M12 cordset", ends=(PRS1.m12, DB1.port[1]))`. Plug joins have no wire, number or terminal. A factory-wired part (an M12 distribution block with its homerun) defines its internal joins in its device type, so it fixes which homerun core carries which port pin; the lock can't reassign them. Cores the part provides but nothing uses are spares and need no label. Rows still say what connects to what (`with wire(PRS1): sense(PLC1.x[104])`); the build finds the physical route through plugs, blocks and cores, and reports a row that no route can carry.
+
+**Cable types** list their cores as they are marked: by colour (BN, BU, GNYE) or by printed number (1, 2, 3 … plus a GNYE earth). A shielded cable says where its drain is grounded, `Cable("CAIT-1", "Shielded pair", ends=(MAIN, FIELD), shield=MAIN)`, usually one end only; the shield end is drawn and checked.
 
 ## 3. Vocabulary
 
@@ -108,12 +114,12 @@ Ethernet, Modbus, RS-485 are not power paths: a pin-to-pin call, `PLC1.rs485(VFD
 | --- | --- |
 | Blocks | `Sheet`, `power`, `wire`, `as` |
 | Endpoints | `load`, `sense` |
-| Generic pin calls | `.to()` (return), `.ground()`, `.shield()`, `.across()`, `.unused()` |
+| Pin verbs | `.pin()`, `.unused()` |
 | From pyrung | `~`, `Or`, `And`, `comment` |
 
-All other pin calls are named after the pin itself (`.c1()`, `.neg()`, or `.pin("2T1", x)` when the name isn't valid Python), from the device definition. `.pin()` also takes several pins that all go to the same place: a range when the names share a prefix and a number, `.pin("C1..C4", P0V)`, or a tuple when they don't, `.pin(("COM", "0V"), P0V)`.
+`.pin(what, point)` connects pins that no row reaches, in the declaration. `what` is a pin function (section 4), a screw label (`"2T1"`), a range when the labels share a prefix and a number (`"C1..C4"`), a part name (`"ch[2]"`), or a tuple of any of these (`("COM", "0V")`). A dict pins several at once: `.pin({Return: P0V, Earth: PE})`. Both verbs return the device, so they chain on the declaration.
 
-**Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin call or a map setting. Rejected so far: see [decisions.md](decisions.md).
+**Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin function or a lock entry. Rejected so far: see [decisions.md](decisions.md).
 
 ## 4. Devices and declarations
 
@@ -122,34 +128,53 @@ A device type is a class listing its parts. An instance is declared once per pro
 ```python
 @device
 class Contactor:
-    coil:  Load("A1", "A2", draw=VA(sealed=7, inrush=70))
+    coil:  Load("A1", ret=Pin("A2", Return), draw=VA(sealed=7, inrush=70))
     poles: Through("1L1-2T1", "3L2-4T2", "5L3-6T3", rating=HP(5, volts=480))
     aux:   Through("13", "14", kind="NO")
 
 @device
 class Prox3W:
-    path: Through("BN", "BK")     # in, out
-    neg:  Pin("BU")               # must be connected in the declaration
+    path: Through(Pin("BN", Supply), "BK")     # in, out
+    ret:  Pin("BU", Return)                    # must be pinned in the declaration
 
-M1   = Contactor("M1", hp=5, volts=480).coil_to(T1.x2)
-PRS4 = Prox3W("PRS4", ma=15).neg(P0V)
-SOL1 = Solenoid("SOL1", watts=1.5, volts=24).across(SUP1)
-PLC1 = Click("PLC1", "C0-10DD2E-D").c1(P0V).c2(P0V).v1(P24).v2(P24)
+M1   = Contactor("M1", hp=5, volts=480).pin(Return, T1.x2)
+PRS4 = Prox3W("PRS4", ma=15).pin(Return, P0V)
+SOL1 = Solenoid("SOL1", watts=1.5, volts=24, fitted=[Suppressor("SUP1")]).pin(Return, P0V)
+PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P24, Earth: PE})
 ```
 
-- **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load` or `sense` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the map say how it connects.
-- **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a map setting per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
-- **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", "SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
+- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
+- **Returns are written per device** (decisions #15). The row is the switched side; the declaration is the connected other side.
+- **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
+
+  ```python
+  with power(P24):
+      with wire(Start("10")):              load(K1.coil)
+
+  with power(P0V):                         # the guard is on K1's return side
+      with wire(~Guard("11")) as K1_RET:   ...
+  K1.pin(Return, K1_RET)
+  ```
+
+  The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
+- **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
+- **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
+- **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
+
+- **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load` or `sense` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
+- **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a lock entry per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
+- **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("13", "14", "15"), ACA, jumpered=True)`. A link between adjacent pins on different points is left out, and the build says so ("no link 15–16"). Linked pins on different points are an error.
 - **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
-- **Accessories** are devices fitted to a host: `Contactor("M1", "CWB9-11-30D02", fitted=[SurgeSuppressor("DIB-C33"), AuxBlock("BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts (an aux block adds `M1.aux[2]`; a timer module adds a timed contact to the state table). The catalog says which hosts it fits. A mechanical interlock fits two hosts, so it stays a standalone device.
+- **Accessories** are devices fitted to a host: `Contactor("M1", part="CWB9-11-30D02", fitted=[SurgeSuppressor(part="DIB-C33"), AuxBlock(part="BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts (an aux block adds `M1.aux[2]`; a timer module adds a timed contact to the state table). The catalog says which hosts it fits. A mechanical interlock fits two hosts, so it stays a standalone device.
+- **Devices mounted on devices.** An overload plugged onto its contactor is fitted too, but keeps its own tag because rows use it: `C1 = Contactor("C1", fitted=[OL1])`. The row still shows both (`wire(C1, OL1("L4,L5,L6"))`); the point between them is made by mounting, so it has no wire and gets no number.
 - **Parts of one device.** `M1.coil`, `M1.poles`, `M1.aux` can each appear on a different sheet; they are one contactor because they share a name. That gives cross-references, one BOM line, and a check that no contact is used twice. Several contacts are indexed: `M1.aux[1]`.
 - **State table.** Every switching device has states, the state the drawing shows, and which contact parts close in each state. The device type supplies it (contactor: off/on; pushbutton and e-stop: released/pressed; pressure or float switch: below/above; overload: normal/tripped), so most declarations write nothing. `~` means closed in the drawn state; the plain name means closed away from it. Selectors with three or more positions declare a cam chart: `Selector("SW1", positions=("HAND", "OFF", "AUTO"), drawn="OFF", cam={1: "HAND", 2: "AUTO"})`; `SW1.pos("HAND")` is the block closed in HAND, and an error points to `.block[n]` if two are. Modular operators declare their blocks, `EStop("ES-1", blocks=("NC", "NC", "NO"))`, each a BOM line; a row must match the block (`~ES1.block[1]` on an NC block). A mechanical interlock is a device of its own, `MechInterlock("MI-1", links=(M1F, M1R))`: a BOM line and the fact "never both on". The table is also what a simulation needs.
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way; three or more positions use `SW1.pos("HAND")`.
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it.
-- **Extra pins** are chained calls named after the pin, in the style of pyrung's `.reset()`.
-- **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise they live in the map.
-- **A number belongs to the circuit point, not a wire.** New wires on a frozen point inherit its number; a new point gets the next free one. Freezing the whole project ("built") means only new points get numbers.
+- **Spare contacts.** When a row uses one side of a contact set, the other side is a spare without saying so: OL1's NO 97–98 when its NC 95–96 is wired. A contact set no row uses still needs `.unused()`.
+- **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise the build derives them, continuing after the highest inline number in source order, and records them in the lock. The format is a project setting: plain sequential (Tumbler: 1, 2, 3) or sheet-line with a letter for a second point on the same line (the washer: 20-1, 17-1A).
+- **A number belongs to the circuit point, not a wire.** New wires on a locked point inherit its number; a new point gets the next free one. A point on a rail is named by the rail; a number written on it is a warning.
 
 ## 5. Class model
 
@@ -163,7 +188,7 @@ Thirteen primitives, in four groups. A new device type is a combination of them,
 | Part | A pair of pins with a role: Source, Through, Load, Input or Transform. Parts may share a pin: a form C common, a stack light's lamp common, a relay module's coil common. | A coil (A1–A2), an aux contact (13–14) |
 | Group | Pins sharing a common and a current budget | PLC inputs X1–X4 on common C1 |
 | Device | A named thing made of parts and groups, with a part number and, if it switches, a state table. May be fitted to a host device (an accessory). | M1, PLC1, PRS4, a coil suppressor |
-| Point | A set of connected pins: one circuit point, with its wire number and frozen state | Wire 105, rail 24V |
+| Point | A set of connected pins: one circuit point, with its wire number, locked once derived | Wire 105, rail 24V |
 
 **Electrical**
 
@@ -219,11 +244,20 @@ class C0_10DD2E_D:
 
 ### Drawing
 
+Layout is derived from the rows, never from coordinates in the code. The look follows SkyCAD, which drew Tumbler, with simple symbols:
+
+- **Zone grid.** The border carries rows A–K and columns 1–14. Every reference is sheet-row-column, `(8-E-2)`.
+- **Off-page arrows** show the point's Python name, its number and where it continues: `CALL_HEAT 15 ▸ (8-E-2)`, and at the other end `15 ◂ (6-F-11)`.
+- **Coil cross-references** sit under each coil: a contact symbol and the zone of each contact it operates, `⊣⊢ (4-D-6)`. On a device with several coils (a relay module) the state table says which coil moves which contacts.
+- **Returns.** A rail block whose loads share a return ends on a right-hand rail labelled with its terminal and rail, `TB3 / 24vac-B` (the rail name alone until terminals are assigned). A row whose return differs ends at its own terminal symbol with the rail name, so the odd one stands out. Rows are never reordered to tidy the rails. A 3-wire sensor sits in its row (BN in, BK out) and its BU drops to its own return terminal the same way.
+- **Modules are blocks.** PLC cards, relay modules, supplies and HMIs are drawn as one block showing every terminal, with supplied jumpers drawn between the commons.
+- **Terminals inline.** Where a wire passes through a strip, the terminal is drawn on the wire (`TB4-2`), and each strip gets a table: inside device, terminal, outside device.
+- **Field wiring.** Factory lead colours are printed on field wires, and each location other than the main panel gets a dashed box.
 - **Symbols belong to parts.** Each part kind maps to one symbol: NO/NC contact, coil, lamp, solenoid, motor, fuse, breaker, overload, transformer, ground, thermocouple, horn. About 15 cover most packages. A symbol set (ANSI first) is a folder of SVGs keyed by part kind.
 - **Some devices are blocks** (`drawn_as="block"`): PLC cards, relay modules, VFDs, power supplies, HMIs.
-- **Feed-through terminals are never written in sheets.** A wire that crosses a Location boundary passes through a terminal or a cable core; the map assigns which, and freezes it. The renderer still draws the terminal on the sheet.
-- **Three ways to cross a boundary:** through a terminal on a strip (`strip`), on a cable core (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, a strip, a new cable); the pick is frozen in the map. Shop default: motor leads are `direct`.
-- **Cross-references** like (4-H-11) are computed from sheet and zone, so they can't go stale.
+- **Feed-through terminals are never written in sheets.** A wire that crosses a Location boundary passes through a terminal or a cable core; the build assigns which and records it in the lock. The renderer still draws the terminal on the sheet.
+- **Three ways to cross a boundary:** through a terminal on a strip (`strip`), on a cable core (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, a strip, a new cable); the pick is recorded in the lock. Shop default: motor leads are `direct`.
+- **Cross-references** are computed from sheet and zone, so they can't go stale.
 
 ## 6. Terminal banks
 
@@ -236,7 +270,7 @@ For each point with more wires than its device pins have clamps, count the conne
 - **Options, not decisions:** `P24.bank().options()` returns e.g. `[10+4 bars, 1 comb, 14 positions, 1 feed]` and `[10+3 bars, 0 combs, 13 positions, 2 feeds]`; the agent picks.
 - **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) count toward the banks.
 - **Common-point blocks** (KN-T12SP4, four points per block) can be suggested in place of a short jumpered bank.
-- **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the map. Gauge comes from the protection calculation (section 7). Both are derived, then frozen in the map.
+- **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Gauge comes from the protection calculation (section 7). Both are derived, then kept in the lock.
 - **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
 
 ## 7. Electrical calculations
@@ -259,7 +293,7 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 **PLC limits** (from Sam's notes, confirm against spec sheets): 0.1 A per point on the CPU's built-in sourcing outputs, 0.3 A on 8-point output modules. Over the limit, suggest an interposing relay.
 
-**Suppression hints:** a DC coil on a transistor output wants a flyback diode unless built in; an AC coil switched by a relay contact wants an MOV (ZOV) or RC snubber. `.across(SUP1)` clears the hint.
+**Suppression hints:** a DC coil on a transistor output wants a flyback diode unless built in; an AC coil switched by a relay contact wants an MOV (ZOV) or RC snubber. A fitted suppressor (`fitted=[...]`) clears the hint.
 
 **Ampacity and standard-size tables are data files**, entered from the current NFPA 79 and NEC editions and checked. Not hard-coded, not from memory.
 
@@ -273,11 +307,14 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 ## 9. Checks
 
+Every check adds a finding to the report: its level, the `file:line` it points at, and how to fix it. Mistakes in the grammar (`~` on a switch with no NC side, a coil in a wire header) are findings too, so one run shows them all.
+
 | Check | Level | Example |
 | --- | --- | --- |
-| Unconnected pin | Error | `PRS4.neg (BU) is unconnected. Declare it: PRS4.neg(P0V), or PRS4.unused("BU")` |
+| Unconnected pin | Error | `PRS4:BU (Return) is unconnected. Declare it: PRS4.pin(Return, P0V), or PRS4.unused("BU")` |
 | Wire with nothing in its body | Error | Open circuit after `Door` |
-| Open wire | Error | `...` body without a name, or a named point never used |
+| Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
+| Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])` |
 | Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1 |
@@ -286,7 +323,9 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 | Overload trip contact never wired | Warning | Motor runs with no overload protection in its coil circuit |
 | Mechanical interlock without an electrical one | Warning | No NC contact of each contactor in the other's coil circuit |
 | Supply mismatch | Error | Outputs in a 24 V block with V1 on 0 V |
-| Two frozen numbers on one point | Error | Points `105` and `107` joined |
+| Two numbers on one point | Error | Points `105` and `107` joined, inline or in the lock |
+| Number written on a rail point | Warning | `R3.valve("7")` where the valve's output is joined to 24vac-A: the point is named by its rail |
+| Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
@@ -296,19 +335,30 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 | PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
 | Coil whose contacts are never used | Warning | `CR3` energised but never read |
-| Wire label used only once | Warning | Likely a typo |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
 | Inductive load without suppression | Hint | Contactor coil on a relay contact; satisfied by a fitted suppressor |
 | Accessory doesn't fit its host | Error | A diode suppressor on an AC coil, coil voltage outside its range, or a host not in its fit list |
 
-## 10. Relationship to pyrung and uniwire
+## 10. Build, lock and outputs
 
-- **PLC racks:** `Click("PLC", cpu=..., slots=[...])` derives I/O addresses (`PLC.x[102]`, `PLC.y[401]`) and each module's groups and commons from the slot list. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
+**Pipeline.** Running the project file only records. The build resolves points, numbers, terminals, cores and banks, runs the checks, and produces the **built project**: plain, serialisable data that is the single interface for everything downstream. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+
+**Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
+
+**The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, cable cores, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
+
+- **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
+- **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
+- **Locked is not issued.** Every build writes the lock. `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
+
+## 11. Relationship to pyrung and uniwire
+
+- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", P0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
 - **pyrung:** shares the condition algebra (`~`, `Or`, `And`) and the I/O objects (`x[1]`, `y[1]`). The I/O list is checked both ways: wired but unused in logic, used in logic but not wired. Future: simulate the machine across both (door closes → X1 → logic → Y1 → relay → contactor → aux back on X5).
-- **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, `.ground()` ↔ `earth`, `.shield()` ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
+- **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
 - **WireViz:** cable harness drawings.
 
-## 11. Open questions
+## 12. Open questions
 
 - Banks over 10 positions: default to a comb jumper (one feed, two points lost) or separate feeds (one more feed wire)?
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?

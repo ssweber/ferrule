@@ -36,9 +36,9 @@ plus node entries declaring each port's function (`contact_nc`, `pair`).
 
 - **ferrule reads as a schematic; uniwire as a netlist.** Series and tees are visible in ferrule's nesting; in uniwire you chase `#port` IDs to rebuild the rung. Contacts are named by meaning (`~OL1.trip`), not by screw.
 - **uniwire's Python builder is for distribution** (`with RCD(...): Breaker(...) >> Socket(...)`). It reads as well as ferrule's feeder rows, but has no contacts, coils or PLC I/O; its control view is a non-normative sketch in the UEP.
-- **uniwire needs less learning.** Every wire is a from/to pair. ferrule asks you to learn `power`/`wire`, nesting as a tee, `as`, `~` and `.to()`.
+- **uniwire needs less learning.** Every wire is a from/to pair. ferrule asks you to learn `power`/`wire`, nesting as a tee, `as`, `~` and `.pin()`.
 - **Weak spots a controls engineer may trip on in ferrule:** `Or(...)` branches, `~` read as "not", inline wire numbers looking like calls (`C1("L6,L7,L8")`), named points across sheets.
-- **Where a wire lands** comes from three places in ferrule: device definitions (which screw: `ch[1]` is RS4N-DE terminals 13 → 9), wire numbers (inline or map), and the WireMap (strip terminal, bank clamp, cable core, colour; derived then frozen). uniwire authors all of it on the wire.
+- **Where a wire lands** comes from three places in ferrule: device definitions (which screw: `ch[1]` is RS4N-DE terminals 13 → 9), wire numbers (inline or locked), and `ferrule.lock` (strip terminal, bank clamp, cable core, colour; derived, then kept). uniwire authors all of it on the wire.
 - The UEP's full worked control example (a DOL starter) was in a part of the page not read verbatim.
 
 ## pyrung (Sam's)
