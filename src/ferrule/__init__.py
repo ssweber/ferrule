@@ -8,11 +8,16 @@ writing a device type (`Device`, `PartOption`, `Load`, `Contact`, ...) are
 imported by name.
 
 `ferrule.record(path)` runs a drawing file and returns what it declared and
-what each block said. See docs/design.md.
+what each block said. `ferrule.build(project)` resolves that record into the
+built project: circuit points, wire numbers, the wire list and the findings.
+`ferrule.write_lock(built)` adds the new wire numbers to `ferrule.lock`. See
+docs/design.md.
 """
 
 from importlib.metadata import version
 
+from ferrule.build import build as build
+from ferrule.built import BuiltProject as BuiltProject
 from ferrule.declare import Cable, Location, Rail, Strip
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
@@ -44,6 +49,7 @@ from ferrule.findings import RecordError as RecordError
 from ferrule.findings import UnknownName as UnknownName
 from ferrule.findings import Where as Where
 from ferrule.grammar import And, Or, Sheet, comment, load, power, sense, wire
+from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Earth, Return, Shield, Supply
 from ferrule.parts import Input as Input

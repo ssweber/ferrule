@@ -30,7 +30,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Projec
     """
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
-    project = Project(file.stem)
+    project = Project(file.stem, str(file))
     project._sources[str(file)] = text
     folder = str(file.parent)
     module = types.ModuleType(file.stem)
