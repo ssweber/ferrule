@@ -91,8 +91,8 @@ class Location:
 class Rail:
     """A named point with no location: an incoming line or protective earth.
 
-    `earth=True` declares the earth rail, the one rail that earth pins land
-    on and that supplies are bonded to.
+    `earth=True` declares an earth rail: earth pins land on it, and supplies
+    are bonded to it.
     """
 
     def __init__(self, name: str, *, earth: bool = False) -> None:

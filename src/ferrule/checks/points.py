@@ -64,7 +64,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
                     "earth-on-supply",
                     where,
                     f"{item.text} is an earth pin, and this connection puts it on "
-                    f"{point.name or point.id}, not on the earth rail {rail}.",
+                    f"{(point.as_names or (point.name or point.id,))[0]}, not on the earth rail {rail}.",
                     f"Pin it to {rail}. To bond a supply to earth, pin the supply's own pin "
                     f'to the earth rail, as in .pin("-", {rail}).',
                 )
