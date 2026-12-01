@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.findings import Finding, Level, Where
+from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.parts import Part, Pin
 
 if TYPE_CHECKING:
@@ -124,17 +124,14 @@ def misused_point(name: str, kind: str, used: object | None) -> None:
     if used is None:
         current().report(
             "nc-point",
-            where(),
-            f"~{name}: {name} is a {kind}, and ~ marks the normally closed side of a contact.",
-            f"Remove the ~ and write {name}.",
+            site(where(), f"{name} is a {kind}, not a contact"),
+            hint=f"remove the ~ and write {name}",
         )
     else:
         current().report(
             "label-point",
-            where(),
-            f'{name}("{used}"): {name} is a {kind}, and a wire number goes on the device '
-            "part that the wire leaves.",
-            f'Write {name}, and number the wire where it leaves a part, such as LS1("1").',
+            site(where(), f"wire number on a {kind}"),
+            hint=f'write {name}, and number the wire where it leaves a part, such as LS1("1")',
         )
 
 
@@ -199,7 +196,9 @@ class PinDecl:
     `what` is the first argument as written. `pins` are the pins it names.
     `function_pins` are the pins it reached through a pin function such as
     Return. A screw label pinned elsewhere overrides those. `target` is None
-    when the point given was not a point (a finding says so).
+    when the point given was not a point (a finding says so). `what_at` and
+    `target_at` are where the call writes the pins and the point, or None
+    when the source can't be read.
     """
 
     device: DeviceRec
@@ -209,16 +208,24 @@ class PinDecl:
     target: Rail | Point | Element | None
     jumpered: bool
     where: Where
+    what_at: Where | None = None
+    target_at: Where | None = None
 
 
 @dataclass(eq=False)
 class UnusedDecl:
-    """One `.unused(...)` call. `what` is empty when the call named nothing (the whole device)."""
+    """One `.unused(...)` call. `what` is empty when the call named nothing (the whole device).
+
+    `places` maps each pin that a key named to where the call writes that
+    key, and to the pin's label as the key writes it, or "" when the key
+    names the pin another way, such as by its function.
+    """
 
     device: DeviceRec
     what: tuple[str, ...]
     pins: tuple[str, ...]
     where: Where
+    places: dict[str, tuple[Where, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -272,10 +279,15 @@ class RecordedProject:
         raise KeyError(tag)
 
     def report(
-        self, code: str, where: Where, message: str, fix: str, level: Level = "error"
+        self,
+        code: str,
+        *sites: Frame | Where,
+        hint: str,
+        problem: str = "",
+        level: Level = "error",
     ) -> None:
-        """Add a finding."""
-        self.findings.append(Finding(code, level, where, message, fix))
+        """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
+        self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def next_seq(self) -> int:
         self._seq += 1

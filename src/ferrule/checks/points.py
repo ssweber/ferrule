@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import bond_text, finding, joined, source_text, target_text
+from ferrule.checks._common import (
+    bond_text,
+    connection_at,
+    joined,
+    source_text,
+    target_at,
+    target_text,
+    what_at,
+)
 from ferrule.connect import Connection
-from ferrule.findings import Finding, Where
+from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
 from ferrule.project import py_name
 from ferrule.resolve import Conflict, Model
@@ -18,14 +26,17 @@ def two_sources(model: Model) -> list[Finding]:
             continue
         path = model.path(point.sources[0], point.sources[1])
         # The connection that the drawing makes last is the one that closes the short.
-        where = max(path, key=lambda c: c.order).where if path else _first_where(model, point.index)
+        where = (
+            connection_at(max(path, key=lambda c: c.order))
+            if path
+            else _first_where(model, point.index)
+        )
         texts = [source_text(model, n) for n in point.sources]
         found.append(
             finding(
                 "two-sources",
-                where,
-                f"This connection joins {joined(texts)} on one point, which shorts them.",
-                "Connect it to one of them only. Each source needs its own point.",
+                site(where, f"shorts {joined(texts)}"),
+                hint="connect it to one of them only; each source needs its own point",
             )
         )
     return found
@@ -47,26 +58,27 @@ def earth_on_supply(model: Model) -> list[Finding]:
             if _function(model, node) != "Earth":
                 continue
             item = nodes[node]
-            where = _first_connection(model, node).where
+            first = _first_connection(model, node)
+            where = connection_at(first)
             if rail is None:
                 found.append(
                     finding(
                         "no-earth-rail",
-                        where,
-                        f"{item.text} is an earth pin, and the project declares no earth rail.",
-                        'Declare one, such as PE = Rail("PE", earth=True), and pin earth pins '
-                        "to it.",
+                        site(where, f"no earth rail for earth pin {item.text}"),
+                        hint='declare one, such as PE = Rail("PE", earth=True), and pin earth '
+                        "pins to it",
                     )
                 )
                 continue
+            on = (point.as_names or (point.name or point.id,))[0]
+            # A .pin() that names the pin by its function says which pin it is.
+            by_function = first.decl is not None and first.decl.what == "Earth"
+            label = f"earth pin on {on}" if by_function else f"earth pin {item.text} on {on}"
             found.append(
                 finding(
                     "earth-on-supply",
-                    where,
-                    f"{item.text} is an earth pin, and this connection puts it on "
-                    f"{(point.as_names or (point.name or point.id,))[0]}, not on the earth rail {rail}.",
-                    f"Pin it to {rail}. To bond a supply to earth, pin the supply's own pin "
-                    f'to the earth rail, as in .pin("-", {rail}).',
+                    site(where, label),
+                    hint=f"pin it to {rail}",
                 )
             )
     return found
@@ -75,8 +87,8 @@ def earth_on_supply(model: Model) -> list[Finding]:
 def on_earth_rail(model: Model) -> list[Finding]:
     """Report each pin on the earth rail's point that is not an earth or shield pin.
 
-    Such a pin puts a circuit on earth. A point that already joins two
-    sources is left to `two_sources`.
+    Such a pin puts a circuit on earth, which is an `earth-rail-circuit`
+    error. A point that already joins two sources is left to `two_sources`.
     """
     nodes = model.collected.nodes
     found = []
@@ -91,21 +103,14 @@ def on_earth_rail(model: Model) -> list[Finding]:
             pin = nodes[node].text
             first = _first_connection(model, node)
             if first.kind in ("row", "or") and first.a in earth:
-                message = (
-                    f"This row starts from the earth rail {rail} and feeds {pin}. Only earth and "
-                    "shield pins land on the earth rail."
-                )
-                fix = "Start the row from a supply rail or a supply output."
+                label = f"{pin} fed from the earth rail {rail}"
+                hint = "start the row from a supply rail or a supply output"
             else:
-                message = (
-                    f"This connection puts {pin} on the earth rail {rail}, which joins earth to "
-                    "a circuit. Only earth and shield pins land on the earth rail."
-                )
-                fix = (
-                    f"Connect {pin} to its supply instead. To bond a supply to earth, pin the "
-                    f'supply\'s own pin to the earth rail, as in .pin("-", {rail}).'
-                )
-            found.append(finding("two-sources", first.where, message, fix))
+                label = f"{pin} on the earth rail {rail}"
+                hint = f"connect {pin} to its supply; only earth and shield pins land on {rail}"
+            found.append(
+                finding("earth-rail-circuit", site(connection_at(first), label), hint=hint)
+            )
     return found
 
 
@@ -135,9 +140,11 @@ def earth_bonds(model: Model) -> list[Finding]:
     return [
         finding(
             "earth-bond",
-            bond.connection.where,
-            f"{bond_text(model, bond.other_node)} is bonded to {bond_text(model, bond.earth_node)}.",
-            "Nothing to do if the bond is meant. If it is not, remove this connection.",
+            site(
+                connection_at(bond.connection),
+                f"{bond_text(model, bond.other_node)} is bonded to {bond_text(model, bond.earth_node)}",
+            ),
+            hint="if the bond is not meant, remove this connection",
             level="info",
         )
         for bond in model.bonds
@@ -145,66 +152,88 @@ def earth_bonds(model: Model) -> list[Finding]:
 
 
 def conflicting_pins(model: Model) -> list[Finding]:
-    """Report each `.pin()` that the build left out because it puts a pin on another point."""
-    return [_conflict(model, c) for c in model.conflicts]
+    """Report each `.pin()` that the build left out because it puts a pin on another point.
+
+    `.pin()`s that disagree with each other about one pin make one finding
+    for that pin, with a frame for each `.pin()`.
+    """
+    found = []
+    disagree: dict[int, list[Conflict]] = {}
+    for conflict in model.conflicts:
+        if conflict.cause == "pin" and conflict.kind != "symmetric-fed":
+            disagree.setdefault(conflict.pin, []).append(conflict)
+        else:
+            found.append(_conflict(model, conflict))
+    found += [_disagree(model, conflicts) for conflicts in disagree.values()]
+    return found
+
+
+def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
+    """Return the one finding for `.pin()`s that put one pin on different points."""
+    pin = model.text(conflicts[0].pin)
+    name = model.collected.nodes[conflicts[0].pin].pin or ""
+    # Each .pin() is counted once, even when two share a place: without
+    # columns, two .pin()s on one line have the same Where.
+    pins: dict[object, tuple[Where, str]] = {}
+    for conflict in conflicts:
+        pins[id(conflict.decl)] = (target_at(conflict.decl), target_text(conflict.decl))
+        if conflict.by is not None:
+            pins[id(conflict.by)] = (target_at(conflict.by), target_text(conflict.by))
+        elif conflict.cause_where is not None:
+            pins.setdefault(conflict.cause_where, (conflict.cause_where, conflict.other))
+    # Sorted by place, so that the finding does not depend on the order of the file.
+    order = sorted(pins.values(), key=lambda p: (p[0].file, p[0].line, p[0].col, p[1]))
+    points = list(dict.fromkeys(text for _, text in order))
+    count = "Two" if len(order) == 2 else str(len(order))
+    on = " and on ".join(points) if len(points) == 2 else joined(points)
+    neither = "neither" if len(points) == 2 else "none of them"
+    return finding(
+        "pin-two-points",
+        # Two .pin()s at one place show one frame.
+        *dict.fromkeys(where for where, _ in order),
+        problem=f"{count} .pin()s put {pin} on {on}, so it is on {neither}.",
+        hint=f"keep {name} in one .pin() only",
+    )
 
 
 def _conflict(model: Model, conflict: Conflict) -> Finding:
     decl = conflict.decl
-    rec = decl.device
     pin = model.text(conflict.pin)
     name = model.collected.nodes[conflict.pin].pin or ""
-    device = py_name(rec.tag)
     target = target_text(decl)
     if conflict.kind == "symmetric-fed":
         row = conflict.row
         assert row is not None and row.element is not None
-        written = row.element.written or row.element.text
         return finding(
             "symmetric-fed",
             row.where,
-            f"{written}: the declaration at {decl.where} feeds {pin} from {target}, and this row "
-            f"feeds it from {model.text(row.a)}.",
-            f"Start the row from {target}, or pin the contact's other side.",
+            target_at(decl),
+            problem=f"The .pin() feeds {pin} from {target}, and the row feeds it from "
+            f"{model.text(row.a)}.",
+            hint=f"start the row from {target}, or pin the contact's other side",
         )
     if conflict.cause == "cut":
         return finding(
             "linked-apart",
-            decl.where,
-            f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target} through "
-            f"{conflict.other}, and {conflict.other} is not on {target}, so the jumper no longer "
-            f"reaches {pin}.",
-            f"Jumper {name} to {target} another way, or put {conflict.other} back on {target}.",
+            site(
+                what_at(decl),
+                f"{conflict.other} is not on {target}, so the jumper can't reach {pin}",
+            ),
+            hint=f"jumper {name} to {target} another way, or put {conflict.other} back on {target}",
         )
-    cause, change = _cause(conflict)
     # Another .pin()'s point is named as that .pin() writes it.
     other = target_text(conflict.by) if conflict.by is not None else conflict.other
+    cause, change = _cause(conflict)
     if conflict.kind == "linked-apart":
-        # Two .pin()s that disagree leave the pin on neither point.
-        neither = ", so the build connects it to neither" if conflict.cause == "pin" else ""
         return finding(
             "linked-apart",
-            decl.where,
-            f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target}, and "
-            f"{cause} puts {pin} on {other}{neither}.",
-            f"Leave {name} out of the jumpered pins, or {change} to {target}.",
-        )
-    written = decl.what if name in decl.function_pins else f'"{name}"'
-    if conflict.cause == "pin":
-        return finding(
-            "pin-two-points",
-            decl.where,
-            f"{device}.pin({written}, ...) puts {pin} on {target}, and the .pin() at "
-            f"{conflict.cause_where} puts it on {other}, so the build connects it "
-            "to neither.",
-            f"Put {pin} on one point: remove {name} from one of the two .pin()s.",
+            site(what_at(decl), f"{cause} puts {pin} on {other}"),
+            hint=f"leave {name} out of the jumpered pins, or {change} to {target}",
         )
     return finding(
         "pin-two-points",
-        decl.where,
-        f"{device}.pin({written}, ...) puts {pin} on {target}, and {pin} is already connected "
-        f"to {conflict.other}.",
-        f"Remove {name} from the .pin(), or change the connection to {conflict.other}.",
+        site(target_at(decl), f"{pin} is already on {conflict.other}"),
+        hint=f"remove {name} from the .pin(), or change the connection to {conflict.other}",
     )
 
 
@@ -214,8 +243,6 @@ def _cause(conflict: Conflict) -> tuple[str, str]:
         return "mounting", "fit the device elsewhere and move the pin"
     if conflict.cause == "jumper":
         return "the single-phase jumper", "move the jumpered pins"
-    if conflict.cause == "pin":
-        return f"the .pin() at {conflict.cause_where}", "change that .pin()"
     if conflict.cause == "supply":
         return "the supply's name", "name the supply output"
     return "a row", "move the row"
@@ -245,12 +272,13 @@ def bypassed(model: Model) -> list[Finding]:
                 found.append(
                     finding(
                         "bypassed",
-                        where,
-                        f"{rec.tag}:{into.name} and {rec.tag}:{out.name} are both on "
-                        f"{point.name or point.id}, so {written} is bypassed.",
-                        f"Find the connection that joins the two sides of {written} and remove it. "
-                        f"It is often a second row that lands on a pin that a row through "
-                        f"{written} also reaches.",
+                        site(
+                            where,
+                            f"bypassed: {into.name} and {out.name} are both on "
+                            f"{point.name or point.id}",
+                        ),
+                        hint=f"remove the connection that joins the two sides of {written}, "
+                        "often a second row that lands on its far side",
                     )
                 )
     return found

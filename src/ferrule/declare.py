@@ -10,7 +10,7 @@ from typing import Any
 
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, to_element
-from ferrule.findings import RecordError
+from ferrule.findings import RecordError, site
 from ferrule.project import NUMBERINGS, Element, Numbering, misused_point, py_name
 
 
@@ -33,8 +33,9 @@ class Project:
             project.report(
                 "project-twice",
                 self.where,
-                f"The project is declared twice. The first is at {project.declared_at}.",
-                "Declare the project once, at the top of the drawing file.",
+                project.declared_at,
+                problem="The project is declared twice.",
+                hint="declare the project once, at the top of the drawing file",
             )
             return
         project.declared_at = self.where
@@ -45,9 +46,8 @@ class Project:
             shown = ", ".join(f'"{n}"' for n in NUMBERINGS)
             project.report(
                 "project-value",
-                self.where,
-                f"numbering={numbering!r} is not a numbering format.",
-                f"Write one of {shown}.",
+                site(self.where, "not a numbering format", "numbering="),
+                hint=f"write one of {shown}",
             )
 
     def __repr__(self) -> str:
@@ -70,9 +70,10 @@ class Location:
             if other.name == name:
                 project.report(
                     "duplicate-tag",
-                    self.where,
-                    f"The location {name} is declared twice. The first is at {other.where}.",
-                    "Declare each location once, and open its block as often as you like.",
+                    site(self.where, token=f'"{name}"'),
+                    site(other.where, token=f'"{name}"'),
+                    problem=f"The location {name} is declared twice.",
+                    hint="declare each location once, and open its block as often as you like",
                 )
                 break
         project.locations.append(self)
@@ -104,9 +105,10 @@ class Rail:
             if other.name == name:
                 project.report(
                     "duplicate-tag",
-                    self.where,
-                    f"The rail {name} is declared twice. The first is at {other.where}.",
-                    "Declare each rail once and use the same name everywhere.",
+                    site(self.where, token=f'"{name}"'),
+                    site(other.where, token=f'"{name}"'),
+                    problem=f"The rail {name} is declared twice.",
+                    hint="declare each rail once, and use the same name everywhere",
                 )
                 break
         project.rails.append(self)
@@ -132,19 +134,20 @@ class Strip:
         project = current()
         if not project._locations:
             raise RecordError(
+                "outside-location",
                 self.where,
-                f'Strip("{tag}") is declared outside a Location block, so nothing says '
-                f'where it is mounted. Declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
+                "declared outside a Location block, so nothing says where it is mounted",
+                f'declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
             )
         self.location = project._locations[-1]
         for other in project.strips:
             if other.tag == tag and other.location is self.location:
                 project.report(
                     "duplicate-tag",
-                    self.where,
-                    f"The strip {tag} is declared twice in {self.location.name}. "
-                    f"The first is at {other.where}.",
-                    "Give each strip in a location its own tag.",
+                    site(self.where, token=f'"{tag}"'),
+                    site(other.where, token=f'"{tag}"'),
+                    problem=f"The strip {tag} is declared twice in {self.location.name}.",
+                    hint="give each strip in a location its own tag",
                 )
                 break
         project.strips.append(self)
@@ -180,19 +183,18 @@ class Cable:
         if project._locations:
             project.report(
                 "cable-in-location",
-                self.where,
-                f"Cable {tag} is declared inside the Location block for "
-                f"{project._locations[-1].name}. A cable spans two locations.",
-                "Declare it after the Location blocks. Its ends= say where it runs.",
+                site(self.where, f"inside the Location block for {project._locations[-1].name}"),
+                hint="declare it after the Location blocks; its ends= say where it runs",
             )
         self.ends: tuple[Location, Location] | tuple[Element, Element] | None = _ends(self, ends)
         for other in project.cables:
             if other.tag == tag:
                 project.report(
                     "duplicate-tag",
-                    self.where,
-                    f"The cable {tag} is declared twice. The first is at {other.where}.",
-                    "Give each cable its own tag.",
+                    site(self.where, token=f'"{tag}"'),
+                    site(other.where, token=f'"{tag}"'),
+                    problem=f"The cable {tag} is declared twice.",
+                    hint="give each cable its own tag",
                 )
                 break
         project.cables.append(self)
@@ -212,9 +214,8 @@ def _ends(
             return (a, b)
     current().report(
         "cable-ends",
-        cable.where,
-        f"Cable {cable.tag} needs two ends that are both Locations or both ports.",
-        "Write ends=(MAIN, MACH) for a cable between locations, or "
-        "ends=(PLC1.ethernet, HMI1.ethernet) for a link between two ports.",
+        site(cable.where, "needs two Locations or two ports", "ends="),
+        hint="write ends=(MAIN, MACH) for a cable between locations, or "
+        "ends=(PLC1.ethernet, HMI1.ethernet) for a link between two ports",
     )
     return None

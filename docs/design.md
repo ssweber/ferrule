@@ -156,7 +156,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
-- **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the fix "Pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE." A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is a `two-sources` error: a row that starts from PE into a load, a Return pin pinned to PE, or a coil pin that one row lands on PE and another on 0vdc (#74).
+- **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the hint "pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE". A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is an `earth-rail-circuit` error: a row that starts from PE into a load, or a Return pin pinned to PE (#74, #76). A coil pin that one row lands on PE and another on 0vdc joins PE to 0vdc. That is a `two-sources` error (#75).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
 
@@ -309,13 +309,47 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 ## 9. Checks
 
-Every check adds a finding to the report: its level, the `file:line` it points at, and how to fix it. Mistakes in the grammar (`~` on a switch with no NC side, a coil in a wire header) are findings too, so one run shows them all.
+Every check adds a finding to the report. Mistakes in the grammar (`~` on a switch with no NC side, a coil in a wire header) are findings too, so one run shows them all. A finding prints like a compiler diagnostic, in the shape that pyrung uses (#76):
+
+```
+[earth-on-supply] error
+ --> tumbler.py:40:48
+  |
+  |  Earth:                       P0V})  # GRD is unconnected on the PDF
+  |                               ^^^ earth pin on 0vdc
+  |
+  = hint: pin it to PE
+```
+
+A finding is data. It has a code, a level, one or more frames, an optional problem line and a hint. A frame is one site in a file. It has the location as `file:line:col`, the source line as the file writes it, the span of the caret on that line, and a label. The caret underlines the token that is wrong, such as the point in a `.pin()`, the number in a row, or the pin in a lock entry. The label says what is wrong in a few words. The hint says what to change, as a short instruction. Every output form (§10) is made from these fields, and nothing reads the printed text back.
+
+When no single token is wrong, the finding starts with a problem line, and each site gets a frame with an unlabelled caret. Two `.pin()`s that put one pin on two points make one such finding, with a frame for each `.pin()`:
+
+```
+[pin-two-points] error
+  Two .pin()s put HMI1:3 on PE and on P0V, so it is on neither.
+ --> panel.py:7:49
+  |
+  |  HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")
+  |                                              ^^
+  |
+ --> panel.py:7:63
+  |
+  |  HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")
+  |                                                            ^^^
+  |
+  = hint: keep 3 in one .pin() only
+```
+
+ferrule finds the caret from the source. The recorder notes the line and column of each call that it records, and of each key and point in a `.pin()` or `.unused()`. When one token is wrong, ferrule parses the file and looks for that token inside the expression that the recorder noted. If the expression runs onto later lines, the token may be on one of them, and the frame moves to that line. If the token is not inside the expression, the first copy after it on the same line counts, such as an `as` name after `wire(...)`. A copy before the expression never counts, so two findings about two places on one line keep their own carets. In the lock, ferrule looks for the token on the entry's line.
+
+If no copy of the token counts, the caret underlines the whole expression. Python started with `-X no_debug_ranges` gives no column. Then ferrule takes the first copy of the token on the line. If there is none, the frame shows the line with no caret, and the label moves to the problem line.
 
 A finding has one of four levels. An error and a warning report a mistake. An info states a fact worth knowing, and a hint suggests a change, as LSP's Information and Hint do. Neither an info nor a hint changes the exit code (§10).
 
 | Check | Level | Example |
 | --- | --- | --- |
-| Unconnected pin | Error | `PRS4:BU (Return) is unconnected. Declare it: PRS4.pin(Return, P0V), or PRS4.unused("BU")` |
+| Unconnected pin | Error | `PRS4:BU (Return) is unconnected`. Hint: connect it in a row, or declare `PRS4.pin(Return, point)` or `PRS4.unused("BU")` |
 | Wire with nothing in its body | Error | Open circuit after `Door` |
 | Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
@@ -335,13 +369,13 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
 | Part bypassed | Error | `wire(FU2, PLC1.y[1])` and `wire(PLC1.y[2])`, both from 24vdc, share V1: FU2's two sides are one point |
-| Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE." Every wire keeps its name |
-| Earth pin off the earth rail | Error | `HMI1.pin(Earth, P0V)`: "HMI1:3 is an earth pin, and this connection puts it on 0vdc, not on the earth rail PE." Pin it to PE |
+| Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
+| Earth pin off the earth rail | Error | `HMI1.pin(Earth, P0V)`: "earth pin on 0vdc". Hint: pin it to PE |
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
-| Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail |
-| Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the message lists the formats |
+| Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
+| Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
-| Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1, or two `.pin()`s that put one pin on different points: the pin goes on neither |
+| Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1, or two `.pin()`s that put one pin on different points: the pin goes on neither, and one finding shows both `.pin()`s |
 | Supplied link left out | Hint | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
@@ -362,10 +396,20 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 
 ```
 ferrule check tumbler.py            # build and report; writes no file
+ferrule check --concise tumbler.py  # one line per finding
+ferrule check --json tumbler.py     # the findings as JSON
 ferrule build tumbler.py            # build, add new numbers to ferrule.lock, write tumbler.wires.csv
 ```
 
-Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints one finding per line as `file:line: level: message fix`, then a count such as `0 errors, 0 warnings, 1 info, 1 hint.` The count always lists errors and warnings, and lists infos and hints when there are some. `--json` prints the findings as a JSON list instead.
+Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints the findings in one of three forms. The form changes only what is printed. The exit code stays the same.
+
+- **Diagnostic**, the default. Each finding prints as §9 shows, with a blank line after it. A count such as `0 errors, 0 warnings, 1 info, 1 hint.` follows. The count always lists errors and warnings, and lists infos and hints when there are some.
+- **`--concise`.** Each finding prints on one line as `file:line:col: level[code]: message`, for CI logs and grep. The message is the problem line if the finding has one, and otherwise the label of its first frame. The count follows.
+
+  ```
+  tumbler.py:45:18: hint[link-left-out]: 15 and 16 are not jumpered together
+  ```
+- **`--json`.** The command prints a JSON list of the findings and no count. Each finding has `code`, `level`, `problem`, `hint` and `frames`. Each frame has `file`, `line` and `col` (counted from 1, and 0 when the column is unknown), `lines` (the source lines, without their indentation), `caret` and `label`. `caret` is `[line, col, length]` within `lines`, counted from 0, or `null`. `ferrule build --json` prints the names of the files it writes on stderr.
 
 `ferrule build` writes the lock and the wire list only when the build finds no error. With an error, it writes nothing and prints the findings, as `ferrule check` does. `ferrule build --out DIR` writes the wire list to `DIR` instead of the drawing file's folder.
 

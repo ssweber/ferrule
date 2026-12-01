@@ -2,15 +2,18 @@
 
 Both commands record the drawing file and run the full build. `check` writes
 nothing. When the build finds no error, `build` then adds new wire numbers to
-`ferrule.lock` and writes the wire list. Each command prints one finding per
-line as `file:line: level: message fix`, then a count. The exit code is 1
-when there are errors, or warnings with `--strict`, 2 when the file does not
-exist, and 0 otherwise. Info and hint findings never change it.
+`ferrule.lock` and writes the wire list. Each command prints every finding as
+a diagnostic with its source line and caret, then a count. `--concise` prints
+one line per finding instead, `file:line:col: level[code]: message`, and
+`--json` prints the findings' structure. The exit code is 1 when there are
+errors, or warnings with `--strict`, 2 when the file does not exist, and 0
+otherwise. Info and hint findings never change it.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -28,6 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     """Run the `ferrule` command with *argv* and return its exit code."""
     args = _parser().parse_args(argv)
     file: Path = args.file
+    # A finding prints a line of the drawing file, which may hold any character,
+    # such as an ohm sign in a comment. A pipe on Windows encodes as cp1252, so a
+    # character it lacks is escaped rather than stopping the command.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
@@ -38,15 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         project = record(file)
     except RecordError as err:
-        stopped = Finding("record", "error", err.where, err.message, "")
-        _print_findings([stopped], args.json)
+        _print_findings([err.finding], args.form)
         return 1
     finally:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project)
-    _print_findings(built.findings, args.json)
+    _print_findings(built.findings, args.form)
     if args.command == "build" and not built.errors:
-        _write_outputs(built, file, args.out, quiet=args.json)
+        _write_outputs(built, file, args.out, quiet=args.form == "json")
     failed = built.errors or (args.strict and built.warnings)
     return 1 if failed else 0
 
@@ -70,7 +78,22 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--strict", action="store_true", help="exit with 1 on warnings as well as errors"
         )
-        command.add_argument("--json", action="store_true", help="print the findings as JSON")
+        form = command.add_mutually_exclusive_group()
+        form.add_argument(
+            "--concise",
+            dest="form",
+            action="store_const",
+            const="concise",
+            help="print one line per finding: file:line:col: level[code]: message",
+        )
+        form.add_argument(
+            "--json",
+            dest="form",
+            action="store_const",
+            const="json",
+            help="print the findings as JSON",
+        )
+        command.set_defaults(form="full")
         if name == "build":
             command.add_argument(
                 "--out",
@@ -81,13 +104,16 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_findings(findings: list[Finding], as_json: bool) -> None:
-    if as_json:
+def _print_findings(findings: list[Finding], form: str) -> None:
+    if form == "json":
         print(json.dumps([finding_dict(f) for f in findings], indent=2))
         return
     for finding in findings:
-        text = f"{_shown(finding.where.file)}:{finding.where.line}: {finding.level}: "
-        print((text + f"{finding.message} {finding.fix}").rstrip())
+        if form == "concise":
+            print(finding.concise(_shown))
+        else:
+            # A blank line after each diagnostic keeps them apart.
+            print(finding.render(_shown), end="\n\n")
     counts = [count(sum(f.level == "error" for f in findings), "error")]
     counts.append(count(sum(f.level == "warning" for f in findings), "warning"))
     for level in ("info", "hint"):

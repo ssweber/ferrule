@@ -9,7 +9,8 @@ passes:
 2. `resolve()` (resolve.py) works out the points, the bonds to earth, the
    wires and the names from the complete list.
 3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
-   findings.
+   findings. `place()` (carets.py) then reads the source line and the caret
+   of each finding.
 
 The result is a BuiltProject: plain data that every output reads.
 """
@@ -27,6 +28,7 @@ from ferrule.built import (
     BuiltProject,
     BuiltWire,
 )
+from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
 from ferrule.lock import lock_path, read_lock
@@ -46,7 +48,13 @@ def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProj
     read = read_lock(lock)
     collected = collect(project)
     model = resolve(project, collected, read)
-    findings = [*project.findings, *read.findings, *collected.findings, *run_checks(model)]
+    texts = dict(project._sources)
+    if read.path is not None and read.text:
+        texts[str(read.path)] = read.text
+    findings = place(
+        [*project.findings, *read.findings, *collected.findings, *run_checks(model)],
+        reader(texts),
+    )
     # A source used in several rows can repeat a finding word for word.
     unique = list(dict.fromkeys(findings))
     built = built_project(model)

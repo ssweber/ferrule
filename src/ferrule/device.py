@@ -21,6 +21,7 @@ is decided by the build.
 
 from __future__ import annotations
 
+import ast
 import re
 import types
 import typing
@@ -29,8 +30,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, ClassVar, Generic, Literal, Self, TypeVar, overload
 
-from ferrule.context import current, where
-from ferrule.findings import RecordError, UnknownName, Where
+from ferrule.context import current, user_frame, where
+from ferrule.findings import RecordError, UnknownName, Where, site
+from ferrule.names import call_node, node_where
 from ferrule.parts import Part, Pin, PinFunction, PinLike, Through
 from ferrule.project import DeviceRec, Element, PinDecl, RecordedProject, UnusedDecl, Verb, py_name
 
@@ -104,8 +106,10 @@ class RefList:
         key = f"{self.name}[{index}]"
         if key not in self.device._parts:
             raise UnknownName(
+                "unknown-part",
                 where(),
-                f"{self.device.tag} has no part {key}. It has {_family_range(self.device, self.name)}.",
+                f"{self.device.tag} has no part {key}",
+                f"use {_family_range(self.device, self.name)}",
             )
         return Ref(self.device, key)
 
@@ -221,10 +225,10 @@ class Device:
         _use_identity(cls)
         if not project._locations:
             raise RecordError(
+                "outside-location",
                 at,
-                f'{cls.__name__}("{self.tag}") is declared outside a Location block, so '
-                f"nothing says where it is mounted. Declare it inside one: "
-                f'with MAIN: {py_name(self.tag)} = {cls.__name__}("{self.tag}", ...)',
+                "declared outside a Location block, so nothing says where it is mounted",
+                f'declare it inside one: with MAIN: {py_name(self.tag)} = {cls.__name__}("{self.tag}", ...)',
             )
         options = {f.name: self.option(f.name) for f in fields(self) if f.name not in _BASE_FIELDS}
         _check_literals(self, options, at)
@@ -252,10 +256,10 @@ class Device:
             if isinstance(item, Device) and item._rec.host is not None:
                 project.report(
                     "fitted-twice",
-                    at,
-                    f"{self.tag}: fitted= lists {item.tag}, which is already fitted to "
-                    f"{item._rec.host.tag} at {item._rec.host.where}.",
-                    f"List {item.tag} in one fitted= only.",
+                    site(at, token=py_name(item.tag)),
+                    site(item._rec.host.where, token=py_name(item.tag)),
+                    problem=f"{item.tag} is fitted to {item._rec.host.tag} and {self.tag}.",
+                    hint=f"list {item.tag} in one fitted= only",
                 )
             elif isinstance(item, Device):
                 rec.fitted.append(item._rec)
@@ -263,17 +267,18 @@ class Device:
             else:
                 project.report(
                     "fitted-item",
-                    at,
-                    f"{self.tag}: fitted= lists {item!r}, which is not a device.",
-                    "List declared devices only: fitted=[OL1].",
+                    site(at, "not a device", _written(item)),
+                    hint="list declared devices only, such as fitted=[OL1]",
                 )
         for other in project.devices:
             if other.tag == self.tag:
+                tag = f'"{self.tag}"'
                 project.report(
                     "duplicate-tag",
-                    at,
-                    f"The tag {self.tag} is declared twice. The first is at {other.where}.",
-                    "Give each device its own tag.",
+                    site(at, token=tag),
+                    site(other.where, token=tag),
+                    problem=f"The tag {self.tag} is declared twice.",
+                    hint="give each device its own tag",
                 )
                 break
         project.devices.append(rec)
@@ -308,9 +313,11 @@ class Device:
         if any(key.startswith(name + "[") for key in self._parts):
             return RefList(self, name)
         raise UnknownName(
+            "unknown-part",
             where(),
-            f"{self.tag} ({type(self).__name__}) has no part {name!r}. "
-            f"Its parts: {_part_list(self)}.",
+            f"{type(self).__name__} has no part {name!r}",
+            f"use one of its parts: {_part_list(self)}",
+            token=name,
         )
 
     def _ref(self, name: str | None) -> Ref:
@@ -343,19 +350,18 @@ class Device:
         """
         project = current()
         at = where()
+        items = list(what.items()) if isinstance(what, dict) else [(what, point)]
+        places, extra = _pin_places(project, len(items), isinstance(what, dict))
         if isinstance(what, dict) and point is not None:
             project.report(
                 "pin-extra",
-                at,
-                f"{py_name(self.tag)}.pin({{...}}, {_describe(point)}): the dict gives each "
-                f"pin its point, so {_describe(point)} is not used.",
-                f"Remove {_describe(point)}, or put it in the dict.",
+                site(extra or at, "not used, because the dict gives each pin its point"),
+                hint=f"remove {_describe(point)}, or put it in the dict",
             )
-        items = list(what.items()) if isinstance(what, dict) else [(what, point)]
-        for key, target in items:
-            resolved = self._resolve(key, at)
+        for (key, target), (what_at, target_at) in zip(items, places, strict=True):
+            resolved = self._resolve(key, what_at or at)
             if resolved is None:
-                _report_bad_key(project, self, "pin", key, at)
+                _report_bad_key(project, key, what_at or at)
                 continue
             pins = tuple(dict.fromkeys(name for name, _ in resolved))
             via = tuple(dict.fromkeys(name for name, by_function in resolved if by_function))
@@ -365,9 +371,11 @@ class Device:
                     what=_key_text(key),
                     pins=pins,
                     function_pins=via,
-                    target=_pin_target(project, self, key, target, at),
+                    target=_pin_target(project, target, target_at or at),
                     jumpered=jumpered,
                     where=at,
+                    what_at=what_at,
+                    target_at=target_at,
                 )
             )
         return self
@@ -380,32 +388,36 @@ class Device:
         """
         project = current()
         at = where()
+        places: dict[str, tuple[Where, str]] = {}
         if not what:
             pins = [name for name, pin in self._pins.items() if pin.function != "Earth"]
         else:
             pins = []
-            for key in what:
-                resolved = self._resolve(key, at)
+            for key, key_at in zip(what, _arg_places(project, "unused", len(what)), strict=True):
+                key_at = key_at or at
+                resolved = self._resolve(key, key_at)
                 if resolved is None:
-                    _report_bad_key(project, self, "unused", key, at)
+                    _report_bad_key(project, key, key_at)
                     continue
                 for name, _ in resolved:
                     if self._pins[name].function == "Earth":
                         project.report(
                             "unused-earth",
-                            at,
-                            f"{py_name(self.tag)}.unused({_key_text(key)}): {name} is an "
-                            "earth pin, and an earth pin can't be left unused.",
-                            f"Connect it instead: {py_name(self.tag)}.pin(Earth, PE).",
+                            site(key_at, f"{name} is an earth pin", _written(key)),
+                            hint=f"connect it instead: {py_name(self.tag)}.pin(Earth, PE)",
                         )
                     else:
                         pins.append(name)
+                        # The caret goes under the pin's own label when the key writes it.
+                        token = f'"{name}"' if name in _key_labels(key) else ""
+                        places.setdefault(name, (key_at, token))
         project.unused_decls.append(
             UnusedDecl(
                 device=self._rec,
                 what=tuple(_key_text(k) for k in what),
                 pins=tuple(dict.fromkeys(pins)),
                 where=at,
+                places=places,
             )
         )
         return self
@@ -419,9 +431,11 @@ class Device:
             found = [(n, True) for n, p in self._pins.items() if p.function == key.name]
             if not found:
                 raise UnknownName(
+                    "unknown-pin",
                     at,
-                    f"{self.tag} ({type(self).__name__}) has no {key.name} pin. "
-                    f"Name the pin instead. Its pins: {', '.join(self._pins)}.",
+                    f"{type(self).__name__} has no {key.name} pin",
+                    f"name the pin instead: {', '.join(self._pins)}",
+                    token=key.name,
                 )
             return found
         if isinstance(key, tuple):
@@ -457,10 +471,12 @@ class Device:
                 for name in self._names(f"{m[1]}{i}", at)
             ]
         raise UnknownName(
+            "unknown-pin",
             at,
-            f"{self.tag} ({type(self).__name__}) has no pin or part {key!r}. "
-            f"Its pins: {', '.join(p.text for p in self._pins.values())}. "
-            f"Its parts: {_part_list(self)}.",
+            f"{type(self).__name__} has no pin or part {key!r}",
+            f"use a pin ({', '.join(p.text for p in self._pins.values())}) "
+            f"or a part ({_part_list(self)})",
+            token=f'"{key}"',
         )
 
     def _lead_pin(self, key: str, at: Where) -> str:
@@ -479,9 +495,11 @@ class Device:
         if key in self._pins:
             return key
         raise UnknownName(
+            "unknown-pin",
             at,
-            f"{self.tag}: leads= names {key!r}, which is not one of its pins. Use a pin "
-            f"({', '.join(self._pins)}), or 'in' and 'out' for a one-pole part.",
+            f"{key!r} is not one of {self.tag}'s pins",
+            f"use a pin ({', '.join(self._pins)}), or 'in' and 'out' for a one-pole part",
+            token=f'"{key}"',
         )
 
 
@@ -514,19 +532,75 @@ def _key_text(key: Any) -> str:
     return repr(key)
 
 
-def _report_bad_key(
-    project: RecordedProject, device: Device, verb: str, key: Any, at: Where
-) -> None:
+def _report_bad_key(project: RecordedProject, key: Any, at: Where) -> None:
     project.report(
         "pin-what",
-        at,
-        f"{py_name(device.tag)}.{verb}({key!r}, ...) can't name a pin with {key!r}.",
-        "Name pins with a pin function (Return, Supply, Earth, Shield), a label such "
-        'as "A2", a range such as "1..4", a part name such as "ch[2]", or a tuple of these.',
+        site(at, "can't name a pin", _written(key)),
+        hint="name pins with a pin function (Return, Supply, Earth, Shield), a label such "
+        'as "A2", a range such as "1..4", a part name such as "ch[2]", or a tuple of these',
     )
 
 
-def _pin_target(project: RecordedProject, device: Device, key: Any, target: Any, at: Where) -> Any:
+def _pin_places(
+    project: RecordedProject, count: int, is_dict: bool
+) -> tuple[list[tuple[Where | None, Where | None]], Where | None]:
+    """Return where the running `.pin()` writes each pin key and point, and its extra argument.
+
+    The extra argument is a point given after a dict. Places that can't be
+    read from the source are None.
+    """
+    blank: list[tuple[Where | None, Where | None]] = [(None, None)] * count
+    frame = user_frame()
+    found = call_node(project, frame, "pin") if frame is not None else None
+    if frame is None or found is None or not found[1].args:
+        return blank, None
+    source, call = found
+    file = frame.f_code.co_filename
+
+    def at(node: ast.expr | None) -> Where | None:
+        return None if node is None else node_where(source, file, node)
+
+    first = call.args[0]
+    second = call.args[1] if len(call.args) > 1 else None
+    if not is_dict:
+        return [(at(first), at(second))], None
+    if not isinstance(first, ast.Dict) or len(first.keys) != count:
+        return blank, at(second)
+    return [(at(k), at(v)) for k, v in zip(first.keys, first.values, strict=True)], at(second)
+
+
+def _arg_places(project: RecordedProject, name: str, count: int) -> list[Where | None]:
+    """Return where the running call to *name* writes each of its *count* arguments.
+
+    Places that can't be read from the source are None.
+    """
+    frame = user_frame()
+    found = call_node(project, frame, name) if frame is not None else None
+    if frame is None or found is None or len(found[1].args) != count:
+        return [None] * count
+    source, call = found
+    return [node_where(source, frame.f_code.co_filename, arg) for arg in call.args]
+
+
+def _key_labels(key: Any) -> set[str]:
+    """Return the pin labels that *key* writes as strings, such as {"1", "2"} for ("1", "2")."""
+    if isinstance(key, str):
+        return {key}
+    if isinstance(key, tuple):
+        return {item for item in key if isinstance(item, str)}
+    return set()
+
+
+def _written(item: Any) -> str:
+    """Return how a drawing file most likely writes *item*, for finding it on the line."""
+    if isinstance(item, Device):
+        return py_name(item.tag)
+    if isinstance(item, str):
+        return f'"{item}"'
+    return _key_text(item)
+
+
+def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
     from ferrule.declare import Rail
     from ferrule.project import Point
 
@@ -538,9 +612,8 @@ def _pin_target(project: RecordedProject, device: Device, key: Any, target: Any,
             return el
     project.report(
         "pin-target",
-        at,
-        f"{py_name(device.tag)}.pin({_key_text(key)}, ...): {_describe(target)} is not a point.",
-        "Give a Rail, a supply output such as PWS1.neg, or a point named with `as NAME`.",
+        site(at, "not a point"),
+        hint="give a Rail, a supply output such as PWS1.neg, or a point named with `as NAME`",
     )
     return None
 
@@ -600,8 +673,11 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
         if not any(value == v and type(value) is type(v) for v in values):
             shown = ", ".join(repr(v) for v in values)
             raise OptionError(
+                "option-value",
                 at,
-                f'{cls.__name__}("{device.tag}", {name}={value!r}): {name} must be one of {shown}.',
+                f"{name}={value!r} is not allowed",
+                f"give {name} one of {shown}",
+                token=f"{name}=",
             )
 
 

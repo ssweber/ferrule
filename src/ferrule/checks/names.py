@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import finding
-from ferrule.findings import Finding, Where
+from ferrule.findings import Finding, Where, finding, site
 from ferrule.resolve import Model, ModelPoint
 
 
@@ -23,9 +22,9 @@ def two_names(model: Model) -> list[Finding]:
                         finding(
                             "two-numbers",
                             other.where or _at(model),
-                            f"This names the point {other.text}, and the point is already "
-                            f"{first.text} ({first.where}).",
-                            f"Give the point one name: write {first.text} at both places.",
+                            first.where or _at(model),
+                            problem=f"One point has two names, {other.text} and {first.text}.",
+                            hint=f"give the point one name: write {first.text} at both places",
                         )
                     )
         elif point.origin == "inline":
@@ -38,10 +37,10 @@ def two_names(model: Model) -> list[Finding]:
                         finding(
                             "two-numbers",
                             label.where,
-                            f"The number {label.text} is written on a point that is already "
-                            f"numbered {first.text} ({first.where}).",
-                            f"Keep one number for the point: write {first.text} at both places, "
-                            "or remove one.",
+                            first.where,
+                            problem=f"One point is numbered {label.text} and {first.text}.",
+                            hint=f"keep one number: write {first.text} at both places, or "
+                            "remove one",
                         )
                     )
         elif point.origin == "lock":
@@ -51,10 +50,10 @@ def two_names(model: Model) -> list[Finding]:
                     found.append(
                         finding(
                             "two-numbers",
-                            model.lock.where(other),
-                            f"The lock gives {other} the number {other_number}, and {other} is "
-                            f"on the same point as {key}, which the lock numbers {number}.",
-                            f'Keep one entry for the point: delete "{other}" or "{key}".',
+                            site(model.lock.where(other), token=other),
+                            site(model.lock.where(key), token=key),
+                            problem=f"The lock numbers one point {other_number} and {number}.",
+                            hint=f'keep one entry for the point: delete "{other}" or "{key}"',
                         )
                     )
     return found
@@ -65,10 +64,12 @@ def number_on_rail(model: Model) -> list[Finding]:
     return [
         finding(
             "number-on-rail",
-            label.where,
-            f"The number {label.text} is written on a point of the rail {point.name}, and "
-            "every wire on a rail's point carries the rail's name.",
-            f"Remove the number {label.text}.",
+            site(
+                label.where,
+                f"{label.text} on a point of the rail {point.name}",
+                f'"{label.text}"',
+            ),
+            hint=f"remove the number {label.text}; every wire on the point carries {point.name}",
             level="warning",
         )
         for point in model.points
@@ -82,9 +83,8 @@ def lock_contradicts(model: Model) -> list[Finding]:
     return [
         finding(
             "lock-contradicts",
-            model.lock.where(key),
-            f"The lock gives {key} the number {number}, and {key} is on the rail {point.name}.",
-            f'Delete the entry "{key}" from the lock.',
+            site(model.lock.where(key), f"{key} is on the rail {point.name}", key),
+            hint=f'delete the entry "{key}" from the lock',
         )
         for point in model.points
         if point.origin == "rail"
@@ -107,11 +107,11 @@ def lock_renumbered(model: Model) -> list[Finding]:
                 finding(
                     "lock-renumbered",
                     first.where,
-                    f"This row numbers the point {first.text}, and the lock numbers it {number} "
-                    f"({model.lock.where(key)}). The point is {first.text}, and {number} stays "
-                    "unused.",
-                    f"To keep {number}, remove {first.text} from the row. To free {number}, "
-                    f'delete the entry "{key}" from the lock.',
+                    site(model.lock.where(key), token=key),
+                    problem=f"The row numbers the point {first.text}, and the lock numbers it "
+                    f"{number}. {number} stays unused.",
+                    hint=f"to keep {number}, remove {first.text} from the row; to free it, "
+                    f'delete "{key}" from the lock',
                     level="warning",
                 )
             )
@@ -136,23 +136,19 @@ def name_two_points(model: Model) -> list[Finding]:
         for point in points:
             if point is keeper:
                 continue
-            assert point.where is not None
+            assert point.where is not None and keeper.where is not None
             if point.origin == "rail":
-                message = f"The name {name} is already on another point ({keeper.where})."
-                fix = "Give each rail and supply output its own name. If the two are one point, join them."
+                problem = f"The name {name} is on two points."
+                hint = "give each rail and supply output its own name, or join the two points"
             elif keeper.origin == "rail":
-                message = (
-                    f"The number {name} is the name of a rail or supply output on another "
-                    f"point ({keeper.where}), so it names two points."
-                )
-                fix = "Give this point a number that no rail or supply output uses as its name."
+                problem = f"The number {name} is also the name of a rail or supply output."
+                hint = "give this point a number that no rail or supply output uses"
             else:
-                message = (
-                    f"The number {name} is already on another point ({keeper.where}), "
-                    "so it names two points."
-                )
-                fix = "Give each point its own number. If the two are one point, join them."
-            found.append(finding("number-two-points", point.where, message, fix))
+                problem = f"The number {name} is on two points."
+                hint = "give each point its own number, or join the two points"
+            found.append(
+                finding("number-two-points", point.where, keeper.where, problem=problem, hint=hint)
+            )
     return found
 
 
@@ -161,10 +157,8 @@ def number_no_wire(model: Model) -> list[Finding]:
     return [
         finding(
             "number-no-wire",
-            point.where,
-            f"The number {point.name} names a point that has no wire, such as the point "
-            "that mounting an overload on its contactor makes.",
-            "Remove the number.",
+            site(point.where, f"{point.name} names a point that has no wire"),
+            hint="remove the number",
             level="warning",
         )
         for point in model.points
@@ -185,9 +179,8 @@ def lock_stale(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "lock-stale",
-                model.lock.where(key),
-                f"The lock numbers {key}, and {what}. The number {number} stays unused.",
-                f'Correct the pin, or delete the entry "{key}" to free the number.',
+                site(model.lock.where(key), f"{what}, so {number} stays unused", key),
+                hint=f'correct the pin, or delete the entry "{key}" to free {number}',
                 level="warning",
             )
         )
@@ -202,10 +195,12 @@ def numbering(model: Model) -> list[Finding]:
     return [
         finding(
             "numbering",
-            project.declared_at or _at(model),
-            f'numbering="{project.numbering}" is not built yet, so the build gives no point a '
-            "new number.",
-            'Use numbering="sequential" for now.',
+            site(
+                project.declared_at or _at(model),
+                "not built yet, so no point gets a new number",
+                "numbering=",
+            ),
+            hint='use numbering="sequential" for now',
         )
     ]
 

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import finding
-from ferrule.findings import Finding, Where, count
+from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.lock import add_numbers
 from ferrule.resolve import Model
 
@@ -20,10 +19,12 @@ def lock_layout(model: Model) -> list[Finding]:
     return [
         finding(
             "lock-layout",
-            Where(str(path), lock.numbers_line),
-            f"The build can't add {count(len(new), 'new number')} to {path.name}. The file "
-            "writes its numbers in a form that the build can't add a line to.",
-            'Write the numbers as a [numbers] header with one "PIN" = "NUMBER" line under it '
-            "for each entry.",
+            site(
+                Where(str(path), lock.numbers_line),
+                f"can't add {count(len(new), 'new number')} here",
+                "numbers",
+            ),
+            hint='write the numbers as a [numbers] header with one "PIN" = "NUMBER" line under '
+            "it for each entry",
         )
     ]

@@ -1,4 +1,4 @@
-"""Each grammar mistake in a drawing file becomes a finding with file:line and a fix.
+"""Each grammar mistake in a drawing file becomes a finding with file:line and a hint.
 
 Most cases change one line of the Tumbler answer key. The line number and the
 old text are both checked, so a change to tumbler.py fails here loudly
@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_build import caret_text
 
 import ferrule
 from ferrule import Finding
@@ -31,29 +32,30 @@ def found(findings: list[Finding], code: str, file: Path, line: int) -> Finding:
     hits = [f for f in findings if f.code == code and f.where.line == line]
     assert hits, f"no {code} at line {line}: {[str(f) for f in findings]}"
     assert Path(hits[0].where.file) == file.resolve()
+    assert hits[0].hint, f"{code} at line {line} has no hint"
     return hits[0]
 
 
-# (code, line the finding is at, line edited, old text, new text, words of the fix)
+# (code, line the finding is at, line edited, old text, new text, words of the hint)
 TUMBLER_EDITS = [
     ("row-outside-sheet", 87, 86, 'with Sheet("AC Power"):', "if True:", "with Sheet("),
-    ("row-in-location", 51, 51, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "Close"),
-    ("sheet-nested", 100, 100, "...", 'with Sheet("Inner"): ...', "Close the enclosing block"),
+    ("row-in-location", 51, 51, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "close"),
+    ("sheet-nested", 100, 100, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
     ("endpoint-outside-row", 100, 100, "...", "sense(PLC1.x[7])", "with power(P24)"),
     ("power-empty", 130, 130, "power(P24)", "power()", "power(P24)"),
     ("wire-empty", 141, 141, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
     ("empty-power", 131, 131, "load(AS1)", "...", "remove the block"),
     ("open-wire", 141, 141, "load(SV1)", "...", "as NAME"),
     ("unused-point", 127, 131, "power(HORN)", "power(P24)", "power(HORN)"),
-    ("comment-twice", 100, 100, "...", 'comment("a"); comment("b")', "Keep one"),
+    ("comment-twice", 100, 100, "...", 'comment("a"); comment("b")', "keep one"),
     ("comment-dangling", 100, 100, "...", 'comment("a")', "directly above"),
     ("not-through", 141, 141, 'R3.valve("8")', "R3.call", "load(R3.call)"),
     ("wrong-verb", 141, 141, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
     ("wrong-verb", 105, 105, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
     ("not-source", 130, 130, "power(P24)", "power(HMI1.power)", "load(HMI1.power)"),
     ("no-default", 141, 141, 'R3.valve("8")', 'R3("8")', "R3.valve"),
-    ("no-nc", 135, 135, 'LS3("24")', '~LS3("24")', "Write LS3"),
-    ("no-nc", 112, 112, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "Remove the ~"),
+    ("no-nc", 135, 135, 'LS3("24")', '~LS3("24")', "write LS3"),
+    ("no-nc", 112, 112, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "remove the ~"),
     ("no-nc", 141, 141, "load(SV1)", "load(~SV1)", "load(SV1)"),
     ("no-no", 137, 137, '~TS1("26")', 'TS1("26")', "~TS1"),
     (
@@ -69,7 +71,7 @@ TUMBLER_EDITS = [
     ("duplicate-tag", 74, 74, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
     ("duplicate-tag", 51, 51, 'Strip("TB4")', 'Strip("TB3")', "its own tag"),
     ("duplicate-tag", 81, 81, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
-    ("duplicate-tag", 22, 22, 'Rail("PE", earth=True)', 'Rail("L1")', "Declare each rail once"),
+    ("duplicate-tag", 22, 22, 'Rail("PE", earth=True)', 'Rail("L1")', "declare each rail once"),
     ("unused-earth", 54, 54, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
     ("pin-target", 46, 46, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
     ("pin-what", 46, 46, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),
@@ -85,14 +87,14 @@ TUMBLER_EDITS = [
     ("show-item", 99, 99, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
     ("fitted-item", 34, 34, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
     ("fitted-twice", 35, 35, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
-    ("duplicate-tag", 17, 17, 'Location("HMIPanel")', 'Location("MainPanel")', "Declare each"),
+    ("duplicate-tag", 17, 17, 'Location("HMIPanel")', 'Location("MainPanel")', "declare each"),
     ("pin-extra", 73, 73, "PE})", "PE}, P24)", "put it in the dict"),
     ("power-as", 103, 103, "power(P24):", "power(P24) as FEED:", "with wire(...) as FEED"),
     ("as-target", 94, 94, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
     ("not-a-block", 141, 141, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
     ("not-a-block", 131, 131, "with power(HORN):", "power(HORN);", "with power("),
     ("not-a-block", 143, 143, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
-    ("nc-point", 131, 131, "power(HORN)", "power(~HORN)", "Remove the ~ and write HORN"),
+    ("nc-point", 131, 131, "power(HORN)", "power(~HORN)", "remove the ~ and write HORN"),
     ("nc-point", 87, 87, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
     ("label-point", 87, 87, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
     ("endpoint-count", 130, 130, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
@@ -100,16 +102,19 @@ TUMBLER_EDITS = [
 
 
 @pytest.mark.parametrize(
-    ("code", "at", "line", "old", "new", "fix"),
+    ("code", "at", "line", "old", "new", "hint"),
     TUMBLER_EDITS,
     ids=[f"{case[0]}-{case[2]}" for case in TUMBLER_EDITS],
 )
-def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, fix: str) -> None:
+def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: str) -> None:
     project = ferrule.record(TUMBLER, source=edit(line, old, new))
     finding = found(project.findings, code, TUMBLER, at)
     assert finding.level == "error"
-    assert fix in finding.fix
-    assert str(finding).startswith(f"tumbler.py:{at}: error: ")
+    assert hint in finding.hint
+    assert finding.concise().startswith(f"tumbler.py:{at}:")
+    assert f": error[{code}]: " in finding.concise()
+    assert str(finding).startswith(f"[{code}] error\n")
+    assert f"\n --> tumbler.py:{at}:" in str(finding)
 
 
 # ── short files ────────────────────────────────────────────────────────
@@ -151,7 +156,7 @@ with Sheet("S"):
 """,
     )
     finding = found(project.findings, "as-target", path, line_of(path, "# here"))
-    assert "as NAME" in finding.fix
+    assert "as NAME" in finding.hint
 
 
 def test_point_inside_and_outside_or(tmp_path: Path) -> None:
@@ -171,7 +176,7 @@ with Sheet("S"):
 """,
     )
     finding = found(project.findings, "point-in-header", path, line_of(path, "# here"))
-    assert "Or branch" in finding.fix
+    assert "Or branch" in finding.hint
     assert {f.code for f in project.findings} == {"point-in-header"}
 
 
@@ -185,7 +190,7 @@ with Sheet("S"):
 """,
     )
     finding = found(project.findings, "unused-point", path, line_of(path, "# here"))
-    assert "power(A, B)" in finding.fix
+    assert "power(A, B)" in finding.hint
 
 
 def test_point_used_by_pin_counts(tmp_path: Path) -> None:
@@ -204,7 +209,7 @@ R2.pin("A1", FED)
 def test_comment_at_end_of_file(tmp_path: Path) -> None:
     path, project = record_text(tmp_path, 'comment("last words")  # here\n')
     finding = found(project.findings, "comment-dangling", path, line_of(path, "# here"))
-    assert "directly above" in finding.fix
+    assert "directly above" in finding.hint
 
 
 def test_comment_attaches_to_next_row(tmp_path: Path) -> None:
@@ -249,7 +254,7 @@ with Sheet("S"):
     [finding] = project.findings
     assert (finding.code, finding.level) == ("no-source", "warning")
     assert finding.where.file == "<generated>" and finding.where.line == 2
-    assert "ferrule.record(path)" in finding.fix
+    assert "ferrule.record(path)" in finding.hint
 
 
 def test_point_used_outside_a_sheet_is_not_unused(tmp_path: Path) -> None:
@@ -271,8 +276,9 @@ with power(FED):  # here
 def test_a_row_names_a_kept_reference_at_its_own_line() -> None:
     project = ferrule.record(TUMBLER, source=edit(130, "load(HMI1)", "load(P24)"))
     finding = found(project.findings, "wrong-verb", TUMBLER, 130)
-    assert finding.message.startswith("load(P24): PWS1.pos is a Source part")
-    assert "power(P24)" in finding.fix
+    assert finding.message == "a Source part, and load() takes only a Load or a Transform"
+    assert caret_text(finding) == "P24"
+    assert "power(P24)" in finding.hint
 
 
 def test_an_indirect_call_does_not_borrow_the_outer_call_text(tmp_path: Path) -> None:
@@ -285,7 +291,7 @@ with Sheet("S"):
 """,
     )
     finding = found(project.findings, "wrong-verb", path, line_of(path, "# here"))
-    assert "map(" not in finding.message
+    assert "map(" not in finding.hint
 
 
 def test_each_element_of_a_multi_line_header_has_its_line(tmp_path: Path) -> None:
