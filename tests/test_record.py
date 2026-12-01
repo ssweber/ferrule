@@ -66,6 +66,13 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert [d.tag for d in c1.fitted] == ["OL1"]
     assert tumbler.device("OL1").host is c1
     assert list(tumbler.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
+    # The CLICK wiring diagram puts X1-X4 on common C1 and X5-X8 on C2, and feeds
+    # Y1-Y4 from V1 and Y5-Y6 from V2.
+    assert list(tumbler.device("PLC1").pins)[:10] == [
+        "C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8",
+    ]  # fmt: skip
+    outputs = {k: str(v) for k, v in tumbler.device("PLC1").parts.items() if k.startswith("y[")}
+    assert outputs == {f"y[{n}]": f"Through({'V1' if n <= 4 else 'V2'}, Y{n})" for n in range(1, 7)}
     assert tumbler.device("MTR2").leads == {"1": "WHT/BRN", "2": "BRN/WHT"}
     assert tumbler.device("LS3").leads == {"1": "ORG/BRN", "2": "WHT/ORG"}
 
