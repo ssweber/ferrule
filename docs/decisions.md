@@ -34,6 +34,9 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 41 | Mechanical links are a state table on each switching device: states, the drawn state, which contacts close in each. `~` = closed in the drawn state. Cam chart for selectors; declared blocks for modular operators; a mechanical interlock is its own device. | Per-device-kind link syntax; `.no`/`.nc`; links written in rows | One idea covers contactors, selectors, e-stops, overloads and interlocks. Defaults come from the device type, so most declarations write nothing. `~` matches the drafting convention (contacts drawn as on the shelf). |
 | 42 | Accessories (suppressors, add-on aux blocks, timer modules) are devices fitted to a host with `fitted=[...]`: BOM lines whose pins connect straight to the host's, located with the host. | Declaring accessories as separate devices wired with rows; a pin call per accessory | They have no wires or terminals, so rows would invent connections. A list on the host reads like the part being ordered. Enables fit checks and aux-block Options. |
 | 43 | A row lands on the physical point (`PLC1.x[1]`), never on a pyrung nickname (`x_DoorClosed`) | `sense(x_DoorClosed)` with pyrung tags imported | You land a wire on a screw, not a name. The nickname belongs to the logic; linking the two is the I/O-list check's job. |
+| 45 | Configured devices (motor lead joins, transformer links) are declaration options from which the device derives its internal jumpers | Writing the jumpers as connections | The joins follow from the voltage; deriving them lets a check compare them with the supply. Sam's earlier netlist attempt wrote them by hand. |
+| 46 | Supplied jumpers on symmetric contacts: the declaration names the common side and the linked pins; missing links are derived | A fixed common side in the device definition | The RS4N-DE marks no COM: the builder chooses by where the jumpers go (Tumbler used 13–15, an earlier design the 9 row). |
+| 47 | Safety pairing is declared on the device (`safety=(1, 2)`); inputs and test outputs are derived from rows; checks are consistency warnings | Declaring pairs on the controller; importing the controller's configuration; exporting a configuration table | The pair is a fact about how the device is used. Declaring it on the controller would duplicate the wiring. Sam's configurations are simple enough to do by hand. ferrule doesn't validate safety functions. |
 
 ## Explicitness
 
@@ -71,6 +74,7 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 29 | ZIPLink for PLC I/O; sensor power leads to the common banks | Shop practice. |
 | 37 | One wire per screw clamp; a terminal position is never reused for a second wire | Shop practice. Two wires in one clamp is an error; doubling up has to be declared. |
 | 44 | Motor leads land straight on the overload: `direct` field conductors, no terminal or cable core | Shop practice. One of three crossing routes (`strip`, `cable`, `direct`); unassigned crossings get Options, and the pick is frozen in the map. |
+| 48 | Conductor colours follow NFPA 79 by default, from a shop table keyed by potential with per-circuit and per-wire overrides; 0 VDC terminals are grey | Shop practice. Matches Sam's earlier designs (blue DC, white/blue stripe 0 V, red AC control, violet VFD signals). |
 
 ## Scope and ecosystem
 

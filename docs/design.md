@@ -37,7 +37,7 @@ with Sheet("PLC"):
 
 | Construct | Meaning |
 | --- | --- |
-| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in order (`number=` overrides). `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
+| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, or a named point. Three names = three-phase. |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
 | `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. |
@@ -139,6 +139,9 @@ PLC1 = Click("PLC1", "C0-10DD2E-D").c1(P0V).c2(P0V).v1(P24).v2(P24)
 
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load` or `sense` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the map say how it connects.
 - **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a map setting per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
+- **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", "SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
+- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("13", "14", "15"), ACA, jumpered=True)`. A link between adjacent pins on different points is left out, and the build says so ("no link 15–16"). Linked pins on different points are an error.
+- **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
 - **Accessories** are devices fitted to a host: `Contactor("M1", "CWB9-11-30D02", fitted=[SurgeSuppressor("DIB-C33"), AuxBlock("BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts (an aux block adds `M1.aux[2]`; a timer module adds a timed contact to the state table). The catalog says which hosts it fits. A mechanical interlock fits two hosts, so it stays a standalone device.
 - **Parts of one device.** `M1.coil`, `M1.poles`, `M1.aux` can each appear on a different sheet; they are one contactor because they share a name. That gives cross-references, one BOM line, and a check that no contact is used twice. Several contacts are indexed: `M1.aux[1]`.
 - **State table.** Every switching device has states, the state the drawing shows, and which contact parts close in each state. The device type supplies it (contactor: off/on; pushbutton and e-stop: released/pressed; pressure or float switch: below/above; overload: normal/tripped), so most declarations write nothing. `~` means closed in the drawn state; the plain name means closed away from it. Selectors with three or more positions declare a cam chart: `Selector("SW1", positions=("HAND", "OFF", "AUTO"), drawn="OFF", cam={1: "HAND", 2: "AUTO"})`; `SW1.pos("HAND")` is the block closed in HAND, and an error points to `.block[n]` if two are. Modular operators declare their blocks, `EStop("ES-1", blocks=("NC", "NC", "NO"))`, each a BOM line; a row must match the block (`~ES1.block[1]` on an NC block). A mechanical interlock is a device of its own, `MechInterlock("MI-1", links=(M1F, M1R))`: a BOM line and the fact "never both on". The table is also what a simulation needs.
@@ -156,7 +159,7 @@ Thirteen primitives, in four groups. A new device type is a combination of them,
 
 | Primitive | What it is | Example |
 | --- | --- | --- |
-| Pin | One physical screw or lead | `A1`, `13`, `BN`, `X3` |
+| Pin | One physical screw or lead. May carry two labels, the screw number and a function, drawn as "9 / L1". | `A1`, `13`, `BN`, `X3` |
 | Part | A pair of pins with a role: Source, Through, Load, Input or Transform. Parts may share a pin: a form C common, a stack light's lamp common, a relay module's coil common. | A coil (A1–A2), an aux contact (13–14) |
 | Group | Pins sharing a common and a current budget | PLC inputs X1–X4 on common C1 |
 | Device | A named thing made of parts and groups, with a part number and, if it switches, a state table. May be fitted to a host device (an accessory). | M1, PLC1, PRS4, a coil suppressor |
@@ -207,6 +210,7 @@ class C0_10DD2E_D:
 | Laser distance sensor | Supply is a Load; switching output Through; analog output Source |
 | VFD | Transform for motor power; relay outputs Through; run and analog inputs are Inputs |
 | Motor with speed switch | Load (windings) + Through (speed switch) |
+| Dual-voltage motor, multi-tap transformer | Configured device: lead joins or links derived from `volts=` / `primary=` |
 | Timing relay | Coil Load + contacts marked on-delay/off-delay |
 | E-stop, selector switch | One device, several contact blocks; a state table (cam chart for selectors). Two positions: plain and `~`; more: `.pos("HAND")` |
 | Mechanical interlock | A device with no pins, linking two contactors' states |
@@ -232,7 +236,8 @@ For each point with more wires than its device pins have clamps, count the conne
 - **Options, not decisions:** `P24.bank().options()` returns e.g. `[10+4 bars, 1 comb, 14 positions, 1 feed]` and `[10+3 bars, 0 combs, 13 positions, 2 feeds]`; the agent picks.
 - **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) count toward the banks.
 - **Common-point blocks** (KN-T12SP4, four points per block) can be suggested in place of a short jumpered bank.
-- **Colours per rail (config):** 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey (to confirm), ground green/yellow.
+- **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the map. Gauge comes from the protection calculation (section 7). Both are derived, then frozen in the map.
+- **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
 
 ## 7. Electrical calculations
 
@@ -282,6 +287,11 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 | Mechanical interlock without an electrical one | Warning | No NC contact of each contactor in the other's coil circuit |
 | Supply mismatch | Error | Outputs in a 24 V block with V1 on 0 V |
 | Two frozen numbers on one point | Error | Points `105` and `107` joined |
+| Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
+| Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
+| Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
+| Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
+| Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
 | PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
@@ -302,8 +312,6 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 - Banks over 10 positions: default to a comb jumper (one feed, two points lost) or separate feeds (one more feed wire)?
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
-- Which rail is grey: 0 VDC?
-- Circular imports between sheet files: a shared `points.py` both import?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
-- Dual-channel safety inputs: where to declare which controller inputs are a pair (Mosaic's configuration lives in its own software), so ferrule can check both blocks of one e-stop feed a pair from different test outputs.
+- Shop standard for safety inputs: from the controller's test outputs, or plain 24 V?
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
