@@ -139,7 +139,11 @@ def test_tumbler_pin_declarations(tumbler: ferrule.RecordedProject) -> None:
     unused = [(d.device.tag, d.pins, d.where.line) for d in tumbler.unused_decls]
     assert unused == [
         ("PLC1", ("X7", "X8", "Y5", "Y6"), 41),
-        ("AI2", ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-", "Common-1", "Common-2"), 42),
+        (
+            "AI2",
+            ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-", "Common-1", "Common-2", "Common-3"),
+            42,
+        ),
     ]
 
 

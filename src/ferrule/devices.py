@@ -246,9 +246,12 @@ def _c0_10dd2e_d() -> dict[str, Part | Pin]:
 
 
 def _c0_04thm() -> dict[str, Part | Pin]:
+    # The three COM terminals are connected inside the module. The wiring diagram
+    # shows cable shields landed on them. A thermocouple uses only TCn+ and TCn-.
     return {
         "com1": Pin("Common-1", label="Common"),
         "com2": Pin("Common-2", label="Common"),
+        "com3": Pin("Common-3", label="Common"),
         **{f"tc[{n}]": Input(f"TC{n}+", f"TC{n}-", symbol="plc_analog_input") for n in range(1, 5)},
     }
 
@@ -259,9 +262,10 @@ _CLICK_TERMINALS = {
         "C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8",
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0", "24vdc", "0V", "GRD", "ETH",
     ),
+    # Order from the CLICK C0-04THM wiring diagram, which shows three COM terminals.
     "C0-04THM": (
         "Common-1", "TC1+", "TC1-", "TC2+", "TC2-",
-        "Common-2", "TC3+", "TC3-", "TC4+", "TC4-",
+        "Common-2", "TC3+", "TC3-", "TC4+", "TC4-", "Common-3",
     ),
 }  # fmt: skip
 _CLICK_PARTS = {"C0-10DD2E-D": _c0_10dd2e_d, "C0-04THM": _c0_04thm}
