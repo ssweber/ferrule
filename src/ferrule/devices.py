@@ -1,9 +1,9 @@
 """Device types for the devices in the Tumbler package.
 
-Terminals are listed in the order the Tumbler PDF draws them. A label that
-the PDF, `examples/tumbler/tumbler.py`, its README and the design documents
-don't show is marked `confirmed=False`. Someone must check each one against a
-datasheet before anything is built from it.
+Terminals are listed in the order the Tumbler PDF draws them, unless a
+comment names another source. A label that the PDF, `examples/tumbler/tumbler.py`,
+its README and the design documents don't show is marked `confirmed=False`.
+Someone must check each one against a datasheet before anything is built from it.
 """
 
 from __future__ import annotations
@@ -237,8 +237,7 @@ def _c0_10dd2e_d() -> dict[str, Part | Pin]:
     parts: dict[str, Part | Pin] = {}
     for n in range(1, 9):
         parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input")
-    # The PDF draws V1 above Y1-Y4 and V2 above Y5-Y6. That V2 feeds Y5 and Y6 is
-    # read from that layout, not from a datasheet.
+    # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
     for n in range(1, 7):
         parts[f"y[{n}]"] = Through("V1" if n <= 4 else "V2", f"Y{n}", symbol="plc_output")
     parts["grd"] = Earth("GRD")
@@ -255,8 +254,9 @@ def _c0_04thm() -> dict[str, Part | Pin]:
 
 
 _CLICK_TERMINALS = {
+    # Order and groups from the CLICK C0-10DD2E-D wiring diagram.
     "C0-10DD2E-D": (
-        "C1", "X1", "X2", "X3", "X4", "X5", "C2", "X6", "X7", "X8",
+        "C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8",
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0", "24vdc", "0V", "GRD", "ETH",
     ),
     "C0-04THM": (
