@@ -9,6 +9,8 @@ For illustration only, not a design to build from.
 
 from ferrule import *
 
+Project("Pump", numbering="sequential")
+
 PANEL = Location("Panel")
 FIELD = Location("Field")
 

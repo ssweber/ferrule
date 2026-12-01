@@ -50,7 +50,6 @@ class Lock:
     text: str = ""
     numbers: dict[str, str] = field(default_factory=dict)
     lines: dict[str, int] = field(default_factory=dict)
-    numbering_line: int = 0
     numbers_line: int = 0
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
@@ -92,21 +91,7 @@ def read_lock(path: str | Path | None) -> Lock:
             "Correct the line. The build does not write the lock until it can read it.",
         )
         return lock
-    lock.lines, lock.numbering_line, lock.numbers_line = _entry_lines(text)
-    numbering = data.pop("numbering", None)
-    if numbering is not None:
-        # An older lock can still hold the numbering format. The rest of the
-        # file reads as usual, so the key is only a warning.
-        _report(
-            lock,
-            "lock-numbering",
-            lock.numbering_line,
-            f'{path.name} sets numbering = "{numbering}". The build reads the numbering '
-            "format from the drawing file and ignores this line.",
-            f"Delete the line from {path.name}. To keep the format, write "
-            f'Project("Name", numbering="{numbering}") in the drawing file.',
-            level="warning",
-        )
+    lock.lines, lock.numbers_line = _entry_lines(text)
     numbers = data.pop("numbers", {})
     if not isinstance(numbers, dict):
         _report(
@@ -225,10 +210,10 @@ def _insert(text: str, new: dict[str, str]) -> str:
     return "\n".join(lines[:at] + added + lines[at:]) + "\n"
 
 
-def _entry_lines(text: str) -> tuple[dict[str, int], int, int]:
-    """Return the line of each `[numbers]` key, of `numbering`, and of the numbers table."""
+def _entry_lines(text: str) -> tuple[dict[str, int], int]:
+    """Return the line of each `[numbers]` key, and of the numbers table."""
     keys: dict[str, int] = {}
-    numbering = numbers = 0
+    numbers = 0
     table = ""
     for n, line in enumerate(text.splitlines(), 1):
         if _NUMBERS_TABLE.match(line):
@@ -245,11 +230,9 @@ def _entry_lines(text: str) -> tuple[dict[str, int], int, int]:
         key = found[1] if found[1] is not None else found[2] or found[3]
         if found[1] is not None:
             key = key.replace('\\"', '"').replace("\\\\", "\\")
-        if table == "" and key == "numbering":
-            numbering = n
-        elif table == "[numbers]":
+        if table == "[numbers]":
             keys.setdefault(key, n)
-    return keys, numbering, numbers
+    return keys, numbers
 
 
 def _entry(key: str, value: str) -> str:

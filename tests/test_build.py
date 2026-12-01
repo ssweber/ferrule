@@ -556,18 +556,6 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
     assert (project.name, project.numbering) == ("Panel", "sequential")
 
 
-def test_a_lock_that_sets_numbering_is_read_with_a_warning(tmp_path: Path) -> None:
-    path = tmp_path / "panel.py"
-    lock = tmp_path / "ferrule.lock"
-    lock.write_text('numbering = "sequential"\n\n[numbers]\n"LS1:2" = "7"\n', encoding="utf-8")
-    built = build_and_write(path, rows(1, 2))
-    finding = found(built.findings, "lock-numbering", lock, 1)
-    assert finding.level == "warning"
-    assert 'Project("Name", numbering="sequential")' in finding.fix
-    assert numbers(built) == {"LS1:2": "7", "LS2:2": "8"}
-    assert lock.read_text(encoding="utf-8").endswith('"LS1:2" = "7"\n"LS2:2" = "8"\n')
-
-
 def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
