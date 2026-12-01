@@ -18,7 +18,7 @@ from pathlib import Path
 
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
-from ferrule.findings import Finding, RecordError
+from ferrule.findings import Finding, RecordError, count
 from ferrule.lock import write_lock
 from ferrule.record import record
 from ferrule.wirelist import wire_list_csv
@@ -88,12 +88,12 @@ def _print_findings(findings: list[Finding], as_json: bool) -> None:
     for finding in findings:
         text = f"{_shown(finding.where.file)}:{finding.where.line}: {finding.level}: "
         print((text + f"{finding.message} {finding.fix}").rstrip())
-    counts = [_count(sum(f.level == "error" for f in findings), "error")]
-    counts.append(_count(sum(f.level == "warning" for f in findings), "warning"))
+    counts = [count(sum(f.level == "error" for f in findings), "error")]
+    counts.append(count(sum(f.level == "warning" for f in findings), "warning"))
     for level in ("info", "hint"):
         n = sum(f.level == level for f in findings)
         if n:
-            counts.append(_count(n, level))
+            counts.append(count(n, level))
     print(", ".join(counts) + ".")
 
 
@@ -101,7 +101,7 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
     stream = sys.stderr if quiet else sys.stdout
     if write_lock(built):
         added = len(built.new_numbers)
-        print(f"Wrote {_shown(built.lock_file or '')}: {_count(added, 'new number')}.", file=stream)
+        print(f"Wrote {_shown(built.lock_file or '')}: {count(added, 'new number')}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{file.stem}.wires.csv"
@@ -118,7 +118,3 @@ def _shown(path: str) -> str:
     except ValueError:  # another drive on Windows
         return path
     return path if relative.startswith("..") else relative
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" + ("" if n == 1 or noun == "info" else "s")

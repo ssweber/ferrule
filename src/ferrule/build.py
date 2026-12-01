@@ -28,7 +28,7 @@ from typing import Any, Literal
 from ferrule.built import BuiltLink, BuiltPoint, BuiltProject, BuiltWire, Numbering
 from ferrule.declare import Rail
 from ferrule.device import default_part
-from ferrule.findings import Finding, Level, Where
+from ferrule.findings import Finding, Level, Where, count
 from ferrule.grammar import And, Or
 from ferrule.lock import Lock, add_numbers, lock_path, read_lock
 from ferrule.parts import Contact, Load, Part, Through
@@ -116,6 +116,7 @@ class _Build:
         self.shorts: list[tuple[Where, int, int]] = []
         self.earth: set[int] = set()
         self.bonds: list[tuple[Where, int, int]] = []
+        self.bond_edges: set[int] = set()
         self.edges: list[_Edge] = []
         self.edge_keys: set[tuple[str, frozenset[str]]] = set()
         self.labels: list[_Label] = []
@@ -180,7 +181,13 @@ class _Build:
             ra, rb = rb, ra
         sa, sb = self.root_sources.get(ra), self.root_sources.get(rb)
         if sa and sb:
-            self._join_sources(sa, sb, where)
+            if self._bonding(ra, rb):
+                # A bond connects two points without making them one, so the
+                # earth wires keep the earth rail's name and the others keep theirs.
+                other, earth = (sb, sa) if self._earthed(ra) else (sa, sb)
+                self.bonds.append((where, other[0], earth[0]))
+                return
+            self.shorts.append((where, sa[0], sb[0]))
         self.parent[rb] = ra
         self.size[ra] += self.size[rb]
         if sb:
@@ -190,18 +197,17 @@ class _Build:
             self.dead_roots.discard(rb)
             self.dead_roots.add(ra)
 
-    def _join_sources(self, sa: list[int], sb: list[int], where: Where) -> None:
-        """Record a short, or a bond to earth, for a connection that joins two sources."""
-        plain_a = [n for n in sa if n not in self.earth]
-        plain_b = [n for n in sb if n not in self.earth]
-        if plain_a and plain_b:
-            self.shorts.append((where, plain_a[0], plain_b[0]))
-        elif plain_a:
-            self.bonds.append((where, plain_a[0], sb[0]))
-        elif plain_b:
-            self.bonds.append((where, plain_b[0], sa[0]))
-        else:
-            self.bonds.append((where, sb[0], sa[0]))
+    def _bonding(self, ra: int, rb: int) -> bool:
+        """Say whether joining roots *ra* and *rb* would bond a source to earth.
+
+        Both points hold a source and one of them holds an earth rail. No point
+        holds an earth rail and another source, because a bond never joins them.
+        """
+        sa, sb = self.root_sources.get(ra), self.root_sources.get(rb)
+        return bool(sa and sb) and (self._earthed(ra) or self._earthed(rb))
+
+    def _earthed(self, root: int) -> bool:
+        return any(n in self.earth for n in self.root_sources.get(root, []))
 
     def _dead(self) -> _Line:
         node = self._node("")
@@ -218,6 +224,8 @@ class _Build:
             return
         self.edge_keys.add(key)
         self.edges.append(_Edge(kind, a, b, start, end, where, self.sheet))
+        if self._find(a) != self._find(b):
+            self.bond_edges.add(len(self.edges) - 1)
 
     # ── the build ───────────────────────────────────────────────────────
 
@@ -277,8 +285,8 @@ class _Build:
         self._report(
             "lock-layout",
             Where(str(path), self.lock.numbers_line),
-            f"The build can't add {len(built.new_numbers)} new numbers to {path.name}, because "
-            "the file writes its numbers in a form that the build can't add lines to.",
+            f"The build can't add {count(len(built.new_numbers), 'new number')} to {path.name}, "
+            "because the file writes its numbers in a form that the build can't add lines to.",
             'Write the numbers as a [numbers] header with one "PIN" = "NUMBER" line under it '
             "for each entry.",
         )
@@ -770,6 +778,9 @@ class _Build:
         root = self._find(self._pin(rec, name))
         if self.size[root] == 1 or root == self._find(line.node) or root in self.dead_roots:
             return False
+        if self._bonding(root, self._find(line.node)):
+            # `.pin("-", PE)` on a supply output bonds it to earth: a fact, not a mistake.
+            return False
         node = self._pin(rec, name)
         others = [
             n
@@ -783,7 +794,7 @@ class _Build:
         self._report(
             "pin-two-points",
             decl.where,
-            f"{device}.pin({decl.what}, ...) puts {rec.tag}:{name} on {_target_text(decl)}, "
+            f'{device}.pin("{name}", ...) puts {rec.tag}:{name} on {_target_text(decl)}, '
             f"and {rec.tag}:{name} is already connected to {other}.",
             f"Remove {name} from the .pin(), or change the connection to {other}.",
         )
@@ -876,12 +887,10 @@ class _Build:
         return points, {root: found.name for root, found in named.items()}
 
     def _rail_names(self, root: int, labels: list[_Label]) -> list[str]:
-        sources = self._earth_last(self.root_sources.get(root, []))
-        names = [self.node_rail[n].name for n in sources if n in self.node_rail]
+        names = [
+            self.node_rail[n].name for n in self.root_sources.get(root, []) if n in self.node_rail
+        ]
         return names + [label.text for label in labels if label.supply]
-
-    def _earth_last(self, nodes: list[int]) -> list[int]:
-        return sorted(nodes, key=lambda n: n in self.earth)
 
     def _name(
         self,
@@ -890,17 +899,11 @@ class _Build:
         hits: list[tuple[str, str]],
         shorted: bool,
     ) -> _Named | None:
-        sources = self.root_sources.get(root, [])
-        rails = [self.node_rail[n] for n in sources if n in self.node_rail]
+        rails = [self.node_rail[n] for n in self.root_sources.get(root, []) if n in self.node_rail]
         supplies = [label for label in labels if label.supply]
         numbers = [label for label in labels if not label.supply]
-        names: list[tuple[str, Where]] = [
-            (r.name, r.where) for r in rails if self.rails[id(r)] not in self.earth
-        ]
+        names: list[tuple[str, Where]] = [(r.name, r.where) for r in rails]
         names += [(label.text, label.where) for label in supplies]
-        # A point bonded to earth takes the other source's name. The earth
-        # rail names the point only when nothing else does.
-        names = names or [(r.name, r.where) for r in rails]
         if names:
             name, where = names[0]
             for other, at in names[1:]:
@@ -1026,17 +1029,16 @@ class _Build:
                 f"This connection joins {first} and {second} on one point, which shorts them.",
                 "Connect it to one of them only. Each source needs its own point.",
             )
-        bonded: set[int] = set()
+        bonded: set[tuple[int, int]] = set()
         for where, other, earth in self.bonds:
-            root = self._find(other)
-            if root in bonded:
+            pair = (self._find(other), self._find(earth))
+            if pair in bonded:
                 continue
-            bonded.add(root)
-            name = self._bond_text(other)
+            bonded.add(pair)
             self._report(
                 "earth-bond",
                 where,
-                f"{name} is bonded to {self._bond_text(earth)}. Its wires keep the name {name}.",
+                f"{self._bond_text(other)} is bonded to {self._bond_text(earth)}.",
                 "Nothing to do if the bond is meant. If it is not, remove this connection.",
                 level="info",
             )
@@ -1138,12 +1140,17 @@ class _Build:
 
     def _wires(self, names: dict[int, str]) -> list[BuiltWire]:
         wires = []
-        for edge in self.edges:
+        for i, edge in enumerate(self.edges):
             if edge.kind not in ("wire", "jumper"):
                 continue
+            root = self._find(edge.a)
+            if i in self.bond_edges and not self._earthed(root):
+                # A bonding wire runs between two points. It is an earth
+                # conductor, so it carries the earth rail's name.
+                root = self._find(edge.b)
             wires.append(
                 BuiltWire(
-                    number=names.get(self._find(edge.a)),
+                    number=names.get(root),
                     start=edge.start,
                     end=edge.end,
                     kind=edge.kind,

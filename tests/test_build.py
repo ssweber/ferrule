@@ -559,10 +559,14 @@ def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
 def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
-    lock.write_text('numbering = "sheet-line"\n\n[numbers]\n"LS1:2" = "7"\n', encoding="utf-8")
+    lock.write_text(
+        '# kept\nnumbering = "sheet-line"\n\n[numbers]\n"LS1:2" = "7"\n', encoding="utf-8"
+    )
     built = build_and_write(path, rows(1, 2, 3))
     assert [(f.code, f.level) for f in built.findings] == [("lock-unknown", "warning")]
-    assert "'numbering'" in built.findings[0].message
+    finding = found(built.findings, "lock-unknown", lock, 2)
+    assert "'numbering'" in finding.message
+    assert 'Project("Name", numbering="sheet-line")' in finding.fix
     assert built.numbering == "sequential"
     assert numbers(built) == {"LS1:2": "7", "LS2:2": "8", "LS3:2": "9"}
 
@@ -610,6 +614,7 @@ def test_a_lock_the_build_cannot_add_to_is_left_alone(tmp_path: Path, text: str)
     built = ferrule.build(ferrule.record(path))
     assert numbers(built) == {"LS1:2": "1", "LS2:2": "2"}
     finding = found(built.findings, "lock-layout", lock, 2)
+    assert "can't add 1 new number to ferrule.lock," in finding.message
     assert "[numbers] header" in finding.fix
     assert ferrule.write_lock(built) is False
     assert lock.read_text(encoding="utf-8") == text
@@ -678,6 +683,13 @@ def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, 
 # ── .pin() and rows ─────────────────────────────────────────────────────
 
 
+def test_pin_two_points_names_the_one_pin_of_a_tuple(tmp_path: Path) -> None:
+    edit = (38, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')
+    path, built = build_text(tmp_path, tumbler(edit))
+    finding = found(built.findings, "pin-two-points", path, 38)
+    assert finding.message.startswith('PLC1.pin("V1", ...) puts PLC1:V1 on 0vdc,')
+
+
 def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
     text = rows(1, 2, 3).replace(
         'R1 = ControlRelay("R1").pin(Return, P0V)',
@@ -685,7 +697,9 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
     )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "pin-two-points", path, 5)
-    assert "puts R1:A1 on P24, and R1:A1 is already connected to LS1:2." in finding.message
+    assert finding.message == (
+        'R1.pin("A1", ...) puts R1:A1 on P24, and R1:A1 is already connected to LS1:2.'
+    )
     assert finding.fix == "Remove A1 from the .pin(), or change the connection to LS1:2."
     # The declaration adds no wire, so the fuse-bypass short is not built.
     assert ("P24", "P24", "R1:A1") not in [(w.number, w.start, w.end) for w in built.wires]
@@ -719,9 +733,17 @@ def test_a_rail_bonded_to_earth_is_info_and_keeps_its_name(
 ) -> None:
     path, built = build_text(tmp_path, BOND, "panel.py")
     assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 10)]
-    assert built.findings[0].message == "P0V is bonded to PE. Its wires keep the name P0V."
-    assert built.point("P0V").rails == ("P0V", "PE")
-    assert {w.number for w in built.wires} == {"P24", "P0V"}
+    assert built.findings[0].message == "P0V is bonded to PE."
+    assert (built.point("P0V").rails, built.point("PE").rails) == (("P0V",), ("PE",))
+    # The bond is a wire between the two points, and it carries the earth rail's name.
+    assert [(w.number, w.start, w.end) for w in built.wires] == [
+        ("P24", "P24", "HMI1:1"),
+        ("PE", "PE", "R1:A1"),
+        ("PE", "P0V", "R1:A1"),
+        ("P0V", "P0V", "HMI1:2"),
+        ("PE", "PE", "HMI1:3"),
+        ("P0V", "P0V", "R1:A2"),
+    ]
     # Info never fails a run, even with --strict.
     assert main(["check", "--strict", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
@@ -732,3 +754,28 @@ def test_a_rail_is_earth_only_when_an_earth_pin_names_it(tmp_path: Path) -> None
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "two-sources", path, 10)
     assert "joins P0V and PE" in finding.message or "joins PE and P0V" in finding.message
+
+
+def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
+    # Bonding 0vdc and 24vac-B to PE is common practice. Neither joins the other.
+    path, built = build_text(
+        tmp_path,
+        tumbler(
+            (27, ".pin(Earth, PE)", '.pin(Earth, PE).pin("-", PE)'),
+            (28, "secondary=24)", 'secondary=24).pin("24v-3", PE)'),
+        ),
+    )
+    assert built.errors == [] and built.warnings == []
+    bonds = [(f.where.line, f.level, f.message) for f in built.findings if f.code == "earth-bond"]
+    assert bonds == [
+        (27, "info", "0vdc is bonded to PE."),
+        (28, "info", "24vac-B is bonded to PE."),
+    ]
+    wires = {(w.start, w.end): w.number for w in built.wires}
+    earth = ["PWS1:PE", "PLC1:GRD", "MTR1:E", "MTR2:E", "HMI1:3", "PWS1:-", "T1:24v-3"]
+    assert [wires[("PE", pin)] for pin in earth] == ["PE"] * len(earth)
+    assert wires[("PWS1:-", "0vdc")] == "0vdc"
+    assert wires[("T1:24v-3", "24vac-B")] == "24vac-B"
+    assert "PWS1:-" in built.point("0vdc").pins
+    assert "T1:24v-3" in built.point("24vac-B").pins
+    assert not {"PWS1:-", "T1:24v-3"} & set(built.point("PE").pins)

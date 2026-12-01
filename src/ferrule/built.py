@@ -33,8 +33,8 @@ class BuiltPoint:
     - `"lock"`: an entry in `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
 
-    `rails` lists the rail and supply names on the point, with the earth rail
-    last. A point bonded to earth takes the other name. `anchor` is the pin
+    `rails` lists the rail and supply names on the point. A bond to earth
+    leaves the two points apart, so it adds no name. `anchor` is the pin
     that keys the point's entry in the lock, for a derived or locked number.
     """
 

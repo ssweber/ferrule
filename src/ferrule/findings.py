@@ -11,6 +11,11 @@ from typing import Literal
 Level = Literal["error", "warning", "info", "hint"]
 
 
+def count(n: int, noun: str) -> str:
+    """Return *n* and *noun*, plural unless *n* is 1: `count(2, "error")` is "2 errors". "info" has no plural."""
+    return f"{n} {noun}" + ("" if n == 1 or noun == "info" else "s")
+
+
 @dataclass(frozen=True)
 class Where:
     """A line in a drawing file."""

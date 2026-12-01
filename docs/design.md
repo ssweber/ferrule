@@ -156,7 +156,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
-- **Bonding to earth.** The earth rail is any rail that a device's earth pin is pinned to, as in `PWS1.pin(Earth, PE)`, so `Rail` needs no earth option. A connection that joins another rail or supply output to the earth rail bonds it to earth, as on a grounded 0 V system. The build reports an info at the line that makes the join: "0vdc is bonded to PE." The point keeps the other name, so its wires are 0vdc, not PE. Two sources on one point that are not earth are a short, which is an error.
+- **Bonding to earth.** The earth rail is any rail that a device's earth pin is pinned to, as in `PWS1.pin(Earth, PE)`, so `Rail` needs no earth option. A connection that joins another rail or supply output to the earth rail bonds it to earth, as on a grounded 0 V system. The build reports an info at the line that makes each bond: "0vdc is bonded to PE." A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Two sources other than earth on one point are a short, which is an error.
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
 
@@ -333,7 +333,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Number written on a rail point | Warning | `R3.valve("7")` where the valve's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
-| Rail bonded to earth | Info | 0vdc joined to the earth rail: "0vdc is bonded to PE." Its wires stay 0vdc |
+| Rail bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE." Every wire keeps its name |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the message lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
 | Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1 |

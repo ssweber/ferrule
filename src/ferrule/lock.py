@@ -91,7 +91,7 @@ def read_lock(path: str | Path | None) -> Lock:
             "Correct the line. The build does not write the lock until it can read it.",
         )
         return lock
-    lock.lines, lock.numbers_line = _entry_lines(text)
+    lock.lines, top, lock.numbers_line = _entry_lines(text)
     numbers = data.pop("numbers", {})
     if not isinstance(numbers, dict):
         _report(
@@ -125,13 +125,19 @@ def read_lock(path: str | Path | None) -> Lock:
     if any(f.code == "lock-value" for f in lock.findings):
         # Adding to the file could repeat a key that the build skipped.
         lock.ok = False
-    for key in data:
+    for key, value in data.items():
+        fix = "Remove it, or update ferrule."
+        if key == "numbering":
+            fix = (
+                "The numbering format is set in the drawing file. Delete this line and "
+                f'write Project("Name", numbering="{value}") under the import.'
+            )
         _report(
             lock,
             "lock-unknown",
-            0,
+            top.get(key, 0),
             f"{path.name} has an entry {key!r}, which this version of ferrule does not read.",
-            "Remove it, or update ferrule.",
+            fix,
             level="warning",
         )
     return lock
@@ -210,9 +216,10 @@ def _insert(text: str, new: dict[str, str]) -> str:
     return "\n".join(lines[:at] + added + lines[at:]) + "\n"
 
 
-def _entry_lines(text: str) -> tuple[dict[str, int], int]:
-    """Return the line of each `[numbers]` key, and of the numbers table."""
+def _entry_lines(text: str) -> tuple[dict[str, int], dict[str, int], int]:
+    """Return the line of each `[numbers]` key, of each top-level key, and of the numbers table."""
     keys: dict[str, int] = {}
+    top: dict[str, int] = {}
     numbers = 0
     table = ""
     for n, line in enumerate(text.splitlines(), 1):
@@ -232,7 +239,9 @@ def _entry_lines(text: str) -> tuple[dict[str, int], int]:
             key = key.replace('\\"', '"').replace("\\\\", "\\")
         if table == "[numbers]":
             keys.setdefault(key, n)
-    return keys, numbers
+        elif table == "":
+            top.setdefault(key, n)
+    return keys, top, numbers
 
 
 def _entry(key: str, value: str) -> str:
