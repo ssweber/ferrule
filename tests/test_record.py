@@ -1,0 +1,338 @@
+"""Recording Tumbler, and the few mistakes that stop a record."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, TypeVar, assert_type
+
+import pytest
+
+import ferrule
+from ferrule import Device, Load, OptionError, RecordError, Ref, UnknownName
+from ferrule.context import _active
+from ferrule.project import Element, Endpoint, PowerBlock, WireBlock
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+
+def edit(line: int, old: str, new: str) -> str:
+    lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert old in lines[line - 1], f"tumbler.py:{line} no longer holds {old!r}"
+    lines[line - 1] = lines[line - 1].replace(old, new, 1)
+    return "".join(lines)
+
+
+def elements(block: WireBlock) -> list[Element]:
+    assert all(isinstance(e, Element) for e in block.header)
+    return [e for e in block.header if isinstance(e, Element)]
+
+
+T = TypeVar("T")
+
+
+def child(block: Any, index: int, kind: type[T]) -> T:
+    item = block.body[index]
+    assert isinstance(item, kind)
+    return item
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> ferrule.Project:
+    return ferrule.record(TUMBLER)
+
+
+def test_tumbler_records_without_findings(tumbler: ferrule.Project) -> None:
+    assert [str(f) for f in tumbler.findings] == []
+
+
+def test_tumbler_declarations(tumbler: ferrule.Project) -> None:
+    assert [loc.name for loc in tumbler.locations] == ["MainPanel", "HMIPanel", "Tumbler"]
+    assert [r.name for r in tumbler.rails] == ["L1", "L2", "L3", "PE"]
+    assert len(tumbler.devices) == 25
+    assert [(s.tag, s.location.name) for s in tumbler.strips] == [
+        ("TB1", "MainPanel"),
+        ("TB2", "MainPanel"),
+        ("TB3", "MainPanel"),
+        ("TB4", "MainPanel"),
+        ("TB1", "HMIPanel"),
+    ]
+    assert [c.tag for c in tumbler.cables] == ["cbl1", "cbl2", "eth1"]
+    c1 = tumbler.device("C1")
+    assert c1.location.name == "MainPanel"
+    assert c1.options == {"aux": "NO", "single_phase": False}
+    assert [d.tag for d in c1.fitted] == ["OL1"]
+    assert tumbler.device("OL1").host is c1
+    assert list(tumbler.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
+    assert tumbler.device("MTR2").leads == {"1": "WHT/BRN", "2": "BRN/WHT"}
+    assert tumbler.device("LS3").leads == {"1": "ORG/BRN", "2": "WHT/ORG"}
+
+
+def test_tumbler_sheets_in_order(tumbler: ferrule.Project) -> None:
+    assert [s.title for s in tumbler.sheets] == [
+        "AC Power",
+        "DC & TB Blocks",
+        "PLC",
+        "PLC - Therm Card",
+        "Control",
+        "HMI",
+        "Burner Loop",
+        "Cables",
+    ]
+    assert [s.tag for s in tumbler.sheets[1].show] == ["TB1", "TB2", "TB3"]
+    seqs = [s.seq for s in tumbler.sheets]
+    assert seqs == sorted(seqs)
+
+
+def test_tumbler_burner_loop_rows(tumbler: ferrule.Project) -> None:
+    burner = tumbler.sheets[6]
+    call_heat = burner.body[0]
+    assert isinstance(call_heat, PowerBlock)
+    assert [getattr(s, "name", None) for s in call_heat.sources] == ["CALL_HEAT"]
+    ls3 = call_heat.body[0]
+    assert isinstance(ls3, WireBlock)
+    assert [(e.text, e.labels) for e in elements(ls3)] == [("LS3", ("24",))]
+    assert ls3.where.line == 133
+    coil, inner = ls3.body
+    assert isinstance(coil, Endpoint)
+    assert (coil.verb, coil.element.text, coil.element.part) == ("load", "R4.coil", "coil")
+    assert isinstance(inner, WireBlock)
+    assert [(e.text, e.part, e.labels) for e in elements(inner)] == [
+        ("MTR2.speed", "speed", ("25",)),
+        ("~TS1", "contact", ("26",)),
+        ("~TS2", "contact", ()),
+    ]
+    assert child(inner, 0, Endpoint).element.text == "R3.call"
+
+
+def test_tumbler_named_points(tumbler: ferrule.Project) -> None:
+    names = [(p.name, p.line, p.where.line) for p in tumbler.points]
+    assert names == [
+        ("L10", 0, 92),
+        ("L11", 1, 92),
+        ("L12", 2, 92),
+        ("CALL_HEAT", 0, 122),
+        ("HORN", 0, 125),
+    ]
+    feed = child(child(tumbler.sheets[0], 2, PowerBlock), 0, WireBlock)
+    sub = child(feed, 1, PowerBlock)
+    assert sub.sources == list(tumbler.points[:2])
+
+
+def test_tumbler_pin_declarations(tumbler: ferrule.Project) -> None:
+    # A chained .pin() is placed on the line of its own call.
+    by_line = [(d.device.tag, d.pins, d.where.line) for d in tumbler.pin_decls]
+    assert ("R5-8", ("1", "2", "3", "4"), 42) in by_line
+    assert ("R5-8", ("13", "14", "15"), 43) in by_line
+    assert ("PLC1", ("GRD",), 36) in by_line
+    r58 = [d for d in tumbler.pin_decls if d.device.tag == "R5-8"]
+    assert all(d.jumpered for d in r58)
+    unused = [(d.device.tag, d.pins, d.where.line) for d in tumbler.unused_decls]
+    assert unused == [
+        ("PLC1", ("X7", "X8", "Y5", "Y6"), 39),
+        ("AI2", ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-"), 40),
+    ]
+
+
+def test_record_twice_gives_two_projects() -> None:
+    first = ferrule.record(TUMBLER)
+    second = ferrule.record(TUMBLER)
+    assert first is not second
+    assert len(first.devices) == len(second.devices) == 25
+    assert first.devices[0] is not second.devices[0]
+
+
+def test_record_leaves_imports_and_path_alone(tmp_path: Path) -> None:
+    (tmp_path / "parts_of_panel.py").write_text(
+        'from ferrule import *\nMAIN = Location("Main")\nwith MAIN:\n    LS1 = LimitSwitch("LS1")\n',
+        encoding="utf-8",
+    )
+    main = tmp_path / "main.py"
+    main.write_text("from parts_of_panel import *\n", encoding="utf-8")
+    path = list(sys.path)
+    first = ferrule.record(main)
+    second = ferrule.record(main)
+    assert [d.tag for d in first.devices] == [d.tag for d in second.devices] == ["LS1"]
+    assert "parts_of_panel" not in sys.modules
+    assert sys.path == path
+
+
+# ── what stops a record ────────────────────────────────────────────────
+
+
+def test_unknown_part_raises() -> None:
+    with pytest.raises(UnknownName) as caught:
+        ferrule.record(TUMBLER, source=edit(120, "load(C1)", "load(C1.coill)"))
+    assert caught.value.where.line == 120
+    assert "coil" in str(caught.value) and "poles" in str(caught.value)
+
+
+def test_unknown_pin_raises() -> None:
+    with pytest.raises(UnknownName) as caught:
+        ferrule.record(TUMBLER, source=edit(44, ".pin(Return, ACB)", '.pin("A3", ACB)'))
+    assert caught.value.where.line == 44
+    assert "A1" in str(caught.value) and "A2" in str(caught.value)
+
+
+def test_device_outside_location_raises() -> None:
+    with pytest.raises(RecordError) as caught:
+        ferrule.record(TUMBLER, source=edit(81, "", 'FU9 = Fuse("FU9")'))
+    assert caught.value.where.line == 81
+    assert "with MAIN:" in str(caught.value)
+
+
+def test_strip_outside_location_raises() -> None:
+    with pytest.raises(RecordError) as caught:
+        ferrule.record(TUMBLER, source=edit(81, "", 'TB9 = Strip("TB9")'))
+    assert caught.value.where.line == 81
+    assert "Declare it inside one" in str(caught.value)
+
+
+def test_wire_without_power_raises() -> None:
+    with pytest.raises(RecordError) as caught:
+        ferrule.record(TUMBLER, source=edit(98, "...", "with wire(LS1): sense(PLC1.x[7])"))
+    assert caught.value.where.line == 98
+    assert "with power(P24):" in str(caught.value)
+
+
+def test_bad_option_value_lists_the_allowed_values() -> None:
+    with pytest.raises(OptionError) as caught:
+        ferrule.record(TUMBLER, source=edit(24, "poles=3", "poles=4"))
+    assert isinstance(caught.value, TypeError)
+    assert caught.value.where.line == 24
+    assert "poles must be one of 1, 2, 3" in str(caught.value)
+
+
+def test_bad_click_part_lists_the_known_parts() -> None:
+    with pytest.raises(OptionError) as caught:
+        ferrule.record(TUMBLER, source=edit(40, 'part="C0-04THM"', 'part="C0-08THM"'))
+    assert "'C0-10DD2E-D', 'C0-04THM'" in str(caught.value)
+
+
+def test_unknown_option_is_a_type_error() -> None:
+    with pytest.raises(TypeError, match="pole"):
+        ferrule.record(TUMBLER, source=edit(24, "poles=3", "pole=3"))
+
+
+# ── device types ───────────────────────────────────────────────────────
+
+
+def test_part_named_like_a_device_method_is_refused() -> None:
+    with pytest.raises(TypeError, match="Rename the part"):
+
+        @dataclass(kw_only=True)
+        class Bad(Device):
+            pin = Load("A1", "A2")  # ty: ignore[incompatible-attribute-override]
+
+
+def test_option_and_part_can_share_a_name(tumbler: ferrule.Project) -> None:
+    c1 = tumbler.device("C1")
+    assert c1.options["aux"] == "NO"
+    assert "aux" in c1.parts
+
+
+def test_unconfirmed_labels_are_marked(tumbler: ferrule.Project) -> None:
+    assert not tumbler.device("PWS1").pins["PE"].confirmed
+    assert not tumbler.device("HMI1").pins["ETH"].confirmed
+    assert tumbler.device("C1").pins["54"].confirmed
+    spares = [n for n, p in tumbler.device("T1").pins.items() if p.spare]
+    assert spares == ["240v-7", "2", "115v-4"]
+
+
+def test_as_names_on_shared_and_split_with_statements(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        """\
+from ferrule import *
+MAIN = Location("Main")
+P24 = Rail("P24")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1")
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as A, wire(LS2) as B, wire(R1.contact):
+            ...
+        with wire(
+            LS2,
+        ) as (C,):
+            ...
+    with power(A, B, C):
+        load(R1)
+""",
+        encoding="utf-8",
+    )
+    project = ferrule.record(path)
+    assert [(p.name, p.where.line) for p in project.points] == [("A", 10), ("B", 10), ("C", 12)]
+    # The third item has no `as` and nothing in its body.
+    assert [(f.code, f.where.line) for f in project.findings] == [("open-wire", 10)]
+
+
+def test_record_forgets_only_what_it_imported(tmp_path: Path) -> None:
+    lib = tmp_path / "lib" / "helper_pkg"
+    lib.mkdir(parents=True)
+    (lib / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "decl.py").write_text(
+        'from ferrule import *\nMAIN = Location("Main")\nwith MAIN:\n    LS1 = LimitSwitch("LS1")\n',
+        encoding="utf-8",
+    )
+    main = tmp_path / "main.py"
+    main.write_text("import helper_pkg\nfrom decl import *\n", encoding="utf-8")
+    sys.path.insert(0, str(tmp_path / "lib"))
+    sys.path.insert(0, str(tmp_path))
+    try:
+        import decl  # records into the ambient project
+        import helper_pkg
+
+        project = ferrule.record(main)
+        # A module that declares nothing stays, as an installed ferrule must.
+        assert sys.modules["helper_pkg"] is helper_pkg
+        # A sheet file imported before runs again, into the record's project.
+        assert [d.tag for d in project.devices] == ["LS1"]
+        assert "decl" not in sys.modules
+        assert decl.LS1 is not None
+    finally:
+        sys.path.remove(str(tmp_path / "lib"))
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("helper_pkg", None)
+
+
+# ── options that build a part of the same name ─────────────────────────
+
+
+@pytest.fixture
+def declaring() -> Iterator[ferrule.Project]:
+    project = ferrule.Project("test")
+    token = _active.set(project)
+    try:
+        with ferrule.Location("Main"):
+            yield project
+    finally:
+        _active.reset(token)
+
+
+def test_option_value_builds_the_part_and_the_name_means_the_part(
+    declaring: ferrule.Project,
+) -> None:
+    c1 = ferrule.Contactor("C1", aux="NO")
+    aux = assert_type(c1.aux, Ref)
+    assert aux.part == "aux"
+    assert declaring.device("C1").options["aux"] == "NO"
+    cb1 = ferrule.Breaker("CB1", poles=2)
+    assert assert_type(cb1.poles, Ref).part == "poles"
+    assert list(declaring.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2"]
+
+
+def test_option_without_its_part_has_no_part(declaring: ferrule.Project) -> None:
+    c1 = ferrule.Contactor("C1")
+    assert declaring.device("C1").options["aux"] is None
+    with pytest.raises(UnknownName, match="no part 'aux'"):
+        c1.aux  # noqa: B018
+
+
+def test_required_option_must_be_given(declaring: ferrule.Project) -> None:
+    with pytest.raises(TypeError, match="poles"):
+        ferrule.Breaker("CB1")  # Type checkers accept this. The runtime refuses it.
