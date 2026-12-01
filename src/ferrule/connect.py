@@ -142,8 +142,8 @@ class Collected:
     devices that a row, a `.pin()`, a cable or mounting uses. `ports` holds
     the pin nodes that a cable joins. `unresolved` holds the pin nodes next to
     a part that the pass could not resolve, so that one mistake is not
-    reported again as unconnected pins. `earth` holds the rail nodes that an
-    earth pin is pinned to. `effective` maps a declaration's id to the pins
+    reported again as unconnected pins. `earth` holds the earth rails: the
+    rail nodes that an earth pin is pinned to and no supply feeds. `effective` maps a declaration's id to the pins
     it connects once labels have overridden its pin functions.
     """
 
@@ -204,11 +204,6 @@ class _Collector:
             )
         for decl in project.pin_decls:
             out.effective[id(decl)] = effective_pins(project, decl)
-            # A rail that an earth pin is pinned to is the earth rail.
-            if isinstance(decl.target, Rail) and any(
-                decl.device.pins[name].function == "Earth" for name in decl.pins
-            ):
-                out.earth.add(self.rails[id(decl.target)])
         self.declared = {
             (id(decl.device), name)
             for decl in project.pin_decls
@@ -236,7 +231,29 @@ class _Collector:
                     self.out.used.add(id(end.device))
                     for name in end.device.parts[end.part].pin_names:
                         self.out.ports.add(self.out.pin(end.device, name))
+        self.out.earth = self._earth()
         return self.out
+
+    def _earth(self) -> set[int]:
+        """Return the earth rails: the rails that earth pins are pinned to and no supply feeds.
+
+        A rail that a pin function other than Earth is pinned to carries a
+        supply, such as a 0 V rail that coils return to. An earth pin pinned
+        to it is on a supply, which a check reports.
+        """
+        project = self.project
+        earth: set[int] = set()
+        fed: set[int] = set()
+        for decl in project.pin_decls:
+            if not isinstance(decl.target, Rail):
+                continue
+            rail = self.rails[id(decl.target)]
+            pins = decl.device.pins
+            if any(pins[name].function == "Earth" for name in decl.pins):
+                earth.add(rail)
+            if any(pins[name].function != "Earth" for name in decl.function_pins):
+                fed.add(rail)
+        return earth - fed
 
     # ── nodes and connections ───────────────────────────────────────────
 

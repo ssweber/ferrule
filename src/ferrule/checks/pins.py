@@ -106,7 +106,7 @@ def link_left_out(model: Model) -> list[Finding]:
             level="hint",
         )
         for link in model.links
-        if not link.fitted and link.decl is not None
+        if not link.fitted and link.decl is not None and not link.lost
     ]
 
 

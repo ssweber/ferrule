@@ -110,6 +110,12 @@ CHECKS = [
         "Remove V1 from the .pin(), or change the connection to 24vdc.",
     ),
     ("number-two-points", 106, [(106, 'LS2("2")', 'LS2("1")')], "its own number"),
+    (
+        "earth-on-supply",
+        38,
+        [(40, "Earth:                       PE", "Earth:                       P0V")],
+        "Pin it to PE.",
+    ),
     ("number-no-wire", 88, [(88, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "Remove the number"),
     ("unused-connected", 41, [(41, '.unused("X7",', '.unused("X1", "X7",')], "Remove X1"),
     # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
@@ -802,20 +808,64 @@ def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Pa
     assert ("PE", "HMI1:1") not in [(w.start, w.end) for w in built.wires]
 
 
-def test_a_label_that_takes_a_functions_only_pin_is_on_two_points(tmp_path: Path) -> None:
-    # HMI1's only earth pin is 3. Pinning 3 to P0V would silently drop its PE connection.
+def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path: Path) -> None:
+    # HMI1's only earth pin is 3. The two .pin()s disagree, so neither stands.
     text = BOND.replace(
         '.pin({Return: P0V, Earth: PE}).unused("ETH")',
-        '.pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")',
+        '.pin({Return: P0V, Earth: PE}) \\\n        .pin("3", P0V).unused("ETH")',
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "pin-two-points", path, 7)
-    assert finding.message == (
-        'HMI1.pin("3", ...) puts HMI1:3 on P0V, and HMI1:3 is already connected to PE.'
+    messages = sorted(
+        (f.where.line, f.message) for f in built.findings if f.code == "pin-two-points"
     )
-    wires = [(w.number, w.start, w.end) for w in built.wires]
-    assert ("PE", "PE", "HMI1:3") in wires
-    assert ("P0V", "P0V", "HMI1:3") not in wires
+    assert messages == [
+        (
+            7,
+            "HMI1.pin(Earth, ...) puts HMI1:3 on PE, and the .pin() at panel.py:8 puts it on "
+            "P0V, so the build connects it to neither.",
+        ),
+        (
+            8,
+            'HMI1.pin("3", ...) puts HMI1:3 on P0V, and the .pin() at panel.py:7 puts it on '
+            "PE, so the build connects it to neither.",
+        ),
+    ]
+    assert "HMI1:3" not in [end for w in built.wires for end in (w.start, w.end)]
+    assert "unconnected-pin" not in [f.code for f in built.findings]
+
+
+def test_an_earth_pin_on_a_supply_output_is_an_error(tmp_path: Path) -> None:
+    text = BOND.replace("{Return: P0V, Earth: PE}", "{Return: P0V, Earth: P0V}")
+    path, built = build_text(tmp_path, text, "panel.py")
+    assert codes(built) == [("earth-bond", 5), ("earth-on-supply", 7)]
+    finding = found(built.findings, "earth-on-supply", path, 7)
+    assert finding.message == (
+        "HMI1:3 is an earth pin, and this connection puts it on P0V, which a supply feeds."
+    )
+    assert finding.fix.startswith("Pin it to PE.")
+
+
+EARTH_ON_0V = """\
+from ferrule import *
+MAIN = Location("Main")
+P24, P0V, PE = Rail("P24"), Rail("P0V"), Rail("PE")
+with MAIN:
+    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", P0V)
+    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
+    HMI1 = HMI("HMI1").pin({Return: P0V, Earth: P0V}).unused("ETH")
+with Sheet("S"):
+    with power(P24): load(R1)
+    with power(P24): load(HMI1)
+"""
+
+
+def test_an_earth_pin_on_a_0v_rail_does_not_make_it_earth(tmp_path: Path) -> None:
+    # Coils return to P0V, so a supply feeds it: the earth pin is the mistake, and
+    # pinning the supply's 0 V output to P0V joins two sources rather than bonding them.
+    path, built = build_text(tmp_path, EARTH_ON_0V, "panel.py")
+    assert codes(built) == [("two-sources", 5), ("earth-on-supply", 7)]
+    assert built.bonds == []
+    assert found(built.findings, "earth-on-supply", path, 7).fix.startswith("Pin it to PE.")
 
 
 def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) -> None:

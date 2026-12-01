@@ -30,7 +30,13 @@ from ferrule.checks.pins import (
     unconnected_pins,
     unused_connected,
 )
-from ferrule.checks.points import bypassed, conflicting_pins, earth_bonds, two_sources
+from ferrule.checks.points import (
+    bypassed,
+    conflicting_pins,
+    earth_bonds,
+    earth_on_supply,
+    two_sources,
+)
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -50,6 +56,7 @@ CHECKS: tuple[Check, ...] = (
     name_two_points,
     numbering,
     two_sources,
+    earth_on_supply,
     earth_bonds,
     bypassed,
     device_unused,

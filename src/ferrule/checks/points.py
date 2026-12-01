@@ -1,4 +1,4 @@
-"""Checks on points: shorts, bonds, pins put on two points, and bypassed parts."""
+"""Checks on points: shorts, earth, pins put on two points, and bypassed parts."""
 
 from __future__ import annotations
 
@@ -27,6 +27,39 @@ def two_sources(model: Model) -> list[Finding]:
                 "Connect it to one of them only. Each source needs its own point.",
             )
         )
+    return found
+
+
+def earth_on_supply(model: Model) -> list[Finding]:
+    """Report each earth pin on a point that a supply feeds: earth pins land on the earth rail.
+
+    A point that holds an earth rail is left to `two_sources`: its earth
+    pins are where they belong, and the short is the mistake.
+    """
+    nodes = model.collected.nodes
+    earth = sorted((nodes[n] for n in model.collected.earth), key=lambda n: n.key)
+    rail = earth[0].text if earth else "PE"
+    found = []
+    for point in model.points:
+        if not point.sources or set(point.sources) & model.collected.earth:
+            continue
+        supply = point.name or source_text(model, point.sources[0])
+        for node in point.nodes:
+            item = nodes[node]
+            if item.device is None or item.device.pins[item.pin or ""].function != "Earth":
+                continue
+            reach = [c for c in model.connections if node in (c.a, c.b)]
+            where = min(reach, key=lambda c: c.order).where if reach else point.where
+            found.append(
+                finding(
+                    "earth-on-supply",
+                    where,
+                    f"{item.text} is an earth pin, and this connection puts it on {supply}, "
+                    "which a supply feeds.",
+                    f"Pin it to {rail}. To bond a supply to earth, pin the supply's own pin "
+                    f'to the earth rail, as in .pin("-", {rail}).',
+                )
+            )
     return found
 
 
@@ -67,6 +100,15 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             f"feeds it from {model.text(row.a)}.",
             f"Start the row from {target}, or pin the contact's other side.",
         )
+    if conflict.cause == "cut":
+        return finding(
+            "linked-apart",
+            decl.where,
+            f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target} through "
+            f"{conflict.other}, and {conflict.other} is not on {target}, so the jumper no longer "
+            f"reaches {pin}.",
+            f"Jumper {name} to {target} another way, or put {conflict.other} back on {target}.",
+        )
     cause, change = _cause(conflict)
     if conflict.kind == "linked-apart":
         return finding(
@@ -77,6 +119,15 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             f"Leave {name} out of the jumpered pins, or {change} to {target}.",
         )
     written = decl.what if name in decl.function_pins else f'"{name}"'
+    if conflict.cause == "pin":
+        return finding(
+            "pin-two-points",
+            decl.where,
+            f"{device}.pin({written}, ...) puts {pin} on {target}, and the .pin() at "
+            f"{conflict.cause_where} puts it on {conflict.other}, so the build connects it "
+            "to neither.",
+            f"Put {pin} on one point: remove {name} from one of the two .pin()s.",
+        )
     return finding(
         "pin-two-points",
         decl.where,
@@ -94,6 +145,8 @@ def _cause(conflict: Conflict) -> tuple[str, str]:
         return "the single-phase jumper", "move the jumpered pins"
     if conflict.cause == "pin":
         return f"the .pin() at {conflict.cause_where}", "change that .pin()"
+    if conflict.cause == "supply":
+        return "the supply's name", "name the supply output"
     return "a row", "move the row"
 
 

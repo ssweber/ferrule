@@ -28,7 +28,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Literal
 
-from ferrule.connect import DRAWN, Collected, Connection, Label, run_connections
+from ferrule.connect import DRAWN, Collected, Connection, Label, Run, run_connections
 from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact
@@ -42,8 +42,8 @@ _DIGITS = "0123456789"
 class Claim:
     """A connection that puts *pin* on the point of *far*.
 
-    `rank` orders claims that disagree: 0 for a connection that the drawing
-    makes, 1 for a `.pin()` by pin function, 2 for a `.pin()` by label.
+    `rank` is 0 for a connection that the drawing makes and 1 for a `.pin()`.
+    The drawing stands over a `.pin()` that disagrees with it.
     """
 
     pin: int
@@ -124,12 +124,17 @@ class ModelWire:
 
 @dataclass(frozen=True)
 class ModelLink:
-    """A supplied link between two adjacent pins of a device, and the `.pin()` that covers it."""
+    """A supplied link between two adjacent pins of a device, and the `.pin()` that covers it.
+
+    `lost` is True when the build took one of the two pins out of that
+    `.pin()`, which a finding already reports.
+    """
 
     device: str
     pins: tuple[str, str]
     fitted: bool
     decl: PinDecl | None
+    lost: bool = False
 
 
 @dataclass
@@ -195,15 +200,18 @@ class Model:
 
 
 def is_bond(collected: Collected, c: Connection) -> bool:
-    """Say whether *c* bonds a source to the earth rail: one end is earth, the other a source."""
-    a, b = collected.nodes[c.a], collected.nodes[c.b]
+    """Say whether *c* bonds a supply to earth: one end is the earth rail, the other a Source pin.
 
-    def source(index: int) -> bool:
+    Only a supply's own pin is bonded, as in `PWS1.pin("-", PE)`. A rail or
+    any other pin that a connection joins to the earth rail is on its point.
+    """
+
+    def supply_pin(index: int) -> bool:
         node = collected.nodes[index]
-        return node.source or node.kind == "supply"
+        return node.kind == "pin" and node.source
 
-    return (a.index in collected.earth and source(b.index)) or (
-        b.index in collected.earth and source(a.index)
+    return (c.a in collected.earth and supply_pin(c.b)) or (
+        c.b in collected.earth and supply_pin(c.a)
     )
 
 
@@ -238,10 +246,12 @@ class _Resolver:
         self.conflicts: list[Conflict] = []
         self.lost: dict[int, set[str]] = {}
         self.unresolved = set(collected.unresolved)
+        self.claims: dict[int, list[Claim]] = {}
 
     def run(self) -> Model:
         col = self.col
         galvanic = [c for c in col.connections if not is_bond(col, c)]
+        self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
         uf = _UnionFind(len(self.nodes))
@@ -295,36 +305,70 @@ class _Resolver:
             target = run.target if run is not None else c.a
             ends = (c.a, c.b) if c.kind == "link" else (c.b,)
             for pin in ends:
-                name = self.nodes[pin].pin
-                rank = 1 if name in decl.function_pins else 2
-                claims.setdefault(pin, []).append(Claim(pin, target, c, rank))
+                claims.setdefault(pin, []).append(Claim(pin, target, c, 1))
         return claims
 
     def _resolve_conflicts(self, galvanic: list[Connection]) -> None:
-        """Leave out each `.pin()` claim that disagrees with the drawing or a stronger `.pin()`."""
-        for pin, claims in self._claims(galvanic).items():
-            if all(c.rank == 0 for c in claims) or len({c.far for c in claims}) < 2:
-                continue
-            # Leave out the pin and every .pin() that claims it, so that a .pin() can't
-            # agree with itself through its other pins, such as the feed of a jumpered run.
-            decls = {id(c.connection.decl) for c in claims if c.rank}
-            uf = _UnionFind(len(self.nodes))
-            for c in galvanic:
-                if pin not in (c.a, c.b) and id(c.decl) not in decls:
-                    uf.union(c.a, c.b)
-            groups: dict[int, list[Claim]] = {}
-            for claim in claims:
-                groups.setdefault(uf.find(claim.far), []).append(claim)
-            if len(groups) < 2:
-                continue
-            best = min(c.rank for c in claims)
-            top = {root for root, group in groups.items() if any(c.rank == best for c in group)}
-            winners = top if best == 0 or len(top) == 1 else set()
-            self._lose(pin, groups, winners, uf)
+        """Leave out each `.pin()` claim that disagrees with the drawing or with another `.pin()`.
+
+        A pin is contested when a `.pin()` claims it and its claims name more
+        than one place. Each contested pin is judged by the drawing and by the
+        `.pin()`s that claim no contested pin, so two wrong `.pin()`s can't
+        vouch for each other. A pin that agrees is no longer contested, and
+        its `.pin()`s count again. This repeats until nothing changes.
+        """
+        claims = self.claims
+        contested = {
+            pin
+            for pin, found in claims.items()
+            if any(c.rank for c in found) and len({c.far for c in found}) > 1
+        }
+        while True:
+            groups = {pin: self._groups(pin, claims[pin], contested, galvanic) for pin in contested}
+            agreed = {pin for pin, (found, _) in groups.items() if len(found) < 2}
+            if not agreed:
+                break
+            contested -= agreed
+        for pin in sorted(contested, key=lambda n: self.nodes[n].key):
+            found, uf = groups[pin]
+            drawn = {root for root, group in found.items() if any(c.rank == 0 for c in group)}
+            self._lose(pin, found, drawn, uf)
+
+    def _groups(
+        self, pin: int, claims: list[Claim], contested: set[int], galvanic: list[Connection]
+    ) -> tuple[dict[int, list[Claim]], _UnionFind]:
+        """Return the claims on *pin* grouped by the point that the evidence puts their far end on.
+
+        The evidence is every connection that does not touch *pin* and does not
+        come from a `.pin()` that claims a contested pin.
+        """
+        barred = {
+            id(c.connection.decl)
+            for other in contested
+            for c in self._claims_on(other)
+            if c.rank
+        }
+        uf = _UnionFind(len(self.nodes))
+        for c in galvanic:
+            if pin not in (c.a, c.b) and id(c.decl) not in barred:
+                uf.union(c.a, c.b)
+        found: dict[int, list[Claim]] = {}
+        for claim in claims:
+            found.setdefault(uf.find(claim.far), []).append(claim)
+        return found, uf
+
+    def _claims_on(self, pin: int) -> list[Claim]:
+        return self.claims.get(pin, [])
 
     def _lose(
         self, pin: int, groups: dict[int, list[Claim]], winners: set[int], uf: _UnionFind
     ) -> None:
+        """Leave out the `.pin()` claims on *pin* outside the *winners* groups, and report them.
+
+        The winners are the groups that the drawing puts the pin in. With
+        none, every `.pin()` on the pin disagrees with another, and none
+        stands.
+        """
         kept = [c for root in winners for c in groups[root]]
         losing = [c for root, group in groups.items() if root not in winners for c in group]
         decls: dict[int, Claim] = {}
@@ -338,16 +382,17 @@ class _Resolver:
             assert claim.connection.decl is not None
             self.lost.setdefault(id(claim.connection.decl), set()).add(name)
         self.unresolved.add(pin)
+        ordered = sorted(decls.values(), key=lambda c: _place(c.connection.where))
+        if not winners:
+            # Each .pin() is reported against another one that disagrees with it.
+            for claim in ordered:
+                root = uf.find(claim.far)
+                other = next(c for c in ordered if uf.find(c.far) != root)
+                self._conflict(pin, claim, self._describe(uf, [other]), "pin", other)
+            return
         # A row that lands on the fed side is to blame only when no .pin() agrees with it.
         alone = all(c.rank == 0 for c in kept)
         fed_rows = [c.connection for c in kept if c.connection.fed and alone]
-        ordered = sorted(decls.values(), key=lambda c: _place(c.connection.where))
-        if not winners:
-            # Equal .pin()s disagree. The first one written is the one the others contradict.
-            first = ordered[0]
-            for claim in ordered[1:]:
-                self._conflict(pin, claim, self._describe(uf, [first]), "pin", first)
-            return
         other = self._describe(uf, kept)
         for row in {id(r.where): r for r in fed_rows}.values():
             decl = ordered[0].connection.decl
@@ -399,9 +444,31 @@ class _Resolver:
             lost = self.lost.get(id(run.decl), set())
             run_pins[id(run.decl)] = tuple(p for p in run.pins if p not in lost)
             if lost:
-                standing += run_connections(self.col, run, run_pins[id(run.decl)])
+                rebuilt = run_connections(self.col, run, run_pins[id(run.decl)])
+                standing += rebuilt
+                self._cut(run, rebuilt, lost)
         standing.sort(key=lambda c: c.order)
         return standing, run_pins
+
+    def _cut(self, run: Run, rebuilt: list[Connection], lost: set[str]) -> None:
+        """Report each pin of *run* that the jumper no longer reaches from its feed."""
+        reached = {c.b for c in rebuilt if c.kind == "feed"}
+        links = [c for c in rebuilt if c.kind == "link"]
+        grew = True
+        while grew:
+            grew = False
+            for c in links:
+                if (c.a in reached) != (c.b in reached):
+                    reached |= {c.a, c.b}
+                    grew = True
+        rec = run.decl.device
+        gone = ", ".join(
+            self.text(self.col.pin(rec, name)) for name in sorted(lost, key=run.group.index)
+        )
+        for name in run.pins:
+            node = self.col.pin(rec, name)
+            if name not in lost and node not in reached:
+                self.conflicts.append(Conflict("linked-apart", node, run.decl, gone, "cut"))
 
     # ── wires and points ────────────────────────────────────────────────
 
@@ -501,7 +568,7 @@ class _Resolver:
                     ),
                     hits=tuple(sorted(hits, key=lambda h: self.lock.lines.get(h[0], 0))),
                     first_wire=first_wire.get(root),
-                    as_names=tuple(dict.fromkeys(names.get(root, []))),
+                    as_names=tuple(sorted(set(names.get(root, [])))),
                 )
             )
         return points, point_of
@@ -536,7 +603,8 @@ class _Resolver:
                 for a, b in zip(group, group[1:], strict=False):
                     decl = covers.get((id(rec), a)) or covers.get((id(rec), b))
                     on = (id(rec), frozenset((a, b))) in fitted
-                    links.append(ModelLink(rec.tag, (a, b), on, decl))
+                    gone = self.lost.get(id(decl), set()) if decl is not None else set()
+                    links.append(ModelLink(rec.tag, (a, b), on, decl, bool({a, b} & gone)))
         return links
 
     def _lock_node(self, key: str) -> int | None:
@@ -554,7 +622,8 @@ def _place(where: Where) -> tuple[str, int]:
 def _cause(claims: list[Claim]) -> tuple[str, Where | None]:
     """Return what put a pin on its point, from the claims that stand, and where for a `.pin()`."""
     kinds = [c.connection.kind for c in claims]
-    for kind, cause in (("row", "row"), ("or", "row"), ("mount", "mount"), ("jumper", "jumper")):
+    pairs = (("row", "row"), ("or", "row"), ("mount", "mount"), ("jumper", "jumper"))
+    for kind, cause in (*pairs, ("supply", "supply")):
         if kind in kinds:
             return cause, None
     first = min(claims, key=lambda c: _place(c.connection.where))
