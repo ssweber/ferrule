@@ -81,6 +81,8 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 23 | Comms as pin-to-pin calls; cable drawings via WireViz. *Amended by #54: cables with port ends.* | A comms sub-language | Not power paths; WireViz already does harnesses well. |
 | 62 | A device mounted on another (an overload on its contactor) is `fitted=` to it but keeps its own tag; the point the mounting makes has no wire and no number | A separate keyword for series mounting; numbering the junction | Sam. Both spikes numbered C1→OL1 junctions that have no wire. |
 | 63 | The second positional argument is the description; the catalog part is `part=`, which also picks the pins of family types (`Click(..., part="C0-10DD2E-D")`) | A model as the second argument for some types | Sam. One meaning everywhere; the description is what the drawing prints under the tag. |
+| 64 | Each I/O card is its own device, listed in the rack's `slots=[...]`; rows use the rack's addresses (`PLC1.x[101]`); commons are pinned on the card | One rack device with dotted card pins (`"x1.C1..C4"`) | Sam. Each card is a BOM line with its own commons and supply pins; the lift's rack needed invented syntax without it. |
+| 65 | Ports have numbered pins; a cordset is a `Cable` between two ports that joins pins by number; factory-wired parts fix their internal joins and cores; unused factory cores are spares; the build derives each row's physical route and reports a row no route can carry | Cordsets as wires with numbers; plug joins written in rows; labelling unused cores | The lift's sensors plug through cordsets into an M12 block. WireViz needed invented labels (loose1, loose2) for cores the block provides but nothing uses. |
 
 ## Calculation vs judgement
 

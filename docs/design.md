@@ -104,6 +104,8 @@ with power(VFD1.ao1, VFD1.acm):   sense(AI1.ch[2])     # 0-10 V from a VFD
 
 Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`; which core carries which point is derived and kept in the lock. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
 
+**Connectors and cordsets.** A port is a connector with numbered pins (an M12 4-pin: 1 +V, 2, 3 0 V, 4). A cordset is a cable whose ends are two ports, and it joins their pins by number: `Cable("cs1", "M12 cordset", ends=(PRS1.m12, DB1.port[1]))`. Plug joins have no wire, number or terminal. A factory-wired part (an M12 distribution block with its homerun) defines its internal joins in its device type, so it fixes which homerun core carries which port pin; the lock can't reassign them. Cores the part provides but nothing uses are spares and need no label. Rows still say what connects to what (`with wire(PRS1): sense(PLC1.x[104])`); the build finds the physical route through plugs, blocks and cores, and reports a row that no route can carry.
+
 ## 3. Vocabulary
 
 | Kind | Words |
@@ -336,7 +338,7 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 
 ## 11. Relationship to pyrung and uniwire
 
-- **PLC racks:** `Click("PLC", cpu=..., slots=[...])` derives I/O addresses (`PLC.x[102]`, `PLC.y[401]`) and each module's groups and commons from the slot list. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
+- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", P0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
 - **pyrung:** shares the condition algebra (`~`, `Or`, `And`) and the I/O objects (`x[1]`, `y[1]`). The I/O list is checked both ways: wired but unused in logic, used in logic but not wired. Future: simulate the machine across both (door closes → X1 → logic → Y1 → relay → contactor → aux back on X5).
 - **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
 - **WireViz:** cable harness drawings.
