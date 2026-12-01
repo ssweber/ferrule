@@ -873,7 +873,7 @@ with Sheet("S"):
 # The same mistakes, with every pin named by its label.
 EARTH_ON_0V_LABELS = EARTH_ON_0V.replace(
     'ControlRelay("R1").pin(Return, P0V)', 'ControlRelay("R1").pin("A2", P0V)'
-).replace('.pin({Return: P0V, Earth: P0V})', '.pin("2", P0V).pin("3", P0V)')
+).replace(".pin({Return: P0V, Earth: P0V})", '.pin("2", P0V).pin("3", P0V)')
 
 
 @pytest.mark.parametrize("text", [EARTH_ON_0V, EARTH_ON_0V_LABELS], ids=["functions", "labels"])

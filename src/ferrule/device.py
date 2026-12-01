@@ -506,8 +506,11 @@ def _key_text(key: Any) -> str:
         return key.name
     if isinstance(key, tuple):
         return "(" + ", ".join(_key_text(k) for k in key) + ")"
+    # Written with double quotes, as the drawing file writes them.
     if isinstance(key, Pin):
-        return repr(key.name)
+        return f'"{key.name}"'
+    if isinstance(key, str):
+        return f'"{key}"'
     return repr(key)
 
 

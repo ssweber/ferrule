@@ -177,6 +177,8 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             f"Jumper {name} to {target} another way, or put {conflict.other} back on {target}.",
         )
     cause, change = _cause(conflict)
+    # Another .pin()'s point is named as that .pin() writes it.
+    other = target_text(conflict.by) if conflict.by is not None else conflict.other
     if conflict.kind == "linked-apart":
         # Two .pin()s that disagree leave the pin on neither point.
         neither = ", so the build connects it to neither" if conflict.cause == "pin" else ""
@@ -184,7 +186,7 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             "linked-apart",
             decl.where,
             f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target}, and "
-            f"{cause} puts {pin} on {conflict.other}{neither}.",
+            f"{cause} puts {pin} on {other}{neither}.",
             f"Leave {name} out of the jumpered pins, or {change} to {target}.",
         )
     written = decl.what if name in decl.function_pins else f'"{name}"'
@@ -193,7 +195,7 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             "pin-two-points",
             decl.where,
             f"{device}.pin({written}, ...) puts {pin} on {target}, and the .pin() at "
-            f"{conflict.cause_where} puts it on {conflict.other}, so the build connects it "
+            f"{conflict.cause_where} puts it on {other}, so the build connects it "
             "to neither.",
             f"Put {pin} on one point: remove {name} from one of the two .pin()s.",
         )

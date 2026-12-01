@@ -45,7 +45,7 @@ class Claim:
     """A connection that puts *pin* on the point of *far*.
 
     `rank` is 0 for a connection that the drawing makes and 1 for a `.pin()`.
-    The drawing stands over a `.pin()` that disagrees with it.
+    When a `.pin()` disagrees with the drawing, the drawing wins.
     """
 
     pin: int
@@ -59,9 +59,10 @@ class Conflict:
     """A `.pin()` that the build left out, because it puts a pin on another point.
 
     `kind` is the finding it becomes. `other` names the point that the pin
-    stays on, or the point of the `.pin()` that stands against it. `cause`
-    says what put the pin there: `"row"`, `"mount"`, `"jumper"` or `"pin"`,
-    with `cause_where` for a `.pin()`. For `"symmetric-fed"`, `row` is the
+    stays on, or the point of the `.pin()` that disagrees with it. `cause`
+    says what put the pin there: `"row"`, `"mount"`, `"jumper"`, `"supply"`
+    or `"pin"`, with `cause_where` and `by` for a `.pin()`. `"cut"` marks a
+    pin that its jumpered run no longer reaches. For `"symmetric-fed"`, `row` is the
     row that lands on the side the `.pin()` feeds.
     """
 
@@ -72,6 +73,7 @@ class Conflict:
     cause: str
     cause_where: Where | None = None
     row: Connection | None = None
+    by: PinDecl | None = None
 
 
 @dataclass(eq=False)
@@ -363,8 +365,8 @@ class _Resolver:
         """Leave out the `.pin()` claims on *pin* outside the *winners* groups, and report them.
 
         The winners are the groups that the drawing puts the pin in. With
-        none, every `.pin()` on the pin disagrees with another, and none
-        stands.
+        none, every `.pin()` on the pin disagrees with another, and none is
+        kept.
         """
         kept = [c for root in winners for c in groups[root]]
         losing = [c for root, group in groups.items() if root not in winners for c in group]
@@ -412,16 +414,28 @@ class _Resolver:
         assert decl is not None
         kind = "linked-apart" if id(decl) in self.runs else "pin-two-points"
         where = by.connection.where if isinstance(by, Claim) else by
-        self.conflicts.append(Conflict(kind, pin, decl, other, cause, cause_where=where))
+        other_decl = by.connection.decl if isinstance(by, Claim) else None
+        self.conflicts.append(
+            Conflict(kind, pin, decl, other, cause, cause_where=where, by=other_decl)
+        )
 
     def _describe(self, uf: _UnionFind, claims: list[Claim]) -> str:
-        """Return the name of the point that *claims* put a pin on: a rail's name, else a pin."""
+        """Return the name of the point that *claims* put a pin on.
+
+        That is a rail's or supply's name, else a name that `as` gave it, else
+        its first pin.
+        """
         roots = {uf.find(c.far) for c in claims}
         named = [
             n for n in self.nodes if n.kind in ("rail", "supply") and uf.find(n.index) in roots
         ]
         if named:
             return min(named, key=lambda n: (n.kind != "rail", n.key)).text
+        names = sorted(
+            point.name for point, node in self.col.bound if point.name and uf.find(node) in roots
+        )
+        if names:
+            return names[0]
         return min((self.nodes[c.far] for c in claims), key=lambda n: n.key).text
 
     def text(self, node: int) -> str:

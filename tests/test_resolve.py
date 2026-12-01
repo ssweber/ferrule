@@ -19,8 +19,10 @@ from test_build import (
     BOND,
     CHECKS,
     EARTH_ON_0V,
+    EARTH_ON_0V_LABELS,
     MOUNT,
     ROWS,
+    SHIELD,
     SINGLE,
     build_text,
     codes,
@@ -193,6 +195,15 @@ ORDERS = {
     "jumpered run cut in the middle": tumbler(CUT),
     "earth pin on a supply output": BOND.replace("Earth: PE}", "Earth: P0V}"),
     "earth pin on a 0 V rail": EARTH_ON_0V,
+    "earth pin on a 0 V rail, by label": EARTH_ON_0V_LABELS,
+    "earth pin on a line": BOND.replace("Earth: PE}", "Earth: L1}"),
+    "return pin on the earth rail": BOND.replace("{Return: P0V,", "{Return: PE,"),
+    "row from the earth rail": BOND.replace(
+        '    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+    )
+    + "    with power(PE): load(R1)\n",
+    "shield pin on the earth rail": SHIELD,
 }
 
 
@@ -265,6 +276,10 @@ def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: P
 def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CROSS, "panel.py")
     assert codes(built) == [("pin-two-points", 13), ("pin-two-points", 14)]
+    # The point the row puts R1:A1 on is named as the file names it.
+    assert built.findings[0].message.endswith(
+        "puts R1:A1 on Y, and R1:A1 is already connected to X."
+    )
     on = {pin: p.pins for p in built.points for pin in p.pins}
     assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
     assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
@@ -281,6 +296,7 @@ def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: 
     _, built = build_text(tmp_path, tumbler(CUT))
     cut = [f.message for f in built.findings if "no longer reaches" in f.message]
     assert [m.rsplit(" ", 1)[1] for m in cut] == ["R5-8:3.", "R5-8:4."]
+    assert cut[0].startswith('R5_8.pin("1..4", ..., jumpered=True) links R5-8:3 to 0vdc')
     assert "R5-8:3" not in built.point("0vdc").pins
     # Links 1-2 and 2-3 are left out because 2 is lost, which the errors already say.
     hints = [f.message for f in built.findings if f.code == "link-left-out"]
