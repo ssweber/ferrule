@@ -1,0 +1,87 @@
+# BOB profile: ferrule
+
+Repo-specific rules for the `bob` plugin's skill. The plugin's own rules (merge on green, the
+release is the user's, PR text) apply as written. This file adds ferrule's.
+
+## Paths
+
+- Main checkout `C:/Users/Sam/Documents/GitHub/ferrule`, branch `main`. No merge queue: this
+  repo has no `[queue]` section in `config.toml`. Each READY branch becomes its own pull
+  request.
+- Worktrees: `R worktree new <name> --branch <type>/<name>` (`feat/`, `fix/`, `chore/`,
+  `refactor/`, `docs/`), which makes `../ferrule-wt/<name>` from `origin/main`.
+- `<jobs>` is `../ferrule-wt/.bob/jobs`: one folder per job (`BRIEF.md`, `HANDOFF.md`,
+  `REVIEW.md`, `PR.md`) and the arc's `LEDGER.md`.
+- The plan of record is the milestone list in `AGENTS.md`, with `docs/design.md` and
+  `docs/decisions.md` as the spec. Arc docs live under `<jobs>/<arc>/ARC.md`, outside the
+  repo. When an arc closes, move its open questions into `docs/design.md` §12.
+
+## Correctness contract (put in every builder and reviewer brief)
+
+- `AGENTS.md`, `docs/design.md` and `docs/decisions.md` are the contract. Read them before
+  writing code. If the code needs a decision to change, the branch adds an entry to
+  `docs/decisions.md` and says so in its hand-back. Nobody changes a decision silently.
+- The vocabulary is twelve words. A new word in the language needs the rule in design.md §3,
+  an entry in decisions.md and Sam's agreement.
+- `examples/tumbler/tumbler.py` is the answer key. Code changes to fit it, not the other way
+  round. A change to that file needs a reason in the hand-back.
+- Building a file only records. `ferrule.build()` resolves, numbers and checks. Keep the
+  recording layer free of electrical logic.
+- Every mistake in a drawing file becomes a finding with `file:line` and a fix. Only Python
+  errors stop a run.
+- The core has no runtime dependencies.
+- Standards data (ampacity, sizes, motor FLA, PLC limits, terminal labels) comes from a
+  current edition or a spec sheet, entered as a data file with its source. Never type it from
+  memory. A terminal label that no drawing or datasheet confirms is marked as unconfirmed.
+
+## Private material (put in every brief)
+
+- The repo is public. Never commit a PDF, and never force-add one. `.gitignore` excludes
+  `*.pdf`.
+- Reference drawings such as `examples/tumbler/Tumbler_Electrical_Package.pdf` stay in Sam's
+  working tree. A test that needs one skips when it is missing.
+- Never copy renders of a reference drawing into the repo or send them anywhere. The Tumbler
+  title block holds a company address and an email.
+- Files on Sam's Desktop (the lift project, the washer drawings) are his or his clients'.
+  Agents do not open them. Nothing derived from them goes into the repo without Sam's word.
+- Nothing from Sam's own PLC programs goes into the repo.
+
+## Gate
+
+- The local gate is `make lint` and `make test`, run in the branch's worktree. `make lint`
+  rewrites files, so commit them. Afterwards the worktree must be clean.
+- A builder runs its targeted tests and `make lint` before it hands back. The skill says when
+  the full gate runs.
+- CI runs `devtools/lint.py --check` and `pytest` on Linux for Python 3.11 and 3.14, summed up
+  by the `ci` check, which `main` requires.
+- The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
+  3.14, and only on Linux.
+- There is no CHANGELOG until the first release. Sam decides when to start one.
+
+## Models
+
+- Builders: Opus at `effort: high` for the recorder, the build (points, numbering, the lock)
+  and the checks; Sonnet for docs-only, tests-only or a single device type.
+- Reviewers: Opus for the recorder, the build and the checks; Sonnet for docs and tests.
+- Read-only questions about the code or the docs: `bob:bob-investigator`, Sonnet.
+
+## Machine budget
+
+- Run up to about 3 builders in parallel. `targeted_slots = 3` bounds the test runs that all
+  agents start at once. Each run is capped at 8 GB.
+- Read a command's exit code directly. Never read it through a pipe without `pipefail`.
+- Do not put multi-line content inline in a shell command. Write a file with Write, then run
+  it.
+
+## Ground truth
+
+The Tumbler PDF and Sam. Tests compare derived output (points, wire numbers, the wire list)
+with what the PDF shows, and `examples/tumbler/README.md` lists the PDF's known mistakes. Ask
+Sam about shop practice (terminals, jumpers, colours, numbering) rather than guess, batched in
+milestone reports. A pull request that depends on an answer stays open.
+
+## Gotcha
+
+Agent `isolation: worktree` may fail on this machine because paths differ in case
+(`documents` and `Documents`). Always cut the worktree with `R worktree new`, and give the
+builder the path in its brief.

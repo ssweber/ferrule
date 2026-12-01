@@ -122,7 +122,8 @@ root = ["./src", "./tests", "./devtools"]
 
 [tool.ty.src]
 # examples/ is written in the planned language and won't resolve until the library exists.
-exclude = ["examples"]
+# .claude/ holds local agent worktrees, which are other checkouts of this repo.
+exclude = ["examples", ".claude"]
 
 [tool.ty.rules]
 # ty has issues with src-layout projects; the code runs correctly with Python.

@@ -1,0 +1,13 @@
+{
+  "enabledPlugins": {
+    "bob@bob": true
+  },
+  "extraKnownMarketplaces": {
+    "bob": {
+      "source": {
+        "source": "github",
+        "repo": "ssweber/bob"
+      }
+    }
+  }
+}
