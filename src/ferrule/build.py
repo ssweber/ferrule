@@ -1,0 +1,120 @@
+"""Build a recorded project: collect its connections, resolve them, and run the checks.
+
+`build(project)` reads only the recorded project and the lock, in three
+passes:
+
+1. `collect()` (connect.py) lists every connection that the rows, the
+   `.pin()` declarations, mounting, supplied links and device options ask
+   for. It joins nothing.
+2. `resolve()` (resolve.py) works out the points, the bonds to earth, the
+   wires and the names from the complete list.
+3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
+   findings.
+
+The result is a BuiltProject: plain data that every output reads.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ferrule.built import (
+    BuiltBond,
+    BuiltDevice,
+    BuiltLink,
+    BuiltPart,
+    BuiltPoint,
+    BuiltProject,
+    BuiltWire,
+)
+from ferrule.checks import run_checks
+from ferrule.connect import collect
+from ferrule.lock import lock_path, read_lock
+from ferrule.project import RecordedProject
+from ferrule.resolve import Model, resolve
+
+
+def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProject:
+    """Return the built project for *project*, reading the wire numbers in *lock*.
+
+    *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
+    is an empty one. The build writes nothing: `write_lock()` adds the new
+    numbers to the lock.
+    """
+    if lock is None and project.file is not None:
+        lock = lock_path(project.file)
+    read = read_lock(lock)
+    collected = collect(project)
+    model = resolve(project, collected, read)
+    findings = [*project.findings, *read.findings, *collected.findings, *run_checks(model)]
+    # A source used in several rows can repeat a finding word for word.
+    unique = list(dict.fromkeys(findings))
+    built = built_project(model)
+    built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
+    return built
+
+
+def built_project(model: Model) -> BuiltProject:
+    """Return the plain data of *model*, without findings."""
+    project = model.project
+    col = model.collected
+    nodes = col.nodes
+    points = [
+        BuiltPoint(
+            id=p.id,
+            name=p.name,
+            origin=p.origin,
+            pins=tuple(nodes[n].text for n in p.nodes if nodes[n].kind == "pin"),
+            rails=tuple(nodes[n].text for n in p.rails),
+            wired=p.wired,
+            anchor=p.anchor,
+            as_names=p.as_names,
+        )
+        for p in model.points
+    ]
+    wires = [
+        BuiltWire(
+            number=model.points[w.point].name,
+            start=model.text(w.connection.a),
+            end=model.text(w.connection.b),
+            kind="jumper" if w.connection.kind == "jumper" else "wire",
+            sheet=w.connection.sheet,
+            file=w.connection.where.file,
+            line=w.connection.where.line,
+            point=model.points[w.point].id,
+        )
+        for w in model.wires
+    ]
+    devices = []
+    for rec in project.devices:
+        on = {
+            name: model.points[model.point_of[node]].id if node in model.point_of else None
+            for name in rec.pins
+            for node in (col.pin(rec, name),)
+        }
+        parts = tuple(
+            BuiltPart(name, part.role, part.pin_names) for name, part in rec.parts.items()
+        )
+        devices.append(
+            BuiltDevice(
+                tag=rec.tag,
+                type=rec.type,
+                description=rec.description,
+                part=rec.part,
+                location=rec.location.name,
+                host=rec.host.tag if rec.host is not None else None,
+                parts=parts,
+                points=on,
+            )
+        )
+    return BuiltProject(
+        project=project.name,
+        file=project.file,
+        numbering=project.numbering,
+        points=points,
+        wires=wires,
+        bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
+        links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
+        devices=devices,
+        spares=model.spares,
+    )

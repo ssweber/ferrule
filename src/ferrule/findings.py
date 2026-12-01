@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-Level = Literal["error", "warning"]
+# An info states a fact worth knowing, and a hint suggests a change, as in
+# LSP's Information and Hint. Neither changes the exit code.
+Level = Literal["error", "warning", "info", "hint"]
+
+
+def count(n: int, noun: str) -> str:
+    """Return *n* and *noun*, plural unless *n* is 1: `count(2, "error")` is "2 errors". "info" has no plural."""
+    return f"{n} {noun}" + ("" if n == 1 or noun == "info" else "s")
 
 
 @dataclass(frozen=True)
@@ -22,9 +29,9 @@ class Where:
 
 @dataclass(frozen=True)
 class Finding:
-    """One mistake in a drawing file: what is wrong, where, and how to fix it.
+    """One finding about a drawing file or its lock: what it says, where, and what to do.
 
-    `code` is a stable name for the kind of mistake, for tests and filters.
+    `code` is a stable name for the kind of finding, for tests and filters.
     """
 
     code: str

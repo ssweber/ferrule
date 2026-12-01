@@ -141,7 +141,7 @@ SOL1 = Solenoid("SOL1", watts=1.5, volts=24, fitted=[Suppressor("SUP1")]).pin(Re
 PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P24, Earth: PE})
 ```
 
-- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
+- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("3", P0V)` the two `.pin()`s disagree about HMI1:3, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
 - **Returns are written per device** (decisions #15). The row is the switched side; the declaration is the connected other side.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
@@ -156,14 +156,16 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
+- **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the fix "Pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE." A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is a `two-sources` error: a row that starts from PE into a load, a Return pin pinned to PE, or a coil pin that one row lands on PE and another on 0vdc (#74).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
 
+- **The project.** `Project("Tumbler", numbering="sequential")` names the drawing package and sets its options. It is a plain call under the import, not a block. `numbering` is the wire-number format (#67): `"sequential"` or `"sheet-line"`. Without a `Project`, the name is the file's stem and numbering is sequential. A second `Project` is an error, and so is a format that does not exist. Settings that describe the package live here, and run options such as `--strict` stay on the command line (#73).
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load` or `sense` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
 - **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a lock entry per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Single phase on a three-pole starter.** Declare `Contactor("C3", "Pump", fitted=[OL3], single_phase=True)` when a single-phase motor runs through a three-pole contactor and overload. The device adds a jumper from the overload's second output (4T2) to the contactor's third input (5L3). Line 2 then passes through pole 2 and pole 3 in series. All three overload heaters carry current, so the overload trips correctly. You give the starter two lines: `with power(L1, N): with wire(C3, OL3("L13,L14")): load(MTR3)`. The jumper is a wire like any other, so the build draws it and numbers it. Lines land on the poles in the order the type lists them, so a row never says which screw a line uses.
-- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("13", "14", "15"), ACA, jumpered=True)`. A link between adjacent pins on different points is left out, and the build says so ("no link 15–16"). Linked pins on different points are an error.
+- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), ACA, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports a hint that names it ("leaves out the supplied link 15-16"). Linked pins on different points are an error.
 - **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
 - **Accessories** are devices fitted to a host: `Contactor("M1", part="CWB9-11-30D02", fitted=[SurgeSuppressor(part="DIB-C33"), AuxBlock(part="BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts (an aux block adds `M1.aux[2]`; a timer module adds a timed contact to the state table). The catalog says which hosts it fits. A mechanical interlock fits two hosts, so it stays a standalone device.
 - **Devices mounted on devices.** An overload plugged onto its contactor is fitted too, but keeps its own tag because rows use it: `C1 = Contactor("C1", fitted=[OL1])`. The row still shows both (`wire(C1, OL1("L4,L5,L6"))`); the point between them is made by mounting, so it has no wire and gets no number.
@@ -214,7 +216,7 @@ Most checks are one comparison: is the total Draw on something within its Rating
 | Primitive | What it is |
 | --- | --- |
 | Option | One candidate choice with its facts: positions, feeds, part count |
-| Check | A rule that reads the model and reports an error, warning or hint |
+| Check | A rule that reads the model and reports an error, warning, info or hint |
 
 ```python
 class C0_10DD2E_D(Device):
@@ -309,6 +311,8 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 Every check adds a finding to the report: its level, the `file:line` it points at, and how to fix it. Mistakes in the grammar (`~` on a switch with no NC side, a coil in a wire header) are findings too, so one run shows them all.
 
+A finding has one of four levels. An error and a warning report a mistake. An info states a fact worth knowing, and a hint suggests a change, as LSP's Information and Hint do. Neither an info nor a hint changes the exit code (§10).
+
 | Check | Level | Example |
 | --- | --- | --- |
 | Unconnected pin | Error | `PRS4:BU (Return) is unconnected. Declare it: PRS4.pin(Return, P0V), or PRS4.unused("BU")` |
@@ -329,7 +333,16 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 | Number written on a rail point | Warning | `R3.valve("7")` where the valve's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
+| Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
+| Part bypassed | Error | `wire(FU2, PLC1.y[1])` and `wire(PLC1.y[2])`, both from 24vdc, share V1: FU2's two sides are one point |
+| Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE." Every wire keeps its name |
+| Earth pin off the earth rail | Error | `HMI1.pin(Earth, P0V)`: "HMI1:3 is an earth pin, and this connection puts it on 0vdc, not on the earth rail PE." Pin it to PE |
+| No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
+| Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail |
+| Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the message lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
+| Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1, or two `.pin()`s that put one pin on different points: the pin goes on neither |
+| Supplied link left out | Hint | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
 | Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
@@ -343,15 +356,36 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build resolves points, numbers, terminals, cores and banks, runs the checks, and produces the **built project**: plain, serialisable data that is the single interface for everything downstream. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers, terminals, cores and banks from the complete set, so the order of rows, sheets and declarations changes only the derived numbers and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; and the devices, with the point that each pin is on. The lock's state is not part of it: `new_numbers(built)` lists the numbers that the build derived, and `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+
+**Commands.**
+
+```
+ferrule check tumbler.py            # build and report; writes no file
+ferrule build tumbler.py            # build, add new numbers to ferrule.lock, write tumbler.wires.csv
+```
+
+Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints one finding per line as `file:line: level: message fix`, then a count such as `0 errors, 0 warnings, 1 info, 1 hint.` The count always lists errors and warnings, and lists infos and hints when there are some. `--json` prints the findings as a JSON list instead.
+
+`ferrule build` writes the lock and the wire list only when the build finds no error. With an error, it writes nothing and prints the findings, as `ferrule check` does. `ferrule build --out DIR` writes the wire list to `DIR` instead of the drawing file's folder.
+
+The exit code is 0 when there is no error, 1 when there is one, and 2 when the file does not exist. With `--strict`, a warning also gives 1. An info or a hint never does.
 
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
 **The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, cable cores, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
 
+```toml
+[numbers]
+"TS2:2" = "27"
+```
+
+The wire-number format is not in the lock. It comes from the drawing file's `Project(..., numbering=...)` (#73). Sheet-line numbering is not built yet. With it set, the build reports an error and derives no number. A point that a rail, a row or the lock names keeps its name. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
+
+- **Wire numbers.** A point is named by its rail if it has one, else by the number in its rows that comes first in the files, else by its lock entry. Each point that is still unnamed and has a wire gets the next number after the highest number in the rows and the lock, in source order. The build never fills a gap, so the number of a deleted row stays unused. If you write a number in a row on a point that the lock already numbers, the row's number names the point. The build reports a warning, and the lock's number stays unused. A point that mounting makes, such as C1 to its fitted OL1, has no wire and gets no number (#62).
 - **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
 - **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
-- **Locked is not issued.** Every build writes the lock. `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
+- **Locked is not issued.** Every `ferrule build` without errors writes the lock (#72). `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
 
 ## 11. Relationship to pyrung and uniwire
 
@@ -367,3 +401,4 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
 - Shop standard for safety inputs: from the controller's test outputs, or plain 24 V?
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
+- A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?

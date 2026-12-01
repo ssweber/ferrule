@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from types import CodeType, FrameType
 from typing import Any
 
-from ferrule.project import Project
+from ferrule.project import RecordedProject
 
 NOT_FOUND = object()
 """Returned when the source of the running file can't be read or matched."""
@@ -50,7 +50,7 @@ class _Source:
     calls_at: defaultdict[int, list[ast.Call]] = field(default_factory=_by_line)
 
 
-def with_target(project: Project, frame: FrameType) -> ast.expr | None | object:
+def with_target(project: RecordedProject, frame: FrameType) -> ast.expr | None | object:
     """Return the `as` target of the `with` item running in *frame*.
 
     Return None when the item has no `as`, and NOT_FOUND when the source or
@@ -74,7 +74,9 @@ def with_target(project: Project, frame: FrameType) -> ast.expr | None | object:
     return item.optional_vars
 
 
-def call_args(project: Project, frame: FrameType, name: str) -> list[tuple[str, int]] | None:
+def call_args(
+    project: RecordedProject, frame: FrameType, name: str
+) -> list[tuple[str, int]] | None:
     """Return the source text and line of each positional argument of the call in *frame*.
 
     *name* is the function's name, used to match on the line when positions
@@ -102,7 +104,9 @@ def call_args(project: Project, frame: FrameType, name: str) -> list[tuple[str, 
     return out
 
 
-def _position(project: Project, frame: FrameType) -> tuple[_Source, list[_Span], int] | None:
+def _position(
+    project: RecordedProject, frame: FrameType
+) -> tuple[_Source, list[_Span], int] | None:
     code = frame.f_code
     positions = _positions.get(code)
     if positions is None:
@@ -145,7 +149,7 @@ def _span(node: ast.expr) -> _Span:
     return (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset)
 
 
-def _source(project: Project, filename: str, frame: FrameType) -> _Source | None:
+def _source(project: RecordedProject, filename: str, frame: FrameType) -> _Source | None:
     if filename in project._with_items:
         return project._with_items[filename]
     text = project._sources.get(filename)

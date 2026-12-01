@@ -1,4 +1,4 @@
-"""Declarations that are not devices: locations, rails, terminal strips and cables.
+"""Declarations that are not devices: the project, locations, rails, strips and cables.
 
 Each of these objects is both what the drawing file holds and what the
 project records.
@@ -11,7 +11,47 @@ from typing import Any
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, to_element
 from ferrule.findings import RecordError
-from ferrule.project import Element, misused_point, py_name
+from ferrule.project import NUMBERINGS, Element, Numbering, misused_point, py_name
+
+
+class Project:
+    """Name the drawing package and set its options: `Project("Tumbler", numbering="sequential")`.
+
+    The call sets the name and settings of the project being recorded, and
+    the build reads them from there. Without one, the name is the drawing
+    file's stem and numbering is sequential. `numbering` says how the build
+    numbers a point that has no number: `"sequential"` counts up from the
+    highest number in use, and `"sheet-line"` is not built yet.
+    """
+
+    def __init__(self, name: str, /, *, numbering: Numbering = "sequential") -> None:
+        self.name = name
+        self.numbering = numbering
+        self.where = where()
+        project = current()
+        if project.declared_at is not None:
+            project.report(
+                "project-twice",
+                self.where,
+                f"The project is declared twice. The first is at {project.declared_at}.",
+                "Declare the project once, at the top of the drawing file.",
+            )
+            return
+        project.declared_at = self.where
+        project.name = name
+        if numbering in NUMBERINGS:
+            project.numbering = numbering
+        else:
+            shown = ", ".join(f'"{n}"' for n in NUMBERINGS)
+            project.report(
+                "project-value",
+                self.where,
+                f"numbering={numbering!r} is not a numbering format.",
+                f"Write one of {shown}.",
+            )
+
+    def __repr__(self) -> str:
+        return f"Project({self.name!r}, numbering={self.numbering!r})"
 
 
 class Location:
@@ -49,10 +89,15 @@ class Location:
 
 
 class Rail:
-    """A named point with no location: an incoming line or protective earth."""
+    """A named point with no location: an incoming line or protective earth.
 
-    def __init__(self, name: str) -> None:
+    `earth=True` declares an earth rail: earth pins land on it, and supplies
+    are bonded to it.
+    """
+
+    def __init__(self, name: str, *, earth: bool = False) -> None:
         self.name = name
+        self.earth = earth
         self.where = where()
         project = current()
         for other in project.rails:
@@ -67,7 +112,7 @@ class Rail:
         project.rails.append(self)
 
     def __repr__(self) -> str:
-        return f"Rail({self.name!r})"
+        return f"Rail({self.name!r}, earth=True)" if self.earth else f"Rail({self.name!r})"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)

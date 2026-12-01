@@ -1,0 +1,39 @@
+"""The from-to wire list: one row per wire of the built project."""
+
+from __future__ import annotations
+
+import csv
+import io
+from pathlib import Path
+
+from ferrule.built import BuiltProject
+
+COLUMNS = ("Wire", "From", "To", "Sheet", "Source")
+
+
+def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
+    """Return a row for each wire of *built*, in source order.
+
+    A row holds the wire number, its two ends, the sheet of the row that
+    asks for it, and that row's `file:line`. A wire from a declaration has
+    no sheet.
+    """
+    return [
+        (
+            wire.number or "",
+            wire.start,
+            wire.end,
+            wire.sheet or "",
+            f"{Path(wire.file).name}:{wire.line}",
+        )
+        for wire in built.wires
+    ]
+
+
+def wire_list_csv(built: BuiltProject) -> str:
+    """Return the wire list of *built* as CSV text with a header row."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(COLUMNS)
+    writer.writerows(wire_list(built))
+    return out.getvalue()

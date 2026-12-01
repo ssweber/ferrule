@@ -27,7 +27,7 @@ from ferrule.project import (
     Endpoint,
     Point,
     PowerBlock,
-    Project,
+    RecordedProject,
     SheetBlock,
     Verb,
     WireBlock,
@@ -274,7 +274,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         self._block = block
         return self._bind(project, frame)
 
-    def _bind(self, project: Project, frame: Any) -> Any:
+    def _bind(self, project: RecordedProject, frame: Any) -> Any:
         """Return what `as` binds: a Point, or a tuple shaped like the target."""
         target = with_target(project, frame)
         block = self._block
@@ -374,7 +374,7 @@ def comment(text: str) -> None:
     project._comment = _Comment(str(text), at, parent)
 
 
-def finish(project: Project) -> None:
+def finish(project: RecordedProject) -> None:
     """Report what can only be decided once the whole file has run."""
     if project._comment is not None:
         _report_dangling(project, project._comment)
@@ -406,7 +406,7 @@ def finish(project: Project) -> None:
 # ── helpers ────────────────────────────────────────────────────────────
 
 
-def _args(project: Project, name: str, count: int) -> list[_Arg]:
+def _args(project: RecordedProject, name: str, count: int) -> list[_Arg]:
     """Return the text and position of each argument the running call was given."""
     frame = user_frame()
     found = call_args(project, frame, name) if frame is not None else None
@@ -416,7 +416,9 @@ def _args(project: Project, name: str, count: int) -> list[_Arg]:
     return [(text, Where(file, line)) for text, line in found]
 
 
-def _element(project: Project, item: Ref | Device, verb: Verb, at: Where, arg: _Arg) -> Element:
+def _element(
+    project: RecordedProject, item: Ref | Device, verb: Verb, at: Where, arg: _Arg
+) -> Element:
     text, arg_at = arg
     element = to_element(item, verb, at=arg_at or at, written=text)
     check_element(project, element, verb)
@@ -460,7 +462,9 @@ def _endpoint(verb: Literal["load", "sense"], items: tuple[Any, ...]) -> None:
     )
 
 
-def _source(project: Project, item: Any, at: Where, arg: _Arg) -> Rail | Point | Element | None:
+def _source(
+    project: RecordedProject, item: Any, at: Where, arg: _Arg
+) -> Rail | Point | Element | None:
     if isinstance(item, Rail | Point):
         return item
     if isinstance(item, Ref | Device):
@@ -470,7 +474,7 @@ def _source(project: Project, item: Any, at: Where, arg: _Arg) -> Rail | Point |
 
 
 def _header_item(
-    project: Project, item: Any, where_in: str, *, allow_point: bool, at: Where, arg: _Arg
+    project: RecordedProject, item: Any, where_in: str, *, allow_point: bool, at: Where, arg: _Arg
 ) -> Element | Or | And | Rail | Point | None:
     if isinstance(item, Ref | Device):
         return _element(project, item, "wire", at, arg)
@@ -490,7 +494,9 @@ def _header_item(
     return None
 
 
-def _point_in_header(project: Project, item: Rail | Point, where_in: str, at: Where) -> None:
+def _point_in_header(
+    project: RecordedProject, item: Rail | Point, where_in: str, at: Where
+) -> None:
     name = _text(item)
     project.report(
         "point-in-header",
@@ -508,7 +514,7 @@ _BAD_ITEM_FIX = {
 }
 
 
-def _bad_item(project: Project, verb: str, item: Any, at: Where) -> None:
+def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
     fix = _BAD_ITEM_FIX.get(verb, "Name a device or one of its parts: wire(LS1).")
     project.report(
         "bad-item",
@@ -540,7 +546,7 @@ _ROLE_CODE = {
 }
 
 
-def check_element(project: Project, element: Element, verb: Verb) -> None:
+def check_element(project: RecordedProject, element: Element, verb: Verb) -> None:
     """Report a part that *verb* doesn't take, a misused `~`, or an empty label."""
     rec = element.device
     text = element.written or element.text
@@ -605,7 +611,7 @@ def check_element(project: Project, element: Element, verb: Verb) -> None:
         )
 
 
-def _in_location(project: Project, what: str, at: Where) -> None:
+def _in_location(project: RecordedProject, what: str, at: Where) -> None:
     project.report(
         "row-in-location",
         at,
@@ -615,7 +621,7 @@ def _in_location(project: Project, what: str, at: Where) -> None:
     )
 
 
-def _take_comment(project: Project, parent: object) -> str | None:
+def _take_comment(project: RecordedProject, parent: object) -> str | None:
     pending = project._comment
     if pending is not None and pending.parent is parent:
         project._comment = None
@@ -623,14 +629,14 @@ def _take_comment(project: Project, parent: object) -> str | None:
     return None
 
 
-def _dangling(project: Project, parent: object) -> None:
+def _dangling(project: RecordedProject, parent: object) -> None:
     pending = project._comment
     if pending is not None and pending.parent is parent:
         _report_dangling(project, pending)
         project._comment = None
 
 
-def _report_dangling(project: Project, pending: _Comment) -> None:
+def _report_dangling(project: RecordedProject, pending: _Comment) -> None:
     project.report(
         "comment-dangling",
         pending.where,
@@ -639,7 +645,7 @@ def _report_dangling(project: Project, pending: _Comment) -> None:
     )
 
 
-def _used_points(project: Project) -> set[Point]:
+def _used_points(project: RecordedProject) -> set[Point]:
     used: set[Point] = set()
 
     def header(items: Sequence[Any]) -> None:
@@ -666,7 +672,7 @@ def _used_points(project: Project) -> set[Point]:
     return used
 
 
-def _wires(project: Project) -> list[WireBlock]:
+def _wires(project: RecordedProject) -> list[WireBlock]:
     return [b for b in project._blocks if isinstance(b, WireBlock)]
 
 

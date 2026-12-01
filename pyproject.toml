@@ -37,6 +37,9 @@ classifiers = [
 # None in the core. Rendering and exports get optional extras later.
 dependencies = []
 
+[project.scripts]
+ferrule = "ferrule.cli:main"
+
 
 # ---- Dev dependencies ----
 

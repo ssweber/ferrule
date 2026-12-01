@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 from ferrule.findings import Where
 
 if TYPE_CHECKING:
-    from ferrule.project import Project
+    from ferrule.project import RecordedProject
 
 _PACKAGE_DIR = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
-_active: ContextVar[Project | None] = ContextVar("ferrule_project", default=None)
-_ambient: list[Project] = []
+_active: ContextVar[RecordedProject | None] = ContextVar("ferrule_project", default=None)
+_ambient: list[RecordedProject] = []
 
 
-def current() -> Project:
+def current() -> RecordedProject:
     """Return the project being recorded.
 
     `record()` sets a fresh project for each run. A drawing file that runs any
@@ -29,9 +29,9 @@ def current() -> Project:
     if project is not None:
         return project
     if not _ambient:
-        from ferrule.project import Project
+        from ferrule.project import RecordedProject
 
-        _ambient.append(Project("ambient"))
+        _ambient.append(RecordedProject("ambient"))
     return _ambient[0]
 
 

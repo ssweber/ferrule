@@ -32,7 +32,7 @@ from typing import Any, ClassVar, Generic, Literal, Self, TypeVar, overload
 from ferrule.context import current, where
 from ferrule.findings import RecordError, UnknownName, Where
 from ferrule.parts import Part, Pin, PinFunction, PinLike, Through
-from ferrule.project import DeviceRec, Element, PinDecl, Project, UnusedDecl, Verb, py_name
+from ferrule.project import DeviceRec, Element, PinDecl, RecordedProject, UnusedDecl, Verb, py_name
 
 ROLES: dict[Verb, tuple[str, ...]] = {
     "wire": ("Through",),
@@ -506,12 +506,17 @@ def _key_text(key: Any) -> str:
         return key.name
     if isinstance(key, tuple):
         return "(" + ", ".join(_key_text(k) for k in key) + ")"
+    # Written with double quotes, as the drawing file writes them.
     if isinstance(key, Pin):
-        return repr(key.name)
+        return f'"{key.name}"'
+    if isinstance(key, str):
+        return f'"{key}"'
     return repr(key)
 
 
-def _report_bad_key(project: Project, device: Device, verb: str, key: Any, at: Where) -> None:
+def _report_bad_key(
+    project: RecordedProject, device: Device, verb: str, key: Any, at: Where
+) -> None:
     project.report(
         "pin-what",
         at,
@@ -521,7 +526,7 @@ def _report_bad_key(project: Project, device: Device, verb: str, key: Any, at: W
     )
 
 
-def _pin_target(project: Project, device: Device, key: Any, target: Any, at: Where) -> Any:
+def _pin_target(project: RecordedProject, device: Device, key: Any, target: Any, at: Where) -> Any:
     from ferrule.declare import Rail
     from ferrule.project import Point
 
