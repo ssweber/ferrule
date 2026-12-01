@@ -33,6 +33,7 @@ _HEADER = """\
 """
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
+_TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
 _NUMBERS_TABLE = re.compile(r"""\s*\[\s*(?:"numbers"|'numbers'|numbers)\s*\]\s*(?:#.*)?$""")
 _NUMBERS_KEY = re.compile(r"""\s*(?:"numbers"|'numbers'|numbers)\s*[.=]""")
 _AT_LINE = re.compile(r"at line (\d+)")
@@ -228,20 +229,29 @@ def _entry_lines(text: str) -> tuple[dict[str, int], dict[str, int], int]:
             continue
         if _TABLE.match(line):
             table = line.strip()
+            # A table's first key is a top-level key of the file.
+            named = _TABLE_NAME.match(line)
+            if named:
+                top.setdefault(_key_text(named), n)
             continue
         if table == "" and not numbers and _NUMBERS_KEY.match(line):
             numbers = n
         found = _KEY.match(line)
         if not found:
             continue
-        key = found[1] if found[1] is not None else found[2] or found[3]
-        if found[1] is not None:
-            key = key.replace('\\"', '"').replace("\\\\", "\\")
+        key = _key_text(found)
         if table == "[numbers]":
             keys.setdefault(key, n)
         elif table == "":
             top.setdefault(key, n)
     return keys, top, numbers
+
+
+def _key_text(found: re.Match[str]) -> str:
+    """Return the key that a match of `_KEY` or `_TABLE_NAME` found, with escapes undone."""
+    if found[1] is not None:
+        return found[1].replace('\\"', '"').replace("\\\\", "\\")
+    return found[2] or found[3]
 
 
 def _entry(key: str, value: str) -> str:

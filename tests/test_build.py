@@ -571,6 +571,17 @@ def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: P
     assert numbers(built) == {"LS1:2": "7", "LS2:2": "8", "LS3:2": "9"}
 
 
+@pytest.mark.parametrize("header", ["[other]", "[other.inner]", "[[other]]", '["other"]'])
+def test_an_unknown_lock_table_is_reported_at_its_header(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    text = f'[numbers]\n"LS1:2" = "7"\n\n{header}\nx = 1\n'
+    lock.write_text(text, encoding="utf-8")
+    built = build_and_write(path, rows(1, 2, 3))
+    finding = found(built.findings, "lock-unknown", lock, 4)
+    assert "'other'" in finding.message
+
+
 def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
@@ -754,6 +765,42 @@ def test_a_rail_is_earth_only_when_an_earth_pin_names_it(tmp_path: Path) -> None
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "two-sources", path, 10)
     assert "joins P0V and PE" in finding.message or "joins PE and P0V" in finding.message
+
+
+def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
+    # Line 8 feeds HMI1:1 from P24. Pinning it to PE puts it on two points; it is no bond.
+    text = BOND.replace("{Return: P0V, Earth: PE}", '{Return: P0V, Earth: PE, "1": PE}')
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "pin-two-points", path, 5)
+    assert finding.message == (
+        'HMI1.pin("1", ...) puts HMI1:1 on PE, and HMI1:1 is already connected to P24.'
+    )
+    assert ("PE", "HMI1:1") not in [(w.start, w.end) for w in built.wires]
+
+
+def test_a_label_that_takes_a_functions_only_pin_is_on_two_points(tmp_path: Path) -> None:
+    # HMI1's only earth pin is 3. Pinning 3 to P0V would silently drop its PE connection.
+    text = BOND.replace(
+        '.pin({Return: P0V, Earth: PE}).unused("ETH")',
+        '.pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")',
+    )
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "pin-two-points", path, 5)
+    assert finding.message == (
+        'HMI1.pin("3", ...) puts HMI1:3 on P0V, and HMI1:3 is already connected to PE.'
+    )
+    wires = [(w.number, w.start, w.end) for w in built.wires]
+    assert ("PE", "PE", "HMI1:3") in wires
+    assert ("P0V", "P0V", "HMI1:3") not in wires
+
+
+def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) -> None:
+    # R5-8's coil returns are 1 to 4. Pinning 4 by its label moves only that pin.
+    edit = (44, '.pin("1..4", P0V, jumpered=True)', '.pin(Return, P0V).pin("4", ACB)')
+    path, built = build_text(tmp_path, tumbler(edit))
+    assert [f.code for f in built.errors] == []
+    assert "R5-8:4" in built.point("24vac-B").pins
+    assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(built.point("0vdc").pins)
 
 
 def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:

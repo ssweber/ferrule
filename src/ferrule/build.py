@@ -778,8 +778,10 @@ class _Build:
         root = self._find(self._pin(rec, name))
         if self.size[root] == 1 or root == self._find(line.node) or root in self.dead_roots:
             return False
-        if self._bonding(root, self._find(line.node)):
-            # `.pin("-", PE)` on a supply output bonds it to earth: a fact, not a mistake.
+        if self._bonding(root, self._find(line.node)) and _is_source_pin(rec, name):
+            # A source's own pin pinned to earth, such as `PWS1.pin("-", PE)`,
+            # bonds that source to earth: a fact, not a mistake. Any other pin
+            # that a .pin() moves to earth is on two points.
             return False
         node = self._pin(rec, name)
         others = [
@@ -791,26 +793,34 @@ class _Build:
         rails += [x.text for x in self.labels if x.supply and self._find(x.node) == root]
         other = rails[0] if rails else self.text[others[0]]
         device = py_name(rec.tag)
+        written = decl.what if name in decl.function_pins else f'"{name}"'
         self._report(
             "pin-two-points",
             decl.where,
-            f'{device}.pin("{name}", ...) puts {rec.tag}:{name} on {_target_text(decl)}, '
+            f"{device}.pin({written}, ...) puts {rec.tag}:{name} on {_target_text(decl)}, "
             f"and {rec.tag}:{name} is already connected to {other}.",
             f"Remove {name} from the .pin(), or change the connection to {other}.",
         )
         return True
 
     def _overridden(self, decl: PinDecl, name: str) -> bool:
-        """Say whether another declaration names pin *name* by its label, which overrides a function."""
+        """Say whether another declaration names pin *name* by its label, which overrides a function.
+
+        A label overrides a function only when the function still reaches
+        another pin. A label that takes every pin of the function moves what
+        *decl* connects, so both declarations stand and the later one is
+        reported as a pin on two points.
+        """
         if name not in decl.function_pins:
             return False
-        return any(
-            other is not decl
-            and other.device is decl.device
-            and name in other.pins
-            and name not in other.function_pins
+        labelled = {
+            pin
             for other in self.project.pin_decls
-        )
+            if other is not decl and other.device is decl.device
+            for pin in other.pins
+            if pin not in other.function_pins
+        }
+        return name in labelled and not set(decl.function_pins) <= labelled
 
     # ── points and numbers ──────────────────────────────────────────────
 
@@ -1206,3 +1216,8 @@ def _target_text(decl: PinDecl) -> str:
     if isinstance(target, Point):
         return target.name or "the named point"
     return "its point"
+
+
+def _is_source_pin(rec: DeviceRec, name: str) -> bool:
+    """Say whether pin *name* belongs to a Source part of *rec*, such as a supply output."""
+    return any(part.role == "Source" and name in part.pin_names for part in rec.parts.values())
