@@ -1004,7 +1004,16 @@ class _Build:
         pin = rec.pins[name]
         device = py_name(rec.tag)
         what = f" ({pin.function})" if pin.function else ""
-        if pin.function == "Earth":
+        port = next(
+            (k for k, part in rec.parts.items() if part.role == "Port" and name in part.pin_names),
+            None,
+        )
+        if port is not None:
+            fix = (
+                f'Connect it with a cable: Cable("name", ends=({device}.{port}, ...)), '
+                f'or declare {device}.unused("{name}") if nothing plugs into it.'
+            )
+        elif pin.function == "Earth":
             fix = f"Connect it: {device}.pin(Earth, PE). An earth pin can't be left unused."
         elif pin.function:
             fix = (

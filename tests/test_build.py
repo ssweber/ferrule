@@ -1,0 +1,467 @@
+"""The build: findings on Tumbler, each check with file:line and a fix, and the lock.
+
+Most cases change Tumbler's text, as tests/test_findings.py does, and build
+the copy in a temporary folder, so that its lock is written there.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import ferrule
+from ferrule import BuiltProject, Finding
+from ferrule.cli import main
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+
+def edit(text: str, line: int, old: str, new: str) -> str:
+    """Return *text* with *old* replaced by *new* on *line* (1-based)."""
+    lines = text.splitlines(keepends=True)
+    assert old in lines[line - 1], f"line {line} no longer holds {old!r}"
+    lines[line - 1] = lines[line - 1].replace(old, new, 1)
+    return "".join(lines)
+
+
+def tumbler(*edits: tuple[int, str, str]) -> str:
+    text = TUMBLER.read_text(encoding="utf-8")
+    for line, old, new in edits:
+        text = edit(text, line, old, new)
+    return text
+
+
+def build_text(tmp_path: Path, text: str, name: str = "tumbler.py") -> tuple[Path, BuiltProject]:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    assert project.findings == [], [str(f) for f in project.findings]
+    return path, ferrule.build(project)
+
+
+def found(findings: list[Finding], code: str, file: Path, line: int) -> Finding:
+    hits = [f for f in findings if f.code == code and f.where.line == line]
+    assert hits, f"no {code} at line {line}: {[str(f) for f in findings]}"
+    assert Path(hits[0].where.file).resolve() == file.resolve()
+    return hits[0]
+
+
+def codes(built: BuiltProject) -> list[tuple[str, int]]:
+    return [(f.code, f.where.line) for f in built.findings]
+
+
+# ── Tumbler ─────────────────────────────────────────────────────────────
+
+
+def test_tumbler_findings_are_ai2s_two_commons(tmp_path: Path) -> None:
+    # AI2's Common terminals are not on the PDF. They wait on Sam.
+    path, built = build_text(tmp_path, tumbler())
+    assert [str(f) for f in built.findings] == [
+        "tumbler.py:40: error: AI2:Common-1 is unconnected. Connect it in a row, or declare "
+        'it: AI2.pin("Common-1", point), or AI2.unused("Common-1") if it stays unwired.',
+        "tumbler.py:40: error: AI2:Common-2 is unconnected. Connect it in a row, or declare "
+        'it: AI2.pin("Common-2", point), or AI2.unused("Common-2") if it stays unwired.',
+    ]
+    assert built.new_numbers == {"TS2:2": "27"}
+    assert built.numbering == "sequential"
+    assert built.lock_file == str(path.parent / "ferrule.lock")
+
+
+def test_built_project_is_plain_data(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, tumbler())
+    data = built.as_dict()
+    assert data["numbering"] == "sequential"
+    assert {"name": "27", "origin": "derived", "anchor": "TS2:2"}.items() <= next(
+        p for p in data["points"] if p["name"] == "27"
+    ).items()
+    assert data["findings"][0]["code"] == "unconnected-pin"
+
+
+# ── each check ──────────────────────────────────────────────────────────
+
+# (code, line of the finding, Tumbler edits, words of the fix)
+CHECKS = [
+    # Two lines into a starter whose contactor is not declared single-phase.
+    ("line-count", 86, [(85, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
+    ("line-count", 92, [(92, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")], "as NAME"),
+    ("label-count", 86, [(86, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
+    ("label-endpoint", 139, [(139, "load(SV1)", 'load(SV1("x"))')], "Move the number"),
+    ("contact-twice", 125, [(125, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
+    ("symmetric-fed", 120, [(119, "power(ACA)", "power(P24)")], "Start the row from 24vac-A"),
+    ("jumper-span", 43, [(43, '("13", "14", "15")', '("13", "15")')], "Add 14"),
+    ("jumper-span", 42, [(42, '"1..4", P0V, jumpered=True', '("1", "13"), P0V, jumpered=True')], "one jumper bar"),
+    ("linked-apart", 43, [(43, '("13", "14", "15")', '("13", "14", "15", "16")')], "Leave 16 out"),
+    ("two-sources", 36, [(36, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')], "Connect it to one"),
+    ("number-two-points", 104, [(104, 'LS2("2")', 'LS2("1")')], "its own number"),
+    ("number-no-wire", 86, [(86, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "Remove the number"),
+    ("unused-connected", 39, [(39, '.unused("X7",', '.unused("X1", "X7",')], "Remove X1"),
+    # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
+    ("unconnected-pin", 63, [(63, ".pin(Return, P0V)", "")], "LS4.pin(Return, point)"),
+    # README: PLC1's GRD is unconnected on the PDF.
+    ("unconnected-pin", 35, [(38, "Earth:                       PE", "")], "PLC1.pin(Earth, PE)"),
+    # README: the Ethernet cable is not drawn on the PDF.
+    ("unconnected-pin", 35, [(80, "eth1 = Cable(", "eth1 = None and Cable(")], "Cable(\"name\", ends=(PLC1.ethernet, ...))"),
+]
+
+
+@pytest.mark.parametrize(("code", "line", "edits", "fix"), CHECKS)
+def test_check_fires_with_line_and_fix(
+    tmp_path: Path, code: str, line: int, edits: list[tuple[int, str, str]], fix: str
+) -> None:
+    path, built = build_text(tmp_path, tumbler(*edits))
+    finding = found(built.findings, code, path, line)
+    assert fix in finding.fix, finding.fix
+
+
+def test_two_numbers_on_one_point(tmp_path: Path) -> None:
+    path, built = build_text(
+        tmp_path,
+        """\
+from ferrule import *
+MAIN = Location("Main")
+P24 = Rail("P24")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1").pin(Return, P24).unused("1", "2")
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1("1")): load(R1)
+        with wire(LS2("2")): load(R1)
+""",
+        "panel.py",
+    )
+    finding = found(built.findings, "two-numbers", path, 11)
+    assert "already numbered 1" in finding.message
+    assert "write 1 at both places" in finding.fix
+
+
+def test_device_unused(tmp_path: Path) -> None:
+    path, built = build_text(
+        tmp_path, tumbler((44, "    R4   = ", "    R9 = ControlRelay('R9'); R4 = "))
+    )
+    finding = found(built.findings, "device-unused", path, 44)
+    assert "R9 is declared" in finding.message
+    assert "R9.unused()" in finding.fix
+    # The per-pin findings give way to the one for the device.
+    assert not [f for f in built.findings if f.message.startswith("R9:")]
+
+
+def test_fitted_location(tmp_path: Path) -> None:
+    path, built = build_text(
+        tmp_path,
+        """from ferrule import *
+MAIN, FIELD = Location("Main"), Location("Field")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
+with FIELD:
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with MAIN:
+    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(C1, OL1): load(MTR1)
+""",
+        "panel.py",
+    )
+    finding = found(built.findings, "fitted-location", path, 5)
+    assert "OL1 is fitted to C1, which is mounted in Main" in finding.message
+    assert finding.fix == "Declare OL1 in the same Location block as C1."
+
+
+# ── single phase (#71) ──────────────────────────────────────────────────
+
+SINGLE = """\
+from ferrule import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
+    C1 = Contactor("C1", fitted=[OL1]{option}).pin(Return, N).unused("A1")
+    T1 = Transformer("T1", primary=240, secondary=24).unused("X1-1", "24v-3")
+with Sheet("S"):
+    with power(L1, N):
+        with wire(C1, OL1("1,2")): load(T1)
+"""
+
+
+def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, SINGLE.format(option=", single_phase=True"), "panel.py")
+    assert [f.code for f in built.errors] == []
+    jumpers = [(w.number, w.start, w.end) for w in built.wires if w.kind == "jumper"]
+    # Line 2 leaves the overload at 4T2 and returns through the contactor's 5L3.
+    assert len(jumpers) == 1
+    number, start, end = jumpers[0]
+    assert (start, end) == ("OL1:4T2", "C1:5L3")
+    assert number is not None
+    wires = {(w.start, w.end): w.number for w in built.wires}
+    assert wires[("OL1:2T1", "T1:240v-7")] == "1"
+    assert wires[("OL1:6T3", "T1:H1")] == "2"
+
+
+def test_single_phase_missing_is_a_line_count_error(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, SINGLE.format(option=""), "panel.py")
+    finding = found(built.findings, "line-count", path, 10)
+    assert "takes 3 poles" in finding.message
+    assert 'Contactor("C1", ..., single_phase=True)' in finding.fix
+
+
+def test_single_phase_without_an_overload(tmp_path: Path) -> None:
+    text = SINGLE.format(option=", single_phase=True").replace("fitted=[OL1], ", "")
+    text = text.replace("wire(C1, OL1(\"1,2\"))", 'wire(C1("1,2,3"), OL1)')
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "single-phase", path, 6)
+    assert "remove single_phase=True" in finding.fix
+
+
+def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
+    text = rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)')
+    text = text.replace("wire(LS2): load(R2)", "wire(R1.contact): load(R2)")
+    text = text.replace('R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")', 'R1 = ControlRelay("R1").pin(Return, P0V)')
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert built.findings == []
+    wires = [(w.number, w.start, w.end) for w in built.wires if w.number != "P0V"]
+    assert wires[:5] == [
+        ("P24", "P24", "LS1:1"),
+        ("P24", "P24", "LS2:1"),
+        ("7", "LS2:2", "LS1:2"),
+        ("7", "LS1:2", "R1:A1"),
+        ("P24", "P24", "R1:1"),
+    ]
+
+
+# ── the lock ────────────────────────────────────────────────────────────
+
+ROWS = """\
+from ferrule import *
+MAIN = Location("Main")
+P24, P0V = Rail("P24"), Rail("P0V")
+with MAIN:
+    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
+    R2 = ControlRelay("R2").pin(Return, P0V).unused("1", "2")
+    R3 = ControlRelay("R3").pin(Return, P0V).unused("1", "2")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+with Sheet("S"):
+    with power(P24):
+{rows}
+"""
+ROW = {
+    1: "        with wire(LS1): load(R1)\n",
+    2: "        with wire(LS2): load(R2)\n",
+    3: "        with wire(LS3): load(R3)\n",
+}
+
+
+def rows(*which: int) -> str:
+    return ROWS.format(rows="".join(ROW[n] for n in which))
+
+
+def build_and_write(path: Path, text: str) -> BuiltProject:
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    ferrule.write_lock(built)
+    return built
+
+
+def numbers(built: BuiltProject) -> dict[str, str | None]:
+    return {w.start: w.number for w in built.wires if w.start.startswith("LS")}
+
+
+def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(tumbler(), encoding="utf-8")
+    assert main(["build", str(path)]) == 1  # AI2's commons
+    lock = tmp_path / "ferrule.lock"
+    wires = tmp_path / "tumbler.wires.csv"
+    first = lock.read_bytes(), wires.read_bytes()
+    assert b'"TS2:2" = "27"' in first[0]
+    assert b'numbering = "sequential"' in first[0]
+    assert main(["build", str(path)]) == 1
+    assert (lock.read_bytes(), wires.read_bytes()) == first
+
+
+def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(tumbler(), encoding="utf-8")
+    assert main(["check", str(path)]) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == "2 errors, 0 warnings."
+    assert ":40: error: AI2:Common-1 is unconnected." in out
+
+
+def on_rail() -> str:
+    """Return a panel whose row writes the number 5 on a point of the rail P24."""
+    text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
+    return text.replace('LS1 = LimitSwitch("LS1")', 'LS1 = LimitSwitch("LS1").pin("2", P24)')
+
+
+def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, on_rail(), "panel.py")
+    finding = found(built.findings, "number-on-rail", path, 13)
+    assert finding.level == "warning"
+    assert finding.fix == "Remove the number 5."
+    assert numbers(built)["LS1:2"] == "P24"
+
+
+def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(on_rail(), encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 1 warning."
+    assert main(["check", "--strict", str(path)]) == 1
+    capsys.readouterr()
+    assert main(["check", "--json", str(path)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [(f["code"], f["level"], f["line"]) for f in data] == [("number-on-rail", "warning", 13)]
+    assert data[0]["fix"] == "Remove the number 5."
+
+
+def test_check_reports_what_stops_the_recorder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1).replace(".unused(\"1\", \"2\")", ".unused(\"9\")", 1), encoding="utf-8")
+    assert main(["check", str(path)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert ":5: error: " in out[0]
+    assert "9" in out[0]
+    assert out[-1] == "1 error, 0 warnings."
+
+
+def test_a_new_row_gets_the_next_number(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    first = build_and_write(path, rows(1, 2))
+    assert numbers(first) == {"LS1:2": "1", "LS2:2": "2"}
+    second = build_and_write(path, rows(1, 2, 3))
+    assert numbers(second) == {"LS1:2": "1", "LS2:2": "2", "LS3:2": "3"}
+    assert second.new_numbers == {"LS3:2": "3"}
+
+
+def test_a_removed_row_leaves_its_number_unused(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1, 2))
+    second = build_and_write(path, rows(2, 3))
+    # LS1's row is gone. Its number 1 stays in the lock, and LS3 gets 3, not 1.
+    assert numbers(second) == {"LS2:2": "2", "LS3:2": "3"}
+    assert '"LS1:2" = "1"' in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    third = build_and_write(path, rows(1, 2, 3))
+    assert numbers(third) == {"LS1:2": "1", "LS2:2": "2", "LS3:2": "3"}
+
+
+def test_a_derived_number_follows_the_highest_written_one(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    built = build_and_write(path, rows(1, 2).replace("wire(LS1)", 'wire(LS1("40"))'))
+    assert numbers(built) == {"LS1:2": "40", "LS2:2": "41"}
+
+
+def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1, 2).replace("wire(LS1)", 'wire(LS1("40"))'))
+    lock = tmp_path / "ferrule.lock"
+    text = lock.read_text(encoding="utf-8")
+    lock.write_text(text + '"LS1:2" = "7"\n"R1:A2" = "8"\n', encoding="utf-8")
+    line = len(text.splitlines()) + 1
+    built = ferrule.build(ferrule.record(path))
+    finding = found(built.findings, "lock-contradicts", lock, line)
+    assert "the sheets number its point 40" in finding.message
+    assert '"LS1:2" = "40"' in finding.fix
+    finding = found(built.findings, "lock-contradicts", lock, line + 1)
+    assert "on the rail P0V" in finding.message
+    assert 'Delete the entry "R1:A2"' in finding.fix
+
+
+def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1, 2))
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(lock.read_text(encoding="utf-8").replace('"LS2:2" = "2"', '"R2:A1" = "9"'), encoding="utf-8")
+    built = build_and_write(path, rows(1, 2, 3))
+    assert built.findings == []
+    assert numbers(built) == {"LS1:2": "1", "LS2:2": "9", "LS3:2": "10"}
+
+
+def test_lock_entries_on_one_point_or_one_number(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1, 2))
+    lock = tmp_path / "ferrule.lock"
+    text = lock.read_text(encoding="utf-8")
+    lock.write_text(text.replace('"LS2:2" = "2"', '"LS2:2" = "1"') + '"R1:A1" = "5"\n', encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    lines = text.splitlines()
+    ls2 = next(i for i, x in enumerate(lines, 1) if x.startswith('"LS2:2"'))
+    assert "its own number" in found(built.findings, "number-two-points", lock, ls2).fix
+    two = found(built.findings, "two-numbers", lock, len(lines) + 1)
+    assert 'delete "R1:A1" or "LS1:2"' in two.fix
+
+
+def test_a_stale_lock_entry_is_a_warning(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1))
+    lock = tmp_path / "ferrule.lock"
+    text = lock.read_text(encoding="utf-8")
+    lock.write_text(text + '"LS9:2" = "30"\n', encoding="utf-8")
+    built = build_and_write(path, rows(1, 2))
+    finding = found(built.findings, "lock-stale", lock, len(text.splitlines()) + 1)
+    assert finding.level == "warning"
+    assert "no device LS9" in finding.message
+    # The stale number stays reserved.
+    assert numbers(built) == {"LS1:2": "1", "LS2:2": "31"}
+
+
+def test_a_lock_that_cannot_be_read_is_left_alone(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "sequential"\n[numbers]\n"LS1:2" = \n', encoding="utf-8")
+    built = build_and_write(path, rows(1))
+    finding = found(built.findings, "lock-syntax", lock, 3)
+    assert "Correct the line" in finding.fix
+    assert lock.read_text(encoding="utf-8").endswith('"LS1:2" = \n')
+
+
+def test_a_lock_value_that_is_not_a_number(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "sequential"\n[numbers]\n"LS1:2" = true\n', encoding="utf-8")
+    built = build_and_write(path, rows(1))
+    finding = found(built.findings, "lock-value", lock, 3)
+    assert '"LS1:2" = "27"' in finding.fix
+
+
+def test_sheet_line_numbering_is_a_setting_not_built_yet(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "sheet-line"\n', encoding="utf-8")
+    built = build_and_write(path, rows(1))
+    assert built.numbering == "sheet-line"
+    finding = found(built.findings, "numbering", lock, 1)
+    assert 'numbering = "sequential"' in finding.fix
+    assert numbers(built) == {"LS1:2": None}
+    assert lock.read_text(encoding="utf-8") == 'numbering = "sheet-line"\n'
+
+
+def test_an_unknown_numbering_is_a_finding(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "by-colour"\n', encoding="utf-8")
+    built = build_and_write(path, rows(1))
+    finding = found(built.findings, "lock-value", lock, 1)
+    assert "'sequential'" in finding.fix
+
+
+def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(
+        '# kept\nnumbering = "sequential"\n\n[numbers]\n"LS1:2" = "1"  # kept too\n\n[later]\n',
+        encoding="utf-8",
+    )
+    build_and_write(path, rows(1, 2))
+    assert lock.read_text(encoding="utf-8") == (
+        '# kept\nnumbering = "sequential"\n\n[numbers]\n"LS1:2" = "1"  # kept too\n'
+        '"LS2:2" = "2"\n\n[later]\n'
+    )
