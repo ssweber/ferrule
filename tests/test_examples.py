@@ -1,16 +1,17 @@
-"""Placeholder tests until milestone 1. The examples must stay valid Python."""
+"""Every example records with no findings."""
 
 import pathlib
-import py_compile
 
 import pytest
 
+import ferrule
+
 EXAMPLES = pathlib.Path(__file__).parent.parent / "examples"
+FILES = sorted(EXAMPLES.glob("*/*.py")) if EXAMPLES.exists() else []
 
 
-@pytest.mark.skipif(not EXAMPLES.exists(), reason="examples/ is not in the sdist")
-def test_examples_are_valid_python():
-    files = list(EXAMPLES.rglob("*.py"))
-    assert files
-    for f in files:
-        py_compile.compile(str(f), doraise=True)
+@pytest.mark.skipif(not FILES, reason="examples/ is not in the sdist")
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
+def test_example_records_without_findings(path: pathlib.Path) -> None:
+    project = ferrule.record(path)
+    assert [str(f) for f in project.findings] == []
