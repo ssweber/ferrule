@@ -16,28 +16,29 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")      # 480 VAC in
 PE = Rail("PE")
 
 with PANEL:
-    BREAKER       = Breaker("CB1", poles=3)
-    POWER_SUPPLY  = PowerSupply("PS1", volts_in=480, volts_out=24).pin(Earth, PE)
-    DC_24V, DC_0V = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
+    PUMP_BREAKER   = Breaker("CB1", "Pump", poles=3)
+    SUPPLY_BREAKER = Breaker("CB2", "24V supply", poles=3)
+    POWER_SUPPLY   = PowerSupply("PS1", volts_in=480, volts_out=24).pin(Earth, PE)
+    DC_24V, DC_0V  = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
 
-    PUMP_OVERLOAD = Overload("OL1", "Pump overload")
-    PUMP_STARTER  = (Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
-                     .pin(Return, DC_0V))
-    PUMP_RELAY    = ControlRelay("CR1", "Pump run").pin(Return, DC_0V)
+    PUMP_OVERLOAD  = Overload("OL1", "Pump overload")
+    PUMP_STARTER   = (Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
+                      .pin(Return, DC_0V))
+    PUMP_RELAY     = ControlRelay("CR1", "Pump run").pin(Return, DC_0V)
 
-    PLC = (Click("PLC1", part="C0-10DD2E-D")
-           .pin({("C1", "C2", "0V"): DC_0V, ("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})
-           .unused("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+    PLC            = (Click("PLC1", part="C0-10DD2E-D")
+                      .pin({("C1", "C2", "0V"): DC_0V, ("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})
+                      .unused("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 
 with FIELD:
-    PUMP          = Motor("MTR1", "Pump").pin(Earth, PE)
-    DOOR_SWITCH   = LimitSwitch("LS1", "Door closed")
-    TANK_FLOAT    = LimitSwitch("LS2", "Tank has water")
+    PUMP           = Motor("MTR1", "Pump").pin(Earth, PE)
+    DOOR_SWITCH    = LimitSwitch("LS1", "Door closed")
+    TANK_FLOAT     = LimitSwitch("LS2", "Tank has water")
 
 with Sheet("Power"):
     with power(L1, L2, L3):
-        with wire(PUMP_STARTER, PUMP_OVERLOAD):     load(PUMP)
-        with wire(BREAKER):                         load(POWER_SUPPLY)
+        with wire(PUMP_BREAKER, PUMP_STARTER, PUMP_OVERLOAD):   load(PUMP)
+        with wire(SUPPLY_BREAKER):                              load(POWER_SUPPLY)
 
 with Sheet("PLC inputs"):
     with power(DC_24V):
