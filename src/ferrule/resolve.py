@@ -316,8 +316,9 @@ class _Resolver:
         A pin is contested when a `.pin()` claims it and its claims name more
         than one place. Each contested pin is judged by the drawing and by the
         `.pin()`s that claim no contested pin, so two wrong `.pin()`s can't
-        vouch for each other. A pin that agrees is no longer contested, and
-        its `.pin()`s count again. This repeats until nothing changes.
+        vouch for each other. A pin whose claims then agree is no longer
+        contested, which can bring its `.pin()`s back as evidence for the
+        others. This repeats until no pin changes.
         """
         claims = self.claims
         contested = {
@@ -345,7 +346,7 @@ class _Resolver:
         come from a `.pin()` that claims a contested pin.
         """
         barred = {
-            id(c.connection.decl) for other in contested for c in self._claims_on(other) if c.rank
+            id(c.connection.decl) for other in contested for c in self.claims[other] if c.rank
         }
         uf = _UnionFind(len(self.nodes))
         for c in galvanic:
@@ -355,9 +356,6 @@ class _Resolver:
         for claim in claims:
             found.setdefault(uf.find(claim.far), []).append(claim)
         return found, uf
-
-    def _claims_on(self, pin: int) -> list[Claim]:
-        return self.claims.get(pin, [])
 
     def _lose(
         self, pin: int, groups: dict[int, list[Claim]], winners: set[int], uf: _UnionFind
