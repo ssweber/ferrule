@@ -180,9 +180,7 @@ class _Build:
     def _pin(self, rec: DeviceRec, name: str) -> int:
         return self.pins[(id(rec), name)]
 
-    def _edge(
-        self, kind: _Kind, a: int, b: int, start: str, end: str, where: Where
-    ) -> None:
+    def _edge(self, kind: _Kind, a: int, b: int, start: str, end: str, where: Where) -> None:
         self._union(a, b, where)
         key = (kind, frozenset((start, end)))
         if kind == "mount" or key in self.edge_keys:
@@ -264,9 +262,8 @@ class _Build:
             self._report(
                 "jumper-span",
                 decl.where,
-                f"{name}.pin({decl.what}, ..., jumpered=True): {rec.type} has no supplied "
-                "jumpers.",
-                f"Remove jumpered=True, so that each pin gets its own wire.",
+                f"{name}.pin({decl.what}, ..., jumpered=True): {rec.type} has no supplied jumpers.",
+                "Remove jumpered=True, so that each pin gets its own wire.",
             )
             return None
         group = next((g for g in rec.links if set(pins) <= set(g)), None)
@@ -330,7 +327,7 @@ class _Build:
                     rec.where,
                     f"{rec.tag} is declared single_phase=True, and no three-pole overload is "
                     f"fitted to it, so the build has nowhere to put the jumper.",
-                    f"Fit its overload with fitted=[...], or remove single_phase=True.",
+                    "Fit its overload with fitted=[...], or remove single_phase=True.",
                 )
 
     def _starter(self, host: DeviceRec) -> bool:
@@ -464,8 +461,7 @@ class _Build:
             else:
                 self._join(line, rec, into, el.where)
         out = [
-            _Line(self._pin(rec, poles[i][1].name), f"{rec.tag}:{poles[i][1].name}")
-            for i in leave
+            _Line(self._pin(rec, poles[i][1].name), f"{rec.tag}:{poles[i][1].name}") for i in leave
         ]
         if _any_dead(lines):
             for line in out:
@@ -493,8 +489,7 @@ class _Build:
                 el.where,
                 f"{ep.verb}({written}): a wire number goes on the part that the wire leaves, "
                 f"and {ep.verb}() ends the row.",
-                "Move the number to the last part of the wire header, or to the source in "
-                "power().",
+                "Move the number to the last part of the wire header, or to the source in power().",
             )
         if len(lines) != len(ins) and not _any_dead(lines):
             self._line_count(el, part, len(ins), len(lines), None)
@@ -514,9 +509,7 @@ class _Build:
             return
         self._edge("wire", line.node, node, line.head, f"{rec.tag}:{name}", where)
 
-    def _fail(
-        self, el: Element, part: Part | None, lines: list[_Line], count: int
-    ) -> list[_Line]:
+    def _fail(self, el: Element, part: Part | None, lines: list[_Line], count: int) -> list[_Line]:
         """Join a part that could not be resolved to dead lines, and return *count* of them."""
         rec = el.device
         names = part.pin_names if part is not None else ()
@@ -538,8 +531,7 @@ class _Build:
             self._report(
                 "line-count",
                 block.where,
-                f"This wire ends on {len(out)} lines, and `as ({names})` names "
-                f"{len(points)}.",
+                f"This wire ends on {len(out)} lines, and `as ({names})` names {len(points)}.",
                 "Name one point per line, or name the whole end with `as NAME`.",
             )
         for point in points:
@@ -799,7 +791,9 @@ class _Build:
         return points, {root: found.name for root, found in named.items()}
 
     def _rail_names(self, root: int, labels: list[_Label]) -> list[str]:
-        names = [self.node_rail[n].name for n in self.root_sources.get(root, []) if n in self.node_rail]
+        names = [
+            self.node_rail[n].name for n in self.root_sources.get(root, []) if n in self.node_rail
+        ]
         return names + [label.text for label in labels if label.supply]
 
     def _name(
@@ -821,8 +815,7 @@ class _Build:
                     self._report(
                         "two-numbers",
                         at,
-                        f"This names the point {other}, and the point is already {name} "
-                        f"({where}).",
+                        f"This names the point {other}, and the point is already {name} ({where}).",
                         f"Give the point one name: write {name} at both places.",
                     )
             for label in numbers:
@@ -838,8 +831,7 @@ class _Build:
                 self._report(
                     "lock-contradicts",
                     self.lock.where(key),
-                    f"The lock gives {key} the number {number}, and {key} is on the rail "
-                    f"{name}.",
+                    f"The lock gives {key} the number {number}, and {key} is on the rail {name}.",
                     f'Delete the entry "{key}" from the lock.',
                 )
             return _Named(name, "rail", where)
@@ -912,9 +904,7 @@ class _Build:
             return None
         return self._pin(rec, name)
 
-    def _anchor(
-        self, root: int, first: int | None, hits: list[tuple[str, str]]
-    ) -> str | None:
+    def _anchor(self, root: int, first: int | None, hits: list[tuple[str, str]]) -> str | None:
         if hits:
             return sorted(hits, key=lambda h: self.lock.lines.get(h[0], 0))[0][0]
         if first is None:
@@ -1025,9 +1015,7 @@ class _Build:
                 f'Connect it in a row, or declare it: {device}.pin("{name}", point), '
                 f'or {device}.unused("{name}") if it stays unwired.'
             )
-        self._report(
-            "unconnected-pin", rec.where, f"{rec.tag}:{name}{what} is unconnected.", fix
-        )
+        self._report("unconnected-pin", rec.where, f"{rec.tag}:{name}{what} is unconnected.", fix)
 
     # ── outputs ─────────────────────────────────────────────────────────
 

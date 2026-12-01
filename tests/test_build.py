@@ -85,15 +85,30 @@ def test_built_project_is_plain_data(tmp_path: Path) -> None:
 CHECKS = [
     # Two lines into a starter whose contactor is not declared single-phase.
     ("line-count", 86, [(85, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
-    ("line-count", 92, [(92, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")], "as NAME"),
+    (
+        "line-count",
+        92,
+        [(92, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")],
+        "as NAME",
+    ),
     ("label-count", 86, [(86, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
     ("label-endpoint", 139, [(139, "load(SV1)", 'load(SV1("x"))')], "Move the number"),
     ("contact-twice", 125, [(125, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
     ("symmetric-fed", 120, [(119, "power(ACA)", "power(P24)")], "Start the row from 24vac-A"),
     ("jumper-span", 43, [(43, '("13", "14", "15")', '("13", "15")')], "Add 14"),
-    ("jumper-span", 42, [(42, '"1..4", P0V, jumpered=True', '("1", "13"), P0V, jumpered=True')], "one jumper bar"),
+    (
+        "jumper-span",
+        42,
+        [(42, '"1..4", P0V, jumpered=True', '("1", "13"), P0V, jumpered=True')],
+        "one jumper bar",
+    ),
     ("linked-apart", 43, [(43, '("13", "14", "15")', '("13", "14", "15", "16")')], "Leave 16 out"),
-    ("two-sources", 36, [(36, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')], "Connect it to one"),
+    (
+        "two-sources",
+        36,
+        [(36, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')],
+        "Connect it to one",
+    ),
     ("number-two-points", 104, [(104, 'LS2("2")', 'LS2("1")')], "its own number"),
     ("number-no-wire", 86, [(86, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "Remove the number"),
     ("unused-connected", 39, [(39, '.unused("X7",', '.unused("X1", "X7",')], "Remove X1"),
@@ -102,7 +117,12 @@ CHECKS = [
     # README: PLC1's GRD is unconnected on the PDF.
     ("unconnected-pin", 35, [(38, "Earth:                       PE", "")], "PLC1.pin(Earth, PE)"),
     # README: the Ethernet cable is not drawn on the PDF.
-    ("unconnected-pin", 35, [(80, "eth1 = Cable(", "eth1 = None and Cable(")], "Cable(\"name\", ends=(PLC1.ethernet, ...))"),
+    (
+        "unconnected-pin",
+        35,
+        [(80, "eth1 = Cable(", "eth1 = None and Cable(")],
+        'Cable("name", ends=(PLC1.ethernet, ...))',
+    ),
 ]
 
 
@@ -210,7 +230,7 @@ def test_single_phase_missing_is_a_line_count_error(tmp_path: Path) -> None:
 
 def test_single_phase_without_an_overload(tmp_path: Path) -> None:
     text = SINGLE.format(option=", single_phase=True").replace("fitted=[OL1], ", "")
-    text = text.replace("wire(C1, OL1(\"1,2\"))", 'wire(C1("1,2,3"), OL1)')
+    text = text.replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)')
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "single-phase", path, 6)
     assert "remove single_phase=True" in finding.fix
@@ -219,7 +239,10 @@ def test_single_phase_without_an_overload(tmp_path: Path) -> None:
 def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
     text = rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)')
     text = text.replace("wire(LS2): load(R2)", "wire(R1.contact): load(R2)")
-    text = text.replace('R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")', 'R1 = ControlRelay("R1").pin(Return, P0V)')
+    text = text.replace(
+        'R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")',
+        'R1 = ControlRelay("R1").pin(Return, P0V)',
+    )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
     wires = [(w.number, w.start, w.end) for w in built.wires if w.number != "P0V"]
@@ -325,7 +348,7 @@ def test_check_reports_what_stops_the_recorder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(rows(1).replace(".unused(\"1\", \"2\")", ".unused(\"9\")", 1), encoding="utf-8")
+    path.write_text(rows(1).replace('.unused("1", "2")', '.unused("9")', 1), encoding="utf-8")
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert ":5: error: " in out[0]
@@ -379,7 +402,9 @@ def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     build_and_write(path, rows(1, 2))
     lock = tmp_path / "ferrule.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace('"LS2:2" = "2"', '"R2:A1" = "9"'), encoding="utf-8")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace('"LS2:2" = "2"', '"R2:A1" = "9"'), encoding="utf-8"
+    )
     built = build_and_write(path, rows(1, 2, 3))
     assert built.findings == []
     assert numbers(built) == {"LS1:2": "1", "LS2:2": "9", "LS3:2": "10"}
@@ -390,7 +415,9 @@ def test_lock_entries_on_one_point_or_one_number(tmp_path: Path) -> None:
     build_and_write(path, rows(1, 2))
     lock = tmp_path / "ferrule.lock"
     text = lock.read_text(encoding="utf-8")
-    lock.write_text(text.replace('"LS2:2" = "2"', '"LS2:2" = "1"') + '"R1:A1" = "5"\n', encoding="utf-8")
+    lock.write_text(
+        text.replace('"LS2:2" = "2"', '"LS2:2" = "1"') + '"R1:A1" = "5"\n', encoding="utf-8"
+    )
     built = ferrule.build(ferrule.record(path))
     lines = text.splitlines()
     ls2 = next(i for i, x in enumerate(lines, 1) if x.startswith('"LS2:2"'))
