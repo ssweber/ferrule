@@ -9,12 +9,25 @@ points at may differ.
 
 from __future__ import annotations
 
+import random
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import pytest
-from test_build import BOND, CHECKS, MOUNT, ROWS, SINGLE, build_text, found, rows, tumbler
+from test_build import (
+    BOND,
+    CHECKS,
+    EARTH_ON_0V,
+    MOUNT,
+    ROWS,
+    SINGLE,
+    build_text,
+    codes,
+    found,
+    rows,
+    tumbler,
+)
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -39,6 +52,29 @@ def reverse(project: RecordedProject) -> RecordedProject:
         body(sheet.body)
     project.pin_decls.reverse()
     project.unused_decls.reverse()
+    return project
+
+
+def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
+    """Shuffle every order that `reverse` reverses, and deal the rows out to the sheets again."""
+    rng = random.Random(seed)
+
+    def body(items: list[Any]) -> None:
+        rng.shuffle(items)
+        for item in items:
+            if isinstance(item, PowerBlock | WireBlock):
+                body(item.body)
+
+    rows = [item for sheet in project.sheets for item in sheet.body]
+    for sheet in project.sheets:
+        sheet.body = []
+    for row in rows:
+        rng.choice(project.sheets).body.append(row)
+    rng.shuffle(project.sheets)
+    for sheet in project.sheets:
+        body(sheet.body)
+    rng.shuffle(project.pin_decls)
+    rng.shuffle(project.unused_decls)
     return project
 
 
@@ -72,6 +108,15 @@ def both_orders(tmp_path: Path, text: str) -> tuple[dict[str, Any], dict[str, An
     return resolved(forward), resolved(backward)
 
 
+def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    lock = tmp_path / "none" / "ferrule.lock"
+    forward = ferrule.build(ferrule.record(path), lock=lock)
+    mixed = ferrule.build(shuffle(ferrule.record(path), seed), lock=lock)
+    return resolved(forward), resolved(mixed)
+
+
 R5_8 = '.pin("1..4", P0V, jumpered=True)'
 FUSED_COMMON = (
     (60, 'FU1  = Fuse("FU1")', 'FU1  = Fuse("FU1"); FU2 = Fuse("FU2")'),
@@ -79,6 +124,46 @@ FUSED_COMMON = (
 )
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
+
+# Rows put R1:A1 on X and R2:A1 on Y, and each .pin() names the other point.
+CROSS = """\
+from ferrule import *
+MAIN = Location("Main")
+P24, P0V = Rail("P24"), Rail("P0V")
+with MAIN:
+    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
+    R2 = ControlRelay("R2").pin(Return, P0V).unused("1", "2")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as X: load(R1)
+        with wire(LS2) as Y: load(R2)
+R1.pin("A1", Y)
+R2.pin("A1", X)
+"""
+# Rows feed both coils from P24, and two .pin()s put their A1 on P0V.
+CROSS_RAIL = """\
+from ferrule import *
+MAIN = Location("Main")
+P24, P0V = Rail("P24"), Rail("P0V")
+with MAIN:
+    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2").pin("A1", P0V)
+    R2 = ControlRelay("R2").pin(Return, P0V).unused("1", "2").pin("A1", P0V)
+with Sheet("S"):
+    with power(P24): load(R1)
+    with power(P24): load(R2)
+"""
+# Two rows land on R1:A1, one from A and one from B, so A and B name one point.
+TWO_AS = rows() + (
+    "        with wire(LS1) as A: ...\n"
+    "        with wire(LS2) as B: ...\n"
+    "    with power(A): load(R1)\n"
+    "    with power(B): load(R1)\n"
+)
+# Two rows join P24 and P0V through R1's coil.
+COIL_SHORT = rows(2, 3) + "    with power(P24): load(R1)\n    with power(P0V): load(R1)\n"
+CUT = (44, R5_8, R5_8 + '.pin("2", ACB)')
 
 ORDERS = {
     "tumbler": tumbler(),
@@ -101,6 +186,13 @@ ORDERS = {
     "bypassing row": rows(1, 2, 3) + "        load(R1)\n",
     "two supplies with one name": tumbler((30, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
     "number with a rail's name": tumbler((106, 'LS2("2")', 'LS2("0vdc")')),
+    "two cross pins": CROSS,
+    "two pins onto a rail": CROSS_RAIL,
+    "two as names on one point": TWO_AS,
+    "short through a coil": COIL_SHORT,
+    "jumpered run cut in the middle": tumbler(CUT),
+    "earth pin on a supply output": BOND.replace("Earth: PE}", "Earth: P0V}"),
+    "earth pin on a 0 V rail": EARTH_ON_0V,
 }
 
 
@@ -108,6 +200,13 @@ ORDERS = {
 def test_the_order_of_rows_and_declarations_changes_nothing(tmp_path: Path, text: str) -> None:
     forward, backward = both_orders(tmp_path, text)
     assert forward == backward
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
+def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str, seed: int) -> None:
+    forward, mixed = shuffled(tmp_path, text, seed)
+    assert forward == mixed
 
 
 def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
@@ -158,6 +257,41 @@ def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: P
     assert [f.code for f in built.errors] == ["pin-two-points"]
     finding = found(built.findings, "pin-two-points", path, 45)
     assert finding.message.startswith('R5_8.pin("13", ...) puts R5-8:13 on 24vdc,')
+
+
+# ── .pin()s that disagree (review of 184c1de) ───────────────────────────
+
+
+def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, CROSS, "panel.py")
+    assert codes(built) == [("pin-two-points", 13), ("pin-two-points", 14)]
+    on = {pin: p.pins for p in built.points for pin in p.pins}
+    assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
+    assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
+
+
+def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, CROSS_RAIL, "panel.py")
+    assert [f.code for f in built.errors] == ["pin-two-points", "pin-two-points"]
+    assert {"R1:A1", "R2:A1"} <= set(built.point("P24").pins)
+    assert not {"R1:A1", "R2:A1"} & set(built.point("P0V").pins)
+
+
+def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, tumbler(CUT))
+    cut = [f.message for f in built.findings if "no longer reaches" in f.message]
+    assert [m.rsplit(" ", 1)[1] for m in cut] == ["R5-8:3.", "R5-8:4."]
+    assert "R5-8:3" not in built.point("0vdc").pins
+    # Links 1-2 and 2-3 are left out because 2 is lost, which the errors already say.
+    hints = [f.message for f in built.findings if f.code == "link-left-out"]
+    assert not [m for m in hints if "link 1-2" in m or "link 2-3" in m]
+
+
+def test_two_as_names_on_one_point_are_sorted(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TWO_AS, "panel.py")
+    assert [p.as_names for p in built.points if p.as_names] == [("A", "B")]
+    _, backward = both_orders(tmp_path, TWO_AS)
+    assert [p[4] for p in backward["points"] if p[4]] == [("A", "B")]
 
 
 # ── a name on two points (review, blocking 2) ───────────────────────────

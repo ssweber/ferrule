@@ -111,11 +111,13 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
         )
     cause, change = _cause(conflict)
     if conflict.kind == "linked-apart":
+        # Two .pin()s that disagree leave the pin on neither point.
+        neither = ", so the build connects it to neither" if conflict.cause == "pin" else ""
         return finding(
             "linked-apart",
             decl.where,
             f"{device}.pin({decl.what}, ..., jumpered=True) links {pin} to {target}, and "
-            f"{cause} puts {pin} on {conflict.other}.",
+            f"{cause} puts {pin} on {conflict.other}{neither}.",
             f"Leave {name} out of the jumpered pins, or {change} to {target}.",
         )
     written = decl.what if name in decl.function_pins else f'"{name}"'
