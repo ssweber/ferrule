@@ -16,7 +16,7 @@ with Sheet("PLC"):
 
 with Sheet("Control"):
     with power(ACA):
-        with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):   load(C1.coil)
+        with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):   load(C1)
 ```
 
 **Status:** design in progress, implementation not started. Read [`docs/design.md`](docs/design.md) for the language and [`docs/decisions.md`](docs/decisions.md) for why it looks this way.
