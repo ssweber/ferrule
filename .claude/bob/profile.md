@@ -54,6 +54,8 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   the full gate runs.
 - CI runs `devtools/lint.py --check` and `pytest` on Linux for Python 3.11 and 3.14, summed up
   by the `ci` check, which `main` requires.
+- The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
+  3.14, and only on Linux.
 - There is no CHANGELOG until the first release. Sam decides when to start one.
 
 ## Models
