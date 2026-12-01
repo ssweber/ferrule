@@ -22,7 +22,7 @@ class PinFunction:
     """A role that pins of many device types share: Return, Supply, Earth or Shield.
 
     In a device type, `Return("A2")` makes a pin with the function. In a
-    declaration, `.pin(Return, P0V)` connects every pin of the device that has it.
+    declaration, `.pin(Return, DC_0V)` connects every pin of the device that has it.
     """
 
     def __init__(self, name: str) -> None:

@@ -185,7 +185,7 @@ def test_unknown_part_raises() -> None:
 
 def test_unknown_pin_raises() -> None:
     with pytest.raises(UnknownName) as caught:
-        ferrule.record(TUMBLER, source=edit(46, ".pin(Return, ACB)", '.pin("A3", ACB)'))
+        ferrule.record(TUMBLER, source=edit(46, ".pin(Return, AC_24V_B)", '.pin("A3", AC_24V_B)'))
     finding = caught.value.finding
     assert (finding.code, finding.where.line) == ("unknown-pin", 46)
     assert "A1" in finding.hint and "A2" in finding.hint
@@ -214,7 +214,7 @@ def test_wire_without_power_raises() -> None:
         ferrule.record(TUMBLER, source=edit(100, "...", "with wire(LS1): sense(PLC1.x[7])"))
     finding = caught.value.finding
     assert (finding.code, finding.where.line) == ("wire-outside-power", 100)
-    assert "with power(P24):" in finding.hint
+    assert "with power(DC_24V):" in finding.hint
 
 
 def test_bad_option_value_lists_the_allowed_values() -> None:
@@ -269,13 +269,13 @@ def test_as_names_on_shared_and_split_with_statements(tmp_path: Path) -> None:
         """\
 from ferrule import *
 MAIN = Location("Main")
-P24 = Rail("P24")
+DC_24V = Rail("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     R1 = ControlRelay("R1")
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as A, wire(LS2) as B, wire(R1.contact):
             ...
         with wire(

@@ -120,7 +120,7 @@ def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict
     return resolved(forward), resolved(mixed)
 
 
-R5_8 = '.pin("1..4", P0V, jumpered=True)'
+R5_8 = '.pin("1..4", DC_0V, jumpered=True)'
 FUSED_COMMON = (
     (60, 'FU1  = Fuse("FU1")', 'FU1  = Fuse("FU1"); FU2 = Fuse("FU2")'),
     (112, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
@@ -132,30 +132,30 @@ PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
 CROSS = """\
 from ferrule import *
 MAIN = Location("Main")
-P24, P0V = Rail("P24"), Rail("P0V")
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
-    R2 = ControlRelay("R2").pin(Return, P0V).unused("1", "2")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
+    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("1", "2")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as X: load(R1)
         with wire(LS2) as Y: load(R2)
 R1.pin("A1", Y)
 R2.pin("A1", X)
 """
-# Rows feed both coils from P24, and two .pin()s put their A1 on P0V.
+# Rows feed both coils from DC_24V, and two .pin()s put their A1 on DC_0V.
 CROSS_RAIL = """\
 from ferrule import *
 MAIN = Location("Main")
-P24, P0V = Rail("P24"), Rail("P0V")
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2").pin("A1", P0V)
-    R2 = ControlRelay("R2").pin(Return, P0V).unused("1", "2").pin("A1", P0V)
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2").pin("A1", DC_0V)
+    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("1", "2").pin("A1", DC_0V)
 with Sheet("S"):
-    with power(P24): load(R1)
-    with power(P24): load(R2)
+    with power(DC_24V): load(R1)
+    with power(DC_24V): load(R2)
 """
 # Two rows land on R1:A1, one from A and one from B, so A and B name one point.
 TWO_AS = rows() + (
@@ -164,9 +164,9 @@ TWO_AS = rows() + (
     "    with power(A): load(R1)\n"
     "    with power(B): load(R1)\n"
 )
-# Two rows join P24 and P0V through R1's coil.
-COIL_SHORT = rows(2, 3) + "    with power(P24): load(R1)\n    with power(P0V): load(R1)\n"
-CUT = (44, R5_8, R5_8 + '.pin("2", ACB)')
+# Two rows join DC_24V and DC_0V through R1's coil.
+COIL_SHORT = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
+CUT = (44, R5_8, R5_8 + '.pin("2", AC_24V_B)')
 
 ORDERS = {
     "tumbler": tumbler(),
@@ -179,12 +179,12 @@ ORDERS = {
     "single phase": SINGLE.format(option=", single_phase=True"),
     "or": rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)'),
     "jumpered function, label after": tumbler(
-        (44, R5_8, '.pin(Return, P0V, jumpered=True).pin("4", ACB)')
+        (44, R5_8, '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)')
     ),
     "jumpered function, label first": tumbler(
-        (44, R5_8, '.pin("4", ACB).pin(Return, P0V, jumpered=True)')
+        (44, R5_8, '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)')
     ),
-    "jumpered label, function after": tumbler((44, R5_8, R5_8 + ".pin(Return, ACB)")),
+    "jumpered label, function after": tumbler((44, R5_8, R5_8 + ".pin(Return, AC_24V_B)")),
     "fused common": tumbler(*FUSED_COMMON),
     "bypassing row": rows(1, 2, 3) + "        load(R1)\n",
     "two supplies with one name": tumbler((30, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
@@ -194,14 +194,14 @@ ORDERS = {
     "two as names on one point": TWO_AS,
     "short through a coil": COIL_SHORT,
     "jumpered run cut in the middle": tumbler(CUT),
-    "earth pin on a supply output": BOND.replace("Earth: PE}", "Earth: P0V}"),
+    "earth pin on a supply output": BOND.replace("Earth: PE}", "Earth: DC_0V}"),
     "earth pin on a 0 V rail": EARTH_ON_0V,
     "earth pin on a 0 V rail, by label": EARTH_ON_0V_LABELS,
     "earth pin on a line": BOND.replace("Earth: PE}", "Earth: L1}"),
-    "return pin on the earth rail": BOND.replace("{Return: P0V,", "{Return: PE,"),
+    "return pin on the earth rail": BOND.replace("{Return: DC_0V,", "{Return: PE,"),
     "row from the earth rail": BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
     )
     + "    with power(PE): load(R1)\n",
     "shield pin on the earth rail": SHIELD,
@@ -236,8 +236,8 @@ def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "new",
     [
-        '.pin(Return, P0V, jumpered=True).pin("4", ACB)',
-        '.pin("4", ACB).pin(Return, P0V, jumpered=True)',
+        '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)',
+        '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)',
     ],
 )
 def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: str) -> None:
@@ -255,7 +255,7 @@ def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: s
 
 
 def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((44, R5_8, R5_8 + ".pin(Return, ACB)")))
+    path, built = build_text(tmp_path, tumbler((44, R5_8, R5_8 + ".pin(Return, AC_24V_B)")))
     # The coil returns were moved by a .pin(), not by a row, and the message says so.
     # The two .pin()s make one finding for each pin, with a frame for each .pin().
     pairs = [f for f in built.findings if f.code == "pin-two-points"]
@@ -265,17 +265,17 @@ def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Pa
     assert "linked-apart" not in [f.code for f in built.findings]
     finding = found(built.findings, "pin-two-points", path, 44)
     assert [f.where.line for f in finding.frames] == [44, 44]
-    assert [caret_text(finding, i) for i in (0, 1)] == ["P0V", "ACB"]
+    assert [caret_text(finding, i) for i in (0, 1)] == ["DC_0V", "AC_24V_B"]
     assert finding.hint == "keep 1 in one .pin() only"
 
 
 def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: Path) -> None:
-    edit = (45, "ACA, jumpered=True)", 'ACA, jumpered=True).pin("13", P24)')
+    edit = (45, "AC_24V_A, jumpered=True)", 'AC_24V_A, jumpered=True).pin("13", DC_24V)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == ["pin-two-points"]
     finding = found(built.findings, "pin-two-points", path, 45)
     assert finding.message == "R5-8:13 is already on 24vac-A"
-    assert caret_text(finding) == "P24"
+    assert caret_text(finding) == "DC_24V"
 
 
 # ── .pin()s that disagree (review of 184c1de) ───────────────────────────
@@ -295,8 +295,8 @@ def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
 def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CROSS_RAIL, "panel.py")
     assert [f.code for f in built.errors] == ["pin-two-points", "pin-two-points"]
-    assert {"R1:A1", "R2:A1"} <= set(built.point("P24").pins)
-    assert not {"R1:A1", "R2:A1"} & set(built.point("P0V").pins)
+    assert {"R1:A1", "R2:A1"} <= set(built.point("DC_24V").pins)
+    assert not {"R1:A1", "R2:A1"} & set(built.point("DC_0V").pins)
 
 
 def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: Path) -> None:
@@ -333,7 +333,7 @@ def test_two_supplies_with_one_name(tmp_path: Path) -> None:
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
         (22, 'PE = Rail("PE", earth=True)', 'PE = Rail("PE", earth=True); X = Rail("24vdc")'),
-        (140, "with power(ACA):", "with power(X):"),
+        (140, "with power(AC_24V_A):", "with power(X):"),
     )
     path, built = build_text(tmp_path, text)
     finding = found(built.findings, "number-two-points", path, 22)
@@ -380,7 +380,7 @@ def test_a_switch_bypassed_by_a_second_row(tmp_path: Path) -> None:
 
 
 def test_a_check_runs_alone_on_the_resolved_model(tmp_path: Path) -> None:
-    text = rows(2, 3) + "    with power(P24): load(R1)\n    with power(P0V): load(R1)\n"
+    text = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     project = ferrule.record(path)

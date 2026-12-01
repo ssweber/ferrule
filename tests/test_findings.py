@@ -41,18 +41,18 @@ TUMBLER_EDITS = [
     ("row-outside-sheet", 87, 86, 'with Sheet("AC Power"):', "if True:", "with Sheet("),
     ("row-in-location", 51, 51, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "close"),
     ("sheet-nested", 100, 100, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
-    ("endpoint-outside-row", 100, 100, "...", "sense(PLC1.x[7])", "with power(P24)"),
-    ("power-empty", 130, 130, "power(P24)", "power()", "power(P24)"),
+    ("endpoint-outside-row", 100, 100, "...", "sense(PLC1.x[7])", "with power(DC_24V)"),
+    ("power-empty", 130, 130, "power(DC_24V)", "power()", "power(DC_24V)"),
     ("wire-empty", 141, 141, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
     ("empty-power", 131, 131, "load(AS1)", "...", "remove the block"),
     ("open-wire", 141, 141, "load(SV1)", "...", "as NAME"),
-    ("unused-point", 127, 131, "power(HORN)", "power(P24)", "power(HORN)"),
+    ("unused-point", 127, 131, "power(HORN)", "power(DC_24V)", "power(HORN)"),
     ("comment-twice", 100, 100, "...", 'comment("a"); comment("b")', "keep one"),
     ("comment-dangling", 100, 100, "...", 'comment("a")', "directly above"),
     ("not-through", 141, 141, 'R3.valve("8")', "R3.call", "load(R3.call)"),
     ("wrong-verb", 141, 141, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
     ("wrong-verb", 105, 105, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
-    ("not-source", 130, 130, "power(P24)", "power(HMI1.power)", "load(HMI1.power)"),
+    ("not-source", 130, 130, "power(DC_24V)", "power(HMI1.power)", "load(HMI1.power)"),
     ("no-default", 141, 141, 'R3.valve("8")', 'R3("8")', "R3.valve"),
     ("no-nc", 135, 135, 'LS3("24")', '~LS3("24")', "write LS3"),
     ("no-nc", 112, 112, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "remove the ~"),
@@ -73,8 +73,8 @@ TUMBLER_EDITS = [
     ("duplicate-tag", 81, 81, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
     ("duplicate-tag", 22, 22, 'Rail("PE", earth=True)', 'Rail("L1")', "declare each rail once"),
     ("unused-earth", 54, 54, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
-    ("pin-target", 46, 46, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
-    ("pin-what", 46, 46, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),
+    ("pin-target", 46, 46, ".pin(Return, AC_24V_B)", '.pin(Return, "24vac-B")', "as NAME"),
+    ("pin-what", 46, 46, ".pin(Return, AC_24V_B)", ".pin(None, AC_24V_B)", '"1..4"'),
     (
         "cable-in-location",
         51,
@@ -88,8 +88,8 @@ TUMBLER_EDITS = [
     ("fitted-item", 34, 34, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
     ("fitted-twice", 35, 35, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
     ("duplicate-tag", 17, 17, 'Location("HMIPanel")', 'Location("MainPanel")', "declare each"),
-    ("pin-extra", 73, 73, "PE})", "PE}, P24)", "put it in the dict"),
-    ("power-as", 103, 103, "power(P24):", "power(P24) as FEED:", "with wire(...) as FEED"),
+    ("pin-extra", 73, 73, "PE})", "PE}, DC_24V)", "put it in the dict"),
+    ("power-as", 103, 103, "power(DC_24V):", "power(DC_24V) as FEED:", "with wire(...) as FEED"),
     ("as-target", 94, 94, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
     ("not-a-block", 141, 141, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
     ("not-a-block", 131, 131, "with power(HORN):", "power(HORN);", "with power("),
@@ -122,7 +122,7 @@ def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: s
 HEAD = """\
 from ferrule import *
 MAIN = Location("Main")
-P24 = Rail("P24")
+DC_24V = Rail("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -150,7 +150,7 @@ class Box:
     pass
 box = Box()
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as box.end:  # here
             load(R1)
 """,
@@ -164,9 +164,9 @@ def test_point_inside_and_outside_or(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as FEED: ...
-    with power(P24):
+    with power(DC_24V):
         with wire(Or(FEED, LS2)):  # first branch
             load(R1)
         with wire(Or(LS2, And(FEED, R2))):  # And branch
@@ -185,7 +185,7 @@ def test_unused_point_in_a_tuple(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24, P24):
+    with power(DC_24V, DC_24V):
         with wire(LS1) as (A, B): ...  # here
 """,
     )
@@ -198,7 +198,7 @@ def test_point_used_by_pin_counts(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as FED: ...
 R2.pin("A1", FED)
 """,
@@ -218,7 +218,7 @@ def test_comment_attaches_to_next_row(tmp_path: Path) -> None:
         """\
 with Sheet("S"):
     comment("Door")
-    with power(P24):
+    with power(DC_24V):
         comment("closed when shut")
         with wire(LS1):
             load(R1)
@@ -246,7 +246,7 @@ def test_wire_whose_source_cant_be_read(tmp_path: Path) -> None:
     _, project = record_text(
         tmp_path,
         r"""
-GENERATED = "with power(P24):\n    with wire(LS1) as END:\n        load(R1)\n"
+GENERATED = "with power(DC_24V):\n    with wire(LS1) as END:\n        load(R1)\n"
 with Sheet("S"):
     exec(compile(GENERATED, "<generated>", "exec"))
 """,
@@ -262,7 +262,7 @@ def test_point_used_outside_a_sheet_is_not_unused(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as FED: ...
 with power(FED):  # here
     load(R1)
@@ -274,11 +274,11 @@ with power(FED):  # here
 
 
 def test_a_row_names_a_kept_reference_at_its_own_line() -> None:
-    project = ferrule.record(TUMBLER, source=edit(130, "load(HMI1)", "load(P24)"))
+    project = ferrule.record(TUMBLER, source=edit(130, "load(HMI1)", "load(DC_24V)"))
     finding = found(project.findings, "wrong-verb", TUMBLER, 130)
     assert finding.message == "a Source part, and load() takes only a Load or a Transform"
-    assert caret_text(finding) == "P24"
-    assert "power(P24)" in finding.hint
+    assert caret_text(finding) == "DC_24V"
+    assert "power(DC_24V)" in finding.hint
 
 
 def test_an_indirect_call_does_not_borrow_the_outer_call_text(tmp_path: Path) -> None:
@@ -286,7 +286,7 @@ def test_an_indirect_call_does_not_borrow_the_outer_call_text(tmp_path: Path) ->
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         list(map(load, [LS2]))  # here
 """,
     )
@@ -301,7 +301,7 @@ def test_each_element_of_a_multi_line_header_has_its_line(tmp_path: Path) -> Non
 with MAIN:
     R9 = IgnitionControl("R9")
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(
             LS1,
             R9,  # here
@@ -317,7 +317,7 @@ def test_tuple_target_with_a_star_still_unpacks(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24, P24, P24):
+    with power(DC_24V, DC_24V, DC_24V):
         with wire(LS1) as (A, *rest):  # here
             load(R1)
 """,
@@ -331,9 +331,9 @@ def test_a_rail_can_start_an_or_branch(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
+    with power(DC_24V):
         with wire(LS1) as FED: ...
-        with wire(Or(P24, LS2), And(R1.contact)):
+        with wire(Or(DC_24V, LS2), And(R1.contact)):
             load(R2)
     with power(FED):
         load(R1)
@@ -348,7 +348,7 @@ def test_a_lone_pin_names_itself_in_pin(tmp_path: Path) -> None:
         """\
 with MAIN:
     PX = Prox3W("PX")
-    PX.pin(PX.ret, P24)
+    PX.pin(PX.ret, DC_24V)
 """,
     )
     assert project.findings == []
@@ -360,8 +360,8 @@ def test_a_rail_given_to_load_is_one_finding(tmp_path: Path) -> None:
         tmp_path,
         """\
 with Sheet("S"):
-    with power(P24):
-        load(P24)  # here
+    with power(DC_24V):
+        load(DC_24V)  # here
 """,
     )
     assert [(f.code, f.where.line) for f in project.findings] == [
@@ -380,7 +380,7 @@ def test_a_changed_sheet_file_is_read_again(tmp_path: Path) -> None:
     sheet = tmp_path / "sheet.py"
     main = tmp_path / "main.py"
     main.write_text("from sheet import *\n", encoding="utf-8")
-    body = 'from head import *\nwith Sheet("S"):\n    with power(P24):\n        with wire(LS1) as {0}: ...\n    with power({0}): load(R1)\n'
+    body = 'from head import *\nwith Sheet("S"):\n    with power(DC_24V):\n        with wire(LS1) as {0}: ...\n    with power({0}): load(R1)\n'
     sheet.write_text(body.format("A"), encoding="utf-8")
     assert [p.name for p in ferrule.record(main).points] == ["A"]
     sheet.write_text(body.format("DOOR"), encoding="utf-8")

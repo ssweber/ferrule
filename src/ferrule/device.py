@@ -342,7 +342,7 @@ class Device:
     # ── declarations ────────────────────────────────────────────────────
 
     def pin(self, what: Any, point: Any = None, /, *, jumpered: bool = False) -> Self:
-        """Connect pins that no row reaches: `.pin(Return, P0V)` or `.pin({Earth: PE, ...})`.
+        """Connect pins that no row reaches: `.pin(Return, DC_0V)` or `.pin({Earth: PE, ...})`.
 
         *what* is a pin function, a pin label, a range such as `"1..4"`, a part
         name, or a tuple of these. `jumpered=True` says the pins are linked by
@@ -447,7 +447,7 @@ class Device:
                 out += one
             return out
         if isinstance(key, Pin):
-            # A lone pin written as a class attribute: `LS4.pin(LS4.ret, P0V)`.
+            # A lone pin written as a class attribute: `LS4.pin(LS4.ret, DC_0V)`.
             key = key.name
         if isinstance(key, int) and not isinstance(key, bool):
             key = str(key)
@@ -766,7 +766,7 @@ def to_element(
     """Return the Element for a device or part reference, resolving a bare name for *verb*.
 
     *at* is where the row names it, and *written* the text it wrote there. A
-    reference kept in a variable (`P24 = PWS1.pos("24vdc")`) was made on
+    reference kept in a variable (`DC_24V = PWS1.pos("24vdc")`) was made on
     another line, so without *at* the Element has the line of the reference.
     """
     ref = item if isinstance(item, Ref) else Ref(item, None)
