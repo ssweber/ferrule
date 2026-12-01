@@ -36,66 +36,66 @@ def found(findings: list[Finding], code: str, file: Path, line: int) -> Finding:
 
 # (code, line the finding is at, line edited, old text, new text, words of the fix)
 TUMBLER_EDITS = [
-    ("row-outside-sheet", 85, 84, 'with Sheet("AC Power"):', "if True:", "with Sheet("),
-    ("row-in-location", 49, 49, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "Close"),
-    ("sheet-nested", 98, 98, "...", 'with Sheet("Inner"): ...', "Close the enclosing block"),
-    ("endpoint-outside-row", 98, 98, "...", "sense(PLC1.x[7])", "with power(P24)"),
-    ("power-empty", 128, 128, "power(P24)", "power()", "power(P24)"),
-    ("wire-empty", 139, 139, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
-    ("empty-power", 129, 129, "load(AS1)", "...", "remove the block"),
-    ("open-wire", 139, 139, "load(SV1)", "...", "as NAME"),
-    ("unused-point", 125, 129, "power(HORN)", "power(P24)", "power(HORN)"),
-    ("comment-twice", 98, 98, "...", 'comment("a"); comment("b")', "Keep one"),
-    ("comment-dangling", 98, 98, "...", 'comment("a")', "directly above"),
-    ("not-through", 139, 139, 'R3.valve("8")', "R3.call", "load(R3.call)"),
-    ("wrong-verb", 139, 139, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
-    ("wrong-verb", 103, 103, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
-    ("not-source", 128, 128, "power(P24)", "power(HMI1.power)", "load(HMI1.power)"),
-    ("no-default", 139, 139, 'R3.valve("8")', 'R3("8")', "R3.valve"),
-    ("no-nc", 133, 133, 'LS3("24")', '~LS3("24")', "Write LS3"),
-    ("no-nc", 110, 110, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "Remove the ~"),
-    ("no-nc", 139, 139, "load(SV1)", "load(~SV1)", "load(SV1)"),
-    ("no-no", 135, 135, '~TS1("26")', 'TS1("26")', "~TS1"),
+    ("row-outside-sheet", 87, 86, 'with Sheet("AC Power"):', "if True:", "with Sheet("),
+    ("row-in-location", 51, 51, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "Close"),
+    ("sheet-nested", 100, 100, "...", 'with Sheet("Inner"): ...', "Close the enclosing block"),
+    ("endpoint-outside-row", 100, 100, "...", "sense(PLC1.x[7])", "with power(P24)"),
+    ("power-empty", 130, 130, "power(P24)", "power()", "power(P24)"),
+    ("wire-empty", 141, 141, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
+    ("empty-power", 131, 131, "load(AS1)", "...", "remove the block"),
+    ("open-wire", 141, 141, "load(SV1)", "...", "as NAME"),
+    ("unused-point", 127, 131, "power(HORN)", "power(P24)", "power(HORN)"),
+    ("comment-twice", 100, 100, "...", 'comment("a"); comment("b")', "Keep one"),
+    ("comment-dangling", 100, 100, "...", 'comment("a")', "directly above"),
+    ("not-through", 141, 141, 'R3.valve("8")', "R3.call", "load(R3.call)"),
+    ("wrong-verb", 141, 141, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
+    ("wrong-verb", 105, 105, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
+    ("not-source", 130, 130, "power(P24)", "power(HMI1.power)", "load(HMI1.power)"),
+    ("no-default", 141, 141, 'R3.valve("8")', 'R3("8")', "R3.valve"),
+    ("no-nc", 135, 135, 'LS3("24")', '~LS3("24")', "Write LS3"),
+    ("no-nc", 112, 112, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "Remove the ~"),
+    ("no-nc", 141, 141, "load(SV1)", "load(~SV1)", "load(SV1)"),
+    ("no-no", 137, 137, '~TS1("26")', 'TS1("26")', "~TS1"),
     (
         "point-in-header",
-        133,
-        133,
+        135,
+        135,
         'wire(LS3("24"))',
         'wire(CALL_HEAT, LS3("24"))',
         "power(CALL_HEAT)",
     ),
-    ("bad-item", 139, 139, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
-    ("label-empty", 86, 86, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
-    ("duplicate-tag", 72, 72, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
-    ("duplicate-tag", 49, 49, 'Strip("TB4")', 'Strip("TB3")', "its own tag"),
-    ("duplicate-tag", 79, 79, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
-    ("duplicate-tag", 20, 20, 'Rail("PE")', 'Rail("L1")', "Declare each rail once"),
-    ("unused-earth", 52, 52, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
-    ("pin-target", 44, 44, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
-    ("pin-what", 44, 44, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),
+    ("bad-item", 141, 141, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
+    ("label-empty", 88, 88, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
+    ("duplicate-tag", 74, 74, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
+    ("duplicate-tag", 51, 51, 'Strip("TB4")', 'Strip("TB3")', "its own tag"),
+    ("duplicate-tag", 81, 81, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
+    ("duplicate-tag", 22, 22, 'Rail("PE")', 'Rail("L1")', "Declare each rail once"),
+    ("unused-earth", 54, 54, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
+    ("pin-target", 46, 46, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
+    ("pin-what", 46, 46, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),
     (
         "cable-in-location",
-        49,
-        49,
+        51,
+        51,
         'TB4  = Strip("TB4")',
         'TB4 = Cable("cbl9", ends=(MAIN, MACH))',
         "after the Location blocks",
     ),
-    ("cable-ends", 79, 79, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
-    ("show-item", 97, 97, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
-    ("fitted-item", 32, 32, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
-    ("fitted-twice", 33, 33, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
-    ("duplicate-tag", 15, 15, 'Location("HMIPanel")', 'Location("MainPanel")', "Declare each"),
-    ("pin-extra", 71, 71, "PE})", "PE}, P24)", "put it in the dict"),
-    ("power-as", 101, 101, "power(P24):", "power(P24) as FEED:", "with wire(...) as FEED"),
-    ("as-target", 92, 92, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
-    ("not-a-block", 139, 139, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
-    ("not-a-block", 129, 129, "with power(HORN):", "power(HORN);", "with power("),
-    ("not-a-block", 141, 141, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
-    ("nc-point", 129, 129, "power(HORN)", "power(~HORN)", "Remove the ~ and write HORN"),
-    ("nc-point", 85, 85, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
-    ("label-point", 85, 85, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
-    ("endpoint-count", 128, 128, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
+    ("cable-ends", 81, 81, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
+    ("show-item", 99, 99, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
+    ("fitted-item", 34, 34, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
+    ("fitted-twice", 35, 35, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
+    ("duplicate-tag", 17, 17, 'Location("HMIPanel")', 'Location("MainPanel")', "Declare each"),
+    ("pin-extra", 73, 73, "PE})", "PE}, P24)", "put it in the dict"),
+    ("power-as", 103, 103, "power(P24):", "power(P24) as FEED:", "with wire(...) as FEED"),
+    ("as-target", 94, 94, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
+    ("not-a-block", 141, 141, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
+    ("not-a-block", 131, 131, "with power(HORN):", "power(HORN);", "with power("),
+    ("not-a-block", 143, 143, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
+    ("nc-point", 131, 131, "power(HORN)", "power(~HORN)", "Remove the ~ and write HORN"),
+    ("nc-point", 87, 87, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
+    ("label-point", 87, 87, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
+    ("endpoint-count", 130, 130, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
 ]
 
 
@@ -126,7 +126,7 @@ with MAIN:
 """
 
 
-def record_text(tmp_path: Path, body: str) -> tuple[Path, ferrule.Project]:
+def record_text(tmp_path: Path, body: str) -> tuple[Path, ferrule.RecordedProject]:
     path = tmp_path / "panel.py"
     path.write_text(HEAD + body, encoding="utf-8")
     return path, ferrule.record(path)
@@ -269,8 +269,8 @@ with power(FED):  # here
 
 
 def test_a_row_names_a_kept_reference_at_its_own_line() -> None:
-    project = ferrule.record(TUMBLER, source=edit(128, "load(HMI1)", "load(P24)"))
-    finding = found(project.findings, "wrong-verb", TUMBLER, 128)
+    project = ferrule.record(TUMBLER, source=edit(130, "load(HMI1)", "load(P24)"))
+    finding = found(project.findings, "wrong-verb", TUMBLER, 130)
     assert finding.message.startswith("load(P24): PWS1.pos is a Source part")
     assert "power(P24)" in finding.fix
 

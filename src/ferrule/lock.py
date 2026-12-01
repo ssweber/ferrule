@@ -1,10 +1,7 @@
 """Read and write `ferrule.lock`, the TOML file next to the drawing file.
 
-The lock holds the project's numbering format and the wire numbers that a
-build derived or that a person set by hand. Each number is keyed by one pin
-on its point:
-
-    numbering = "sequential"
+The lock holds the wire numbers that a build derived or that a person set by
+hand. Each number is keyed by one pin on its point:
 
     [numbers]
     "TS2:2" = "27"
@@ -24,7 +21,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ferrule.built import NUMBERINGS, BuiltProject, Numbering
+from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Level, Where
 
 LOCK_NAME = "ferrule.lock"
@@ -46,13 +43,11 @@ class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
     `ok` is False when the file exists and the build could not read all of it.
-    `numbering` is None when the file does not set it. `text` is the file's
-    text, or "" when there is no file.
+    `text` is the file's text, or "" when there is no file.
     """
 
     path: Path | None
     text: str = ""
-    numbering: Numbering | None = None
     numbers: dict[str, str] = field(default_factory=dict)
     lines: dict[str, int] = field(default_factory=dict)
     numbering_line: int = 0
@@ -60,9 +55,9 @@ class Lock:
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
 
-    def where(self, key: str | None = None) -> Where:
-        """Return the file and line of the entry for *key*, or of the numbering setting."""
-        line = self.numbering_line if key is None else self.lines.get(key, self.numbers_line)
+    def where(self, key: str) -> Where:
+        """Return the file and line of the entry for *key*."""
+        line = self.lines.get(key, self.numbers_line)
         return Where(str(self.path) if self.path else LOCK_NAME, line)
 
 
@@ -100,16 +95,18 @@ def read_lock(path: str | Path | None) -> Lock:
     lock.lines, lock.numbering_line, lock.numbers_line = _entry_lines(text)
     numbering = data.pop("numbering", None)
     if numbering is not None:
-        if numbering in NUMBERINGS:
-            lock.numbering = numbering
-        else:
-            _report(
-                lock,
-                "lock-value",
-                lock.numbering_line,
-                f"numbering = {numbering!r} is not a numbering format.",
-                f"Write one of: {', '.join(repr(n) for n in NUMBERINGS)}.",
-            )
+        # An older lock can still hold the numbering format. The rest of the
+        # file reads as usual, so the key is only a warning.
+        _report(
+            lock,
+            "lock-numbering",
+            lock.numbering_line,
+            f'{path.name} sets numbering = "{numbering}". The build reads the numbering '
+            "format from the drawing file and ignores this line.",
+            f"Delete the line from {path.name}. To keep the format, write "
+            f'Project("Name", numbering="{numbering}") in the drawing file.',
+            level="warning",
+        )
     numbers = data.pop("numbers", {})
     if not isinstance(numbers, dict):
         _report(
@@ -155,9 +152,9 @@ def read_lock(path: str | Path | None) -> Lock:
     return lock
 
 
-def render_lock(numbering: Numbering, numbers: dict[str, str]) -> str:
+def render_lock(numbers: dict[str, str]) -> str:
     """Return the text of a new lock file."""
-    lines = [_HEADER, f"numbering = {_quote(numbering)}", "", "[numbers]"]
+    lines = [_HEADER, "[numbers]"]
     lines += [_entry(key, value) for key, value in numbers.items()]
     return "\n".join(lines) + "\n"
 
@@ -173,7 +170,7 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
         return False
     target = Path(target)
     if not target.exists():
-        text = render_lock(built.numbering, built.lock)
+        text = render_lock(built.lock)
         target.write_text(text, encoding="utf-8", newline="\n")
         return True
     if not built.new_numbers:

@@ -13,12 +13,12 @@ from ferrule.context import _active
 from ferrule.declare import Cable, Location, Rail, Strip
 from ferrule.device import Device
 from ferrule.grammar import finish
-from ferrule.project import Project
+from ferrule.project import RecordedProject
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-def record(path: str | os.PathLike[str], *, source: str | None = None) -> Project:
+def record(path: str | os.PathLike[str], *, source: str | None = None) -> RecordedProject:
     """Run the drawing file at *path* into a fresh project and return the project.
 
     *source* replaces the file's text and keeps its name for `file:line`, so a
@@ -30,7 +30,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Projec
     """
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
-    project = Project(file.stem, str(file))
+    project = RecordedProject(file.stem, str(file))
     project._sources[str(file)] = text
     folder = str(file.parent)
     module = types.ModuleType(file.stem)

@@ -10,6 +10,8 @@ side of a load), Supply, Earth, Shield. A screw label overrides its function.
 """
 from ferrule import *
 
+Project("Tumbler", numbering="sequential")
+
 # ── Locations ──────────────────────────────────────────────────────────
 MAIN = Location("MainPanel")
 HMIP = Location("HMIPanel")

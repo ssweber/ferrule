@@ -156,9 +156,11 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
+- **Bonding to earth.** The earth rail is any rail that a device's earth pin is pinned to, as in `PWS1.pin(Earth, PE)`, so `Rail` needs no earth option. A connection that joins another rail or supply output to the earth rail bonds it to earth, as on a grounded 0 V system. The build reports an info at the line that makes the join: "0vdc is bonded to PE." The point keeps the other name, so its wires are 0vdc, not PE. Two sources on one point that are not earth are a short, which is an error.
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
 
+- **The project.** `Project("Tumbler", numbering="sequential")` names the drawing package and sets its options. It is a plain call under the import, not a block. `numbering` is the wire-number format (#67): `"sequential"` or `"sheet-line"`. Without a `Project`, the name is the file's stem and numbering is sequential. A second `Project` is an error, and so is a format that does not exist. Settings that describe the package live here, and run options such as `--strict` stay on the command line (#73).
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load` or `sense` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
 - **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a lock entry per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
@@ -214,7 +216,7 @@ Most checks are one comparison: is the total Draw on something within its Rating
 | Primitive | What it is |
 | --- | --- |
 | Option | One candidate choice with its facts: positions, feeds, part count |
-| Check | A rule that reads the model and reports an error, warning or hint |
+| Check | A rule that reads the model and reports an error, warning, info or hint |
 
 ```python
 class C0_10DD2E_D(Device):
@@ -309,6 +311,8 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 Every check adds a finding to the report: its level, the `file:line` it points at, and how to fix it. Mistakes in the grammar (`~` on a switch with no NC side, a coil in a wire header) are findings too, so one run shows them all.
 
+A finding has one of four levels. An error and a warning report a mistake. An info states a fact worth knowing, and a hint suggests a change, as LSP's Information and Hint do. Neither an info nor a hint changes the exit code (§10).
+
 | Check | Level | Example |
 | --- | --- | --- |
 | Unconnected pin | Error | `PRS4:BU (Return) is unconnected. Declare it: PRS4.pin(Return, P0V), or PRS4.unused("BU")` |
@@ -329,6 +333,8 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 | Number written on a rail point | Warning | `R3.valve("7")` where the valve's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
+| Rail bonded to earth | Info | 0vdc joined to the earth rail: "0vdc is bonded to PE." Its wires stay 0vdc |
+| Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the message lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
 | Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1 |
 | Supplied link left out | Hint | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
@@ -354,24 +360,22 @@ ferrule check tumbler.py            # build and report; writes no file
 ferrule build tumbler.py            # build, add new numbers to ferrule.lock, write tumbler.wires.csv
 ```
 
-Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints one finding per line as `file:line: level: message fix`, then a count such as `0 errors, 0 warnings, 1 hint.` `--json` prints the findings as a JSON list instead.
+Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints one finding per line as `file:line: level: message fix`, then a count such as `0 errors, 0 warnings, 1 info, 1 hint.` The count always lists errors and warnings, and lists infos and hints when there are some. `--json` prints the findings as a JSON list instead.
 
 `ferrule build` writes the lock and the wire list only when the build finds no error. With an error, it writes nothing and prints the findings, as `ferrule check` does. `ferrule build --out DIR` writes the wire list to `DIR` instead of the drawing file's folder.
 
-The exit code is 0 when there is no error, 1 when there is one, and 2 when the file does not exist. With `--strict`, a warning also gives 1. A hint never does.
+The exit code is 0 when there is no error, 1 when there is one, and 2 when the file does not exist. With `--strict`, a warning also gives 1. An info or a hint never does.
 
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
 **The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, cable cores, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
 
 ```toml
-numbering = "sequential"
-
 [numbers]
 "TS2:2" = "27"
 ```
 
-`numbering` is the project's wire-number format (#67): `"sequential"` or `"sheet-line"`. The build writes `"sequential"` when it creates the file. Sheet-line numbering is not built yet. With it set, the build reports an error and derives no number. A point that a rail, a row or the lock names keeps its name. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
+The wire-number format is not in the lock. It comes from the drawing file's `Project(..., numbering=...)` (#73). Sheet-line numbering is not built yet. With it set, the build reports an error and derives no number. A point that a rail, a row or the lock names keeps its name. A lock that still sets `numbering` gives a warning, and the build ignores that line. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
 
 - **Wire numbers.** A point is named by its rail if it has one, else by the first number written in its rows, else by its lock entry. Each point that is still unnamed and has a wire gets the next number after the highest number in the rows and the lock, in source order. The build never fills a gap, so the number of a deleted row stays unused. If you write a number in a row on a point that the lock already numbers, the row's number names the point. The build reports a warning, and the lock's number stays unused. A point that mounting makes, such as C1 to its fitted OL1, has no wire and gets no number (#62).
 - **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
@@ -392,5 +396,4 @@ numbering = "sequential"
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
 - Shop standard for safety inputs: from the controller's test outputs, or plain 24 V?
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
-- Where the wire-number format lives. Milestone 2 put `numbering` in `ferrule.lock` (#72), and Sam has not decided it.
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?

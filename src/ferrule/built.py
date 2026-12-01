@@ -23,7 +23,7 @@ class BuiltPoint:
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor
-    makes. It is also None under `numbering = "sheet-line"` for a point with
+    makes. It is also None under `numbering="sheet-line"` for a point with
     no rail, no number in its rows and no lock entry, because the build does
     not derive sheet-line numbers yet.
     `origin` says where the name came from:
@@ -33,7 +33,8 @@ class BuiltPoint:
     - `"lock"`: an entry in `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
 
-    `rails` lists the rail and supply names on the point. `anchor` is the pin
+    `rails` lists the rail and supply names on the point, with the earth rail
+    last. A point bonded to earth takes the other name. `anchor` is the pin
     that keys the point's entry in the lock, for a derived or locked number.
     """
 

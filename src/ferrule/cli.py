@@ -5,7 +5,7 @@ nothing. When the build finds no error, `build` then adds new wire numbers to
 `ferrule.lock` and writes the wire list. Each command prints one finding per
 line as `file:line: level: message fix`, then a count. The exit code is 1
 when there are errors, or warnings with `--strict`, 2 when the file does not
-exist, and 0 otherwise.
+exist, and 0 otherwise. Info and hint findings never change it.
 """
 
 from __future__ import annotations
@@ -88,11 +88,13 @@ def _print_findings(findings: list[Finding], as_json: bool) -> None:
     for finding in findings:
         text = f"{_shown(finding.where.file)}:{finding.where.line}: {finding.level}: "
         print((text + f"{finding.message} {finding.fix}").rstrip())
-    errors = sum(f.level == "error" for f in findings)
-    warnings = sum(f.level == "warning" for f in findings)
-    hints = len(findings) - errors - warnings
-    count = f"{_count(errors, 'error')}, {_count(warnings, 'warning')}"
-    print(count + (f", {_count(hints, 'hint')}." if hints else "."))
+    counts = [_count(sum(f.level == "error" for f in findings), "error")]
+    counts.append(_count(sum(f.level == "warning" for f in findings), "warning"))
+    for level in ("info", "hint"):
+        n = sum(f.level == level for f in findings)
+        if n:
+            counts.append(_count(n, level))
+    print(", ".join(counts) + ".")
 
 
 def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: bool) -> None:
@@ -119,4 +121,4 @@ def _shown(path: str) -> str:
 
 
 def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" + ("" if n == 1 else "s")
+    return f"{n} {noun}" + ("" if n == 1 or noun == "info" else "s")

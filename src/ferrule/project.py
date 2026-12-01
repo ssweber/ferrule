@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from ferrule.built import Numbering
 from ferrule.findings import Finding, Level, Where
 from ferrule.parts import Part, Pin
 
@@ -226,10 +227,13 @@ class _Comment:
     parent: object
 
 
-class Project:
+class RecordedProject:
     """Everything that recording a drawing file produced, in source order.
 
     `file` is the path of the drawing file that `record()` ran, or None.
+    `name` and `numbering` come from the drawing file's `Project(...)`
+    declaration. Without one, `name` is the file's stem and `numbering` is
+    `"sequential"`. `declared_at` is the line of that declaration, or None.
     `findings` lists the mistakes found while recording. The attributes that
     start with an underscore hold recording state and mean nothing afterwards.
     """
@@ -237,6 +241,8 @@ class Project:
     def __init__(self, name: str, file: str | None = None) -> None:
         self.name = name
         self.file = file
+        self.numbering: Numbering = "sequential"
+        self.declared_at: Where | None = None
         self.locations: list[Location] = []
         self.rails: list[Rail] = []
         self.devices: list[DeviceRec] = []
@@ -275,4 +281,4 @@ class Project:
         return self._seq
 
     def __repr__(self) -> str:
-        return f"Project({self.name!r})"
+        return f"RecordedProject({self.name!r})"

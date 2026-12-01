@@ -39,7 +39,7 @@ from ferrule.project import (
     PinDecl,
     Point,
     PowerBlock,
-    Project,
+    RecordedProject,
     WireBlock,
     py_name,
 )
@@ -48,7 +48,7 @@ _DIGITS = re.compile(r"\d+")
 _Kind = Literal["wire", "jumper", "link"]
 
 
-def build(project: Project, lock: str | Path | None = None) -> BuiltProject:
+def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProject:
     """Return the built project for *project*, reading the wire numbers in *lock*.
 
     *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
@@ -101,7 +101,7 @@ class _Named:
 
 
 class _Build:
-    def __init__(self, project: Project, lock: Lock) -> None:
+    def __init__(self, project: RecordedProject, lock: Lock) -> None:
         self.project = project
         self.lock = lock
         self.findings: list[Finding] = list(project.findings) + list(lock.findings)
@@ -114,6 +114,8 @@ class _Build:
         self.node_rail: dict[int, Rail] = {}
         self.root_sources: dict[int, list[int]] = {}
         self.shorts: list[tuple[Where, int, int]] = []
+        self.earth: set[int] = set()
+        self.bonds: list[tuple[Where, int, int]] = []
         self.edges: list[_Edge] = []
         self.edge_keys: set[tuple[str, frozenset[str]]] = set()
         self.labels: list[_Label] = []
@@ -145,6 +147,13 @@ class _Build:
             self.rails[id(rail)] = node
             self.node_rail[node] = rail
             self._source_node(node)
+        for decl in project.pin_decls:
+            # A rail that an earth pin is pinned to is the earth rail. Joining
+            # another source to it bonds that source to earth, which is no short.
+            if isinstance(decl.target, Rail) and any(
+                decl.device.pins[name].function == "Earth" for name in decl.pins
+            ):
+                self.earth.add(self.rails[id(decl.target)])
 
     # ── union-find ──────────────────────────────────────────────────────
 
@@ -171,7 +180,7 @@ class _Build:
             ra, rb = rb, ra
         sa, sb = self.root_sources.get(ra), self.root_sources.get(rb)
         if sa and sb:
-            self.shorts.append((where, sa[0], sb[0]))
+            self._join_sources(sa, sb, where)
         self.parent[rb] = ra
         self.size[ra] += self.size[rb]
         if sb:
@@ -180,6 +189,19 @@ class _Build:
         if rb in self.dead_roots:
             self.dead_roots.discard(rb)
             self.dead_roots.add(ra)
+
+    def _join_sources(self, sa: list[int], sb: list[int], where: Where) -> None:
+        """Record a short, or a bond to earth, for a connection that joins two sources."""
+        plain_a = [n for n in sa if n not in self.earth]
+        plain_b = [n for n in sb if n not in self.earth]
+        if plain_a and plain_b:
+            self.shorts.append((where, plain_a[0], plain_b[0]))
+        elif plain_a:
+            self.bonds.append((where, plain_a[0], sb[0]))
+        elif plain_b:
+            self.bonds.append((where, plain_b[0], sa[0]))
+        else:
+            self.bonds.append((where, sb[0], sa[0]))
 
     def _dead(self) -> _Line:
         node = self._node("")
@@ -218,7 +240,7 @@ class _Build:
                     self.used.add(id(end.device))
                     for name in end.device.parts[end.part].pin_names:
                         self.port_pins.add((id(end.device), name))
-        numbering: Numbering = self.lock.numbering or "sequential"
+        numbering = project.numbering
         points, names = self._name_points(numbering)
         self._report_shorts()
         spares = self._check_pins()
@@ -829,10 +851,10 @@ class _Build:
         else:
             self._report(
                 "numbering",
-                self.lock.where(),
-                f'numbering = "{numbering}" is not built yet, so the build gives no point a '
+                self.project.declared_at or Where(self.project.file or "", 0),
+                f'numbering="{numbering}" is not built yet, so the build gives no point a '
                 "new number.",
-                'Use numbering = "sequential" for now.',
+                'Use numbering="sequential" for now.',
             )
         points = []
         for root in roots:
@@ -854,10 +876,12 @@ class _Build:
         return points, {root: found.name for root, found in named.items()}
 
     def _rail_names(self, root: int, labels: list[_Label]) -> list[str]:
-        names = [
-            self.node_rail[n].name for n in self.root_sources.get(root, []) if n in self.node_rail
-        ]
+        sources = self._earth_last(self.root_sources.get(root, []))
+        names = [self.node_rail[n].name for n in sources if n in self.node_rail]
         return names + [label.text for label in labels if label.supply]
+
+    def _earth_last(self, nodes: list[int]) -> list[int]:
+        return sorted(nodes, key=lambda n: n in self.earth)
 
     def _name(
         self,
@@ -866,11 +890,17 @@ class _Build:
         hits: list[tuple[str, str]],
         shorted: bool,
     ) -> _Named | None:
-        rails = [self.node_rail[n] for n in self.root_sources.get(root, []) if n in self.node_rail]
+        sources = self.root_sources.get(root, [])
+        rails = [self.node_rail[n] for n in sources if n in self.node_rail]
         supplies = [label for label in labels if label.supply]
         numbers = [label for label in labels if not label.supply]
-        names: list[tuple[str, Where]] = [(r.name, r.where) for r in rails]
+        names: list[tuple[str, Where]] = [
+            (r.name, r.where) for r in rails if self.rails[id(r)] not in self.earth
+        ]
         names += [(label.text, label.where) for label in supplies]
+        # A point bonded to earth takes the other source's name. The earth
+        # rail names the point only when nothing else does.
+        names = names or [(r.name, r.where) for r in rails]
         if names:
             name, where = names[0]
             for other, at in names[1:]:
@@ -996,6 +1026,26 @@ class _Build:
                 f"This connection joins {first} and {second} on one point, which shorts them.",
                 "Connect it to one of them only. Each source needs its own point.",
             )
+        bonded: set[int] = set()
+        for where, other, earth in self.bonds:
+            root = self._find(other)
+            if root in bonded:
+                continue
+            bonded.add(root)
+            name = self._bond_text(other)
+            self._report(
+                "earth-bond",
+                where,
+                f"{name} is bonded to {self._bond_text(earth)}. Its wires keep the name {name}.",
+                "Nothing to do if the bond is meant. If it is not, remove this connection.",
+                level="info",
+            )
+
+    def _bond_text(self, node: int) -> str:
+        if node in self.node_rail:
+            return self.node_rail[node].name
+        label = next((x.text for x in self.labels if x.node == node and x.supply), None)
+        return label or self.text[node]
 
     def _source_text(self, node: int) -> str:
         if node in self.node_rail:

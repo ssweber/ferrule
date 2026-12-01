@@ -3,7 +3,7 @@
 A drawing file does `from ferrule import *` and gets what `__all__` lists:
 the words of the language (`as`, `~`, `.pin()` and `.unused()` need no
 import), the pin functions, the declarations around the rows, and the device
-types. Tooling (`record`, `Project`, `Finding`) and the primitives for
+types. Tooling (`record`, `RecordedProject`, `Finding`) and the primitives for
 writing a device type (`Device`, `PartOption`, `Load`, `Contact`, ...) are
 imported by name.
 
@@ -18,7 +18,7 @@ from importlib.metadata import version
 
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
-from ferrule.declare import Cable, Location, Rail, Strip
+from ferrule.declare import Cable, Location, Project, Rail, Strip
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
 from ferrule.device import OptionError as OptionError
@@ -59,7 +59,7 @@ from ferrule.parts import Port as Port
 from ferrule.parts import Source as Source
 from ferrule.parts import Through as Through
 from ferrule.parts import Transform as Transform
-from ferrule.project import Project as Project
+from ferrule.project import RecordedProject as RecordedProject
 from ferrule.record import record as record
 
 __version__ = version("ferrule")
@@ -80,6 +80,7 @@ __all__ = [
     "Earth",
     "Shield",
     # declarations around the rows
+    "Project",
     "Location",
     "Rail",
     "Strip",
