@@ -47,7 +47,7 @@ with Sheet("PLC"):
 | `with wire(...)` inside a body | Continues from where the outer wire ends: a tee, like pyrung's `branch`. |
 | `with power(...)` inside a body | Starts again from some of the current lines or a named point, e.g. a transformer across two of three phases. |
 | `with wire(...) as NAME:` | Names the point at the end of the wire; `with power(NAME):` starts from it anywhere. Python keeps the name defined after the block. |
-| `with wire(...) as NAME: ...` | A wire that continues on another sheet. An empty body is allowed only when the wire is named and the name is used. |
+| `with wire(...) as NAME: ...` | A wire that continues elsewhere. An empty body is allowed only when the wire is named and the name is used, by a `power()` or as the target of a `.pin()`. |
 | `from sheet3 import AIR_OK` | Uses a named point from another sheet file; a typo fails at import. |
 | `~Device` | Use the device's normally closed contact. The plain name is the NO side. |
 | `Or(...)` branch starting at a named point | `Or(Sel.hand, And(FEED, Relay, Sel.auto))`: two feeds into one point, as at a HAND/AUTO selector. Only the first element of an `Or` branch may be a point. Without sharing, write the path inline instead. |
@@ -106,6 +106,8 @@ Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends
 
 **Connectors and cordsets.** A port is a connector with numbered pins (an M12 4-pin: 1 +V, 2, 3 0 V, 4). A cordset is a cable whose ends are two ports, and it joins their pins by number: `Cable("cs1", "M12 cordset", ends=(PRS1.m12, DB1.port[1]))`. Plug joins have no wire, number or terminal. A factory-wired part (an M12 distribution block with its homerun) defines its internal joins in its device type, so it fixes which homerun core carries which port pin; the lock can't reassign them. Cores the part provides but nothing uses are spares and need no label. Rows still say what connects to what (`with wire(PRS1): sense(PLC1.x[104])`); the build finds the physical route through plugs, blocks and cores, and reports a row that no route can carry.
 
+**Cable types** list their cores as they are marked: by colour (BN, BU, GNYE) or by printed number (1, 2, 3 … plus a GNYE earth). A shielded cable says where its drain is grounded, `Cable("CAIT-1", "Shielded pair", ends=(MAIN, FIELD), shield=MAIN)`, usually one end only; the shield end is drawn and checked.
+
 ## 3. Vocabulary
 
 | Kind | Words |
@@ -143,6 +145,18 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 
 - **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
 - **Returns are written per device** (decisions #15). The row is the switched side; the declaration is the connected other side.
+- **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
+
+  ```python
+  with power(P24):
+      with wire(Start("10")):              load(K1.coil)
+
+  with power(P0V):                         # the guard is on K1's return side
+      with wire(~Guard("11")) as K1_RET:   ...
+  K1.pin(Return, K1_RET)
+  ```
+
+  The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
@@ -159,7 +173,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way; three or more positions use `SW1.pos("HAND")`.
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it.
 - **Spare contacts.** When a row uses one side of a contact set, the other side is a spare without saying so: OL1's NO 97–98 when its NC 95–96 is wired. A contact set no row uses still needs `.unused()`.
-- **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise the build derives them, continuing after the highest inline number in source order, and records them in the lock.
+- **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise the build derives them, continuing after the highest inline number in source order, and records them in the lock. The format is a project setting: plain sequential (Tumbler: 1, 2, 3) or sheet-line with a letter for a second point on the same line (the washer: 20-1, 17-1A).
 - **A number belongs to the circuit point, not a wire.** New wires on a locked point inherit its number; a new point gets the next free one. A point on a rail is named by the rail; a number written on it is a warning.
 
 ## 5. Class model
@@ -299,7 +313,8 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 | --- | --- | --- |
 | Unconnected pin | Error | `PRS4:BU (Return) is unconnected. Declare it: PRS4.pin(Return, P0V), or PRS4.unused("BU")` |
 | Wire with nothing in its body | Error | Open circuit after `Door` |
-| Open wire | Error | `...` body without a name, or a named point never used |
+| Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
+| Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])` |
 | Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1 |
@@ -344,8 +359,6 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 - **WireViz:** cable harness drawings.
 
 ## 12. Open questions
-
-- Switching on the return side (a contact in a coil's A2 leg). Lean (Sam): a nested `with pin(...)` block that continues a row from a load's return pin. Work out the syntax against a real drawing that needs it.
 
 - Banks over 10 positions: default to a comb jumper (one feed, two points lost) or separate feeds (one more feed wire)?
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
