@@ -1,10 +1,11 @@
 """The `ferrule` command: `ferrule check FILE` and `ferrule build FILE`.
 
 Both commands record the drawing file and run the full build. `check` writes
-nothing. `build` then adds new wire numbers to `ferrule.lock` and writes the
-wire list. Each prints one finding per line as `file:line: level: message`,
-then a count. The exit code is 1 when there are errors, or warnings with
-`--strict`, and 0 otherwise.
+nothing. When the build finds no error, `build` then adds new wire numbers to
+`ferrule.lock` and writes the wire list. Each command prints one finding per
+line as `file:line: level: message fix`, then a count. The exit code is 1
+when there are errors, or warnings with `--strict`, 2 when the file does not
+exist, and 0 otherwise.
 """
 
 from __future__ import annotations
@@ -30,15 +31,21 @@ def main(argv: list[str] | None = None) -> int:
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
+    # Recording imports the drawing file's sheet modules. Without this, Python
+    # would write __pycache__ folders next to them, and check must write nothing.
+    writes_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     try:
         project = record(file)
     except RecordError as err:
         stopped = Finding("record", "error", err.where, err.message, "")
         _print_findings([stopped], args.json)
         return 1
+    finally:
+        sys.dont_write_bytecode = writes_bytecode
     built = build(project)
     _print_findings(built.findings, args.json)
-    if args.command == "build":
+    if args.command == "build" and not built.errors:
         _write_outputs(built, file, args.out, quiet=args.json)
     failed = built.errors or (args.strict and built.warnings)
     return 1 if failed else 0
@@ -52,7 +59,11 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (
         ("check", "Run the build and report the findings. Writes no file."),
-        ("build", "Run the build, add new wire numbers to ferrule.lock and write the wire list."),
+        (
+            "build",
+            "Run the build. If it finds no error, add new wire numbers to ferrule.lock and "
+            "write the wire list.",
+        ),
     ):
         command = commands.add_parser(name, help=text, description=text)
         command.add_argument("file", type=Path, help="the drawing file, such as tumbler.py")
@@ -78,15 +89,15 @@ def _print_findings(findings: list[Finding], as_json: bool) -> None:
         text = f"{_shown(finding.where.file)}:{finding.where.line}: {finding.level}: "
         print((text + f"{finding.message} {finding.fix}").rstrip())
     errors = sum(f.level == "error" for f in findings)
-    warnings = len(findings) - errors
-    print(f"{_count(errors, 'error')}, {_count(warnings, 'warning')}.")
+    warnings = sum(f.level == "warning" for f in findings)
+    hints = len(findings) - errors - warnings
+    count = f"{_count(errors, 'error')}, {_count(warnings, 'warning')}"
+    print(count + (f", {_count(hints, 'hint')}." if hints else "."))
 
 
 def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: bool) -> None:
     stream = sys.stderr if quiet else sys.stdout
-    if not built.lock_ok:
-        print(f"Left {built.lock_file} as it was, because it could not be read.", file=stream)
-    elif write_lock(built):
+    if write_lock(built):
         added = len(built.new_numbers)
         print(f"Wrote {_shown(built.lock_file or '')}: {_count(added, 'new number')}.", file=stream)
     folder = out if out is not None else file.resolve().parent
@@ -94,7 +105,7 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
     target = folder / f"{file.stem}.wires.csv"
     text = wire_list_csv(built)
     if not target.exists() or target.read_text(encoding="utf-8") != text:
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
         print(f"Wrote {_shown(str(target))}.", file=stream)
 
 

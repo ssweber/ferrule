@@ -37,10 +37,10 @@ with MAIN:
                   ("V1", "V2", "C0", "24vdc"): P24,
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .unused("X7", "X8", "Y5", "Y6"))
-    AI2  = Click("AI2", "Therm card", part="C0-04THM").unused("tc[2]", "tc[3]", "tc[4]")
+    AI2  = Click("AI2", "Therm card", part="C0-04THM").unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2")
     R5_8 = (RelayModule("R5-8", part="RS4N-DE")
             .pin("1..4", P0V, jumpered=True)         # coil commons
-            .pin(("13", "14", "15"), ACA, jumpered=True))   # ch 1-3 contact commons, fed once
+            .pin(("15", "14", "13"), ACA, jumpered=True))   # ch 1-3 contact commons, fed at 15
     R4   = ControlRelay("R4", "SailRelay").pin(Return, ACB)
 
     TB1  = Strip("TB1")                              # strips are named here; which terminal

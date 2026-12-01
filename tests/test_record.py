@@ -125,14 +125,14 @@ def test_tumbler_pin_declarations(tumbler: ferrule.Project) -> None:
     # A chained .pin() is placed on the line of its own call.
     by_line = [(d.device.tag, d.pins, d.where.line) for d in tumbler.pin_decls]
     assert ("R5-8", ("1", "2", "3", "4"), 42) in by_line
-    assert ("R5-8", ("13", "14", "15"), 43) in by_line
+    assert ("R5-8", ("15", "14", "13"), 43) in by_line
     assert ("PLC1", ("GRD",), 36) in by_line
     r58 = [d for d in tumbler.pin_decls if d.device.tag == "R5-8"]
     assert all(d.jumpered for d in r58)
     unused = [(d.device.tag, d.pins, d.where.line) for d in tumbler.unused_decls]
     assert unused == [
         ("PLC1", ("X7", "X8", "Y5", "Y6"), 39),
-        ("AI2", ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-"), 40),
+        ("AI2", ("TC2+", "TC2-", "TC3+", "TC3-", "TC4+", "TC4-", "Common-1", "Common-2"), 40),
     ]
 
 

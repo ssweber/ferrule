@@ -4,8 +4,12 @@ PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
 need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
 wire that the PDF draws from a rail, through a terminal or a cable core, is
 written from the rail's name, because terminals and cores are assigned in a
-later milestone. Where examples/tumbler/README.md corrects the PDF, the README
-wins, and CORRECTED says so for each wire.
+later milestone.
+
+CORRECTED lists each wire where the derived list differs from the PDF, and
+says why. Most entries are corrections from examples/tumbler/README.md. One
+is a choice in tumbler.py (PWS1's earth). One is the number that the build
+derives for a wire that the PDF leaves unnumbered.
 """
 
 from __future__ import annotations
@@ -81,7 +85,8 @@ PDF_WIRES: set[Wire] = {
     # Sheet 5, PLC - Therm Card.
     ("22", "TH1:1", "AI2:TC1+"),
     ("21", "TH1:2", "AI2:TC1-"),
-    # Sheet 6, Control: R5-8's coil commons are fed once and jumpered 1 to 4.
+    # Sheet 6, Control: R5-8's coil commons are fed at 1 and jumpered 1 to 4. Its
+    # contact commons are fed at 15 and jumpered 15 to 13.
     ("0vdc", "0vdc", "R5-8:1"),
     ("24vac-A", "24vac-A", "R5-8:15"),
     ("24vdc", "24vdc", "R5-8:16"),
@@ -132,10 +137,6 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     (None, ("PE", "PE", "PLC1:GRD"), "README: PLC1 GRD"),
     # tumbler.py pins PWS1's earth to PE. The PDF draws no earth on PWS1.
     (None, ("PE", "PE", "PWS1:PE"), "tumbler.py: PWS1 earth"),
-    # The PDF lands the 24vac-A feed on R5-8:15 and jumpers 15 to 14 to 13.
-    # The build feeds a jumpered run at its first pin, so the feed lands on 13.
-    # Both put 13, 14 and 15 on 24vac-A.
-    (("24vac-A", "24vac-A", "R5-8:15"), ("24vac-A", "24vac-A", "R5-8:13"), "feed pin"),
     # The PDF prints no number on this wire. The build derives the next one,
     # after the highest number written in the rows (26).
     (("", "TS2:2", "R3:A1"), ("27", "TS2:2", "R3:A1"), "derived number"),

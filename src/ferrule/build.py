@@ -30,7 +30,7 @@ from ferrule.declare import Rail
 from ferrule.device import default_part
 from ferrule.findings import Finding, Level, Where
 from ferrule.grammar import And, Or
-from ferrule.lock import Lock, lock_path, read_lock
+from ferrule.lock import Lock, add_numbers, lock_path, read_lock
 from ferrule.parts import Contact, Load, Part, Through
 from ferrule.project import (
     DeviceRec,
@@ -45,7 +45,7 @@ from ferrule.project import (
 )
 
 _DIGITS = re.compile(r"\d+")
-_Kind = Literal["wire", "jumper", "mount", "link"]
+_Kind = Literal["wire", "jumper", "link"]
 
 
 def build(project: Project, lock: str | Path | None = None) -> BuiltProject:
@@ -121,9 +121,13 @@ class _Build:
         self.used: set[int] = set()
         self.contacts: dict[tuple[int, str, bool], Element] = {}
         self.mounts: dict[tuple[int, int], int] = {}
+        self.mount_pairs: set[frozenset[int]] = set()
+        self.jumpers: dict[int, tuple[int, int, Where]] = {}
+        self.dead_roots: set[int] = set()
         self.declared: dict[tuple[int, str], PinDecl] = {}
         self.link_fed: set[tuple[int, str]] = set()
-        self.link_runs: dict[int, list[str]] = {}
+        self.link_runs: dict[int, tuple[str, list[str]]] = {}
+        self.link_decls: dict[tuple[int, str], PinDecl] = {}
         self.fitted_links: set[tuple[int, str, str]] = set()
         self.port_pins: set[tuple[int, str]] = set()
         self.sheet: str | None = None
@@ -173,9 +177,14 @@ class _Build:
         if sb:
             self.root_sources.setdefault(ra, []).extend(sb)
             del self.root_sources[rb]
+        if rb in self.dead_roots:
+            self.dead_roots.discard(rb)
+            self.dead_roots.add(ra)
 
     def _dead(self) -> _Line:
-        return _Line(self._node(""), "", dead=True)
+        node = self._node("")
+        self.dead_roots.add(node)
+        return _Line(node, "", dead=True)
 
     def _pin(self, rec: DeviceRec, name: str) -> int:
         return self.pins[(id(rec), name)]
@@ -183,7 +192,7 @@ class _Build:
     def _edge(self, kind: _Kind, a: int, b: int, start: str, end: str, where: Where) -> None:
         self._union(a, b, where)
         key = (kind, frozenset((start, end)))
-        if kind == "mount" or key in self.edge_keys:
+        if key in self.edge_keys:
             return
         self.edge_keys.add(key)
         self.edges.append(_Edge(kind, a, b, start, end, where, self.sheet))
@@ -199,6 +208,8 @@ class _Build:
             for block in sheet.body:
                 self._power(block)
         self.sheet = None
+        for a, b, where in self.jumpers.values():
+            self._edge("jumper", a, b, self.text[a], self.text[b], where)
         for decl in project.pin_decls:
             self._declaration(decl)
         for cable in project.cables:
@@ -227,10 +238,28 @@ class _Build:
             if point.origin == "derived" and point.anchor and point.name:
                 built.new_numbers[point.anchor] = point.name
         built.lock.update(built.new_numbers)
+        self._check_lock_layout(built)
         # A source used in several rows can repeat a finding word for word.
         unique = list(dict.fromkeys(self.findings))
         built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
         return built
+
+    def _check_lock_layout(self, built: BuiltProject) -> None:
+        """Report a lock that exists and can't take the new numbers without changing its meaning."""
+        path = self.lock.path
+        if not built.new_numbers or not self.lock.ok or path is None or not path.exists():
+            return
+        if add_numbers(self.lock.text, built.new_numbers) is not None:
+            return
+        built.lock_ok = False
+        self._report(
+            "lock-layout",
+            Where(str(path), self.lock.numbers_line),
+            f"The build can't add {len(built.new_numbers)} new numbers to {path.name}, because "
+            "the file writes its numbers in a form that the build can't add lines to.",
+            'Write the numbers as a [numbers] header with one "PIN" = "NUMBER" line under it '
+            "for each entry.",
+        )
 
     def _report(
         self, code: str, where: Where, message: str, fix: str, level: Level = "error"
@@ -250,11 +279,17 @@ class _Build:
                 run = self._link_run(decl)
                 if run is not None:
                     self.link_runs[id(decl)] = run
-                    for name in run[1:]:
-                        self.link_fed.add((id(decl.device), name))
+                    feed, order = run
+                    for name in order:
+                        self.link_decls[(id(decl.device), name)] = decl
+                        if name != feed:
+                            self.link_fed.add((id(decl.device), name))
 
-    def _link_run(self, decl: PinDecl) -> list[str] | None:
-        """Return the pins of a `jumpered=True` declaration in link order, or None if no link fits."""
+    def _link_run(self, decl: PinDecl) -> tuple[str, list[str]] | None:
+        """Return the feed pin and the pins in link order of a `jumpered=True` declaration.
+
+        The feed pin is the pin written first. Return None if no supplied link fits.
+        """
         rec = decl.device
         name = py_name(rec.tag)
         pins = list(dict.fromkeys(decl.pins))
@@ -262,7 +297,8 @@ class _Build:
             self._report(
                 "jumper-span",
                 decl.where,
-                f"{name}.pin({decl.what}, ..., jumpered=True): {rec.type} has no supplied jumpers.",
+                f"{name}.pin({decl.what}, ..., jumpered=True) asks for supplied jumpers, and "
+                f"{rec.tag} ({rec.type}) comes with none.",
                 "Remove jumpered=True, so that each pin gets its own wire.",
             )
             return None
@@ -273,7 +309,7 @@ class _Build:
                 "jumper-span",
                 decl.where,
                 f"{name}.pin({decl.what}, ..., jumpered=True): the jumpers supplied with "
-                f"{rec.tag} link {groups}, and no one of them covers "
+                f"{rec.tag} link {groups}, and none of them covers "
                 f"{', '.join(pins)}.",
                 "Name pins that one jumper bar links, and wire the others with their own .pin().",
             )
@@ -291,7 +327,7 @@ class _Build:
                 f"Add {', '.join(missing)} to the pins, or wire the pins with their own .pin().",
             )
             return None
-        return order
+        return pins[0], order
 
     def _mount(self) -> None:
         """Join each fitted device's pole inputs to its host's pole outputs."""
@@ -314,12 +350,15 @@ class _Build:
             self.used.add(id(rec))
             for (_, out), (into, _) in zip(host_part.poles, part.poles, strict=True):
                 a, b = self._pin(host, out.name), self._pin(rec, into.name)
-                self._edge("mount", a, b, self.text[a], self.text[b], rec.where)
+                self._union(a, b, rec.where)
+                self.mount_pairs.add(frozenset((a, b)))
             self.mounts[(id(host), id(rec))] = len(part.poles)
             if host.options.get("single_phase") and len(part.poles) == 3:
+                # The jumper is listed with the first row that uses the starter.
                 a = self._pin(rec, part.poles[1][1].name)
                 b = self._pin(host, host_part.poles[2][0].name)
-                self._edge("jumper", a, b, self.text[a], self.text[b], host.where)
+                self._union(a, b, host.where)
+                self.jumpers[id(host)] = (a, b, host.where)
         for rec in self.project.devices:
             if rec.options.get("single_phase") and not self._starter(rec):
                 self._report(
@@ -385,20 +424,15 @@ class _Build:
         return lines
 
     def _series(self, items: Sequence[Any], lines: list[_Line]) -> list[_Line]:
-        prev: Element | None = None
         for item in items:
             if isinstance(item, Element):
-                lines = self._through(item, lines, prev)
-                prev = item
+                lines = self._through(item, lines)
             elif isinstance(item, Or):
                 lines = self._or(item, lines)
-                prev = None
             elif isinstance(item, And):
                 lines = self._and(item, lines)
-                prev = None
             elif isinstance(item, Rail | Point):
                 lines = self._source(item)
-                prev = None
         return lines
 
     def _and(self, item: And, lines: list[_Line]) -> list[_Line]:
@@ -426,7 +460,7 @@ class _Build:
                     self._edge("wire", b.node, a.node, b.head, a.head, item.where)
         return first
 
-    def _through(self, el: Element, lines: list[_Line], prev: Element | None) -> list[_Line]:
+    def _through(self, el: Element, lines: list[_Line]) -> list[_Line]:
         """Land *lines* on the inputs of a part in a wire header and return its outputs."""
         rec = el.device
         self.used.add(id(rec))
@@ -446,15 +480,18 @@ class _Build:
         if role is not None:
             # Line 2 runs through pole 2, the jumper, and pole 3.
             land, leave = [0, 1], ([0, 1] if role == "host" else [0, 2])
+            jumper = self.jumpers.pop(id(rec), None)
+            if jumper is not None:
+                a, b, _ = jumper
+                self._edge("jumper", a, b, self.text[a], self.text[b], el.where)
         else:
             land = leave = list(range(n))
         if part.symmetric:
             poles = [self._fed_side(rec, pole) for pole in poles]
-        mounted = prev is not None and self._mounted(prev, el)
         for line, i in zip(lines, land, strict=False):
             into = poles[i][0].name
             node = self._pin(rec, into)
-            if line.dead or mounted:
+            if line.dead:
                 self._union(line.node, node, el.where)
             elif part.symmetric and not self._fed_from(el, rec, into, line):
                 self._union(self._dead().node, node, el.where)
@@ -504,7 +541,8 @@ class _Build:
     def _join(self, line: _Line, rec: DeviceRec, name: str, where: Where) -> None:
         """Join *line* to a pin with a wire, unless a supplied link already feeds the pin."""
         node = self._pin(rec, name)
-        if (id(rec), name) in self.link_fed:
+        # Mounting joins a host's output to its fitted device's input with no wire.
+        if (id(rec), name) in self.link_fed or frozenset((line.node, node)) in self.mount_pairs:
             self._union(line.node, node, where)
             return
         self._edge("wire", line.node, node, line.head, f"{rec.tag}:{name}", where)
@@ -548,17 +586,10 @@ class _Build:
         self._report(
             "contact-twice",
             el.where,
-            f"{text} is already used in the row at {first.where}, and one contact can be in "
-            "one row only.",
-            f"Use another contact, or name the point after {text} in the first row with "
+            f"{text} is already used in the row at {first.where}, and a part of a device can "
+            "be in one row only.",
+            f"Use another part, or name the point after {text} in the first row with "
             "`as NAME` and start this row from it with power(NAME).",
-        )
-
-    def _mounted(self, prev: Element, el: Element) -> bool:
-        return (
-            (id(prev.device), id(el.device)) in self.mounts
-            and prev.part == default_part(prev.device, "wire")
-            and el.part == default_part(el.device, "wire")
         )
 
     def _single_phase_role(self, rec: DeviceRec, el: Element) -> str | None:
@@ -669,10 +700,12 @@ class _Build:
         run = self.link_runs.get(id(decl))
         if run is None:
             for name in names:
-                self._join(line, rec, name, decl.where)
+                if not self._elsewhere(decl, rec, name, line):
+                    self._join(line, rec, name, decl.where)
             return
+        feed, order = run
         linked: list[str] = []
-        for name in run:
+        for name in order:
             node = self._pin(rec, name)
             root = self._find(node)
             if self.size[root] > 1 and root != self._find(line.node):
@@ -689,12 +722,14 @@ class _Build:
             linked.append(name)
         if not linked:
             return
+        if feed not in linked:
+            feed = next(name for name in decl.pins if name in linked)
         self._edge(
             "wire",
             line.node,
-            self._pin(rec, linked[0]),
+            self._pin(rec, feed),
             line.head,
-            f"{rec.tag}:{linked[0]}",
+            f"{rec.tag}:{feed}",
             decl.where,
         )
         group = next(g for g in rec.links if linked[0] in g)
@@ -703,6 +738,34 @@ class _Build:
                 na, nb = self._pin(rec, a), self._pin(rec, b)
                 self._edge("link", na, nb, self.text[na], self.text[nb], decl.where)
                 self.fitted_links.add((id(rec), a, b))
+
+    def _elsewhere(self, decl: PinDecl, rec: DeviceRec, name: str, line: _Line) -> bool:
+        """Report and return True if pin *name* is already on another point than *line*'s.
+
+        Rows run before declarations, so the other point comes from a row, from
+        mounting, or from an earlier `.pin()`.
+        """
+        root = self._find(self._pin(rec, name))
+        if self.size[root] == 1 or root == self._find(line.node) or root in self.dead_roots:
+            return False
+        node = self._pin(rec, name)
+        others = [
+            n
+            for n in range(len(self.parent))
+            if n != node and self.text[n] and self._find(n) == root
+        ]
+        rails = [self.node_rail[n].name for n in others if n in self.node_rail]
+        rails += [x.text for x in self.labels if x.supply and self._find(x.node) == root]
+        other = rails[0] if rails else self.text[others[0]]
+        device = py_name(rec.tag)
+        self._report(
+            "pin-two-points",
+            decl.where,
+            f"{device}.pin({decl.what}, ...) puts {rec.tag}:{name} on {_target_text(decl)}, "
+            f"and {rec.tag}:{name} is already connected to {other}.",
+            f"Remove {name} from the .pin(), or change the connection to {other}.",
+        )
+        return True
 
     def _overridden(self, decl: PinDecl, name: str) -> bool:
         """Say whether another declaration names pin *name* by its label, which overrides a function."""
@@ -851,12 +914,16 @@ class _Build:
                     )
             for key, number in hits:
                 if number != first.text:
+                    # The number in the row names the point. The lock's number stays reserved.
                     self._report(
-                        "lock-contradicts",
-                        self.lock.where(key),
-                        f"The lock gives {key} the number {number}, and the sheets number its "
-                        f"point {first.text} ({first.where}).",
-                        f'Change the entry to "{key}" = "{first.text}", or delete it.',
+                        "lock-renumbered",
+                        first.where,
+                        f"This row numbers the point {first.text}, and the lock numbers it "
+                        f"{number} ({self.lock.where(key)}). The point is {first.text}, and "
+                        f"{number} stays unused.",
+                        f"To keep {number}, remove {first.text} from the row. To free {number}, "
+                        f'delete the entry "{key}" from the lock.',
+                        level="warning",
                     )
             return _Named(first.text, "inline", first.where)
         if hits:
@@ -1044,6 +1111,17 @@ class _Build:
                 for a, b in zip(group, group[1:], strict=False):
                     fitted = (id(rec), a, b) in self.fitted_links
                     links.append(BuiltLink(rec.tag, (a, b), fitted))
+                    decl = self.link_decls.get((id(rec), a)) or self.link_decls.get((id(rec), b))
+                    if not fitted and decl is not None:
+                        self._report(
+                            "link-left-out",
+                            decl.where,
+                            f"The build leaves out the supplied link {a}-{b} on {rec.tag}, "
+                            f"because {a} and {b} are not jumpered together.",
+                            "Leave that link out when you fit the jumpers. If the two pins "
+                            "belong together, list both in one jumpered .pin().",
+                            level="hint",
+                        )
         return links
 
 

@@ -55,14 +55,13 @@ def codes(built: BuiltProject) -> list[tuple[str, int]]:
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
-def test_tumbler_findings_are_ai2s_two_commons(tmp_path: Path) -> None:
-    # AI2's Common terminals are not on the PDF. They wait on Sam.
+def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
+    # Sheet 6: R5-8 is jumpered 13 to 15 on 24vac-A, and 16 is on 24vdc.
     path, built = build_text(tmp_path, tumbler())
     assert [str(f) for f in built.findings] == [
-        "tumbler.py:40: error: AI2:Common-1 is unconnected. Connect it in a row, or declare "
-        'it: AI2.pin("Common-1", point), or AI2.unused("Common-1") if it stays unwired.',
-        "tumbler.py:40: error: AI2:Common-2 is unconnected. Connect it in a row, or declare "
-        'it: AI2.pin("Common-2", point), or AI2.unused("Common-2") if it stays unwired.',
+        "tumbler.py:43: hint: The build leaves out the supplied link 15-16 on R5-8, because "
+        "15 and 16 are not jumpered together. Leave that link out when you fit the jumpers. "
+        "If the two pins belong together, list both in one jumpered .pin().",
     ]
     assert built.new_numbers == {"TS2:2": "27"}
     assert built.numbering == "sequential"
@@ -76,7 +75,7 @@ def test_built_project_is_plain_data(tmp_path: Path) -> None:
     assert {"name": "27", "origin": "derived", "anchor": "TS2:2"}.items() <= next(
         p for p in data["points"] if p["name"] == "27"
     ).items()
-    assert data["findings"][0]["code"] == "unconnected-pin"
+    assert data["findings"][0]["code"] == "link-left-out"
 
 
 # ── each check ──────────────────────────────────────────────────────────
@@ -95,19 +94,20 @@ CHECKS = [
     ("label-endpoint", 139, [(139, "load(SV1)", 'load(SV1("x"))')], "Move the number"),
     ("contact-twice", 125, [(125, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
     ("symmetric-fed", 120, [(119, "power(ACA)", "power(P24)")], "Start the row from 24vac-A"),
-    ("jumper-span", 43, [(43, '("13", "14", "15")', '("13", "15")')], "Add 14"),
+    ("jumper-span", 43, [(43, '("15", "14", "13")', '("15", "13")')], "Add 14"),
     (
         "jumper-span",
         42,
         [(42, '"1..4", P0V, jumpered=True', '("1", "13"), P0V, jumpered=True')],
         "one jumper bar",
     ),
-    ("linked-apart", 43, [(43, '("13", "14", "15")', '("13", "14", "15", "16")')], "Leave 16 out"),
+    ("linked-apart", 43, [(43, '("15", "14", "13")', '("16", "15", "14", "13")')], "Leave 16 out"),
+    # A row lands 24vdc on V1, and the declaration puts V1 on 0vdc.
     (
-        "two-sources",
+        "pin-two-points",
         36,
         [(36, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')],
-        "Connect it to one",
+        "Remove V1 from the .pin(), or change the connection to 24vdc.",
     ),
     ("number-two-points", 104, [(104, 'LS2("2")', 'LS2("1")')], "its own number"),
     ("number-no-wire", 86, [(86, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "Remove the number"),
@@ -299,30 +299,62 @@ def numbers(built: BuiltProject) -> dict[str, str | None]:
 def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
-    assert main(["build", str(path)]) == 1  # AI2's commons
+    assert main(["build", str(path)]) == 0
     lock = tmp_path / "ferrule.lock"
     wires = tmp_path / "tumbler.wires.csv"
     first = lock.read_bytes(), wires.read_bytes()
     assert b'"TS2:2" = "27"' in first[0]
     assert b'numbering = "sequential"' in first[0]
-    assert main(["build", str(path)]) == 1
+    assert b"\r\n" not in first[0] + first[1]
+    assert main(["build", str(path)]) == 0
     assert (lock.read_bytes(), wires.read_bytes()) == first
+
+
+def test_build_with_an_error_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(tumbler((63, ".pin(Return, P0V)", "")), encoding="utf-8")
+    assert main(["build", str(path)]) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
+    assert "LS4:BU (Return) is unconnected." in capsys.readouterr().out
 
 
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
-    assert main(["check", str(path)]) == 1
+    assert main(["check", str(path)]) == 0
     assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "2 errors, 0 warnings."
-    assert ":40: error: AI2:Common-1 is unconnected." in out
+    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 hint."
+
+
+def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
+    (tmp_path / "sheet2.py").write_text(
+        'from panel_head import *\nwith Sheet("S"):\n    with power(P24): load(R1)\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "panel_head.py").write_text(
+        "from ferrule import *\n"
+        'MAIN = Location("Main")\n'
+        'P24, P0V = Rail("P24"), Rail("P0V")\n'
+        "with MAIN:\n"
+        '    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")\n',
+        encoding="utf-8",
+    )
+    path = tmp_path / "panel.py"
+    path.write_text("from sheet2 import *\n", encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["panel.py", "panel_head.py", "sheet2.py"]
 
 
 def on_rail() -> str:
-    """Return a panel whose row writes the number 5 on a point of the rail P24."""
+    """Return a panel whose row writes the number 5 on a point of the rail P24.
+
+    The last row joins R1:A1, and so LS1:2, to P24.
+    """
     text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
-    return text.replace('LS1 = LimitSwitch("LS1")', 'LS1 = LimitSwitch("LS1").pin("2", P24)')
+    return text + "        load(R1)\n"
 
 
 def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
@@ -392,12 +424,28 @@ def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
     lock.write_text(text + '"LS1:2" = "7"\n"R1:A2" = "8"\n', encoding="utf-8")
     line = len(text.splitlines()) + 1
     built = ferrule.build(ferrule.record(path))
-    finding = found(built.findings, "lock-contradicts", lock, line)
-    assert "the sheets number its point 40" in finding.message
-    assert '"LS1:2" = "40"' in finding.fix
+    # The number in the row names the point. The lock's 7 stays reserved.
+    finding = found(built.findings, "lock-renumbered", path, 13)
+    assert finding.level == "warning"
+    assert "This row numbers the point 40, and the lock numbers it 7" in finding.message
+    assert 'delete the entry "LS1:2"' in finding.fix
     finding = found(built.findings, "lock-contradicts", lock, line + 1)
+    assert finding.level == "error"
     assert "on the rail P0V" in finding.message
     assert 'Delete the entry "R1:A2"' in finding.fix
+
+
+def test_a_number_written_on_a_locked_point(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    build_and_write(path, rows(1, 2, 3))
+    built = build_and_write(path, rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))'))
+    assert [(f.code, f.level) for f in built.findings] == [("lock-renumbered", "warning")]
+    assert numbers(built) == {"LS1:2": "1", "LS2:2": "50", "LS3:2": "3"}
+    assert built.new_numbers == {}
+    text = rows(1, 2, 3).replace("wire(LS2)", 'wire(LS2("50"))')
+    built = build_and_write(path, text.replace("wire(LS3)", "wire(LS3, R1.contact)"))
+    # 2 stays reserved in the lock, and the next number follows 50.
+    assert built.new_numbers == {"R1:2": "51"}
 
 
 def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:

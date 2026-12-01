@@ -9,10 +9,12 @@ on its point:
     [numbers]
     "TS2:2" = "27"
 
-The build reads the file with `tomllib` and writes it by hand, because the
-standard library has no TOML writer. When it adds numbers to a lock that
-exists, it inserts the new lines into the `[numbers]` table and keeps every
-other line of the file as it was.
+The build reads the file with `tomllib`. `write_lock()` writes it by hand,
+because the standard library has no TOML writer. When it adds numbers to a
+lock that exists, it inserts the new lines at the end of the `[numbers]`
+table and keeps every other line of the file as it was. It parses the result
+before writing it. If the result would not read back as the old entries plus
+the new ones, it writes nothing.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ _HEADER = """\
 """
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
+_NUMBERS_TABLE = re.compile(r"""\s*\[\s*(?:"numbers"|'numbers'|numbers)\s*\]\s*(?:#.*)?$""")
 _AT_LINE = re.compile(r"at line (\d+)")
 
 
@@ -41,21 +44,24 @@ _AT_LINE = re.compile(r"at line (\d+)")
 class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
-    `ok` is False when the file exists and could not be read. `numbering` is
-    None when the file does not set it.
+    `ok` is False when the file exists and the build could not read all of it.
+    `numbering` is None when the file does not set it. `text` is the file's
+    text, or "" when there is no file.
     """
 
     path: Path | None
+    text: str = ""
     numbering: Numbering | None = None
     numbers: dict[str, str] = field(default_factory=dict)
     lines: dict[str, int] = field(default_factory=dict)
     numbering_line: int = 0
+    numbers_line: int = 0
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
 
     def where(self, key: str | None = None) -> Where:
         """Return the file and line of the entry for *key*, or of the numbering setting."""
-        line = self.numbering_line if key is None else self.lines.get(key, 0)
+        line = self.numbering_line if key is None else self.lines.get(key, self.numbers_line)
         return Where(str(self.path) if self.path else LOCK_NAME, line)
 
 
@@ -75,7 +81,8 @@ def read_lock(path: str | Path | None) -> Lock:
     lock = Lock(path)
     if not path.exists():
         return lock
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
+    lock.text = text
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as err:
@@ -89,7 +96,7 @@ def read_lock(path: str | Path | None) -> Lock:
             "Correct the line. The build does not write the lock until it can read it.",
         )
         return lock
-    lock.lines, lock.numbering_line = _entry_lines(text)
+    lock.lines, lock.numbering_line, lock.numbers_line = _entry_lines(text)
     numbering = data.pop("numbering", None)
     if numbering is not None:
         if numbering in NUMBERINGS:
@@ -107,13 +114,13 @@ def read_lock(path: str | Path | None) -> Lock:
         _report(
             lock,
             "lock-value",
-            0,
+            lock.numbers_line,
             "numbers is not a table.",
             'Write the wire numbers as a table: [numbers] then "LS1:2" = "1".',
         )
         numbers = {}
     for key, value in numbers.items():
-        line = lock.lines.get(key, 0)
+        line = lock.lines.get(key, lock.numbers_line)
         if ":" not in key:
             _report(
                 lock,
@@ -132,6 +139,9 @@ def read_lock(path: str | Path | None) -> Lock:
             )
         else:
             lock.numbers[key] = str(value)
+    if any(f.code == "lock-value" for f in lock.findings):
+        # Adding to the file could repeat a key that the build skipped.
+        lock.ok = False
     for key in data:
         _report(
             lock,
@@ -162,20 +172,46 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
         return False
     target = Path(target)
     if not target.exists():
-        target.write_text(render_lock(built.numbering, built.lock), encoding="utf-8")
+        text = render_lock(built.numbering, built.lock)
+        target.write_text(text, encoding="utf-8", newline="\n")
         return True
     if not built.new_numbers:
         return False
-    text = target.read_text(encoding="utf-8")
-    target.write_text(_insert(text, built.new_numbers), encoding="utf-8")
+    text = add_numbers(target.read_text(encoding="utf-8-sig"), built.new_numbers)
+    if text is None:
+        raise ValueError(
+            f"{target} has a [numbers] table that the build can't add to. "
+            "Run ferrule check to see why."
+        )
+    target.write_text(text, encoding="utf-8", newline="\n")
     return True
+
+
+def add_numbers(text: str, new: dict[str, str]) -> str | None:
+    """Return the lock *text* with the *new* numbers added, or None if that is not safe.
+
+    The result must read back as the old entries plus the new ones. That fails
+    when the file writes `numbers` as an inline or dotted table, or already
+    has one of the new keys.
+    """
+    try:
+        old = tomllib.loads(text)
+        result = _insert(text, new)
+        after = tomllib.loads(result)
+    except tomllib.TOMLDecodeError:
+        return None
+    numbers = old.get("numbers", {})
+    if not isinstance(numbers, dict) or set(numbers) & set(new):
+        return None
+    expected = {**old, "numbers": {**numbers, **new}}
+    return result if after == expected else None
 
 
 def _insert(text: str, new: dict[str, str]) -> str:
     """Return *text* with *new* entries added at the end of its `[numbers]` table."""
     lines = text.splitlines()
     added = [_entry(key, value) for key, value in new.items()]
-    start = next((i for i, line in enumerate(lines) if line.strip() == "[numbers]"), None)
+    start = next((i for i, line in enumerate(lines) if _NUMBERS_TABLE.match(line)), None)
     if start is None:
         while lines and not lines[-1].strip():
             lines.pop()
@@ -191,15 +227,17 @@ def _insert(text: str, new: dict[str, str]) -> str:
     return "\n".join(lines[:at] + added + lines[at:]) + "\n"
 
 
-def _entry_lines(text: str) -> tuple[dict[str, int], int]:
-    """Return the line of each `[numbers]` key, and the line of `numbering`."""
+def _entry_lines(text: str) -> tuple[dict[str, int], int, int]:
+    """Return the line of each `[numbers]` key, of `numbering`, and of the numbers table."""
     keys: dict[str, int] = {}
-    numbering = 0
+    numbering = numbers = 0
     table = ""
     for n, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        if stripped.startswith("["):
-            table = stripped
+        if _NUMBERS_TABLE.match(line):
+            table, numbers = "[numbers]", n
+            continue
+        if _TABLE.match(line):
+            table = line.strip()
             continue
         found = _KEY.match(line)
         if not found:
@@ -209,9 +247,11 @@ def _entry_lines(text: str) -> tuple[dict[str, int], int]:
             key = key.replace('\\"', '"').replace("\\\\", "\\")
         if table == "" and key == "numbering":
             numbering = n
+        elif table == "" and key == "numbers":
+            numbers = n
         elif table == "[numbers]":
             keys.setdefault(key, n)
-    return keys, numbering
+    return keys, numbering, numbers
 
 
 def _entry(key: str, value: str) -> str:

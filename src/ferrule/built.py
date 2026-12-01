@@ -21,8 +21,11 @@ NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 class BuiltPoint:
     """One circuit point: a set of pins that are connected.
 
-    `name` is the point's wire number or rail name, or None when the point has
-    no wire (the point that mounting an overload on its contactor makes).
+    `name` is the point's wire number or rail name. It is None when the point
+    has no wire, such as the point that mounting an overload on its contactor
+    makes. It is also None under `numbering = "sheet-line"` for a point with
+    no rail, no number in its rows and no lock entry, because the build does
+    not derive sheet-line numbers yet.
     `origin` says where the name came from:
 
     - `"rail"`: a Rail, or a supply output labelled with its name.
@@ -82,8 +85,8 @@ class BuiltProject:
 
     `lock` holds the lock's wire numbers after this build: the entries read
     from the file, then `new_numbers`. `lock_file` is the lock that the build
-    read. `lock_ok` is False when that file could not be read, and then
-    `write_lock()` leaves it alone.
+    read. `lock_ok` is False when the build could not read that file, or could
+    not add the new numbers to it safely. Then `write_lock()` leaves it alone.
     """
 
     project: str
