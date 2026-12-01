@@ -44,7 +44,8 @@ with Sheet("PLC inputs"):
     with power(DC_24V):
         with wire(DOOR_SWITCH):                     sense(PLC.x[1])
         with wire(TANK_FLOAT):                      sense(PLC.x[2])
-        with wire(PUMP_STARTER.aux):                sense(PLC.x[3])    # pump running
+        comment("Pump running")
+        with wire(PUMP_STARTER.aux):                sense(PLC.x[3])
 
 with Sheet("Pump control"):
     with power(DC_24V):

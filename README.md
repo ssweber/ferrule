@@ -9,7 +9,8 @@ with Sheet("PLC inputs"):
     with power(DC_24V):
         with wire(DOOR_SWITCH):                     sense(PLC.x[1])
         with wire(TANK_FLOAT):                      sense(PLC.x[2])
-        with wire(PUMP_STARTER.aux):                sense(PLC.x[3])    # pump running
+        comment("Pump running")
+        with wire(PUMP_STARTER.aux):                sense(PLC.x[3])
 
 with Sheet("Pump control"):
     with power(DC_24V):
@@ -17,7 +18,7 @@ with Sheet("Pump control"):
         with wire(PUMP_RELAY, ~PUMP_OVERLOAD.trip): load(PUMP_STARTER)
 ```
 
-`DC_24V` is the positive output of a 24 V power supply, and `PLC` is a CLICK PLC. Each `with power(...)` starts from a supply. Each `with wire(...)` lists the devices the current passes through, in order, on its way to a `load()` or to a PLC input (`sense()`). `~PUMP_OVERLOAD.trip` is the overload's normally closed contact. The file declares each device once, at the top: [`examples/pump/pump.py`](examples/pump/pump.py) is the whole panel, including its power sheet.
+`DC_24V` is the positive output of a 24 V power supply, and `PLC` is a CLICK PLC. Each `with power(...)` starts from a supply. Each `with wire(...)` lists the devices the current passes through, in order, on its way to a `load()` or to a PLC input (`sense()`). `~PUMP_OVERLOAD.trip` is the overload's normally closed contact. `comment()` describes the next row on the drawing; a `#` comment stays in the code. The file declares each device once, at the top: [`examples/pump/pump.py`](examples/pump/pump.py) is the whole panel, including its power sheet.
 
 **Status:** recording works: `ferrule.record(path)` runs a drawing file and returns a `Project` that holds the devices, the sheets and any findings. Wire numbering and checks are next. Read [`docs/design.md`](docs/design.md) for the language and [`docs/decisions.md`](docs/decisions.md) for why it looks this way.
 
