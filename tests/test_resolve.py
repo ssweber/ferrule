@@ -25,6 +25,7 @@ from test_build import (
     SHIELD,
     SINGLE,
     build_text,
+    caret_text,
     codes,
     found,
     rows,
@@ -249,17 +250,23 @@ def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: s
     links = {x.pins: x.fitted for x in built.links if x.device == "R5-8"}
     assert links[("2", "3")] is True
     assert links[("3", "4")] is False
-    hints = [f.message for f in built.findings if f.code == "link-left-out"]
-    assert any("link 3-4" in m for m in hints)
+    hints = [f.hint for f in built.findings if f.code == "link-left-out"]
+    assert any("link 3-4" in h for h in hints)
 
 
 def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, tumbler((44, R5_8, R5_8 + ".pin(Return, ACB)")))
-    finding = found(built.findings, "linked-apart", path, 44)
     # The coil returns were moved by a .pin(), not by a row, and the message says so.
-    assert "the .pin() at" in finding.message
-    assert "a row" not in finding.message
-    assert finding.fix.endswith("or change that .pin() to 0vdc.")
+    # The two .pin()s make one finding for each pin, with a frame for each .pin().
+    pairs = [f for f in built.findings if f.code == "pin-two-points"]
+    assert [f.message for f in pairs] == [
+        f"Two .pin()s put R5-8:{n} on 0vdc and on 24vac-B, so it is on neither." for n in "1234"
+    ]
+    assert "linked-apart" not in [f.code for f in built.findings]
+    finding = found(built.findings, "pin-two-points", path, 44)
+    assert [f.where.line for f in finding.frames] == [44, 44]
+    assert [caret_text(finding, i) for i in (0, 1)] == ["P0V", "ACB"]
+    assert finding.hint == "keep 1 in one .pin() only"
 
 
 def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: Path) -> None:
@@ -267,7 +274,8 @@ def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: P
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == ["pin-two-points"]
     finding = found(built.findings, "pin-two-points", path, 45)
-    assert finding.message.startswith('R5_8.pin("13", ...) puts R5-8:13 on 24vdc,')
+    assert finding.message == "R5-8:13 is already on 24vac-A"
+    assert caret_text(finding) == "P24"
 
 
 # ── .pin()s that disagree (review of 184c1de) ───────────────────────────
@@ -277,9 +285,8 @@ def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CROSS, "panel.py")
     assert codes(built) == [("pin-two-points", 13), ("pin-two-points", 14)]
     # The point the row puts R1:A1 on is named as the file names it.
-    assert built.findings[0].message.endswith(
-        "puts R1:A1 on Y, and R1:A1 is already connected to X."
-    )
+    assert built.findings[0].message == "R1:A1 is already on X"
+    assert caret_text(built.findings[0]) == "Y"
     on = {pin: p.pins for p in built.points for pin in p.pins}
     assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
     assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
@@ -294,13 +301,14 @@ def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
 
 def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, tumbler(CUT))
-    cut = [f.message for f in built.findings if "no longer reaches" in f.message]
-    assert [m.rsplit(" ", 1)[1] for m in cut] == ["R5-8:3.", "R5-8:4."]
-    assert cut[0].startswith('R5_8.pin("1..4", ..., jumpered=True) links R5-8:3 to 0vdc')
+    cut = [f for f in built.findings if "can't reach" in f.message]
+    assert [f.message.rsplit(" ", 1)[1] for f in cut] == ["R5-8:3", "R5-8:4"]
+    assert cut[0].message.endswith("is not on 0vdc, so the jumper can't reach R5-8:3")
+    assert caret_text(cut[0]) == '"1..4"'
     assert "R5-8:3" not in built.point("0vdc").pins
     # Links 1-2 and 2-3 are left out because 2 is lost, which the errors already say.
-    hints = [f.message for f in built.findings if f.code == "link-left-out"]
-    assert not [m for m in hints if "link 1-2" in m or "link 2-3" in m]
+    hints = [f.hint for f in built.findings if f.code == "link-left-out"]
+    assert not [h for h in hints if "link 1-2" in h or "link 2-3" in h]
 
 
 def test_two_as_names_on_one_point_are_sorted(tmp_path: Path) -> None:
@@ -316,7 +324,10 @@ def test_two_as_names_on_one_point_are_sorted(tmp_path: Path) -> None:
 def test_two_supplies_with_one_name(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, tumbler((30, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')))
     finding = found(built.findings, "number-two-points", path, 30)
-    assert finding.message == "The name 24vdc is already on another point (tumbler.py:29)."
+    assert finding.message == "The name 24vdc is on two points."
+    # A method call that is not in a chain is underlined with its receiver.
+    assert caret_text(finding) == 'T1.x1("24vdc")'
+    assert [f.where.line for f in finding.frames] == [30, 29]
 
 
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
@@ -326,21 +337,23 @@ def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     )
     path, built = build_text(tmp_path, text)
     finding = found(built.findings, "number-two-points", path, 22)
-    assert finding.message == "The name 24vdc is already on another point (tumbler.py:29)."
-    assert "Give each rail and supply output its own name." in finding.fix
+    assert finding.message == "The name 24vdc is on two points."
+    assert [f.where.line for f in finding.frames] == [22, 29]
+    assert "give each rail and supply output its own name" in finding.hint
 
 
 def test_a_number_written_with_a_rails_name(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, tumbler((106, 'LS2("2")', 'LS2("0vdc")')))
     finding = found(built.findings, "number-two-points", path, 106)
-    assert finding.message.startswith("The number 0vdc is the name of a rail or supply output")
+    assert finding.message == "The number 0vdc is also the name of a rail or supply output."
 
 
 def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
     (tmp_path / "ferrule.lock").write_text('[numbers]\n"TS2:2" = "0vdc"\n', encoding="utf-8")
     _, built = build_text(tmp_path, tumbler())
     finding = found(built.findings, "number-two-points", tmp_path / "ferrule.lock", 2)
-    assert finding.message.startswith("The number 0vdc is the name of a rail or supply output")
+    assert finding.message == "The number 0vdc is also the name of a rail or supply output."
+    assert finding.hint
 
 
 # ── a part that two rows bypass (review, non-blocking) ──────────────────
@@ -351,14 +364,16 @@ def test_a_fuse_bypassed_through_a_shared_common(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, tumbler(*FUSED_COMMON))
     finding = found(built.findings, "bypassed", path, 112)
     assert finding.level == "error"
-    assert finding.message == ("FU2:1L1 and FU2:2T1 are both on 24vdc, so FU2 is bypassed.")
+    assert finding.message == "bypassed: 1L1 and 2T1 are both on 24vdc"
+    assert caret_text(finding) == "FU2"
 
 
 def test_a_switch_bypassed_by_a_second_row(tmp_path: Path) -> None:
     text = rows(1, 2, 3) + "        load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "bypassed", path, 13)
-    assert "LS1 is bypassed" in finding.message
+    assert caret_text(finding) == "LS1"
+    assert "LS1" in finding.hint
 
 
 # ── the checks, one at a time ───────────────────────────────────────────

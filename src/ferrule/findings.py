@@ -1,7 +1,29 @@
-"""Findings, source positions, and the one error the recorder raises."""
+"""Findings, source positions, and the one error the recorder raises.
+
+A finding prints like a compiler diagnostic, in the shape that pyrung uses:
+
+    [earth-on-supply] error
+     --> tumbler.py:40:48
+      |
+      |  Earth:                       P0V})  # GRD is unconnected on the PDF
+      |                               ^^^ earth pin on 0vdc
+      |
+      = hint: pin it to PE
+
+A finding is structured data: a code, a level, one frame per site, an
+optional problem line and a hint. The text is derived from that structure.
+A frame holds the site's location, the source line as written, the caret's
+span and a short caret label. When no single token is wrong, or the finding
+has several sites, the problem line leads and the carets carry no label.
+
+The recorder and the checks build each frame from a Where and, when one
+token on the line is wrong, the text of that token. `carets.place()` then
+reads the source and fills in the line, the caret and the column.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -18,30 +40,123 @@ def count(n: int, noun: str) -> str:
 
 @dataclass(frozen=True)
 class Where:
-    """A line in a drawing file."""
+    """A place in a drawing file or the lock.
+
+    `col` is the 1-based column of the place's first character, counted in
+    characters. `length` is the number of characters that the place spans on
+    its line. Both are 0 when the column is not known.
+    """
 
     file: str
     line: int
+    col: int = 0
+    length: int = 0
 
     def __str__(self) -> str:
-        return f"{Path(self.file).name}:{self.line}"
+        return location(self, _name)
+
+
+def location(where: Where, shown: Callable[[str], str]) -> str:
+    """Return *where* as `file:line:col`, with the file as *shown* returns it.
+
+    The column is left out when it is not known, and the line when it is 0.
+    """
+    text = shown(where.file)
+    if where.line:
+        text += f":{where.line}"
+        if where.col:
+            text += f":{where.col}"
+    return text
+
+
+def _name(file: str) -> str:
+    return Path(file).name
+
+
+@dataclass(frozen=True)
+class Frame:
+    """One site of a finding: where it is, the source written there, and the caret.
+
+    `label` is the short problem on the caret, or "" for an unlabelled caret.
+    `token` is the text that the caret underlines, as the file writes it. The
+    recorder or a check sets it when one token on the line is wrong. Without
+    it, the caret underlines the span of the Where. `lines` are the source
+    lines as written, without their indentation. `caret` is `(index into
+    lines, 0-based column, length)`, or None when there is no caret.
+    """
+
+    where: Where
+    label: str = ""
+    token: str = ""
+    lines: tuple[str, ...] = ()
+    caret: tuple[int, int, int] | None = None
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One finding about a drawing file or its lock: what it says, where, and what to do.
+    """One finding about a drawing file or its lock: what is wrong, where, and what to do.
 
     `code` is a stable name for the kind of finding, for tests and filters.
+    `frames` lists the sites. The first is where the finding points. `problem`
+    leads when no caret label says what is wrong. `hint` is the fix.
     """
 
     code: str
     level: Level
-    where: Where
-    message: str
-    fix: str
+    frames: tuple[Frame, ...]
+    problem: str = ""
+    hint: str = ""
+
+    @property
+    def where(self) -> Where:
+        """The place that the finding points at: its first frame's."""
+        return self.frames[0].where
+
+    @property
+    def message(self) -> str:
+        """The problem in a few words: the problem line, or else the first caret label."""
+        return self.problem or next((f.label for f in self.frames if f.label), "")
+
+    def concise(self, shown: Callable[[str], str] = _name) -> str:
+        """Return the finding as one line: `file:line:col: level[code]: message`."""
+        return f"{location(self.where, shown)}: {self.level}[{self.code}]: {self.message}"
+
+    def render(self, shown: Callable[[str], str] = _name) -> str:
+        """Return the finding as a diagnostic, with each file name as *shown* returns it."""
+        out = [f"[{self.code}] {self.level}"]
+        if self.problem:
+            out.append(f"  {self.problem}")
+        for frame in self.frames:
+            out.append(f" --> {location(frame.where, shown)}")
+            if not frame.lines:
+                continue
+            out.append("  |")
+            for i, line in enumerate(frame.lines):
+                out.append(f"  |  {line}")
+                if frame.caret is not None and frame.caret[0] == i:
+                    _, col, length = frame.caret
+                    label = f" {frame.label}" if frame.label else ""
+                    out.append(f"  |  {' ' * col}{'^' * length}{label}")
+            out.append("  |")
+        if self.hint:
+            out.append(f"  = hint: {self.hint}")
+        return "\n".join(out)
 
     def __str__(self) -> str:
-        return f"{self.where}: {self.level}: {self.message} {self.fix}"
+        return self.render()
+
+
+def site(where: Where, label: str = "", token: str = "") -> Frame:
+    """Return the frame at *where*, with *label* on the caret under *token*."""
+    return Frame(where, label, token)
+
+
+def finding(
+    code: str, *sites: Frame | Where, hint: str, problem: str = "", level: Level = "error"
+) -> Finding:
+    """Return a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
+    frames = tuple(s if isinstance(s, Frame) else Frame(s) for s in sites)
+    return Finding(code, level, frames, problem, hint)
 
 
 class RecordError(Exception):
@@ -50,12 +165,19 @@ class RecordError(Exception):
     That happens for an unknown pin or part name, a device or strip declared
     outside a Location block, and a `wire` with no enclosing `power`. Every
     other mistake becomes a Finding, so that one run reports them all.
+
+    `finding` is the error as a finding, for the command to print. `record()`
+    fills in its source line and caret before the error leaves it.
     """
 
-    def __init__(self, where: Where, message: str) -> None:
-        super().__init__(f"{where}: {message}")
-        self.where = where
-        self.message = message
+    def __init__(self, code: str, where: Where, label: str, hint: str, token: str = "") -> None:
+        super().__init__(f"{where}: {label} (hint: {hint})")
+        self.finding = Finding(code, "error", (Frame(where, label, token),), hint=hint)
+
+    @property
+    def where(self) -> Where:
+        """The place that the error points at."""
+        return self.finding.where
 
 
 class UnknownName(RecordError, AttributeError):

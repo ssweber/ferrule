@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from ferrule.declare import Rail
 from ferrule.device import default_part
-from ferrule.findings import Finding, Level, Where
+from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
 from ferrule.parts import Load, Part, Through
 from ferrule.project import (
@@ -273,9 +273,14 @@ class _Collector:
         )
 
     def _report(
-        self, code: str, where: Where, message: str, fix: str, level: Level = "error"
+        self,
+        code: str,
+        *sites: Frame | Where,
+        hint: str,
+        problem: str = "",
+        level: Level = "error",
     ) -> None:
-        self.out.findings.append(Finding(code, level, where, message, fix))
+        self.out.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def _unresolved(self, nodes: Sequence[_Line]) -> None:
         self.out.unresolved.update(n for n in nodes if n is not None)
@@ -398,10 +403,8 @@ class _Collector:
             if len(other) != len(first) and not _any_dead(first, other):
                 self._report(
                     "line-count",
-                    item.where,
-                    f"The branches of this Or end on {len(first)} and {len(other)} lines, "
-                    "and parallel branches must end on the same number of lines.",
-                    "Give every branch the same number of lines.",
+                    site(item.where, f"branches end on {len(first)} and {len(other)} lines"),
+                    hint="give every branch the same number of lines",
                 )
                 continue
             for a, b in zip(first, other, strict=False):
@@ -475,13 +478,11 @@ class _Collector:
             return
         ins = part.ins if isinstance(part, Load) else part.pin_names
         if el.labels:
-            written = el.written or el.text
             self._report(
                 "label-endpoint",
-                el.where,
-                f"{ep.verb}({written}): a wire number goes on the part that the wire leaves, "
-                f"and {ep.verb}() ends the row.",
-                "Move the number to the last part of the wire header, or to the source in power().",
+                site(el.where, "wire number on the part that ends the row"),
+                hint="move the number to the last part of the wire header, or to the source "
+                "in power()",
             )
         if len(lines) != len(ins) and not _any_dead(lines):
             self._line_count(el, part, len(ins), len(lines), None)
@@ -513,9 +514,10 @@ class _Collector:
             names = ", ".join(p.name or "_" for p in points)
             self._report(
                 "line-count",
-                block.where,
-                f"This wire ends on {len(out)} lines, and `as ({names})` names {len(points)}.",
-                "Name one point per line, or name the whole end with `as NAME`.",
+                site(
+                    block.where, f"ends on {len(out)} lines, and `as ({names})` names {len(points)}"
+                ),
+                hint="name one point per line, or name the whole end with `as NAME`",
             )
         for point in points:
             line = out[point.line] if point.line < len(out) else None
@@ -527,34 +529,27 @@ class _Collector:
         self, el: Element, part: Part, takes: int, given: int, role: str | None
     ) -> None:
         rec = el.device
-        written = el.written or el.text
         name = py_name(rec.tag)
         what = f"{takes} poles" if isinstance(part, Through) else f"{takes} lines"
-        message = f"{written} takes {what}, and the row brings {given} lines to it."
+        label = f"takes {what}, and the row brings {given} lines"
         if role is not None:
-            message = (
-                f"{written} is part of a single-phase starter, which takes 2 lines, and the "
-                f"row brings {given}."
-            )
-            fix = "Start the row from two lines, such as power(L1, N)."
+            label = f"single-phase starter takes 2 lines, and the row brings {given}"
+            hint = "start the row from two lines, such as power(L1, N)"
         elif given == 2 and takes == 3 and is_starter(rec):
-            fix = (
-                f"If a single-phase motor runs through {rec.tag}, declare it with "
-                f'single_phase=True: {rec.type}("{rec.tag}", ..., single_phase=True).'
+            hint = (
+                f'for a single-phase motor, declare {rec.type}("{rec.tag}", ..., single_phase=True)'
             )
         else:
-            fix = f"Start the row from {takes} lines, or use a part of {name} that takes {given}."
-        self._report("line-count", el.where, message, fix)
+            hint = f"start the row from {takes} lines, or use a part of {name} that takes {given}"
+        self._report("line-count", site(el.where, label), hint=hint)
 
     def _label_count(self, el: Element, lines: int) -> bool:
         if not el.labels or len(el.labels) == lines:
             return True
-        written = el.written or el.text
         self._report(
             "label-count",
-            el.where,
-            f"{written} has {len(el.labels)} wire numbers for {lines} lines.",
-            "Write one number per line that leaves the part, separated by commas.",
+            site(el.where, f"{len(el.labels)} wire numbers for {lines} lines"),
+            hint="write one number per line that leaves the part, separated by commas",
         )
         return False
 
@@ -575,10 +570,8 @@ class _Collector:
         if len(lines) != 1:
             self._report(
                 "line-count",
-                decl.where,
-                f"{py_name(rec.tag)}.pin({decl.what}, ...): the point given has "
-                f"{len(lines)} lines, and .pin() connects to one.",
-                "Give one line: name each line with `as (A, B, C)` and pin to one of them.",
+                site(decl.target_at or decl.where, f"{len(lines)} lines, and .pin() takes one"),
+                hint="name each line with `as (A, B, C)` and pin to one of them",
             )
             return
         target = lines[0]
@@ -598,26 +591,23 @@ class _Collector:
     def _link_run(self, decl: PinDecl, names: tuple[str, ...], target: int) -> Run | None:
         """Return the run of a `jumpered=True` declaration, or None if no supplied link fits it."""
         rec = decl.device
-        name = py_name(rec.tag)
         pins = list(dict.fromkeys(names))
         if not rec.links:
             self._report(
                 "jumper-span",
-                decl.where,
-                f"{name}.pin({decl.what}, ..., jumpered=True) asks for supplied jumpers, and "
-                f"{rec.tag} ({rec.type}) comes with none.",
-                "Remove jumpered=True, so that each pin gets its own wire.",
+                site(decl.where, f"{rec.type} comes with no jumpers", "jumpered="),
+                hint="remove jumpered=True, so that each pin gets its own wire",
             )
             return None
+        what = decl.what_at or decl.where
         group = next((g for g in rec.links if set(pins) <= set(g)), None)
         if group is None:
-            groups = "; ".join("-".join(g) for g in rec.links)
+            groups = ", ".join("-".join(g) for g in rec.links)
             self._report(
                 "jumper-span",
-                decl.where,
-                f"{name}.pin({decl.what}, ..., jumpered=True): the jumpers supplied with "
-                f"{rec.tag} link {groups}, and none of them covers {', '.join(pins)}.",
-                "Name pins that one jumper bar links, and wire the others with their own .pin().",
+                site(what, f"no supplied jumper links {', '.join(pins)}"),
+                hint=f"name pins that one jumper links ({groups}), and wire the others with "
+                "their own .pin()",
             )
             return None
         order = sorted(pins, key=group.index)
@@ -626,11 +616,11 @@ class _Collector:
         if missing:
             self._report(
                 "jumper-span",
-                decl.where,
-                f"{name}.pin({decl.what}, ..., jumpered=True): the supplied jumpers link "
-                f"adjacent pins only, so {order[0]} and {order[-1]} can't be linked without "
-                f"{', '.join(missing)}.",
-                f"Add {', '.join(missing)} to the pins, or wire the pins with their own .pin().",
+                site(
+                    what,
+                    f"jumpers can't link {order[0]} to {order[-1]} without {', '.join(missing)}",
+                ),
+                hint=f"add {', '.join(missing)} to the pins, or wire the pins with their own .pin()",
             )
             return None
         self.order += 1

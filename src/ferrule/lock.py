@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ferrule.built import BuiltProject
-from ferrule.findings import Finding, Level, Where
+from ferrule.findings import Finding, Level, Where, finding, site
 
 LOCK_NAME = "ferrule.lock"
 
@@ -36,7 +36,7 @@ _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
 _NUMBERS_TABLE = re.compile(r"""\s*\[\s*(?:"numbers"|'numbers'|numbers)\s*\]\s*(?:#.*)?$""")
 _NUMBERS_KEY = re.compile(r"""\s*(?:"numbers"|'numbers'|numbers)\s*[.=]""")
-_AT_LINE = re.compile(r"at line (\d+)")
+_AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 
 
 @dataclass
@@ -57,8 +57,7 @@ class Lock:
 
     def where(self, key: str) -> Where:
         """Return the file and line of the entry for *key*."""
-        line = self.lines.get(key, self.numbers_line)
-        return Where(str(self.path) if self.path else LOCK_NAME, line)
+        return Where(_file(self), self.lines.get(key, self.numbers_line))
 
 
 def lock_path(drawing: str | Path) -> Path:
@@ -84,12 +83,18 @@ def read_lock(path: str | Path | None) -> Lock:
     except tomllib.TOMLDecodeError as err:
         found = _AT_LINE.search(str(err))
         lock.ok = False
-        _report(
-            lock,
-            "lock-syntax",
-            int(found[1]) if found else 0,
-            f"{path.name} is not valid TOML: {err}.",
-            "Correct the line. The build does not write the lock until it can read it.",
+        line = int(found[1]) if found else 0
+        col = int(found[2]) if found and found[2] else 0
+        message = _AT_LINE.sub("", str(err))
+        lock.findings.append(
+            finding(
+                "lock-syntax",
+                site(
+                    Where(_file(lock), line, col),
+                    f"not valid TOML: {message[:1].lower()}{message[1:]}",
+                ),
+                hint="correct the line; the build writes no lock until it can read this one",
+            )
         )
         return lock
     lock.lines, top, lock.numbers_line = _entry_lines(text)
@@ -99,8 +104,9 @@ def read_lock(path: str | Path | None) -> Lock:
             lock,
             "lock-value",
             lock.numbers_line,
-            "numbers is not a table.",
-            'Write the wire numbers as a table: [numbers] then "LS1:2" = "1".',
+            "not a table",
+            'write the wire numbers as a table: [numbers], then "LS1:2" = "1"',
+            token="numbers",
         )
         numbers = {}
     for key, value in numbers.items():
@@ -110,16 +116,18 @@ def read_lock(path: str | Path | None) -> Lock:
                 lock,
                 "lock-value",
                 line,
-                f"The key {key!r} does not name a pin.",
-                'Key each number by a pin on its point: "LS1:2" = "1".',
+                "not a pin",
+                'key each number by a pin on its point, such as "LS1:2" = "1"',
+                token=key,
             )
         elif isinstance(value, bool) or not isinstance(value, str | int) or str(value) == "":
             _report(
                 lock,
                 "lock-value",
                 line,
-                f"The number for {key} is {value!r}, which is not a wire number.",
-                f'Write the number as text: "{key}" = "27".',
+                f"{value!r} is not a wire number",
+                f'write the number as text, such as "{key}" = "27"',
+                token=key,
             )
         else:
             lock.numbers[key] = str(value)
@@ -127,18 +135,19 @@ def read_lock(path: str | Path | None) -> Lock:
         # Adding to the file could repeat a key that the build skipped.
         lock.ok = False
     for key, value in data.items():
-        fix = "Remove it, or update ferrule."
+        hint = "remove it, or update ferrule"
         if key == "numbering":
-            fix = (
-                "The numbering format is set in the drawing file. Delete this line and "
-                f'write Project("Name", numbering="{value}") under the import.'
+            hint = (
+                "set the format in the drawing file instead: delete this line and write "
+                f'Project("Name", numbering="{value}") under the import'
             )
         _report(
             lock,
             "lock-unknown",
             top.get(key, 0),
-            f"{path.name} has an entry {key!r}, which this version of ferrule does not read.",
-            fix,
+            f"this version of ferrule does not read {key!r}",
+            hint,
+            token=key,
             level="warning",
         )
     return lock
@@ -279,7 +288,11 @@ def _quote(text: str) -> str:
 
 
 def _report(
-    lock: Lock, code: str, line: int, message: str, fix: str, level: Level = "error"
+    lock: Lock, code: str, line: int, label: str, hint: str, *, token: str, level: Level = "error"
 ) -> None:
-    where = Where(str(lock.path) if lock.path else LOCK_NAME, line)
-    lock.findings.append(Finding(code, level, where, message, fix))
+    where = Where(_file(lock), line)
+    lock.findings.append(finding(code, site(where, label, token), hint=hint, level=level))
+
+
+def _file(lock: Lock) -> str:
+    return str(lock.path) if lock.path else LOCK_NAME

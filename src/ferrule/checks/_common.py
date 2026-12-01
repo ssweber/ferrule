@@ -1,16 +1,30 @@
-"""Text that several checks write: how to name a point, a source or a `.pin()` target."""
+"""What several checks need: where a connection is written, and how to name a point or source."""
 
 from __future__ import annotations
 
+from ferrule.connect import Connection
 from ferrule.declare import Rail
-from ferrule.findings import Finding, Level, Where
+from ferrule.findings import Where
 from ferrule.project import Element, PinDecl, Point
 from ferrule.resolve import Model
 
 
-def finding(code: str, where: Where, message: str, fix: str, level: Level = "error") -> Finding:
-    """Return a finding with *code* at *where*."""
-    return Finding(code, level, where, message, fix)
+def connection_at(connection: Connection) -> Where:
+    """Return where the drawing file writes *connection*: a `.pin()`'s point, or the row's part."""
+    decl = connection.decl
+    if decl is not None and connection.kind in ("pin", "feed") and decl.target_at is not None:
+        return decl.target_at
+    return connection.where
+
+
+def target_at(decl: PinDecl) -> Where:
+    """Return where *decl* writes its point, or the `.pin()` call when that is not known."""
+    return decl.target_at or decl.where
+
+
+def what_at(decl: PinDecl) -> Where:
+    """Return where *decl* writes its pins, or the `.pin()` call when that is not known."""
+    return decl.what_at or decl.where
 
 
 def target_text(decl: PinDecl) -> str:

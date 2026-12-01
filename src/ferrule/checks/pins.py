@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import finding
+from ferrule.checks._common import what_at
 from ferrule.connect import is_starter
-from ferrule.findings import Finding
+from ferrule.findings import Finding, finding, site
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model
 
@@ -14,9 +14,9 @@ def device_unused(model: Model) -> list[Finding]:
     return [
         finding(
             "device-unused",
-            rec.where,
-            f"{rec.tag} is declared, and no row, .pin() or cable uses it.",
-            f"Use it in a row, or declare {py_name(rec.tag)}.unused() if it is fitted and not wired.",
+            site(rec.where, "no row, .pin() or cable uses it"),
+            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is fitted "
+            "and not wired",
         )
         for rec in model.project.devices
         if not _checked(model, rec)
@@ -33,13 +33,12 @@ def unused_connected(model: Model) -> list[Finding]:
             node = model.collected.pin(rec, name)
             decl = model.unused.get(node)
             if decl is not None and node in model.connected:
+                at, token = decl.places.get(name, (decl.where, f'"{name}"'))
                 found.append(
                     finding(
                         "unused-connected",
-                        decl.where,
-                        f"{py_name(rec.tag)}.unused(...) says {rec.tag}:{name} is left "
-                        "unconnected, and it is connected.",
-                        f"Remove {name} from .unused(), or remove its connection.",
+                        site(at, f"{rec.tag}:{name} is connected", token),
+                        hint=f"remove {name} from .unused(), or remove its connection",
                     )
                 )
     return found
@@ -74,23 +73,21 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
         None,
     )
     if port is not None:
-        fix = (
-            f'Connect it with a cable: Cable("name", ends=({device}.{port}, ...)), '
-            f'or declare {device}.unused("{name}") if nothing plugs into it.'
+        hint = (
+            f'connect it with a cable, Cable("name", ends=({device}.{port}, ...)), '
+            f'or declare {device}.unused("{name}") if nothing plugs into it'
         )
     elif pin.function == "Earth":
-        fix = f"Connect it: {device}.pin(Earth, PE). An earth pin can't be left unused."
-    elif pin.function:
-        fix = (
-            f"Connect it in a row, or declare it: {device}.pin({pin.function}, point), "
-            f'or {device}.unused("{name}") if it stays unwired.'
-        )
+        hint = f"connect it with {device}.pin(Earth, PE); an earth pin can't be left unused"
     else:
-        fix = (
-            f'Connect it in a row, or declare it: {device}.pin("{name}", point), '
-            f'or {device}.unused("{name}") if it stays unwired.'
+        key = pin.function or f'"{name}"'
+        hint = (
+            f"connect it in a row, or declare {device}.pin({key}, point), "
+            f'or {device}.unused("{name}") if it stays unwired'
         )
-    return finding("unconnected-pin", rec.where, f"{rec.tag}:{name}{what} is unconnected.", fix)
+    return finding(
+        "unconnected-pin", site(rec.where, f"{rec.tag}:{name}{what} is unconnected"), hint=hint
+    )
 
 
 def link_left_out(model: Model) -> list[Finding]:
@@ -98,11 +95,12 @@ def link_left_out(model: Model) -> list[Finding]:
     return [
         finding(
             "link-left-out",
-            link.decl.where,
-            f"The build leaves out the supplied link {link.pins[0]}-{link.pins[1]} on "
-            f"{link.device}, because {link.pins[0]} and {link.pins[1]} are not jumpered together.",
-            "Leave that link out when you fit the jumpers. If the two pins belong together, "
-            "list both in one jumpered .pin().",
+            site(
+                what_at(link.decl),
+                f"{link.pins[0]} and {link.pins[1]} are not jumpered together",
+            ),
+            hint=f"leave the supplied link {link.pins[0]}-{link.pins[1]} out when you fit "
+            "the jumpers",
             level="hint",
         )
         for link in model.links
@@ -124,10 +122,10 @@ def contact_twice(model: Model) -> list[Finding]:
             finding(
                 "contact-twice",
                 el.where,
-                f"{text} is already used in the row at {earlier.where}, and a part of a device "
-                "can be in one row only.",
-                f"Use another part, or name the point after {text} in the first row with "
-                "`as NAME` and start this row from it with power(NAME).",
+                earlier.where,
+                problem=f"{text} is used in two rows, and a part can be in one row only.",
+                hint=f"use another part, or name the point after {text} in the first row with "
+                "`as NAME` and start this row from it with power(NAME)",
             )
         )
     return found
@@ -138,10 +136,8 @@ def fitted_location(model: Model) -> list[Finding]:
     return [
         finding(
             "fitted-location",
-            rec.where,
-            f"{rec.tag} is fitted to {rec.host.tag}, which is mounted in "
-            f"{rec.host.location.name}, and {rec.tag} is declared in {rec.location.name}.",
-            f"Declare {rec.tag} in the same Location block as {rec.host.tag}.",
+            site(rec.where, f"fitted to {rec.host.tag}, which is in {rec.host.location.name}"),
+            hint=f"declare {rec.tag} in the same Location block as {rec.host.tag}",
         )
         for rec in model.project.devices
         if rec.host is not None and rec.location is not rec.host.location
@@ -153,10 +149,8 @@ def single_phase(model: Model) -> list[Finding]:
     return [
         finding(
             "single-phase",
-            rec.where,
-            f"{rec.tag} is declared single_phase=True, and no three-pole overload is fitted "
-            "to it, so the build has nowhere to put the jumper.",
-            "Fit its overload with fitted=[...], or remove single_phase=True.",
+            site(rec.where, "no three-pole overload is fitted to take the jumper", "single_phase="),
+            hint="fit its overload with fitted=[...], or remove single_phase=True",
         )
         for rec in model.project.devices
         if rec.options.get("single_phase") and not is_starter(rec)

@@ -9,6 +9,7 @@ from types import FrameType
 from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
+from ferrule.names import span
 
 if TYPE_CHECKING:
     from ferrule.project import RecordedProject
@@ -48,11 +49,19 @@ def user_frame() -> FrameType | None:
 
 
 def where() -> Where:
-    """Return the file and line of the drawing-file statement that is running."""
+    """Return the place of the drawing-file expression that is running.
+
+    The place has the column and length of the expression, such as the call
+    `wire(LS1)` or `~HORN`, when the source can be read.
+    """
     frame = user_frame()
     if frame is None:
         return Where("?", 0)
-    return Where(frame.f_code.co_filename, frame.f_lineno or 0)
+    file, line = frame.f_code.co_filename, frame.f_lineno or 0
+    found = span(current(), frame)
+    if found is None or found[0] != line:
+        return Where(file, line)
+    return Where(file, line, found[1], found[2])
 
 
 def _skipped(frame: FrameType) -> bool:

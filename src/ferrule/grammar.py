@@ -19,7 +19,7 @@ from typing import Any, Literal
 from ferrule.context import current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip
 from ferrule.device import ROLES, Device, Ref, to_element
-from ferrule.findings import RecordError, Where
+from ferrule.findings import RecordError, Where, site
 from ferrule.names import NOT_FOUND, call_args, with_target
 from ferrule.parts import Pin, Through
 from ferrule.project import (
@@ -115,17 +115,14 @@ class Sheet(_Block):
         if project._locations:
             project.report(
                 "row-in-location",
-                self.where,
-                f'Sheet("{self.title}") is inside the Location block for '
-                f"{project._locations[-1].name}, and a Location block holds declarations only.",
-                "Close the Location block before you open the Sheet.",
+                site(self.where, f"inside the Location block for {project._locations[-1].name}"),
+                hint="close the Location block before you open the Sheet",
             )
         if project._stack:
             project.report(
                 "sheet-nested",
-                self.where,
-                f'Sheet("{self.title}") is inside another block.',
-                "Close the enclosing block before you open the Sheet.",
+                site(self.where, "inside another block"),
+                hint="close the enclosing block before you open the Sheet",
             )
         show: list[Strip | Cable] = []
         for item in self.show:
@@ -134,10 +131,8 @@ class Sheet(_Block):
             else:
                 project.report(
                     "show-item",
-                    self.where,
-                    f'Sheet("{self.title}", show=[...]) lists {_text(item)}, '
-                    "which is not a strip or a cable.",
-                    "List only strips and cables in show=.",
+                    site(self.where, "not a strip or a cable", _text(item)),
+                    hint="list only strips and cables in show=",
                 )
         self._block = SheetBlock(self.title, self.number, show, self.where, project.next_seq())
         project.sheets.append(self._block)
@@ -173,9 +168,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             name = ast.unparse(target)  # ty: ignore[invalid-argument-type]
             project.report(
                 "power-as",
-                self.where,
-                f"power() has no end to name, so `as {name}` names nothing.",
-                f"Remove `as {name}`. To name the end of a wire, write with wire(...) as {name}:",
+                site(self.where, "power() has no end to name", name),
+                hint=f"remove `as {name}`, or name the end of a wire: with wire(...) as {name}:",
             )
         parent = project._stack[-1] if project._stack else None
         if project._locations:
@@ -183,16 +177,14 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         elif parent is None:
             project.report(
                 "row-outside-sheet",
-                self.where,
-                "power() is not inside a Sheet.",
-                'Put it in a sheet: with Sheet("Title"): with power(...): ...',
+                site(self.where, "not inside a Sheet"),
+                hint='put it in a sheet: with Sheet("Title"): with power(...): ...',
             )
         if not self._sources:
             project.report(
                 "power-empty",
-                self.where,
-                "power() names no starting point.",
-                "Give it a rail, a supply output or a named point: power(P24).",
+                site(self.where, "no starting point"),
+                hint="give it a rail, a supply output or a named point, such as power(P24)",
             )
         sources: list[Rail | Point | Element] = []
         for item, arg in zip(self._sources, self._args, strict=True):
@@ -215,12 +207,10 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             return
         _dangling(project, self._block)
         if not self._block.body and self._block not in project._tried:
-            names = ", ".join(_text(s) for s in self._block.sources) or "nothing"
             project.report(
                 "empty-power",
-                self.where,
-                f"The power block from {names} feeds nothing.",
-                "Add a wire, load or sense to its body, or remove the block.",
+                site(self.where, "feeds nothing"),
+                hint="add a wire, load or sense to its body, or remove the block",
             )
 
 
@@ -245,18 +235,18 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         parent = project._stack[-1] if project._stack else None
         if not isinstance(parent, PowerBlock | WireBlock):
             raise RecordError(
+                "wire-outside-power",
                 self.where,
-                "wire() is not inside a power block, so nothing says where its circuit "
-                "starts. Put it in one: with power(P24): with wire(...): ...",
+                "not inside a power block, so nothing says where the circuit starts",
+                "put it in one: with power(P24): with wire(...): ...",
             )
         if project._locations:
             _in_location(project, "wire()", self.where)
         if not self._items:
             project.report(
                 "wire-empty",
-                self.where,
-                "wire() names no device.",
-                "List the devices the current passes through: wire(LS1).",
+                site(self.where, "names no device"),
+                hint="list the devices that the current passes through, such as wire(LS1)",
             )
         header: list[Element | Or | And] = []
         for item, arg in zip(self._items, self._args, strict=True):
@@ -297,19 +287,20 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "no-source",
                 self.where,
-                "The recorder can't read the source of this file, so it can't see whether "
-                "this wire has an `as` name. The wire's end is recorded without a name.",
-                "Record the drawing from a file on disk with ferrule.record(path).",
+                problem="The recorder can't read this file, so this wire's end has no `as` name.",
+                hint="record the drawing from a file on disk with ferrule.record(path)",
                 level="warning",
             )
             bound = point(None)
         else:
             project.report(
                 "as-target",
-                self.where,
-                f"The `as` target of this wire, {ast.unparse(target)}, is not a name "  # ty: ignore[invalid-argument-type]
-                "or a tuple of names.",
-                "Write `as NAME`, or `as (A, B, C)` to name each line of a three-line wire.",
+                site(
+                    self.where,
+                    "not a name or a tuple of names",
+                    ast.unparse(target),  # ty: ignore[invalid-argument-type]
+                ),
+                hint="write `as NAME`, or `as (A, B, C)` to name each line of a three-line wire",
             )
             # Bind unnamed points in the target's shape, so that unpacking still works.
             bound = _unnamed(target, point)  # ty: ignore[invalid-argument-type]
@@ -329,11 +320,9 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         if not any(p.name for p in block.points):
             project.report(
                 "open-wire",
-                self.where,
-                f"The wire through {_header_text(block)} has an empty body and no name, "
-                "so the circuit stops there.",
-                "Add what it feeds to the body, or name its end with `as NAME` and start "
-                "from it elsewhere with power(NAME).",
+                site(self.where, "empty body and no name, so the circuit stops here"),
+                hint="add what it feeds to the body, or name its end with `as NAME` and start "
+                "from it with power(NAME)",
             )
 
 
@@ -367,8 +356,9 @@ def comment(text: str) -> None:
         project.report(
             "comment-twice",
             at,
-            f"Two comment() calls in a row: {pending.text!r} at {pending.where}, then {text!r}.",
-            "Keep one. A comment describes the row after it.",
+            pending.where,
+            problem="Two comment() calls describe one row.",
+            hint="keep one",
         )
         return
     project._comment = _Comment(str(text), at, parent)
@@ -383,23 +373,25 @@ def finish(project: RecordedProject) -> None:
         if not block._entered:
             project.report(
                 "not-a-block",
-                block.where,
-                f"{block.kind}(...) is called without `with`, so it records nothing.",
-                f"Write it as a block: with {block.kind}(...): ...",
+                site(block.where, "called without `with`, so it records nothing"),
+                hint=f"write it as a block: with {block.kind}(...): ...",
             )
     used = _used_points(project)
     for wire_block in _wires(project):
         if wire_block.body or not any(p.name for p in wire_block.points):
             continue
         if not any(p in used for p in wire_block.points):
-            names = ", ".join(p.name for p in wire_block.points if p.name)
+            named = [p.name for p in wire_block.points if p.name]
+            names = ", ".join(named)
             project.report(
                 "unused-point",
-                wire_block.where,
-                f"{names} names the end of a wire with an empty body, and nothing uses it. "
-                "No power() starts from it, and no .pin() connects to it.",
-                f"Start a block from it with power({names}), pin a device to it, or give "
-                "the wire a body.",
+                site(
+                    wire_block.where,
+                    f"nothing uses {names}",
+                    named[0] if len(named) == 1 else "",
+                ),
+                hint=f"start a block from it with power({names}), pin a device to it, or give "
+                "the wire a body",
             )
 
 
@@ -412,8 +404,7 @@ def _args(project: RecordedProject, name: str, count: int) -> list[_Arg]:
     found = call_args(project, frame, name) if frame is not None else None
     if frame is None or found is None or len(found) != count:
         return [(None, None)] * count
-    file = frame.f_code.co_filename
-    return [(text, Where(file, line)) for text, line in found]
+    return [(text, at) for text, at in found]
 
 
 def _element(
@@ -439,22 +430,20 @@ def _endpoint(verb: Literal["load", "sense"], items: tuple[Any, ...]) -> None:
     if not isinstance(parent, PowerBlock | WireBlock):
         project.report(
             "endpoint-outside-row",
-            at,
-            f"{verb}() is not inside a power or wire block.",
-            f"Put it in the body of the block that feeds it: with power(P24): {verb}(...).",
+            site(at, "not inside a power or wire block"),
+            hint=f"put it in the body of the block that feeds it: with power(P24): {verb}(...)",
         )
         return
     if len(items) != 1:
         project.report(
             "endpoint-count",
-            at,
-            f"{verb}() was given {len(items)} items, and a row ends on one.",
-            f"Write one {verb}() for each, each in the body of the block that feeds it.",
+            site(at, f"{len(items)} items, and a row ends on one"),
+            hint=f"write one {verb}() for each, in the body of the block that feeds it",
         )
         return
     item = items[0]
     if not isinstance(item, Ref | Device):
-        _bad_item(project, verb, item, at)
+        _bad_item(project, verb, item, args[0][1] or at)
         return
     element = _element(project, item, verb, at, args[0])
     parent.body.append(
@@ -469,7 +458,7 @@ def _source(
         return item
     if isinstance(item, Ref | Device):
         return _element(project, item, "power", at, arg)
-    _bad_item(project, "power", item, at)
+    _bad_item(project, "power", item, arg[1] or at)
     return None
 
 
@@ -483,60 +472,51 @@ def _header_item(
     if isinstance(item, And):
         first = item.items[0] if item.items else None
         if isinstance(first, Rail | Point) and where_in != "Or":
-            _point_in_header(project, first, where_in, at)
+            _point_in_header(project, first, at, _text(first))
         return item
     if isinstance(item, Rail | Point) and allow_point:
         return item
     if isinstance(item, Rail | Point):
-        _point_in_header(project, item, where_in, at)
+        text, arg_at = arg
+        _point_in_header(project, item, arg_at or at, text or _text(item))
         return None
-    _bad_item(project, where_in, item, at)
+    _bad_item(project, where_in, item, arg[1] or at)
     return None
 
 
-def _point_in_header(
-    project: RecordedProject, item: Rail | Point, where_in: str, at: Where
-) -> None:
-    name = _text(item)
+def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, text: str) -> None:
     project.report(
         "point-in-header",
-        at,
-        f"{where_in}({name}, ...): {name} is a point, and a wire header lists only the "
-        "devices that current passes through.",
-        f"Start from it with power({name}), or make it the first element of an Or branch.",
+        site(at, f"a {'rail' if isinstance(item, Rail) else 'named point'}, not a device", text),
+        hint=f"start from it with power({text}), or make it the first element of an Or branch",
     )
 
 
 _BAD_ITEM_FIX = {
-    "power": "Start from a rail, a supply output or a named point: power(P24).",
-    "load": "Name one device or part: load(C1.coil).",
-    "sense": "Name one device part: sense(PLC1.x[1]).",
+    "power": "start from a rail, a supply output or a named point, such as power(P24)",
+    "load": "name one device or part, such as load(C1.coil)",
+    "sense": "name one device part, such as sense(PLC1.x[1])",
 }
 
 
 def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
-    fix = _BAD_ITEM_FIX.get(verb, "Name a device or one of its parts: wire(LS1).")
-    project.report(
-        "bad-item",
-        at,
-        f"{verb}() was given {_text(item)}, which is not a device or one of its parts.",
-        fix,
-    )
+    hint = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
+    project.report("bad-item", site(at, "not a device or one of its parts"), hint=hint)
 
 
 _ROLE_FIX = {
-    "Through": "Put it in a wire() header: with wire({x}): ...",
-    "Load": "End the row on it with load({x}).",
-    "Transform": "End the row on it with load({x}).",
-    "Input": "End the row on it with sense({x}).",
-    "Source": "Start from it with power({x}).",
-    "Port": 'Join it to another port with a Cable: Cable("eth1", ends=({x}, ...)).',
+    "Through": "put it in a wire() header: with wire({x}): ...",
+    "Load": "end the row on it with load({x})",
+    "Transform": "end the row on it with load({x})",
+    "Input": "end the row on it with sense({x})",
+    "Source": "start from it with power({x})",
+    "Port": 'join it to another port with a Cable: Cable("eth1", ends=({x}, ...))',
 }
 _VERB_TAKES = {
-    "wire": "a wire() header lists only parts that current passes through",
+    "wire": "a wire() header takes only parts that current passes through",
     "power": "power() starts only from a Source, a rail or a named point",
-    "load": "load() ends a row only on a Load or a Transform",
-    "sense": "sense() ends a row only on an Input",
+    "load": "load() takes only a Load or a Transform",
+    "sense": "sense() takes only an Input",
 }
 _ROLE_CODE = {
     "wire": "not-through",
@@ -556,10 +536,8 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
         example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
         project.report(
             "no-default",
-            element.where,
-            f"{verb}({text}) names the whole device, and {rec.type} has no default part "
-            f"for {verb}().",
-            f"Name the part, such as {example}. {name}'s parts: {', '.join(rec.parts)}.",
+            site(element.where, f"{rec.type} has no default part for {verb}()"),
+            hint=f"name the part, such as {example}; its parts are {', '.join(rec.parts)}",
         )
         return
     part = rec.parts[element.part]
@@ -567,57 +545,47 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     if part.role not in ROLES[verb]:
         project.report(
             _ROLE_CODE[verb],
-            element.where,
-            f"{verb}({text}): {plain} is a {part.role} part, and {_VERB_TAKES[verb]}.",
-            _ROLE_FIX[part.role].format(x=text),
+            site(element.where, f"a {part.role} part, and {_VERB_TAKES[verb]}"),
+            hint=_ROLE_FIX[part.role].format(x=text),
         )
     elif verb == "wire" and isinstance(part, Through):
         if element.nc and not part.contact:
             project.report(
                 "no-nc",
-                element.where,
-                f"wire({text}): {plain} is not a contact, so it has no normally closed side.",
-                f"Remove the ~ and write {plain}.",
+                site(element.where, "not a contact, so it has no normally closed side"),
+                hint=f"remove the ~ and write {plain}",
             )
         elif element.nc and not part.nc:
             project.report(
                 "no-nc",
-                element.where,
-                f"wire({text}): {plain} has no normally closed side.",
-                f"Write {plain} for its normally open side, or use a contact with an NC side.",
+                site(element.where, "no normally closed side"),
+                hint=f"write {plain} for its normally open side, or use a contact with an NC side",
             )
         elif not element.nc and not part.poles:
             project.report(
                 "no-no",
-                element.where,
-                f"wire({text}): {plain} is normally closed only, and the plain name means the "
-                "normally open side.",
-                f"Write ~{plain}.",
+                site(element.where, "normally closed only"),
+                hint=f"write ~{plain}",
             )
     elif element.nc:
         project.report(
             "no-nc",
-            element.where,
-            f"{verb}({text}): ~ marks the normally closed side of a contact in a wire() "
-            f"header, and {verb}() takes no contact.",
-            f"Remove the ~ and write {verb}({plain}).",
+            site(element.where, f"~ in {verb}(), which takes no contact"),
+            hint=f"remove the ~ and write {verb}({plain})",
         )
     if any(label == "" for label in element.labels):
         project.report(
             "label-empty",
-            element.where,
-            f'{plain}("{",".join(element.labels)}") has an empty wire number.',
-            'Write one number per line, separated by commas: C1("L4,L5,L6").',
+            site(element.where, "empty wire number"),
+            hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:
     project.report(
         "row-in-location",
-        at,
-        f"{what} is inside the Location block for {project._locations[-1].name}, "
-        "and a Location block holds declarations only.",
-        "Close the Location block, and put the row in a Sheet.",
+        site(at, f"{what} inside the Location block for {project._locations[-1].name}"),
+        hint="close the Location block, and put the row in a Sheet",
     )
 
 
@@ -639,9 +607,8 @@ def _dangling(project: RecordedProject, parent: object) -> None:
 def _report_dangling(project: RecordedProject, pending: _Comment) -> None:
     project.report(
         "comment-dangling",
-        pending.where,
-        f"comment({pending.text!r}) has no row after it.",
-        "Put it directly above the power, wire, load or sense that it describes.",
+        site(pending.where, "no row after it"),
+        hint="put it directly above the power, wire, load or sense that it describes",
     )
 
 
@@ -674,10 +641,6 @@ def _used_points(project: RecordedProject) -> set[Point]:
 
 def _wires(project: RecordedProject) -> list[WireBlock]:
     return [b for b in project._blocks if isinstance(b, WireBlock)]
-
-
-def _header_text(block: WireBlock) -> str:
-    return ", ".join(_text(i) for i in block.header) or "nothing"
 
 
 def _text(item: Any) -> str:

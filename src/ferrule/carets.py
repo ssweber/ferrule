@@ -1,0 +1,204 @@
+"""Fill in the source line and the caret of each frame of a finding.
+
+A frame arrives with a Where and, when one token on the line is wrong, the
+text of that token. `place()` reads the line and finds the caret:
+
+1. When the frame has a token, the caret underlines an expression that is
+   written as the token. A token in quotes, such as `"LS1"`, also matches
+   the string written with single quotes. An attribute matches by its name
+   alone, so `foo` matches the `foo` of `C1.foo`. A token that ends in `=`,
+   such as `ends=`, matches the whole keyword argument `ends=(MAIN,)`. In a
+   file that does not parse as Python, such as the lock, the token is found
+   as text.
+2. When the Where has a column, the copy of the token inside the Where's
+   expression counts. If there is none, the first copy after the expression
+   on its line counts, such as an `as` name after a call. A copy before the
+   expression never counts, so two findings about two places on one line
+   keep two carets. If the expression spans several lines, the copy may be
+   on a later line, and the frame moves to that line.
+3. Without a token, or when no copy counts, the caret underlines the span
+   of the Where, when the Where has a column.
+4. Otherwise the frame shows the line with no caret. Its label then becomes
+   the finding's problem line, so that the label is still printed.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections.abc import Callable, Iterable
+from dataclasses import replace
+from pathlib import Path
+
+from ferrule.findings import Finding, Frame, Where
+
+Read = Callable[[str], str | None]
+_Spot = tuple[int, int, int, str]  # line, 0-based column, end column (characters), text
+_Spots = tuple[dict[int, list[_Spot]], dict[tuple[int, int], tuple[int, int]]]
+
+
+def place(findings: Iterable[Finding], read: Read) -> list[Finding]:
+    """Return *findings* with the source line and caret of each frame filled in.
+
+    *read* returns the text of a file, or None when it can't be read. A frame
+    that already has its lines is left as it is.
+    """
+    index = _Index(read)
+    return [_place(found, index) for found in findings]
+
+
+def reader(texts: dict[str, str]) -> Read:
+    """Return a reader that takes the text of a file from *texts*, else from the disk."""
+    cache: dict[str, str | None] = dict(texts)
+
+    def read(file: str) -> str | None:
+        if file not in cache:
+            try:
+                cache[file] = Path(file).read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError, ValueError):
+                cache[file] = None
+        return cache[file]
+
+    return read
+
+
+def _place(found: Finding, index: _Index) -> Finding:
+    frames = []
+    problem = found.problem
+    for frame in found.frames:
+        placed = frame if frame.lines else index.frame(frame)
+        if placed.caret is None and placed.label:
+            # Without a caret, the label is printed as the problem line.
+            problem = problem or placed.label
+            placed = replace(placed, label="")
+        frames.append(placed)
+    return replace(found, frames=tuple(frames), problem=problem)
+
+
+class _Index:
+    """The lines and expressions of each file that a finding points into."""
+
+    def __init__(self, read: Read) -> None:
+        self.read = read
+        self.lines: dict[str, list[str] | None] = {}
+        self.spots: dict[str, _Spots | None] = {}
+
+    def frame(self, frame: Frame) -> Frame:
+        where = frame.where
+        lines = self._lines(where.file)
+        if lines is None or not 0 < where.line <= len(lines):
+            return frame
+        found = self._token(where, lines, frame.token) if frame.token else None
+        if found is None and where.col:
+            found = (where.line, where.col - 1, where.length or 1)
+        if found is None:
+            return replace(frame, lines=(lines[where.line - 1].strip(),))
+        line, col, length = found
+        text = lines[line - 1].rstrip()
+        indent = len(text) - len(text.lstrip())
+        if not indent <= col < len(text):
+            return replace(frame, lines=(lines[where.line - 1].strip(),))
+        length = min(length, len(text) - col)
+        return replace(
+            frame,
+            where=Where(where.file, line, col + 1, length),
+            lines=(text[indent:],),
+            caret=(0, col - indent, length),
+        )
+
+    def _lines(self, file: str) -> list[str] | None:
+        if file not in self.lines:
+            text = self.read(file)
+            self.lines[file] = None if text is None else text.splitlines()
+        return self.lines[file]
+
+    def _token(self, where: Where, lines: list[str], token: str) -> tuple[int, int, int] | None:
+        """Return the line, 0-based column and length of the copy of *token* that counts.
+
+        Columns and lengths are counted in characters. Return None when no
+        copy counts.
+        """
+        spots = self._spots(where.file)
+        line = where.line
+        ends: dict[tuple[int, int], tuple[int, int]] = {}
+        if spots is None:
+            text = lines[line - 1]
+            found = [(line, m.start(), m.end(), token) for m in re.finditer(_bounded(token), text)]
+        else:
+            by_line, ends = spots
+            found = [s for s in by_line.get(line, ()) if s[3] == token]
+        if not where.col:
+            return None if not found else (line, found[0][1], found[0][2] - found[0][1])
+        start = (line, where.col - 1)
+        end = ends.get(start, (line, where.col - 1 + (where.length or 1)))
+        if spots is not None:
+            # An expression that runs onto later lines may hold the token there.
+            for later in range(line + 1, end[0] + 1):
+                found += [s for s in spots[0].get(later, ()) if s[3] == token]
+        inside = [s for s in found if start <= (s[0], s[1]) and (s[0], s[2]) <= end]
+        after = [s for s in found if (s[0], s[1]) >= end and s[0] in (line, end[0])]
+        for spot in inside or after:
+            return spot[0], spot[1], spot[2] - spot[1]
+        return None
+
+    def _spots(self, file: str) -> _Spots | None:
+        """Return the expressions of a Python file, or None when it does not parse."""
+        if file not in self.spots:
+            self.spots[file] = _expressions(self.read(file))
+        return self.spots[file]
+
+
+def _expressions(text: str | None) -> _Spots | None:
+    """Return the one-line expressions of *text* by line, and where each longer one ends.
+
+    The second dict maps the start of each expression that spans several
+    lines to its end. Both are (line, column), with columns in characters.
+    """
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    lines = text.splitlines()
+
+    def chars(line: int, col: int) -> int:
+        return len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "replace"))
+
+    out: dict[int, list[_Spot]] = {}
+    ends: dict[tuple[int, int], tuple[int, int]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.expr | ast.keyword):
+            continue
+        line, last = node.lineno, node.end_lineno
+        if last is None or node.end_col_offset is None or not 0 < line <= last <= len(lines):
+            continue
+        start, end = chars(line, node.col_offset), chars(last, node.end_col_offset)
+        if line != last:
+            starts = [(line, start)]
+            func = node.func if isinstance(node, ast.Call) else None
+            if isinstance(func, ast.Attribute) and func.end_lineno and func.end_col_offset:
+                # A method call's own span starts at the method's name (names.span).
+                name_end = chars(func.end_lineno, func.end_col_offset)
+                starts.append((func.end_lineno, name_end - len(func.attr)))
+            for key in starts:
+                ends[key] = max(ends.get(key, (last, end)), (last, end))
+            continue
+        spots = out.setdefault(line, [])
+        spots.append((line, start, end, lines[line - 1][start:end]))
+        if isinstance(node, ast.Attribute):
+            spots.append((line, end - len(node.attr), end, node.attr))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            spots.append((line, start, end, '"' + node.value + '"'))
+        elif isinstance(node, ast.keyword) and node.arg is not None:
+            spots.append((line, start, end, node.arg + "="))
+    for spots in out.values():
+        spots.sort(key=lambda s: (s[1], -s[2]))
+    return out, ends
+
+
+def _bounded(token: str) -> str:
+    """Return a pattern for *token* that does not match inside a longer word."""
+    before = r"(?<!\w)" if token[:1].isalnum() or token[:1] == "_" else ""
+    after = r"(?!\w)" if token[-1:].isalnum() or token[-1:] == "_" else ""
+    return before + re.escape(token) + after

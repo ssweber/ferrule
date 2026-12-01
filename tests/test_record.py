@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, TypeVar, assert_type
 
 import pytest
+from test_build import caret_text
 
 import ferrule
 from ferrule import Device, Load, OptionError, RecordError, Ref, UnknownName
@@ -176,50 +177,60 @@ def test_record_leaves_imports_and_path_alone(tmp_path: Path) -> None:
 def test_unknown_part_raises() -> None:
     with pytest.raises(UnknownName) as caught:
         ferrule.record(TUMBLER, source=edit(122, "load(C1)", "load(C1.coill)"))
-    assert caught.value.where.line == 122
-    assert "coil" in str(caught.value) and "poles" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("unknown-part", 122)
+    assert "coil" in finding.hint and "poles" in finding.hint
+    assert caret_text(finding) == "coill"
 
 
 def test_unknown_pin_raises() -> None:
     with pytest.raises(UnknownName) as caught:
         ferrule.record(TUMBLER, source=edit(46, ".pin(Return, ACB)", '.pin("A3", ACB)'))
-    assert caught.value.where.line == 46
-    assert "A1" in str(caught.value) and "A2" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("unknown-pin", 46)
+    assert "A1" in finding.hint and "A2" in finding.hint
+    assert caret_text(finding) == '"A3"'
 
 
 def test_device_outside_location_raises() -> None:
     with pytest.raises(RecordError) as caught:
         ferrule.record(TUMBLER, source=edit(83, "", 'FU9 = Fuse("FU9")'))
-    assert caught.value.where.line == 83
-    assert "with MAIN:" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("outside-location", 83)
+    assert "with MAIN:" in finding.hint
 
 
 def test_strip_outside_location_raises() -> None:
     with pytest.raises(RecordError) as caught:
         ferrule.record(TUMBLER, source=edit(83, "", 'TB9 = Strip("TB9")'))
-    assert caught.value.where.line == 83
-    assert "Declare it inside one" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("outside-location", 83)
+    assert "declare it inside one" in finding.hint
+    assert caret_text(finding) == 'Strip("TB9")'
 
 
 def test_wire_without_power_raises() -> None:
     with pytest.raises(RecordError) as caught:
         ferrule.record(TUMBLER, source=edit(100, "...", "with wire(LS1): sense(PLC1.x[7])"))
-    assert caught.value.where.line == 100
-    assert "with power(P24):" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("wire-outside-power", 100)
+    assert "with power(P24):" in finding.hint
 
 
 def test_bad_option_value_lists_the_allowed_values() -> None:
     with pytest.raises(OptionError) as caught:
         ferrule.record(TUMBLER, source=edit(26, "poles=3", "poles=4"))
     assert isinstance(caught.value, TypeError)
-    assert caught.value.where.line == 26
-    assert "poles must be one of 1, 2, 3" in str(caught.value)
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("option-value", 26)
+    assert finding.hint == "give poles one of 1, 2, 3"
+    assert caret_text(finding) == "poles=4"
 
 
 def test_bad_click_part_lists_the_known_parts() -> None:
     with pytest.raises(OptionError) as caught:
         ferrule.record(TUMBLER, source=edit(42, 'part="C0-04THM"', 'part="C0-08THM"'))
-    assert "'C0-10DD2E-D', 'C0-04THM'" in str(caught.value)
+    assert "'C0-10DD2E-D', 'C0-04THM'" in caught.value.finding.hint
 
 
 def test_unknown_option_is_a_type_error() -> None:

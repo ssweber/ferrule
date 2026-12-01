@@ -1,4 +1,4 @@
-"""Read the source of the statement that is running: `as` targets and call arguments.
+"""Read the source of the statement that is running: `as` targets, call arguments, columns.
 
 Python does not tell a context manager the name its result is bound to, or a
 function how its arguments were written. The recorder finds the instruction
@@ -12,19 +12,25 @@ statement shares. The compiler emits one BEFORE_WITH per item, in order, so
 counting the earlier BEFORE_WITH instructions at that position picks the item.
 Run with `-X no_debug_ranges`, positions have lines but no columns, and the
 lookup matches on the line.
+
+Python gives columns in UTF-8 bytes. A Where counts them in characters, so
+each column is converted with the text of its line.
 """
 
 from __future__ import annotations
 
 import ast
 import dis
+import io
 import linecache
+import tokenize
 import weakref
 from collections import defaultdict
 from dataclasses import dataclass, field
 from types import CodeType, FrameType
 from typing import Any
 
+from ferrule.findings import Where
 from ferrule.project import RecordedProject
 
 NOT_FOUND = object()
@@ -42,11 +48,13 @@ def _by_line() -> defaultdict[int, list[Any]]:
 @dataclass
 class _Source:
     text: str
+    lines: list[str] = field(default_factory=list)
     items: dict[_Span, ast.withitem] = field(default_factory=dict)
     statements: dict[_Span, list[ast.withitem]] = field(default_factory=dict)
     statements_at: defaultdict[int, list[ast.withitem]] = field(default_factory=_by_line)
     items_at: defaultdict[int, list[ast.withitem]] = field(default_factory=_by_line)
     calls: dict[_Span, ast.Call] = field(default_factory=dict)
+    calls_end: dict[tuple[Any, Any], ast.Call] = field(default_factory=dict)
     calls_at: defaultdict[int, list[ast.Call]] = field(default_factory=_by_line)
 
 
@@ -76,12 +84,34 @@ def with_target(project: RecordedProject, frame: FrameType) -> ast.expr | None |
 
 def call_args(
     project: RecordedProject, frame: FrameType, name: str
-) -> list[tuple[str, int]] | None:
-    """Return the source text and line of each positional argument of the call in *frame*.
+) -> list[tuple[str, Where]] | None:
+    """Return the source text and place of each positional argument of the call in *frame*.
 
     *name* is the function's name, used to match on the line when positions
     have no columns. Return None when the call can't be found, or when it
     unpacks arguments with `*`.
+    """
+    found = call_node(project, frame, name)
+    if found is None:
+        return None
+    source, call = found
+    if any(isinstance(a, ast.Starred) for a in call.args):
+        return None
+    file = frame.f_code.co_filename
+    out = []
+    for arg in call.args:
+        text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
+        written = " ".join(text.split()) if "\n" in text else text
+        out.append((written, node_where(source, file, arg)))
+    return out
+
+
+def call_node(
+    project: RecordedProject, frame: FrameType, name: str
+) -> tuple[_Source, ast.Call] | None:
+    """Return the source and the node of the call to *name* that *frame* is running.
+
+    Return None when the call can't be found.
     """
     found = _position(project, frame)
     if found is None:
@@ -89,19 +119,84 @@ def call_args(
     source, positions, index = found
     span = positions[index]
     if span[2] is not None:
-        call = source.calls.get(span)
+        # Python 3.12 and later give a method call the span from the method's name
+        # to the closing bracket, so a call is also found by where it ends.
+        call = source.calls.get(span) or source.calls_end.get((span[1], span[3]))
         if call is not None and _func_name(call) != name:
             call = None
     else:
         named = [c for c in source.calls_at.get(span[0], ()) if _func_name(c) == name]
         call = named[0] if len(named) == 1 else None
-    if call is None or any(isinstance(a, ast.Starred) for a in call.args):
+    return None if call is None else (source, call)
+
+
+def span(project: RecordedProject, frame: FrameType) -> tuple[int, int, int] | None:
+    """Return the line, 1-based column and length of the expression that *frame* is running.
+
+    The column and the length are counted in characters on the first line of
+    the expression. Return None when the source or the column can't be found.
+    """
+    found = _position(project, frame)
+    if found is None:
         return None
-    out = []
-    for arg in call.args:
-        text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
-        out.append((" ".join(text.split()) if "\n" in text else text, arg.lineno))
-    return out
+    source, positions, index = found
+    line, end_line, col, end_col = positions[index]
+    if col is None or end_col is None:
+        return None
+    call = source.calls.get(positions[index])
+    func = call.func if call is not None else None
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call):
+        if func.end_lineno is not None and func.end_col_offset is not None:
+            # Python 3.11 gives every call in a chain such as `R1.pin(...).unused(...)`
+            # a span from the start of the chain, so two calls would share one start.
+            # A call whose receiver is a call starts at its method's name instead.
+            line, col = func.end_lineno, func.end_col_offset - len(func.attr.encode("utf-8"))
+    return _chars(source, line, end_line, col, end_col)
+
+
+def node_where(source: _Source, file: str, node: ast.expr | ast.keyword) -> Where:
+    """Return the place of *node*, with its column and length in characters."""
+    line = node.lineno
+    found = _chars(source, line, node.end_lineno, node.col_offset, node.end_col_offset)
+    return Where(file, line) if found is None else Where(file, *found)
+
+
+def _chars(
+    source: _Source, line: int, end_line: int | None, col: int, end_col: int | None
+) -> tuple[int, int, int] | None:
+    """Return the line, 1-based column and length in characters of a span given in bytes."""
+    if not source.lines:
+        source.lines = source.text.splitlines()
+    if not 0 < line <= len(source.lines):
+        return None
+    raw = source.lines[line - 1].encode("utf-8")
+    start = len(raw[:col].decode("utf-8", "replace"))
+    if end_line == line and end_col is not None:
+        stop = len(raw[:end_col].decode("utf-8", "replace"))
+    else:
+        stop = _code_end(source.lines[line - 1])
+    return line, start + 1, max(stop - start, 1)
+
+
+def _code_end(text: str) -> int:
+    """Return the column, in characters, where the code on the line *text* ends.
+
+    A comment at the end of the line is not code. The line may open a
+    bracket that a later line closes.
+    """
+    end = len(text.rstrip())
+    last = 0
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text.strip() + "\n").readline):
+            if token.type in (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE):
+                continue
+            if token.start[0] == 1 and token.type != tokenize.ENDMARKER:
+                last = token.end[1]
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    if not last:
+        return end
+    return len(text) - len(text.lstrip()) + last
 
 
 def _position(
@@ -177,6 +272,7 @@ def _source(project: RecordedProject, filename: str, frame: FrameType) -> _Sourc
                     source.items_at[item.context_expr.lineno].append(item)
             elif isinstance(node, ast.Call):
                 source.calls[_span(node)] = node
+                source.calls_end[(node.end_lineno, node.end_col_offset)] = node
                 source.calls_at[node.lineno].append(node)
     project._with_items[filename] = source
     return source

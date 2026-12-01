@@ -170,12 +170,26 @@ class BuiltProject:
 
 
 def finding_dict(finding: Finding) -> dict[str, Any]:
-    """Return *finding* as JSON-ready data."""
+    """Return *finding* as JSON-ready data: its code, level, problem, hint and frames.
+
+    Each frame has its `file`, `line` and `col`, the source `lines`, the
+    `caret` as `[line index, 0-based column, length]` or None, and the caret
+    `label`. A column of 0 means the column is not known.
+    """
     return {
         "code": finding.code,
         "level": finding.level,
-        "file": finding.where.file,
-        "line": finding.where.line,
-        "message": finding.message,
-        "fix": finding.fix,
+        "problem": finding.problem,
+        "hint": finding.hint,
+        "frames": [
+            {
+                "file": frame.where.file,
+                "line": frame.where.line,
+                "col": frame.where.col,
+                "lines": list(frame.lines),
+                "caret": list(frame.caret) if frame.caret is not None else None,
+                "label": frame.label,
+            }
+            for frame in finding.frames
+        ],
     }
