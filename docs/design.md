@@ -31,7 +31,7 @@ A sheet holds `power` blocks; a `power` block holds `wire` blocks. As in pyrung,
 
 ```python
 with Sheet("PLC"):
-    with power(P24):
+    with power(DC_24V):
         with wire(Door):           sense(PLC1.x[1])
         with wire(RotateSensor):   sense(PLC1.x[4])
         with wire(M1.aux):         sense(PLC1.x[7])
@@ -42,7 +42,7 @@ with Sheet("PLC"):
 | `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, or a named point. Three names = three-phase. |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
-| `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. Allowed straight in a `power` body when nothing switches it (`with power(P24): load(HMI1)`). |
+| `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. Allowed straight in a `power` body when nothing switches it (`with power(DC_24V): load(HMI1)`). |
 | `sense(device)` | Ends on an input the PLC reads, digital or analog. |
 | `with wire(...)` inside a body | Continues from where the outer wire ends: a tee, like pyrung's `branch`. |
 | `with power(...)` inside a body | Starts again from some of the current lines or a named point, e.g. a transformer across two of three phases. |
@@ -95,7 +95,7 @@ Nothing new. A thermocouple or a VFD analog output is a Source, a loop-powered t
 
 ```python
 with power(TC1):                  sense(AI2.tc[1])     # thermocouple across its two leads
-with power(P24):
+with power(DC_24V):
     with wire(PT1):               sense(AI1.ch[1])     # 2-wire 4-20 mA transmitter in the loop
 with power(VFD1.ao1, VFD1.acm):   sense(AI1.ch[2])     # 0-10 V from a VFD
 ```
@@ -117,7 +117,7 @@ Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends
 | Pin verbs | `.pin()`, `.unused()` |
 | From pyrung | `~`, `Or`, `And`, `comment` |
 
-`.pin(what, point)` connects pins that no row reaches, in the declaration. `what` is a pin function (section 4), a screw label (`"2T1"`), a range when the labels share a prefix and a number (`"C1..C4"`), a part name (`"ch[2]"`), or a tuple of any of these (`("COM", "0V")`). A dict pins several at once: `.pin({Return: P0V, Earth: PE})`. Both verbs return the device, so they chain on the declaration.
+`.pin(what, point)` connects pins that no row reaches, in the declaration. `what` is a pin function (section 4), a screw label (`"2T1"`), a range when the labels share a prefix and a number (`"C1..C4"`), a part name (`"ch[2]"`), or a tuple of any of these (`("COM", "0V")`). A dict pins several at once: `.pin({Return: DC_0V, Earth: PE})`. Both verbs return the device, so they chain on the declaration.
 
 **Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin function or a lock entry. Rejected so far: see [decisions.md](decisions.md).
 
@@ -136,26 +136,26 @@ class Prox3W(Device):
     ret  = Pin("BU", Return)                    # must be pinned in the declaration
 
 M1   = Contactor("M1", hp=5, volts=480).pin(Return, T1.x2)
-PRS4 = Prox3W("PRS4", ma=15).pin(Return, P0V)
-SOL1 = Solenoid("SOL1", watts=1.5, volts=24, fitted=[Suppressor("SUP1")]).pin(Return, P0V)
-PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P24, Earth: PE})
+PRS4 = Prox3W("PRS4", ma=15).pin(Return, DC_0V)
+SOL1 = Solenoid("SOL1", watts=1.5, volts=24, fitted=[Suppressor("SUP1")]).pin(Return, DC_0V)
+PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"): DC_24V, Earth: PE})
 ```
 
-- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("3", P0V)` the two `.pin()`s disagree about HMI1:3, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
+- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("3", DC_0V)` the two `.pin()`s disagree about HMI1:3, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
 - **Returns are written per device** (decisions #15). The row is the switched side; the declaration is the connected other side.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
   ```python
-  with power(P24):
+  with power(DC_24V):
       with wire(Start("10")):              load(K1.coil)
 
-  with power(P0V):                         # the guard is on K1's return side
+  with power(DC_0V):                       # the guard is on K1's return side
       with wire(~Guard("11")) as K1_RET:   ...
   K1.pin(Return, K1_RET)
   ```
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run.
-- **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
+- **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
 - **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the hint "pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE". A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is an `earth-rail-circuit` error: a row that starts from PE into a load, or a Return pin pinned to PE (#74, #76). A coil pin that one row lands on PE and another on 0vdc joins PE to 0vdc. That is a `two-sources` error (#75).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
@@ -165,7 +165,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): P0V, ("V1", "V2"): P
 - **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a lock entry per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices: it decides which terminals exist.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Single phase on a three-pole starter.** Declare `Contactor("C3", "Pump", fitted=[OL3], single_phase=True)` when a single-phase motor runs through a three-pole contactor and overload. The device adds a jumper from the overload's second output (4T2) to the contactor's third input (5L3). Line 2 then passes through pole 2 and pole 3 in series. All three overload heaters carry current, so the overload trips correctly. You give the starter two lines: `with power(L1, N): with wire(C3, OL3("L13,L14")): load(MTR3)`. The jumper is a wire like any other, so the build draws it and numbers it. Lines land on the poles in the order the type lists them, so a row never says which screw a line uses.
-- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), ACA, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports a hint that names it ("leaves out the supplied link 15-16"). Linked pins on different points are an error.
+- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), AC_24V_A, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports a hint that names it ("leaves out the supplied link 15-16"). Linked pins on different points are an error.
 - **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
 - **Accessories** are devices fitted to a host: `Contactor("M1", part="CWB9-11-30D02", fitted=[SurgeSuppressor(part="DIB-C33"), AuxBlock(part="BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts (an aux block adds `M1.aux[2]`; a timer module adds a timed contact to the state table). The catalog says which hosts it fits. A mechanical interlock fits two hosts, so it stays a standalone device.
 - **Devices mounted on devices.** An overload plugged onto its contactor is fitted too, but keeps its own tag because rows use it: `C1 = Contactor("C1", fitted=[OL1])`. The row still shows both (`wire(C1, OL1("L4,L5,L6"))`); the point between them is made by mounting, so it has no wire and gets no number.
@@ -266,10 +266,10 @@ Layout is derived from the rows, never from coordinates in the code. The look fo
 For each point with more wires than its device pins have clamps, count the connections that land on it, add one position for the feed, and round up to what the jumper bars can build. Rails are the usual case; a safety test output fanned out to several switches is another.
 
 - **One wire per clamp** (decisions #37). A second wire in a clamp, or a reused position, is an error unless declared.
-- **Counting:** every device pin on the rail takes one clamp, and both clamps of a jumpered position take device wires, so a position holds two connections. Pins jumpered on the device itself count once (`coil_common(P0V, jumpered=True)`). `bank_feeds="field"` counts only field devices; the default `"all"` matches how Tumbler is built. Spares: `spare=1` or `spare="20%"`.
+- **Counting:** every device pin on the rail takes one clamp, and both clamps of a jumpered position take device wires, so a position holds two connections. Pins jumpered on the device itself count once (`coil_common(DC_0V, jumpered=True)`). `bank_feeds="field"` counts only field devices; the default `"all"` matches how Tumbler is built. Spares: `spare=1` or `spare="20%"`.
 - **Defaults:** KN-T12 terminals in the rail's colour (26–12 AWG, 20 A); jumpers KN-2J12 / 3J12 / 4J12 / 10J12 (24 A). Jumpers are **never cut**: a bank uses the smallest bar that covers it; 5–9 positions take a 10-pole bar, unused positions are spares.
 - **Over 10 positions:** 10-pole bars plus the smallest bar for the rest, joined across each gap by a **KN-2JCC12** comb jumper, or fed separately. A comb takes one landing point on each of the two terminals it joins (2 points per join).
-- **Options, not decisions:** `P24.bank().options()` returns e.g. `[10+4 bars, 1 comb, 14 positions, 1 feed]` and `[10+3 bars, 0 combs, 13 positions, 2 feeds]`; the agent picks.
+- **Options, not decisions:** `DC_24V.bank().options()` returns e.g. `[10+4 bars, 1 comb, 14 positions, 1 feed]` and `[10+3 bars, 0 combs, 13 positions, 2 feeds]`; the agent picks.
 - **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) count toward the banks.
 - **Common-point blocks** (KN-T12SP4, four points per block) can be suggested in place of a short jumpered bank.
 - **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Gauge comes from the protection calculation (section 7). Both are derived, then kept in the lock.
@@ -315,8 +315,8 @@ Every check adds a finding to the report. Mistakes in the grammar (`~` on a swit
 [earth-on-supply] error
  --> tumbler.py:40:48
   |
-  |  Earth:                       P0V})  # GRD is unconnected on the PDF
-  |                               ^^^ earth pin on 0vdc
+  |  Earth:                       DC_0V})  # GRD is unconnected on the PDF
+  |                               ^^^^^ earth pin on 0vdc
   |
   = hint: pin it to PE
 ```
@@ -327,16 +327,16 @@ When no single token is wrong, the finding starts with a problem line, and each 
 
 ```
 [pin-two-points] error
-  Two .pin()s put HMI1:3 on PE and on P0V, so it is on neither.
- --> panel.py:7:49
+  Two .pin()s put HMI1:3 on PE and on 0vdc, so it is on neither.
+ --> panel.py:7:51
   |
-  |  HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")
-  |                                              ^^
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
+  |                                                ^^
   |
- --> panel.py:7:63
+ --> panel.py:7:65
   |
-  |  HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE}).pin("3", P0V).unused("ETH")
-  |                                                            ^^^
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
+  |                                                              ^^^^^
   |
   = hint: keep 3 in one .pin() only
 ```
@@ -370,12 +370,12 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
 | Part bypassed | Error | `wire(FU2, PLC1.y[1])` and `wire(PLC1.y[2])`, both from 24vdc, share V1: FU2's two sides are one point |
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
-| Earth pin off the earth rail | Error | `HMI1.pin(Earth, P0V)`: "earth pin on 0vdc". Hint: pin it to PE |
+| Earth pin off the earth rail | Error | `HMI1.pin(Earth, DC_0V)`: "earth pin on 0vdc". Hint: pin it to PE |
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
 | Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
-| Pin put on two points | Error | `PLC1.pin("V1", P0V)` when a row already lands 24 VDC on V1, or two `.pin()`s that put one pin on different points: the pin goes on neither, and one finding shows both `.pin()`s |
+| Pin put on two points | Error | `PLC1.pin("V1", DC_0V)` when a row already lands 24 VDC on V1, or two `.pin()`s that put one pin on different points: the pin goes on neither, and one finding shows both `.pin()`s |
 | Supplied link left out | Hint | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
@@ -433,7 +433,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 
 ## 11. Relationship to pyrung and uniwire
 
-- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", P0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
+- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", DC_0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
 - **pyrung:** shares the condition algebra (`~`, `Or`, `And`) and the I/O objects (`x[1]`, `y[1]`). The I/O list is checked both ways: wired but unused in logic, used in logic but not wired. Future: simulate the machine across both (door closes → X1 → logic → Y1 → relay → contactor → aux back on X5).
 - **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
 - **WireViz:** cable harness drawings.

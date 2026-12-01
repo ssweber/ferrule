@@ -6,7 +6,7 @@ is written becomes a finding. Only a `wire` with no enclosing `power` raises,
 because the recorder can't say where such a wire starts.
 
 Each element of a row is recorded at the line where the row names it, and
-with the text the row wrote (`P24`, not `PWS1.pos`), read from the source.
+with the text the row wrote (`DC_24V`, not `PWS1.pos`), read from the source.
 """
 
 from __future__ import annotations
@@ -147,7 +147,7 @@ class Sheet(_Block):
 
 
 class power(_Block):  # noqa: N801 (a word of the drawing language)
-    """`with power(P24):` where a circuit starts: rails, supply outputs or named points.
+    """`with power(DC_24V):` where a circuit starts: rails, supply outputs or named points.
 
     Three names start three lines. Inside a wire body it starts again from
     some of the lines or from a named point.
@@ -184,7 +184,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "power-empty",
                 site(self.where, "no starting point"),
-                hint="give it a rail, a supply output or a named point, such as power(P24)",
+                hint="give it a rail, a supply output or a named point, such as power(DC_24V)",
             )
         sources: list[Rail | Point | Element] = []
         for item, arg in zip(self._sources, self._args, strict=True):
@@ -238,7 +238,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
                 "wire-outside-power",
                 self.where,
                 "not inside a power block, so nothing says where the circuit starts",
-                "put it in one: with power(P24): with wire(...): ...",
+                "put it in one: with power(DC_24V): with wire(...): ...",
             )
         if project._locations:
             _in_location(project, "wire()", self.where)
@@ -431,7 +431,7 @@ def _endpoint(verb: Literal["load", "sense"], items: tuple[Any, ...]) -> None:
         project.report(
             "endpoint-outside-row",
             site(at, "not inside a power or wire block"),
-            hint=f"put it in the body of the block that feeds it: with power(P24): {verb}(...)",
+            hint=f"put it in the body of the block that feeds it: with power(DC_24V): {verb}(...)",
         )
         return
     if len(items) != 1:
@@ -493,7 +493,7 @@ def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, te
 
 
 _BAD_ITEM_FIX = {
-    "power": "start from a rail, a supply output or a named point, such as power(P24)",
+    "power": "start from a rail, a supply output or a named point, such as power(DC_24V)",
     "load": "name one device or part, such as load(C1.coil)",
     "sense": "name one device part, such as sense(PLC1.x[1])",
 }

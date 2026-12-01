@@ -67,7 +67,7 @@ class Element:
     (a finding says so). `nc` is True when the row wrote `~`. `labels` are the
     wire numbers or supply names written on it, in line order. `where` is the
     line where the row names it. `written` is the text the row wrote, such as
-    `P24` for `PWS1.pos("24vdc")`, or None when the source can't be read.
+    `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
     """
 
     device: DeviceRec

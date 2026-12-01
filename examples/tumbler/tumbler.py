@@ -26,24 +26,24 @@ with MAIN:
     CB1  = Breaker("CB1", poles=3)
     PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).pin(Earth, PE)
     T1   = Transformer("T1", primary=480, secondary=24)
-    P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
-    ACA, ACB = T1.x1("24vac-A"), T1.x2("24vac-B")
+    DC_24V,   DC_0V    = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
+    AC_24V_A, AC_24V_B = T1.x1("24vac-A"),  T1.x2("24vac-B")
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1]).pin(Return, ACB)   # coil drawn as "R1"
-    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2]).pin(Return, ACB)   # coil drawn as "R2"
+    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1]).pin(Return, AC_24V_B)   # coil drawn as "R1"
+    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2]).pin(Return, AC_24V_B)   # coil drawn as "R2"
 
     PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
-            .pin({("C1", "C2", "0V"):          P0V,
-                  ("V1", "V2", "C0", "24vdc"): P24,
+            .pin({("C1", "C2", "0V"):          DC_0V,
+                  ("V1", "V2", "C0", "24vdc"): DC_24V,
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .unused("X7", "X8", "Y5", "Y6"))
     AI2  = Click("AI2", "Therm card", part="C0-04THM").unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
     R5_8 = (RelayModule("R5-8", part="RS4N-DE")
-            .pin("1..4", P0V, jumpered=True)         # coil commons
-            .pin(("15", "14", "13"), ACA, jumpered=True))   # ch 1-3 contact commons, fed at 15
-    R4   = ControlRelay("R4", "SailRelay").pin(Return, ACB)
+            .pin("1..4", DC_0V, jumpered=True)       # coil commons
+            .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15
+    R4   = ControlRelay("R4", "SailRelay").pin(Return, AC_24V_B)
 
     TB1  = Strip("TB1")                              # strips are named here; which terminal
     TB2  = Strip("TB2")                              # each wire lands on is derived, then
@@ -54,7 +54,7 @@ with MACH:
     MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
     MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO",            # closed at running speed
                  leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
-    R3   = IgnitionControl("R3", "IntermittentBurnerControl").pin(Return, ACB)
+    R3   = IgnitionControl("R3", "IntermittentBurnerControl").pin(Return, AC_24V_B)
                                                      # drawn as a relay: call-for-heat input A1-A2,
                                                      # valve output 1-2
     FU1  = Fuse("FU1")
@@ -62,16 +62,16 @@ with MACH:
     LS2  = LimitSwitch("LS2", "Lint")                # NO
     LS3  = LimitSwitch("LS3", "Sail",                # NO sail switch, closed by airflow
                        leads={"in": "ORG/BRN", "out": "WHT/ORG"})
-    LS4  = Prox3W("LS4", "Rotate").pin(Return, P0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
+    LS4  = Prox3W("LS4", "Rotate").pin(Return, DC_0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
     TS1  = TempSwitch("TS1", "CabinetLimit",         # high limits, closed when cool: ~ in rows
                       leads={"in": "VLT", "out": "VLT"})
     TS2  = TempSwitch("TS2", "BurnerLoopOverheat", leads={"out": "Purple"})
-    SV1  = GasValve("SV1").pin(Return, ACB)
+    SV1  = GasValve("SV1").pin(Return, AC_24V_B)
     TH1  = Thermocouple("TH1", type="J")
 
 with HMIP:
-    HMI1 = HMI("HMI1").pin({Return: P0V, Earth: PE})
-    AS1  = Horn("AS1").pin(Return, P0V)
+    HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE})
+    AS1  = Horn("AS1").pin(Return, DC_0V)
     HTB1 = Strip("TB1")                              # same tag, other panel
 
 # Cables span locations, so they sit outside the blocks.
@@ -100,7 +100,7 @@ with Sheet("DC & TB Blocks", show=[TB1, TB2, TB3]):
     ...
 
 with Sheet("PLC"):
-    with power(P24):
+    with power(DC_24V):
         with wire(FU1("20")):                            # one fuse, two field switches
             with wire(LS1("1")):            sense(PLC1.x[1])
             with wire(LS2("2")):            sense(PLC1.x[2])
@@ -118,16 +118,16 @@ with Sheet("PLC - Therm Card"):
     with power(TH1("22,21")):               sense(AI2.tc[1])
 
 with Sheet("Control"):
-    with power(ACA):
+    with power(AC_24V_A):
         with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):    load(C1)
         with wire(R5_8.ch[2]("14"), ~OL2.trip("18")):    load(C2)
         with wire(R5_8.ch[3]("15")) as CALL_HEAT:        ...   # continues on Burner Loop
 
-    with power(P24):
+    with power(DC_24V):
         with wire(R5_8.ch[4]("16")) as HORN:             ...   # continues on HMI
 
 with Sheet("HMI"):
-    with power(P24):                        load(HMI1)
+    with power(DC_24V):                     load(HMI1)
     with power(HORN):                       load(AS1)
 
 with Sheet("Burner Loop"):
@@ -137,7 +137,7 @@ with Sheet("Burner Loop"):
             with wire(MTR2.speed("25"), ~TS1("26"), ~TS2):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat
 
-    with power(ACA):                                     # wire 7: from 24vac-A, not drawn on the PDF
+    with power(AC_24V_A):                                # wire 7: from 24vac-A, not drawn on the PDF
         with wire(R3.valve("8")):           load(SV1)
 
 with Sheet("Cables", show=[cbl1, cbl2]):

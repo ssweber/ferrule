@@ -18,7 +18,7 @@ Compared November 2026 against UEP-0001 (format 2.0, draft) and uniwire's Python
 
 ```python
 # ferrule
-with power(ACA):
+with power(AC_24V_A):
     with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):   load(C1.coil)
 ```
 
