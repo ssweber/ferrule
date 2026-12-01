@@ -215,9 +215,10 @@ def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
     jumpers = [(w.number, w.start, w.end) for w in built.wires if w.kind == "jumper"]
     # Line 2 leaves the overload at 4T2 and returns through the contactor's 5L3.
     assert len(jumpers) == 1
-    number, start, end = jumpers[0]
-    assert (start, end) == ("OL1:4T2", "C1:5L3")
-    assert number is not None
+    jumper = next(w for w in built.wires if w.kind == "jumper")
+    # The jumper is listed with the row that uses the starter, and numbered in its order.
+    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", "S", 10)
+    assert jumper.number == "3"
     wires = {(w.start, w.end): w.number for w in built.wires}
     assert wires[("OL1:2T1", "T1:240v-7")] == "1"
     assert wires[("OL1:6T3", "T1:H1")] == "2"
@@ -542,3 +543,122 @@ def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
         '# kept\nnumbering = "sequential"\n\n[numbers]\n"LS1:2" = "1"  # kept too\n'
         '"LS2:2" = "2"\n\n[later]\n'
     )
+
+
+@pytest.mark.parametrize(
+    "header", ["[numbers]  # hand edits below", "[ numbers ]", "['numbers']", '["numbers"]']
+)
+def test_new_entries_go_under_any_numbers_header(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(f'numbering = "sequential"\n{header}\n"LS1:2" = "1"\n', encoding="utf-8")
+    assert build_and_write(path, rows(1, 2)).new_numbers == {"LS2:2": "2"}
+    assert lock.read_text(encoding="utf-8").endswith(f'{header}\n"LS1:2" = "1"\n"LS2:2" = "2"\n')
+    # A second build reads the file back and has nothing to add.
+    second = build_and_write(path, rows(1, 2))
+    assert [f.code for f in second.findings if f.where.file == str(lock)] == []
+    assert second.new_numbers == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'numbering = "sequential"\nnumbers = { "LS1:2" = "1" }\n',
+        'numbering = "sequential"\nnumbers."LS1:2" = "1"\n',
+    ],
+)
+def test_a_lock_the_build_cannot_add_to_is_left_alone(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(text, encoding="utf-8")
+    path.write_text(rows(1, 2), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert numbers(built) == {"LS1:2": "1", "LS2:2": "2"}
+    finding = found(built.findings, "lock-layout", lock, 2)
+    assert "[numbers] header" in finding.fix
+    assert ferrule.write_lock(built) is False
+    assert lock.read_text(encoding="utf-8") == text
+
+
+def test_a_lock_entry_the_build_skips_is_never_written_twice(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    text = 'numbering = "sequential"\n[numbers]\n"LS1:2" = true\n'
+    lock.write_text(text, encoding="utf-8")
+    built = build_and_write(path, rows(1, 2))
+    found(built.findings, "lock-value", lock, 3)
+    assert built.lock_ok is False
+    assert lock.read_text(encoding="utf-8") == text
+
+
+def test_a_lock_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('numbering = "sequential"\n[numbers]\n"LS1:2" = "7"\n', encoding="utf-8-sig")
+    built = build_and_write(path, rows(1, 2, 3))
+    assert built.findings == []
+    assert numbers(built) == {"LS1:2": "7", "LS2:2": "8", "LS3:2": "9"}
+
+
+# ── mounting (#62) ──────────────────────────────────────────────────────
+
+MOUNT = """\
+from ferrule import *
+MAIN = Location("Main")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
+with MAIN:
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
+    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+"""
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "        with wire(C1, OL1): load(MTR1)\n",
+        "        with wire(C1):\n            with wire(OL1): load(MTR1)\n",
+        "        with wire(C1, And(OL1)): load(MTR1)\n",
+        "        with wire(C1) as OUT: ...\n    with power(OUT):\n        with wire(OL1): load(MTR1)\n",
+    ],
+)
+def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, row: str) -> None:
+    _, built = build_text(tmp_path, MOUNT + row, "panel.py")
+    assert built.findings == []
+    assert [(w.number, w.start, w.end) for w in built.wires if "C1:" in w.start] == []
+    assert [(w.number, w.start, w.end) for w in built.wires if w.start.startswith("OL1:")] == [
+        ("1", "OL1:2T1", "MTR1:U"),
+        ("2", "OL1:4T2", "MTR1:V"),
+        ("3", "OL1:6T3", "MTR1:W"),
+    ]
+    assert [p.pins for p in built.points if not p.wired] == [
+        ("OL1:1L1", "C1:2T1"),
+        ("OL1:3L2", "C1:4T2"),
+        ("OL1:5L3", "C1:6T3"),
+    ]
+
+
+# ── .pin() and rows ─────────────────────────────────────────────────────
+
+
+def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
+    text = rows(1, 2, 3).replace(
+        'R1 = ControlRelay("R1").pin(Return, P0V)',
+        'R1 = ControlRelay("R1").pin(Return, P0V).pin("A1", P24)',
+    )
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "pin-two-points", path, 5)
+    assert "puts R1:A1 on P24, and R1:A1 is already connected to LS1:2." in finding.message
+    assert finding.fix == "Remove A1 from the .pin(), or change the connection to LS1:2."
+    # The declaration adds no wire, so the fuse-bypass short is not built.
+    assert ("P24", "P24", "R1:A1") not in [(w.number, w.start, w.end) for w in built.wires]
+
+
+def test_two_rails_on_one_point(tmp_path: Path) -> None:
+    text = rows(2, 3) + "    with power(P24): load(R1)\n    with power(P0V): load(R1)\n"
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "two-sources", path, 17)
+    assert "joins P24 and P0V" in finding.message or "joins P0V and P24" in finding.message
+    assert "Connect it to one of them only." in finding.fix

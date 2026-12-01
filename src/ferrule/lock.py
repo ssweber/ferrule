@@ -37,6 +37,7 @@ _HEADER = """\
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
 _NUMBERS_TABLE = re.compile(r"""\s*\[\s*(?:"numbers"|'numbers'|numbers)\s*\]\s*(?:#.*)?$""")
+_NUMBERS_KEY = re.compile(r"""\s*(?:"numbers"|'numbers'|numbers)\s*[.=]""")
 _AT_LINE = re.compile(r"at line (\d+)")
 
 
@@ -239,6 +240,8 @@ def _entry_lines(text: str) -> tuple[dict[str, int], int, int]:
         if _TABLE.match(line):
             table = line.strip()
             continue
+        if table == "" and not numbers and _NUMBERS_KEY.match(line):
+            numbers = n
         found = _KEY.match(line)
         if not found:
             continue
@@ -247,8 +250,6 @@ def _entry_lines(text: str) -> tuple[dict[str, int], int, int]:
             key = key.replace('\\"', '"').replace("\\\\", "\\")
         if table == "" and key == "numbering":
             numbering = n
-        elif table == "" and key == "numbers":
-            numbers = n
         elif table == "[numbers]":
             keys.setdefault(key, n)
     return keys, numbering, numbers
