@@ -79,6 +79,8 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 21 | Feed-through terminals come from Location, assigned in the map (the lock since #57) | Writing `TB2[1]` in rows | A sheet should mean the same whether a device is in the panel or the field. |
 | 22 | Symbols per part kind; devices may be drawn as blocks | Symbol per device | Parts of one device are drawn in different places. |
 | 23 | Comms as pin-to-pin calls; cable drawings via WireViz. *Amended by #54: cables with port ends.* | A comms sub-language | Not power paths; WireViz already does harnesses well. |
+| 62 | A device mounted on another (an overload on its contactor) is `fitted=` to it but keeps its own tag; the point the mounting makes has no wire and no number | A separate keyword for series mounting; numbering the junction | Sam. Both spikes numbered C1→OL1 junctions that have no wire. |
+| 63 | The second positional argument is the description; the catalog part is `part=`, which also picks the pins of family types (`Click(..., part="C0-10DD2E-D")`) | A model as the second argument for some types | Sam. One meaning everywhere; the description is what the drawing prints under the tag. |
 
 ## Calculation vs judgement
 

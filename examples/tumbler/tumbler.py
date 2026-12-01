@@ -27,18 +27,18 @@ with MAIN:
     P24, P0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
     ACA, ACB = T1.x1("24vac-A"), T1.x2("24vac-B")
 
-    C1   = Contactor("C1", aux="NO").pin(Return, ACB)    # drawn as C1 + coil "R1 Rotate"
-    C2   = Contactor("C2", aux="NO").pin(Return, ACB)    # drawn as C2 + coil "R2 Blower"
-    OL1  = Overload("OL1")                           # trip contact drawn as "C3 RotateTOR"
-    OL2  = Overload("OL2")                           # trip contact drawn as "C4 BlowerTOR"
+    OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
+    OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
+    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1]).pin(Return, ACB)   # coil drawn as "R1"
+    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2]).pin(Return, ACB)   # coil drawn as "R2"
 
-    PLC1 = (Click("PLC1", "C0-10DD2E-D")
+    PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
             .pin({("C1", "C2", "0V"):          P0V,
                   ("V1", "V2", "C0", "24vdc"): P24,
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .unused("X7", "X8", "Y5", "Y6"))
-    AI2  = Click("AI2", "C0-04THM").unused("tc[2]", "tc[3]", "tc[4]")
-    R5_8 = (RelayModule("R5-8", "RS4N-DE")
+    AI2  = Click("AI2", "Therm card", part="C0-04THM").unused("tc[2]", "tc[3]", "tc[4]")
+    R5_8 = (RelayModule("R5-8", part="RS4N-DE")
             .pin("1..4", P0V, jumpered=True)         # coil commons
             .pin(("13", "14", "15"), ACA, jumpered=True))   # ch 1-3 contact commons, fed once
     R4   = ControlRelay("R4", "SailRelay").pin(Return, ACB)
