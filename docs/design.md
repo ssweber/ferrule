@@ -345,10 +345,29 @@ Every check adds a finding to the report: its level, the `file:line` it points a
 
 **Pipeline.** Running the project file only records. The build resolves points, numbers, terminals, cores and banks, runs the checks, and produces the **built project**: plain, serialisable data that is the single interface for everything downstream. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
 
+**Commands.**
+
+```
+ferrule check tumbler.py            # build and report; writes no file
+ferrule build tumbler.py            # build, add new numbers to ferrule.lock, write tumbler.wires.csv
+```
+
+Both commands record the file and run the whole build. Each prints one finding per line as `file:line: level: message fix`, then a count such as `2 errors, 0 warnings.` The exit code is 1 when there are errors and 0 otherwise. With `--strict`, warnings also give 1. `--json` prints the findings as a JSON list instead. `ferrule build --out DIR` writes the wire list to `DIR`. The build reads only the recorded project and the lock.
+
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
 **The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, cable cores, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
 
+```toml
+numbering = "sequential"
+
+[numbers]
+"TS2:2" = "27"
+```
+
+`numbering` is the project's wire-number format (#67): `"sequential"` or `"sheet-line"`. The build writes `"sequential"` when it creates the file. Sheet-line numbering is not built yet. With it set, the build reports a finding and numbers no point. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
+
+- **Wire numbers.** A point is named by its rail if it has one, else by the first number written in its rows, else by its lock entry. Each point that is still unnamed and has a wire gets the next number after the highest number in the rows and the lock, in source order. The build never fills a gap, so the number of a deleted row stays unused. A point that mounting makes, such as C1 to its fitted OL1, has no wire and gets no number (#62).
 - **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
 - **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
 - **Locked is not issued.** Every build writes the lock. `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
