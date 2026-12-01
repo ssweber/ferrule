@@ -63,7 +63,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 - Builders: Opus at `effort: high` for the recorder, the build (points, numbering, the lock)
   and the checks; Sonnet for docs-only, tests-only or a single device type.
-- Reviewers: Opus for the recorder, the build and the checks; Sonnet for docs and tests.
+- Reviewers: Opus at `effort: high` for any code branch; Sonnet for docs-only and tests-only.
 - Read-only questions about the code or the docs: `bob:bob-investigator`, Sonnet.
 
 ## Machine budget
