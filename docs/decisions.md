@@ -87,6 +87,8 @@ Each entry: what was decided, what was rejected, and why. Don't reverse one with
 | 67 | The wire-number format is a project setting: sequential, or sheet-line with letter suffixes | One fixed scheme | Sam's packages use both: Tumbler is sequential, the washer is sheet-line (20-1, 17-1A). |
 | 68 | Cable types mark cores by colour or by printed number (1, 2, 3 plus GNYE earth) | Colours only | Sam: some cables are printed. The washer's VFD cable uses numbered black cores (BK3, BK4). |
 | 69 | A shielded cable declares where its drain is grounded (`shield=`); a missing or two-ended shield ground is a warning | Grounding shields implicitly; a Shield pin call on every device | Sam: common. The washer's 4–20 mA pair (CAIT-1) is grounded at one end. |
+| 70 | A bare device name in a row means the part its type marks `default=True` for that verb; a type with one part needs no mark; every other part is named. Parts are class attributes, or built in `define()` when they depend on options. | Inferring the part from the verb alone; a fixed default per type | Sam. Inference made `wire(MTR2)` legal for the motor's speed switch, which reads as the motor in series. A contactor is its coil in `load()` and its poles in `wire()`. |
+| 71 | `single_phase=True` on a contactor with a fitted overload loops pole 2 into pole 3, so the starter takes two lines; a line-count mismatch suggests it | Writing the loop in the row, which needs a way to say which line each part is on | Sam. The jumper follows from the setup (like #45), and the row still reads like the drawing. |
 
 ## Calculation vs judgement
 

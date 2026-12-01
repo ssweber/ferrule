@@ -117,8 +117,8 @@ with Sheet("PLC - Therm Card"):
 
 with Sheet("Control"):
     with power(ACA):
-        with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):    load(C1.coil)
-        with wire(R5_8.ch[2]("14"), ~OL2.trip("18")):    load(C2.coil)
+        with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):    load(C1)
+        with wire(R5_8.ch[2]("14"), ~OL2.trip("18")):    load(C2)
         with wire(R5_8.ch[3]("15")) as CALL_HEAT:        ...   # continues on Burner Loop
 
     with power(P24):
