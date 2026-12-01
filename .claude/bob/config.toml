@@ -1,0 +1,47 @@
+# bob settings for ferrule (from the plugin's examples/config.toml).
+# Paths are relative to the project root, the folder that holds .claude/.
+
+worktree_root = "../ferrule-wt"              # `run.py worktree new NAME` -> <worktree_root>/NAME
+procs_dir = "../ferrule-wt/.bob/procs"       # one file per live bounded run (`run.py ps`), and the slot locks
+jobs_dir = "../ferrule-wt/.bob/jobs"         # BRIEF, HANDOFF and REVIEW, which the read-only agents may also write
+jobs_keep_days = 14                          # days unchanged before `run.py worktree rm` deletes a job folder; a KEEP file keeps it
+base = "origin/main"                         # new worktrees start here, with no upstream
+branch_prefix = "feat/"                      # default; profile.md: pass --branch <type>/<name>
+job_memory_mb = 8192                         # cap per run, all its processes (Windows Job Object); 0 = no cap
+targeted_slots = 3                           # bounded runs at once, all agents together; the rest wait
+targeted_wait = 1800                         # seconds a run waits for a slot, then exits 125
+# `worktree new` runs this in the new worktree, so it has its own .venv (`make install`'s command).
+# `worktree setup NAME` runs it again. .python-version picks the Python.
+worktree_setup = ["uv", "sync", "--locked", "--all-extras", "--dev"]
+worktree_requires = [".venv"]                # a bounded run in a worktree without its .venv is refused
+unset_env = ["UV_PROJECT_ENVIRONMENT"]       # dropped from every bounded run and the setup command
+
+# PreToolUse hook. Regexes are searched in the shell command text, quoted strings and heredoc
+# bodies blanked.
+[hook]
+# Bash commands that get a hard timeout and a named process group: they are rewritten to
+# `run.py --timeout N --name <agent>@<worktree> -- bash -c '...'` (N from a leading
+# `timeout N`, else default_timeout).
+bash_wrap = ['\bpytest\b', '\bmake\b']
+# PowerShell commands that are refused with the fix (run them through run.py, or in Bash).
+powershell_refuse = ['\bpytest\b']
+default_timeout = 600
+
+# bob-reviewer and bob-investigator are read-only: the hook refuses the builder's and the
+# orchestrator's jobs (writing the work, committing, pushing, changing the environment), and
+# code outside the bounded runner (README: The hook). Their redirects, Write/Edit calls and
+# rm/mv/cp/mkdir/touch/tee reach only these roots (and /dev/null, /dev/stdout, /dev/stderr).
+reviewer_write_roots = ["$TEMP", "$TMP", "/tmp"]
+# The reviewer runs a probe script under a write root only as `python -I
+# <plugin>/scripts/run.py --timeout N [--name X] [--cwd D] -- [uv run --no-sync] python
+# <script>.py`, with N up to this.
+reviewer_max_timeout = 1800
+# Read-only checks the reviewer may run, inside the bounded runner only.
+reviewer_checks = ["devtools/lint.py --check"]
+# No [queue] section, so nothing is heavy.
+
+[ps]
+# Processes shown by `run.py ps --all` and offered to `reap --unmanaged`.
+names = ["python.exe", "python3.exe", "pytest.exe", "make.exe", "uv.exe"]
+# Never listed or reaped (language servers, linters' daemons).
+ignore = ['pyright', 'langserver', 'language[-_]server', '\bty\b.*\bserver\b', 'ruff\s+server', 'debugpy']
