@@ -29,7 +29,9 @@ with MAIN:
 
     PLC1 = Click("PLC1", "C0-10DD2E-D") \
             .c1(P0V).c2(P0V).v1(P24).v2(P24).c0(P24) \
-            .pin("24vdc", P24).pin("0V", P0V)             .unused("X7", "X8", "Y5", "Y6")             .ground()                                # GRD is unconnected on the PDF
+            .pin("24vdc", P24).pin("0V", P0V) \
+            .unused("X7", "X8", "Y5", "Y6") \
+            .ground()                                # GRD is unconnected on the PDF
     AI2  = Click("AI2", "C0-04THM").unused("tc[2]", "tc[3]", "tc[4]")
     R5_8 = RelayModule("R5-8", "RS4N-DE").coil_common(P0V, jumpered=True) \
             .pin(("13", "14", "15"), ACA, jumpered=True)   # ch 1-3 contact commons, fed once
