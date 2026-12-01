@@ -9,8 +9,10 @@ option such as `single_phase=True`.
 
 Collecting joins nothing and decides nothing about points. The order of the
 rows changes only the order of the list, which numbering and findings use.
-The pass reports only what it can't turn into connections, such as a row
-that brings two lines to a three-pole part.
+The pass reports the mistakes it finds while it turns rows into
+connections: a row that brings the wrong number of lines or numbers to a
+part, a number on the part that ends a row, and a jumpered `.pin()` that
+the device's links can't join.
 """
 
 from __future__ import annotations

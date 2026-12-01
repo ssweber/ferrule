@@ -48,8 +48,9 @@ def earth_on_supply(model: Model) -> list[Finding]:
             item = nodes[node]
             if item.device is None or item.device.pins[item.pin or ""].function != "Earth":
                 continue
+            # The pin is on a point with a source, so a connection reaches it.
             reach = [c for c in model.connections if node in (c.a, c.b)]
-            where = min(reach, key=lambda c: c.order).where if reach else point.where
+            where = min(reach, key=lambda c: c.order).where
             found.append(
                 finding(
                     "earth-on-supply",
@@ -179,9 +180,9 @@ def bypassed(model: Model) -> list[Finding]:
                         where,
                         f"{rec.tag}:{into.name} and {rec.tag}:{out.name} are both on "
                         f"{point.name or point.id}, so {written} is bypassed.",
-                        f"Remove the connection that joins the two sides of {written}. Two rows "
-                        f"that land on one shared pin, one through {written} and one around it, "
-                        "join them.",
+                        f"Find the connection that joins the two sides of {written} and remove it. "
+                        f"It is often a second row that lands on a pin that a row through "
+                        f"{written} also reaches.",
                     )
                 )
     return found

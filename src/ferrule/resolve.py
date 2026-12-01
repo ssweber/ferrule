@@ -5,17 +5,19 @@
 sheets or declarations. Only derived numbers follow source order, and a
 finding's line can depend on it. The steps:
 
-1. Bonds. A connection whose two ends are the earth rail and a source (a
-   rail, a supply output's name or a Source part's pin) bonds that source to
-   earth. A bond joins no points.
-2. Conflicts. A `.pin()` that puts a pin on another point than the drawing
-   does is left out: rows, mounting and device jumpers stand over a
-   `.pin()`. Between two `.pin()`s, a pin function stands over a label that
-   takes every pin of the function. Two equal `.pin()`s that disagree both
-   leave the pin.
+1. Bonds. A connection between an earth rail and a Source part's pin, as
+   in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
+   no points.
+2. Conflicts. A pin is contested when a `.pin()` claims it and its claims
+   name more than one place. The drawing (rows, mounting and device
+   jumpers) and the `.pin()`s that claim no contested pin decide where it
+   goes. A `.pin()` that disagrees with the drawing is left out. When only
+   `.pin()`s claim a pin and they disagree, all of them are left out and the
+   pin is on no point.
 3. Points: the groups of nodes that the remaining connections join.
-4. Wires: every remaining connection except mounting, supplied links, and a
-   row that lands where mounting or a supplied link already reaches.
+4. Wires: one for each remaining connection, in source order. Mounting and
+   supplied links are not wires, and neither is a row or `.pin()` that
+   mounting or a supplied link already makes, or a repeat of a wire.
 5. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
 
@@ -343,10 +345,7 @@ class _Resolver:
         come from a `.pin()` that claims a contested pin.
         """
         barred = {
-            id(c.connection.decl)
-            for other in contested
-            for c in self._claims_on(other)
-            if c.rank
+            id(c.connection.decl) for other in contested for c in self._claims_on(other) if c.rank
         }
         uf = _UnionFind(len(self.nodes))
         for c in galvanic:
@@ -452,15 +451,9 @@ class _Resolver:
 
     def _cut(self, run: Run, rebuilt: list[Connection], lost: set[str]) -> None:
         """Report each pin of *run* that the jumper no longer reaches from its feed."""
-        reached = {c.b for c in rebuilt if c.kind == "feed"}
-        links = [c for c in rebuilt if c.kind == "link"]
-        grew = True
-        while grew:
-            grew = False
-            for c in links:
-                if (c.a in reached) != (c.b in reached):
-                    reached |= {c.a, c.b}
-                    grew = True
+        reached = _reach(
+            {c.b for c in rebuilt if c.kind == "feed"}, [c for c in rebuilt if c.kind == "link"]
+        )
         rec = run.decl.device
         gone = ", ".join(
             self.text(self.col.pin(rec, name)) for name in sorted(lost, key=run.group.index)
@@ -508,16 +501,8 @@ class _Resolver:
         fed: set[int] = set()
         for run in self.col.runs:
             links = [c for c in standing if c.kind == "link" and c.decl is run.decl]
-            feeds = [c.b for c in standing if c.kind == "feed" and c.decl is run.decl]
-            reached = set(feeds)
-            grew = True
-            while grew:
-                grew = False
-                for c in links:
-                    if (c.a in reached) != (c.b in reached):
-                        reached |= {c.a, c.b}
-                        grew = True
-            fed |= reached - set(feeds)
+            feeds = {c.b for c in standing if c.kind == "feed" and c.decl is run.decl}
+            fed |= _reach(feeds, links) - feeds
         return fed
 
     def _points(
@@ -613,6 +598,19 @@ class _Resolver:
         if rec is None or name not in rec.pins:
             return None
         return self.col.pin(rec, name)
+
+
+def _reach(start: set[int], links: list[Connection]) -> set[int]:
+    """Return the nodes that *links* reach from *start*, *start* included."""
+    reached = set(start)
+    grew = True
+    while grew:
+        grew = False
+        for c in links:
+            if (c.a in reached) != (c.b in reached):
+                reached |= {c.a, c.b}
+                grew = True
+    return reached
 
 
 def _place(where: Where) -> tuple[str, int]:
