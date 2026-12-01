@@ -35,6 +35,7 @@ from ferrule.checks.points import (
     conflicting_pins,
     earth_bonds,
     earth_on_supply,
+    on_earth_rail,
     two_sources,
 )
 from ferrule.findings import Finding
@@ -56,6 +57,7 @@ CHECKS: tuple[Check, ...] = (
     name_two_points,
     numbering,
     two_sources,
+    on_earth_rail,
     earth_on_supply,
     earth_bonds,
     bypassed,

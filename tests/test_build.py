@@ -182,7 +182,7 @@ def test_fitted_location(tmp_path: Path) -> None:
         tmp_path,
         """from ferrule import *
 MAIN, FIELD = Location("Main"), Location("Field")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with FIELD:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -663,7 +663,7 @@ def test_a_lock_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
 MOUNT = """\
 from ferrule import *
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
@@ -735,7 +735,7 @@ def test_two_rails_on_one_point(tmp_path: Path) -> None:
 BOND = """\
 from ferrule import *
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
     PWS1 = PowerSupply("PWS1").pin(Earth, PE).pin("-", PE)
     P24, P0V = PWS1.pos("P24"), PWS1.neg("P0V")
@@ -785,16 +785,19 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
     assert "P0V" in finding.message and "PE" in finding.message
 
 
-def test_a_rail_is_earth_only_when_an_earth_pin_names_it(tmp_path: Path) -> None:
-    text = BOND.replace("{Return: P0V, Earth: PE}", "{Return: P0V}")
-    text = text.replace('.pin(Earth, PE).pin("-", PE)', '.pin("-", PE)')
+def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
+    text = BOND.replace('Rail("PE", earth=True)', 'Rail("PE")')
     path, built = build_text(tmp_path, text, "panel.py")
-    # PE is a plain rail, so pinning the 0 V output to it is no bond.
-    assert "earth-bond" not in [f.code for f in built.findings]
+    # PE is a plain rail, so pinning the 0 V output to it is no bond, and the
+    # earth pins have no earth rail to land on.
+    assert codes(built) == [("pin-two-points", 5), ("no-earth-rail", 5), ("no-earth-rail", 7)]
     finding = found(built.findings, "pin-two-points", path, 5)
     assert finding.message == (
         'PWS1.pin("-", ...) puts PWS1:- on PE, and PWS1:- is already connected to P0V.'
     )
+    finding = found(built.findings, "no-earth-rail", path, 7)
+    assert finding.message == "HMI1:3 is an earth pin, and the project declares no earth rail."
+    assert 'PE = Rail("PE", earth=True)' in finding.fix
 
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
@@ -840,15 +843,23 @@ def test_an_earth_pin_on_a_supply_output_is_an_error(tmp_path: Path) -> None:
     assert codes(built) == [("earth-bond", 5), ("earth-on-supply", 7)]
     finding = found(built.findings, "earth-on-supply", path, 7)
     assert finding.message == (
-        "HMI1:3 is an earth pin, and this connection puts it on P0V, which a supply feeds."
+        "HMI1:3 is an earth pin, and this connection puts it on P0V, not on the earth rail PE."
     )
     assert finding.fix.startswith("Pin it to PE.")
+
+
+def test_an_earth_pin_on_a_line_is_an_error(tmp_path: Path) -> None:
+    text = BOND.replace("{Return: P0V, Earth: PE}", "{Return: P0V, Earth: L1}")
+    path, built = build_text(tmp_path, text, "panel.py")
+    assert codes(built) == [("earth-bond", 5), ("earth-on-supply", 7)]
+    finding = found(built.findings, "earth-on-supply", path, 7)
+    assert "puts it on L1, not on the earth rail PE" in finding.message
 
 
 EARTH_ON_0V = """\
 from ferrule import *
 MAIN = Location("Main")
-P24, P0V, PE = Rail("P24"), Rail("P0V"), Rail("PE")
+P24, P0V, PE = Rail("P24"), Rail("P0V"), Rail("PE", earth=True)
 with MAIN:
     PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", P0V)
     R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")
@@ -859,13 +870,71 @@ with Sheet("S"):
 """
 
 
-def test_an_earth_pin_on_a_0v_rail_does_not_make_it_earth(tmp_path: Path) -> None:
-    # Coils return to P0V, so a supply feeds it: the earth pin is the mistake, and
-    # pinning the supply's 0 V output to P0V joins two sources rather than bonding them.
-    path, built = build_text(tmp_path, EARTH_ON_0V, "panel.py")
+# The same mistakes, with every pin named by its label.
+EARTH_ON_0V_LABELS = EARTH_ON_0V.replace(
+    'ControlRelay("R1").pin(Return, P0V)', 'ControlRelay("R1").pin("A2", P0V)'
+).replace('.pin({Return: P0V, Earth: P0V})', '.pin("2", P0V).pin("3", P0V)')
+
+
+@pytest.mark.parametrize("text", [EARTH_ON_0V, EARTH_ON_0V_LABELS], ids=["functions", "labels"])
+def test_an_earth_pin_on_a_0v_rail_is_an_error(tmp_path: Path, text: str) -> None:
+    # Only PE is declared earth. Pinning the supply's 0 V output to the P0V rail joins
+    # two sources rather than bonding them, and the earth pin on P0V is off earth.
+    path, built = build_text(tmp_path, text, "panel.py")
     assert codes(built) == [("two-sources", 5), ("earth-on-supply", 7)]
     assert built.bonds == []
+    assert "PWS1:-" in built.point("P0V").pins
     assert found(built.findings, "earth-on-supply", path, 7).fix.startswith("Pin it to PE.")
+
+
+def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
+    text = BOND.replace(
+        '    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, P0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+    )
+    text += "    with power(PE): load(R1)\n"
+    path, built = build_text(tmp_path, text, "panel.py")
+    assert codes(built) == [("earth-bond", 5), ("two-sources", 12)]
+    finding = found(built.findings, "two-sources", path, 12)
+    assert finding.message.startswith("This row starts from the earth rail PE and feeds R1:A1.")
+
+
+def test_a_return_pin_on_the_earth_rail_is_an_error(tmp_path: Path) -> None:
+    text = BOND.replace("{Return: P0V, Earth: PE}", "{Return: PE, Earth: PE}")
+    path, built = build_text(tmp_path, text, "panel.py")
+    assert codes(built) == [("earth-bond", 5), ("two-sources", 7)]
+    finding = found(built.findings, "two-sources", path, 7)
+    assert finding.message.startswith("This connection puts HMI1:2 on the earth rail PE,")
+
+
+SHIELD = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Load
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+
+
+@dataclass(kw_only=True)
+class Sensor(Device):
+    power = Load("1", Return("2"), default=True)
+    shield = Shield("SH")
+
+
+with Location("Main"):
+    PWS1 = PowerSupply("PWS1").pin(Earth, PE).pin("-", PE)
+    P24, P0V = PWS1.pos("P24"), PWS1.neg("P0V")
+    S1 = Sensor("S1").pin({Return: P0V, Shield: PE})
+with Sheet("S"):
+    with power(L1, L2, L3): load(PWS1)
+    with power(P24): load(S1)
+"""
+
+
+def test_a_shield_pin_lands_on_the_earth_rail(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, SHIELD, "panel.py")
+    assert [f.code for f in built.findings] == ["earth-bond"]
+    assert "S1:SH" in built.point("PE").pins
 
 
 def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) -> None:

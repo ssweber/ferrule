@@ -305,7 +305,7 @@ def test_two_supplies_with_one_name(tmp_path: Path) -> None:
 
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
-        (22, 'PE = Rail("PE")', 'PE = Rail("PE"); X = Rail("24vdc")'),
+        (22, 'PE = Rail("PE", earth=True)', 'PE = Rail("PE", earth=True); X = Rail("24vdc")'),
         (140, "with power(ACA):", "with power(X):"),
     )
     path, built = build_text(tmp_path, text)

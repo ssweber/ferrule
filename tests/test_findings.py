@@ -69,7 +69,7 @@ TUMBLER_EDITS = [
     ("duplicate-tag", 74, 74, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
     ("duplicate-tag", 51, 51, 'Strip("TB4")', 'Strip("TB3")', "its own tag"),
     ("duplicate-tag", 81, 81, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
-    ("duplicate-tag", 22, 22, 'Rail("PE")', 'Rail("L1")', "Declare each rail once"),
+    ("duplicate-tag", 22, 22, 'Rail("PE", earth=True)', 'Rail("L1")', "Declare each rail once"),
     ("unused-earth", 54, 54, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
     ("pin-target", 46, 46, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
     ("pin-what", 46, 46, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),

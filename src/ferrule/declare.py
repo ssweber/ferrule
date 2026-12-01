@@ -89,10 +89,15 @@ class Location:
 
 
 class Rail:
-    """A named point with no location: an incoming line or protective earth."""
+    """A named point with no location: an incoming line or protective earth.
 
-    def __init__(self, name: str) -> None:
+    `earth=True` declares the earth rail, the one rail that earth pins land
+    on and that supplies are bonded to.
+    """
+
+    def __init__(self, name: str, *, earth: bool = False) -> None:
         self.name = name
+        self.earth = earth
         self.where = where()
         project = current()
         for other in project.rails:
@@ -107,7 +112,7 @@ class Rail:
         project.rails.append(self)
 
     def __repr__(self) -> str:
-        return f"Rail({self.name!r})"
+        return f"Rail({self.name!r}, earth=True)" if self.earth else f"Rail({self.name!r})"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)

@@ -15,7 +15,7 @@ PANEL = Location("Panel")
 FIELD = Location("Field")
 
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")      # 480 VAC in
-PE = Rail("PE")
+PE = Rail("PE", earth=True)
 
 with PANEL:
     PUMP_BREAKER   = Breaker("CB1", "Pump", poles=3)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ferrule.checks._common import bond_text, finding, joined, source_text, target_text
+from ferrule.connect import Connection
 from ferrule.findings import Finding, Where
 from ferrule.parts import Through
 from ferrule.project import py_name
@@ -31,37 +32,102 @@ def two_sources(model: Model) -> list[Finding]:
 
 
 def earth_on_supply(model: Model) -> list[Finding]:
-    """Report each earth pin on a point that a supply feeds: earth pins land on the earth rail.
+    """Report each earth pin that is not on the earth rail's point.
 
-    A point that holds an earth rail is left to `two_sources`: its earth
-    pins are where they belong, and the short is the mistake.
+    Earth pins land on a rail declared with `earth=True`. Without one, each
+    earth pin is reported as needing it.
     """
     nodes = model.collected.nodes
-    earth = sorted((nodes[n] for n in model.collected.earth), key=lambda n: n.key)
-    rail = earth[0].text if earth else "PE"
+    rail = _earth_name(model)
     found = []
     for point in model.points:
-        if not point.sources or set(point.sources) & model.collected.earth:
+        if set(point.nodes) & model.collected.earth:
             continue
-        supply = point.name or source_text(model, point.sources[0])
         for node in point.nodes:
-            item = nodes[node]
-            if item.device is None or item.device.pins[item.pin or ""].function != "Earth":
+            if _function(model, node) != "Earth":
                 continue
-            # The pin is on a point with a source, so a connection reaches it.
-            reach = [c for c in model.connections if node in (c.a, c.b)]
-            where = min(reach, key=lambda c: c.order).where
+            item = nodes[node]
+            where = _first_connection(model, node).where
+            if rail is None:
+                found.append(
+                    finding(
+                        "no-earth-rail",
+                        where,
+                        f"{item.text} is an earth pin, and the project declares no earth rail.",
+                        'Declare one, such as PE = Rail("PE", earth=True), and pin earth pins '
+                        "to it.",
+                    )
+                )
+                continue
             found.append(
                 finding(
                     "earth-on-supply",
                     where,
-                    f"{item.text} is an earth pin, and this connection puts it on {supply}, "
-                    "which a supply feeds.",
+                    f"{item.text} is an earth pin, and this connection puts it on "
+                    f"{point.name or point.id}, not on the earth rail {rail}.",
                     f"Pin it to {rail}. To bond a supply to earth, pin the supply's own pin "
                     f'to the earth rail, as in .pin("-", {rail}).',
                 )
             )
     return found
+
+
+def on_earth_rail(model: Model) -> list[Finding]:
+    """Report each pin on the earth rail's point that is not an earth or shield pin.
+
+    Such a pin puts a circuit on earth. A point that already joins two
+    sources is left to `two_sources`.
+    """
+    nodes = model.collected.nodes
+    found = []
+    for point in model.points:
+        earth = set(point.nodes) & model.collected.earth
+        if not earth or len(point.sources) > 1:
+            continue
+        rail = nodes[min(earth)].text
+        for node in point.nodes:
+            if nodes[node].kind != "pin" or _function(model, node) in ("Earth", "Shield"):
+                continue
+            pin = nodes[node].text
+            first = _first_connection(model, node)
+            if first.kind in ("row", "or") and first.a in earth:
+                message = (
+                    f"This row starts from the earth rail {rail} and feeds {pin}. Only earth and "
+                    "shield pins land on the earth rail."
+                )
+                fix = "Start the row from a supply rail or a supply output."
+            else:
+                message = (
+                    f"This connection puts {pin} on the earth rail {rail}, which joins earth to "
+                    "a circuit. Only earth and shield pins land on the earth rail."
+                )
+                fix = (
+                    f"Connect {pin} to its supply instead. To bond a supply to earth, pin the "
+                    f'supply\'s own pin to the earth rail, as in .pin("-", {rail}).'
+                )
+            found.append(finding("two-sources", first.where, message, fix))
+    return found
+
+
+def _earth_name(model: Model) -> str | None:
+    """Return the name of the first earth rail declared, or None when there is none."""
+    nodes = model.collected.nodes
+    earth = sorted((nodes[n] for n in model.collected.earth), key=lambda n: n.key)
+    return earth[0].text if earth else None
+
+
+def _function(model: Model, node: int) -> str | None:
+    item = model.collected.nodes[node]
+    if item.device is None or item.pin is None:
+        return None
+    return item.device.pins[item.pin].function
+
+
+def _first_connection(model: Model, node: int) -> Connection:
+    """Return the first standing connection to *node*, in source order."""
+    # A node on a point has a connection, since a point joins two nodes or more.
+    reach = [c for c in model.connections if node in (c.a, c.b)]
+    return min(reach, key=lambda c: c.order)
 
 
 def earth_bonds(model: Model) -> list[Finding]:

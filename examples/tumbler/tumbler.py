@@ -19,7 +19,7 @@ MACH = Location("Tumbler")          # the machine: field devices and sheet 8's d
 
 # ── Incoming supply ────────────────────────────────────────────────────
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")      # 480 VAC, lands on TB1
-PE = Rail("PE")                                      # protective earth
+PE = Rail("PE", earth=True)                          # protective earth
 
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
