@@ -123,6 +123,8 @@ CHECKS = [
         [(80, "eth1 = Cable(", "eth1 = None and Cable(")],
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
+    # README: wire 7 into R3 has no source on the PDF. Without its row, R3:1 is unconnected.
+    ("unconnected-pin", 55, [(138, "with power(ACA):", "if False:")], 'R3.pin("1", point)'),
 ]
 
 
