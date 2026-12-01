@@ -1,0 +1,212 @@
+"""Tumbler's derived wire list against the wire list read from the PDF.
+
+PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
+need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
+wire that the PDF draws from a rail, through a terminal or a cable core, is
+written from the rail's name, because terminals and cores are assigned in a
+later milestone. Where examples/tumbler/README.md corrects the PDF, the README
+wins, and CORRECTED says so for each wire.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+import ferrule
+from ferrule.built import BuiltProject
+from ferrule.wirelist import COLUMNS, wire_list, wire_list_csv
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+Wire = tuple[str, str, str]
+
+PDF_WIRES: set[Wire] = {
+    # Sheet 2, AC Power: the two motor feeders. The point between each
+    # contactor and its overload has no wire and no number.
+    ("L1", "L1", "C1:1L1"),
+    ("L2", "L2", "C1:3L2"),
+    ("L3", "L3", "C1:5L3"),
+    ("L4", "OL1:2T1", "MTR1:U"),
+    ("L5", "OL1:4T2", "MTR1:V"),
+    ("L6", "OL1:6T3", "MTR1:W"),
+    ("PE", "PE", "MTR1:E"),
+    ("L1", "L1", "C2:1L1"),
+    ("L3", "L3", "C2:3L2"),  # phases swapped
+    ("L2", "L2", "C2:5L3"),
+    ("L7", "OL2:2T1", "MTR2:U"),
+    ("L8", "OL2:4T2", "MTR2:V"),
+    ("L9", "OL2:6T3", "MTR2:W"),
+    ("PE", "PE", "MTR2:E"),
+    # Sheet 2: CB1 feeds PWS1, and T1 across L10 and L11.
+    ("L1", "L1", "CB1:1L1"),
+    ("L2", "L2", "CB1:3L2"),
+    ("L3", "L3", "CB1:5L3"),
+    ("L10", "CB1:2T1", "PWS1:L1"),
+    ("L11", "CB1:4T2", "PWS1:L2"),
+    ("L12", "CB1:6T3", "PWS1:L3"),
+    ("L10", "CB1:2T1", "T1:480v-3"),
+    ("L11", "CB1:4T2", "T1:H1"),
+    ("24vdc", "PWS1:+", "24vdc"),
+    ("0vdc", "PWS1:-", "0vdc"),
+    ("24vac-A", "T1:X1-1", "24vac-A"),
+    ("24vac-B", "T1:24v-3", "24vac-B"),
+    # Sheet 4, PLC: inputs. FU1's 20 tees to LS1 and LS2.
+    ("24vdc", "24vdc", "FU1:1L1"),
+    ("20", "FU1:2T1", "LS1:1"),
+    ("20", "FU1:2T1", "LS2:1"),
+    ("1", "LS1:2", "PLC1:X1"),
+    ("2", "LS2:2", "PLC1:X2"),
+    ("24vdc", "24vdc", "R4:1"),
+    ("3", "R4:2", "PLC1:X3"),
+    ("24vdc", "24vdc", "LS4:1"),
+    ("4", "LS4:2", "PLC1:X4"),
+    ("24vdc", "24vdc", "C1:54"),
+    ("5", "C1:53", "PLC1:X5"),
+    ("24vdc", "24vdc", "C2:54"),
+    ("6", "C2:53", "PLC1:X6"),
+    # Sheet 4: PLC1's commons and supply terminals, then its outputs.
+    ("0vdc", "0vdc", "PLC1:C1"),
+    ("0vdc", "0vdc", "PLC1:C2"),
+    ("0vdc", "0vdc", "PLC1:0V"),
+    ("24vdc", "24vdc", "PLC1:V1"),
+    ("24vdc", "24vdc", "PLC1:V2"),
+    ("24vdc", "24vdc", "PLC1:C0"),
+    ("24vdc", "24vdc", "PLC1:24vdc"),
+    ("9", "PLC1:Y1", "R5-8:5"),
+    ("10", "PLC1:Y2", "R5-8:6"),
+    ("11", "PLC1:Y3", "R5-8:7"),
+    ("12", "PLC1:Y4", "R5-8:8"),
+    # Sheet 5, PLC - Therm Card.
+    ("22", "TH1:1", "AI2:TC1+"),
+    ("21", "TH1:2", "AI2:TC1-"),
+    # Sheet 6, Control: R5-8's coil commons are fed once and jumpered 1 to 4.
+    ("0vdc", "0vdc", "R5-8:1"),
+    ("24vac-A", "24vac-A", "R5-8:15"),
+    ("24vdc", "24vdc", "R5-8:16"),
+    ("13", "R5-8:9", "OL1:97"),
+    ("17", "OL1:98", "C1:A1"),
+    ("24vac-B", "24vac-B", "C1:A2"),
+    ("14", "R5-8:10", "OL2:97"),
+    ("18", "OL2:98", "C2:A1"),
+    ("24vac-B", "24vac-B", "C2:A2"),
+    # Sheets 6 and 8: wire 15 continues to the burner loop. Sheets 6 and 7:
+    # wire 16 continues to the horn.
+    ("15", "R5-8:11", "LS3:1"),
+    ("16", "R5-8:12", "AS1:A1"),
+    # Sheet 7, HMI.
+    ("24vdc", "24vdc", "HMI1:1"),
+    ("0vdc", "0vdc", "HMI1:2"),
+    ("PE", "PE", "HMI1:3"),
+    ("0vdc", "0vdc", "AS1:A2"),
+    # Sheet 8, Burner Loop. The PDF prints no number on the wire from TS2 to
+    # R3, only the lead colour Purple.
+    ("24", "LS3:2", "R4:A1"),
+    ("24", "LS3:2", "MTR2:1"),
+    ("24vac-B", "24vac-B", "R4:A2"),
+    ("25", "MTR2:2", "TS1:1"),
+    ("26", "TS1:2", "TS2:1"),
+    ("", "TS2:2", "R3:A1"),
+    ("24vac-B", "24vac-B", "R3:A2"),
+    ("7", "", "R3:1"),
+    ("8", "R3:2", "SV1:1"),
+    ("24vac-B", "24vac-B", "SV1:2"),
+}
+
+# (as the PDF shows it, as ferrule derives it, why). None means no wire.
+CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
+    # README: the overload trip contacts are NC on 95-96. The PDF draws them on 97-98.
+    (("13", "R5-8:9", "OL1:97"), ("13", "R5-8:9", "OL1:95"), "README: trip contact"),
+    (("17", "OL1:98", "C1:A1"), ("17", "OL1:96", "C1:A1"), "README: trip contact"),
+    (("14", "R5-8:10", "OL2:97"), ("14", "R5-8:10", "OL2:95"), "README: trip contact"),
+    (("18", "OL2:98", "C2:A1"), ("18", "OL2:96", "C2:A1"), "README: trip contact"),
+    # README: LS4 is a 3-wire prox. The PDF draws two wires on 1 and 2, and no 0V lead.
+    (("24vdc", "24vdc", "LS4:1"), ("24vdc", "24vdc", "LS4:BN"), "README: LS4 is 3-wire"),
+    (("4", "LS4:2", "PLC1:X4"), ("4", "LS4:BK", "PLC1:X4"), "README: LS4 is 3-wire"),
+    (None, ("0vdc", "0vdc", "LS4:BU"), "README: LS4's 0V lead"),
+    # README: wire 7 into R3 has no source on the PDF. It is fed from 24vac-A, so
+    # it carries the rail's name.
+    (("7", "", "R3:1"), ("24vac-A", "24vac-A", "R3:1"), "README: wire 7"),
+    # README: PLC1's GRD terminal is grounded.
+    (None, ("PE", "PE", "PLC1:GRD"), "README: PLC1 GRD"),
+    # tumbler.py pins PWS1's earth to PE. The PDF draws no earth on PWS1.
+    (None, ("PE", "PE", "PWS1:PE"), "tumbler.py: PWS1 earth"),
+    # The PDF lands the 24vac-A feed on R5-8:15 and jumpers 15 to 14 to 13.
+    # The build feeds a jumpered run at its first pin, so the feed lands on 13.
+    # Both put 13, 14 and 15 on 24vac-A.
+    (("24vac-A", "24vac-A", "R5-8:15"), ("24vac-A", "24vac-A", "R5-8:13"), "feed pin"),
+    # The PDF prints no number on this wire. The build derives the next one,
+    # after the highest number written in the rows (26).
+    (("", "TS2:2", "R3:A1"), ("27", "TS2:2", "R3:A1"), "derived number"),
+]
+
+
+@pytest.fixture(scope="module")
+def built() -> BuiltProject:
+    return ferrule.build(ferrule.record(TUMBLER), lock=Path("no-such-folder") / "ferrule.lock")
+
+
+def expected() -> set[Wire]:
+    wires = set(PDF_WIRES)
+    for pdf, derived, why in CORRECTED:
+        if pdf is not None:
+            assert pdf in wires, why
+            wires.remove(pdf)
+        if derived is not None:
+            wires.add(derived)
+    return wires
+
+
+def test_tumbler_wire_list_matches_the_pdf(built: BuiltProject) -> None:
+    derived = [(w.number or "", w.start, w.end) for w in built.wires]
+    assert len(derived) == len(set(derived)), "a wire is listed twice"
+    assert set(derived) - expected() == set()
+    assert expected() - set(derived) == set()
+
+
+def test_tumbler_supplied_jumpers(built: BuiltProject) -> None:
+    # Sheet 6: R5-8's links join 1 to 4 on 0vdc and 13 to 15 on 24vac-A. 16 is on
+    # 24vdc, so the link from 15 to 16 is left out.
+    assert [(link.pins, link.fitted) for link in built.links] == [
+        (("1", "2"), True),
+        (("2", "3"), True),
+        (("3", "4"), True),
+        (("13", "14"), True),
+        (("14", "15"), True),
+        (("15", "16"), False),
+    ]
+    assert set(built.point("24vac-A").pins) >= {"R5-8:13", "R5-8:14", "R5-8:15"}
+    assert "R5-8:16" in built.point("24vdc").pins
+
+
+def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> None:
+    unwired = [p.pins for p in built.points if not p.wired]
+    assert ("OL1:1L1", "C1:2T1") in unwired
+    assert all(p.name is None for p in built.points if not p.wired)
+    assert [(p.name, p.origin, p.anchor) for p in built.points if p.origin == "derived"] == [
+        ("27", "derived", "TS2:2")
+    ]
+
+
+def test_tumbler_spares(built: BuiltProject) -> None:
+    assert built.spares[:7] == [
+        "T1:240v-7",  # taps that primary=480, secondary=24 don't use
+        "T1:2",
+        "T1:115v-4",
+        "OL1:97",  # the NO side of a trip contact whose NC side is wired
+        "OL1:98",
+        "OL2:97",
+        "OL2:98",
+    ]
+
+
+def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
+    rows = wire_list(built)
+    assert rows[0] == ("L1", "L1", "C1:1L1", "AC Power", "tumbler.py:86")
+    assert ("27", "TS2:2", "R3:A1", "Burner Loop", "tumbler.py:136") in rows
+    # A wire that a declaration asks for has no sheet.
+    assert ("PE", "PE", "PWS1:PE", "", "tumbler.py:25") in rows
+    text = wire_list_csv(built)
+    assert text.splitlines()[0] == ",".join(COLUMNS)
+    assert len(text.splitlines()) == len(rows) + 1
