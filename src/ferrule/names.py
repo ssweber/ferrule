@@ -1,0 +1,178 @@
+"""Read the source of the statement that is running: `as` targets and call arguments.
+
+Python does not tell a context manager the name its result is bound to, or a
+function how its arguments were written. The recorder finds the instruction
+the caller's frame is running, reads its source position, and looks up the
+node at that position in the file's syntax tree.
+
+A call's position is the span of the call expression. A `with` item's
+position is the span of its context expression on Python 3.12 and later. On
+3.11 it is the span of the whole `with` statement, which every item of the
+statement shares. The compiler emits one BEFORE_WITH per item, in order, so
+counting the earlier BEFORE_WITH instructions at that position picks the item.
+Run with `-X no_debug_ranges`, positions have lines but no columns, and the
+lookup matches on the line.
+"""
+
+from __future__ import annotations
+
+import ast
+import dis
+import linecache
+import weakref
+from collections import defaultdict
+from dataclasses import dataclass, field
+from types import CodeType, FrameType
+from typing import Any
+
+from ferrule.project import Project
+
+NOT_FOUND = object()
+"""Returned when the source of the running file can't be read or matched."""
+
+_Span = tuple[Any, Any, Any, Any]
+_positions: weakref.WeakKeyDictionary[CodeType, list[_Span]] = weakref.WeakKeyDictionary()
+_BEFORE_WITH = dis.opmap.get("BEFORE_WITH")
+
+
+def _by_line() -> defaultdict[int, list[Any]]:
+    return defaultdict(list)
+
+
+@dataclass
+class _Source:
+    text: str
+    items: dict[_Span, ast.withitem] = field(default_factory=dict)
+    statements: dict[_Span, list[ast.withitem]] = field(default_factory=dict)
+    statements_at: defaultdict[int, list[ast.withitem]] = field(default_factory=_by_line)
+    items_at: defaultdict[int, list[ast.withitem]] = field(default_factory=_by_line)
+    calls: dict[_Span, ast.Call] = field(default_factory=dict)
+    calls_at: defaultdict[int, list[ast.Call]] = field(default_factory=_by_line)
+
+
+def with_target(project: Project, frame: FrameType) -> ast.expr | None | object:
+    """Return the `as` target of the `with` item running in *frame*.
+
+    Return None when the item has no `as`, and NOT_FOUND when the source or
+    the item can't be found.
+    """
+    found = _position(project, frame)
+    if found is None:
+        return NOT_FOUND
+    source, positions, index = found
+    span = positions[index]
+    item = None
+    if span[2] is not None:
+        item = source.items.get(span)
+        candidates = source.statements.get(span)
+    else:
+        candidates = source.statements_at.get(span[0]) or source.items_at.get(span[0])
+    if item is None:
+        item = _pick(frame.f_code, positions, index, candidates)
+    if item is None:
+        return NOT_FOUND
+    return item.optional_vars
+
+
+def call_args(project: Project, frame: FrameType, name: str) -> list[tuple[str, int]] | None:
+    """Return the source text and line of each positional argument of the call in *frame*.
+
+    *name* is the function's name, used to match on the line when positions
+    have no columns. Return None when the call can't be found, or when it
+    unpacks arguments with `*`.
+    """
+    found = _position(project, frame)
+    if found is None:
+        return None
+    source, positions, index = found
+    span = positions[index]
+    if span[2] is not None:
+        call = source.calls.get(span)
+        if call is not None and _func_name(call) != name:
+            call = None
+    else:
+        named = [c for c in source.calls_at.get(span[0], ()) if _func_name(c) == name]
+        call = named[0] if len(named) == 1 else None
+    if call is None or any(isinstance(a, ast.Starred) for a in call.args):
+        return None
+    out = []
+    for arg in call.args:
+        text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
+        out.append((" ".join(text.split()) if "\n" in text else text, arg.lineno))
+    return out
+
+
+def _position(project: Project, frame: FrameType) -> tuple[_Source, list[_Span], int] | None:
+    code = frame.f_code
+    positions = _positions.get(code)
+    if positions is None:
+        positions = _positions[code] = list(code.co_positions())
+    index = frame.f_lasti // 2
+    if not 0 <= index < len(positions) or positions[index][0] is None:
+        return None
+    source = _source(project, code.co_filename, frame)
+    if source is None:
+        return None
+    return source, positions, index
+
+
+def _pick(
+    code: CodeType, positions: list[_Span], index: int, items: list[ast.withitem] | None
+) -> ast.withitem | None:
+    if not items:
+        return None
+    if len(items) == 1:
+        return items[0]
+    raw = code.co_code
+    if _BEFORE_WITH is None or raw[2 * index] != _BEFORE_WITH:
+        return None
+    span = positions[index]
+    earlier = sum(
+        1 for unit in range(index) if raw[2 * unit] == _BEFORE_WITH and positions[unit] == span
+    )
+    return items[earlier] if earlier < len(items) else None
+
+
+def _func_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _span(node: ast.expr) -> _Span:
+    return (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset)
+
+
+def _source(project: Project, filename: str, frame: FrameType) -> _Source | None:
+    if filename in project._with_items:
+        return project._with_items[filename]
+    text = project._sources.get(filename)
+    if text is None:
+        # A sheet file may have changed since an earlier record read it.
+        linecache.checkcache(filename)
+        text = "".join(linecache.getlines(filename, frame.f_globals))
+    source = None
+    tree = None
+    if text:
+        try:
+            tree = ast.parse(text, filename)
+        except SyntaxError:
+            tree = None
+    if tree is not None:
+        source = _Source(text)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.With | ast.AsyncWith):
+                source.statements[
+                    (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset)
+                ] = node.items
+                source.statements_at[node.lineno].extend(node.items)
+                for item in node.items:
+                    source.items[_span(item.context_expr)] = item
+                    source.items_at[item.context_expr.lineno].append(item)
+            elif isinstance(node, ast.Call):
+                source.calls[_span(node)] = node
+                source.calls_at[node.lineno].append(node)
+    project._with_items[filename] = source
+    return source

@@ -1,0 +1,276 @@
+"""The recorded project: what a drawing file declares and what each block says.
+
+Everything here is plain data in source order. Records refer to each other
+directly (an Element holds its DeviceRec), so the build can follow them
+without looking anything up. Nothing here resolves circuit points or numbers
+wires: that is the build's job.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from ferrule.findings import Finding, Level, Where
+from ferrule.parts import Part, Pin
+
+if TYPE_CHECKING:
+    from ferrule.declare import Cable, Location, Rail, Strip
+    from ferrule.grammar import And, Or
+
+Verb = Literal["wire", "load", "sense", "power"]
+
+
+def py_name(tag: str) -> str:
+    """Return the Python name a drawing file most likely binds *tag* to (`R5-8` is `R5_8`)."""
+    return re.sub(r"\W", "_", tag)
+
+
+@dataclass(eq=False)
+class DeviceRec:
+    """One declared device: its type's pins and parts, and what the declaration said.
+
+    `pins` and `parts` keep the order the type lists them, which is the order
+    the drawing shows the terminals. `options` holds the type's own declaration
+    options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
+    to factory lead colours. `host` is the device this one is fitted to.
+    """
+
+    tag: str
+    type: str
+    description: str | None
+    part: str | None
+    location: Location
+    options: dict[str, Any]
+    pins: dict[str, Pin]
+    parts: dict[str, Part]
+    leads: dict[str, str]
+    links: tuple[tuple[str, ...], ...]
+    drawn_as: str | None
+    where: Where
+    fitted: list[DeviceRec] = field(default_factory=list)
+    host: DeviceRec | None = None
+
+    def __repr__(self) -> str:
+        return f"DeviceRec({self.tag!r})"
+
+
+@dataclass(eq=False)
+class Element:
+    """A device or one of its parts, as a row or declaration names it.
+
+    `part` is the part the row means. For a bare device name it is the part
+    the type marks as the default for the verb, or None when there is none
+    (a finding says so). `nc` is True when the row wrote `~`. `labels` are the
+    wire numbers or supply names written on it, in line order. `where` is the
+    line where the row names it. `written` is the text the row wrote, such as
+    `P24` for `PWS1.pos("24vdc")`, or None when the source can't be read.
+    """
+
+    device: DeviceRec
+    part: str | None
+    bare: bool
+    nc: bool
+    labels: tuple[str, ...]
+    where: Where
+    written: str | None = None
+
+    @property
+    def text(self) -> str:
+        """The element as the row wrote it, without labels: `~OL1.trip`."""
+        name = py_name(self.device.tag)
+        if not self.bare:
+            name = f"{name}.{self.part}"
+        return ("~" if self.nc else "") + name
+
+    def __repr__(self) -> str:
+        labels = f"({','.join(self.labels)})" if self.labels else ""
+        return f"Element({self.text}{labels})"
+
+
+@dataclass(eq=False)
+class Point:
+    """The end of a wire, named by `with wire(...) as NAME`.
+
+    `line` is the position of this name in the `as` target: 0 for `as NAME`,
+    and 0, 1, 2 for `as (A, B, C)`. `name` is None when the target was not a
+    plain name.
+    """
+
+    name: str | None
+    wire: WireBlock
+    line: int
+    where: Where
+
+    def __repr__(self) -> str:
+        return f"Point({self.name})"
+
+    def __invert__(self) -> Point:
+        misused_point(self.name or "this point", "named point", None)
+        return self
+
+    def __call__(self, labels: object) -> Point:
+        misused_point(self.name or "this point", "named point", labels)
+        return self
+
+
+def misused_point(name: str, kind: str, used: object | None) -> None:
+    """Report `~` (*used* is None) or a wire number *used* on a rail or a named point."""
+    from ferrule.context import current, where
+
+    if used is None:
+        current().report(
+            "nc-point",
+            where(),
+            f"~{name}: {name} is a {kind}, and ~ marks the normally closed side of a contact.",
+            f"Remove the ~ and write {name}.",
+        )
+    else:
+        current().report(
+            "label-point",
+            where(),
+            f'{name}("{used}"): {name} is a {kind}, and a wire number goes on the device '
+            "part that the wire leaves.",
+            f'Write {name}, and number the wire where it leaves a part, such as LS1("1").',
+        )
+
+
+@dataclass(eq=False)
+class Endpoint:
+    """`load(...)` or `sense(...)`: where a row ends."""
+
+    verb: Literal["load", "sense"]
+    element: Element
+    where: Where
+    seq: int
+    comment: str | None = None
+
+
+@dataclass(eq=False)
+class WireBlock:
+    """`with wire(...)`: the devices that current passes through, in order, and its body.
+
+    `points` are the names that `as` gave to the end of the wire. A wire with
+    no `as` has none.
+    """
+
+    header: list[Element | Or | And]
+    where: Where
+    seq: int
+    comment: str | None = None
+    body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
+    points: tuple[Point, ...] = ()
+
+
+@dataclass(eq=False)
+class PowerBlock:
+    """`with power(...)`: where a circuit starts, and what it feeds."""
+
+    sources: list[Rail | Point | Element]
+    where: Where
+    seq: int
+    comment: str | None = None
+    body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
+
+
+@dataclass(eq=False)
+class SheetBlock:
+    """`with Sheet(...)`: a drawing sheet and the power blocks on it.
+
+    `number` is the number the file gave with `number=`, or None. The build
+    numbers the other sheets in the order they ran.
+    """
+
+    title: str
+    number: int | None
+    show: list[Strip | Cable]
+    where: Where
+    seq: int
+    body: list[PowerBlock] = field(default_factory=list)
+
+
+@dataclass(eq=False)
+class PinDecl:
+    """One `.pin(what, point)` entry.
+
+    `what` is the first argument as written. `pins` are the pins it names.
+    `function_pins` are the pins it reached through a pin function such as
+    Return. A screw label pinned elsewhere overrides those. `target` is None
+    when the point given was not a point (a finding says so).
+    """
+
+    device: DeviceRec
+    what: str
+    pins: tuple[str, ...]
+    function_pins: tuple[str, ...]
+    target: Rail | Point | Element | None
+    jumpered: bool
+    where: Where
+
+
+@dataclass(eq=False)
+class UnusedDecl:
+    """One `.unused(...)` call. `what` is empty when the call named nothing (the whole device)."""
+
+    device: DeviceRec
+    what: tuple[str, ...]
+    pins: tuple[str, ...]
+    where: Where
+
+
+@dataclass
+class _Comment:
+    text: str
+    where: Where
+    parent: object
+
+
+class Project:
+    """Everything that recording a drawing file produced, in source order.
+
+    `findings` lists the mistakes found while recording. The attributes that
+    start with an underscore hold recording state and mean nothing afterwards.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.locations: list[Location] = []
+        self.rails: list[Rail] = []
+        self.devices: list[DeviceRec] = []
+        self.strips: list[Strip] = []
+        self.cables: list[Cable] = []
+        self.sheets: list[SheetBlock] = []
+        self.pin_decls: list[PinDecl] = []
+        self.unused_decls: list[UnusedDecl] = []
+        self.points: list[Point] = []
+        self.findings: list[Finding] = []
+        self._stack: list[SheetBlock | PowerBlock | WireBlock] = []
+        self._blocks: list[PowerBlock | WireBlock] = []
+        self._called: list[Any] = []
+        self._tried: set[PowerBlock | WireBlock] = set()
+        self._locations: list[Location] = []
+        self._comment: _Comment | None = None
+        self._seq = 0
+        self._sources: dict[str, str] = {}
+        self._with_items: dict[str, Any] = {}
+
+    def device(self, tag: str) -> DeviceRec:
+        """Return the first device declared with *tag*."""
+        for rec in self.devices:
+            if rec.tag == tag:
+                return rec
+        raise KeyError(tag)
+
+    def report(
+        self, code: str, where: Where, message: str, fix: str, level: Level = "error"
+    ) -> None:
+        """Add a finding."""
+        self.findings.append(Finding(code, level, where, message, fix))
+
+    def next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    def __repr__(self) -> str:
+        return f"Project({self.name!r})"

@@ -1,0 +1,399 @@
+"""Each grammar mistake in a drawing file becomes a finding with file:line and a fix.
+
+Most cases change one line of the Tumbler answer key. The line number and the
+old text are both checked, so a change to tumbler.py fails here loudly
+instead of testing the wrong line.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import ferrule
+from ferrule import Finding
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+
+def edit(line: int, old: str, new: str) -> str:
+    """Return Tumbler's text with *old* replaced by *new* on *line* (1-based)."""
+    lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert old in lines[line - 1], f"tumbler.py:{line} no longer holds {old!r}"
+    lines[line - 1] = lines[line - 1].replace(old, new, 1)
+    return "".join(lines)
+
+
+def found(findings: list[Finding], code: str, file: Path, line: int) -> Finding:
+    hits = [f for f in findings if f.code == code and f.where.line == line]
+    assert hits, f"no {code} at line {line}: {[str(f) for f in findings]}"
+    assert Path(hits[0].where.file) == file.resolve()
+    return hits[0]
+
+
+# (code, line the finding is at, line edited, old text, new text, words of the fix)
+TUMBLER_EDITS = [
+    ("row-outside-sheet", 85, 84, 'with Sheet("AC Power"):', "if True:", "with Sheet("),
+    ("row-in-location", 49, 49, 'TB4  = Strip("TB4")', "with power(L1): load(CB1)", "Close"),
+    ("sheet-nested", 98, 98, "...", 'with Sheet("Inner"): ...', "Close the enclosing block"),
+    ("endpoint-outside-row", 98, 98, "...", "sense(PLC1.x[7])", "with power(P24)"),
+    ("power-empty", 128, 128, "power(P24)", "power()", "power(P24)"),
+    ("wire-empty", 139, 139, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
+    ("empty-power", 129, 129, "load(AS1)", "...", "remove the block"),
+    ("open-wire", 139, 139, "load(SV1)", "...", "as NAME"),
+    ("unused-point", 125, 129, "power(HORN)", "power(P24)", "power(HORN)"),
+    ("comment-twice", 98, 98, "...", 'comment("a"); comment("b")', "Keep one"),
+    ("comment-dangling", 98, 98, "...", 'comment("a")', "directly above"),
+    ("not-through", 139, 139, 'R3.valve("8")', "R3.call", "load(R3.call)"),
+    ("wrong-verb", 139, 139, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
+    ("wrong-verb", 103, 103, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
+    ("not-source", 128, 128, "power(P24)", "power(HMI1.power)", "load(HMI1.power)"),
+    ("no-default", 139, 139, 'R3.valve("8")', 'R3("8")', "R3.valve"),
+    ("no-nc", 133, 133, 'LS3("24")', '~LS3("24")', "Write LS3"),
+    ("no-nc", 110, 110, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "Remove the ~"),
+    ("no-nc", 139, 139, "load(SV1)", "load(~SV1)", "load(SV1)"),
+    ("no-no", 135, 135, '~TS1("26")', 'TS1("26")', "~TS1"),
+    (
+        "point-in-header",
+        133,
+        133,
+        'wire(LS3("24"))',
+        'wire(CALL_HEAT, LS3("24"))',
+        "power(CALL_HEAT)",
+    ),
+    ("bad-item", 139, 139, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
+    ("label-empty", 86, 86, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
+    ("duplicate-tag", 72, 72, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
+    ("duplicate-tag", 49, 49, 'Strip("TB4")', 'Strip("TB3")', "its own tag"),
+    ("duplicate-tag", 79, 79, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
+    ("duplicate-tag", 20, 20, 'Rail("PE")', 'Rail("L1")', "Declare each rail once"),
+    ("unused-earth", 52, 52, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
+    ("pin-target", 44, 44, ".pin(Return, ACB)", '.pin(Return, "24vac-B")', "as NAME"),
+    ("pin-what", 44, 44, ".pin(Return, ACB)", ".pin(None, ACB)", '"1..4"'),
+    (
+        "cable-in-location",
+        49,
+        49,
+        'TB4  = Strip("TB4")',
+        'TB4 = Cable("cbl9", ends=(MAIN, MACH))',
+        "after the Location blocks",
+    ),
+    ("cable-ends", 79, 79, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
+    ("show-item", 97, 97, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
+    ("fitted-item", 32, 32, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
+    ("fitted-twice", 33, 33, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
+    ("duplicate-tag", 15, 15, 'Location("HMIPanel")', 'Location("MainPanel")', "Declare each"),
+    ("pin-extra", 71, 71, "PE})", "PE}, P24)", "put it in the dict"),
+    ("power-as", 101, 101, "power(P24):", "power(P24) as FEED:", "with wire(...) as FEED"),
+    ("as-target", 92, 92, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
+    ("not-a-block", 139, 139, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
+    ("not-a-block", 129, 129, "with power(HORN):", "power(HORN);", "with power("),
+    ("not-a-block", 141, 141, 'with Sheet("Cables"', 'if Sheet("Cables"', "with Sheet("),
+    ("nc-point", 129, 129, "power(HORN)", "power(~HORN)", "Remove the ~ and write HORN"),
+    ("nc-point", 85, 85, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
+    ("label-point", 85, 85, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
+    ("endpoint-count", 128, 128, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
+]
+
+
+@pytest.mark.parametrize(
+    ("code", "at", "line", "old", "new", "fix"),
+    TUMBLER_EDITS,
+    ids=[f"{case[0]}-{case[2]}" for case in TUMBLER_EDITS],
+)
+def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, fix: str) -> None:
+    project = ferrule.record(TUMBLER, source=edit(line, old, new))
+    finding = found(project.findings, code, TUMBLER, at)
+    assert finding.level == "error"
+    assert fix in finding.fix
+    assert str(finding).startswith(f"tumbler.py:{at}: error: ")
+
+
+# ── short files ────────────────────────────────────────────────────────
+
+HEAD = """\
+from ferrule import *
+MAIN = Location("Main")
+P24 = Rail("P24")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2")
+"""
+
+
+def record_text(tmp_path: Path, body: str) -> tuple[Path, ferrule.Project]:
+    path = tmp_path / "panel.py"
+    path.write_text(HEAD + body, encoding="utf-8")
+    return path, ferrule.record(path)
+
+
+def line_of(path: Path, marker: str) -> int:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return next(i for i, text in enumerate(lines, 1) if marker in text)
+
+
+def test_as_target_not_a_name(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+class Box:
+    pass
+box = Box()
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as box.end:  # here
+            load(R1)
+""",
+    )
+    finding = found(project.findings, "as-target", path, line_of(path, "# here"))
+    assert "as NAME" in finding.fix
+
+
+def test_point_inside_and_outside_or(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as FEED: ...
+    with power(P24):
+        with wire(Or(FEED, LS2)):  # first branch
+            load(R1)
+        with wire(Or(LS2, And(FEED, R2))):  # And branch
+            load(R1)
+        with wire(LS2, And(FEED, R2.contact)):  # here
+            load(R2)
+""",
+    )
+    finding = found(project.findings, "point-in-header", path, line_of(path, "# here"))
+    assert "Or branch" in finding.fix
+    assert {f.code for f in project.findings} == {"point-in-header"}
+
+
+def test_unused_point_in_a_tuple(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24, P24):
+        with wire(LS1) as (A, B): ...  # here
+""",
+    )
+    finding = found(project.findings, "unused-point", path, line_of(path, "# here"))
+    assert "power(A, B)" in finding.fix
+
+
+def test_point_used_by_pin_counts(tmp_path: Path) -> None:
+    _, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as FED: ...
+R2.pin("A1", FED)
+""",
+    )
+    assert project.findings == []
+
+
+def test_comment_at_end_of_file(tmp_path: Path) -> None:
+    path, project = record_text(tmp_path, 'comment("last words")  # here\n')
+    finding = found(project.findings, "comment-dangling", path, line_of(path, "# here"))
+    assert "directly above" in finding.fix
+
+
+def test_comment_attaches_to_next_row(tmp_path: Path) -> None:
+    _, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    comment("Door")
+    with power(P24):
+        comment("closed when shut")
+        with wire(LS1):
+            load(R1)
+""",
+    )
+    assert project.findings == []
+    block = project.sheets[0].body[0]
+    assert block.comment == "Door"
+    assert block.body[0].comment == "closed when shut"
+
+
+def test_findings_name_the_file_they_are_in(tmp_path: Path) -> None:
+    (tmp_path / "sheets.py").write_text(
+        'from panel_head import *\nwith Sheet("S"):\n    with power():\n        load(R1)\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "panel_head.py").write_text(HEAD, encoding="utf-8")
+    main = tmp_path / "main.py"
+    main.write_text("from sheets import *\n", encoding="utf-8")
+    project = ferrule.record(main)
+    found(project.findings, "power-empty", tmp_path / "sheets.py", 3)
+
+
+def test_wire_whose_source_cant_be_read(tmp_path: Path) -> None:
+    _, project = record_text(
+        tmp_path,
+        r"""
+GENERATED = "with power(P24):\n    with wire(LS1) as END:\n        load(R1)\n"
+with Sheet("S"):
+    exec(compile(GENERATED, "<generated>", "exec"))
+""",
+    )
+    [finding] = project.findings
+    assert (finding.code, finding.level) == ("no-source", "warning")
+    assert finding.where.file == "<generated>" and finding.where.line == 2
+    assert "ferrule.record(path)" in finding.fix
+
+
+def test_point_used_outside_a_sheet_is_not_unused(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as FED: ...
+with power(FED):  # here
+    load(R1)
+""",
+    )
+    assert [(f.code, f.where.line) for f in project.findings] == [
+        ("row-outside-sheet", line_of(path, "# here"))
+    ]
+
+
+def test_a_row_names_a_kept_reference_at_its_own_line() -> None:
+    project = ferrule.record(TUMBLER, source=edit(128, "load(HMI1)", "load(P24)"))
+    finding = found(project.findings, "wrong-verb", TUMBLER, 128)
+    assert finding.message.startswith("load(P24): PWS1.pos is a Source part")
+    assert "power(P24)" in finding.fix
+
+
+def test_an_indirect_call_does_not_borrow_the_outer_call_text(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        list(map(load, [LS2]))  # here
+""",
+    )
+    finding = found(project.findings, "wrong-verb", path, line_of(path, "# here"))
+    assert "map(" not in finding.message
+
+
+def test_each_element_of_a_multi_line_header_has_its_line(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with MAIN:
+    R9 = IgnitionControl("R9")
+with Sheet("S"):
+    with power(P24):
+        with wire(
+            LS1,
+            R9,  # here
+        ):
+            load(R2)
+""",
+    )
+    found(project.findings, "no-default", path, line_of(path, "# here"))
+
+
+def test_tuple_target_with_a_star_still_unpacks(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24, P24, P24):
+        with wire(LS1) as (A, *rest):  # here
+            load(R1)
+""",
+    )
+    found(project.findings, "as-target", path, line_of(path, "# here"))
+    assert [p.name for p in project.points] == [None, None]
+
+
+def test_a_rail_can_start_an_or_branch(tmp_path: Path) -> None:
+    _, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        with wire(LS1) as FED: ...
+        with wire(Or(P24, LS2), And(R1.contact)):
+            load(R2)
+    with power(FED):
+        load(R1)
+""",
+    )
+    assert project.findings == []
+
+
+def test_a_lone_pin_names_itself_in_pin(tmp_path: Path) -> None:
+    _, project = record_text(
+        tmp_path,
+        """\
+with MAIN:
+    PX = Prox3W("PX")
+    PX.pin(PX.ret, P24)
+""",
+    )
+    assert project.findings == []
+    assert project.pin_decls[0].pins == ("BU",)
+
+
+def test_a_rail_given_to_load_is_one_finding(tmp_path: Path) -> None:
+    path, project = record_text(
+        tmp_path,
+        """\
+with Sheet("S"):
+    with power(P24):
+        load(P24)  # here
+""",
+    )
+    assert [(f.code, f.where.line) for f in project.findings] == [
+        ("bad-item", line_of(path, "# here"))
+    ]
+
+
+def test_a_file_with_a_byte_order_mark_records(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(HEAD, encoding="utf-8-sig")
+    assert [d.tag for d in ferrule.record(path).devices] == ["LS1", "LS2", "R1", "R2"]
+
+
+def test_a_changed_sheet_file_is_read_again(tmp_path: Path) -> None:
+    (tmp_path / "head.py").write_text(HEAD, encoding="utf-8")
+    sheet = tmp_path / "sheet.py"
+    main = tmp_path / "main.py"
+    main.write_text("from sheet import *\n", encoding="utf-8")
+    body = 'from head import *\nwith Sheet("S"):\n    with power(P24):\n        with wire(LS1) as {0}: ...\n    with power({0}): load(R1)\n'
+    sheet.write_text(body.format("A"), encoding="utf-8")
+    assert [p.name for p in ferrule.record(main).points] == ["A"]
+    sheet.write_text(body.format("DOOR"), encoding="utf-8")
+    second = ferrule.record(main)
+    assert [p.name for p in second.points] == ["DOOR"]
+    assert second.findings == []
+
+
+def test_as_names_without_column_positions() -> None:
+    # `-X no_debug_ranges` drops columns from positions, and the lookup matches on lines.
+    script = (
+        "import ferrule\n"
+        f"p = ferrule.record({str(TUMBLER)!r})\n"
+        "print([p.name for p in p.points], [str(f) for f in p.findings])\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-X", "no_debug_ranges", "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert out == "['L10', 'L11', 'L12', 'CALL_HEAT', 'HORN'] []"

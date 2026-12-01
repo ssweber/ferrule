@@ -1,11 +1,100 @@
 """ferrule: control panel wiring as code.
 
-Status: design in progress, implementation not started. See docs/design.md.
-The public vocabulary will be: Sheet, power, wire, load, sense (+ `as`),
-the generic pin calls .to() .ground() .shield() .across() .unused(), and
-from pyrung ~ / Or / And / comment.
+A drawing file does `from ferrule import *` and gets what `__all__` lists:
+the words of the language (`as`, `~`, `.pin()` and `.unused()` need no
+import), the pin functions, the declarations around the rows, and the device
+types. Tooling (`record`, `Project`, `Finding`) and the primitives for
+writing a device type (`Device`, `PartOption`, `Load`, `Contact`, ...) are
+imported by name.
+
+`ferrule.record(path)` runs a drawing file and returns what it declared and
+what each block said. See docs/design.md.
 """
 
 from importlib.metadata import version
 
+from ferrule.declare import Cable, Location, Rail, Strip
+from ferrule.device import Device as Device
+from ferrule.device import Each as Each
+from ferrule.device import OptionError as OptionError
+from ferrule.device import PartOption as PartOption
+from ferrule.device import Ref as Ref
+from ferrule.devices import (
+    HMI,
+    Breaker,
+    Click,
+    Contactor,
+    ControlRelay,
+    Fuse,
+    GasValve,
+    Horn,
+    IgnitionControl,
+    LimitSwitch,
+    Motor,
+    Overload,
+    PowerSupply,
+    Prox3W,
+    RelayModule,
+    TempSwitch,
+    Thermocouple,
+    Transformer,
+)
+from ferrule.findings import Finding as Finding
+from ferrule.findings import RecordError as RecordError
+from ferrule.findings import UnknownName as UnknownName
+from ferrule.findings import Where as Where
+from ferrule.grammar import And, Or, Sheet, comment, load, power, sense, wire
+from ferrule.parts import Contact as Contact
+from ferrule.parts import Earth, Return, Shield, Supply
+from ferrule.parts import Input as Input
+from ferrule.parts import Load as Load
+from ferrule.parts import Pin as Pin
+from ferrule.parts import Port as Port
+from ferrule.parts import Source as Source
+from ferrule.parts import Through as Through
+from ferrule.parts import Transform as Transform
+from ferrule.project import Project as Project
+from ferrule.record import record as record
+
 __version__ = version("ferrule")
+
+__all__ = [
+    # the language
+    "Sheet",
+    "power",
+    "wire",
+    "load",
+    "sense",
+    "comment",
+    "Or",
+    "And",
+    # pin functions, for .pin(function, point)
+    "Return",
+    "Supply",
+    "Earth",
+    "Shield",
+    # declarations around the rows
+    "Location",
+    "Rail",
+    "Strip",
+    "Cable",
+    # device types
+    "Breaker",
+    "Click",
+    "Contactor",
+    "ControlRelay",
+    "Fuse",
+    "GasValve",
+    "HMI",
+    "Horn",
+    "IgnitionControl",
+    "LimitSwitch",
+    "Motor",
+    "Overload",
+    "PowerSupply",
+    "Prox3W",
+    "RelayModule",
+    "TempSwitch",
+    "Thermocouple",
+    "Transformer",
+]
