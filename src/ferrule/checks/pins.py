@@ -116,12 +116,12 @@ def link_left_out(model: Model) -> list[Finding]:
 def contact_twice(model: Model) -> list[Finding]:
     """Report each part of a device that a second row uses.
 
-    A device that the build dropped has its own finding, so this check skips it.
+    A block that the build dropped connects nothing and has its own finding, so this check skips it.
     """
     found = []
     first = {}
     for el in model.collected.uses:
-        if model.collected.dropped(el.device):
+        if el.device.parts_on_host and model.collected.dropped(el.device):
             continue
         key = (id(el.device), el.part, el.nc)
         earlier = first.setdefault(key, el)
