@@ -58,7 +58,17 @@ ROLES: dict[Verb, tuple[str, ...]] = {
     "wire": ("Through",),
     "load": ("Load", "Transform"),
     "sense": ("Input",),
-    "power": ("Source",),
+    "feed": ("Through",),
+    "power": ("Source", "Through"),
+}
+# The roles whose `default=True` mark a bare name reads, one group at a time. The mark
+# on a contactor's poles is for wire(), so a row in feed() names the poles (decisions #70).
+_MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
+    "wire": (("Through",),),
+    "load": (("Load", "Transform"),),
+    "sense": (("Input",),),
+    "feed": (),
+    "power": (("Source",), ("Through",)),
 }
 _BASE_FIELDS = ("tag", "description", "part", "fitted", "leads")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
@@ -855,13 +865,14 @@ def _assemble(
         for pin in order:
             add(pin)
         pins = {n: pins[n] for n in names}
-    for verb, roles in ROLES.items():
-        marked = [n for n, p in parts.items() if p.default and p.role in roles]
-        if len(marked) > 1:
-            raise TypeError(
-                f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
-                "Mark at most one."
-            )
+    for verb, groups in _MARKS.items():
+        for roles in groups:
+            marked = [n for n, p in parts.items() if p.default and p.role in roles]
+            if len(marked) > 1:
+                raise TypeError(
+                    f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
+                    "Mark at most one."
+                )
     attach = {
         name: point.resolved(_named(cls, name, point.pins, parts, pins))
         for name, point in attach.items()
@@ -924,16 +935,19 @@ def default_part(rec: DeviceRec, verb: Verb) -> str | None:
 
     The name is the one that rows use on *rec*. A bare name means the
     device's own part marked `default=True` for the verb, or its only part
-    of its own. A fitted block's mark never counts. A host with no part of
-    its own means a block's part only when it is the one part that rows can
-    name on the host, as on a pushbutton operator with one block.
+    of its own. No mark counts in feed(). In power(), a mark on a Source
+    counts before one on a Through part. A fitted block's mark never counts.
+    A host with no part of its own means a block's part only when it is the one
+    part that rows can name on the host, as on a pushbutton operator with one
+    block.
     """
     names = rec.names or {key: (rec, key) for key in rec.parts}
     own = {name: key for name, (owner, key) in names.items() if owner is rec}
-    for name, key in own.items():
-        part = rec.parts[key]
-        if part.default and part.role in ROLES[verb]:
-            return name
+    for roles in _MARKS[verb]:
+        for name, key in own.items():
+            part = rec.parts[key]
+            if part.default and part.role in roles:
+                return name
     if len(own) == 1:
         return next(iter(own))
     if not own and len(names) == 1:

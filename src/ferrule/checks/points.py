@@ -11,10 +11,10 @@ from ferrule.checks._common import (
     target_text,
     what_at,
 )
-from ferrule.connect import Connection
+from ferrule.connect import Connection, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
-from ferrule.project import py_name
+from ferrule.project import Element, py_name
 from ferrule.resolve import Conflict, Model
 
 
@@ -336,6 +336,70 @@ def bypassed(model: Model) -> list[Finding]:
                     )
                 )
     return found
+
+
+def fed_by_itself(model: Model) -> list[Finding]:
+    """Report each ring of fed parts that no source feeds.
+
+    No rail or Source pin leads to any part of such a ring. Each ring
+    is one finding. A part that the ring feeds has no finding of its own.
+    """
+    col = model.collected
+    after: dict[int, set[int]] = {}
+
+    def step(a: int, b: int) -> None:
+        after.setdefault(a, set()).add(b)
+
+    for c in col.connections:
+        step(c.a, c.b)
+        if c.kind not in ("row", "or", "pin", "feed"):
+            # These run both ways. A row runs from its source to its end.
+            step(c.b, c.a)
+    for _, start, end in col.passes:
+        step(start, end)
+    live = _reach(after, {n.index for n in col.nodes if n.source} | col.unresolved)
+    starts = {id(el) for el in col.starts}
+    dead = [(el, a, b) for el, a, b in col.passes if id(el) in starts and a not in live]
+    feeds = [_reach(after, {b}) for _, _, b in dead]
+    rings: list[tuple[int, int]] = []
+    own: dict[int, int] = {}
+    for i, (el, start, _) in enumerate(dead):
+        above = [j for j, reach in enumerate(feeds) if start in reach]
+        # Any part above that this one does not feed is nearer the cause.
+        if i not in above or any(dead[j][1] not in feeds[i] for j in above):
+            continue
+        rings += [(i, j) for j in above] + [(own.setdefault(id(el), i), i)]
+    ring = groups(rings)
+    members: dict[int, list[Element]] = {}
+    for i in {i for pair in rings for i in pair}:
+        members.setdefault(ring(i), []).append(dead[i][0])
+    found = []
+    for elements in members.values():
+        # One element for each part, however many poles it has. Two on one line stay apart.
+        each = {id(el): el for el in elements}.values()
+        listed = sorted(each, key=lambda el: (el.where.file, el.where.line, el.where.col, el.text))
+        first = listed[0]
+        found.append(
+            finding(
+                "not-fed",
+                site(first.where, f"no source reaches the row that feeds {first.text}"),
+                *(el.where for el in listed[1:]),
+                hint="start one of these rows from a rail or a supply output",
+            )
+        )
+    return found
+
+
+def _reach(after: dict[int, set[int]], start: set[int]) -> set[int]:
+    """Return the nodes that the steps in *after* lead to from *start*, with *start*."""
+    seen = set(start)
+    queue = list(start)
+    while queue:
+        for node in after.get(queue.pop(), ()):
+            if node not in seen:
+                seen.add(node)
+                queue.append(node)
+    return seen
 
 
 def _first_where(model: Model, point: int) -> Where:

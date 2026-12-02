@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Set
+from dataclasses import dataclass
+
 from ferrule.checks._common import joined, what_at
-from ferrule.findings import Finding, finding, site
-from ferrule.project import DeviceRec, py_name
-from ferrule.resolve import Model
+from ferrule.connect import Connection, groups, side_text
+from ferrule.findings import Finding, Where, finding, site
+from ferrule.parts import Through
+from ferrule.project import DeviceRec, Element, py_name
+from ferrule.resolve import Meet, Model, OtherStart
 
 
 def device_unused(model: Model) -> list[Finding]:
@@ -48,8 +53,13 @@ def unused_connected(model: Model) -> list[Finding]:
 
 
 def unconnected_pins(model: Model) -> list[Finding]:
-    """Report each pin that nothing connects and nothing declares spare or unused."""
+    """Report each pin that nothing connects and nothing declares spare or unused.
+
+    The load side of a part that a row feeds and no `power()` starts from has
+    a `not-started` finding, which covers the parts mounted on it too.
+    """
     spares = set(model.spares)
+    not_started = {node for _, load in _not_started(model) for node in load.pins}
     found = []
     for rec in model.project.devices:
         if not _checked(model, rec):
@@ -60,6 +70,7 @@ def unconnected_pins(model: Model) -> list[Finding]:
                 node in model.connected
                 or node in model.unresolved
                 or node in model.unused
+                or node in not_started
                 or model.text(node) in spares
             ):
                 continue
@@ -116,29 +127,315 @@ def link_left_out(model: Model) -> list[Finding]:
 def contact_twice(model: Model) -> list[Finding]:
     """Report each part of a device that a second row uses.
 
+    A part that one row feeds is in that row. Any number of `power()` blocks
+    can start from it. A part that a row passes through is in that row, and a
+    `power()` on it is a second row.
+
     A block that the build dropped connects nothing and has its own finding, so this check skips it.
     """
+    col = model.collected
     found = []
-    first = {}
-    for el in model.collected.uses:
-        if el.device.parts_on_host and model.collected.dropped(el.device):
+    first: dict[tuple[int, str | None, bool], Element] = {}
+    feeds = {id(el) for el in col.feeds}
+    fed = {_side(el) for el in col.feeds}
+    passed = {_side(el) for el in col.uses if id(el) not in feeds}
+    # A power() on a part that a row passes through, and that no feed() names.
+    started: dict[tuple[int, str | None, bool], Element] = {}
+    for el in col.starts:
+        if _side(el) not in fed:
+            started.setdefault(_side(el), el)
+    for el in [*col.uses, *started.values()]:
+        if el.device.parts_on_host and col.dropped(el.device):
             continue
-        key = (id(el.device), el.part, el.nc)
-        earlier = first.setdefault(key, el)
+        # Only power() names this side, so there is no second row.
+        if el is started.get(_side(el)) and _side(el) not in first:
+            continue
+        earlier = first.setdefault(_side(el), el)
         if earlier is el:
             continue
-        text = el.written or el.text
+        text = side_text(el)
+        if _side(el) not in fed:
+            hint = (
+                f"use another part, or end the first wire header at {text}, name that point with "
+                "`as NAME`, and start this row from power(NAME)"
+            )
+        elif _side(el) not in passed:
+            hint = f"feed {text} from one row only, or use another part"
+        else:
+            hint = (
+                f"use another part, or keep one feed() and start the other rows from power({text})"
+            )
         found.append(
             finding(
                 "contact-twice",
                 el.where,
                 earlier.where,
                 problem=f"{text} is used in two rows, and a part can be in one row only.",
-                hint=f"use another part, or name the point after {text} in the first row with "
-                "`as NAME` and start this row from it with power(NAME)",
+                hint=hint,
             )
         )
     return found
+
+
+def not_started(model: Model) -> list[Finding]:
+    """Report each side of a part that a row feeds and no `power()` starts from.
+
+    `feed()` and `power()` name the same side of a changeover contact. When
+    `power()` starts from both sides, one feed by either name is enough.
+    """
+    col = model.collected
+    fed = {_side(el) for el in col.feeds}
+    started = {_side(el) for el in col.starts}
+    found = []
+    for el, load in _not_started(model):
+        device, part, nc = _side(el)
+        text = side_text(el)
+        other = (device, part, not nc)
+        if other in started and other not in fed:
+            right = text[1:] if nc else f"~{text}"
+            problem = f"power() starts only from {right}, and this feed() names {text}."
+            hint = f"write feed({right})"
+        else:
+            problem = f"No power() starts from {text}."
+            hint = f"start a row from it with power({text})"
+            if load.through:
+                hint += f", and pass through {joined(load.through)} in a wire() header"
+            unused = _unused_text(model, load)
+            if unused:
+                hint += f", or declare {unused} if its load side is left open"
+        found.append(finding("not-started", el.where, problem=problem, hint=hint))
+    return found
+
+
+def _not_started(model: Model) -> list[tuple[Element, _LoadSide]]:
+    """Return the first feed of each side that is never started, and what its load side leads to.
+
+    It leaves out a side that `.unused()` leaves open, or that a `.pin()`
+    connects. It also leaves out a side that another finding covers: its load
+    pins lose a connection, a `wire()` header names it, or a `power()` on the
+    device, or on a device mounted on it, can't start.
+    """
+    col = model.collected
+    feeds = {id(el) for el in col.feeds}
+    started = {_side(el) for el in col.starts}
+    passed = {_side(el) for el in col.uses if id(el) not in feeds}
+    failed = {id(el.device) for el in col.failed_starts}
+    found: dict[tuple[int, str | None, bool], tuple[Element, _LoadSide]] = {}
+    for el in sorted(col.feeds, key=lambda el: _spot(el.where)):
+        if _side(el) in started | passed:
+            continue
+        if el.device.parts_on_host and col.dropped(el.device):
+            continue
+        load = _load_side(model, el)
+        if failed & {id(el.device), *(id(col.nodes[n].device) for n in load.pins)}:
+            continue
+        if load.open:
+            found.setdefault(_side(el), (el, load))
+    return list(found.values())
+
+
+@dataclass(frozen=True)
+class _LoadSide:
+    """What the load side of a fed part leads to.
+
+    `pins` are the pins from the load side to the ends, through the poles of
+    the parts mounted there. `through` names those parts. `open` are the ends
+    that no `.unused()`, `.pin()` or other finding accounts for.
+    """
+
+    pins: frozenset[int]
+    through: list[str]
+    open: list[int]
+
+
+def _load_side(model: Model, el: Element) -> _LoadSide:
+    """Follow the load side of the part that *el* feeds, through mounting and jumpers, to its ends."""
+    col = model.collected
+    tied = groups([(c.a, c.b) for c in col.connections if c.kind in ("mount", "jumper")])
+    load = list(dict.fromkeys(end for used, _, end in col.passes if used is el))
+    declared = {
+        col.pin(decl.device, name) for decl in model.project.pin_decls for name in decl.pins
+    }
+    walk = list(load)
+    pins = set(load)
+    through: list[str] = []
+    ends: list[int] = []
+    for node in walk:
+        on = [(a, b) for a, b in col.poles if a != node and tied(a) == tied(node)]
+        if declared & {node, *(a for a, _ in on)}:
+            # The `.pin()` connects this pole. Pins past it have findings of their own.
+            continue
+        if not on:
+            ends.append(node)
+        for a, b in on:
+            pins |= {a, b}
+            if b not in walk:
+                walk.append(b)
+            text = _pole_text(col.nodes[a].device, {col.nodes[a].pin, col.nodes[b].pin})
+            if col.nodes[a].device is not el.device and text not in through:
+                through.append(text)
+    covered = model.unused.keys() | model.unresolved
+    if set(load) <= covered:
+        ends = []
+    return _LoadSide(frozenset(pins), through, [n for n in ends if n not in covered])
+
+
+def _pole_text(rec: DeviceRec | None, pole: set[str | None]) -> str:
+    """Return the name that rows use for the Through part of *rec* with the pins of *pole*."""
+    assert rec is not None
+    return next(
+        rec.part_text(name)
+        for name, part in rec.parts.items()
+        if isinstance(part, Through) and pole <= set(part.pin_names)
+    )
+
+
+def _unused_text(model: Model, load: _LoadSide) -> str:
+    """Return the `.unused()` that leaves *load* open, or nothing when a wire reaches an end."""
+    if any(n in model.wired for n in load.open):
+        return ""
+    names: dict[str, list[str]] = {}
+    for n in load.open:
+        node = model.collected.nodes[n]
+        assert node.device is not None
+        names.setdefault(py_name(node.device.tag), []).append(f'"{node.pin}"')
+    return joined([f"{device}.unused({', '.join(pins)})" for device, pins in names.items()])
+
+
+def rows_joined(model: Model) -> list[Finding]:
+    """Report the line-side rows that the build left out because they would join two circuits.
+
+    Two rows that name the same side of a part have a `contact-twice`
+    finding. When those pairs are the only ones that disagree, this check
+    reports nothing. A row on a pole whose two sides the device ties together
+    has a `bypassed` finding, and it counts only against a row that has none.
+    Rows that meet at several poles make one finding.
+    """
+    meets: dict[frozenset[int], list[tuple[Meet, list[_Arrival]]]] = {}
+    for meet in model.meets:
+        arrivals = _arrivals(model, meet)
+        pairs = [(a, b) for i, a in enumerate(arrivals) for b in arrivals[:i]]
+        if any(a.circuit != b.circuit and not _reported(a, b) for a, b in pairs):
+            meets.setdefault(frozenset(a.row for a in arrivals), []).append((meet, arrivals))
+    return [_rows_joined(model, same) for same in meets.values()]
+
+
+@dataclass(frozen=True)
+class _Arrival:
+    """A circuit that reaches a line side, and what brings it there.
+
+    `row` identifies the row or `.pin()`, or the Source pin that the device
+    ties to the line side. Two rows on one source line have different ones.
+    `where` is None for a Source pin. `element` is the part that a line-side
+    row lands on. `bridged` is True when the device ties that part's two sides.
+    """
+
+    circuit: int
+    row: int
+    where: Where | None
+    element: Element | None = None
+    bridged: bool = False
+
+
+def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
+    """Return what brings each circuit to the place of *meet*, in the order of the files."""
+    col = model.collected
+    nodes = col.nodes
+    arrivals = [
+        _Arrival(circuit, id(c.element), c.where, c.element, _bridged(model, c))
+        for circuit, c in zip(meet.circuits, meet.rows, strict=True)
+    ]
+    for other in meet.others:
+        c = _brings(model, other)
+        if c is None:
+            arrivals.append(_Arrival(other.circuit, id(nodes[other.node]), None))
+        else:
+            arrivals.append(_Arrival(other.circuit, id(c.element or c.decl or c), _at(c)))
+    return sorted(arrivals, key=lambda a: _spot(a.where) if a.where is not None else ("", 0, 0))
+
+
+def _bridged(model: Model, row: Connection) -> bool:
+    """Say whether the device ties the two sides of the pole that *row* lands on."""
+    col = model.collected
+    el = row.element
+    part = el.device.parts.get(el.part or "") if el is not None else None
+    if el is None or not isinstance(part, Through):
+        return False
+    tied = groups([(c.a, c.b) for c in col.connections if c.kind in ("mount", "jumper")])
+    poles = [
+        [col.pin(el.device, pin.name) for pin in p] for p in (part.nc if el.nc else part.poles)
+    ]
+    return all(tied(p[0]) == tied(p[1]) for p in poles if row.b in p)
+
+
+def _brings(model: Model, other: OtherStart) -> Connection | None:
+    """Return the first row or `.pin()` in the files that brings *other* to its pins, or None.
+
+    It lands on one of them, or it reaches the line side of a pole whose load
+    pin is one of them.
+    """
+    col = model.collected
+    inside = ("mount", "jumper", "join")
+    tied = groups([(c.a, c.b) for c in col.connections if c.kind in inside])
+    pins: Set[int] = other.pins
+    lands = [c for c in col.connections if c.kind == "row" and not c.line and c.b in pins]
+    seen: set[int] = set()
+    while not lands:
+        lines = {tied(a) for a, b in col.poles if b in pins} - seen
+        if not lines:
+            return None
+        seen |= lines
+        pins = {n.index for n in col.nodes if tied(n.index) in lines}
+        lands = [c for c in col.connections if c.kind not in inside and c.b in pins]
+    return min(lands, key=lambda c: (_spot(_at(c)), col.nodes[c.b].key))
+
+
+def _at(c: Connection) -> Where:
+    return (c.decl.target_at if c.decl is not None else None) or c.where
+
+
+def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Finding:
+    """Return the one finding for *meets*, with a frame at the first row of each circuit."""
+    nodes = model.collected.nodes
+    frames: dict[int, Where] = {}
+    for _, arrivals in meets:
+        seen: set[int] = set()
+        for a in arrivals:
+            if a.where is not None and a.circuit not in seen:
+                seen.add(a.circuit)
+                frames[a.row] = a.where
+    pin = model.text(min((c.b for m, _ in meets for c in m.rows), key=lambda n: nodes[n].key))
+    problem = f"These rows come from different points, and {pin} would connect them."
+    if len(frames) == 1:
+        source = min((o.node for m, _ in meets for o in m.others), key=lambda n: nodes[n].key)
+        problem = (
+            f"This row comes from another point than {model.text(source)}, and {pin} would "
+            "connect them."
+        )
+    return finding(
+        "rows-joined",
+        *sorted(frames.values(), key=_spot),
+        problem=problem,
+        hint="start these rows from one point, or use a part with a line side of its own",
+    )
+
+
+def _reported(a: _Arrival, b: _Arrival) -> bool:
+    """Say whether `contact_twice` or `bypassed` reports that *a* and *b* meet."""
+    one, two = a.element, b.element
+    if one is not None and two is not None and one is not two and _side(one) == _side(two):
+        return True
+    plain = [x for x in (a, b) if x.element is not None and not x.bridged]
+    return (a.bridged or b.bridged) and not plain
+
+
+def _spot(where: Where) -> tuple[str, int, int]:
+    return (where.file, where.line, where.col)
+
+
+def _side(el: Element) -> tuple[int, str | None, bool]:
+    """Return the side of a Through part that *el* names."""
+    return id(el.device), el.part, el.nc
 
 
 def fitted_location(model: Model) -> list[Finding]:

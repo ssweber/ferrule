@@ -54,7 +54,7 @@ with Sheet("PLC"):
 | `~Device` | Use the device's normally closed contact. The plain name is the NO side. |
 | `Or(...)` branch starting at a named point | `Or(Sel.hand, And(FEED, Relay, Sel.auto))`: two feeds into one point, as at a HAND/AUTO selector. Only the first element of an `Or` branch may be a point. Without sharing, write the path inline instead. |
 | `comment("...")` | Description of the next block, drawn in the row's description column, as in pyrung. |
-| `Or(...)`, `And(...)` | Parallel and series contacts within one header, as in pyrung. |
+| `Or(...)`, `And(...)` | Parallel and series contacts within one header, as in pyrung. Each row that uses a saved `And` or `Or` uses its parts again, so a second row is `contact-twice`. |
 
 There are two ways to continue a circuit, and they produce the same connections. **Nest** while it reads naturally; **name a point** with `as` when nesting gets deep or the circuit continues elsewhere. The drawing follows the choice: nesting draws a tee, a named point draws off-page arrows. A short wire fits on one line: `with wire(Door): sense(PLC1.x[1])`.
 
@@ -152,6 +152,14 @@ with power(C1.main):  load(MTR1)       # the load side of C1
 
 `power()` on a Through part that nothing feeds is an error. `power()` on a changeover contact says which side it starts from, `power(CR1)` or `power(~CR1)`. One wire per clamp still applies (#37).
 
+A `feed()` and a `power()` on one part follow these rules:
+
+- A part is fed when a `feed()` row lands on its line side. A `wire` header that names the part does not feed it, and neither does a `.pin()` (decisions #88).
+- The `feed()` and the `power()` may be on different sheets, in either order.
+- One row feeds a part, and any number of `power()` blocks may start from it.
+- A part that is fed and never started is an error. `.unused()` on the load side says that it was left open on purpose (decisions #89).
+- `feed()` and `power()` name the same side of a changeover contact. If `power()` starts from both sides, one `feed()` by either name is right.
+
 ### Communications and cables
 
 Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`; which core carries which point is derived and kept in the lock. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
@@ -165,7 +173,7 @@ Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends
 | Kind | Words |
 | --- | --- |
 | Blocks | `Sheet`, `power`, `wire`, `as` |
-| Endpoints | `load`, `sense` |
+| Endpoints | `load`, `sense`, `feed` |
 | Pin verbs | `.pin()`, `.unused()` |
 | From pyrung | `~`, `Or`, `And`, `comment` |
 
@@ -275,7 +283,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
   The interlock's type declares its rule. It warns when the coil circuit of either contactor has no NC contact of the other contactor in series (§9). The coil circuit is the circuit of the contactor's default Load part, the part that `load(C1)` means. An NC contact on a block fitted to a contactor counts as the contactor's own.
 - **Parts of one device.** `M1.coil`, `M1.poles`, `M1.aux` can each appear on a different sheet; they are one contactor because they share a name. That gives cross-references, one BOM line, and a check that no contact is used twice. Several contacts are indexed: `M1.aux[1]`. The device names the parts of its fitted blocks in the same family (Accessory parts on the host, above).
-- **The bare name.** A row can name a device instead of one of its parts: `wire(LS1)`, `load(M1)`. Parts are the Load, Source, Through and Group entries of a type; a lone `Pin` such as a return is not a part. A type with one part needs nothing. A type with several parts marks at most one part per verb `default=True`: a contactor is its poles in `wire()` and its coil in `load()`. Naming the default part is also correct (`load(M1.coil)`). Every other part must be named in the row (`M1.aux`, `MTR2.speed`). A fitted block's `default=True` mark does not count on its host. A host's own default, or its only part of its own, stays its bare name when blocks are fitted beside it. A host with no part of its own, such as a pushbutton operator, means a block's contact when that contact is the only part that rows can name on the host: `wire(PB1)`. With two blocks, a bare `PB1` is a `no-default` error that lists `PB1.block[1]` and `PB1.block[2]`. `wire(MTR2)` is an error, because the motor's speed switch would read as the motor in series. The error lists the motor's parts.
+- **The bare name.** A row can name a device instead of one of its parts: `wire(LS1)`, `load(M1)`. Parts are the Load, Source, Through and Group entries of a type; a lone `Pin` such as a return is not a part. A type with one part needs nothing. A type with several parts marks at most one part per verb `default=True`: a contactor is its poles in `wire()` and its coil in `load()`. Naming the default part is also correct (`load(M1.coil)`). Every other part must be named in the row (`M1.aux`, `MTR2.speed`). A fitted block's `default=True` mark does not count on its host. A host's own default, or its only part of its own, stays its bare name when blocks are fitted beside it. A host with no part of its own, such as a pushbutton operator, means a block's contact when that contact is the only part that rows can name on the host: `wire(PB1)`. With two blocks, a bare `PB1` is a `no-default` error that lists `PB1.block[1]` and `PB1.block[2]`. `wire(MTR2)` is an error, because the motor's speed switch would read as the motor in series. The error lists the motor's parts. No mark counts in `feed()`: a bare name there needs a device with one part. In `power()`, a mark on a Source counts before a mark on a Through part.
 - **State table.** Every switching device has states, the state the drawing shows, and which contact parts close in each state. The device type supplies it (contactor: off/on; pushbutton and e-stop: released/pressed; pressure or float switch: below/above; overload: normal/tripped), so most declarations write nothing. `~` means closed in the drawn state; the plain name means closed away from it. Selectors with three or more positions declare a cam chart: `Selector("SW1", positions=("HAND", "OFF", "AUTO"), drawn="OFF", cam={1: "HAND", 2: "AUTO"})`; `SW1.pos("HAND")` is the block closed in HAND, and an error points to `.block[n]` if two are. Modular operators declare their blocks, `EStop("ES-1", blocks=("NC", "NC", "NO"))`, each a BOM line; a row must match the block (`~ES1.block[1]` on an NC block). A mechanical interlock is a device of its own, listed in the `fitted=` of both contactors: a BOM line and the fact "never both on". The table is also what a simulation needs.
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way; three or more positions use `SW1.pos("HAND")`.
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it.
@@ -541,7 +549,10 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Part type written in a row | Error | `Load(R1)` where the row means `load(R1)`. Hint: in a row, write load(R1) |
 | Line count doesn't match | Error | Two lines into a three-pole starter with a fitted overload: declare `single_phase=True` |
 | Bare name with no default | Error | `wire(MTR2)`: write `MTR2.speed`; the message lists the motor's parts |
-| Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1 |
+| Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1. `FU1` is also used twice when two `feed()` rows name it, or a `feed()` row and a `wire` header do |
+| Rows with different points on one line side | Error | `feed(CR1.contact)` from LS1 and `feed(~CR1.contact)` from LS2 both land on the common, CR1:11. The build leaves out every line-side row there, and reports one finding. It compares the points that the rows start from. The names of the parts do not matter, and neither does the form: `feed()` or a `wire` header. Rows that bring the same point are fine. The code is `rows-joined` (decisions #88) |
+| `power()` on a part that nothing feeds | Error | `power(FU1)` with no `feed(FU1)`. Hint: end a row on it with feed(FU1). Parts that feed each other in a ring, with no source, are also an error: one finding for each ring. The code is `not-fed` |
+| A part that is fed and never started | Error | `feed(FU1)` with no `power(FU1)`. Hint: start a row from it with power(FU1). `feed(CR1)` when only `power(~CR1)` starts. Hint: write feed(~CR1). The code is `not-started` |
 | `~` on a device with no NC contact | Error | `~M1.aux` when the aux is NO only |
 | Block type doesn't match the row | Error | `ES1.block[1]` on an NC block: write `~ES1.block[1]` |
 | Overload trip contact never wired | Warning | OL1's NC trip contact is not in series with C1's coil. The motor then runs with no overload protection. The code is `guard-not-in-series` |
@@ -554,7 +565,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Strip mistakes | Error | Two supplies feed one bank; a row uses a bank that nothing feeds; `TB4[15]` on a strip of 10; two circuits use `TB4[3]`; more wires on a terminal than it accepts; `power(TB2)` on a strip with several banks |
 | Strip warnings | Warning | Too few terminals; a bank size that no bar fits; a terminal that a row feeds and no row starts from |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
-| Part bypassed | Error | `wire(FU2, PLC1.y[1])` and `wire(PLC1.y[2])`, both from 24vdc, share V1: FU2's two sides are one point |
+| Part bypassed | Error | `wire(LS1): load(R1)` and `load(R1)`, both from 24vdc: LS1's two sides are one point |
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
 | Earth pin off the earth rail | Error | `HMI1.pin(Earth, DC_0V)`: "earth pin on 0vdc". Hint: pin it to PE |
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
@@ -653,12 +664,17 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   4. The BOM shows which facts came from the part number.
 
   Open: how a catalog row is stored and read.
-- `Joins` groups that share a pin, such as `Joins("A2", "M")` and `Joins("M", "B2")`. The build judges each group once and alone. Three things follow:
+- `Joins` groups that share a pin, such as `Joins("A2", "M")` and `Joins("M", "B2")`. The build judges each group once and alone. Four things follow:
   - A `.pin()` or a row on B2 places B2 and M. It does not place A2, which the first group ties to M. `ret=` on A2 adds no wire. If it names the same point, the chain is on that point. If it names another rail, the build reports `pin-two-points`. If the `.pin()` names an `as` point, the build reports A2 as `unconnected-pin`, and `.pin(Return, point)` on A2 fixes the drawing.
   - `ret=` on A2 puts all of the chain on its point when nothing else connects it. A `.pin()` on A2 puts only A2 and M there.
   - A type with a third group, `Joins("A2", "B2")`, can end up on one point although the build reports that A2 and B2 are on two. The build keeps the first two groups and reports the third as `linked-apart`.
+  - Rows that land on the pins of two chained groups can join two circuits with no finding. With `Through("1", "2")`, `Through("5", "6")`, `Joins("1", "3")` and `Joins("3", "5")`, a row on 1 and a row on 5 join. They also join when the middle pin is spare, and when one end is a load side. They join too when one end is a Source pin. That drawing has an `unconnected-pin` finding unless the Source pin is wired or declared unused.
 
   Should the build judge chained groups together, or should ferrule refuse a type that has them?
+- A part that a row feeds and no `power()` starts from can have an `unconnected-pin` finding beside `not-started`. This happens when two poles in series share a pin, as with `Through("1", "2")` and `Through("2", "3")`: pin 3 has the second finding. It also happens when the load pin is joined to a spare pin, as with `Through("1", "2")` and `Joins("2", "9")`: pin 9 has it. No catalog type has either shape. Should `not-started` cover those pins too?
+- A part that a row feeds can have a false `not-started` finding when a `.pin()` reaches its load side only through a `Joins`, as with `Through("1", "2")`, `Joins("2", "9")` and a `.pin()` on 9. No catalog type has this shape.
+- A part whose own jumper bridges its pole, as with `Through("1", "2")` and `Jumper("1", "2")`, can lead to a false `rows-joined` finding farther along. The `bypassed` finding on the bridged part is correct. No catalog type has this shape.
+- A finding about an `And` or `Or` that several rows use points at the line where it is written. Should it point at the rows that use it?
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
 - Two outputs that a device joins, `Joins("V", "W")`, with `ret=K.v` in one block and `ret=K.w` in another for the same part. If nothing else connects either output, the build reports a false `ret-two-points`. The same happens when a coil is in one block and its mounted suppressor is in the other. Should `ret=` compare its points after the joins are settled?
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?

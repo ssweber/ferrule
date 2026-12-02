@@ -1,19 +1,23 @@
-"""The block grammar: Sheet, power, wire, load, sense, comment, Or and And.
+"""The block grammar: Sheet, power, wire, load, sense, feed, comment, Or and And.
 
 Each block pushes a record onto the project's stack while its body runs.
-`load()` and `sense()` attach to the innermost block. A mistake in how a row
+`load()`, `sense()` and `feed()` attach to the innermost block. A mistake in how a row
 is written becomes a finding. Only a `wire` with no enclosing `power` raises,
 because the recorder can't say where such a wire starts.
 
 Each element of a row is recorded at the line where the row names it, and
 with the text the row wrote (`DC_24V`, not `PWS1.pos`), read from the source.
+Each use of a part in a row is an Element of its own. A file can name one
+`And` or `Or` in several rows, so each use gets copies of its Elements.
 """
 
 from __future__ import annotations
 
 import ast
+import copy
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Literal
 
 from ferrule.context import _active, current, user_frame, where
@@ -150,6 +154,7 @@ class Sheet(_Block):
 class power(_Block):  # noqa: N801 (a word of the drawing language)
     """`with power(DC_24V):` where a circuit starts: rails, supply outputs or named points.
 
+    A part that a row feeds can start a circuit too, from its load side.
     Three names start three lines. Inside a wire body it starts again from
     some of the lines or from a named point. `ret=DC_0V` names the return
     rail of the block. When a row in the block ends on a part, the build
@@ -223,7 +228,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "empty-power",
                 site(self.where, "feeds nothing"),
-                hint="add a wire, load or sense to its body, or remove the block",
+                hint="add a wire, load, sense or feed to its body, or remove the block",
             )
 
 
@@ -359,6 +364,15 @@ def sense(*items: Any) -> None:
     _endpoint("sense", items)
 
 
+def feed(*items: Any) -> None:
+    """End the row on the line side of a part that passes the power on, such as a fuse or main
+    poles.
+
+    `power()` on the part starts from its load side.
+    """
+    _endpoint("feed", items)
+
+
 def comment(text: str) -> None:
     """Describe the next row. The renderer puts it in the row's description column."""
     project = current()
@@ -446,7 +460,7 @@ def _element(
     return element
 
 
-def _endpoint(verb: Literal["load", "sense"], items: tuple[Any, ...]) -> None:
+def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) -> None:
     project = current()
     at = where()
     args = _args(project, verb, len(items))
@@ -530,12 +544,12 @@ def _header_item(
     if isinstance(item, Ref | Device):
         return _element(project, item, "wire", at, arg)
     if isinstance(item, Or):
-        return item
+        return _fresh(item)
     if isinstance(item, And):
         first = item.items[0] if item.items else None
         if isinstance(first, Rail | Point) and where_in != "Or":
             _point_in_header(project, first, at, _text(first))
-        return item
+        return _fresh(item)
     if isinstance(item, Rail | Point) and allow_point:
         return item
     if isinstance(item, Rail | Point):
@@ -544,6 +558,22 @@ def _header_item(
         return None
     _bad_item(project, where_in, item, arg[1] or at)
     return None
+
+
+def _fresh(item: Or | And) -> Or | And:
+    """Return a copy of *item* that shares no Element with it, at any depth."""
+
+    def each(inner: Element | Or | And | Rail | Point) -> Element | Or | And | Rail | Point:
+        if isinstance(inner, Element):
+            return replace(inner)
+        return _fresh(inner) if isinstance(inner, And | Or) else inner
+
+    made = copy.copy(item)
+    if isinstance(made, And):
+        made.items = [each(i) for i in made.items]
+    else:
+        made.branches = [each(b) for b in made.branches]
+    return made
 
 
 def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, text: str) -> None:
@@ -558,6 +588,7 @@ _BAD_ITEM_FIX = {
     "power": "start from a rail, a supply output or a named point, such as power(DC_24V)",
     "load": "name one device or part, such as load(C1.coil)",
     "sense": "name one device part, such as sense(PLC1.x[1])",
+    "feed": "name one part that passes the power on, such as feed(C1.poles)",
 }
 
 
@@ -638,7 +669,7 @@ def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: obj
 
 
 _ROLE_FIX = {
-    "Through": "put it in a wire() header: with wire({x}): ...",
+    "Through": "put it in a wire() header, with wire({x}): ..., or end the row on it with feed({x})",
     "Load": "end the row on it with load({x})",
     "Transform": "end the row on it with load({x})",
     "Input": "end the row on it with sense({x})",
@@ -647,15 +678,17 @@ _ROLE_FIX = {
 }
 _VERB_TAKES = {
     "wire": "a wire() header takes only parts that current passes through",
-    "power": "power() starts only from a Source, a rail or a named point",
+    "power": "power() starts only from a Source, a rail, a named point or a part that a row feeds",
     "load": "load() takes only a Load or a Transform",
     "sense": "sense() takes only an Input",
+    "feed": "feed() takes only a part that passes the power on",
 }
 _ROLE_CODE = {
     "wire": "not-through",
     "power": "not-source",
     "load": "wrong-verb",
     "sense": "wrong-verb",
+    "feed": "wrong-verb",
 }
 
 
@@ -681,7 +714,7 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
         return
     if element.part is None:
         names = list(rec.names) or list(rec.parts)
-        fitting = [n for n in names if _named_part(rec, n).role in ROLES[verb]]
+        fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]
         example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
         project.report(
             "no-default",
@@ -700,7 +733,7 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, f"a {part.role} part, and {_VERB_TAKES[verb]}"),
             hint=_ROLE_FIX[part.role].format(x=text),
         )
-    elif verb == "wire" and isinstance(part, Through):
+    elif isinstance(part, Through):
         if element.nc and not part.contact:
             project.report(
                 "no-nc",
@@ -722,7 +755,7 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     elif element.nc:
         project.report(
             "no-nc",
-            site(element.where, f"~ in {verb}(), which takes no contact"),
+            site(element.where, "~ on a part that is not a contact"),
             hint=f"remove the ~ and write {verb}({plain})",
         )
     if any(label == "" for label in element.labels):
@@ -760,7 +793,7 @@ def _report_dangling(project: RecordedProject, pending: _Comment) -> None:
     project.report(
         "comment-dangling",
         site(pending.where, "no row after it"),
-        hint="put it directly above the power, wire, load or sense that it describes",
+        hint="put it directly above the power, wire, load, sense or feed that it describes",
     )
 
 

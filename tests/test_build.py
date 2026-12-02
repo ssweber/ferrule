@@ -113,6 +113,10 @@ CHECKS = [
     ("label-count", 92, [(92, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
     ("label-endpoint", 145, [(145, "load(SV1)", 'load(SV1("x"))')], "move the number"),
     ("contact-twice", 131, [(131, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
+    # FU1 is in a wire() header, and feed(FU1) would be its second row.
+    ("contact-twice", 109, [(109, "sense(PLC1.x[1])", "feed(FU1)")], "power(FU1)"),
+    ("not-fed", 107, [(107, "power(DC_24V)", "power(FU1)")], "as NAME"),
+    ("not-fed", 145, [(145, 'power(R3.valve("8")', "power(LS1")], "as NAME"),
     # README: the PDF draws OL1's trip contact on 97-98, which is the NO pair.
     (
         "guard-not-in-series",

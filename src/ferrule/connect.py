@@ -20,7 +20,8 @@ connections: a fitted device that finds no free socket or fits in more than
 one way, a device whose hosts don't take each of its plugs once, a part of
 a block that a row names on the block and not on its host, a row that
 brings the wrong number of lines or numbers to a part, a number on the part
-that ends a row, and a jumpered `.pin()` that the device's links can't join.
+that ends a row, a `power()` on a part that no row feeds, and a jumpered
+`.pin()` that the device's links can't join.
 """
 
 from __future__ import annotations
@@ -49,7 +50,28 @@ from ferrule.project import (
 NodeKind = Literal["pin", "rail", "supply"]
 Kind = Literal["row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join"]
 
-DRAWN: frozenset[Kind] = frozenset({"row", "or", "supply", "mount", "jumper"})
+JOINING: dict[Kind, Literal["tie", "drawn", "judged"]] = {
+    "mount": "tie",
+    "jumper": "tie",
+    "row": "drawn",
+    "or": "drawn",
+    "supply": "drawn",
+    "pin": "judged",
+    "feed": "judged",
+    "link": "judged",
+    "join": "judged",
+    "ret": "judged",
+}
+"""How the resolver treats each kind of connection.
+
+- `"tie"`: a device or its mounting joins two pins. The connection stands.
+- `"drawn"`: the rows join two nodes. The connection stands, unless it is a row
+  that lands on the line side of a part (`Connection.line`). The resolver
+  judges those rows.
+- `"judged"`: the connection stands only if a step of the resolver keeps it.
+"""
+
+DRAWN: frozenset[Kind] = frozenset(kind for kind, how in JOINING.items() if how != "judged")
 """The kinds of connection that the drawing makes itself, as opposed to a `.pin()`."""
 
 
@@ -106,7 +128,8 @@ class Connection:
     `decl` is the `.pin()` that asked for a pin, feed or link connection.
     `fed` is True for a row that lands on the fed side of a symmetric
     contact, when a `.pin()` chose that side. `element` is the part that a
-    row lands on.
+    row lands on. `line` is True for a row that lands on the line side of a
+    Through part, in a `wire()` header or in a `feed()`.
     """
 
     kind: Kind
@@ -118,6 +141,7 @@ class Connection:
     decl: PinDecl | None = None
     fed: bool = False
     element: Element | None = None
+    line: bool = False
 
 
 @dataclass(frozen=True)
@@ -181,21 +205,27 @@ class Collected:
 
     `pins` maps a device and pin name to its node. `bound` lists each name
     that `as` gave a line, with the node of that line. `uses` lists the
-    Through parts that rows use, in source order, and `endpoints` the parts
-    that a `load()` or `sense()` ends a row on. `used` holds the ids of the
-    devices that a row, a `.pin()`, a cable or mounting uses. `ports` holds
-    the pin nodes that a cable joins. `unresolved` holds the pin nodes next to
-    a part that the pass could not resolve, so that one mistake is not
-    reported again as unconnected pins. `earth` holds the nodes of the rails
-    declared with `earth=True`. `effective` maps a declaration's id to the
-    pins it connects once labels have overridden its pin functions.
-    `jumpers` lists the jumpers that the build adds. `crossed` holds the pairs
-    of pins where a row's line runs on through a jumper or mounting, from one
-    pole to the next. The row whose line crosses the pair lands on neither
-    pin. `rets` lists the wires that `ret=` asks for, which are not in
-    `connections`. `fits` holds the ids of the fitted devices that their
-    hosts hold. Such a device fits every host that lists it, and its listings
-    have no mistake.
+    Through parts that a `wire()` header or a `feed()` names, in source order.
+    `feeds` lists those that a `feed()` names. `starts` lists the fed parts
+    that a `power()` starts from. `failed_starts` lists the parts that a
+    `power()` names and can't start from, which have a finding. `passes`
+    lists, for each part in `uses` and `starts`, the node where a line enters
+    it and the node where that line leaves it. `poles` lists the line pin and
+    the load pin of each pole of every Through part, on its NO side and on its
+    NC side. `endpoints` lists the parts that a `load()` or `sense()` ends a
+    row on. `used` holds the ids of the devices that a row, a `.pin()`, a
+    cable or mounting uses. `ports` holds the pin nodes that a cable joins.
+    `unresolved` holds the pin nodes next to a part that the pass could not
+    resolve, so that one mistake is not reported again as unconnected pins.
+    `earth` holds the nodes of the rails declared with `earth=True`.
+    `effective` maps a declaration's id to the pins it connects once labels
+    have overridden its pin functions. `jumpers` lists the jumpers that the
+    build adds. `crossed` holds the pairs of pins where a row's line runs on
+    through a jumper or mounting, from one pole to the next. The row whose
+    line crosses the pair lands on neither pin. `rets` lists the wires that
+    `ret=` asks for, which are not in `connections`. `fits` holds the ids of
+    the fitted devices that their hosts hold. Such a device fits every host
+    that lists it, and its listings have no mistake.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -205,6 +235,11 @@ class Collected:
     runs: list[Run] = field(default_factory=list)
     bound: list[tuple[Point, int]] = field(default_factory=list)
     uses: list[Element] = field(default_factory=list)
+    feeds: list[Element] = field(default_factory=list)
+    starts: list[Element] = field(default_factory=list)
+    failed_starts: list[Element] = field(default_factory=list)
+    passes: list[tuple[Element, int, int]] = field(default_factory=list)
+    poles: list[tuple[int, int]] = field(default_factory=list)
     endpoints: list[Element] = field(default_factory=list)
     used: set[int] = field(default_factory=set)
     ports: set[int] = field(default_factory=set)
@@ -254,11 +289,16 @@ class _Collector:
         self.optional: dict[tuple[int, str], list[AddedJumper]] = {}
         self.mounted: dict[int, list[int]] = {}
         # `above` maps each endpoint to the power blocks around it, innermost
-        # first. `starts` holds how many lines each power block starts.
+        # first. `line_counts` holds how many lines each power block starts.
         # `loads` lists the rows that end on a load(), with their sheets.
         self.above: dict[int, tuple[PowerBlock, ...]] = {}
-        self.starts: dict[int, int] = {}
+        self.line_counts: dict[int, int] = {}
         self.loads: list[tuple[Endpoint, Part, str | None]] = []
+        # `fed` holds the line-side nodes that a feed() lands on. When a feed() has
+        # a mistake, it also holds every node that the author may have meant.
+        # `unfed` lists the parts that a power() names and no feed() lands on.
+        self.fed: set[int] = set()
+        self.unfed: list[Element] = []
         self.pole_out: dict[int, int | None] = {}
         self.pole_links: list[tuple[int, int]] = []
         out = self.out
@@ -295,16 +335,23 @@ class _Collector:
             if decl.target is not None
             for name in out.effective[id(decl)]
         }
+        for rec in project.devices:
+            for part in rec.parts.values():
+                if isinstance(part, Through):
+                    poles = [*self._poles(rec, part, False), *self._poles(rec, part, True)]
+                    out.poles += [(out.pin(rec, a.name), out.pin(rec, b.name)) for a, b in poles]
 
     def run(self) -> Collected:
         project = self.project
         self._mount()
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
+        self.fed.update(self.out.pin(rec, name) for rec, name in project.covered)
         for sheet in project.sheets:
             self.sheet = sheet.title
             self._body(sheet.body, [])
         self._drain()
+        self._report_unfed()
         self._returns()
         self.sheet = None
         for added in self.unlisted:
@@ -360,12 +407,13 @@ class _Collector:
         decl: PinDecl | None = None,
         fed: bool = False,
         element: Element | None = None,
+        line: bool = False,
     ) -> None:
         if a == b:
             return
         self.order += 1
         self.out.connections.append(
-            Connection(kind, a, b, where, self.sheet, self.order, decl, fed, element)
+            Connection(kind, a, b, where, self.sheet, self.order, decl, fed, element, line)
         )
 
     def _report(
@@ -654,7 +702,7 @@ class _Collector:
             starts: list[_Line] = []
             for source in item.sources:
                 starts += self._source(source)
-            self.starts[id(item)] = len(starts)
+            self.line_counts[id(item)] = len(starts)
             if item.ret_at is not None and len(starts) > 1:
                 self._report(
                     "ret-lines",
@@ -702,11 +750,18 @@ class _Collector:
         return rec.parts.get(el.part)
 
     def _source_element(self, el: Element) -> list[_Line]:
-        """Return a line for each pin of a Source part, and record its labels."""
+        """Return the lines that start from a part, and record its labels.
+
+        A Source part starts a line from each of its pins. A Through part that
+        a row feeds starts its lines from its load side.
+        """
         rec = el.device
         self.out.used.add(id(rec))
         part = self._part(el)
+        if isinstance(part, Through):
+            return self._start(el, part)
         if part is None or part.role != "Source":
+            self.out.failed_starts.append(el)
             return [None]
         pins = part.pin_names
         supply = is_supply(rec)
@@ -725,6 +780,116 @@ class _Collector:
                 self._label(node, label, el.where)
             lines.append(node)
         return lines
+
+    def _start(self, el: Element, part: Through) -> list[_Line]:
+        """Return the lines that leave the load side of a part that `power()` names.
+
+        They are the lines that leave the part when a `wire()` header names it.
+        """
+        rec = el.device
+        poles = self._sides(el, part)
+        if not poles:
+            self.out.failed_starts.append(el)
+            return [None]
+        routes, _ = self._routes(rec, poles, self.jumpered)
+        if not all(self.out.pin(rec, poles[i][0].name) in self.fed for i, _ in routes):
+            self.unfed.append(el)
+            self.out.failed_starts.append(el)
+            return self._fail(el, part, [], len(routes))
+        self.out.starts.append(el)
+        self._pass(el, poles, routes)
+        ends: list[_Line] = [end for _, end in routes]
+        self._label_ends(el, ends)
+        return ends
+
+    def _pass(
+        self, el: Element, poles: Sequence[tuple[Pin, Pin]], routes: Sequence[tuple[int, int]]
+    ) -> None:
+        """Record where each line of *el* enters the part and where it leaves."""
+        for i, end in routes:
+            self.out.passes.append((el, self.out.pin(el.device, poles[i][0].name), end))
+
+    def _sides(self, el: Element, part: Through) -> list[tuple[Pin, Pin]]:
+        """Return the poles of the side that *el* names, each with its line side first."""
+        return self._poles(el.device, part, el.nc)
+
+    def _poles(self, rec: DeviceRec, part: Through, nc: bool) -> list[tuple[Pin, Pin]]:
+        """Return the poles of one side of *part*, each with its line side first."""
+        poles = list(part.nc if nc else part.poles)
+        return [self._fed_side(rec, pole) for pole in poles] if part.symmetric else poles
+
+    def _find_fed(self, el: Element) -> None:
+        """Note the nodes that a `feed()` on *el* lands on.
+
+        A feed that names no Through part, or a side that the part lacks, has
+        a finding of its own. The author may mean any Through part of the device,
+        so the pins of each one count as fed and as unresolved. The mistake is
+        then reported once.
+        """
+        rec = el.device
+        part = rec.parts.get(el.part) if el.part is not None else None
+        if isinstance(part, Through):
+            poles = self._sides(el, part)
+            if poles:
+                routes, _ = self._routes(rec, poles, self.jumpered)
+                self.fed.update(self.out.pin(rec, poles[i][0].name) for i, _ in routes)
+                return
+        meant = [(rec, name) for name in rec.parts] + list(rec.names.values())
+        for owner, name in meant:
+            part = owner.parts[name]
+            if isinstance(part, Through):
+                pins = {self.out.pin(owner, pin) for pin in part.pin_names}
+                self.fed |= pins
+                self.out.unresolved |= pins
+
+    def _report_unfed(self) -> None:
+        """Report each part that a `power()` starts from and no `feed()` lands on.
+
+        This runs once every row is collected, because the hint depends on the
+        other rows that name the part, or the part that it is mounted on.
+        """
+        fed: dict[int, Element] = {}
+        feeds = {id(el) for el in self.out.feeds}
+        for el, _, end in self.out.passes:
+            if id(el) in feeds:
+                fed.setdefault(end, el)
+        passed = {(id(el.device), el.part, el.nc) for el in self.out.uses}
+        unfed = Counter((id(el.device), el.part, el.nc) for el in self.unfed)
+        for el in self.unfed:
+            text = side_text(el)
+            part = el.device.parts.get(el.part or "")
+            poles = self._sides(el, part) if isinstance(part, Through) else []
+            lines = [self.out.pin(el.device, a.name) for a, _ in poles]
+            hosts = [fed[n] for pin in lines for n in self.mounted.get(pin, ()) if n in fed]
+            if (id(el.device), el.part, el.nc) in passed:
+                hint = (
+                    f"end the wire header at {text}, name that point with `as NAME`, and start "
+                    "from power(NAME)"
+                )
+            elif hosts:
+                host = side_text(hosts[0])
+                hint = (
+                    f"start from {host}, and pass through {text}: with power({host}): "
+                    f"with wire({text}): ..."
+                )
+                if unfed[(id(el.device), el.part, el.nc)] > 1:
+                    hint = (
+                        f"pass through {text} in one row and name its end: with power({host}): "
+                        f"with wire({text}) as NAME: ..., and start each row from power(NAME)"
+                    )
+            else:
+                hint = (
+                    f"end a row on it with feed({text}), or put it in a wire() header: "
+                    f"with wire({text}): ..."
+                )
+            self._report("not-fed", site(el.where, f"no feed() ends on {text}"), hint=hint)
+
+    def _label_ends(self, el: Element, ends: Sequence[_Line]) -> None:
+        """Record the numbers written on *el*, one for each line that leaves it."""
+        if el.labels and self._label_count(el, len(ends)):
+            for node, label in zip(ends, el.labels, strict=True):
+                if node is not None:
+                    self._label(node, label, el.where)
 
     def _label(self, node: int, text: str, where: Where) -> None:
         self.order += 1
@@ -762,20 +927,25 @@ class _Collector:
                     self._connect("or", b, a, item.where)
         return first
 
-    def _through(self, el: Element, lines: list[_Line]) -> list[_Line]:
-        """Land *lines* on the inputs of a part in a wire header and return its outputs."""
+    def _through(self, el: Element, lines: list[_Line], *, ends_row: bool = False) -> list[_Line]:
+        """Land *lines* on the inputs of a Through part and return its outputs.
+
+        A part in a `wire()` header passes the lines on, with the numbers
+        written on it. A part in a `feed()` ends the row, and its numbers are
+        left out, because a finding reports them.
+        """
         rec = el.device
         out = self.out
         out.used.add(id(rec))
         part = self._part(el)
         if not isinstance(part, Through):
             return self._fail(el, part, lines, len(lines))
-        poles = list(part.nc if el.nc else part.poles)
+        poles = self._sides(el, part)
         if not poles:
             return self._fail(el, part, lines, len(lines))
         out.uses.append(el)
-        if part.symmetric:
-            poles = [self._fed_side(rec, pole) for pole in poles]
+        if ends_row:
+            out.feeds.append(el)
         routes, via = self._routes(rec, poles, self.jumpered)
         takes = len(routes)
         if len(lines) != takes and not _any_dead(lines):
@@ -788,16 +958,15 @@ class _Collector:
                 out.unresolved.add(node)
             else:
                 fed = part.symmetric and (id(rec), into) in self.declared
-                self._connect("row", line, node, el.where, fed=fed, element=el)
+                self._connect("row", line, node, el.where, fed=fed, element=el, line=True)
         self._list_jumpers(rec, part, el.where)
+        self._pass(el, poles, routes)
         ends: list[_Line] = [end for _, end in routes]
         if _any_dead(lines):
             self._unresolved(ends)
             return [None for _ in ends]
-        if el.labels and self._label_count(el, len(ends)):
-            for node, label in zip(ends, el.labels, strict=True):
-                if node is not None:
-                    self._label(node, label, el.where)
+        if not ends_row:
+            self._label_ends(el, ends)
         return ends
 
     def _routes(
@@ -819,7 +988,7 @@ class _Collector:
             *((a, b) for a, ends in jumpered.items() for b in ends),
             *((a, b) for a, ends in self.mounted.items() for b in ends),
         ]
-        group = _groups(links)
+        group = groups(links)
         started: set[int] = set()
         routes: list[tuple[int, int]] = []
         for index, start in enumerate(ins):
@@ -879,6 +1048,15 @@ class _Collector:
     def _endpoint(self, ep: Endpoint, lines: list[_Line]) -> None:
         el = ep.element
         rec = el.device
+        if ep.verb == "feed":
+            if el.labels:
+                self._label_endpoint(
+                    el,
+                    "write the number on the last part of the wire header; for the wire that "
+                    "leaves the part, write it in power()",
+                )
+            self._through(el, lines, ends_row=True)
+            return
         self.out.used.add(id(rec))
         part = self._part(el)
         roles = ("Load", "Transform") if ep.verb == "load" else ("Input",)
@@ -887,11 +1065,9 @@ class _Collector:
             return
         ins = part.ins if isinstance(part, Load) else part.pin_names
         if el.labels:
-            self._report(
-                "label-endpoint",
-                site(el.where, "wire number on the part that ends the row"),
-                hint="move the number to the last part of the wire header, or to the source "
-                "in power()",
+            self._label_endpoint(
+                el,
+                "move the number to the last part of the wire header, or to the source in power()",
             )
         if len(lines) != len(ins) and not _any_dead(lines):
             self._line_count(el, part, len(ins), len(lines))
@@ -907,8 +1083,18 @@ class _Collector:
         if isinstance(part, Load):
             self.loads.append((ep, part, self.sheet))
 
+    def _label_endpoint(self, el: Element, hint: str) -> None:
+        self._report(
+            "label-endpoint",
+            site(el.where, "wire number on the part that ends the row"),
+            hint=hint,
+        )
+
     def _find_powers(self, items: Sequence[_Item], above: tuple[PowerBlock, ...]) -> None:
-        """Note the power blocks around each endpoint in *items*, innermost first."""
+        """Note the power blocks around each endpoint in *items*, and the nodes that rows feed.
+
+        The power blocks are listed innermost first.
+        """
         for item in items:
             if isinstance(item, PowerBlock):
                 self._find_powers(item.body, (item, *above))
@@ -916,6 +1102,8 @@ class _Collector:
                 self._find_powers(item.body, above)
             else:
                 self.above[id(item)] = above
+                if item.verb == "feed":
+                    self._find_fed(item.element)
 
     def _ret_block(self, ep: Endpoint) -> PowerBlock | None:
         """Return the power block whose ret= applies to *ep*, or None.
@@ -926,7 +1114,7 @@ class _Collector:
         for block in self.above.get(id(ep), ()):
             if block.ret_at is not None:
                 return block
-            if self.starts[id(block)] != 1:
+            if self.line_counts[id(block)] != 1:
                 return None
         return None
 
@@ -966,7 +1154,7 @@ class _Collector:
         The line is None after a finding says why the block has no such point.
         """
         out = self.out
-        if block.ret is None or self.starts[id(block)] != 1:
+        if block.ret is None or self.line_counts[id(block)] != 1:
             return None, None
         before = len(out.connections)
         lines = self._source(block.ret)
@@ -1186,7 +1374,21 @@ def effective_pins(project: RecordedProject, decl: PinDecl) -> tuple[str, ...]:
     return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labelled)
 
 
-def _groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
+def side_text(el: Element) -> str:
+    """Return the side of a Through part that *el* names, in a form that `feed()` accepts.
+
+    Every element that names the side has the same text, so a finding says the
+    same thing whichever row comes first.
+    """
+    rec = el.device
+    if len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2:
+        name = py_name(rec.tag)
+    else:
+        name = rec.part_text(el.part or "")
+    return ("~" if el.nc else "") + name
+
+
+def groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
     """Return a function that maps a node to the first node of the group that *links* join."""
     parent: dict[int, int] = {}
 

@@ -19,8 +19,8 @@ Control panel wiring as code, the companion to pyrung (also Sam's). The design i
 
 ## Implementation notes
 
-- **Block mechanics.** `Sheet`, `power` and `wire` are context managers that push frames onto a context-local stack. `load()`/`sense()` attach to the innermost frame. Every element records its source order (sheet, block, row) for layout and numbering.
-- **Empty bodies.** Python can't see a body's text. A `wire` frame knows it was empty if nothing (load, sense, nested block) registered during it; then it must have been bound with `as` and the point used by a `power()` somewhere, checked at the end of the build.
+- **Block mechanics.** `Sheet`, `power` and `wire` are context managers that push frames onto a context-local stack. `load()`/`sense()`/`feed()` attach to the innermost frame. Every element records its source order (sheet, block, row) for layout and numbering.
+- **Empty bodies.** Python can't see a body's text. A `wire` frame knows it was empty if nothing (load, sense, feed, nested block) registered during it; then it must have been bound with `as` and the point used by a `power()` somewhere, checked at the end of the build.
 - **`as`.** `__enter__` returns a Point (or a tuple of Points for multi-line wires). Names stay bound after the block, which is what makes named points work.
 - **Device syntax.** `~dev` → `__invert__` returns its NC contact part (error if none). `dev("13")` → `__call__` labels the wire leaving that part. `dev.aux[2]` indexes contacts. `.pin()` resolves pin functions, labels, ranges and part names from the device definition; an unknown name is a finding that lists the device's pins.
 - **Two passes.** Building the file only records. `ferrule.build(project)` then collects every connection as plain data (`connect.py`), resolves points, bonds, wires and numbers from the complete set (`resolve.py`), and runs each check in the registry (`checks/`), producing the built project (plain data) that every output reads. No result may depend on the order of rows, sheets or declarations, except derived numbers and the line a finding points at. Keep the recording layer free of electrical logic.

@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from test_build import (
@@ -48,6 +49,22 @@ from test_build import (
     rows,
     tumbler,
 )
+from test_feed import BACKFED as FEED_BACKFED
+from test_feed import BOTH as FEED_BOTH
+from test_feed import FEED_MISTAKES, FEED_TEXTS, LOOPS, MOUNTED_START, loop_text
+from test_feed import JOINED as FEED_JOINED
+from test_feed import MOUNTED as FEED_MOUNTED
+from test_feed import NOT_STARTED as FEED_NOT_STARTED
+from test_feed import ONE_POINT as FEED_ONE_POINT
+from test_feed import OTHER_JOINS as FEED_OTHER_JOINS
+from test_feed import RING as FEED_RING
+from test_feed import RINGS as FEED_RINGS
+from test_feed import SINGLE_PHASE as FEED_SINGLE
+from test_feed import STARTED_OR_OPEN as FEED_STARTED_OR_OPEN
+from test_feed import STARTS as FEED_STARTS
+from test_feed import SYMMETRIC as FEED_SYMMETRIC
+from test_feed import TO_SOURCE as FEED_TO_SOURCE
+from test_feed import WRONG_PIN as FEED_WRONG_PIN
 from test_fitting import (
     ALL_UNREAD,
     BLOCK_READ,
@@ -92,10 +109,10 @@ from test_ret import TWO_LINES as RET_LINES
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
 from ferrule.checks import two_sources
-from ferrule.connect import collect
+from ferrule.connect import DRAWN, JOINING, Connection, Kind, collect
 from ferrule.lock import read_lock
 from ferrule.project import PowerBlock, RecordedProject, WireBlock
-from ferrule.resolve import resolve
+from ferrule.resolve import _Resolver, resolve
 from ferrule.view import device_views
 
 
@@ -156,8 +173,49 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
         "links": sorted((x.device, x.pins, x.fitted) for x in built.links),
         "devices": [(d.tag, d.points) for d in built.devices],
         "spares": sorted(built.spares),
-        "findings": Counter((f.code, f.level) for f in built.findings),
+        "findings": Counter((f.code, f.level, f.hint) for f in built.findings),
     }
+
+
+def circuits_met(tmp_path: Path, text: str) -> list[list[str]]:
+    """Return the starts that line-side rows join, a list for each point that has two or more.
+
+    It drops the line-side rows from the built connections. Starts that are
+    on one point without those rows are one circuit. It finds the points and
+    the starts from the built connections alone, not with the resolver's
+    steps.
+    """
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    model = resolve(project, collect(project), read_lock(None))
+    col = model.collected
+    stands = model.galvanic()
+
+    def groups(connections: list[Connection]) -> Callable[[int], int]:
+        root = list(range(len(col.nodes)))
+
+        def find(n: int) -> int:
+            while root[n] != n:
+                n = root[n]
+            return n
+
+        for c in connections:
+            root[find(c.a)] = find(c.b)
+        return find
+
+    point = groups(stands)
+    without = groups([c for c in stands if not c.line])
+    inside = ("mount", "jumper", "join")
+    live = {point(n) for c in stands if c.kind not in inside for n in (c.a, c.b)}
+    starts = {n.index for n in col.nodes if n.source}
+    starts |= {b for a, b in col.poles if point(a) != point(b) and point(a) in live}
+    met = []
+    for at in sorted({point(c.b) for c in stands if c.line}):
+        here = {without(n): n for n in starts if point(n) == at}
+        if len(here) > 1:
+            met.append(sorted(model.text(n) for n in here.values()))
+    return met
 
 
 def both_orders(tmp_path: Path, text: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -362,6 +420,26 @@ ORDERS = {
     **RET_CASES,
     "ret= on a source of two lines": TWO_LINE_RET,
     "ret= on a jumpered pin": RET_JUMPERED,
+    **{f"feed, {name}": text for name, text in FEED_TEXTS.items()},
+    **{f"feed, {name} in error": case[0] for name, case in FEED_MISTAKES.items()},
+    "feed of a mounted contactor": FEED_MOUNTED,
+    "feed of a symmetric contact": FEED_SYMMETRIC.replace("{pin}", "9"),
+    "feed beside a source": FEED_BOTH,
+    "feed of a single-phase contactor": FEED_SINGLE,
+    **{f"feed, {name} joined": text for name, (text, _) in FEED_JOINED.items()},
+    **{f"feed, {name} on one point": text for name, text in FEED_ONE_POINT.items()},
+    **{f"feed, {name}, other finding": text for name, (text, _) in FEED_OTHER_JOINS.items()},
+    **{f"feed, {name} not started": case[0] for name, case in FEED_NOT_STARTED.items()},
+    **{f"feed, {name}": text for name, text in FEED_STARTED_OR_OPEN.items()},
+    **{f"feed, {name} to start": case[0] for name, case in FEED_STARTS.items()},
+    "feed, power on a mounted part": MOUNTED_START,
+    **{f"feed, loop, {name}": loop_text(d, out) for name, (d, _, out) in LOOPS.items()},
+    **{f"feed, {name} in a loop": loop_text(d, loop) for name, (d, loop, _) in LOOPS.items()},
+    "feed and a wrong pin": FEED_WRONG_PIN,
+    "feed of a ring in a device": FEED_RING,
+    "feed beside a device's own source": FEED_TO_SOURCE,
+    **{f"feed, {name}": text for name, (text, _) in FEED_RINGS.items()},
+    "feed, backfed ring": FEED_BACKFED,
 }
 
 
@@ -376,6 +454,37 @@ def test_the_order_of_rows_and_declarations_changes_nothing(tmp_path: Path, text
 def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str, seed: int) -> None:
     forward, mixed = shuffled(tmp_path, text, seed)
     assert forward == mixed
+
+
+@pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
+def test_one_circuit_reaches_each_line_side(tmp_path: Path, text: str) -> None:
+    assert circuits_met(tmp_path, text) == []
+
+
+def test_the_line_side_guard_sees_rows_that_join(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Guard for the test above: without the step that leaves rows out, the guard finds a place.
+    monkeypatch.setattr(_Resolver, "_meet", lambda self: None)
+    missed = [name for name, (text, _) in FEED_JOINED.items() if not circuits_met(tmp_path, text)]
+    # The join puts both sides of LS1 on one point, so LS1 starts no circuit of its own.
+    assert missed == ["one rail, straight and through a switch"]
+
+
+def test_every_kind_of_connection_is_classed() -> None:
+    # A kind that is not in the table would join two nodes, or fail to, with no rule for it.
+    assert set(JOINING) == set(get_args(Kind))
+    assert {kind for kind, how in JOINING.items() if how != "judged"} == DRAWN
+
+
+@pytest.mark.parametrize("text", [case[0] for case in FEED_JOINED.values()], ids=list(FEED_JOINED))
+def test_a_joined_rows_finding_is_the_same_in_any_order(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    lock = tmp_path / "none" / "ferrule.lock"
+    forward = ferrule.build(ferrule.record(path), lock=lock)
+    backward = ferrule.build(reverse(ferrule.record(path)), lock=lock)
+    assert [str(f) for f in forward.findings] == [str(f) for f in backward.findings]
 
 
 RET_TEXTS = {"pin": RET_PIN, "two rets": TWO_RETS, **RET_CASES}
@@ -542,16 +651,18 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
     assert finding.hint
 
 
-# ── a part that two rows bypass (review, non-blocking) ──────────────────
+# ── a part that two rows join or bypass ─────────────────────────────────
 
 
-def test_a_fuse_bypassed_through_a_shared_common(tmp_path: Path) -> None:
+def test_a_fuse_before_a_shared_common(tmp_path: Path) -> None:
     # Y1 is fed through FU2, and Y2 to Y4 straight from 24vdc. All four share V1.
     path, built = build_text(tmp_path, tumbler(*FUSED_COMMON))
-    finding = found(built.findings, "bypassed", path, 116)
+    finding = found(built.findings, "rows-joined", path, 116)
     assert finding.level == "error"
-    assert finding.message == "bypassed: 1L1 and 2T1 are both on 24vdc"
-    assert caret_text(finding) == "FU2"
+    assert finding.problem == (
+        "These rows come from different points, and PLC1:V1 would connect them."
+    )
+    assert "bypassed" not in [f.code for f in built.findings]
 
 
 def test_a_switch_bypassed_by_a_second_row(tmp_path: Path) -> None:
