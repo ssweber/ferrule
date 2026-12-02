@@ -922,19 +922,24 @@ def _named(
 
 
 def default_part(rec: DeviceRec, verb: Verb) -> str | None:
-    """Return the part a bare device name means for *verb*, or None if the type marks none.
+    """Return the part a bare device name means for *verb*, or None if there is none.
 
-    The name is the one that rows use on *rec*. A block's part is never the
-    default by its mark. It is the default only when it is the one part
-    that the name names.
+    The name is the one that rows use on *rec*. A bare name means the
+    device's own part marked `default=True` for the verb, or its only part
+    of its own. A fitted block's mark never counts. A host with no part of
+    its own means a block's part only when it is the one part that rows can
+    name on the host, as on a pushbutton operator with one block.
     """
     names = rec.names or {key: (rec, key) for key in rec.parts}
-    if len(names) == 1:
-        return next(iter(names))
-    for name, (owner, key) in names.items():
-        part = owner.parts[key]
-        if owner is rec and part.default and part.role in ROLES[verb]:
+    own = {name: key for name, (owner, key) in names.items() if owner is rec}
+    for name, key in own.items():
+        part = rec.parts[key]
+        if part.default and part.role in ROLES[verb]:
             return name
+    if len(own) == 1:
+        return next(iter(own))
+    if not own and len(names) == 1:
+        return next(iter(names))
     return None
 
 

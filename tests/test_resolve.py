@@ -54,6 +54,7 @@ from test_fitting import (
     CHAIN_EARLY,
     HOST_READ,
     NO_ROOM,
+    ONE_BLOCK,
     OVERLOAD,
     STACK,
     SUPPRESSED,
@@ -292,6 +293,7 @@ ORDERS = {
         f"contact used or declared unused: {how}": UNREAD.format(decl=decl, rows=rows)
         for how, (decl, rows) in READ.items()
     },
+    "one block, bare name": ONE_BLOCK,
     "stack of three blocks": STACK,
     "block fitted inside a block": CHAIN,
     "jumper on a block": BLOCK_BRIDGED,
