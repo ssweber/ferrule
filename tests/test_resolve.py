@@ -48,7 +48,7 @@ from test_build import (
 )
 from test_fitting import AUX as BLOCK_AUX
 from test_fitting import BRIDGED as BLOCK_BRIDGED
-from test_fitting import CHAIN, NO_ROOM, OVERLOAD, STACK, SUPPRESSED, TWO_WAYS, line_of
+from test_fitting import CHAIN, CHAIN_EARLY, NO_ROOM, OVERLOAD, STACK, SUPPRESSED, TWO_WAYS, line_of
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -282,6 +282,7 @@ ORDERS = {
     "stack of three blocks": STACK,
     "block fitted inside a block": CHAIN,
     "jumper on a block": BLOCK_BRIDGED,
+    "row on a block before the block is fitted": CHAIN_EARLY,
     "blocks on a contactor with a built-in aux": BLOCK_AUX,
     "block declared unused": BLOCK_AUX.replace(
         'AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),'

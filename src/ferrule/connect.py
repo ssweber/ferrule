@@ -534,17 +534,19 @@ class _Collector:
     def _part(self, el: Element) -> Part | None:
         """Return the part that *el* names, or None.
 
-        Report a part of a block that the row names on the block, which the
-        recorder could not see when the row came before the block's host.
+        Report a part of a block that the row names on any device other than
+        the one at the bottom of the block's stack. The recorder could not see
+        that when the row came before the block's host.
         """
         rec = el.device
         if el.part is None:
             return None
-        named_here = el.via is None and not el.reported
-        if named_here and rec.named_on is not None and el.part in rec.named_as:
+        used = el.via_device or rec
+        on = rec.named_on
+        if not el.reported and on is not None and used is not on and el.part in rec.named_as:
             self._report(
                 "unknown-part",
-                site(el.where, f"{rec.tag} adds its parts to {rec.named_on.tag}"),
+                site(el.where, f"{used.tag} adds its parts to {on.tag}"),
                 hint=f"write {'~' if el.nc else ''}{rec.part_text(el.part)}",
             )
         return rec.parts.get(el.part)

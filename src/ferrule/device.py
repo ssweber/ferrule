@@ -366,13 +366,21 @@ class Device:
 
     def _lookup(self, name: str) -> Ref | RefList:
         rec = self._rec
-        named = [key for key in rec.named_as if _family(key) == name]
+        # The family on this block includes the parts of the blocks fitted to it.
+        stack = [rec, *(block._rec for block in _blocks(self))]
+        named = [
+            r.part_text(key)
+            for r in stack
+            if r.named_on is rec.named_on
+            for key in r.named_as
+            if _family(key) == name
+        ]
         if named and rec.named_on is not None:
             raise UnknownName(
                 "unknown-part",
                 where(),
                 f"{self.tag} adds its parts to {rec.named_on.tag}",
-                f"write {named_text(rec, named)}",
+                f"write {' or '.join(named)}",
                 token=name,
             )
         if name in self._parts:
@@ -947,6 +955,8 @@ def to_element(
     if (owner, key) != (rec, part):
         # A row on a device whose stack has blocks names the part by its name there.
         via = py_name(rec.tag) if ref.part is None else f"{py_name(rec.tag)}.{part}"
+    # The build reports the row if a later declaration fits *rec* as a block.
+    via_device = rec if via is not None else None
     return Element(
         device=owner,
         part=key,
@@ -956,6 +966,7 @@ def to_element(
         where=at or ref.where,
         written=written,
         via=via,
+        via_device=via_device,
     )
 
 
@@ -1089,11 +1100,6 @@ def family_members(device: Device, family: str) -> list[str]:
     """Return the names of the parts of *device* in *family*, by index: `["aux[1]", "aux[2]"]`."""
     keys = [key for key in device._parts if key.startswith(family + "[")]
     return sorted(keys, key=_index)
-
-
-def named_text(block: DeviceRec, keys: Sequence[str]) -> str:
-    """Return how a row names the parts *keys* of *block*: `M1.aux[2]`."""
-    return " or ".join(block.part_text(key) for key in keys)
 
 
 def _and(items: Sequence[str]) -> str:

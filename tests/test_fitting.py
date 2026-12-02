@@ -111,6 +111,13 @@ class GuardBlock(Device):
 
 
 @dataclass(kw_only=True)
+class GuardAuxBlock(Device):
+    parts_on_host = True
+    aux = Contact(nc=("81", "82"), guards="host:aux")
+    plug = Attach(kind="aux-block", plug=True)
+
+
+@dataclass(kw_only=True)
 class CheckedBlock(NOBlock):
     @staticmethod
     def check(view):
@@ -500,6 +507,38 @@ def test_a_row_names_a_block_inside_a_block_on_the_bottom_of_the_stack(tmp_path:
     assert finding.hint == "write PB1.block[2]"
 
 
+# Rows name B2's parts, and B3's through B2, before PB1 takes B2 and its stack.
+CHAIN_EARLY = (
+    CHAIN.replace("~PB1.block[1]", "~B2.block[1]")
+    .replace("wire(PB1.block[2])", "wire(B2.block[2])")
+    .replace('    PB1 = Operator("PB1", fitted=[B2])\n', "")
+    + 'with MAIN:\n    PB1 = Operator("PB1", fitted=[B2])\n'
+)
+
+
+def test_a_row_names_a_part_on_a_block_before_the_block_is_fitted(tmp_path: Path) -> None:
+    # B2 is the bottom of its stack when the rows record, so the build reports them.
+    path, built = build_text(tmp_path, CHAIN_EARLY, "panel.py")
+    assert [(f.code, f.message, f.hint) for f in built.findings] == [
+        ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
+        ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
+    ]
+    found(built.findings, "unknown-part", path, line_of(CHAIN_EARLY, "wire(B2.block[2])"))
+
+
+def test_a_row_names_a_part_on_a_block_after_the_block_is_fitted(tmp_path: Path) -> None:
+    text = CHAIN.replace("wire(PB1.block[2])", "wire(B2.block[2])")
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(RecordError) as caught:
+        ferrule.record(path)
+    finding = caught.value.finding
+    assert (finding.code, finding.message) == ("unknown-part", "B2 adds its parts to PB1")
+    # The recorder sees B2.block before the index, so the hint lists the family on B2.
+    assert finding.hint == "write PB1.block[1] or PB1.block[2]"
+    assert finding.where.line == line_of(text, "wire(B2.block[2])")
+
+
 BRIDGED = TYPES + (
     "with MAIN:\n" + RELAY.format(n=1) + '    B2 = BridgeBlock("B2").unused("24")\n'
     '    B1 = NOBlock("B1", fitted=[B2])\n'
@@ -540,6 +579,25 @@ def test_a_guard_on_a_blocks_contact_beside_the_coil(tmp_path: Path) -> None:
     assert [f.code for f in built.findings] == ["guard-not-in-series"]
     finding = found(built.findings, "guard-not-in-series", path, line_of(text, "wire(~M1"))
     assert finding.message == "~M1.aux[2] is not in series with M1.coil"
+
+
+def test_a_guard_names_the_hosts_part_as_rows_do(tmp_path: Path) -> None:
+    # GB1 grows M1's aux family, so M1's own aux is M1.aux[1].
+    text = (
+        TYPES
+        + "with MAIN:\n"
+        + "".join(RELAY.format(n=n) for n in (1, 2))
+        + '    GB1 = GuardAuxBlock("GB1")\n'
+        + MOTOR.format(fitted="GB1", unused='1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
+        + 'with Sheet("S"):\n'
+        "    with power(DC_24V):\n"
+        "        with wire(M1.aux[1]): load(R1)\n"
+        "        with wire(~M1.aux[2]): load(R2)\n"
+        "        load(M1)\n"
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    messages = [f.message for f in built.findings if f.code == "guard-not-in-series"]
+    assert messages == ["~M1.aux[2] is not in series with M1.aux[1]"]
 
 
 def test_a_blocks_check_reads_the_block(tmp_path: Path) -> None:

@@ -45,7 +45,7 @@ class DeviceRec:
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the
-    bottom of its stack, the first one down that is no fitted block.
+    bottom of its stack, the first device down the stack that is not a block.
     `named_on` is that device, and `named_as` maps each part of the block
     to its name there. `names` on that device maps each name that rows use,
     its own parts' included, to the device and part it names. It is empty
@@ -89,7 +89,9 @@ class DeviceRec:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
         if self.named_on is not None and name in self.named_as:
             return f"{py_name(self.named_on.tag)}.{self.named_as[name]}"
-        return f"{py_name(self.tag)}.{name}"
+        # A block can grow the family of one of this device's own parts: aux becomes aux[1].
+        new = next((new for new, at in self.names.items() if at == (self, name)), name)
+        return f"{py_name(self.tag)}.{new}"
 
 
 @dataclass(eq=False)
@@ -104,8 +106,9 @@ class Element:
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
     `via` is the name the row gave the part when it differs from the part's
     own: `M1.aux[2]` for the part of a block fitted to M1, or `PB1` for the
-    one part that a block adds to PB1. `reported` is True when the recorder
-    reported a part of a block that the row names on the block.
+    one part that a block adds to PB1. `via_device` is the device whose name
+    the row used, such as M1. `reported` is True when the recorder reported a
+    part of a block that the row names on the block.
     """
 
     device: DeviceRec
@@ -116,6 +119,7 @@ class Element:
     where: Where
     written: str | None = None
     via: str | None = None
+    via_device: DeviceRec | None = None
     reported: bool = False
 
     @property
