@@ -164,6 +164,8 @@ CHECKS = [
     ),
     # README: wire 7 into R3 has no source on the PDF. Without its row, R3:1 is unconnected.
     ("unconnected-pin", 61, [(144, "with power(AC_24V_A):", "if False:")], 'R3.pin("1", point)'),
+    # Without that row, R3's call input is still in a row, and its valve contact is in none.
+    ("contacts-unused", 61, [(144, "with power(AC_24V_A):", "if False:")], 'R3.unused("valve")'),
 ]
 
 
@@ -1166,6 +1168,128 @@ def test_a_guard_names_a_pin_of_the_host_the_way_pin_reads_a_name(tmp_path: Path
     finding = found(built.findings, "guard-not-in-series", path, 21)
     assert finding.message == "~OL1.trip is not in series with A1 of C1"
     assert finding.hint == "put ~OL1.trip in series with A1 of C1"
+
+
+# ── a coil whose contacts are never used ────────────────────────────────
+
+# CR3's coil is in a row. Each case says how CR3's contact is used, if at all.
+UNREAD = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.hardware.generic import *
+
+
+@dataclass(kw_only=True)
+class FormC(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("11", "14"), nc=("11", "12"), default=True)
+
+
+@dataclass(kw_only=True)
+class SharedCommon(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("A2", "14"))
+
+
+MAIN = Location("Main")
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    CR3 = FormC("CR3").pin(Return, DC_0V){decl}
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
+    LS2 = LimitSwitch("LS2")
+with Sheet("S"):
+    with power(DC_24V):
+        with wire(LS1): load(CR3)
+{rows}"""
+CR3_LINE = 22
+R1_ROW = "        with wire(LS2): load(R1)\n"
+NEVER_READ = UNREAD.format(decl="", rows=R1_ROW)
+SEVERAL_UNREAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+with MAIN:
+    M1 = Contactor("M1", aux="NO").pin(Return, DC_0V)
+with Sheet("S"):
+    with power(DC_24V): load(M1)
+"""
+# Each way that a row uses CR3's contact, or a declaration names it: (decl, rows).
+READ = {
+    "plain name": ("", "        with wire(LS2, CR3.contact): load(R1)\n"),
+    "~": ("", "        with wire(LS2, ~CR3.contact): load(R1)\n"),
+    "bare name": ("", "        with wire(LS2, CR3): load(R1)\n"),
+    "Or": ("", "        with wire(Or(LS2, CR3.contact)): load(R1)\n"),
+    "named point": (
+        "",
+        "        with wire(CR3.contact) as RUN: ...\n    with power(RUN):\n" + R1_ROW,
+    ),
+    "other sheet": (
+        "",
+        'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2, CR3.contact): load(R1)\n',
+    ),
+    ".pin()": ('.pin("11", DC_24V)', R1_ROW),
+    ".unused() on the part": ('.unused("contact")', R1_ROW),
+    ".unused() on one pin": ('.unused("12")', R1_ROW),
+    ".unused() on the device": (".unused()", R1_ROW),
+}
+
+
+def test_a_coil_whose_contacts_are_never_used(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, NEVER_READ, "panel.py")
+    finding = found(built.findings, "contacts-unused", path, CR3_LINE)
+    assert finding.level == "warning"
+    assert finding.message == "CR3.coil is in a row, and CR3.contact is in none"
+    assert caret_text(finding) == 'FormC("CR3")'
+    assert finding.hint == (
+        'use CR3.contact in a row, or declare CR3.unused("contact") if it stays unwired'
+    )
+    # Each pin of the contact is still an error of its own.
+    assert codes(built) == [("contacts-unused", CR3_LINE)] + [("unconnected-pin", CR3_LINE)] * 3
+
+
+def test_a_device_with_several_parts_never_used_gets_one_warning(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, SEVERAL_UNREAD, "panel.py")
+    finding = found(built.findings, "contacts-unused", path, 6)
+    assert [f.code for f in built.findings].count("contacts-unused") == 1
+    assert finding.message == "M1.coil is in a row, and M1.poles and M1.aux are in none"
+    assert caret_text(finding) == 'Contactor("M1", aux="NO")'
+    assert finding.hint == (
+        'use one of them in a row, or declare M1.unused("poles", "aux") if they stay unwired'
+    )
+
+
+@pytest.mark.parametrize(("decl", "rows"), list(READ.values()), ids=list(READ))
+def test_a_contact_used_or_declared_unused_gets_no_warning(
+    tmp_path: Path, decl: str, rows: str
+) -> None:
+    _, built = build_text(tmp_path, UNREAD.format(decl=decl, rows=rows), "panel.py")
+    assert "contacts-unused" not in [f.code for f in built.findings]
+
+
+def test_a_contact_that_another_finding_covers_is_not_reported_again(tmp_path: Path) -> None:
+    # CR3's contact has no NC side, so the recorder reports the row's ~ as no-nc.
+    text = UNREAD.format(decl="", rows="        with wire(LS2, ~CR3.contact): load(R1)\n")
+    path = tmp_path / "panel.py"
+    path.write_text(text.replace('FormC("CR3")', 'ControlRelay("CR3")'), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert [f.code for f in built.findings] == ["no-nc"]
+
+
+def test_a_pin_that_the_coil_shares_does_not_use_the_contact(tmp_path: Path) -> None:
+    # .pin(Return, DC_0V) lands A2, the contact's common, and is meant for the coil.
+    text = NEVER_READ.replace('FormC("CR3")', 'SharedCommon("CR3")')
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "contacts-unused", path, CR3_LINE)
+    assert finding.message == "CR3.coil is in a row, and CR3.contact is in none"
+
+
+def test_a_device_whose_coil_is_in_no_row_is_not_reported(tmp_path: Path) -> None:
+    # Only the .pin() uses CR3. Its unconnected pins are errors of their own.
+    path, built = build_text(tmp_path, NEVER_READ.replace("with wire(LS1): load(CR3)", "load(R1)"))
+    assert found(built.findings, "unconnected-pin", path, CR3_LINE)
+    assert "contacts-unused" not in [f.code for f in built.findings]
 
 
 AI2 = '.unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'

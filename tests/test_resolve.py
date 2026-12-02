@@ -27,14 +27,18 @@ from test_build import (
     INPUT_LINKED,
     MISFIT,
     MOUNT,
+    NEVER_READ,
     OWN_HOST,
     PARALLEL,
     PORTS,
+    READ,
     RETURN_SIDE,
     ROWS,
     SERIES,
+    SEVERAL_UNREAD,
     SHIELD,
     SINGLE,
+    UNREAD,
     build_text,
     caret_text,
     codes,
@@ -247,6 +251,15 @@ ORDERS = {
             '.unused("tc[2]", "tc[3]", "tc[4]", "Common-2")',
         )
     ),
+    "coil whose contacts are never used": NEVER_READ,
+    "coil whose parts are never used": SEVERAL_UNREAD,
+    "contact that the coil's .pin() lands": NEVER_READ.replace(
+        'FormC("CR3")', 'SharedCommon("CR3")'
+    ),
+    **{
+        f"contact used or declared unused: {how}": UNREAD.format(decl=decl, rows=rows)
+        for how, (decl, rows) in READ.items()
+    },
 }
 
 
