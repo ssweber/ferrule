@@ -9,15 +9,19 @@ Someone must check each one against a datasheet before anything is built from it
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from ferrule.device import Device, Each, PartOption
+from ferrule.findings import Finding, finding, site
 from ferrule.parts import (
+    Attach,
     Contact,
+    Decl,
     Earth,
     Input,
+    Joins,
+    Jumper,
     Load,
-    Part,
     Pin,
     Port,
     Return,
@@ -26,6 +30,9 @@ from ferrule.parts import (
     Through,
     Transform,
 )
+
+if TYPE_CHECKING:
+    from ferrule.view import DeviceView
 
 _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 _TAPS = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
@@ -37,7 +44,7 @@ class Breaker(Device):
 
     poles: PartOption[Literal[1, 2, 3]] = PartOption()
 
-    def define(self) -> dict[str, Part | Pin]:
+    def define(self) -> dict[str, Decl]:
         poles: int = self.option("poles")
         # Labels for one or two poles follow the three-pole pattern. No drawing shows them.
         return {"poles": Through(*_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3)}
@@ -82,7 +89,7 @@ class Transformer(Device):
     primary: Literal[240, 480]
     secondary: Literal[24, 115]
 
-    def define(self) -> dict[str, Part | Pin]:
+    def define(self) -> dict[str, Decl]:
         high = "480v-3" if self.primary == 480 else "240v-7"
         low = "24v-3" if self.secondary == 24 else "115v-4"
         used = {"H1", "X1-1", high, low}
@@ -99,15 +106,22 @@ class Transformer(Device):
 
 @dataclass(kw_only=True)
 class Overload(Device):
-    """A motor overload relay mounted on its contactor (OL1, OL2).
+    """A motor overload relay that plugs onto its contactor's load side (OL1, OL2).
 
     The trip contact is NC on 95-96 and NO on 97-98, from the Tumbler README.
-    The PDF draws it as NC on 97-98, which is wrong.
+    The PDF draws it as NC on 97-98, which is wrong. The trip contact guards
+    the host's coil, so its NC side must be in series with that coil.
+
+    When the host sets `single_phase=True`, a jumper runs from 4T2 to the
+    host's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so
+    all three heaters carry current (design.md section 4).
     """
 
     terminals = ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "95", "96", "97", "98")
     poles = Through(*_THREE_POLES, symbol="overload", default=True)
-    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact")
+    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="host:coil")
+    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load")
+    single_phase = Jumper("4T2", "host:5L3", when="single_phase")
 
 
 @dataclass(kw_only=True)
@@ -116,7 +130,11 @@ class Contactor(Device):
 
     `aux="NO"` adds the aux contact the PDF shows, 54 to 53. The labels of an
     NC aux are unconfirmed. `single_phase=True` says a single-phase motor runs
-    through all three poles, and the build adds the jumper that implies.
+    through all three poles. The fitted overload's type declares the jumper
+    that this adds.
+
+    An overload plugs onto the load side, a motor protector links onto the
+    line side, and a coil suppressor fits across A1 and A2.
     """
 
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
@@ -124,8 +142,30 @@ class Contactor(Device):
 
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
     poles = Through(*_THREE_POLES, symbol="power_contact", default=True)
+    line = Attach("1L1", "3L2", "5L3", kind="iec-3p-line")
+    load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
+    face = Attach("A1", "A2", kind="coil")
 
-    def define(self) -> dict[str, Part | Pin]:
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Report `single_phase=True` when no fitted device adds a jumper for it."""
+        if not view.options.get("single_phase"):
+            return []
+        if any(j.when == "single_phase" for j in view.jumpers):
+            return []
+        return [
+            finding(
+                "single-phase",
+                site(
+                    view.where,
+                    "no three-pole overload is fitted to take the jumper",
+                    "single_phase=",
+                ),
+                hint="fit its overload with fitted=[...], or remove single_phase=True",
+            )
+        ]
+
+    def define(self) -> dict[str, Decl]:
         parts = super().define()
         aux = self.option("aux")
         if aux == "NO":
@@ -163,7 +203,7 @@ class Motor(Device):
     windings = Load("U", "V", "W", symbol="motor", default=True)
     earth = Earth("E")
 
-    def define(self) -> dict[str, Part | Pin]:
+    def define(self) -> dict[str, Decl]:
         parts = super().define()
         if self.speed_switch == "NO":
             parts["speed"] = Contact(no=("1", "2"), symbol="speed_switch")
@@ -233,8 +273,8 @@ class Horn(Device):
     horn = Load("A1", Return("A2"), symbol="horn")
 
 
-def _c0_10dd2e_d() -> dict[str, Part | Pin]:
-    parts: dict[str, Part | Pin] = {}
+def _c0_10dd2e_d() -> dict[str, Decl]:
+    parts: dict[str, Decl] = {}
     for n in range(1, 9):
         parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input")
     # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
@@ -245,13 +285,15 @@ def _c0_10dd2e_d() -> dict[str, Part | Pin]:
     return parts
 
 
-def _c0_04thm() -> dict[str, Part | Pin]:
-    # The three COM terminals are connected inside the module. The wiring diagram
-    # shows cable shields landed on them. A thermocouple uses only TCn+ and TCn-.
+def _c0_04thm() -> dict[str, Decl]:
+    # The wiring diagram shows cable shields landed on the three COM terminals.
+    # A thermocouple uses only TCn+ and TCn-.
     return {
         "com1": Pin("Common-1", label="Common"),
         "com2": Pin("Common-2", label="Common"),
         "com3": Pin("Common-3", label="Common"),
+        # The wiring diagram shows the three COM terminals connected inside the module.
+        "commons": Joins("Common-1", "Common-2", "Common-3"),
         **{f"tc[{n}]": Input(f"TC{n}+", f"TC{n}-", symbol="plc_analog_input") for n in range(1, 5)},
     }
 
@@ -287,9 +329,9 @@ class Click(Device):
     y = Each()
     tc = Each()
 
-    def define(self) -> dict[str, Part | Pin]:
+    def define(self) -> dict[str, Decl]:
         # The terminals come first, so the pins keep the order the drawing shows.
-        terminals: dict[str, Part | Pin] = {t: Pin(t) for t in _CLICK_TERMINALS[self.part]}
+        terminals: dict[str, Decl] = {t: Pin(t) for t in _CLICK_TERMINALS[self.part]}
         return terminals | _CLICK_PARTS[self.part]()
 
 
@@ -328,8 +370,8 @@ class RelayModule(Device):
     coil = Each()
     ch = Each()
 
-    def define(self) -> dict[str, Part | Pin]:
-        parts: dict[str, Part | Pin] = {}
+    def define(self) -> dict[str, Decl]:
+        parts: dict[str, Decl] = {}
         for n in range(1, 5):
             parts[f"coil[{n}]"] = Load(str(4 + n), Return(str(n)), symbol="relay_coil")
         for n in range(1, 5):

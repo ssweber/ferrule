@@ -49,12 +49,17 @@ from ferrule.findings import Finding as Finding
 from ferrule.findings import RecordError as RecordError
 from ferrule.findings import UnknownName as UnknownName
 from ferrule.findings import Where as Where
+from ferrule.findings import finding as finding
+from ferrule.findings import site as site
 from ferrule.grammar import And, Or, Sheet, comment, load, power, sense, wire
 from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import write_lock as write_lock
+from ferrule.parts import Attach as Attach
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Earth, Return, Shield, Supply
 from ferrule.parts import Input as Input
+from ferrule.parts import Joins as Joins
+from ferrule.parts import Jumper as Jumper
 from ferrule.parts import Load as Load
 from ferrule.parts import Pin as Pin
 from ferrule.parts import Port as Port
@@ -63,6 +68,7 @@ from ferrule.parts import Through as Through
 from ferrule.parts import Transform as Transform
 from ferrule.project import RecordedProject as RecordedProject
 from ferrule.record import record as record
+from ferrule.view import DeviceView as DeviceView
 
 __version__ = version("ferrule")
 

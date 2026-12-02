@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ferrule.checks._common import what_at
-from ferrule.connect import is_starter
 from ferrule.findings import Finding, finding, site
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model
@@ -24,7 +23,11 @@ def device_unused(model: Model) -> list[Finding]:
 
 
 def unused_connected(model: Model) -> list[Finding]:
-    """Report each pin that `.unused()` names and a connection reaches."""
+    """Report each pin that `.unused()` names and a wire or a cable reaches.
+
+    A join inside the device puts a pin on a point with no wire to it. That
+    pin is a spare, so `.unused()` may name it.
+    """
     found = []
     for rec in model.project.devices:
         if not _checked(model, rec):
@@ -32,7 +35,7 @@ def unused_connected(model: Model) -> list[Finding]:
         for name in rec.pins:
             node = model.collected.pin(rec, name)
             decl = model.unused.get(node)
-            if decl is not None and node in model.connected:
+            if decl is not None and node in model.wired:
                 at, token = decl.places.get(name, (decl.where, f'"{name}"'))
                 found.append(
                     finding(
@@ -141,19 +144,6 @@ def fitted_location(model: Model) -> list[Finding]:
         )
         for rec in model.project.devices
         if rec.host is not None and rec.location is not rec.host.location
-    ]
-
-
-def single_phase(model: Model) -> list[Finding]:
-    """Report `single_phase=True` on a device with no three-pole overload fitted to it."""
-    return [
-        finding(
-            "single-phase",
-            site(rec.where, "no three-pole overload is fitted to take the jumper", "single_phase="),
-            hint="fit its overload with fitted=[...], or remove single_phase=True",
-        )
-        for rec in model.project.devices
-        if rec.options.get("single_phase") and not is_starter(rec)
     ]
 
 

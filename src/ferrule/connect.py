@@ -4,28 +4,32 @@
 sheet by sheet, the `.pin()` declarations and the cables, and returns the
 nodes and the connections between them. A node is a device pin, a rail, or
 the name of a labelled supply output. A connection joins two nodes and says
-what asked for it: a row, a `.pin()`, a supplied link, mounting, or a device
-option such as `single_phase=True`.
+what asked for it: a row, a `.pin()`, a supplied link, mounting, a jumper
+that a device type declares, or pins that a type joins inside the device.
+
+Everything that one kind of device does comes from its type's declarations:
+attachment points (`Attach`), jumpers (`Jumper`) and joined pins (`Joins`).
+The pass reads them the same way for every type.
 
 Collecting joins nothing and decides nothing about points. The order of the
 rows changes only the order of the list, which numbering and findings use.
 The pass reports the mistakes it finds while it turns rows into
-connections: a row that brings the wrong number of lines or numbers to a
-part, a number on the part that ends a row, and a jumpered `.pin()` that
-the device's links can't join.
+connections: a fitted device that fits no attachment point of its host, a
+row that brings the wrong number of lines or numbers to a part, a number on
+the part that ends a row, and a jumpered `.pin()` that the device's links
+can't join.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ferrule.declare import Rail
-from ferrule.device import default_part
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
-from ferrule.parts import Load, Part, Through
+from ferrule.parts import HOST, Attach, Jumper, Load, Part, Pin, Through, pins_named
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -39,7 +43,7 @@ from ferrule.project import (
 )
 
 NodeKind = Literal["pin", "rail", "supply"]
-Kind = Literal["row", "or", "supply", "pin", "feed", "link", "mount", "jumper"]
+Kind = Literal["row", "or", "supply", "pin", "feed", "link", "mount", "jumper", "join"]
 
 DRAWN: frozenset[Kind] = frozenset({"row", "or", "supply", "mount", "jumper"})
 """The kinds of connection that the drawing makes itself, as opposed to a `.pin()`."""
@@ -87,8 +91,10 @@ class Connection:
     - `"pin"`: a `.pin()` connects a pin to its point.
     - `"feed"` and `"link"`: a `jumpered=True` declaration's feed wire, and a
       supplied link between two adjacent pins.
-    - `"mount"`: a fitted device's input sits on its host's output.
-    - `"jumper"`: a jumper that a device option adds, such as `single_phase=True`.
+    - `"mount"`: fitting joins a pin of an attachment point to its host's.
+    - `"jumper"`: a jumper that a device type declares (`Jumper`).
+    - `"join"`: two pins that a device type lists in a `Joins`. The resolver
+      decides whether it stands.
 
     A wire runs from `a` to `b`. `order` is the position in source order.
     `decl` is the `.pin()` that asked for a pin, feed or link connection.
@@ -134,19 +140,38 @@ class Run:
     order: int
 
 
+@dataclass(frozen=True, eq=False)
+class AddedJumper:
+    """A jumper that a device type declares, with the nodes of its two ends.
+
+    `device` declares it, and `name` is its attribute on the type. `owner`
+    is the device whose option `when` reads, the host of `device`.
+    """
+
+    device: DeviceRec
+    name: str
+    jumper: Jumper
+    a: int
+    b: int
+    owner: DeviceRec | None
+
+
 @dataclass
 class Collected:
     """Everything the first pass collected.
 
     `pins` maps a device and pin name to its node. `bound` lists each name
     that `as` gave a line, with the node of that line. `uses` lists the
-    Through parts that rows use, in source order. `used` holds the ids of the
+    Through parts that rows use, in source order, and `endpoints` the parts
+    that a `load()` or `sense()` ends a row on. `used` holds the ids of the
     devices that a row, a `.pin()`, a cable or mounting uses. `ports` holds
     the pin nodes that a cable joins. `unresolved` holds the pin nodes next to
     a part that the pass could not resolve, so that one mistake is not
     reported again as unconnected pins. `earth` holds the nodes of the rails
     declared with `earth=True`. `effective` maps a declaration's id to the
     pins it connects once labels have overridden its pin functions.
+    `jumpers` lists the jumpers that the build adds, and `fits` holds the ids
+    of the fitted devices that fit their host.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -156,11 +181,14 @@ class Collected:
     runs: list[Run] = field(default_factory=list)
     bound: list[tuple[Point, int]] = field(default_factory=list)
     uses: list[Element] = field(default_factory=list)
+    endpoints: list[Element] = field(default_factory=list)
     used: set[int] = field(default_factory=set)
     ports: set[int] = field(default_factory=set)
     unresolved: set[int] = field(default_factory=set)
     earth: set[int] = field(default_factory=set)
     effective: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    jumpers: list[AddedJumper] = field(default_factory=list)
+    fits: set[int] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
 
     def pin(self, rec: DeviceRec, name: str) -> int:
@@ -187,8 +215,16 @@ class _Collector:
         self.order = 0
         self.lines: dict[int, list[_Line]] = {}
         self.supplies: dict[tuple[int, str], int] = {}
-        self.jumpers: dict[int, tuple[int, int]] = {}
         self.pending: list[tuple[_Item, list[_Line], str | None]] = []
+        # `unlisted` lists the added jumpers whose wire no row has listed yet.
+        # `jumpered` maps each end of an added jumper to its other ends.
+        # `optional` lists the jumpers that each unset option would add.
+        self.unlisted: list[AddedJumper] = []
+        self.jumpered: dict[int, list[int]] = {}
+        self.optional: dict[tuple[int, str], list[AddedJumper]] = {}
+        self.mounted: dict[int, list[int]] = {}
+        self.pole_out: dict[int, int | None] = {}
+        self.pole_links: list[tuple[int, int]] = []
         out = self.out
         for rec in project.devices:
             sources = {
@@ -208,6 +244,15 @@ class _Collector:
                 out.earth.add(self.rails[id(rail)])
         for decl in project.pin_decls:
             out.effective[id(decl)] = effective_pins(project, decl)
+        for rec in project.devices:
+            for part in rec.parts.values():
+                if isinstance(part, Through):
+                    for a, b in part.poles:
+                        node = out.pin(rec, a.name)
+                        # A pin that starts two poles, such as a form C common, leads nowhere certain.
+                        known = node in self.pole_out
+                        self.pole_out[node] = None if known else out.pin(rec, b.name)
+                        self.pole_links.append((node, out.pin(rec, b.name)))
         self.declared = {
             (id(decl.device), name)
             for decl in project.pin_decls
@@ -223,10 +268,11 @@ class _Collector:
             self._body(sheet.body, [])
         self._drain()
         self.sheet = None
-        for host, (a, b) in self.jumpers.items():
-            # No row uses the starter, so the jumper is listed with its declaration.
-            rec = next(d for d in project.devices if id(d) == host)
-            self._connect("jumper", a, b, rec.where)
+        for added in self.unlisted:
+            # No row uses the jumpered parts, so the jumper is listed with the
+            # declaration of the device whose option adds it.
+            self._connect("jumper", added.a, added.b, (added.owner or added.device).where)
+        self.unlisted = []
         for decl in project.pin_decls:
             self._declaration(decl)
         for cable in project.cables:
@@ -235,6 +281,10 @@ class _Collector:
                     self.out.used.add(id(end.device))
                     for name in end.device.parts[end.part].pin_names:
                         self.out.ports.add(self.out.pin(end.device, name))
+        for rec in project.devices:
+            for group in rec.joins:
+                for a, b in zip(group, group[1:], strict=False):
+                    self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
@@ -285,25 +335,131 @@ class _Collector:
     def _unresolved(self, nodes: Sequence[_Line]) -> None:
         self.out.unresolved.update(n for n in nodes if n is not None)
 
-    # ── mounting ────────────────────────────────────────────────────────
+    # ── mounting and jumpers ────────────────────────────────────────────
 
     def _mount(self) -> None:
-        """Connect each fitted device's pole inputs to its host's pole outputs."""
+        """Join each fitted device to its host, and find the jumpers that the types add."""
         out = self.out
         for rec in self.project.devices:
             host = rec.host
             if host is None:
                 continue
-            pairs = mount_pairs(host, rec)
-            if not pairs:
+            pairs = self._fit(host, rec)
+            if pairs is None:
+                # The misfit finding covers the device, so it is not reported as unused too.
+                out.used.add(id(rec))
                 continue
-            out.used.add(id(rec))
+            out.fits.add(id(rec))
+            if pairs:
+                out.used.add(id(rec))
             for host_pin, pin in pairs:
-                self._connect("mount", out.pin(host, host_pin), out.pin(rec, pin), rec.where)
-            jumper = single_phase_jumper(host, rec)
-            if jumper is not None:
-                (fitted, a), (owner, b) = jumper
-                self.jumpers[id(host)] = (out.pin(fitted, a), out.pin(owner, b))
+                a, b = out.pin(host, host_pin), out.pin(rec, pin)
+                self._connect("mount", a, b, rec.where)
+                self.mounted.setdefault(a, []).append(b)
+                self.mounted.setdefault(b, []).append(a)
+        for rec in self.project.devices:
+            for name, jumper in rec.jumpers.items():
+                self._jumper(rec, name, jumper)
+
+    def _fit(self, host: DeviceRec, rec: DeviceRec) -> list[tuple[str, str]] | None:
+        """Return the (host pin, fitted pin) pairs that fitting *rec* to *host* joins.
+
+        Return None, and report it, when no attachment point of *rec* fits
+        one of *host*'s, or when the two types fit in more than one way.
+        """
+        matches = [
+            (mine, theirs)
+            for mine in rec.attach.values()
+            for theirs in host.attach.values()
+            if mine.kind == theirs.kind
+        ]
+        token = py_name(rec.tag)
+        if len(matches) == 1 and _fits(*matches[0]):
+            mine, theirs = matches[0]
+            if not mine.pins or not theirs.pins:
+                # An attachment point with no pins fits mechanically.
+                return []
+            return list(zip(theirs.pins, mine.pins, strict=True))
+        if not matches:
+            label = f"fits no attachment point of {host.tag}"
+            kinds = _kinds(rec.attach.values())
+            if kinds:
+                hint = (
+                    f"remove {rec.tag} from fitted=, or fit it to a device with an attachment "
+                    f"point of kind {kinds}"
+                )
+            else:
+                hint = (
+                    f"remove {rec.tag} from fitted= and wire it in rows, because {rec.type} has "
+                    "no attachment point"
+                )
+        elif len(matches) > 1:
+            label = f"fits {host.tag} in {len(matches)} ways"
+            hint = (
+                f"change the kinds so that one attachment point of {rec.type} matches one of "
+                f"{host.type}"
+            )
+        else:
+            mine, theirs = matches[0]
+            label = (
+                f"{mine.kind} has {len(mine.pins)} pins on {rec.tag} and "
+                f"{len(theirs.pins)} on {host.tag}"
+            )
+            hint = f"list the same number of pins in both {mine.kind} attachment points"
+        self._report("fitted-misfit", site(host.where, label, token), hint=hint)
+        return None
+
+    def _jumper(self, rec: DeviceRec, name: str, jumper: Jumper) -> None:
+        """Note *jumper* of *rec*: added, waiting for its option, or impossible here.
+
+        A jumper that an option adds needs a host that declares the option.
+        A device that is not fitted, such as an overload on its own base, gets
+        no such jumper. A host whose type has no such option has it off.
+        """
+        out = self.out
+        owner = rec.host if id(rec) in out.fits else None
+        if jumper.when is not None and (owner is None or jumper.when not in owner.options):
+            return
+        on = jumper.when is None or bool(owner and owner.options.get(jumper.when))
+        ends: list[int] = []
+        for end in jumper.ends:
+            device, key = (owner, end[len(HOST) :]) if end.startswith(HOST) else (rec, end)
+            if device is None:
+                return
+            named = pins_named(device.parts, device.pins, key)
+            if len(named) != 1:
+                if on and not named:
+                    self._report(
+                        "fitted-misfit",
+                        site(
+                            device.where,
+                            f"{device.tag} has no pin {key} for the jumper of {rec.tag}",
+                            py_name(rec.tag),
+                        ),
+                        hint=f"remove {rec.tag} from fitted=, or fit it to a device with a pin "
+                        f"{key}",
+                    )
+                elif on:
+                    self._report(
+                        "fitted-misfit",
+                        site(
+                            device.where,
+                            f"{key} names {len(named)} pins of {device.tag}, and the jumper of "
+                            f"{rec.tag} lands on one",
+                            py_name(rec.tag),
+                        ),
+                        hint=f"name one pin of {device.tag} in {rec.type}.{name}",
+                    )
+                return
+            ends.append(out.pin(device, named[0]))
+        added = AddedJumper(rec, name, jumper, ends[0], ends[1], owner)
+        if not on and owner is not None and jumper.when is not None:
+            self.optional.setdefault((id(owner), jumper.when), []).append(added)
+            return
+        out.jumpers.append(added)
+        self.unlisted.append(added)
+        self.jumpered.setdefault(added.a, []).append(added.b)
+        self.jumpered.setdefault(added.b, []).append(added.a)
 
     # ── rows ────────────────────────────────────────────────────────────
 
@@ -426,23 +582,14 @@ class _Collector:
         if not poles:
             return self._fail(el, part, lines, len(lines))
         out.uses.append(el)
-        n = len(poles)
-        role = single_phase_role(rec, el)
-        takes = 2 if role is not None else n
-        if len(lines) != takes and not _any_dead(lines):
-            self._line_count(el, part, takes, len(lines), role)
-            return self._fail(el, part, lines, takes)
-        if role is not None:
-            # Line 2 runs through pole 2, the jumper, and pole 3.
-            land, leave = [0, 1], ([0, 1] if role == "host" else [0, 2])
-            jumper = self.jumpers.pop(id(rec), None)
-            if jumper is not None:
-                self._connect("jumper", *jumper, el.where)
-        else:
-            land = leave = list(range(n))
         if part.symmetric:
             poles = [self._fed_side(rec, pole) for pole in poles]
-        for line, i in zip(lines, land, strict=False):
+        routes, via = self._routes(rec, poles, self.jumpered)
+        takes = len(routes)
+        if len(lines) != takes and not _any_dead(lines):
+            self._line_count(el, part, takes, len(lines), via, poles)
+            return self._fail(el, part, lines, takes)
+        for line, (i, _) in zip(lines, routes, strict=False):
             into = poles[i][0].name
             node = out.pin(rec, into)
             if line is None:
@@ -450,7 +597,8 @@ class _Collector:
             else:
                 fed = part.symmetric and (id(rec), into) in self.declared
                 self._connect("row", line, node, el.where, fed=fed, element=el)
-        ends: list[_Line] = [out.pin(rec, poles[i][1].name) for i in leave]
+        self._list_jumpers(rec, part, el.where)
+        ends: list[_Line] = [end for _, end in routes]
         if _any_dead(lines):
             self._unresolved(ends)
             return [None for _ in ends]
@@ -459,6 +607,72 @@ class _Collector:
                 if node is not None:
                     self._label(node, label, el.where)
         return ends
+
+    def _routes(
+        self, rec: DeviceRec, poles: Sequence[tuple[Pin, Pin]], jumpered: dict[int, list[int]]
+    ) -> tuple[list[tuple[int, int]], list[AddedJumper]]:
+        """Return the lines that *poles* take, and the added jumpers that link their inputs.
+
+        Jumpers, mounting and the poles of every device link pins. The inputs
+        of *poles* that these links connect take one line between them. The
+        line lands on the first of those inputs. Each line is the index of
+        that input's pole, and the node where the line leaves the part.
+        """
+        out = self.out
+        ins = [out.pin(rec, a.name) for a, _ in poles]
+        own = {out.pin(rec, a.name): out.pin(rec, b.name) for a, b in poles}
+        links = [
+            *self.pole_links,
+            *own.items(),
+            *((a, b) for a, ends in jumpered.items() for b in ends),
+            *((a, b) for a, ends in self.mounted.items() for b in ends),
+        ]
+        group = _groups(links)
+        started: set[int] = set()
+        routes: list[tuple[int, int]] = []
+        for index, start in enumerate(ins):
+            if group(start) in started:
+                continue
+            started.add(group(start))
+            routes.append((index, self._exit(start, own, jumpered)))
+        used = [
+            j for j in self.out.jumpers if j.b in jumpered.get(j.a, ()) and group(j.a) in started
+        ]
+        return routes, used
+
+    def _exit(self, start: int, own: dict[int, int], jumpered: dict[int, list[int]]) -> int:
+        """Return the output where a line that lands on *start* leaves the part.
+
+        The line runs through the pole of *start*. From an output that a jumper
+        or mounting joins to another pin, it runs on through the pole of that
+        pin. It leaves at an output of the part that no jumper joins, or where
+        the path stops.
+        """
+        outs = set(own.values())
+        seen = {start}
+        node = own[start]
+        while not (node in outs and node not in jumpered):
+            if node in jumpered:
+                nxt: int | None = jumpered[node][0]
+            else:
+                nxt = next(iter(self.mounted.get(node, ())), None)
+            if nxt is None or nxt in seen:
+                break
+            seen.add(nxt)
+            after = own.get(nxt) if nxt in own else self.pole_out.get(nxt)
+            if after is None:
+                # A jumper between two outputs of the part leaves the line where it is.
+                node = node if nxt in outs else nxt
+                break
+            node = after
+        return node
+
+    def _list_jumpers(self, rec: DeviceRec, part: Part, where: Where) -> None:
+        """List the jumpers on *part*'s pins that are not listed yet, with this row."""
+        pins = {self.out.pin(rec, name) for name in part.pin_names}
+        for added in [j for j in self.unlisted if j.a in pins or j.b in pins]:
+            self.unlisted.remove(added)
+            self._connect("jumper", added.a, added.b, where)
 
     def _fed_side(self, rec: DeviceRec, pole: tuple[Any, Any]) -> tuple[Any, Any]:
         """Return the pole with its fed side first: the side that a `.pin()` connects."""
@@ -485,9 +699,10 @@ class _Collector:
                 "in power()",
             )
         if len(lines) != len(ins) and not _any_dead(lines):
-            self._line_count(el, part, len(ins), len(lines), None)
+            self._line_count(el, part, len(ins), len(lines))
             self._fail(el, part, lines, 0)
             return
+        self.out.endpoints.append(el)
         for line, name in zip(lines, ins, strict=False):
             node = self.out.pin(rec, name)
             if line is None:
@@ -526,22 +741,50 @@ class _Collector:
                 self.out.bound.append((point, line))
 
     def _line_count(
-        self, el: Element, part: Part, takes: int, given: int, role: str | None
+        self,
+        el: Element,
+        part: Part,
+        takes: int,
+        given: int,
+        via: Sequence[AddedJumper] = (),
+        poles: Sequence[tuple[Pin, Pin]] = (),
     ) -> None:
         rec = el.device
         name = py_name(rec.tag)
-        what = f"{takes} poles" if isinstance(part, Through) else f"{takes} lines"
-        label = f"takes {what}, and the row brings {given} lines"
-        if role is not None:
-            label = f"single-phase starter takes 2 lines, and the row brings {given}"
-            hint = "start the row from two lines, such as power(L1, N)"
-        elif given == 2 and takes == 3 and is_starter(rec):
+        lines = _count(takes, "line")
+        what = _count(takes, "pole") if isinstance(part, Through) else lines
+        label = f"takes {what}, and the row brings {_count(given, 'line')}"
+        hint = f"start the row from {lines}, or use a part of {name} that takes {given}"
+        options = [j.jumper.when for j in via if j.jumper.when is not None]
+        option = self._option_for(rec, poles, given)
+        if options:
+            label = f"takes {lines} with {options[0]}=True, and the row brings {given}"
+            hint = f"start the row from {lines}, or remove {options[0]}=True"
+        elif via:
+            label = f"takes {lines} through its jumpers, and the row brings {given}"
+            hint = f"start the row from {lines}"
+        elif option is not None:
+            load = option.replace("_", "-")
             hint = (
-                f'for a single-phase motor, declare {rec.type}("{rec.tag}", ..., single_phase=True)'
+                f"start the row from {lines}, or, for a {load} load, declare "
+                f'{rec.type}("{rec.tag}", ..., {option}=True)'
             )
-        else:
-            hint = f"start the row from {takes} lines, or use a part of {name} that takes {given}"
         self._report("line-count", site(el.where, label), hint=hint)
+
+    def _option_for(
+        self, rec: DeviceRec, poles: Sequence[tuple[Pin, Pin]], given: int
+    ) -> str | None:
+        """Return an option of *rec* whose jumpers would make *poles* take *given* lines."""
+        for (owner, option), added in self.optional.items():
+            if owner != id(rec) or not poles:
+                continue
+            jumpered = {node: list(ends) for node, ends in self.jumpered.items()}
+            for j in added:
+                jumpered.setdefault(j.a, []).append(j.b)
+                jumpered.setdefault(j.b, []).append(j.a)
+            if len(self._routes(rec, poles, jumpered)[0]) == given:
+                return option
+        return None
 
     def _label_count(self, el: Element, lines: int) -> bool:
         if not el.labels or len(el.labels) == lines:
@@ -668,57 +911,36 @@ def effective_pins(project: RecordedProject, decl: PinDecl) -> tuple[str, ...]:
     return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labelled)
 
 
-def wire_part(rec: DeviceRec) -> Through | None:
-    """Return the part that a bare device name means in `wire()`, if it is a plain Through part."""
-    name = default_part(rec, "wire")
-    part = rec.parts.get(name) if name else None
-    return part if isinstance(part, Through) and not part.nc else None
+def _groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
+    """Return a function that maps a node to the first node of the group that *links* join."""
+    parent: dict[int, int] = {}
+
+    def find(node: int) -> int:
+        parent.setdefault(node, node)
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    for a, b in links:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+    return find
 
 
-def mount_pairs(host: DeviceRec, rec: DeviceRec) -> list[tuple[str, str]]:
-    """Return each (host output, fitted input) pair that mounting *rec* on *host* joins.
-
-    The list is empty unless both devices' wire parts have the same number of poles.
-    """
-    host_part, part = wire_part(host), wire_part(rec)
-    if host_part is None or part is None or len(host_part.poles) != len(part.poles):
-        return []
-    return [
-        (out.name, into.name)
-        for (_, out), (into, _) in zip(host_part.poles, part.poles, strict=True)
-    ]
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def is_starter(host: DeviceRec) -> bool:
-    """Say whether *host* has a three-pole device fitted on its three poles."""
-    return any(len(mount_pairs(host, rec)) == 3 for rec in host.fitted)
+def _fits(mine: Attach, theirs: Attach) -> bool:
+    """Say whether two attachment points of one kind can join, pin for pin or mechanically."""
+    return not mine.pins or not theirs.pins or len(mine.pins) == len(theirs.pins)
 
 
-def single_phase_jumper(
-    host: DeviceRec, rec: DeviceRec
-) -> tuple[tuple[DeviceRec, str], tuple[DeviceRec, str]] | None:
-    """Return the ends of the jumper that `single_phase=True` adds, or None.
-
-    The jumper runs from the fitted device's second output to the host's third input.
-    """
-    host_part, part = wire_part(host), wire_part(rec)
-    if not host.options.get("single_phase") or host_part is None or part is None:
-        return None
-    if len(mount_pairs(host, rec)) != 3:
-        return None
-    return (rec, part.poles[1][1].name), (host, host_part.poles[2][0].name)
-
-
-def single_phase_role(rec: DeviceRec, el: Element) -> str | None:
-    """Return "host" or "fitted" when *el* is the wire part of a single-phase starter."""
-    if el.part != default_part(rec, "wire"):
-        return None
-    if rec.options.get("single_phase") and is_starter(rec):
-        return "host"
-    host = rec.host
-    if host is not None and host.options.get("single_phase") and is_starter(host):
-        return "fitted"
-    return None
+def _kinds(points: Any) -> str:
+    kinds = list(dict.fromkeys(point.kind for point in points))
+    return " or ".join(kinds)
 
 
 def is_supply(rec: DeviceRec) -> bool:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.lock import lock_layout
 from ferrule.checks.names import (
     lock_contradicts,
@@ -26,7 +27,6 @@ from ferrule.checks.pins import (
     device_unused,
     fitted_location,
     link_left_out,
-    single_phase,
     unconnected_pins,
     unused_connected,
 )
@@ -35,6 +35,7 @@ from ferrule.checks.points import (
     conflicting_pins,
     earth_bonds,
     earth_on_supply,
+    joined_apart,
     on_earth_rail,
     two_sources,
 )
@@ -45,9 +46,10 @@ Check = Callable[[Model], list[Finding]]
 
 CHECKS: tuple[Check, ...] = (
     fitted_location,
-    single_phase,
+    device_rules,
     contact_twice,
     conflicting_pins,
+    joined_apart,
     lock_stale,
     two_names,
     number_on_rail,
@@ -61,6 +63,7 @@ CHECKS: tuple[Check, ...] = (
     earth_on_supply,
     earth_bonds,
     bypassed,
+    unguarded,
     device_unused,
     unused_connected,
     unconnected_pins,

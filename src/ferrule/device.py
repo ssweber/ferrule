@@ -28,13 +28,28 @@ import typing
 import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
-from typing import Any, ClassVar, Generic, Literal, Self, TypeVar, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar, overload
 
 from ferrule.context import current, user_frame, where
-from ferrule.findings import RecordError, UnknownName, Where, site
+from ferrule.findings import Finding, RecordError, UnknownName, Where, site
 from ferrule.names import call_node, node_where
-from ferrule.parts import Part, Pin, PinFunction, PinLike, Through
+from ferrule.parts import (
+    HOST,
+    Attach,
+    Decl,
+    Joins,
+    Jumper,
+    Part,
+    Pin,
+    PinFunction,
+    PinLike,
+    Through,
+    pins_named,
+)
 from ferrule.project import DeviceRec, Element, PinDecl, RecordedProject, UnusedDecl, Verb, py_name
+
+if TYPE_CHECKING:
+    from ferrule.view import DeviceView
 
 ROLES: dict[Verb, tuple[str, ...]] = {
     "wire": ("Through",),
@@ -193,7 +208,8 @@ class Device:
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
     supplied jumpers can join, and `drawn_as = "block"` for a device drawn as
-    one block with every terminal.
+    one block with every terminal. A rule that no flag on a part covers is a
+    `check(view)` static method.
     """
 
     tag: str
@@ -206,16 +222,22 @@ class Device:
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[str | None] = None
-    _class_defs: ClassVar[dict[str, Part | Pin]] = {}
+    _class_defs: ClassVar[dict[str, Decl]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         defs = dict(cls._class_defs)
         for name, value in vars(cls).items():
-            if isinstance(value, Part | Pin | Each):
+            if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins):
                 _check_part_name(cls, name)
-            if isinstance(value, Part | Pin):
+            if isinstance(value, Part | Pin | Attach | Jumper | Joins):
                 defs[name] = value
+        rule = vars(cls).get("check")
+        if rule is not None and not isinstance(rule, staticmethod):
+            raise TypeError(
+                f"{cls.__name__}.check: declare it with @staticmethod. A rule reads only the "
+                "view that the build passes to it."
+            )
         cls._class_defs = defs
 
     def __post_init__(self) -> None:
@@ -232,7 +254,7 @@ class Device:
             )
         options = {f.name: self.option(f.name) for f in fields(self) if f.name not in _BASE_FIELDS}
         _check_literals(self, options, at)
-        parts, pins = _assemble(cls, self.define(), tuple(self.terminals))
+        parts, pins, attach, jumpers, joins = _assemble(cls, self.define(), tuple(self.terminals))
         self._parts = parts
         self._pins = pins
         rec = DeviceRec(
@@ -248,6 +270,10 @@ class Device:
             links=cls.links,
             drawn_as=cls.drawn_as,
             where=at,
+            attach=attach,
+            jumpers=jumpers,
+            joins=joins,
+            check=cls.check,
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -283,13 +309,25 @@ class Device:
                 break
         project.devices.append(rec)
 
-    def define(self) -> dict[str, Part | Pin]:
-        """Return the parts and lone pins of this device, in drawing order.
+    def define(self) -> dict[str, Decl]:
+        """Return the parts, lone pins, attachment points, jumpers and joins of this device.
 
-        The default returns the class attributes. Override it when the parts
-        depend on the declaration's options, and start from `super().define()`.
+        Parts and pins come in drawing order. The default returns the class
+        attributes. Override it when the parts depend on the declaration's
+        options, and start from `super().define()`.
         """
         return dict(self._class_defs)
+
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Return the findings of the rules that belong to this type of device.
+
+        The build calls it for each device once the model is resolved. *view*
+        is read-only. It holds the device's pins and the points they are on,
+        the rows that use its parts, and its host and fitted devices. Override
+        it with a static method. The default has no rules.
+        """
+        return []
 
     def option(self, name: str) -> Any:
         """Return the value the declaration gave option *name*.
@@ -456,13 +494,9 @@ class Device:
         return [(n, False) for n in self._names(key, at)]
 
     def _names(self, key: str, at: Where) -> list[str]:
-        if key in self._pins:
-            return [key]
-        if key in self._parts:
-            return list(self._parts[key].pin_names)
-        labelled = [n for n, p in self._pins.items() if p.label == key]
-        if labelled:
-            return labelled
+        named = pins_named(self._parts, self._pins, key)
+        if named:
+            return named
         m = _RANGE.match(key)
         if m and m[3] in ("", m[1]) and int(m[2]) <= int(m[4]):
             return [
@@ -700,11 +734,24 @@ def _literal_values(hint: Any) -> tuple[Any, ...] | None:
 
 
 def _assemble(
-    cls: type[Device], defs: dict[str, Part | Pin], terminals: tuple[PinLike, ...]
-) -> tuple[dict[str, Part], dict[str, Pin]]:
-    """Return the parts and the pins in drawing order, checking the type as it goes."""
+    cls: type[Device], defs: dict[str, Decl], terminals: tuple[PinLike, ...]
+) -> tuple[
+    dict[str, Part],
+    dict[str, Pin],
+    dict[str, Attach],
+    dict[str, Jumper],
+    tuple[tuple[str, ...], ...],
+]:
+    """Return the parts, the pins in drawing order, the attachment points, the jumpers and the joins.
+
+    Raise TypeError when the type contradicts itself, such as an attachment
+    point on a pin that the type does not have.
+    """
     pins: dict[str, Pin] = {}
     parts: dict[str, Part] = {}
+    attach: dict[str, Attach] = {}
+    jumpers: dict[str, Jumper] = {}
+    joins: dict[str, Joins] = {}
 
     def add(pin: Pin) -> None:
         old = pins.get(pin.name)
@@ -729,8 +776,17 @@ def _assemble(
                 add(pin)
         elif isinstance(item, Pin):
             add(item)
+        elif isinstance(item, Attach):
+            attach[name] = item
+        elif isinstance(item, Jumper):
+            jumpers[name] = item
+        elif isinstance(item, Joins):
+            joins[name] = item
         else:
-            raise TypeError(f"{cls.__name__}.define(): {name} is not a Part or a Pin.")
+            raise TypeError(
+                f"{cls.__name__}.define(): {name} is not a Part, a Pin, an Attach, a Jumper "
+                "or a Joins."
+            )
     if terminals:
         order = [t if isinstance(t, Pin) else Pin(str(t)) for t in terminals]
         names = [t.name for t in order]
@@ -747,7 +803,42 @@ def _assemble(
                 f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
                 "Mark at most one."
             )
-    return parts, pins
+    for name, point in attach.items():
+        _known(cls, name, point.pins, pins)
+    for name, group in joins.items():
+        _known(cls, name, group.pins, pins)
+    for name, part in parts.items():
+        guards = part.guards
+        if guards is not None and not guards.startswith(HOST):
+            if not pins_named(parts, pins, guards):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
+                )
+    own = {f.name for f in fields(cls)}
+    for name, jumper in jumpers.items():
+        for end in jumper.ends:
+            if end.startswith(HOST):
+                continue
+            named = pins_named(parts, pins, end)
+            if not named:
+                raise TypeError(f"{cls.__name__}.{name}: the type has no pin, label or part {end}.")
+            if len(named) > 1:
+                raise TypeError(
+                    f"{cls.__name__}.{name}: {end} names {len(named)} pins. A jumper end is one pin."
+                )
+        if jumper.when in own:
+            raise TypeError(
+                f"{cls.__name__}.{name}: when={jumper.when!r} names an option of "
+                f"{cls.__name__}. A jumper's when= must name an option of the host that "
+                f"{cls.__name__} is fitted to."
+            )
+    return parts, pins, attach, jumpers, tuple(group.pins for group in joins.values())
+
+
+def _known(cls: type, what: str, names: Sequence[str], pins: Mapping[str, Pin]) -> None:
+    unknown = [n for n in names if n not in pins]
+    if unknown:
+        raise TypeError(f"{cls.__name__}.{what}: the type has no pin {', '.join(unknown)}.")
 
 
 def default_part(rec: DeviceRec, verb: Verb) -> str | None:
