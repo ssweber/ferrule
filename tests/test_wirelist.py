@@ -204,10 +204,10 @@ def test_tumbler_spares(built: BuiltProject) -> None:
 
 def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     rows = wire_list(built)
-    assert rows[0] == ("L1", "L1", "C1:1L1", "AC Power", "tumbler.py:88")
-    assert ("27", "TS2:2", "R3:A1", "Burner Loop", "tumbler.py:138") in rows
+    assert rows[0] == ("L1", "L1", "C1:1L1", "AC Power", "tumbler.py:92")
+    assert ("27", "TS2:2", "R3:A1", "Burner Loop", "tumbler.py:142") in rows
     # A wire that a declaration asks for has no sheet.
-    assert ("PE", "PE", "PWS1:PE", "", "tumbler.py:27") in rows
+    assert ("PE", "PE", "PWS1:PE", "", "tumbler.py:31") in rows
     text = wire_list_csv(built)
     assert text.splitlines()[0] == ",".join(COLUMNS)
     assert len(text.splitlines()) == len(rows) + 1

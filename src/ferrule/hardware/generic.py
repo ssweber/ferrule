@@ -1,27 +1,27 @@
-"""Device types for the devices in the Tumbler package.
+"""Generic device types: a breaker, a contactor, an overload and the like.
 
-Terminals are listed in the order the Tumbler PDF draws them, unless a
-comment names another source. A label that the PDF, `examples/tumbler/tumbler.py`,
-its README and the design documents don't show is marked `confirmed=False`.
-Someone must check each one against a datasheet before anything is built from it.
+A type lives here when many makers build the device that it describes.
+`RelayModule` is here too, because nothing in this repo names the maker of
+the RS4N-DE.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
-from ferrule.device import Device, Each, PartOption
-from ferrule.findings import Finding, finding, site
-from ferrule.parts import (
+from ferrule import (
     Attach,
     Contact,
     Decl,
+    Device,
+    DeviceView,
+    Each,
     Earth,
-    Input,
-    Joins,
+    Finding,
     Jumper,
     Load,
+    PartOption,
     Pin,
     Port,
     Return,
@@ -29,10 +29,29 @@ from ferrule.parts import (
     Supply,
     Through,
     Transform,
+    finding,
+    site,
 )
 
-if TYPE_CHECKING:
-    from ferrule.view import DeviceView
+__all__ = [
+    "HMI",
+    "Breaker",
+    "Contactor",
+    "ControlRelay",
+    "Fuse",
+    "GasValve",
+    "Horn",
+    "IgnitionControl",
+    "LimitSwitch",
+    "Motor",
+    "Overload",
+    "PowerSupply",
+    "Prox3W",
+    "RelayModule",
+    "TempSwitch",
+    "Thermocouple",
+    "Transformer",
+]
 
 _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 _TAPS = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
@@ -271,68 +290,6 @@ class Horn(Device):
     """An alarm horn (AS1)."""
 
     horn = Load("A1", Return("A2"), symbol="horn")
-
-
-def _c0_10dd2e_d() -> dict[str, Decl]:
-    parts: dict[str, Decl] = {}
-    for n in range(1, 9):
-        parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input")
-    # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
-    for n in range(1, 7):
-        parts[f"y[{n}]"] = Through("V1" if n <= 4 else "V2", f"Y{n}", symbol="plc_output")
-    parts["grd"] = Earth("GRD")
-    parts["ethernet"] = Port("ETH", confirmed=False)
-    return parts
-
-
-def _c0_04thm() -> dict[str, Decl]:
-    # The wiring diagram shows cable shields landed on the three COM terminals.
-    # A thermocouple uses only TCn+ and TCn-.
-    return {
-        "com1": Pin("Common-1", label="Common"),
-        "com2": Pin("Common-2", label="Common"),
-        "com3": Pin("Common-3", label="Common"),
-        # The wiring diagram shows the three COM terminals connected inside the module.
-        "commons": Joins("Common-1", "Common-2", "Common-3"),
-        **{f"tc[{n}]": Input(f"TC{n}+", f"TC{n}-", symbol="plc_analog_input") for n in range(1, 5)},
-    }
-
-
-_CLICK_TERMINALS = {
-    # Order and groups from the CLICK C0-10DD2E-D wiring diagram.
-    "C0-10DD2E-D": (
-        "C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8",
-        "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0", "24vdc", "0V", "GRD", "ETH",
-    ),
-    # Order from the CLICK C0-04THM wiring diagram, which shows three COM terminals.
-    "C0-04THM": (
-        "Common-1", "TC1+", "TC1-", "TC2+", "TC2-",
-        "Common-2", "TC3+", "TC3-", "TC4+", "TC4-", "Common-3",
-    ),
-}  # fmt: skip
-_CLICK_PARTS = {"C0-10DD2E-D": _c0_10dd2e_d, "C0-04THM": _c0_04thm}
-
-
-@dataclass(kw_only=True)
-class Click(Device):
-    """An AutomationDirect CLICK CPU or module, chosen by `part=` (PLC1, AI2).
-
-    The PDF prints the input and output labels in lower case (x1, y1). The
-    type uses X1 and Y1, as tumbler.py writes them.
-    """
-
-    drawn_as = "block"
-    # Each type that is chosen by part number narrows `part` to the numbers it knows.
-    part: Literal["C0-10DD2E-D", "C0-04THM"]  # ty: ignore[incompatible-mutable-override]
-
-    x = Each()
-    y = Each()
-    tc = Each()
-
-    def define(self) -> dict[str, Decl]:
-        # The terminals come first, so the pins keep the order the drawing shows.
-        terminals: dict[str, Decl] = {t: Pin(t) for t in _CLICK_TERMINALS[self.part]}
-        return terminals | _CLICK_PARTS[self.part]()
 
 
 @dataclass(kw_only=True)

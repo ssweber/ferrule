@@ -65,6 +65,10 @@ class Pin:
     confirmed: bool = True
     spare: bool = False
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str):
+            _not_a_pin_name(self.function or "Pin", "Pin", (self.name,), 0)
+
     @property
     def text(self) -> str:
         """The label printed on the device."""
@@ -72,6 +76,26 @@ class Pin:
 
 
 PinLike = str | Pin
+
+
+def _not_a_pin_name(kind: str, role: str, items: Sequence[Any], index: int) -> None:
+    # The grammar imports this module, so the import waits until a mistake needs it.
+    from ferrule.grammar import part_type
+
+    part_type(kind, role, items, index)
+
+
+def _check_pins(part: Part, items: Sequence[Any], *, poles: bool = False) -> bool:
+    """Return True if each of *items* is a pin, or a pair of pins when *poles* is True.
+
+    Otherwise report the first item that is not, and return False.
+    """
+    kinds = (str, Pin, tuple) if poles else (str, Pin)
+    for index, item in enumerate(items):
+        if not isinstance(item, kinds):
+            _not_a_pin_name(type(part).__name__, part.role, items, index)
+            return False
+    return True
 
 
 def _pin(item: PinLike, confirmed: bool) -> Pin:
@@ -163,6 +187,8 @@ class Through(Part):
         confirmed: bool = True,
         guards: str | None = None,
     ) -> None:
+        if not _check_pins(self, poles, poles=True):
+            poles = ()
         self.poles = _make_poles(_poles(poles, "Through"), confirmed)
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric
@@ -232,6 +258,8 @@ class _Ends(Part):
     ) -> None:
         if not pins:
             raise TypeError(f"{type(self).__name__}: give at least one pin.")
+        if not _check_pins(self, pins):
+            pins = tuple(p if isinstance(p, str | Pin) else "?" for p in pins)
         super().__init__(
             [_pin(p, confirmed) for p in pins],
             symbol=symbol or self.default_symbol,

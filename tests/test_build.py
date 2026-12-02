@@ -73,7 +73,7 @@ def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, tumbler())
     assert [f.render(lambda _: "tumbler.py") for f in built.findings] == [
         "[link-left-out] hint\n"
-        " --> tumbler.py:45:18\n"
+        " --> tumbler.py:49:18\n"
         "  |\n"
         '  |  .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15\n'
         "  |       ^^^^^^^^^^^^^^^^^^ 15 and 16 are not jumpered together\n"
@@ -81,7 +81,7 @@ def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
         "  = hint: leave the supplied link 15-16 out when you fit the jumpers",
     ]
     assert [f.concise(lambda _: "tumbler.py") for f in built.findings] == [
-        "tumbler.py:45:18: hint[link-left-out]: 15 and 16 are not jumpered together"
+        "tumbler.py:49:18: hint[link-left-out]: 15 and 16 are not jumpered together"
     ]
     assert ferrule.new_numbers(built) == {"TS2:2": "27"}
     assert (built.project, built.numbering) == ("Tumbler", "sequential")
@@ -103,67 +103,67 @@ def test_built_project_is_plain_data(tmp_path: Path) -> None:
 # (code, line of the finding, Tumbler edits, words of the hint)
 CHECKS = [
     # Two lines into a starter whose contactor is not declared single-phase.
-    ("line-count", 88, [(87, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
+    ("line-count", 92, [(91, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
     (
         "line-count",
-        94,
-        [(94, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")],
+        98,
+        [(98, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")],
         "as NAME",
     ),
-    ("label-count", 88, [(88, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
-    ("label-endpoint", 141, [(141, "load(SV1)", 'load(SV1("x"))')], "move the number"),
-    ("contact-twice", 127, [(127, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
+    ("label-count", 92, [(92, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
+    ("label-endpoint", 145, [(145, "load(SV1)", 'load(SV1("x"))')], "move the number"),
+    ("contact-twice", 131, [(131, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
     # README: the PDF draws OL1's trip contact on 97-98, which is the NO pair.
     (
         "guard-not-in-series",
-        122,
-        [(122, '~OL1.trip("17")', 'OL1.trip("17")')],
+        126,
+        [(126, '~OL1.trip("17")', 'OL1.trip("17")')],
         "put ~OL1.trip in series with C1.coil",
     ),
     (
         "symmetric-fed",
-        122,
-        [(121, "power(AC_24V_A)", "power(DC_24V)")],
+        126,
+        [(125, "power(AC_24V_A)", "power(DC_24V)")],
         "start the row from 24vac-A",
     ),
-    ("jumper-span", 45, [(45, '("15", "14", "13")', '("15", "13")')], "add 14"),
+    ("jumper-span", 49, [(49, '("15", "14", "13")', '("15", "13")')], "add 14"),
     (
         "jumper-span",
-        44,
-        [(44, '"1..4", DC_0V, jumpered=True', '("1", "13"), DC_0V, jumpered=True')],
+        48,
+        [(48, '"1..4", DC_0V, jumpered=True', '("1", "13"), DC_0V, jumpered=True')],
         "pins that one jumper links",
     ),
-    ("linked-apart", 45, [(45, '("15", "14", "13")', '("16", "15", "14", "13")')], "leave 16 out"),
+    ("linked-apart", 49, [(49, '("15", "14", "13")', '("16", "15", "14", "13")')], "leave 16 out"),
     # A row lands 24vdc on V1, and the declaration puts V1 on 0vdc.
     (
         "pin-two-points",
-        38,
-        [(38, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')],
+        42,
+        [(42, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')],
         "remove V1 from the .pin(), or change the connection to 24vdc",
     ),
-    ("number-two-points", 106, [(106, 'LS2("2")', 'LS2("1")')], "its own number"),
-    # The caret is on DC_0V, on line 40 of the .pin() that starts on line 38.
+    ("number-two-points", 110, [(110, 'LS2("2")', 'LS2("1")')], "its own number"),
+    # The caret is on DC_0V, on line 44 of the .pin() that starts on line 42.
     (
         "earth-on-supply",
-        40,
-        [(40, "Earth:                       PE", "Earth:                       DC_0V")],
+        44,
+        [(44, "Earth:                       PE", "Earth:                       DC_0V")],
         "pin it to PE",
     ),
-    ("number-no-wire", 88, [(88, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "remove the number"),
-    ("unused-connected", 41, [(41, '.unused("X7",', '.unused("X1", "X7",')], "remove X1"),
+    ("number-no-wire", 92, [(92, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "remove the number"),
+    ("unused-connected", 45, [(45, '.unused("X7",', '.unused("X1", "X7",')], "remove X1"),
     # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
-    ("unconnected-pin", 65, [(65, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
+    ("unconnected-pin", 69, [(69, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
     # README: PLC1's GRD is unconnected on the PDF.
-    ("unconnected-pin", 37, [(40, "Earth:                       PE", "")], "PLC1.pin(Earth, PE)"),
+    ("unconnected-pin", 41, [(44, "Earth:                       PE", "")], "PLC1.pin(Earth, PE)"),
     # README: the Ethernet cable is not drawn on the PDF.
     (
         "unconnected-pin",
-        37,
-        [(82, "eth1 = Cable(", "eth1 = None and Cable(")],
+        41,
+        [(86, "eth1 = Cable(", "eth1 = None and Cable(")],
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
     # README: wire 7 into R3 has no source on the PDF. Without its row, R3:1 is unconnected.
-    ("unconnected-pin", 57, [(140, "with power(AC_24V_A):", "if False:")], 'R3.pin("1", point)'),
+    ("unconnected-pin", 61, [(144, "with power(AC_24V_A):", "if False:")], 'R3.pin("1", point)'),
 ]
 
 
@@ -181,6 +181,7 @@ def test_two_numbers_on_one_point(tmp_path: Path) -> None:
         tmp_path,
         """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V = Rail("DC_24V")
 with MAIN:
@@ -194,17 +195,17 @@ with Sheet("S"):
 """,
         "panel.py",
     )
-    finding = found(built.findings, "two-numbers", path, 11)
+    finding = found(built.findings, "two-numbers", path, 12)
     assert finding.message == "One point is numbered 2 and 1."
-    assert [f.where.line for f in finding.frames] == [11, 10]
+    assert [f.where.line for f in finding.frames] == [12, 11]
     assert "write 1 at both places" in finding.hint
 
 
 def test_device_unused(tmp_path: Path) -> None:
     path, built = build_text(
-        tmp_path, tumbler((46, "    R4   = ", "    R9 = ControlRelay('R9'); R4 = "))
+        tmp_path, tumbler((50, "    R4   = ", "    R9 = ControlRelay('R9'); R4 = "))
     )
-    finding = found(built.findings, "device-unused", path, 46)
+    finding = found(built.findings, "device-unused", path, 50)
     assert finding.message == "no row, .pin() or cable uses it"
     assert caret_text(finding) == "ControlRelay('R9')"
     assert "R9.unused()" in finding.hint
@@ -216,6 +217,7 @@ def test_fitted_location(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,
         """from ferrule import *
+from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with FIELD:
@@ -229,7 +231,7 @@ with Sheet("S"):
 """,
         "panel.py",
     )
-    finding = found(built.findings, "fitted-location", path, 5)
+    finding = found(built.findings, "fitted-location", path, 6)
     assert finding.message == "fitted to C1, which is in Main"
     assert finding.hint == "declare OL1 in the same Location block as C1"
 
@@ -238,6 +240,7 @@ with Sheet("S"):
 
 SINGLE = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
@@ -258,7 +261,7 @@ def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
     assert len(jumpers) == 1
     jumper = next(w for w in built.wires if w.kind == "jumper")
     # The jumper is listed with the row that uses the starter, and numbered in its order.
-    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", "S", 10)
+    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", "S", 11)
     assert jumper.number == "3"
     wires = {(w.start, w.end): w.number for w in built.wires}
     assert wires[("OL1:2T1", "T1:240v-7")] == "1"
@@ -267,7 +270,7 @@ def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
 
 def test_single_phase_missing_is_a_line_count_error(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, SINGLE.format(option=""), "panel.py")
-    finding = found(built.findings, "line-count", path, 10)
+    finding = found(built.findings, "line-count", path, 11)
     assert "takes 3 poles" in finding.message
     assert finding.hint == (
         'start the row from 3 lines, or, for a single-phase load, declare Contactor("C1", ..., '
@@ -280,7 +283,7 @@ def test_single_phase_without_an_overload(tmp_path: Path) -> None:
     text = text.replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)')
     path, built = build_text(tmp_path, text, "panel.py")
     # Contactor.check(view) reports it, from the check registry.
-    finding = found(built.findings, "single-phase", path, 6)
+    finding = found(built.findings, "single-phase", path, 7)
     assert finding.message == "no three-pole overload is fitted to take the jumper"
     assert caret_text(finding) == "single_phase=True"
     assert finding.hint == "fit its overload with fitted=[...], or remove single_phase=True"
@@ -293,7 +296,7 @@ def test_single_phase_with_three_lines_names_the_option(tmp_path: Path) -> None:
     )
     text = text.replace("power(L1, N)", "power(L1, L2, N)").replace('OL1("1,2")', 'OL1("1,2,3")')
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "line-count", path, 10)
+    finding = found(built.findings, "line-count", path, 11)
     assert finding.message == "takes 2 lines with single_phase=True, and the row brings 3"
     assert finding.hint == "start the row from 2 lines, or remove single_phase=True"
 
@@ -321,6 +324,7 @@ def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
 
 ROWS = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
@@ -374,7 +378,7 @@ def test_build_with_an_error_writes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "tumbler.py"
-    path.write_text(tumbler((65, ".pin(Return, DC_0V)", "")), encoding="utf-8")
+    path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", str(path)]) == 1
     assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
     out = capsys.readouterr().out
@@ -398,6 +402,7 @@ def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
     )
     (tmp_path / "panel_head.py").write_text(
         "from ferrule import *\n"
+        "from ferrule.hardware.generic import ControlRelay\n"
         'MAIN = Location("Main")\n'
         'DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")\n'
         "with MAIN:\n"
@@ -422,7 +427,7 @@ def on_rail() -> str:
 
 def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, on_rail(), "panel.py")
-    finding = found(built.findings, "number-on-rail", path, 13)
+    finding = found(built.findings, "number-on-rail", path, 14)
     assert finding.level == "warning"
     assert finding.message == "5 on a point of the rail DC_0V"
     assert finding.hint == "remove the number 5; every wire on the point carries DC_0V"
@@ -443,7 +448,7 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert data[0]["problem"] == ""
     [frame] = data[0]["frames"]
     assert (frame["line"], frame["col"], frame["label"]) == (
-        13,
+        14,
         23,
         "5 on a point of the rail DC_0V",
     )
@@ -452,7 +457,7 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert frame["caret"] == [0, 14, 3]
     assert main(["check", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].endswith(":13:23: warning[number-on-rail]: 5 on a point of the rail DC_0V")
+    assert out[0].endswith(":14:23: warning[number-on-rail]: 5 on a point of the rail DC_0V")
     assert out[-1] == "0 errors, 1 warning."
 
 
@@ -464,12 +469,12 @@ def test_check_reports_what_stops_the_recorder(
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"
-    assert out[1].endswith(":5:55")
+    assert out[1].endswith(":6:55")
     assert "9" in out[4]
     assert out[-1] == "1 error, 0 warnings."
     assert main(["check", "--json", str(path)]) == 1
     [data] = json.loads(capsys.readouterr().out)
-    assert (data["code"], data["frames"][0]["line"]) == ("unknown-pin", 5)
+    assert (data["code"], data["frames"][0]["line"]) == ("unknown-pin", 6)
     assert data["hint"]
 
 
@@ -508,7 +513,7 @@ def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
     line = len(text.splitlines()) + 1
     built = ferrule.build(ferrule.record(path))
     # The number in the row names the point. The lock's 7 stays reserved.
-    finding = found(built.findings, "lock-renumbered", path, 13)
+    finding = found(built.findings, "lock-renumbered", path, 14)
     assert finding.level == "warning"
     assert finding.message == (
         "The row numbers the point 40, and the lock numbers it 7. 7 stays unused."
@@ -598,7 +603,7 @@ def test_a_lock_value_that_is_not_a_number(tmp_path: Path) -> None:
 
 
 def declared(text: str, declaration: str) -> str:
-    """Return the drawing *text* with *declaration* on line 2, under the import."""
+    """Return the drawing *text* with *declaration* on line 2, under `from ferrule import *`."""
     return text.replace("from ferrule import *\n", f"from ferrule import *\n{declaration}\n", 1)
 
 
@@ -744,6 +749,7 @@ def test_a_lock_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
 
 MOUNT = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
@@ -784,6 +790,7 @@ def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, 
 
 MISFIT = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
@@ -798,7 +805,7 @@ with Sheet("S"):
 def test_a_fitted_device_with_no_attachment_point(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, MISFIT, "panel.py")
     assert [f.code for f in built.errors] == ["fitted-misfit"]
-    finding = found(built.findings, "fitted-misfit", path, 6)
+    finding = found(built.findings, "fitted-misfit", path, 7)
     assert finding.message == "fits no attachment point of C1"
     assert caret_text(finding) == "LS1"
     assert finding.hint == (
@@ -809,6 +816,7 @@ def test_a_fitted_device_with_no_attachment_point(tmp_path: Path) -> None:
 TYPES = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Attach, Contact, Jumper, Through
 
@@ -853,7 +861,7 @@ def test_attachment_points_with_different_pin_counts(tmp_path: Path) -> None:
         "        with wire(C1, OL1): load(MTR1)\n"
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, 35)
+    finding = found(built.findings, "fitted-misfit", path, 36)
     assert finding.message == "iec-3p-load has 2 pins on OL1 and 3 on C1"
     assert caret_text(finding) == "OL1"
     assert finding.hint == "list the same number of pins in both iec-3p-load attachment points"
@@ -862,6 +870,7 @@ def test_attachment_points_with_different_pin_counts(tmp_path: Path) -> None:
 FITS = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule import Attach, Contact, Device, Jumper, Through
 
 POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
@@ -935,6 +944,7 @@ def test_a_fitted_device_that_its_host_cannot_take(
 OWN_HOST = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule import Attach, Device, Load, Through
 
 
@@ -1006,15 +1016,15 @@ def test_a_jumper_that_a_type_declares_carries_a_line_through_two_poles(tmp_path
     _, built = build_text(tmp_path, SERIES.format(lines="DC_24V"), "panel.py")
     assert built.findings == []
     assert [(w.kind, w.number, w.start, w.end, w.line) for w in built.wires][:3] == [
-        ("wire", "DC_24V", "DC_24V", "CB1:1", 38),
-        ("jumper", "1", "CB1:2", "CB1:3", 38),
-        ("wire", "2", "CB1:4", "R1:A1", 38),
+        ("wire", "DC_24V", "DC_24V", "CB1:1", 39),
+        ("jumper", "1", "CB1:2", "CB1:3", 39),
+        ("wire", "2", "CB1:4", "R1:A1", 39),
     ]
 
 
 def test_a_row_with_a_line_for_each_jumpered_pole(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, SERIES.format(lines="L1, L2"), "panel.py")
-    finding = found(built.findings, "line-count", path, 38)
+    finding = found(built.findings, "line-count", path, 39)
     assert finding.message == "takes 1 line through its jumpers, and the row brings 2"
     assert finding.hint == "start the row from 1 line"
 
@@ -1022,6 +1032,7 @@ def test_a_row_with_a_line_for_each_jumpered_pole(tmp_path: Path) -> None:
 LINKED = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Jumper, Through
 
@@ -1069,11 +1080,11 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,
         tumbler(
-            (32, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
-            (122, ', ~OL1.trip("17")', ""),
+            (36, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
+            (126, ', ~OL1.trip("17")', ""),
         ),
     )
-    finding = found(built.findings, "guard-not-in-series", path, 32)
+    finding = found(built.findings, "guard-not-in-series", path, 36)
     assert finding.level == "warning"
     assert finding.message == "~OL1.trip is not in series with C1.coil"
     assert caret_text(finding) == 'Overload("OL1", "RotateTOR")'
@@ -1083,15 +1094,16 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
 
 
 def test_a_trip_contact_on_its_no_side_is_not_in_series(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((122, '~OL1.trip("17")', 'OL1.trip("17")')))
+    path, built = build_text(tmp_path, tumbler((126, '~OL1.trip("17")', 'OL1.trip("17")')))
     assert [f.code for f in built.errors] == []
-    finding = found(built.findings, "guard-not-in-series", path, 122)
+    finding = found(built.findings, "guard-not-in-series", path, 126)
     assert finding.level == "warning"
     assert caret_text(finding) == 'OL1.trip("17")'
 
 
 GUARD = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
@@ -1124,7 +1136,7 @@ with Sheet("S2"):
 
 def test_a_contact_in_parallel_with_the_trip_contact_bypasses_it(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, BYPASS, "panel.py")
-    finding = found(built.findings, "guard-not-in-series", path, 11)
+    finding = found(built.findings, "guard-not-in-series", path, 12)
     assert finding.message == "~OL1.trip is not in series with C1.coil"
     assert caret_text(finding) == "~OL1.trip"
 
@@ -1151,7 +1163,7 @@ def test_a_guard_names_a_pin_of_the_host_the_way_pin_reads_a_name(tmp_path: Path
         "MAIN = ", PIN_GUARD + "MAIN = "
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "guard-not-in-series", path, 20)
+    finding = found(built.findings, "guard-not-in-series", path, 21)
     assert finding.message == "~OL1.trip is not in series with A1 of C1"
     assert finding.hint == "put ~OL1.trip in series with A1 of C1"
 
@@ -1163,7 +1175,7 @@ AI2 = '.unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
 def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, unused: str) -> None:
     # A joined pin with no wire is a spare. Naming it in .unused() is allowed and not required.
     new = f'.pin("Common-1", DC_0V).unused({unused}"tc[2]", "tc[3]", "tc[4]")'
-    _, built = build_text(tmp_path, tumbler((42, AI2, new)))
+    _, built = build_text(tmp_path, tumbler((46, AI2, new)))
     assert [f.code for f in built.errors] == []
     pins = built.point("0vdc").pins
     assert {"AI2:Common-1", "AI2:Common-2", "AI2:Common-3"} <= set(pins)
@@ -1175,14 +1187,15 @@ def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, un
 
 def test_a_wire_on_an_unused_joined_pin_is_reported(tmp_path: Path) -> None:
     new = '.pin(("Common-1", "Common-2"), DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")'
-    path, built = build_text(tmp_path, tumbler((42, AI2, new)))
-    finding = found(built.findings, "unused-connected", path, 42)
+    path, built = build_text(tmp_path, tumbler((46, AI2, new)))
+    finding = found(built.findings, "unused-connected", path, 46)
     assert finding.message == "AI2:Common-2 is connected"
 
 
 BRIDGED = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Joins, Load, Pin
 
@@ -1219,6 +1232,7 @@ def test_a_type_joins_pins_by_its_options(tmp_path: Path) -> None:
 PORTS = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Joins, Port
 
@@ -1247,9 +1261,9 @@ def test_joined_cable_ports_are_on_no_point(tmp_path: Path) -> None:
 
 def test_joined_pins_on_two_points(tmp_path: Path) -> None:
     new = '.pin("Common-1", DC_0V).pin("Common-3", DC_24V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")'
-    path, built = build_text(tmp_path, tumbler((42, AI2, new)))
+    path, built = build_text(tmp_path, tumbler((46, AI2, new)))
     assert [f.code for f in built.errors] == ["linked-apart"]
-    finding = found(built.findings, "linked-apart", path, 42)
+    finding = found(built.findings, "linked-apart", path, 46)
     assert (
         finding.problem == "AI2 joins Common-1 and Common-3 inside, and they are on 0vdc and 24vdc."
     )
@@ -1261,9 +1275,9 @@ def test_joined_pins_on_two_points(tmp_path: Path) -> None:
 
 
 def test_pin_two_points_names_the_one_pin_of_a_tuple(tmp_path: Path) -> None:
-    edit = (38, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')
+    edit = (42, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')
     path, built = build_text(tmp_path, tumbler(edit))
-    finding = found(built.findings, "pin-two-points", path, 38)
+    finding = found(built.findings, "pin-two-points", path, 42)
     assert finding.message == "PLC1:V1 is already on 24vdc"
     assert "remove V1 from the .pin()" in finding.hint
 
@@ -1274,7 +1288,7 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
         'R1 = ControlRelay("R1").pin(Return, DC_0V).pin("A1", DC_24V)',
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "pin-two-points", path, 5)
+    finding = found(built.findings, "pin-two-points", path, 6)
     assert finding.message == "R1:A1 is already on LS1:2"
     assert caret_text(finding) == "DC_24V"
     assert finding.hint == "remove A1 from the .pin(), or change the connection to LS1:2"
@@ -1285,14 +1299,15 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
 def test_two_rails_on_one_point(tmp_path: Path) -> None:
     text = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "two-sources", path, 17)
+    finding = found(built.findings, "two-sources", path, 18)
     assert finding.message in ("shorts DC_24V and DC_0V", "shorts DC_0V and DC_24V")
     assert "connect it to one of them only" in finding.hint
 
 
-# PWS1's 0 V output is bonded to PE at line 5. The earth pins make PE the earth rail.
+# PWS1's 0 V output is bonded to PE at line 6. The earth pins make PE the earth rail.
 BOND = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
@@ -1309,7 +1324,7 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path, built = build_text(tmp_path, BOND, "panel.py")
-    assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 5)]
+    assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 6)]
     assert built.findings[0].message == "DC_0V is bonded to PE"
     assert caret_text(built.findings[0]) == "PE"
     assert (built.point("DC_0V").rails, built.point("PE").rails) == (("DC_0V",), ("PE",))
@@ -1328,7 +1343,7 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
 
 def test_a_supply_output_whose_only_connection_is_a_bond_is_connected(tmp_path: Path) -> None:
     # Without HMI1 and the supply names, PWS1:- reaches nothing but the bond to PE.
-    text = "\n".join(BOND.splitlines()[:5] + BOND.splitlines()[7:9]) + "\n"
+    text = "\n".join(BOND.splitlines()[:6] + BOND.splitlines()[8:10]) + "\n"
     _, built = build_text(tmp_path, text.replace('.pin("-", PE)', '.pin("-", PE).unused("+")'))
     assert [(f.code, f.level) for f in built.findings] == [("earth-bond", "info")]
 
@@ -1341,7 +1356,7 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
     )
     text += "    with power(PE): load(R1)\n    with power(DC_0V): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "two-sources", path, 13)
+    finding = found(built.findings, "two-sources", path, 14)
     assert "DC_0V" in finding.message and "PE" in finding.message
 
 
@@ -1350,19 +1365,19 @@ def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, text, "panel.py")
     # PE is a plain rail, so pinning the 0 V output to it is no bond, and the
     # earth pins have no earth rail to land on.
-    assert codes(built) == [("pin-two-points", 5), ("no-earth-rail", 5), ("no-earth-rail", 7)]
-    finding = found(built.findings, "pin-two-points", path, 5)
+    assert codes(built) == [("pin-two-points", 6), ("no-earth-rail", 6), ("no-earth-rail", 8)]
+    finding = found(built.findings, "pin-two-points", path, 6)
     assert finding.message == "PWS1:- is already on DC_0V"
-    finding = found(built.findings, "no-earth-rail", path, 7)
+    finding = found(built.findings, "no-earth-rail", path, 8)
     assert finding.message == "no earth rail for earth pin HMI1:3"
     assert 'PE = Rail("PE", earth=True)' in finding.hint
 
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
-    # Line 10 feeds HMI1:1 from DC_24V. Pinning it to PE puts it on two points; it is no bond.
+    # Line 11 feeds HMI1:1 from DC_24V. Pinning it to PE puts it on two points; it is no bond.
     text = BOND.replace("{Return: DC_0V, Earth: PE}", '{Return: DC_0V, Earth: PE, "1": PE}')
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "pin-two-points", path, 7)
+    finding = found(built.findings, "pin-two-points", path, 8)
     assert finding.message == "HMI1:1 is already on DC_24V"
     assert ("PE", "HMI1:1") not in [(w.start, w.end) for w in built.wires]
 
@@ -1381,7 +1396,7 @@ def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path
     )
     # One finding for the pin, with a frame for each .pin().
     assert messages == [
-        (7, "Two .pin()s put HMI1:3 on PE and on DC_0V, so it is on neither.", (7, 8)),
+        (8, "Two .pin()s put HMI1:3 on PE and on DC_0V, so it is on neither.", (8, 9)),
     ]
     assert "HMI1:3" not in [end for w in built.wires for end in (w.start, w.end)]
     assert "unconnected-pin" not in [f.code for f in built.findings]
@@ -1390,8 +1405,8 @@ def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path
 def test_an_earth_pin_on_a_supply_output_is_an_error(tmp_path: Path) -> None:
     text = BOND.replace("{Return: DC_0V, Earth: PE}", "{Return: DC_0V, Earth: DC_0V}")
     path, built = build_text(tmp_path, text, "panel.py")
-    assert codes(built) == [("earth-bond", 5), ("earth-on-supply", 7)]
-    finding = found(built.findings, "earth-on-supply", path, 7)
+    assert codes(built) == [("earth-bond", 6), ("earth-on-supply", 8)]
+    finding = found(built.findings, "earth-on-supply", path, 8)
     assert finding.message == "earth pin on DC_0V"
     assert caret_text(finding) == "DC_0V"
     assert finding.hint == "pin it to PE"
@@ -1400,14 +1415,15 @@ def test_an_earth_pin_on_a_supply_output_is_an_error(tmp_path: Path) -> None:
 def test_an_earth_pin_on_a_line_is_an_error(tmp_path: Path) -> None:
     text = BOND.replace("{Return: DC_0V, Earth: PE}", "{Return: DC_0V, Earth: L1}")
     path, built = build_text(tmp_path, text, "panel.py")
-    assert codes(built) == [("earth-bond", 5), ("earth-on-supply", 7)]
-    finding = found(built.findings, "earth-on-supply", path, 7)
+    assert codes(built) == [("earth-bond", 6), ("earth-on-supply", 8)]
+    finding = found(built.findings, "earth-on-supply", path, 8)
     assert finding.message == "earth pin on L1"
     assert caret_text(finding) == "L1"
 
 
 EARTH_ON_0V = """\
 from ferrule import *
+from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V, PE = Rail("DC_24V"), Rail("DC_0V"), Rail("PE", earth=True)
 with MAIN:
@@ -1431,10 +1447,10 @@ def test_an_earth_pin_on_a_0v_rail_is_an_error(tmp_path: Path, text: str) -> Non
     # Only PE is declared earth. Pinning the supply's 0 V output to the DC_0V rail joins
     # two sources rather than bonding them, and the earth pin on DC_0V is off earth.
     path, built = build_text(tmp_path, text, "panel.py")
-    assert codes(built) == [("two-sources", 5), ("earth-on-supply", 7)]
+    assert codes(built) == [("two-sources", 6), ("earth-on-supply", 8)]
     assert built.bonds == []
     assert "PWS1:-" in built.point("DC_0V").pins
-    finding = found(built.findings, "earth-on-supply", path, 7)
+    finding = found(built.findings, "earth-on-supply", path, 8)
     assert finding.hint == "pin it to PE"
     # A label key does not say which pin is the earth pin, so the caret label does.
     on = "earth pin on DC_0V" if text == EARTH_ON_0V else "earth pin HMI1:3 on DC_0V"
@@ -1448,8 +1464,8 @@ def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     )
     text += "    with power(PE): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
-    assert codes(built) == [("earth-bond", 5), ("earth-rail-circuit", 12)]
-    finding = found(built.findings, "earth-rail-circuit", path, 12)
+    assert codes(built) == [("earth-bond", 6), ("earth-rail-circuit", 13)]
+    finding = found(built.findings, "earth-rail-circuit", path, 13)
     assert finding.message == "R1:A1 fed from the earth rail PE"
     assert finding.hint == "start the row from a supply rail or a supply output"
 
@@ -1457,8 +1473,8 @@ def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
 def test_a_return_pin_on_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     text = BOND.replace("{Return: DC_0V, Earth: PE}", "{Return: PE, Earth: PE}")
     path, built = build_text(tmp_path, text, "panel.py")
-    assert codes(built) == [("earth-bond", 5), ("earth-rail-circuit", 7)]
-    finding = found(built.findings, "earth-rail-circuit", path, 7)
+    assert codes(built) == [("earth-bond", 6), ("earth-rail-circuit", 8)]
+    finding = found(built.findings, "earth-rail-circuit", path, 8)
     assert finding.message == "HMI1:2 on the earth rail PE"
     assert caret_text(finding) == "PE"
     assert "connect HMI1:2 to its supply" in finding.hint
@@ -1467,6 +1483,7 @@ def test_a_return_pin_on_the_earth_rail_is_an_error(tmp_path: Path) -> None:
 SHIELD = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Load
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
@@ -1496,7 +1513,7 @@ def test_a_shield_pin_lands_on_the_earth_rail(tmp_path: Path) -> None:
 
 def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) -> None:
     # R5-8's coil returns are 1 to 4. Pinning 4 by its label moves only that pin.
-    edit = (44, '.pin("1..4", DC_0V, jumpered=True)', '.pin(Return, DC_0V).pin("4", AC_24V_B)')
+    edit = (48, '.pin("1..4", DC_0V, jumpered=True)', '.pin(Return, DC_0V).pin("4", AC_24V_B)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == []
     assert "R5-8:4" in built.point("24vac-B").pins
@@ -1508,15 +1525,15 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,
         tumbler(
-            (27, ".pin(Earth, PE)", '.pin(Earth, PE).pin("-", PE)'),
-            (28, "secondary=24)", 'secondary=24).pin("24v-3", PE)'),
+            (31, ".pin(Earth, PE)", '.pin(Earth, PE).pin("-", PE)'),
+            (32, "secondary=24)", 'secondary=24).pin("24v-3", PE)'),
         ),
     )
     assert built.errors == [] and built.warnings == []
     bonds = [(f.where.line, f.level, f.message) for f in built.findings if f.code == "earth-bond"]
     assert bonds == [
-        (27, "info", "0vdc is bonded to PE"),
-        (28, "info", "24vac-B is bonded to PE"),
+        (31, "info", "0vdc is bonded to PE"),
+        (32, "info", "24vac-B is bonded to PE"),
     ]
     wires = {(w.start, w.end): w.number for w in built.wires}
     earth = ["PWS1:PE", "PLC1:GRD", "MTR1:E", "MTR2:E", "HMI1:3", "PWS1:-", "T1:24v-3"]
@@ -1535,7 +1552,7 @@ def test_unused_connected_points_at_the_unused_copy(tmp_path: Path) -> None:
     line = '    R1 = ControlRelay("R1").pin("1", DC_24V).pin(Return, DC_0V).unused("1", "2")'
     text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")', line)
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "unused-connected", path, 5)
+    finding = found(built.findings, "unused-connected", path, 6)
     assert finding.where.col == line.index('.unused("1"') + len(".unused(") + 1
     assert caret_text(finding) == '"1"'
 
@@ -1544,7 +1561,7 @@ def test_unused_connected_by_a_function_points_at_its_key(tmp_path: Path) -> Non
     line = '    R1 = ControlRelay("R1").pin("A2", DC_0V).unused("1", "2", Return)'
     text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")', line)
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "unused-connected", path, 5)
+    finding = found(built.findings, "unused-connected", path, 6)
     assert caret_text(finding) == "Return"
     assert finding.where.col == line.index("Return") + 1
 
@@ -1553,7 +1570,7 @@ def test_a_rail_in_a_header_points_at_the_header_copy(tmp_path: Path) -> None:
     line = "    with power(DC_24V), wire(LS2, DC_24V): load(R2)"
     path = tmp_path / "panel.py"
     project = ferrule.record(path, source=rows(1) + line + "\n")
-    finding = found(project.findings, "point-in-header", path, 15)
+    finding = found(project.findings, "point-in-header", path, 16)
     assert finding.where.col == line.rindex("DC_24V") + 1
     assert caret_text(finding) == "DC_24V"
 
@@ -1563,7 +1580,7 @@ def test_two_tags_on_one_line_keep_two_carets(tmp_path: Path) -> None:
     line = '    R3 = ControlRelay("R3").unused("1", "2", "A1", "A2"); R4 = ControlRelay("R3")'
     path = tmp_path / "panel.py"
     project = ferrule.record(path, source=rows(1).replace(old, line))
-    finding = found(project.findings, "duplicate-tag", path, 7)
+    finding = found(project.findings, "duplicate-tag", path, 8)
     assert [f.where.col for f in finding.frames] == [
         line.rindex('"R3"') + 1,
         line.index('"R3"') + 1,
@@ -1579,7 +1596,7 @@ def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path)
     )
     path, built = build_text(tmp_path, rows(1).replace(old, line), "panel.py")
     spans = [f for f in built.findings if f.code == "jumper-span"]
-    assert [f.where.line for f in spans] == [5, 5]
+    assert [f.where.line for f in spans] == [6, 6]
     assert sorted(f.where.col for f in spans) == [
         line.index("jumpered=") + 1,
         line.rindex("jumpered=") + 1,
@@ -1588,11 +1605,11 @@ def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path)
 
 
 def test_a_token_on_a_later_line_of_a_call_moves_the_frame_there(tmp_path: Path) -> None:
-    edit = (56, '"speed.in": "WHT/BRN"', '"speed.ix": "WHT/BRN"')
+    edit = (60, '"speed.in": "WHT/BRN"', '"speed.ix": "WHT/BRN"')
     with pytest.raises(ferrule.UnknownName) as caught:
         ferrule.record(tmp_path / "tumbler.py", source=tumbler(edit))
     finding = caught.value.finding
-    assert (finding.code, finding.where.line) == ("unknown-pin", 56)
+    assert (finding.code, finding.where.line) == ("unknown-pin", 60)
     assert caret_text(finding) == '"speed.ix"'
 
 
@@ -1619,7 +1636,7 @@ def test_check_prints_a_line_whose_characters_the_pipe_can_not_encode(tmp_path: 
 
 
 def test_two_pins_on_one_line_without_columns_keep_both_points(tmp_path: Path) -> None:
-    # Without columns, the two .pin()s on line 7 share one place, file:7.
+    # Without columns, the two .pin()s on line 8 share one place, file:8.
     text = BOND.replace(
         '.pin({Return: DC_0V, Earth: PE}).unused("ETH")',
         '.pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")',
@@ -1639,4 +1656,4 @@ def test_two_pins_on_one_line_without_columns_keep_both_points(tmp_path: Path) -
         text=True,
         check=True,
     ).stdout.splitlines()
-    assert out == ["7 1 Two .pin()s put HMI1:3 on DC_0V and on PE, so it is on neither."]
+    assert out == ["8 1 Two .pin()s put HMI1:3 on DC_0V and on PE, so it is on neither."]

@@ -263,6 +263,27 @@ A device type says how it fits, what is joined inside it, and what rules apply t
 
 **Derived, never declared:** wires, wire numbers, terminal assignments, banks with bars and combs, the BOM, the I/O list, cross-references, drawings.
 
+### The type catalog: `ferrule.hardware`
+
+```python
+from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import Contactor, Overload, PowerSupply
+```
+
+`from ferrule import *` imports the language and the primitives for writing a device type. The primitives are:
+
+- `Device`, `PartOption` and `Each`, for the class and its options.
+- The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform` and `Port`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
+- `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
+- `DeviceView`, `Finding`, `finding` and `site`, for a `check(view)` method.
+
+The star import includes no device type. The types that ferrule ships are the type catalog, `ferrule.hardware`, and you import each one that you use by name. A drawing file then shows which parts come from the type catalog and which are your shop's own (#78). A part type such as `Load` declares a part of a device type. A row never calls one. If a row writes `Load(R1)` where it means `load(R1)`, the recorder reports a `part-type` error at that line (§9).
+
+The type catalog is organized by maker. A type for one maker's parts lives in a module named for that maker. `Click` is in `ferrule.hardware.automationdirect`, for example. A type that many makers build, such as a breaker, a contactor or an overload, lives in `ferrule.hardware.generic`. `RelayModule` is in `generic` too, because nothing in this repo names the maker of the RS4N-DE.
+
+The shipped types have no special powers. A module in `ferrule.hardware` imports from `ferrule` only the names that `from ferrule import *` imports. It may also import from another module of the type catalog, so that a maker's type can subclass a generic one. A type that you write in your own file can therefore do anything that a shipped type does. A test checks each module's imports.
+
 ### Device coverage
 
 | Device | Built from |
@@ -349,7 +370,7 @@ Every check adds a finding to the report. Mistakes in the grammar (`~` on a swit
 
 ```
 [earth-on-supply] error
- --> tumbler.py:40:48
+ --> tumbler.py:44:48
   |
   |  Earth:                       DC_0V})  # GRD is unconnected on the PDF
   |                               ^^^^^ earth pin on 0vdc
@@ -364,12 +385,12 @@ When no single token is wrong, the finding starts with a problem line, and each 
 ```
 [pin-two-points] error
   Two .pin()s put HMI1:3 on PE and on 0vdc, so it is on neither.
- --> panel.py:7:51
+ --> panel.py:8:51
   |
   |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
   |                                                ^^
   |
- --> panel.py:7:65
+ --> panel.py:8:65
   |
   |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
   |                                                              ^^^^^
@@ -391,6 +412,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])` |
+| Part type written in a row | Error | `Load(R1)` where the row means `load(R1)`. Hint: in a row, write load(R1) |
 | Line count doesn't match | Error | Two lines into a three-pole starter with a fitted overload: declare `single_phase=True` |
 | Bare name with no default | Error | `wire(MTR2)`: write `MTR2.speed`; the message lists the motor's parts |
 | Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1 |
@@ -443,7 +465,7 @@ Both commands record the file and run the whole build. The build reads only the 
 - **`--concise`.** Each finding prints on one line as `file:line:col: level[code]: message`, for CI logs and grep. The message is the problem line if the finding has one, and otherwise the label of its first frame. The count follows.
 
   ```
-  tumbler.py:45:18: hint[link-left-out]: 15 and 16 are not jumpered together
+  tumbler.py:49:18: hint[link-left-out]: 15 and 16 are not jumpered together
   ```
 - **`--json`.** The command prints a JSON list of the findings and no count. Each finding has `code`, `level`, `problem`, `hint` and `frames`. Each frame has `file`, `line` and `col` (counted from 1, and 0 when the column is unknown), `lines` (the source lines, without their indentation), `caret` and `label`. `caret` is `[line, col, length]` within `lines`, counted from 0, or `null`. `ferrule build --json` prints the names of the files it writes on stderr.
 
@@ -469,7 +491,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 
 ## 11. Relationship to pyrung and uniwire
 
-- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", DC_0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. Module knowledge is loaded from a catalog source: pyclickplc for CLICK, others for other families, not kept in ferrule.
+- **PLC racks:** each I/O card is its own device, and the rack lists them in slot order: `X1 = Card("X1", "Inputs 1", part="C0-16ND3").pin("C1..C4", DC_0V)`, then `PLC1 = Click("PLC1", "PLC", part="C2-03CPU", slots=[X1, X2, Y3, Y4, AD1, TH1])`. The rack derives the I/O addresses, and rows use them (`PLC1.x[102]`, `PLC1.y[401]`); a card's commons and supply pins are pinned on the card. The plan is to load module knowledge from a catalog source: pyclickplc for CLICK, and others for other families. Until then, `ferrule.hardware.automationdirect` in the type catalog lists the terminals of the two CLICK parts that Tumbler uses.
 - **pyrung:** shares the condition algebra (`~`, `Or`, `And`) and the I/O objects (`x[1]`, `y[1]`). The I/O list is checked both ways: wired but unused in logic, used in logic but not wired. Future: simulate the machine across both (door closes → X1 → logic → Y1 → relay → contactor → aux back on X5).
 - **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
 - **WireViz:** cable harness drawings.

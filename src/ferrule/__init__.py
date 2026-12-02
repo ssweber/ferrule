@@ -2,10 +2,16 @@
 
 A drawing file does `from ferrule import *` and gets what `__all__` lists:
 the words of the language (`as`, `~`, `.pin()` and `.unused()` need no
-import), the pin functions, the declarations around the rows, and the device
-types. Tooling (`record`, `RecordedProject`, `Finding`) and the primitives for
-writing a device type (`Device`, `PartOption`, `Load`, `Contact`, ...) are
-imported by name.
+import), the pin functions, the declarations around the rows, and the
+primitives for writing a device type. No device type comes with it. The
+types that ferrule ships are in the type catalog, `ferrule.hardware`, and a
+drawing file imports each one that it uses by name:
+
+    from ferrule import *
+    from ferrule.hardware.generic import Contactor, Overload
+
+Tooling (`record`, `build`, `RecordedProject`, `BuiltProject`) is imported by
+name.
 
 `ferrule.record(path)` runs a drawing file and returns what it declared and
 what each block said. `ferrule.build(project)` resolves that record into the
@@ -25,26 +31,6 @@ from ferrule.device import Each as Each
 from ferrule.device import OptionError as OptionError
 from ferrule.device import PartOption as PartOption
 from ferrule.device import Ref as Ref
-from ferrule.devices import (
-    HMI,
-    Breaker,
-    Click,
-    Contactor,
-    ControlRelay,
-    Fuse,
-    GasValve,
-    Horn,
-    IgnitionControl,
-    LimitSwitch,
-    Motor,
-    Overload,
-    PowerSupply,
-    Prox3W,
-    RelayModule,
-    TempSwitch,
-    Thermocouple,
-    Transformer,
-)
 from ferrule.findings import Finding as Finding
 from ferrule.findings import RecordError as RecordError
 from ferrule.findings import UnknownName as UnknownName
@@ -56,6 +42,7 @@ from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Attach as Attach
 from ferrule.parts import Contact as Contact
+from ferrule.parts import Decl as Decl
 from ferrule.parts import Earth, Return, Shield, Supply
 from ferrule.parts import Input as Input
 from ferrule.parts import Joins as Joins
@@ -93,23 +80,25 @@ __all__ = [
     "Rail",
     "Strip",
     "Cable",
-    # device types
-    "Breaker",
-    "Click",
-    "Contactor",
-    "ControlRelay",
-    "Fuse",
-    "GasValve",
-    "HMI",
-    "Horn",
-    "IgnitionControl",
-    "LimitSwitch",
-    "Motor",
-    "Overload",
-    "PowerSupply",
-    "Prox3W",
-    "RelayModule",
-    "TempSwitch",
-    "Thermocouple",
-    "Transformer",
+    # primitives for writing a device type
+    "Device",
+    "PartOption",
+    "Each",
+    "Decl",
+    "Pin",
+    "Load",
+    "Through",
+    "Contact",
+    "Source",
+    "Input",
+    "Transform",
+    "Port",
+    "Attach",
+    "Joins",
+    "Jumper",
+    # what a device type's check(view) method reads and returns
+    "DeviceView",
+    "Finding",
+    "finding",
+    "site",
 ]
