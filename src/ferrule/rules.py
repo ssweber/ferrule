@@ -1,0 +1,65 @@
+"""Rules that a device type's `check(view)` method can call, for types that share a pattern.
+
+A type that ferrule ships calls one, and a type in a shop's own file can
+call the same one. Each rule reads only the view, and returns findings.
+"""
+
+from __future__ import annotations
+
+from ferrule.findings import Finding, finding, site
+from ferrule.view import DeviceView
+
+
+def check_interlock(view: DeviceView) -> list[Finding]:
+    """Return a warning for each coil of a host of *view* that no NC contact of another host breaks.
+
+    *view* is a device fitted to two hosts or more, such as a mechanical
+    interlock that clips between two contactors. It stops the hosts from
+    closing together. The drawing must stop that electrically as well, so
+    the coil circuit of each host needs an NC contact of every other host in
+    series. The coil is the host's default Load part, the part that
+    `load(C1)` means. An NC contact on a block fitted to a host counts as
+    the host's own. The rule skips a coil that has no power at all, and a
+    device with fewer than two hosts.
+    """
+    found: list[Finding] = []
+    hosts = view.hosts
+    if len(hosts) < 2:
+        return found
+    for host in hosts:
+        for other in hosts:
+            if other is host:
+                continue
+            opened = [
+                (device, name)
+                for device in _stack(other)
+                for name, part in device.parts.items()
+                if part.nc
+            ]
+            for name, part in host.parts.items():
+                if part.role != "Load" or not part.default or not host.powered(name):
+                    continue
+                if host.powered(name, opened):
+                    found.append(_unbroken(host, name, other))
+    return found
+
+
+def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
+    coil = f"{host.name}.{name}"
+    uses = [use for use in host.uses if use.part == name]
+    where = uses[0].where if uses else host.where
+    return finding(
+        "interlock-not-in-series",
+        site(where, f"no NC contact of {other.tag} is in series with {coil}"),
+        hint=f"put an NC contact of {other.tag} in series with {coil}",
+        level="warning",
+    )
+
+
+def _stack(device: DeviceView) -> list[DeviceView]:
+    """Return *device* and the blocks fitted to it, and to those blocks, in `fitted=` order."""
+    out = [device]
+    for fitted in device.fitted:
+        if fitted.parts_on_host:
+            out += _stack(fitted)
+    return out

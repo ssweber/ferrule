@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import what_at
+from ferrule.checks._common import joined, what_at
 from ferrule.findings import Finding, finding, site
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model
@@ -114,10 +114,15 @@ def link_left_out(model: Model) -> list[Finding]:
 
 
 def contact_twice(model: Model) -> list[Finding]:
-    """Report each part of a device that a second row uses."""
+    """Report each part of a device that a second row uses.
+
+    A device that the build dropped has its own finding, so this check skips it.
+    """
     found = []
     first = {}
     for el in model.collected.uses:
+        if model.collected.dropped(el.device):
+            continue
         key = (id(el.device), el.part, el.nc)
         earlier = first.setdefault(key, el)
         if earlier is el:
@@ -137,16 +142,39 @@ def contact_twice(model: Model) -> list[Finding]:
 
 
 def fitted_location(model: Model) -> list[Finding]:
-    """Report each fitted device declared in another location than its host."""
-    return [
-        finding(
-            "fitted-location",
-            site(rec.where, f"fitted to {rec.host.tag}, which is in {rec.host.location.name}"),
-            hint=f"declare {rec.tag} in the same Location block as {rec.host.tag}",
-        )
-        for rec in model.project.devices
-        if rec.host is not None and rec.location is not rec.host.location
-    ]
+    """Report each fitted device declared in another location than its hosts.
+
+    A device fitted to hosts in two locations is reported once, with a frame
+    at each host. A device whose listings are in error has its own finding,
+    so this check skips it.
+    """
+    found = []
+    held = model.collected.fits
+    for rec in model.project.devices:
+        hosts = rec.hosts if id(rec) in held else []
+        places = list(dict.fromkeys(host.location.name for host in hosts))
+        tags = joined([host.tag for host in hosts])
+        if len(places) > 1:
+            found.append(
+                finding(
+                    "fitted-location",
+                    *(site(host.where, token=f'"{host.tag}"') for host in hosts),
+                    problem=f"{rec.tag} is fitted to "
+                    + joined([f"{host.tag} in {host.location.name}" for host in hosts])
+                    + ", and it can be in one place only.",
+                    hint=f"declare {tags} in the same Location block",
+                )
+            )
+        elif hosts and rec.location is not hosts[0].location:
+            which = "which is" if len(hosts) == 1 else "which are"
+            found.append(
+                finding(
+                    "fitted-location",
+                    site(rec.where, f"fitted to {tags}, {which} in {places[0]}"),
+                    hint=f"declare {rec.tag} in the same Location block as {tags}",
+                )
+            )
+    return found
 
 
 def _checked(model: Model, rec: DeviceRec) -> bool:

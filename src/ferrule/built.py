@@ -116,8 +116,10 @@ class BuiltDevice:
     """One declared device, its parts, and the point that each pin is on.
 
     `points` maps each pin name to the id of its point, or to None for a pin
-    that no connection reaches. `host` is the tag of the device that this one
-    is fitted to.
+    that no connection reaches. `hosts` are the tags of the devices that
+    hold this one, in the order of their declarations. A device whose
+    listings are in error has none. `host` is the tag of the only device
+    that holds this one, or None.
     """
 
     tag: str
@@ -126,6 +128,7 @@ class BuiltDevice:
     part: str | None
     location: str
     host: str | None
+    hosts: tuple[str, ...]
     parts: tuple[BuiltPart, ...]
     points: dict[str, str | None]
 

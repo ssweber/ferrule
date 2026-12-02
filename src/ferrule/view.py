@@ -7,16 +7,68 @@ A rule that reads the view can't change what the build resolved.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import deque
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ferrule.findings import Where
+from ferrule.parts import Part, Through
 from ferrule.project import py_name
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model
+
+Side = tuple[int, str, bool]
+"""One side of a Through part: the device's index in the project, the part's name, and True
+for the NC side."""
+
+
+@dataclass(frozen=True)
+class Circuit:
+    """The poles of every Through part as links between points, and the points with a source.
+
+    `edges` link the points on the two sides of each pole, with the side of
+    the part that the pole is on. `sources` are the indexes of the points
+    that a rail or a source pin is on.
+    """
+
+    edges: tuple[tuple[int, int, Side], ...]
+    sources: frozenset[int]
+
+    @classmethod
+    def of(cls, model: Model) -> Circuit:
+        """Return the circuit of *model*."""
+        col = model.collected
+        edges: list[tuple[int, int, Side]] = []
+        for index, rec in enumerate(model.project.devices):
+            for name, part in rec.parts.items():
+                if not isinstance(part, Through):
+                    continue
+                for nc, poles in ((False, part.poles), (True, part.nc)):
+                    for a, b in poles:
+                        pa = model.point_of.get(col.pin(rec, a.name))
+                        pb = model.point_of.get(col.pin(rec, b.name))
+                        if pa is not None and pb is not None and pa != pb:
+                            edges.append((pa, pb, (index, name, nc)))
+        return cls(tuple(edges), frozenset(p.index for p in model.points if p.sources))
+
+    def powered(self, ends: Set[int], opened: Set[Side] = frozenset()) -> bool:
+        """Say whether a source reaches every point in *ends* through poles not in *opened*."""
+        links: dict[int, list[int]] = {}
+        for a, b, side in self.edges:
+            if side not in opened:
+                links.setdefault(a, []).append(b)
+                links.setdefault(b, []).append(a)
+        reached = set(self.sources)
+        queue = deque(self.sources)
+        while queue:
+            for nxt in links.get(queue.popleft(), ()):
+                if nxt not in reached:
+                    reached.add(nxt)
+                    queue.append(nxt)
+        return ends <= reached
 
 
 @dataclass(frozen=True)
@@ -63,29 +115,57 @@ class JumperView:
     when: str | None
 
 
+@dataclass(frozen=True)
+class PartView:
+    """One part of the device, as its type declares it.
+
+    `role` is Source, Through, Load, Transform, Input or Port. `pins` lists
+    the part's pins. `default` is True for the part that a row means when
+    it names the bare device, such as a contactor's coil. For a Through
+    part, `poles` lists the (in, out) pins of each pole that a row without
+    `~` uses, and `nc` those of its NC side.
+    """
+
+    name: str
+    role: str
+    pins: tuple[str, ...]
+    default: bool = False
+    poles: tuple[tuple[str, str], ...] = ()
+    nc: tuple[tuple[str, str], ...] = ()
+
+
 @dataclass(frozen=True, eq=False)
 class DeviceView:
     """One device as a `check(view)` rule sees it.
 
-    `options` are the declaration's options. `pins` lists the pin names in
+    `options` are the declaration's options. `parts` maps the name of each
+    part that the type declares to the part. `pins` lists the pin names in
     drawing order, and `points` maps each to the point it is on, or None.
     `uses` lists the rows that use its parts, in the order of the files.
     `jumpers` lists the jumpers that the build adds with an end on it.
-    `host` is the device it is fitted to, and `fitted` the devices fitted
-    to it.
+    `parts_on_host` is True for a block, a device whose type sets
+    `parts_on_host`. `hosts` are the devices that hold this one, and
+    `fitted` the devices that this one holds. A host holds a fitted device
+    when the device fits every host that lists it, and the build reports
+    no mistake in those listings.
     """
 
     tag: str
     type: str
     where: Where
     options: Mapping[str, Any]
+    parts: Mapping[str, PartView]
     pins: tuple[str, ...]
     points: Mapping[str, PointView | None]
     uses: tuple[UseView, ...]
     jumpers: tuple[JumperView, ...]
-    _host: int | None = field(default=None, repr=False)
+    parts_on_host: bool = False
+    _index: int = field(default=0, repr=False)
+    _hosts: tuple[int, ...] = field(default=(), repr=False)
     _fitted: tuple[int, ...] = field(default=(), repr=False)
+    _on: Mapping[str, int | None] = field(default_factory=dict, repr=False)
     _all: tuple[DeviceView, ...] = field(default=(), repr=False)
+    _circuit: Circuit = field(default=Circuit((), frozenset()), repr=False)
 
     @property
     def name(self) -> str:
@@ -93,21 +173,43 @@ class DeviceView:
         return py_name(self.tag)
 
     @property
+    def hosts(self) -> tuple[DeviceView, ...]:
+        """The devices that hold this one, in the order of their declarations."""
+        return tuple(self._all[i] for i in self._hosts)
+
+    @property
     def host(self) -> DeviceView | None:
-        """The device that this one is fitted to, or None."""
-        return None if self._host is None else self._all[self._host]
+        """The device that holds this one, or None when no device or more than one holds it."""
+        return self._all[self._hosts[0]] if len(self._hosts) == 1 else None
 
     @property
     def fitted(self) -> tuple[DeviceView, ...]:
-        """The devices fitted to this one, in the order `fitted=` lists them."""
+        """The devices that this one holds, in the order `fitted=` lists them."""
         return tuple(self._all[i] for i in self._fitted)
+
+    def powered(self, part: str, opened: Iterable[tuple[DeviceView, str]] = ()) -> bool:
+        """Say whether a source reaches every pin of *part* while the NC sides in *opened* are open.
+
+        *opened* lists NC sides of Through parts as (device, part name).
+        Current passes through the poles of every other Through part. So
+        the result says whether *part* has power without the parts in
+        *opened*. Return False when the device has no part named *part*, or
+        when a pin of the part is on no point.
+        """
+        if part not in self.parts:
+            return False
+        ends = [self._on.get(pin) for pin in self.parts[part].pins]
+        if any(end is None for end in ends):
+            return False
+        sides = frozenset((device._index, name, True) for device, name in opened)
+        return self._circuit.powered({end for end in ends if end is not None}, sides)
 
 
 def device_views(model: Model) -> list[DeviceView]:
     """Return a view of each device of *model*, in the order they are declared."""
     project = model.project
     col = model.collected
-    index = {id(rec): i for i, rec in enumerate(project.devices)}
+    indexes = {id(rec): i for i, rec in enumerate(project.devices)}
     points: list[PointView] = []
     for p in model.points:
         nodes = [col.nodes[n] for n in p.nodes]
@@ -122,12 +224,15 @@ def device_views(model: Model) -> list[DeviceView]:
     uses = sorted(
         [*col.uses, *col.endpoints], key=lambda el: (el.where.file, el.where.line, el.where.col)
     )
+    circuit = Circuit.of(model)
     views: list[DeviceView] = []
-    for rec in project.devices:
+    for index, rec in enumerate(project.devices):
         on: dict[str, PointView | None] = {}
+        at: dict[str, int | None] = {}
         for name in rec.pins:
-            at = model.point_of.get(col.pin(rec, name))
-            on[name] = None if at is None else points[at]
+            at[name] = model.point_of.get(col.pin(rec, name))
+            point = at[name]
+            on[name] = None if point is None else points[point]
         mine = {col.pin(rec, name) for name in rec.pins}
         views.append(
             DeviceView(
@@ -135,6 +240,7 @@ def device_views(model: Model) -> list[DeviceView]:
                 type=rec.type,
                 where=rec.where,
                 options=MappingProxyType(dict(rec.options)),
+                parts=MappingProxyType({name: _part(name, p) for name, p in rec.parts.items()}),
                 pins=tuple(rec.pins),
                 points=MappingProxyType(on),
                 uses=tuple(
@@ -152,8 +258,14 @@ def device_views(model: Model) -> list[DeviceView]:
                     for j in col.jumpers
                     if j.a in mine or j.b in mine
                 ),
-                _host=index.get(id(rec.host)) if rec.host is not None else None,
-                _fitted=tuple(index[id(f)] for f in rec.fitted),
+                parts_on_host=rec.parts_on_host,
+                _index=index,
+                _hosts=tuple(indexes[id(host)] for host in rec.hosts)
+                if id(rec) in col.fits
+                else (),
+                _fitted=tuple(indexes[id(f)] for f in rec.fitted if id(f) in col.fits),
+                _on=MappingProxyType(at),
+                _circuit=circuit,
             )
         )
     every = tuple(views)
@@ -161,3 +273,11 @@ def device_views(model: Model) -> list[DeviceView]:
         # The views refer to each other, so the tuple is set once they all exist.
         object.__setattr__(view, "_all", every)
     return views
+
+
+def _part(name: str, part: Part) -> PartView:
+    if not isinstance(part, Through):
+        return PartView(name, part.role, part.pin_names, part.default)
+    poles = tuple((a.name, b.name) for a, b in part.poles)
+    nc = tuple((a.name, b.name) for a, b in part.nc)
+    return PartView(name, part.role, part.pin_names, part.default, poles, nc)

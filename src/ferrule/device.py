@@ -297,23 +297,21 @@ class Device:
         for key, colour in (self.leads or {}).items():
             rec.leads[self._lead_pin(key, at)] = colour
         for item in self.fitted:
-            if isinstance(item, Device) and item._rec.host is not None:
-                project.report(
-                    "fitted-twice",
-                    site(at, token=py_name(item.tag)),
-                    site(item._rec.host.where, token=py_name(item.tag)),
-                    problem=f"{item.tag} is fitted to {item._rec.host.tag} and {self.tag}.",
-                    hint=f"list {item.tag} in one fitted= only",
-                )
-            elif isinstance(item, Device):
-                rec.fitted.append(item._rec)
-                item._rec.host = rec
-            else:
+            if not isinstance(item, Device):
                 project.report(
                     "fitted-item",
                     site(at, "not a device", _written(item)),
                     hint="list declared devices only, such as fitted=[OL1]",
                 )
+            elif any(other is item._rec for other in rec.fitted):
+                project.report(
+                    "fitted-twice",
+                    site(at, f"{item.tag} is listed twice", py_name(item.tag)),
+                    hint=f"list {item.tag} once",
+                )
+            else:
+                rec.fitted.append(item._rec)
+                item._rec.hosts.append(rec)
         _name_parts(project, self, at)
         for other in project.devices:
             if other.tag == self.tag:
@@ -982,7 +980,8 @@ def _blocks(device: Device) -> list[Device]:
     """Return the blocks fitted to *device* and to its blocks, depth first, in `fitted=` order.
 
     A block is a device whose type sets `parts_on_host`. A device that does
-    not fit adds nothing, and neither do the devices fitted to it.
+    not fit adds nothing, and neither do the devices fitted to it. A block
+    that other hosts list too is still in the stack of *device*.
     """
     rec = device._rec
     fits = {id(fitted) for fitted, fit in fit_all(rec) if fit.ok}
@@ -990,7 +989,7 @@ def _blocks(device: Device) -> list[Device]:
     for item in device.fitted:
         if (
             isinstance(item, Device)
-            and item._rec.host is rec
+            and any(host is rec for host in item._rec.hosts)
             and id(item._rec) in fits
             and item.parts_on_host
         ):
@@ -1008,6 +1007,11 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
     host's tag with the name that the block's type gives it. If a pin of
     the block prints the same label as a pin already shown there, a finding
     reports it, and the block's pins are shown under its own tag.
+
+    A block that several hosts list names its parts on each of them. Each
+    host's names depend only on its own stack, so the order of the
+    declarations does not change them. The build reports the block and
+    drops it.
     """
     rec = host._rec
     blocks = _blocks(host)

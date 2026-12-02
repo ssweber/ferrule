@@ -29,6 +29,7 @@ from ferrule import (
     Supply,
     Through,
     Transform,
+    check_interlock,
     finding,
     site,
 )
@@ -43,6 +44,7 @@ __all__ = [
     "Horn",
     "IgnitionControl",
     "LimitSwitch",
+    "MechInterlock",
     "Motor",
     "Overload",
     "PowerSupply",
@@ -153,7 +155,8 @@ class Contactor(Device):
     that this adds.
 
     An overload plugs onto the load side, a motor protector links onto the
-    line side, and a coil suppressor fits across A1 and A2.
+    line side, and a coil suppressor fits across A1 and A2. A mechanical
+    interlock clips into the side socket. That socket has no pins.
     """
 
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
@@ -164,6 +167,7 @@ class Contactor(Device):
     line = Attach("1L1", "3L2", "5L3", kind="iec-3p-line")
     load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
     face = Attach("A1", "A2", kind="coil")
+    side = Attach(kind="mech-interlock")
 
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
@@ -192,6 +196,28 @@ class Contactor(Device):
         elif aux == "NC":
             parts["aux"] = Contact(nc=("61", "62"), confirmed=False)
         return parts
+
+
+@dataclass(kw_only=True)
+class MechInterlock(Device):
+    """A mechanical interlock that clips between two contactors and stops them closing together.
+
+    It has no pins. You list it in the `fitted=` of both contactors, and each
+    contactor takes one of its plugs. Its rule warns when the coil circuit of
+    either contactor has no NC contact of the other in series.
+
+    A plug fits a socket of kind "mech-interlock". `Contactor` declares
+    one. For a maker's series, subclass this type and declare both plugs
+    with the series' kind.
+    """
+
+    left = Attach(kind="mech-interlock", plug=True)
+    right = Attach(kind="mech-interlock", plug=True)
+
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Report a contactor whose coil circuit has no NC contact of the other contactor."""
+        return check_interlock(view)
 
 
 @dataclass(kw_only=True)

@@ -63,6 +63,19 @@ from test_fitting import (
 )
 from test_fitting import AUX as BLOCK_AUX
 from test_fitting import BRIDGED as BLOCK_BRIDGED
+from test_interlock import (
+    CLEAN,
+    IN_ERROR,
+    NONE,
+    ON_A_BLOCK,
+    ONE_HOST,
+    ONE_KIND_TWICE,
+    ONE_MISSING,
+    TAKEN,
+    TAKEN_FIRST,
+    THREE_HOSTS,
+    TWO_PLACES,
+)
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -312,6 +325,17 @@ ORDERS = {
     + 'OL1.pin("1L1", B).pin("3L2", A).pin("5L3", C)\n',
     "block with no free socket": NO_ROOM.replace("{fitted}", "B1, B2, B3, B4"),
     "plug that fits two sockets with pins": TWO_WAYS,
+    "interlock with cross NCs": CLEAN,
+    "interlock with no electrical interlock": NONE,
+    "interlock with one NC missing": ONE_MISSING,
+    "interlock with an NC on a block": ON_A_BLOCK,
+    "interlock listed in one host": ONE_HOST,
+    "interlock listed in three hosts": THREE_HOSTS,
+    "interlock whose hosts take one plug twice": ONE_KIND_TWICE,
+    "side block after the interlock": TAKEN,
+    "interlock after a side block": TAKEN_FIRST,
+    "interlock between two locations": TWO_PLACES,
+    **{f"interlock in error, {name}": text for name, (text, _) in IN_ERROR.items()},
 }
 
 

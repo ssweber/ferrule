@@ -37,7 +37,9 @@ class DeviceRec:
     `pins` and `parts` keep the order the type lists them, which is the order
     the drawing shows the terminals. `options` holds the type's own declaration
     options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
-    to factory lead colours. `host` is the device this one is fitted to.
+    to factory lead colours. `hosts` lists the devices whose `fitted=` lists
+    this one, in the order of their declarations. A device can have one host
+    for each of its plugs, so a mechanical interlock has two.
     `attach` and `jumpers` are the type's attachment points and jumpers.
     The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
@@ -52,6 +54,10 @@ class DeviceRec:
     when no block adds a part. `shown_on` is the device whose tag shows the
     block's pins, such as `M1:53`. It is None when a pin of the block shares
     a name or a printed label with a pin already shown under that tag.
+    A block in the stack of more than one device has no single device at
+    the bottom of its stack. Once the file has run, its `named_on`,
+    `named_as` and `shown_on` are empty, and each of those devices keeps
+    its names for the block's parts.
     """
 
     tag: str
@@ -67,7 +73,7 @@ class DeviceRec:
     drawn_as: str | None
     where: Where
     fitted: list[DeviceRec] = field(default_factory=list)
-    host: DeviceRec | None = None
+    hosts: list[DeviceRec] = field(default_factory=list)
     attach: dict[str, Attach] = field(default_factory=dict)
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
@@ -80,6 +86,15 @@ class DeviceRec:
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
+
+    @property
+    def host(self) -> DeviceRec | None:
+        """The device that this one is fitted to, or None when no device or more than one lists it.
+
+        `host:` in the type's declarations names this device, so it names
+        nothing on a device with two hosts.
+        """
+        return self.hosts[0] if len(self.hosts) == 1 else None
 
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
