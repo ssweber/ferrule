@@ -441,7 +441,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
 | PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
-| Coil whose contacts are never used | Warning | `CR3` energised but never read |
+| Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The code is `contacts-unused` |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
 | Inductive load without suppression | Hint | Contactor coil on a relay contact; satisfied by a fitted suppressor |
 | Accessory doesn't fit its host | Error | A diode suppressor on an AC coil, a coil voltage outside its range, or a host with no attachment point of the accessory's kind. The code for the last is `fitted-misfit` |
@@ -505,4 +505,5 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
 - A motor protector above a single-phase starter. The overload's jumper always lands on `host:5L3`. With a motor protector above the contactor in a single-phase starter, the protector's pole 3 is left out of the loop, and the build reports it as `unconnected-pin`. Should the jumper follow the line to the top of the stack?
 - Accessory parts on the host: when an aux block adds a contact to M1, what is it called on M1 (`M1.aux[2]`, and how is 2 chosen), and does a row that uses it land on the block's pins or the host's?
+- `contacts-unused` checks a device as a whole: a relay module with one coil in a row and one channel in use gets no warning. Once device types declare state tables, should each coil be checked against the contacts that it moves?
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
