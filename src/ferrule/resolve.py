@@ -14,11 +14,16 @@ finding's line can depend on it. The steps:
    goes. A `.pin()` that disagrees with the drawing is left out. When only
    `.pin()`s claim a pin and they disagree, all of them are left out and the
    pin is on no point.
-3. Points: the groups of nodes that the remaining connections join.
-4. Wires: one for each remaining connection, in source order. Mounting and
-   supplied links are not wires, and neither is a row or `.pin()` that
-   mounting or a supplied link already makes, or a repeat of a wire.
-5. Names: a rail or supply name, else the first number written in the rows,
+3. Joins. Pins that a device type joins inside the device are one point
+   once something else connects one of them. When other connections put
+   two of them on different points, the join is left out and the model
+   lists it in `apart`, for a check to report.
+4. Points: the groups of nodes that the remaining connections join.
+5. Wires: one for each remaining connection, in source order. Mounting,
+   joins and supplied links are not wires, and neither is a row or
+   `.pin()` that mounting or a supplied link already makes, or a repeat of
+   a wire.
+6. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
 
 The result is a Model, which the checks read. Resolution reports nothing.
@@ -34,7 +39,7 @@ from ferrule.connect import DRAWN, Collected, Connection, Label, Run, run_connec
 from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact
-from ferrule.project import PinDecl, RecordedProject, UnusedDecl
+from ferrule.project import DeviceRec, PinDecl, RecordedProject, UnusedDecl
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 _DIGITS = "0123456789"
@@ -141,6 +146,18 @@ class ModelLink:
     lost: bool = False
 
 
+@dataclass(frozen=True, eq=False)
+class Apart:
+    """A group of pins that *device* joins inside, which other connections put on different points.
+
+    `pins` are the pins of the group that something else connects, in the
+    order that the type lists them.
+    """
+
+    device: DeviceRec
+    pins: tuple[str, ...]
+
+
 @dataclass
 class Model:
     """The resolved model: what every check reads, and what the built project is made from.
@@ -148,10 +165,13 @@ class Model:
     `connections` are the connections that stand after conflicts, in source
     order. `point_of` maps each node on a point to the point's index.
     `connected` holds the pin nodes that a standing connection or a cable
-    reaches. `unresolved` holds pin nodes that a finding already covers.
+    reaches, and `wired` the ones that a standing connection other than a
+    join reaches, or a cable. `unresolved` holds pin nodes that a finding already covers.
     `lock_nodes` maps each lock key to its pin node, or None when no such
     pin is declared. `unused` maps each pin node that `.unused()` names to
     its declaration. `spares` lists the pins left unconnected on purpose.
+    `apart` lists the joined pin groups that other connections put on
+    different points.
     """
 
     project: RecordedProject
@@ -165,10 +185,12 @@ class Model:
     wires: list[ModelWire]
     links: list[ModelLink]
     connected: set[int]
+    wired: set[int]
     unresolved: set[int]
     lock_nodes: dict[str, int | None]
     unused: dict[int, UnusedDecl]
     spares: list[str] = field(default_factory=list)
+    apart: list[Apart] = field(default_factory=list)
 
     def text(self, node: int) -> str:
         """Return how the wire list writes *node*."""
@@ -254,10 +276,12 @@ class _Resolver:
 
     def run(self) -> Model:
         col = self.col
-        galvanic = [c for c in col.connections if not is_bond(col, c)]
+        # A join decides nothing about where a pin goes, so it is no claim and no evidence.
+        galvanic = [c for c in col.connections if not is_bond(col, c) and c.kind != "join"]
         self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
+        standing, apart = self._joins(standing)
         uf = _UnionFind(len(self.nodes))
         for c in standing:
             if not is_bond(col, c):
@@ -269,6 +293,8 @@ class _Resolver:
         bonds = self._bonds(standing, point_of)
         connected = {c.a for c in standing} | {c.b for c in standing} | col.ports
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
+        wired = {n for c in standing if c.kind != "join" for n in (c.a, c.b)} | col.ports
+        wired = {n for n in wired if self.nodes[n].kind == "pin"}
         model = Model(
             project=self.project,
             collected=col,
@@ -281,6 +307,7 @@ class _Resolver:
             wires=wires,
             links=self._links(standing),
             connected=connected,
+            wired=wired,
             unresolved=self.unresolved,
             lock_nodes={key: self._lock_node(key) for key in self.lock.numbers},
             unused={
@@ -289,6 +316,7 @@ class _Resolver:
                 for name in decl.pins
             },
         )
+        model.apart = apart
         _name_points(model)
         model.spares = _spares(model)
         return model
@@ -475,6 +503,35 @@ class _Resolver:
             if name not in lost and node not in reached:
                 self.conflicts.append(Conflict("linked-apart", node, run.decl, gone, "cut"))
 
+    def _joins(self, standing: list[Connection]) -> tuple[list[Connection], list[Apart]]:
+        """Return the connections with the joins that stand, and the joined groups that are apart.
+
+        A group's joins stand when the other connections put the pins of the
+        group that they reach on one point. With none reached, the joins
+        would make a point that nothing uses. With two points, the pins are
+        on no point together: the group is apart, and a finding reports it.
+        """
+        others = [c for c in standing if c.kind != "join" and not is_bond(self.col, c)]
+        uf = _UnionFind(len(self.nodes))
+        for c in others:
+            uf.union(c.a, c.b)
+        # A cable joins a port's pins to no point, so only a connection puts a pin on one.
+        reached = {c.a for c in others} | {c.b for c in others}
+        apart: list[Apart] = []
+        dropped: set[int] = set()
+        for rec in self.project.devices:
+            for group in rec.joins:
+                nodes = [self.col.pin(rec, name) for name in group]
+                on = [n for n in nodes if n in reached]
+                if len({uf.find(n) for n in on}) == 1:
+                    continue
+                dropped.update(nodes)
+                if on:
+                    apart.append(Apart(rec, tuple(self.nodes[n].pin or "" for n in on)))
+                    self.unresolved.update(nodes)
+        kept = [c for c in standing if c.kind != "join" or c.a not in dropped]
+        return kept, apart
+
     # ── wires and points ────────────────────────────────────────────────
 
     def _wires(
@@ -487,7 +544,7 @@ class _Resolver:
         seen: set[tuple[bool, frozenset[int]]] = set()
         first: dict[int, int] = {}
         for c in standing:
-            if c.kind in ("link", "mount"):
+            if c.kind in ("link", "mount", "join"):
                 continue
             if c.kind in ("row", "pin") and (frozenset((c.a, c.b)) in mounted or c.b in fed):
                 # Mounting or a supplied link already makes this connection.
@@ -682,7 +739,10 @@ def _anchor(model: Model, point: ModelPoint) -> str | None:
 
 
 def _spares(model: Model) -> list[str]:
-    """Return the pins left unconnected on purpose, in device and pin order."""
+    """Return the pins left with no wire on purpose, in device and pin order.
+
+    A pin that only a join inside its device connects is a spare.
+    """
     col = model.collected
     other_sides: set[int] = set()
     used_sides = {(id(el.device), el.part, el.nc) for el in col.uses}
@@ -700,8 +760,9 @@ def _spares(model: Model) -> list[str]:
             continue
         for name, pin in rec.pins.items():
             node = col.pin(rec, name)
-            if node in model.connected:
+            if node in model.wired:
                 continue
-            if node in model.unused or pin.spare or node in other_sides:
+            joined = node in model.connected
+            if joined or node in model.unused or pin.spare or node in other_sides:
                 spares.append(model.text(node))
     return spares

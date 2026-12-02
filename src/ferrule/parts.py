@@ -1,14 +1,15 @@
-"""What a device type says about itself: its pins, and its parts with their roles.
+"""What a device type says about itself: its pins, its parts with their roles, and how it fits.
 
 A device type lists parts as class attributes (`coil = Load("A1", Return("A2"))`),
-or builds them in `define()` when they depend on the declaration. Nothing here
-records a drawing. These objects are the definitions that a recorded device
-refers to.
+or builds them in `define()` when they depend on the declaration. Attachment
+points (`Attach`) and jumpers (`Jumper`) are declared the same way. Nothing
+here records a drawing. These objects are the definitions that a recorded
+device refers to.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
@@ -84,14 +85,21 @@ class Part:
     `symbol` names the drawing symbol for the part. `default=True` makes the
     part the one that the bare device name means for the verb that takes its
     role (a contactor is its coil in `load()` and its poles in `wire()`).
+    `guards` names what this part must be in series with: a pin, a label or
+    a part of the same device, or `"host:X"` for one of the device that this
+    one is fitted to. On an overload's trip contact, `guards="host:coil"`
+    names the coil of the overload's host.
     """
 
     role: ClassVar[Role]
 
-    def __init__(self, pins: Sequence[Pin], *, symbol: str, default: bool) -> None:
+    def __init__(
+        self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
+    ) -> None:
         self.pins: tuple[Pin, ...] = tuple(pins)
         self.symbol = symbol
         self.default = default
+        self.guards = guards
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -153,11 +161,12 @@ class Through(Part):
         default: bool = False,
         symmetric: bool = False,
         confirmed: bool = True,
+        guards: str | None = None,
     ) -> None:
         self.poles = _make_poles(_poles(poles, "Through"), confirmed)
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric
-        super().__init__(_unique(self.poles), symbol=symbol, default=default)
+        super().__init__(_unique(self.poles), symbol=symbol, default=default, guards=guards)
 
 
 class Contact(Through):
@@ -179,13 +188,16 @@ class Contact(Through):
         default: bool = False,
         symmetric: bool = False,
         confirmed: bool = True,
+        guards: str | None = None,
     ) -> None:
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
         self.poles = _make_poles(_poles(_side(no), "Contact(no=...)"), confirmed)
         self.nc = _make_poles(_poles(_side(nc), "Contact(nc=...)"), confirmed)
         self.symmetric = symmetric
-        Part.__init__(self, _unique(self.poles + self.nc), symbol=symbol, default=default)
+        Part.__init__(
+            self, _unique(self.poles + self.nc), symbol=symbol, default=default, guards=guards
+        )
 
 
 def _side(value: Any) -> Sequence[Any]:
@@ -275,3 +287,94 @@ class Port(_Ends):
 
     role = "Port"
     default_symbol = "port"
+
+
+class Attach:
+    """An attachment point: pins where another device can be fitted, and its kind.
+
+    `fitted=[OL1]` joins an attachment point of OL1 to one of its host's
+    with the same kind, pin by pin in the order each lists them. The point
+    that they make has no wire and no number. The kind says which side of a
+    device the point is on, so `Attach("2T1", "4T2", "6T3", kind="iec-3p-load")`
+    on a contactor fits only an overload's `Attach("1L1", "3L2", "5L3",
+    kind="iec-3p-load")`. An attachment point with no pins fits mechanically,
+    as an auxiliary contact block does.
+    """
+
+    def __init__(self, *pins: str, kind: str) -> None:
+        self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
+        self.kind = kind
+        self.attr: str | None = None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.attr = name
+
+    def __repr__(self) -> str:
+        return f"Attach({', '.join(self.pins)}, kind={self.kind!r})"
+
+
+class Jumper:
+    """A jumper that the device adds between two pins, such as a single-phase link.
+
+    Each end is a pin of this device, or `"host:5L3"` for a pin of the device
+    that this one is fitted to. An end is read the way `.pin()` reads a name,
+    and it must name one pin. `when` names an option of the host. The build
+    adds the jumper only when the device is fitted and its host sets that
+    option to a true value. Without `when`, the build adds it whenever both
+    ends exist. The jumper is a wire, so the build numbers it.
+    """
+
+    def __init__(self, a: str, b: str, *, when: str | None = None) -> None:
+        self.ends: tuple[str, str] = (str(a), str(b))
+        self.when = when
+        self.attr: str | None = None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.attr = name
+
+    def __repr__(self) -> str:
+        when = f", when={self.when!r}" if self.when else ""
+        return f"Jumper({self.ends[0]!r}, {self.ends[1]!r}{when})"
+
+
+class Joins:
+    """A group of pins that are connected inside the device, such as a module's commons.
+
+    `commons = Joins("Common-1", "Common-2", "Common-3")` puts the three pins
+    on one point. The connection has no wire and no number. A type whose
+    groups depend on its options returns a `Joins` from `define()`.
+    """
+
+    def __init__(self, *pins: str) -> None:
+        if len(pins) < 2:
+            raise TypeError("Joins needs two pins or more.")
+        self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
+        self.attr: str | None = None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.attr = name
+
+    def __repr__(self) -> str:
+        return f"Joins({', '.join(self.pins)})"
+
+
+Decl = Part | Pin | Attach | Jumper | Joins
+"""Anything that a device type declares by name: a part, a lone pin, an attachment point, a
+jumper or a group of joined pins."""
+
+
+HOST = "host:"
+"""The prefix that names a pin, label or part of the host, as in `"host:coil"`."""
+
+
+def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) -> list[str]:
+    """Return the pins that *name* names: a pin, every pin of a part, or the pins with that label.
+
+    This is how `.pin()` reads a name. Return an empty list when *name* is
+    none of them.
+    """
+    if name in pins:
+        return [name]
+    if name in parts:
+        return list(parts[name].pin_names)
+    return [n for n, p in pins.items() if p.label == name]

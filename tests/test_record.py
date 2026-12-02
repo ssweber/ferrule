@@ -348,6 +348,83 @@ def test_option_value_builds_the_part_and_the_name_means_the_part(
     assert list(declaring.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2"]
 
 
+def test_a_rule_that_is_not_a_static_method_is_refused() -> None:
+    with pytest.raises(TypeError, match="declare it with @staticmethod"):
+
+        @dataclass(kw_only=True)
+        class Bad(Device):
+            coil = Load("A1", "A2")
+
+            def check(self, view: Any) -> list[Any]:
+                return []
+
+
+def test_only_a_through_part_takes_guards() -> None:
+    with pytest.raises(TypeError, match="guards"):
+        Load("A1", "A2", guards="host:coil")  # ty: ignore[unknown-argument]
+
+
+def test_a_jumper_option_must_be_the_hosts(declaring: ferrule.RecordedProject) -> None:
+    @dataclass(kw_only=True)
+    class Bad(Device):
+        bridged: bool = False
+        coil = Load("A1", "A2")
+        link = ferrule.Jumper("A1", "host:A2", when="bridged")
+
+    with pytest.raises(TypeError, match="names an option of Bad"):
+        Bad("B1")
+
+
+def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
+    declaring: ferrule.RecordedProject,
+) -> None:
+    @dataclass(kw_only=True)
+    class Good(Device):
+        coil = Load("A1", ferrule.Pin("A2", label="K"))
+        by_part = ferrule.Contact(nc=("11", "12"), guards="coil")
+        by_pin = ferrule.Contact(nc=("21", "22"), guards="A1")
+        by_label = ferrule.Contact(nc=("31", "32"), guards="K")
+
+    Good("G1")
+
+    @dataclass(kw_only=True)
+    class Bad(Device):
+        trip = ferrule.Contact(nc=("95", "96"), guards="lamp")
+
+    with pytest.raises(TypeError, match="no pin, label or part lamp to guard"):
+        Bad("B1")
+
+
+def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedProject) -> None:
+    with pytest.raises(TypeError, match="two pins or more"):
+        ferrule.Joins("A1")
+
+    @dataclass(kw_only=True)
+    class Bad(Device):
+        coil = Load("A1", "A2")
+        commons = ferrule.Joins("A2", "B2")
+
+    with pytest.raises(TypeError, match=r"Bad.commons: the type has no pin B2\."):
+        Bad("B1")
+
+
+def test_a_jumper_end_is_one_pin(declaring: ferrule.RecordedProject) -> None:
+    @dataclass(kw_only=True)
+    class Good(Device):
+        coil = Load("A1", ferrule.Pin("A2", label="K"))
+        link = ferrule.Jumper("K", "host:5L3")
+
+    Good("G1")
+
+    @dataclass(kw_only=True)
+    class Bad(Device):
+        coil = Load("A1", "A2")
+        link = ferrule.Jumper("coil", "host:5L3")
+
+    with pytest.raises(TypeError, match="coil names 2 pins. A jumper end is one pin."):
+        Bad("B1")
+
+
 def test_option_without_its_part_has_no_part(declaring: ferrule.RecordedProject) -> None:
     c1 = ferrule.Contactor("C1")
     assert declaring.device("C1").options["aux"] is None

@@ -9,11 +9,12 @@ wires: that is the build's job.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
-from ferrule.parts import Part, Pin
+from ferrule.parts import Attach, Jumper, Part, Pin
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
@@ -37,6 +38,9 @@ class DeviceRec:
     the drawing shows the terminals. `options` holds the type's own declaration
     options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
     to factory lead colours. `host` is the device this one is fitted to.
+    `attach` and `jumpers` are the type's attachment points and jumpers.
+    `joins` lists the pin groups that are connected inside the device.
+    `check` is the type's `check(view)` rule.
     """
 
     tag: str
@@ -53,6 +57,10 @@ class DeviceRec:
     where: Where
     fitted: list[DeviceRec] = field(default_factory=list)
     host: DeviceRec | None = None
+    attach: dict[str, Attach] = field(default_factory=dict)
+    jumpers: dict[str, Jumper] = field(default_factory=dict)
+    joins: tuple[tuple[str, ...], ...] = ()
+    check: Callable[..., list[Finding]] | None = None
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"

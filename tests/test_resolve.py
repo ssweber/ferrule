@@ -16,12 +16,23 @@ from typing import Any
 
 import pytest
 from test_build import (
+    AI2,
+    AUX,
     BOND,
+    BRIDGED,
+    BYPASS,
     CHECKS,
     EARTH_ON_0V,
     EARTH_ON_0V_LABELS,
+    INPUT_LINKED,
+    MISFIT,
     MOUNT,
+    OWN_HOST,
+    PARALLEL,
+    PORTS,
+    RETURN_SIDE,
     ROWS,
+    SERIES,
     SHIELD,
     SINGLE,
     build_text,
@@ -39,6 +50,7 @@ from ferrule.connect import collect
 from ferrule.lock import read_lock
 from ferrule.project import PowerBlock, RecordedProject, WireBlock
 from ferrule.resolve import resolve
+from ferrule.view import device_views
 
 
 def reverse(project: RecordedProject) -> RecordedProject:
@@ -205,6 +217,34 @@ ORDERS = {
     )
     + "    with power(PE): load(R1)\n",
     "shield pin on the earth rail": SHIELD,
+    "fitted device that fits nothing": MISFIT,
+    "attachment point with no pins": AUX,
+    "jumper that a type declares": SERIES.format(lines="DC_24V"),
+    "jumper between two inputs": INPUT_LINKED,
+    "parallel poles": PARALLEL,
+    "joined cable ports": PORTS,
+    "overload on a host type without its option": OWN_HOST,
+    "joins by an option": BRIDGED.format(bridged=True),
+    "trip contact bypassed": BYPASS,
+    "trip contact on the return side": RETURN_SIDE,
+    "single phase without an overload": SINGLE.format(option=", single_phase=True")
+    .replace("fitted=[OL1], ", "")
+    .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
+    "trip contact in no row": tumbler(
+        (32, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
+        (122, ', ~OL1.trip("17")', ""),
+    ),
+    "joined pins": tumbler(
+        (42, AI2, '.pin("Common-1", DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")')
+    ),
+    "joined pins on two points": tumbler(
+        (
+            42,
+            AI2,
+            '.pin("Common-1", DC_0V).pin("Common-3", DC_24V)'
+            '.unused("tc[2]", "tc[3]", "tc[4]", "Common-2")',
+        )
+    ),
 }
 
 
@@ -416,3 +456,29 @@ def test_the_built_project_says_which_point_each_pin_is_on(tmp_path: Path) -> No
     assert {p.role for p in r5.parts} == {"Load", "Through"}
     for wire in built.wires:
         assert by_id[wire.point].name == wire.number
+
+
+# ── the view that a device type's rule reads ────────────────────────────
+
+
+def test_a_device_view_is_read_only(tmp_path: Path) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(tumbler(), encoding="utf-8")
+    project = ferrule.record(path)
+    model = resolve(project, collect(project), read_lock(None))
+    views = {view.tag: view for view in device_views(model)}
+    c1 = views["C1"]
+    assert c1.fitted == (views["OL1"],)
+    assert views["OL1"].host is c1
+    assert [(use.part, use.written) for use in views["OL1"].uses] == [
+        ("poles", 'OL1("L4,L5,L6")'),
+        ("trip", '~OL1.trip("17")'),
+    ]
+    # Mounting makes the point between C1's 2T1 and OL1's 1L1, and it has no number.
+    point = c1.points["2T1"]
+    assert point is not None
+    assert (point.name, set(point.pins)) == (None, {"C1:2T1", "OL1:1L1"})
+    with pytest.raises(AttributeError):
+        c1.tag = "C9"  # ty: ignore[invalid-assignment]
+    with pytest.raises(TypeError):
+        c1.options["aux"] = None  # ty: ignore[invalid-assignment]

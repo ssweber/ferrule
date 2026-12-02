@@ -242,7 +242,7 @@ def _cause(conflict: Conflict) -> tuple[str, str]:
     if conflict.cause == "mount":
         return "mounting", "fit the device elsewhere and move the pin"
     if conflict.cause == "jumper":
-        return "the single-phase jumper", "move the jumpered pins"
+        return "a device's jumper", "move the jumpered pins"
     if conflict.cause == "supply":
         return "the supply's name", "name the supply output"
     return "a row", "move the row"
@@ -287,3 +287,35 @@ def bypassed(model: Model) -> list[Finding]:
 def _first_where(model: Model, point: int) -> Where:
     connections = [c for c in model.galvanic() if model.point_of.get(c.a) == point]
     return connections[0].where
+
+
+def joined_apart(model: Model) -> list[Finding]:
+    """Report each group of pins joined inside a device that other connections put on two points."""
+    found = []
+    col = model.collected
+    for apart in model.apart:
+        rec = apart.device
+        sites = []
+        names: list[str] = []
+        for pin in apart.pins:
+            node = col.pin(rec, pin)
+            touching = [c for c in model.connections if node in (c.a, c.b) and c.kind != "join"]
+            if touching:
+                first = min(touching, key=lambda c: (c.where.file, c.where.line, c.order))
+                sites.append(connection_at(first))
+            else:
+                sites.append(rec.where)
+            point = model.points[model.point_of[node]] if node in model.point_of else None
+            name = (point.name or point.id) if point is not None else model.text(node)
+            if name not in names:
+                names.append(name)
+        found.append(
+            finding(
+                "linked-apart",
+                *sites,
+                problem=f"{rec.tag} joins {joined(list(apart.pins))} inside, and they are on "
+                f"{joined(names)}.",
+                hint=f"connect {joined(list(apart.pins))} to one point",
+            )
+        )
+    return found
