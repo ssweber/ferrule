@@ -12,11 +12,14 @@ COLUMNS = ("Wire", "From", "To", "Sheet", "Source")
 
 
 def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
-    """Return a row for each wire of *built*, in source order.
+    """Return a row for each wire of *built*, in the order of `built.wires`.
 
-    A row holds the wire number, its two ends, the sheet of the row that
-    asks for it, and that row's `file:line`. A wire from a declaration has
-    no sheet.
+    The wires of the rows come first, in source order. The wires that a
+    block's `ret=` adds come next, in the order of their rows. The wires
+    from declarations come last. A row holds the wire number, its two ends,
+    the sheet of the row that asks for it, and that row's `file:line`. A
+    wire that `ret=` adds has its row's sheet and the line that writes
+    `ret=`. A wire from a declaration has no sheet.
     """
     return [
         (

@@ -123,7 +123,7 @@ CHECKS = [
     (
         "symmetric-fed",
         126,
-        [(125, "power(AC_24V_A)", "power(DC_24V)")],
+        [(125, "power(AC_24V_A,", "power(DC_24V,")],
         "start the row from 24vac-A",
     ),
     ("jumper-span", 49, [(49, '("15", "14", "13")', '("15", "13")')], "add 14"),
@@ -163,9 +163,19 @@ CHECKS = [
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
     # README: wire 7 into R3 has no source on the PDF. Without its row, R3:1 is unconnected.
-    ("unconnected-pin", 61, [(144, "with power(AC_24V_A):", "if False:")], 'R3.pin("1", point)'),
+    (
+        "unconnected-pin",
+        61,
+        [(144, "with power(AC_24V_A, ret=AC_24V_B):", "if False:")],
+        'R3.pin("1", point)',
+    ),
     # Without that row, R3's call input is still in a row, and its valve contact is in none.
-    ("contacts-unused", 61, [(144, "with power(AC_24V_A):", "if False:")], 'R3.unused("valve")'),
+    (
+        "contacts-unused",
+        61,
+        [(144, "with power(AC_24V_A, ret=AC_24V_B):", "if False:")],
+        'R3.unused("valve")',
+    ),
 ]
 
 
@@ -1076,6 +1086,105 @@ def test_poles_whose_inputs_a_jumper_links_take_one_line(
     assert wires[:2] == [("wire", "DC_24V", "CB1:1"), ("jumper", "CB1:1", "CB1:3")]
     assert ("wire", leaves, "R1:A1") in wires
     assert built.point("DC_24V").pins[:2] == ("CB1:1", "CB1:3")
+
+
+# The type's own jumper ties the coil's return to a contact, or to an output.
+JUMPERED_RETURN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Jmp(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("3", "4"))
+    link = Jumper("A2", "3")
+class Supplied(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    out = Source("V")
+    link = Jumper("A2", "V")
+MAIN = Location("Main")
+P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+with MAIN:
+    TS1 = TempSwitch("TS1")
+    R1 = ControlRelay("R1").pin(Return, P).unused("contact")
+    K = {device}
+with Sheet("S"):
+    with power(P): load(K)
+    with power(N1):
+        with wire(~TS1{through}) as RET: ...
+    with power(RET): load(R1)
+{after}"""
+
+
+def jumpered_return(after: str, device: str = 'Jmp("K").unused("4")', through: str = "") -> str:
+    return JUMPERED_RETURN.format(device=device, through=through, after=after)
+
+
+JUMPERED_RETURNS = {
+    "as point": jumpered_return('K.pin("3", RET)\n'),
+    "rail": jumpered_return('K.pin("3", N1)\n'),
+    "both ends": jumpered_return('K.pin("3", RET).pin(Return, RET)\n'),
+    "two points": jumpered_return('K.pin("3", N1).pin(Return, N2)\n'),
+    "row": jumpered_return("K.pin(Return, N1)\n", 'Jmp("K")', ", K.contact"),
+    "source": jumpered_return("K.pin(Return, N1)\n", 'Supplied("K")'),
+    "same source": jumpered_return("K.pin(Return, K.out)\n", 'Supplied("K")'),
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "end"),
+    [("as point", ["TS1:2"]), ("rail", ["N1"]), ("both ends", ["TS1:2"]), ("same source", [])],
+)
+def test_a_pin_places_the_point_that_a_jumper_ties(
+    tmp_path: Path, case: str, end: list[str]
+) -> None:
+    _, built = build_text(tmp_path, JUMPERED_RETURNS[case], "panel.py")
+    assert [f.code for f in built.findings] == []
+    assert [w.start for w in built.wires if w.kind == "wire" and w.end == "K:3"] == end
+
+
+def test_two_pins_on_the_ends_of_a_jumper(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, JUMPERED_RETURNS["two points"], "panel.py")
+    assert [f.message for f in built.findings] == [
+        f"Two .pin()s put K:{pin} on N1 and on N2, so it is on neither." for pin in ("3", "A2")
+    ]
+    # Neither .pin() stands, so the jumper is on no rail.
+    point = next(p for p in built.points if "K:A2" in p.pins)
+    assert (point.rails, set(point.pins)) == ((), {"K:A2", "K:3"})
+
+
+@pytest.mark.parametrize(("case", "other"), [("row", "TS1:2"), ("source", "K:V")])
+def test_a_pin_that_disagrees_across_a_jumper(tmp_path: Path, case: str, other: str) -> None:
+    _, built = build_text(tmp_path, JUMPERED_RETURNS[case], "panel.py")
+    assert [(f.code, f.message) for f in built.findings if f.code != "bypassed"] == [
+        ("pin-two-points", f"K:A2 is already on {other}")
+    ]
+
+
+# Line 2 runs through the jumper from 4T2 to 5L3, and no row lands on either end.
+SINGLE_PINNED = {
+    pin: SINGLE.format(option=", single_phase=True")
+    + f"{pin.partition(':')[0]}.pin({label!r}, L1)\n"
+    for pin, label in (("C1:5L3", "5L3"), ("OL1:4T2", "4T2"))
+}
+
+
+@pytest.mark.parametrize(("pin", "other"), [("C1:5L3", "OL1:4T2"), ("OL1:4T2", "C1:5L3")])
+def test_a_pin_on_a_jumper_that_a_row_runs_through(tmp_path: Path, pin: str, other: str) -> None:
+    _, built = build_text(tmp_path, SINGLE_PINNED[pin], "panel.py")
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("pin-two-points", f"{pin} is already on {other}")
+    ]
+
+
+# The contactor's option adds the jumper, and here it is off, so no row can cross it.
+@pytest.mark.parametrize(("pin", "label"), [("C1:5L3", "5L3"), ("OL1:4T2", "4T2")])
+def test_a_pin_stays_where_an_option_adds_no_jumper(tmp_path: Path, pin: str, label: str) -> None:
+    text = SINGLE.format(option="") + f"{pin.partition(':')[0]}.pin({label!r}, L1)\n"
+    _, built = build_text(tmp_path, text, "panel.py")
+    # The row reports its missing line. The .pin() is no mistake, and nothing joins the pins.
+    assert [f.code for f in built.findings] == ["line-count"]
+    assert ("L1", pin) in [(w.start, w.end) for w in built.wires]
+    point = next(p for p in built.points if pin in p.pins)
+    assert not {"C1:5L3", "OL1:4T2"} <= set(point.pins)
 
 
 def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:

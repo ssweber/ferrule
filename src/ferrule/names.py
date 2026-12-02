@@ -98,12 +98,31 @@ def call_args(
     if any(isinstance(a, ast.Starred) for a in call.args):
         return None
     file = frame.f_code.co_filename
-    out = []
-    for arg in call.args:
-        text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
-        written = " ".join(text.split()) if "\n" in text else text
-        out.append((written, node_where(source, file, arg)))
-    return out
+    return [_written_at(source, file, arg) for arg in call.args]
+
+
+def call_keyword(
+    project: RecordedProject, frame: FrameType, name: str, keyword: str
+) -> tuple[str, Where] | None:
+    """Return the source text and place of the *keyword* argument of the call in *frame*.
+
+    Return None when the call can't be found or does not write *keyword*.
+    """
+    found = call_node(project, frame, name)
+    if found is None:
+        return None
+    source, call = found
+    for kw in call.keywords:
+        if kw.arg == keyword:
+            return _written_at(source, frame.f_code.co_filename, kw.value)
+    return None
+
+
+def _written_at(source: _Source, file: str, arg: ast.expr) -> tuple[str, Where]:
+    """Return how the file writes *arg*, on one line, and where."""
+    text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
+    written = " ".join(text.split()) if "\n" in text else text
+    return written, node_where(source, file, arg)
 
 
 def call_node(

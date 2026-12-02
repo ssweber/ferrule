@@ -152,7 +152,7 @@ def earth_bonds(model: Model) -> list[Finding]:
 
 
 def conflicting_pins(model: Model) -> list[Finding]:
-    """Report each `.pin()` that the build left out because it puts a pin on another point.
+    """Report each `.pin()` that disagrees with something else about where a pin goes.
 
     `.pin()`s that disagree with each other about one pin make one finding
     for that pin, with a frame for each `.pin()`.
@@ -223,6 +223,25 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
         )
     # Another .pin()'s point is named as that .pin() writes it.
     other = target_text(conflict.by) if conflict.by is not None else conflict.other
+    if conflict.cause == "ret" and conflict.cause_where is not None:
+        # Neither place alone is wrong, so the finding shows both.
+        run = conflict.kind == "linked-apart"
+        asked = pin if conflict.asked is None else model.text(conflict.asked)
+        problem = f"The {'jumpered ' if run else ''}.pin() puts {pin} on {target}, and ret= puts "
+        if asked == pin:
+            problem += f"it on {conflict.other}."
+        else:
+            problem += f"{asked} on {conflict.other}. {pin} and {asked} are tied together."
+        return finding(
+            conflict.kind,
+            what_at(decl) if run else target_at(decl),
+            conflict.cause_where,
+            problem=problem,
+            hint=f"leave {name} out of the jumpered pins, or change ret= to {target}"
+            if run
+            else f"remove {name} from the .pin(), or move the row to a power() whose ret= is "
+            f"{target}",
+        )
     cause, change = _cause(conflict)
     if conflict.kind == "linked-apart":
         return finding(
@@ -246,6 +265,41 @@ def _cause(conflict: Conflict) -> tuple[str, str]:
     if conflict.cause == "supply":
         return "the supply's name", "name the supply output"
     return "a row", "move the row"
+
+
+def rets_apart(model: Model) -> list[Finding]:
+    """Report each Return pin that gets no `ret=` wire.
+
+    Either the `ret=`s name different points, or the pin is tied to another
+    source. The finding has a frame at each row that ends on the part.
+    """
+    found = []
+    for apart in model.ret_apart:
+        pin = model.text(apart.pin)
+        places = [c.element.where for c in apart.connections if c.element is not None]
+        places = sorted(dict.fromkeys(places), key=lambda w: (w.file, w.line, w.col))
+        points = joined(list(apart.points))
+        if apart.source == pin:
+            problem = f"ret= puts {pin} on {points}, and {pin} is a source itself."
+            hint = f"move the row to a power() without ret=, and connect {pin} in another row"
+        elif apart.source:
+            problem = f"ret= puts {pin} on {points}, and {pin} is tied to {apart.source}."
+            hint = f"set ret= to the source {apart.source}"
+        else:
+            if len(apart.points) == 2:
+                first, second = apart.points
+                problem = (
+                    f"ret= puts {pin} on {first} in one power() and on {second} in another, "
+                    "so it is on neither."
+                )
+            else:
+                problem = (
+                    f"ret= puts {pin} on {points} in different power() blocks, so it is on none "
+                    "of them."
+                )
+            hint = "give the blocks the same ret=, or move the rows under one ret="
+        found.append(finding("ret-two-points", *places, problem=problem, hint=hint))
+    return found
 
 
 def bypassed(model: Model) -> list[Finding]:

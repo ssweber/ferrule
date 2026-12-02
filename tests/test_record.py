@@ -187,7 +187,7 @@ def test_unknown_part_raises() -> None:
 
 def test_unknown_pin_raises() -> None:
     with pytest.raises(UnknownName) as caught:
-        ferrule.record(TUMBLER, source=edit(50, ".pin(Return, AC_24V_B)", '.pin("A3", AC_24V_B)'))
+        ferrule.record(TUMBLER, source=edit(50, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)'))
     finding = caught.value.finding
     assert (finding.code, finding.where.line) == ("unknown-pin", 50)
     assert "A1" in finding.hint and "A2" in finding.hint
