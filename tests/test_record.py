@@ -401,14 +401,49 @@ def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
 
 def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedProject) -> None:
     with pytest.raises(TypeError, match="two pins or more"):
-        ferrule.Joins("A1")
+        ferrule.Joins()
+
+    @dataclass(kw_only=True)
+    class One(Device):
+        coil = Load("A1", "A2")
+        commons = ferrule.Joins("A1")
+
+    with pytest.raises(
+        TypeError, match=r"One.commons: Joins needs two pins or more, and A1 names 1\."
+    ):
+        One("O1")
 
     @dataclass(kw_only=True)
     class Bad(Device):
         coil = Load("A1", "A2")
         commons = ferrule.Joins("A2", "B2")
 
-    with pytest.raises(TypeError, match=r"Bad.commons: the type has no pin B2\."):
+    with pytest.raises(TypeError, match=r"Bad.commons: the type has no pin, label or part B2\."):
+        Bad("B1")
+
+
+def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedProject) -> None:
+    @dataclass(kw_only=True)
+    class Card(Device):
+        c1 = ferrule.Pin("C1", label="Common")
+        c2 = ferrule.Pin("C2", label="Common")
+        coil = Load("A1", "A2")
+        commons = ferrule.Joins("Common")
+        face = ferrule.Attach("coil", kind="coil")
+        side = ferrule.Attach("Common", "A1", kind="k", plug=True)
+
+    rec = Card("K1")._rec
+    assert rec.joins == (("C1", "C2"),)
+    assert rec.attach["face"].pins == ("A1", "A2")
+    assert rec.attach["side"].pins == ("C1", "C2", "A1")
+    assert rec.attach["side"].plug
+
+    @dataclass(kw_only=True)
+    class Bad(Device):
+        coil = Load("A1", "A2")
+        face = ferrule.Attach("lamp", kind="coil")
+
+    with pytest.raises(TypeError, match=r"Bad.face: the type has no pin, label or part lamp\."):
         Bad("B1")
 
 

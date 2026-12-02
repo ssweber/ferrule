@@ -826,7 +826,7 @@ from ferrule.parts import Attach, Contact, Jumper, Through
 @dataclass(kw_only=True)
 class TwoPole(Device):
     poles = Through(("1L1", "2T1"), ("3L2", "4T2"))
-    top = Attach("1L1", "3L2", kind="iec-3p-load")
+    top = Attach("1L1", "3L2", kind="iec-3p-load", plug=True)
 
 
 @dataclass(kw_only=True)
@@ -837,7 +837,7 @@ class AuxHost(Contactor):
 @dataclass(kw_only=True)
 class AuxBlock(Device):
     contact = Contact(no=("13", "14"))
-    side = Attach(kind="aux-side")
+    side = Attach(kind="aux-side", plug=True)
 
 
 @dataclass(kw_only=True)
@@ -881,21 +881,21 @@ POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 @dataclass(kw_only=True)
 class TwoWays(Device):
     poles = Through(*POLES)
-    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load")
-    side = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
+    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
+    side = Attach("2T1", "4T2", "6T3", kind="iec-3p-load", plug=True)
 
 
 @dataclass(kw_only=True)
 class FarJumper(Device):
     poles = Through(*POLES)
-    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load")
+    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
     link = Jumper("2T1", "host:X9")
 
 
 @dataclass(kw_only=True)
 class WideJumper(Device):
     poles = Through(*POLES)
-    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load")
+    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
     link = Jumper("2T1", "host:coil")
 
 
@@ -912,7 +912,7 @@ with Location("Main"):
             "TwoWays",
             "Contactor",
             "fits H1 in 2 ways",
-            "change the kinds so that one attachment point of TwoWays matches one of Contactor",
+            "change the kinds so that one plug of TwoWays matches one socket of Contactor",
         ),
         (
             "FarJumper",
@@ -994,7 +994,7 @@ with Sheet("S"):
 
 
 def test_an_attachment_point_with_no_pins_fits_mechanically(tmp_path: Path) -> None:
-    # The aux block keeps its own tag: its parts don't become the host's yet.
+    # The block's type does not set parts_on_host, so the block keeps its own tag.
     _, built = build_text(tmp_path, AUX, "panel.py")
     assert built.findings == []
     assert [p.pins for p in built.points if not p.wired] == []

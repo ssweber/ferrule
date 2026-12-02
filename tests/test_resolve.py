@@ -46,6 +46,9 @@ from test_build import (
     rows,
     tumbler,
 )
+from test_fitting import AUX as BLOCK_AUX
+from test_fitting import BRIDGED as BLOCK_BRIDGED
+from test_fitting import CHAIN, NO_ROOM, OVERLOAD, STACK, SUPPRESSED, TWO_WAYS
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -260,6 +263,19 @@ ORDERS = {
         f"contact used or declared unused: {how}": UNREAD.format(decl=decl, rows=rows)
         for how, (decl, rows) in READ.items()
     },
+    "stack of three blocks": STACK,
+    "block fitted inside a block": CHAIN,
+    "jumper on a block": BLOCK_BRIDGED,
+    "blocks on a contactor with a built-in aux": BLOCK_AUX,
+    "block declared unused": BLOCK_AUX.replace(
+        'AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),'
+    ).replace('with wire(M1.aux[2]("7")): load(R1)', "load(R1)"),
+    "suppressor on a coil whose return is pinned": SUPPRESSED,
+    "pin on an overload that agrees": OVERLOAD + 'OL1.pin("1L1", A).pin("3L2", B).pin("5L3", C)\n',
+    "pin on an overload that disagrees": OVERLOAD
+    + 'OL1.pin("1L1", B).pin("3L2", A).pin("5L3", C)\n',
+    "block with no free socket": NO_ROOM.replace("{fitted}", "B1, B2, B3, B4"),
+    "plug that fits two sockets with pins": TWO_WAYS,
 }
 
 

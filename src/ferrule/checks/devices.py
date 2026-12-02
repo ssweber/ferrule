@@ -6,7 +6,7 @@ from collections import deque
 
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import HOST, Through, pins_named
-from ferrule.project import DeviceRec, py_name
+from ferrule.project import DeviceRec
 from ferrule.resolve import Model
 from ferrule.view import device_views
 
@@ -56,10 +56,10 @@ def unguarded(model: Model) -> list[Finding]:
 def _unguarded(
     model: Model, rec: DeviceRec, name: str, part: Through, host: DeviceRec, key: str
 ) -> Finding:
-    guard = ("~" if part.nc else "") + f"{py_name(rec.tag)}.{name}"
+    guard = ("~" if part.nc else "") + rec.part_text(name)
     guarded = host.parts.get(key)
     role = guarded.role if guarded is not None else None
-    target = f"{py_name(host.tag)}.{key}" if guarded is not None else f"{key} of {host.tag}"
+    target = host.part_text(key) if guarded is not None else f"{key} of {host.tag}"
     uses = sorted(
         (el for el in model.collected.uses if el.device is rec and el.part == name),
         key=lambda el: (el.where.file, el.where.line, el.where.col),

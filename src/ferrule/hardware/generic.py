@@ -139,7 +139,7 @@ class Overload(Device):
     terminals = ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "95", "96", "97", "98")
     poles = Through(*_THREE_POLES, symbol="overload", default=True)
     trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="host:coil")
-    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load")
+    top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
     single_phase = Jumper("4T2", "host:5L3", when="single_phase")
 
 

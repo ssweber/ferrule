@@ -9,12 +9,15 @@ that a device type declares, or pins that a type joins inside the device.
 
 Everything that one kind of device does comes from its type's declarations:
 attachment points (`Attach`), jumpers (`Jumper`) and joined pins (`Joins`).
-The pass reads them the same way for every type.
+The pass reads them the same way for every type. Each fitted device puts a
+plug into a free socket of the same kind, on its host or on a device fitted
+to the host before it.
 
 Collecting joins nothing and decides nothing about points. The order of the
 rows changes only the order of the list, which numbering and findings use.
 The pass reports the mistakes it finds while it turns rows into
-connections: a fitted device that fits no attachment point of its host, a
+connections: a fitted device that finds no free socket or fits in more than
+one way, a part of a block that a row names on the block and not on its host, a
 row that brings the wrong number of lines or numbers to a part, a number on
 the part that ends a row, and a jumpered `.pin()` that the device's links
 can't join.
@@ -29,7 +32,7 @@ from typing import Any, Literal
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
-from ferrule.parts import HOST, Attach, Jumper, Load, Part, Pin, Through, pins_named
+from ferrule.parts import HOST, Fit, Jumper, Load, Part, Pin, Through, fit_all, pins_named
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -232,7 +235,7 @@ class _Collector:
             }
             for name in rec.pins:
                 node = self._node(
-                    "pin", f"{rec.tag}:{name}", device=rec, pin=name, source=name in sources
+                    "pin", rec.pin_text(name), device=rec, pin=name, source=name in sources
                 )
                 out.pins[(id(rec), name)] = node
         self.rails: dict[int, int] = {}
@@ -277,14 +280,21 @@ class _Collector:
             self._declaration(decl)
         for cable in project.cables:
             for end in cable.ends or ():
-                if isinstance(end, Element) and end.part is not None:
+                part = self._part(end) if isinstance(end, Element) else None
+                if isinstance(end, Element) and part is not None:
                     self.out.used.add(id(end.device))
-                    for name in end.device.parts[end.part].pin_names:
+                    for name in part.pin_names:
                         self.out.ports.add(self.out.pin(end.device, name))
         for rec in project.devices:
             for group in rec.joins:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
+        self.out.unresolved.update(self.out.pin(rec, name) for rec, name in project.covered)
+        for rec in project.devices:
+            # Rows name a block's parts on the device below it, so using one uses both.
+            below = rec.named_on
+            if below is not None and (id(rec) in self.out.used or id(below) in self.out.used):
+                self.out.used.update((id(rec), id(below)))
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
@@ -338,76 +348,88 @@ class _Collector:
     # ── mounting and jumpers ────────────────────────────────────────────
 
     def _mount(self) -> None:
-        """Join each fitted device to its host, and find the jumpers that the types add."""
+        """Join each fitted device to its host, and find the jumpers that the types add.
+
+        The devices fitted to one host are fitted in the order that its
+        `fitted=` lists them (`fit_all`). Each one takes a socket on the host
+        or on a device fitted before it, and brings its own sockets for the
+        devices after it.
+        """
         out = self.out
-        for rec in self.project.devices:
-            host = rec.host
-            if host is None:
-                continue
-            pairs = self._fit(host, rec)
-            if pairs is None:
-                # The misfit finding covers the device, so it is not reported as unused too.
-                out.used.add(id(rec))
-                continue
-            out.fits.add(id(rec))
-            if pairs:
-                out.used.add(id(rec))
-            for host_pin, pin in pairs:
-                a, b = out.pin(host, host_pin), out.pin(rec, pin)
-                self._connect("mount", a, b, rec.where)
-                self.mounted.setdefault(a, []).append(b)
-                self.mounted.setdefault(b, []).append(a)
+        for host in self.project.devices:
+            for rec, fit in fit_all(host):
+                if not fit.ok:
+                    # The misfit finding covers the device and its pins.
+                    self._misfit(host, rec, fit)
+                    continue
+                out.fits.add(id(rec))
+                plug, other, _, socket = fit.free[0]
+                # An attachment point with no pins fits mechanically.
+                joined = plug.pins and socket.pins
+                pairs = list(zip(socket.pins, plug.pins, strict=True)) if joined else []
+                if pairs or not rec.pins:
+                    # A device with no pins leaves nothing to check.
+                    out.used.add(id(rec))
+                for other_pin, pin in pairs:
+                    a, b = out.pin(other, other_pin), out.pin(rec, pin)
+                    self._connect("mount", a, b, rec.where)
+                    self.mounted.setdefault(a, []).append(b)
+                    self.mounted.setdefault(b, []).append(a)
         for rec in self.project.devices:
             for name, jumper in rec.jumpers.items():
                 self._jumper(rec, name, jumper)
 
-    def _fit(self, host: DeviceRec, rec: DeviceRec) -> list[tuple[str, str]] | None:
-        """Return the (host pin, fitted pin) pairs that fitting *rec* to *host* joins.
-
-        Return None, and report it, when no attachment point of *rec* fits
-        one of *host*'s, or when the two types fit in more than one way.
-        """
-        matches = [
-            (mine, theirs)
-            for mine in rec.attach.values()
-            for theirs in host.attach.values()
-            if mine.kind == theirs.kind
-        ]
-        token = py_name(rec.tag)
-        if len(matches) == 1 and _fits(*matches[0]):
-            mine, theirs = matches[0]
-            if not mine.pins or not theirs.pins:
-                # An attachment point with no pins fits mechanically.
-                return []
-            return list(zip(theirs.pins, mine.pins, strict=True))
+    def _misfit(self, host: DeviceRec, rec: DeviceRec, fit: Fit) -> None:
+        """Report that *rec* does not fit *host*, and say why."""
+        out = self.out
+        out.used.add(id(rec))
+        out.unresolved.update(out.pin(rec, name) for name in rec.pins)
+        matches, free = fit.matches, fit.free
+        kinds = _kinds(fit.plugs)
         if not matches:
             label = f"fits no attachment point of {host.tag}"
-            kinds = _kinds(rec.attach.values())
-            if kinds:
-                hint = (
-                    f"remove {rec.tag} from fitted=, or fit it to a device with an attachment "
-                    f"point of kind {kinds}"
-                )
-            else:
+            if not rec.attach:
                 hint = (
                     f"remove {rec.tag} from fitted= and wire it in rows, because {rec.type} has "
                     "no attachment point"
                 )
-        elif len(matches) > 1:
-            label = f"fits {host.tag} in {len(matches)} ways"
-            hint = (
-                f"change the kinds so that one attachment point of {rec.type} matches one of "
-                f"{host.type}"
-            )
-        else:
-            mine, theirs = matches[0]
+            elif not fit.plugs:
+                hint = (
+                    f"remove {rec.tag} from fitted=, or declare the attachment point of "
+                    f"{rec.type} that goes onto {host.tag} with plug=True"
+                )
+            else:
+                hint = (
+                    f"remove {rec.tag} from fitted=, or fit it to a device with a socket of "
+                    f"kind {kinds}"
+                )
+        elif not free:
+            holders = list(dict.fromkeys(fit.holders[(id(m[1]), m[2])].tag for m in matches))
+            places = list(dict.fromkeys(m[1].tag for m in matches))
+            sockets_word = "sockets" if len(matches) > 1 else "socket"
             label = (
-                f"{mine.kind} has {len(mine.pins)} pins on {rec.tag} and "
-                f"{len(theirs.pins)} on {host.tag}"
+                f"{_and(holders)} already {'takes' if len(holders) == 1 else 'take'} the "
+                f"{kinds} {sockets_word} on {_and(places)}"
             )
-            hint = f"list the same number of pins in both {mine.kind} attachment points"
-        self._report("fitted-misfit", site(host.where, label, token), hint=hint)
-        return None
+            hint = (
+                f"remove {rec.tag} from fitted=, or fit it to a device with a free {kinds} socket"
+            )
+        elif not fit.one_plug:
+            label = f"fits {host.tag} in {len(free)} ways"
+            types = _and(list(dict.fromkeys(m[1].type for m in free)))
+            hint = f"change the kinds so that one plug of {rec.type} matches one socket of {types}"
+
+        elif len(free) > 1:
+            label = f"fits {host.tag} in {len(free)} ways"
+            hint = f"fit {rec.tag} to a host with one free {kinds} socket"
+        else:
+            plug, other, _, socket = free[0]
+            label = (
+                f"{plug.kind} has {len(plug.pins)} pins on {rec.tag} and "
+                f"{len(socket.pins)} on {other.tag}"
+            )
+            hint = f"list the same number of pins in both {plug.kind} attachment points"
+        self._report("fitted-misfit", site(host.where, label, py_name(rec.tag)), hint=hint)
 
     def _jumper(self, rec: DeviceRec, name: str, jumper: Jumper) -> None:
         """Note *jumper* of *rec*: added, waiting for its option, or impossible here.
@@ -509,11 +531,29 @@ class _Collector:
             return list(self.lines.get(id(source)) or [None])
         return self._source_element(source)
 
+    def _part(self, el: Element) -> Part | None:
+        """Return the part that *el* names, or None.
+
+        Report a part of a block that the row names on the block, which the
+        recorder could not see when the row came before the block's host.
+        """
+        rec = el.device
+        if el.part is None:
+            return None
+        named_here = el.via is None and not el.reported
+        if named_here and rec.named_on is not None and el.part in rec.named_as:
+            self._report(
+                "unknown-part",
+                site(el.where, f"{rec.tag} adds its parts to {rec.named_on.tag}"),
+                hint=f"write {'~' if el.nc else ''}{rec.part_text(el.part)}",
+            )
+        return rec.parts.get(el.part)
+
     def _source_element(self, el: Element) -> list[_Line]:
         """Return a line for each pin of a Source part, and record its labels."""
         rec = el.device
         self.out.used.add(id(rec))
-        part = rec.parts.get(el.part) if el.part else None
+        part = self._part(el)
         if part is None or part.role != "Source":
             return [None]
         pins = part.pin_names
@@ -575,7 +615,7 @@ class _Collector:
         rec = el.device
         out = self.out
         out.used.add(id(rec))
-        part = rec.parts.get(el.part) if el.part else None
+        part = self._part(el)
         if not isinstance(part, Through):
             return self._fail(el, part, lines, len(lines))
         poles = list(part.nc if el.nc else part.poles)
@@ -685,7 +725,7 @@ class _Collector:
         el = ep.element
         rec = el.device
         self.out.used.add(id(rec))
-        part = rec.parts.get(el.part) if el.part else None
+        part = self._part(el)
         roles = ("Load", "Transform") if ep.verb == "load" else ("Input",)
         if part is None or part.role not in roles:
             self._fail(el, part, lines, 0)
@@ -933,14 +973,16 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def _fits(mine: Attach, theirs: Attach) -> bool:
-    """Say whether two attachment points of one kind can join, pin for pin or mechanically."""
-    return not mine.pins or not theirs.pins or len(mine.pins) == len(theirs.pins)
-
-
 def _kinds(points: Any) -> str:
     kinds = list(dict.fromkeys(point.kind for point in points))
     return " or ".join(kinds)
+
+
+def _and(items: Sequence[str]) -> str:
+    """Return *items* joined as a list in a sentence: "A", "A and B", "A, B and C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def is_supply(rec: DeviceRec) -> bool:

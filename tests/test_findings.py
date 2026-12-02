@@ -377,6 +377,7 @@ PART_TYPES = [
     ("Input(R1.coil)", "in a row, write sense(R1.coil)"),
     ("Source(R1)", "in a row, write power(R1)"),
     ("Through(LS1)", "in a row, write wire(LS1)"),
+    ('Through(("1L1", R1))', "in a row, write wire(R1)"),
     ("Pin(R1)", "in a row, write wire(R1), load(R1) or sense(R1), by what R1 does"),
     ("Port(R1)", 'join its port to another with a Cable: Cable("eth1", ends=(R1, ...))'),
 ]

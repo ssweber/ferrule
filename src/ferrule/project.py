@@ -39,8 +39,19 @@ class DeviceRec:
     options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
     to factory lead colours. `host` is the device this one is fitted to.
     `attach` and `jumpers` are the type's attachment points and jumpers.
+    The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
     `check` is the type's `check(view)` rule.
+
+    A block is a device whose type sets `parts_on_host`. It keeps its own
+    parts and pins. Once it fits, rows name its parts on the device at the
+    bottom of its stack, the first one down that is no fitted block.
+    `named_on` is that device, and `named_as` maps each part of the block
+    to its name there. `names` on that device maps each name that rows use,
+    its own parts' included, to the device and part it names. It is empty
+    when no block adds a part. `shown_on` is the device whose tag shows the
+    block's pins, such as `M1:53`. It is None when a pin of the block shares
+    a name or a printed label with a pin already shown under that tag.
     """
 
     tag: str
@@ -61,9 +72,24 @@ class DeviceRec:
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
     check: Callable[..., list[Finding]] | None = None
+    parts_on_host: bool = False
+    names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
+    named_on: DeviceRec | None = None
+    named_as: dict[str, str] = field(default_factory=dict)
+    shown_on: DeviceRec | None = None
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
+
+    def pin_text(self, name: str) -> str:
+        """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
+        return f"{(self.shown_on or self).tag}:{name}"
+
+    def part_text(self, name: str) -> str:
+        """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
+        if self.named_on is not None and name in self.named_as:
+            return f"{py_name(self.named_on.tag)}.{self.named_as[name]}"
+        return f"{py_name(self.tag)}.{name}"
 
 
 @dataclass(eq=False)
@@ -76,6 +102,10 @@ class Element:
     wire numbers or supply names written on it, in line order. `where` is the
     line where the row names it. `written` is the text the row wrote, such as
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
+    `via` is the name the row gave the part when it differs from the part's
+    own: `M1.aux[2]` for the part of a block fitted to M1, or `PB1` for the
+    one part that a block adds to PB1. `reported` is True when the recorder
+    reported a part of a block that the row names on the block.
     """
 
     device: DeviceRec
@@ -85,12 +115,16 @@ class Element:
     labels: tuple[str, ...]
     where: Where
     written: str | None = None
+    via: str | None = None
+    reported: bool = False
 
     @property
     def text(self) -> str:
         """The element as the row wrote it, without labels: `~OL1.trip`."""
         name = py_name(self.device.tag)
-        if not self.bare:
+        if self.via is not None:
+            name = self.via
+        elif not self.bare:
             name = f"{name}.{self.part}"
         return ("~" if self.nc else "") + name
 
@@ -250,8 +284,11 @@ class RecordedProject:
     `name` and `numbering` come from the drawing file's `Project(...)`
     declaration. Without one, `name` is the file's stem and `numbering` is
     `"sequential"`. `declared_at` is the line of that declaration, or None.
-    `findings` lists the mistakes found while recording. The attributes that
-    start with an underscore hold recording state and mean nothing afterwards.
+    `findings` lists the mistakes found while recording. `covered` lists the
+    pins, as (device, pin name), of a part that a row named in a way that a
+    finding reports, so the build does not report them as unconnected too.
+    The attributes that start with an underscore hold recording state and
+    mean nothing afterwards.
     """
 
     def __init__(self, name: str, file: str | None = None) -> None:
@@ -269,6 +306,7 @@ class RecordedProject:
         self.unused_decls: list[UnusedDecl] = []
         self.points: list[Point] = []
         self.findings: list[Finding] = []
+        self.covered: list[tuple[DeviceRec, str]] = []
         self._stack: list[SheetBlock | PowerBlock | WireBlock] = []
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []

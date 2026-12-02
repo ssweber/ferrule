@@ -273,11 +273,13 @@ class _Resolver:
         self.lost: dict[int, set[str]] = {}
         self.unresolved = set(collected.unresolved)
         self.claims: dict[int, list[Claim]] = {}
+        self.mounted: dict[int, list[int]] = {}
 
     def run(self) -> Model:
         col = self.col
         # A join decides nothing about where a pin goes, so it is no claim and no evidence.
         galvanic = [c for c in col.connections if not is_bond(col, c) and c.kind != "join"]
+        self.mounted = _mounted(galvanic)
         self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
@@ -324,12 +326,25 @@ class _Resolver:
     # ── conflicts ───────────────────────────────────────────────────────
 
     def _claims(self, galvanic: list[Connection]) -> dict[int, list[Claim]]:
+        """Return the claims on each pin, keyed by the pin that stands for its point.
+
+        Mounting joins pins into one point and places it nowhere. A claim on
+        any of those pins is a claim on that point, so their claims are judged
+        together, under the lowest of the pins.
+        """
         claims: dict[int, list[Claim]] = {}
+
+        def add(claim: Claim) -> None:
+            key = self.mounted[claim.pin][0] if claim.pin in self.mounted else claim.pin
+            claims.setdefault(key, []).append(claim)
+
         for c in galvanic:
+            if c.kind == "mount":
+                continue
             if c.kind in DRAWN:
                 for pin, far in ((c.a, c.b), (c.b, c.a)):
                     if self.nodes[pin].kind == "pin":
-                        claims.setdefault(pin, []).append(Claim(pin, far, c, 0))
+                        add(Claim(pin, far, c, 0))
                 continue
             decl = c.decl
             assert decl is not None
@@ -337,7 +352,7 @@ class _Resolver:
             target = run.target if run is not None else c.a
             ends = (c.a, c.b) if c.kind == "link" else (c.b,)
             for pin in ends:
-                claims.setdefault(pin, []).append(Claim(pin, target, c, 1))
+                add(Claim(pin, target, c, 1))
         return claims
 
     def _resolve_conflicts(self, galvanic: list[Connection]) -> None:
@@ -372,15 +387,17 @@ class _Resolver:
     ) -> tuple[dict[int, list[Claim]], _UnionFind]:
         """Return the claims on *pin* grouped by the point that the evidence puts their far end on.
 
-        The evidence is every connection that does not touch *pin* and does not
-        come from a `.pin()` that claims a contested pin.
+        The evidence is every connection that touches neither *pin* nor a pin
+        that mounting joins to it, and does not come from a `.pin()` that
+        claims a contested pin.
         """
         barred = {
             id(c.connection.decl) for other in contested for c in self.claims[other] if c.rank
         }
+        group = set(self.mounted.get(pin, [pin]))
         uf = _UnionFind(len(self.nodes))
         for c in galvanic:
-            if pin not in (c.a, c.b) and id(c.decl) not in barred:
+            if c.a not in group and c.b not in group and id(c.decl) not in barred:
                 uf.union(c.a, c.b)
         found: dict[int, list[Claim]] = {}
         for claim in claims:
@@ -404,28 +421,29 @@ class _Resolver:
             decls.setdefault(id(claim.connection.decl), claim)
         if not decls:
             return
-        name = self.nodes[pin].pin or ""
-        for claim in decls.values():
+        for claim in losing:
             assert claim.connection.decl is not None
+            name = self.nodes[claim.pin].pin or ""
             self.lost.setdefault(id(claim.connection.decl), set()).add(name)
-        self.unresolved.add(pin)
+        self.unresolved.update(self.mounted.get(pin, [pin]))
         ordered = sorted(decls.values(), key=lambda c: _place(c.connection.where))
         if not winners:
             # Each .pin() is reported against another one that disagrees with it.
             for claim in ordered:
                 root = uf.find(claim.far)
                 other = next(c for c in ordered if uf.find(c.far) != root)
-                self._conflict(pin, claim, self._describe(uf, [other]), "pin", other)
+                self._conflict(claim.pin, claim, self._describe(uf, [other]), "pin", other)
             return
         # A row that lands on the fed side is to blame only when no .pin() agrees with it.
         alone = all(c.rank == 0 for c in kept)
         fed_rows = [c.connection for c in kept if c.connection.fed and alone]
-        other = self._describe(uf, kept)
         for row in {id(r.where): r for r in fed_rows}.values():
             decl = ordered[0].connection.decl
             assert decl is not None
             self.conflicts.append(
-                Conflict("symmetric-fed", pin, decl, self.text(ordered[0].far), "row", row=row)
+                Conflict(
+                    "symmetric-fed", ordered[0].pin, decl, self.text(ordered[0].far), "row", row=row
+                )
             )
         cause = _cause(kept)
         for claim in ordered:
@@ -433,7 +451,8 @@ class _Resolver:
             assert decl is not None
             if fed_rows and not decl.jumpered:
                 continue
-            self._conflict(pin, claim, other, cause[0], cause[1])
+            other = self._describe(uf, kept, claim.pin)
+            self._conflict(claim.pin, claim, other, cause[0], cause[1])
 
     def _conflict(
         self, pin: int, claim: Claim, other: str, cause: str, by: Claim | Where | None
@@ -447,11 +466,12 @@ class _Resolver:
             Conflict(kind, pin, decl, other, cause, cause_where=where, by=other_decl)
         )
 
-    def _describe(self, uf: _UnionFind, claims: list[Claim]) -> str:
+    def _describe(self, uf: _UnionFind, claims: list[Claim], pin: int | None = None) -> str:
         """Return the name of the point that *claims* put a pin on.
 
         That is a rail's or supply's name, else a name that `as` gave it, else
-        its first pin.
+        its first pin other than *pin*. A row between two pins that mounting
+        joins puts each on the other's point.
         """
         roots = {uf.find(c.far) for c in claims}
         named = [
@@ -464,7 +484,10 @@ class _Resolver:
         )
         if names:
             return names[0]
-        return min((self.nodes[c.far] for c in claims), key=lambda n: n.key).text
+        fars = [self.nodes[c.far] for c in claims if c.far != pin] or [
+            self.nodes[c.far] for c in claims
+        ]
+        return min(fars, key=lambda n: n.key).text
 
     def text(self, node: int) -> str:
         return self.nodes[node].text
@@ -684,6 +707,27 @@ def _reach(start: set[int], links: list[Connection]) -> set[int]:
 
 def _place(where: Where) -> tuple[str, int]:
     return (where.file, where.line)
+
+
+def _mounted(galvanic: list[Connection]) -> dict[int, list[int]]:
+    """Return each pin that mounting joins, mapped to its group of joined pins, lowest first."""
+    uf = _UnionFind(max((max(c.a, c.b) for c in galvanic), default=-1) + 1)
+    for c in galvanic:
+        if c.kind == "mount":
+            uf.union(c.a, c.b)
+    groups: dict[int, list[int]] = {}
+    for c in galvanic:
+        if c.kind == "mount":
+            for node in (c.a, c.b):
+                group = groups.setdefault(uf.find(node), [])
+                if node not in group:
+                    group.append(node)
+    out: dict[int, list[int]] = {}
+    for group in groups.values():
+        group.sort()
+        for node in group:
+            out[node] = group
+    return out
 
 
 def _cause(claims: list[Claim]) -> tuple[str, Where | None]:

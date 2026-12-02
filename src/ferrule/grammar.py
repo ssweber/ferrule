@@ -18,11 +18,12 @@ from typing import Any, Literal
 
 from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip
-from ferrule.device import ROLES, Device, Ref, to_element
+from ferrule.device import ROLES, Device, Ref, RefList, family_members, to_element
 from ferrule.findings import RecordError, Where, site
 from ferrule.names import NOT_FOUND, call_args, with_target
-from ferrule.parts import Pin, Through
+from ferrule.parts import Part, Pin, Through
 from ferrule.project import (
+    DeviceRec,
     Element,
     Endpoint,
     Point,
@@ -500,8 +501,34 @@ _BAD_ITEM_FIX = {
 
 
 def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
+    if isinstance(item, RefList):
+        _bare_family(project, item, at)
+        return
     hint = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     project.report("bad-item", site(at, "not a device or one of its parts"), hint=hint)
+
+
+def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
+    """Report a family of parts written without an index, such as `M1.aux` for two aux contacts."""
+    name = py_name(item.device.tag)
+    keys = family_members(item.device, item.name)
+    members = [f"{name}.{key}" for key in keys]
+    # The row names no part, so the family's pins are left to this finding.
+    rec = item.device._rec
+    for key in keys:
+        owner, part = rec.names.get(key, (rec, key))
+        project.covered += [(owner, pin) for pin in owner.parts[part].pin_names]
+    if len(members) > 4:
+        listed = f"{members[0]} to {members[-1]}"
+    else:
+        listed = " or ".join(
+            [", ".join(members[:-1]), members[-1]] if len(members) > 1 else members
+        )
+    project.report(
+        "bare-family",
+        site(at, f"{name}.{item.name} names {len(members)} parts"),
+        hint=f"name one of them: {listed}",
+    )
 
 
 _PART_TYPE_FIX = {
@@ -515,20 +542,26 @@ _PART_TYPE_FIX = {
 }
 
 
-def part_type(kind: str, role: str, items: Sequence[Any], index: int) -> None:
+def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: object = None) -> None:
     """Report a part type called on something that is not a pin name, such as Load(R1).
 
     *kind* is the name of the part type that was called, and *role* is its role,
     or "Pin". *items* are the arguments of the call, and the one at *index* is
-    not a pin. While a file records, this adds a finding at the call and the run
-    goes on. Outside a recording it raises TypeError.
+    not a pin. *inner* is the item inside that argument that is not a pin, when
+    the argument is a pole written as a tuple, such as R1 in `("1L1", R1)`.
+    While a file records, this adds a finding at the call and the run goes on.
+    Outside a recording it raises TypeError.
     """
+    bad = items[index] if inner is None else inner
     project = _active.get()
     if project is None:
-        raise TypeError(f"{kind}() accepts pin names, not {_text(items[index])}.")
+        raise TypeError(f"{kind}() accepts pin names, not {_text(bad)}.")
     at = where()
-    args = _args(project, kind, len(items))
-    text = args[index][0] or _text(items[index])
+    if inner is None:
+        args = _args(project, kind, len(items))
+        text = args[index][0] or _text(bad)
+    else:
+        text = _text(bad)
     parent = project._stack[-1] if project._stack else None
     if isinstance(parent, PowerBlock | WireBlock):
         # The row tried to feed this block, so the block is not reported as empty.
@@ -565,22 +598,41 @@ _ROLE_CODE = {
 }
 
 
+def _named_part(rec: DeviceRec, name: str) -> Part:
+    """Return the part that *name* names on *rec*, a block's part included."""
+    owner, key = rec.names.get(name, (rec, name))
+    return owner.parts[key]
+
+
 def check_element(project: RecordedProject, element: Element, verb: Verb) -> None:
     """Report a part that *verb* doesn't take, a misused `~`, or an empty label."""
     rec = element.device
     text = element.written or element.text
     name = py_name(rec.tag)
+    if element.via is None and rec.named_on is not None and element.part in rec.named_as:
+        nc = "~" if element.nc else ""
+        project.report(
+            "unknown-part",
+            site(element.where, f"{rec.tag} adds its parts to {rec.named_on.tag}"),
+            hint=f"write {nc}{rec.part_text(element.part)}",
+        )
+        element.reported = True
+        return
     if element.part is None:
-        fitting = [n for n, p in rec.parts.items() if p.role in ROLES[verb]]
+        names = list(rec.names) or list(rec.parts)
+        fitting = [n for n in names if _named_part(rec, n).role in ROLES[verb]]
         example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
         project.report(
             "no-default",
             site(element.where, f"{rec.type} has no default part for {verb}()"),
-            hint=f"name the part, such as {example}; its parts are {', '.join(rec.parts)}",
+            hint=f"name the part, such as {example}; its parts are {', '.join(names)}",
         )
         return
     part = rec.parts[element.part]
-    plain = f"{name}.{element.part}" if not element.bare else name
+    if element.via is not None:
+        plain = element.via
+    else:
+        plain = f"{name}.{element.part}" if not element.bare else name
     if part.role not in ROLES[verb]:
         project.report(
             _ROLE_CODE[verb],
