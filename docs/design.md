@@ -397,7 +397,14 @@ Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes fro
 
 **PLC limits** (from Sam's notes, confirm against spec sheets): 0.1 A per point on the CPU's built-in sourcing outputs, 0.3 A on 8-point output modules. Over the limit, suggest an interposing relay.
 
-**Suppression hints:** a DC coil on a transistor output wants a flyback diode unless built in; an AC coil switched by a relay contact wants an MOV (ZOV) or RC snubber. A fitted suppressor (`fitted=[...]`) clears the hint.
+**Suppression** (Sam ruled this on 2026-12-02; the syntax below is planned, not built). An inductive load, such as a solenoid or a contactor or relay coil, needs suppression when a contact or an output switches it. Any one of three sources is enough:
+- **The load's own type.** The datasheet says the coil is suppressed, and the type declares it on the Load: `Load("A1", Return("A2"), suppressed="diode")`. The values are `"diode"`, `"varistor"` and `"rc"`. Relay modules such as the RS4N have suppression built in.
+- **A suppressor type fitted to the coil.** Its plug lands on the coil's pins (§5).
+- **A cordset fitted to the load.** An example is a DIN valve connector with an LED and a varistor. Its plug lands on the coil's pins. Its plug declares what it suppresses: `Attach("1", "2", kind="din-a", plug=True, suppresses="host:coil")`. `host:` names the host's part, as it does in `guards=`.
+
+The suppressor must suit the coil's supply. A diode suits DC only, and its voltage rating must cover the coil's voltage. A mismatch is an error. A coil with a built-in diode is polarity-sensitive: its Load pin takes the positive side, and its Return pin takes the negative side. Wiring the positive side to its Return pin is an error.
+
+**Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating.
 
 **Ampacity and standard-size tables are data files**, entered from the current NFPA 79 and NEC editions and checked. Not hard-coded, not from memory.
 
@@ -484,12 +491,12 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
 | Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
-| PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point |
+| PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point. Above 80% of the limit is a warning: 0.09 A on a 0.1 A point |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
 | Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The parts of the blocks fitted to the device count as its own, and the finding names them as rows do: `M1.aux[2]`. The code is `contacts-unused` |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
-| Inductive load without suppression | Hint | Contactor coil on a relay contact; satisfied by a fitted suppressor |
-| Accessory doesn't fit its host | Error | A diode suppressor on an AC coil, or a coil voltage outside its range |
+| Inductive load without suppression | Warning | A contactor coil on a PLC output with no suppression from its type, a fitted suppressor or a cordset (§7) |
+| Suppressor doesn't suit the coil | Error | A diode on an AC coil, a suppressor rated below the coil's voltage, or the positive side wired to the Return pin of a coil with a built-in diode |
 | Fitted device finds no free socket, or fits in more than one way | Error | `fitted-misfit`: no socket of the plug's kind on the host or its stack ("fits no attachment point of PB1"), every such socket taken ("B1, B2 and B3 already take the pb-block sockets on PB1, B1 and B2"), a plug that matches two sockets with pins ("fits K1 in 2 ways"), or two hosts that take the same plug ("MI1 has one side plug, and C1 and C2 each take one."). Hint: fit it to a host with one free socket of that kind. For two hosts that take one plug: list MI1 in the fitted= of one device for each of its plugs |
 | Plug that no host takes | Error | `fitted-free-plug`: MI1 in the `fitted=` of C1 only ("MI1 has a plug that no host takes"). Hint: list MI1 in the fitted= of the other device that it clips to |
 | Device listed in more hosts than it has plugs, or twice in one host | Error | `fitted-twice`: MI1 in the `fitted=` of C1, C2 and C3 ("MI1 is fitted to C1, C2 and C3, and it has 2 plugs."). Hint: list MI1 in the fitted= of 2 devices only. A device with one plug or none: list OL1 in one fitted= only. A block in two hosts ("C1 and C2 list NC1, and a block can have one host only."): list NC1 in one fitted= only. MI1 twice in one `fitted=` ("MI1 is listed twice"): list MI1 once |
@@ -557,4 +564,11 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
 - A motor protector above a single-phase starter. The overload's jumper always lands on `host:5L3`. With a motor protector above the contactor in a single-phase starter, the protector's pole 3 is left out of the loop, and the build reports it as `unconnected-pin`. Should the jumper follow the line to the top of the stack?
 - A row that names a part through a block fitted to another block (`B2.block[2]`, with B2 fitted to PB1) is always an error, but its hint depends on whether the row comes before or after PB1's declaration, and a bare `B2.block` is `bare-family` before and `unknown-part` after. The recorder checks the name when the row runs. Should these checks move to the build, so the code and hint never depend on order? A bare-family row also leaves the owning devices reported as unused. The same holds for a row that names `NC1.block` when NC1 is listed in two hosts: before both declarations the build reports only `fitted-twice`, and after either one the run stops with an `UnknownName` that names that host.
+- A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
+  1. The part number fills in only what its catalog row states, and the row is entered from the datasheet.
+  2. The drawing may still write the option. A disagreement between the two is a finding.
+  3. With no part number, there is no lookup.
+  4. The BOM shows which facts came from the part number.
+
+  Open: how a catalog row is stored and read.
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
