@@ -184,6 +184,77 @@ STACK = TYPES + (
 )
 
 
+BARE_TYPES = TYPES + (
+    "\n\n@dataclass(kw_only=True)\n"
+    "class MarkedNOBlock(NOBlock):\n"
+    '    block = Contact(no=("53", "54"), default=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Selector(Device):\n"
+    '    sw = Contact(no=("1", "2"))\n'
+    '    socket = Attach(kind="pb-block")\n'
+)
+
+BARE = BARE_TYPES + (
+    "with MAIN:\n" + RELAY.format(n=1) + "    {devices}\n"
+    'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        with wire({row}): load(R1)\n"
+)
+
+
+def bare(devices: str, row: str) -> str:
+    return BARE.replace("{devices}", devices).replace("{row}", row)
+
+
+ONE_BLOCK = bare('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1")
+
+
+@pytest.mark.parametrize(
+    ("devices", "row", "start"),
+    [
+        ('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1", "PB1:13"),
+        ('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1.block", "PB1:13"),
+        ('PB1 = Operator("PB1", fitted=[NCBlock("B1")])', "~PB1", "PB1:21"),
+        ('H1 = Selector("H1", fitted=[NOBlock("B1")]).unused("13", "14")', "H1", "H1:1"),
+    ],
+    ids=["one block, bare", "one block, named", "one NC block, bare", "own part beside a block"],
+)
+def test_a_bare_name_means_the_one_part_it_can(
+    tmp_path: Path, devices: str, row: str, start: str
+) -> None:
+    # An operator with no part of its own and one block is that block's contact in a row.
+    # A host's own part stays the bare name when a block is fitted beside it.
+    _, built = build_text(tmp_path, bare(devices, row), "panel.py")
+    assert built.findings == []
+    assert ("DC_24V", start) in [(w.start, w.end) for w in built.wires]
+
+
+@pytest.mark.parametrize(
+    ("devices", "hint"),
+    [
+        (
+            'PB1 = Operator("PB1", fitted=[NOBlock("B1"), NCBlock("B2")])',
+            "name the part, such as PB1.block[1]; its parts are block[1], block[2]",
+        ),
+        (
+            'PB1 = Operator("PB1", fitted=[MarkedNOBlock("B1"), NCBlock("B2")])',
+            "name the part, such as PB1.block[1]; its parts are block[1], block[2]",
+        ),
+    ],
+    ids=["two blocks", "a block's default mark"],
+)
+def test_a_bare_name_with_two_blocks_names_none(tmp_path: Path, devices: str, hint: str) -> None:
+    # With two blocks a bare PB1 could mean either contact, and a block's own default
+    # mark doesn't choose one for the host.
+    text = bare(devices, "PB1")
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    assert [f.code for f in project.findings] == ["no-default"]
+    finding = found(project.findings, "no-default", path, line_of(text, "wire(PB1)"))
+    assert finding.hint == hint
+
+
 def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, STACK, "panel.py")
     assert built.findings == []
@@ -206,19 +277,6 @@ def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path
         ("B2", "NCBlock", "PB1", "Main", [("block", ("21", "22"))]),
         ("B3", "EndBlock", "PB1", "Main", [("block", ("33", "34"))]),
     ]
-
-
-def test_an_operator_with_one_block_is_that_block_in_a_row(tmp_path: Path) -> None:
-    text = TYPES + (
-        "with MAIN:\n" + RELAY.format(n=1) + '    B1 = NOBlock("B1")\n'
-        '    PB1 = Operator("PB1", fitted=[B1])\n'
-        'with Sheet("S"):\n'
-        "    with power(DC_24V):\n"
-        "        with wire(PB1): load(R1)\n"
-    )
-    _, built = build_text(tmp_path, text, "panel.py")
-    assert built.findings == []
-    assert ("DC_24V", "PB1:13") in [(w.start, w.end) for w in built.wires]
 
 
 NO_ROOM = TYPES + (
