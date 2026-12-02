@@ -17,14 +17,15 @@ Collecting joins nothing and decides nothing about points. The order of the
 rows changes only the order of the list, which numbering and findings use.
 The pass reports the mistakes it finds while it turns rows into
 connections: a fitted device that finds no free socket or fits in more than
-one way, a part of a block that a row names on the block and not on its host, a
-row that brings the wrong number of lines or numbers to a part, a number on
-the part that ends a row, and a jumpered `.pin()` that the device's links
-can't join.
+one way, a device whose hosts don't take each of its plugs once, a part of
+a block that a row names on the block and not on its host, a row that
+brings the wrong number of lines or numbers to a part, a number on the part
+that ends a row, and a jumpered `.pin()` that the device's links can't join.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
@@ -173,8 +174,9 @@ class Collected:
     reported again as unconnected pins. `earth` holds the nodes of the rails
     declared with `earth=True`. `effective` maps a declaration's id to the
     pins it connects once labels have overridden its pin functions.
-    `jumpers` lists the jumpers that the build adds, and `fits` holds the ids
-    of the fitted devices that fit their host.
+    `jumpers` lists the jumpers that the build adds. `fits` holds the ids of
+    the fitted devices that their hosts hold. Such a device fits every host
+    that lists it, and its listings have no mistake.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -193,6 +195,10 @@ class Collected:
     jumpers: list[AddedJumper] = field(default_factory=list)
     fits: set[int] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
+
+    def dropped(self, rec: DeviceRec) -> bool:
+        """Say whether the build dropped *rec*: a device lists it, and no device holds it."""
+        return bool(rec.hosts) and id(rec) not in self.fits
 
     def pin(self, rec: DeviceRec, name: str) -> int:
         """Return the node of pin *name* of *rec*."""
@@ -348,36 +354,136 @@ class _Collector:
     # ── mounting and jumpers ────────────────────────────────────────────
 
     def _mount(self) -> None:
-        """Join each fitted device to its host, and find the jumpers that the types add.
+        """Join each fitted device to its hosts, and find the jumpers that the types add.
 
         The devices fitted to one host are fitted in the order that its
         `fitted=` lists them (`fit_all`). Each one takes a socket on the host
         or on a device fitted before it, and brings its own sockets for the
-        devices after it.
+        devices after it. A device that two hosts list takes a socket on
+        each. When the listings of a device are in error, the build reports
+        one finding for them, and the device joins none of its pins.
         """
         out = self.out
-        for host in self.project.devices:
-            for rec, fit in fit_all(host):
-                if not fit.ok:
-                    # The misfit finding covers the device and its pins.
+        fits = [(host, rec, fit) for host in self.project.devices for rec, fit in fit_all(host)]
+        wrong = self._check_listings(fits)
+        for host, rec, fit in fits:
+            if id(rec) in wrong:
+                if wrong[id(rec)] == "misfit" and not fit.ok:
                     self._misfit(host, rec, fit)
-                    continue
-                out.fits.add(id(rec))
-                plug, other, _, socket = fit.free[0]
-                # An attachment point with no pins fits mechanically.
-                joined = plug.pins and socket.pins
-                pairs = list(zip(socket.pins, plug.pins, strict=True)) if joined else []
-                if pairs or not rec.pins:
-                    # A device with no pins leaves nothing to check.
-                    out.used.add(id(rec))
-                for other_pin, pin in pairs:
-                    a, b = out.pin(other, other_pin), out.pin(rec, pin)
-                    self._connect("mount", a, b, rec.where)
-                    self.mounted.setdefault(a, []).append(b)
-                    self.mounted.setdefault(b, []).append(a)
+                continue
+            out.fits.add(id(rec))
+            plug, other, _, socket = fit.free[0]
+            # An attachment point with no pins fits mechanically.
+            joined = plug.pins and socket.pins
+            pairs = list(zip(socket.pins, plug.pins, strict=True)) if joined else []
+            if pairs or not rec.pins:
+                # A device with no pins leaves nothing to check.
+                out.used.add(id(rec))
+            for other_pin, pin in pairs:
+                a, b = out.pin(other, other_pin), out.pin(rec, pin)
+                self._connect("mount", a, b, rec.where)
+                self.mounted.setdefault(a, []).append(b)
+                self.mounted.setdefault(b, []).append(a)
+        for _, rec, _ in fits:
+            if id(rec) in wrong:
+                # The listing finding covers the device and its pins.
+                out.used.add(id(rec))
+                out.unresolved.update(out.pin(rec, name) for name in rec.pins)
         for rec in self.project.devices:
             for name, jumper in rec.jumpers.items():
                 self._jumper(rec, name, jumper)
+
+    def _gone(self, rec: DeviceRec) -> bool:
+        """Say whether *rec* is a block that the build dropped, so that rows reach none of its pins.
+
+        Hosts name the parts of a block that they list, even when the build
+        drops it. A device that is not a block keeps its own name in rows.
+        """
+        return rec.parts_on_host and self.out.dropped(rec)
+
+    def _check_listings(self, fits: Sequence[tuple[DeviceRec, DeviceRec, Fit]]) -> dict[int, str]:
+        """Report each fitted device whose hosts don't take each of its plugs once.
+
+        Return the id of each such device, with the kind of mistake. The
+        method reports one finding for a device, for the first mistake in
+        this list:
+
+        - "block": a block that more than one host lists.
+        - "count": more hosts than the device has plugs.
+        - "misfit": a host that the device does not fit. `_mount` reports
+          it, at each host.
+        - "kind": hosts that take more plugs of one kind than the device has.
+        - "free": a plug that no host takes.
+        """
+        listed: dict[int, list[tuple[DeviceRec, Fit]]] = {}
+        devices: dict[int, DeviceRec] = {}
+        for host, rec, fit in fits:
+            listed.setdefault(id(rec), []).append((host, fit))
+            devices[id(rec)] = rec
+        wrong: dict[int, str] = {}
+        for key, hosts in listed.items():
+            mistake = self._listing(devices[key], hosts)
+            if mistake is not None:
+                wrong[key] = mistake
+        return wrong
+
+    def _listing(self, rec: DeviceRec, hosts: Sequence[tuple[DeviceRec, Fit]]) -> str | None:
+        """Report the first mistake in the hosts of *rec*, and return its kind, or None."""
+        token = py_name(rec.tag)
+        frames = [site(host.where, token=token) for host, _ in hosts]
+        # A listing too many points at the last host that lists the device.
+        last_first = [*frames[-1:], *frames[:-1]]
+        tags = _and([host.tag for host, _ in hosts])
+        have = Counter(point.kind for point in rec.attach.values() if point.plug)
+        plugs = sum(have.values())
+        if rec.parts_on_host and len(hosts) > 1:
+            self._report(
+                "fitted-twice",
+                *last_first,
+                problem=f"{tags} list {rec.tag}, and a block can have one host only.",
+                hint=f"list {rec.tag} in one fitted= only",
+            )
+            return "block"
+        if len(hosts) > max(1, plugs):
+            has = {0: "no plug", 1: "one plug"}.get(plugs, f"{plugs} plugs")
+            self._report(
+                "fitted-twice",
+                *last_first,
+                problem=f"{rec.tag} is fitted to {tags}, and it has {has}.",
+                hint=f"list {rec.tag} in one fitted= only"
+                if plugs <= 1
+                else f"list {rec.tag} in the fitted= of {plugs} devices only",
+            )
+            return "count"
+        if not all(fit.ok for _, fit in hosts):
+            return "misfit"
+        took: dict[str, list[DeviceRec]] = {}
+        for host, fit in hosts:
+            took.setdefault(fit.free[0][0].kind, []).append(host)
+        over = [(kind, users) for kind, users in took.items() if len(users) > have[kind]]
+        if over:
+            kind, users = over[0]
+            self._report(
+                "fitted-misfit",
+                *(site(host.where, token=token) for host in users),
+                problem=f"{rec.tag} has {_plug_words(have[kind], kind)}, and "
+                f"{_and([host.tag for host in users])} each take one.",
+                hint=f"list {rec.tag} in the fitted= of one device for each of its plugs",
+            )
+            return "kind"
+        free = plugs - len(hosts)
+        if free <= 0:
+            return None
+        what = f"{rec.tag} has a plug that no host takes"
+        if free > 1:
+            what = f"{rec.tag} has {free} plugs that no host takes"
+        other = "the other device" if free == 1 else "each other device"
+        hint = f"list {rec.tag} in the fitted= of {other} that it clips to"
+        if len(hosts) == 1:
+            self._report("fitted-free-plug", site(hosts[0][0].where, what, token), hint=hint)
+        else:
+            self._report("fitted-free-plug", *frames, problem=f"{what}.", hint=hint)
+        return "free"
 
     def _misfit(self, host: DeviceRec, rec: DeviceRec, fit: Fit) -> None:
         """Report that *rec* does not fit *host*, and say why."""
@@ -406,7 +512,9 @@ class _Collector:
         elif not free:
             holders = list(dict.fromkeys(fit.holders[(id(m[1]), m[2])].tag for m in matches))
             places = list(dict.fromkeys(m[1].tag for m in matches))
-            sockets_word = "sockets" if len(matches) > 1 else "socket"
+            # Two plugs of one kind match the same socket twice.
+            sockets = {(id(m[1]), m[2]) for m in matches}
+            sockets_word = "sockets" if len(sockets) > 1 else "socket"
             label = (
                 f"{_and(holders)} already {'takes' if len(holders) == 1 else 'take'} the "
                 f"{kinds} {sockets_word} on {_and(places)}"
@@ -536,10 +644,15 @@ class _Collector:
 
         Report a part of a block that the row names on any device other than
         the one at the bottom of the block's stack. The recorder could not see
-        that when the row came before the block's host.
+        that when the row came before the block's host. Return None for a
+        part of a block that the build dropped, so that the row connects
+        nothing to it.
         """
         rec = el.device
-        if el.part is None:
+        if el.via_device is not None:
+            # A row that names a block's part on a device uses that device too.
+            self.out.used.add(id(el.via_device))
+        if el.part is None or self._gone(rec):
             return None
         used = el.via_device or rec
         on = rec.named_on
@@ -846,6 +959,10 @@ class _Collector:
         out.used.add(id(rec))
         if decl.target is None:
             return
+        if self._gone(rec):
+            # The listing finding covers the pins of a block that the build dropped.
+            out.unresolved.update(out.pin(rec, name) for name in out.effective[id(decl)])
+            return
         if isinstance(decl.target, Element):
             out.used.add(id(decl.target.device))
         names = out.effective[id(decl)]
@@ -973,6 +1090,11 @@ def _groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
 
 def _count(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _plug_words(n: int, kind: str) -> str:
+    """Return *n* plugs of *kind* in words: "one side plug", "2 side plugs"."""
+    return f"one {kind} plug" if n == 1 else f"{n} {kind} plugs"
 
 
 def _kinds(points: Any) -> str:

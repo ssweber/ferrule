@@ -55,7 +55,9 @@ from ferrule.parts import Through as Through
 from ferrule.parts import Transform as Transform
 from ferrule.project import RecordedProject as RecordedProject
 from ferrule.record import record as record
+from ferrule.rules import check_interlock as check_interlock
 from ferrule.view import DeviceView as DeviceView
+from ferrule.view import PartView as PartView
 
 __version__ = version("ferrule")
 
@@ -98,7 +100,10 @@ __all__ = [
     "Jumper",
     # what a device type's check(view) method reads and returns
     "DeviceView",
+    "PartView",
     "Finding",
     "finding",
     "site",
+    # rules that a check(view) method can call
+    "check_interlock",
 ]

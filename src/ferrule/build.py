@@ -103,6 +103,8 @@ def built_project(model: Model) -> BuiltProject:
         parts = tuple(
             BuiltPart(name, part.role, part.pin_names) for name, part in rec.parts.items()
         )
+        # A device whose listings are in error has no hosts.
+        hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
         devices.append(
             BuiltDevice(
                 tag=rec.tag,
@@ -110,7 +112,8 @@ def built_project(model: Model) -> BuiltProject:
                 description=rec.description,
                 part=rec.part,
                 location=rec.location.name,
-                host=rec.host.tag if rec.host is not None else None,
+                host=hosts[0] if len(hosts) == 1 else None,
+                hosts=hosts,
                 parts=parts,
                 points=on,
             )

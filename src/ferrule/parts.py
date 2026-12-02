@@ -341,7 +341,9 @@ class Attach:
     first, then each device fitted before this one, in the order `fitted=`
     lists them. Each socket accepts one plug. A fitted device brings its own
     sockets, so a contact block with a plug and a socket can carry the next
-    block.
+    block. You list a device in the `fitted=` of one host for each of its
+    plugs. A mechanical interlock has two plugs, so you list it in both of
+    its contactors. Each plug that the type declares needs a host.
 
     Each entry names pins the way `.pin()` reads a name: a pin, a label or
     a part. Fitting joins the plug's pins to the socket's pins, in the order
@@ -383,9 +385,10 @@ class Fit:
     """How the plugs of one fitted device meet the sockets on its host and the devices before it.
 
     `matches` lists every socket of a plug's kind. `free` lists the ones that
-    no earlier device took, cut to the first when one plug matches several
-    sockets with no pins. `holders` maps each taken socket to the device
-    whose plug took it.
+    no earlier device took. It is cut to the first when the free sockets
+    have no pins and the plugs that match them are interchangeable: one
+    plug, or plugs of one kind with no pins. `holders` maps each taken
+    socket to the device whose plug took it.
     """
 
     plugs: list[Attach]
@@ -411,8 +414,10 @@ def fit_all(host: DeviceRec) -> list[tuple[DeviceRec, Fit]]:
     """Fit each device in *host*'s `fitted` list, in its order, and return how each one fits.
 
     A plug goes into a free socket of its kind on *host* or on a device that
-    fitted before it, and the device then brings its own sockets. The build
-    and the recorder both call this, so they agree on which devices fit.
+    fitted before it, and the device then brings its own sockets. A device
+    with several plugs puts one of them into *host*. The build checks that
+    its other hosts take the other plugs. The build and the recorder both
+    call this function, so they agree on which devices fit.
     """
     sockets = [(host, name, point) for name, point in host.attach.items() if not point.plug]
     taken: dict[tuple[int, str], DeviceRec] = {}
@@ -427,8 +432,7 @@ def fit_all(host: DeviceRec) -> list[tuple[DeviceRec, Fit]]:
         ]
         free = [m for m in matches if (id(m[1]), m[2]) not in taken]
         fit = Fit(plugs, matches, free, dict(taken))
-        if len(free) > 1 and fit.one_plug and not any(m[3].pins for m in free):
-            # Sockets with no pins are interchangeable, so the plug takes the first.
+        if len(free) > 1 and _interchangeable(free, fit.one_plug):
             fit.free = free[:1]
         if fit.ok:
             _, other, name, _ = fit.free[0]
@@ -436,6 +440,18 @@ def fit_all(host: DeviceRec) -> list[tuple[DeviceRec, Fit]]:
             sockets += [(rec, n, point) for n, point in rec.attach.items() if not point.plug]
         out.append((rec, fit))
     return out
+
+
+def _interchangeable(free: Sequence[Match], one_plug: bool) -> bool:
+    """Say whether every match in *free* fits the same way, so that the first match is enough.
+
+    Sockets with no pins are interchangeable. Plugs with no pins and of one
+    kind are interchangeable too. A mechanical interlock has two such plugs,
+    and it makes no difference which one goes into this host.
+    """
+    if any(m[3].pins for m in free):
+        return False
+    return one_plug or (len({m[0].kind for m in free}) == 1 and not any(m[0].pins for m in free))
 
 
 class Jumper:

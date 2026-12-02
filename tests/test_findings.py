@@ -87,7 +87,6 @@ TUMBLER_EDITS = [
     ("cable-ends", 85, 85, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
     ("show-item", 103, 103, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
     ("fitted-item", 38, 38, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
-    ("fitted-twice", 39, 39, "fitted=[OL2]", "fitted=[OL1]", "one fitted= only"),
     ("duplicate-tag", 21, 21, 'Location("HMIPanel")', 'Location("MainPanel")', "declare each"),
     ("pin-extra", 77, 77, "PE})", "PE}, DC_24V)", "put it in the dict"),
     ("power-as", 107, 107, "power(DC_24V):", "power(DC_24V) as FEED:", "with wire(...) as FEED"),
@@ -116,6 +115,16 @@ def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: s
     assert f": error[{code}]: " in finding.concise()
     assert str(finding).startswith(f"[{code}] error\n")
     assert f"\n --> tumbler.py:{at}:" in str(finding)
+
+
+def test_tumbler_overload_listed_in_two_contactors() -> None:
+    # The build counts the hosts of OL1, so the finding comes from the build.
+    project = ferrule.record(TUMBLER, source=edit(39, "fitted=[OL2]", "fitted=[OL1]"))
+    finding = found(ferrule.build(project).findings, "fitted-twice", TUMBLER, 39)
+    assert finding.level == "error"
+    assert finding.message == "OL1 is fitted to C1 and C2, and it has one plug."
+    assert finding.hint == "list OL1 in one fitted= only"
+    assert [frame.where.line for frame in finding.frames] == [39, 38]
 
 
 # ── short files ────────────────────────────────────────────────────────
