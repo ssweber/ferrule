@@ -230,13 +230,20 @@ class ControlRelay(Device):
 
 @dataclass(kw_only=True)
 class IgnitionControl(Device):
-    """An intermittent burner control, drawn as a relay (R3).
+    """An intermittent burner control (R3).
 
-    The PDF shows only its call-for-heat input, A1-A2, and its valve output, 1-2.
+    A call for heat goes in, and power for the gas valve comes out. One row
+    ends on the call input. Another row starts from the valve output.
+
+    The PDF draws the control as a relay, with its call input on A1-A2 and
+    the wire to the valve on 2. The contact that it draws from 1 to 2 is a
+    stand-in, so this type has no pin 1.
     """
 
+    # On a device with a Transform part, the build reads a label on an output as
+    # the name of a supply rail. The label here is a wire number, so call is a Load.
     call = Load("A1", Return("A2"), symbol="coil")
-    valve = Contact(no=("1", "2"))
+    valve = Source("2")
 
 
 @dataclass(kw_only=True)

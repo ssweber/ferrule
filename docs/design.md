@@ -87,7 +87,7 @@ A part's role decides where it goes in a row and which two pins the row uses.
 | Through | In a `wire()` header, or in `feed()`. A part that a row feeds can then start a circuit in `power()` (Terminal strips, below) | Contacts, switches, fuses, breakers, terminals, overload contacts, PLC outputs, relay channels, 3-wire sensors, loop-powered transmitters |
 | Load | In `load()` | Coils, lights, solenoids, motors |
 | Input | In `sense()` | PLC digital and analog inputs |
-| Transform | In `load()`; its outputs are Sources | Power supplies, transformers, VFDs, ignition controls |
+| Transform | In `load()`; its outputs are Sources | Power supplies, transformers, VFDs |
 
 A PLC output is Through: it switches power from the card's supply terminal, like a relay channel. Wiring is the mirror image of pyrung logic: an input ends a wiring row and starts a logic rung.
 
@@ -400,6 +400,7 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 | Solenoids, gas valves, lights, fans, heaters, horns | Load |
 | Pulse outputs from meters | Through, into a fast Input |
 | Laser distance sensor | Supply is a Load; switching output Through; analog output Source |
+| Ignition control | Call input is a Load; valve output is a Source |
 | VFD | Transform for motor power; relay outputs Through; run and analog inputs are Inputs |
 | Motor with speed switch | Load (windings) + Through (speed switch) |
 | Dual-voltage motor, multi-tap transformer | Configured device: lead joins or links derived from `volts=` / `primary=` |
@@ -539,7 +540,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Mechanical interlock without an electrical one | Warning | `interlock-not-in-series`: no NC contact of C2 is in series with C1's coil, or no NC contact of C1 with C2's. The coil is each contactor's default Load part. The interlock type's `check(view)` calls `check_interlock(view)`. Hint: put an NC contact of C2 in series with C1.coil |
 | Supply mismatch | Error | Outputs in a 24 V block with V1 on 0 V |
 | Two numbers on one point | Error | Points `105` and `107` joined, inline or in the lock |
-| Number written on a rail point | Warning | `R3.valve("7")` where the valve's output is joined to 24vac-A: the point is named by its rail |
+| Number written on a rail point | Warning | `R4.contact("7")` where the contact's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |

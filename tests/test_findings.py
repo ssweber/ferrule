@@ -43,17 +43,26 @@ TUMBLER_EDITS = [
     ("sheet-nested", 104, 104, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
     ("endpoint-outside-row", 104, 104, "...", "sense(PLC1.x[7])", "with power(DC_24V)"),
     ("power-empty", 134, 134, "power(DC_24V, ", "power(", "power(DC_24V)"),
-    ("wire-empty", 145, 145, 'wire(R3.valve("8"))', "wire()", "wire(LS1)"),
+    ("wire-empty", 109, 109, 'wire(LS1("1"))', "wire()", "wire(LS1)"),
     ("empty-power", 135, 135, "load(AS1)", "...", "remove the block"),
-    ("open-wire", 145, 145, "load(SV1)", "...", "as NAME"),
+    ("open-wire", 126, 126, "load(C1)", "...", "as NAME"),
     ("unused-point", 131, 135, "power(HORN,", "power(DC_24V,", "power(HORN)"),
     ("comment-twice", 104, 104, "...", 'comment("a"); comment("b")', "keep one"),
     ("comment-dangling", 104, 104, "...", 'comment("a")', "directly above"),
-    ("not-through", 145, 145, 'R3.valve("8")', "R3.call", "load(R3.call)"),
-    ("wrong-verb", 145, 145, "load(SV1)", "load(R3.valve)", "wire(R3.valve)"),
+    ("not-through", 111, 111, 'R4.contact("3")', "R4.coil", "load(R4.coil)"),
+    (
+        "not-through",
+        145,
+        145,
+        'power(R3.valve("8"), ret=AC_24V_B)',
+        'power(AC_24V_A, ret=AC_24V_B), wire(R3.valve("8"))',
+        'power(R3.valve("8"))',
+    ),
+    ("wrong-verb", 126, 126, "load(C1)", "load(R4.contact)", "wire(R4.contact)"),
+    ("wrong-verb", 145, 145, "load(SV1)", "load(R3.valve)", "power(R3.valve)"),
     ("wrong-verb", 109, 109, "sense(PLC1.x[1])", "sense(R4.coil)", "load(R4.coil)"),
     ("not-source", 134, 134, "power(DC_24V,", "power(HMI1.power,", "load(HMI1.power)"),
-    ("no-default", 145, 145, 'R3.valve("8")', 'R3("8")', "R3.valve"),
+    ("no-default", 141, 141, 'MTR2.speed("25")', 'MTR2("25")', "MTR2.speed"),
     ("no-nc", 139, 139, 'LS3("24")', '~LS3("24")', "write LS3"),
     ("no-nc", 116, 116, 'PLC1.y[1]("9")', '~PLC1.y[1]("9")', "remove the ~"),
     ("no-nc", 145, 145, "load(SV1)", "load(~SV1)", "load(SV1)"),
@@ -91,7 +100,7 @@ TUMBLER_EDITS = [
     ("pin-extra", 44, 44, "PE})", "PE}, DC_24V)", "put it in the dict"),
     ("power-as", 107, 107, "power(DC_24V):", "power(DC_24V) as FEED:", "with wire(...) as FEED"),
     ("as-target", 98, 98, "as (L10, L11, L12)", "as (L10, (L11, L12))", "as (A, B, C)"),
-    ("not-a-block", 145, 145, 'with wire(R3.valve("8")):', 'wire(R3.valve("8"));', "with wire("),
+    ("not-a-block", 109, 109, 'with wire(LS1("1")):', 'wire(LS1("1"));', "with wire("),
     (
         "not-a-block",
         135,
@@ -317,7 +326,7 @@ def test_each_element_of_a_multi_line_header_has_its_line(tmp_path: Path) -> Non
         tmp_path,
         """\
 with MAIN:
-    R9 = IgnitionControl("R9")
+    R9 = RelayModule("R9", part="RS4N-DE")
 with Sheet("S"):
     with power(DC_24V):
         with wire(

@@ -162,19 +162,19 @@ CHECKS = [
         [(86, "eth1 = Cable(", "eth1 = None and Cable(")],
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
-    # README: wire 7 into R3 has no source on the PDF. Without its row, R3:1 is unconnected.
+    # Without the gas valve's row, R3's valve output is unconnected.
     (
         "unconnected-pin",
         61,
-        [(144, "with power(AC_24V_A, ret=AC_24V_B):", "if False:")],
-        'R3.pin("1", point)',
+        [(145, 'with power(R3.valve("8"), ret=AC_24V_B):', "if False:")],
+        'R3.pin("2", point)',
     ),
-    # Without that row, R3's call input is still in a row, and its valve contact is in none.
+    # Without its row on sheet 4, R4's contact is in no row. Its coil is still in one.
     (
         "contacts-unused",
-        61,
-        [(144, "with power(AC_24V_A, ret=AC_24V_B):", "if False:")],
-        'R3.unused("valve")',
+        50,
+        [(111, 'with wire(R4.contact("3")):', "if False:")],
+        'R4.unused("contact")',
     ),
 ]
 
