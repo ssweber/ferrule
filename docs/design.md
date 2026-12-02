@@ -108,9 +108,9 @@ A strip is a device. Its parts are terminals, and may also be fuses and disconne
 
 ```python
 with MAIN:
-    TB1 = Strip("TB1", [Terminal(3)])
-    TB2 = Strip("TB2", [Group("P", 6), Group("N", 4)])    # two jumpered groups
-    TB4 = Strip("TB4", [Terminal(10)])
+    TB1 = Strip("TB1", [Terminals(3)])
+    TB2 = Strip("TB2", [Bank("P", 6), Bank("N", 4)])    # two jumpered banks
+    TB4 = Strip("TB4", [Terminals(10)])
     DC_24V, DC_0V = TB2.P, TB2.N
 
 with Sheet("DC & TB Blocks"):
@@ -126,10 +126,10 @@ with Sheet("PLC"):
         with wire(C1.aux("10")):      sense(PLC1.x[10])   # no terminal
 ```
 
-`Group`, `Terminal` and `TB2.P` are provisional names (section 12). `Terminal(10)` is ten terminals. Proposed: the name on the wires of a group comes from the labelled supply output that feeds it (`PWS1.pos("24vdc")`).
+A `Strip` is the whole row of terminals. A `Bank` is terminals that are jumpered together, so they are one point. Its name is an attribute of the strip: `TB2.P`. `Terminals(10)` is ten separate terminals. Terminals are numbered left to right, in the order of the list. A `Comb()` takes no number. Changing the size of an item renumbers the terminals after it. The wires on a bank have the name of the supply output that feeds it, such as `24vdc`. Section 6 describes sizes, parts and jumpers (#87).
 
 - **A terminal is in a circuit only if a row feeds it or passes through it.** The build never adds one. A row that names no terminal lands on none. For example, its wire can run from a cable straight to a ZIPLink.
-- **The build may pick which terminal.** `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it. `TB4[9]` names terminal 9.
+- **The build may pick which terminal.** `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it. `TB4[9]` names terminal 9. `TB4` picks only from the `Terminals` of the strip, never from a bank. On a strip whose `Terminals` have different parts, you name the terminal.
 - **A plain terminal is one point.** The wires on both sides have the same number.
 - **You can pass through a terminal, or end at it and start again.** These two forms build the same wires:
 
@@ -224,7 +224,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
 - **The project.** `Project("Tumbler", numbering="sequential")` names the drawing package and sets its options. It is a plain call under the import, not a block. `numbering` is the wire-number format (#67): `"sequential"` or `"sheet-line"`. Without a `Project`, the name is the file's stem and numbering is sequential. A second `Project` is an error, and so is a format that does not exist. Settings that describe the package live here, and run options such as `--strict` stay on the command line (#73).
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load`, `sense` or `feed` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
-- **Doors** are sub-locations: `with MAIN.door:`. The shop builds doors both ways, so how wires cross the hinge is a lock entry per door, `door="direct"` (a door harness, no terminals) or `door="strip"`, the same routes as any other crossing. It is required once a door holds devices. Whether `door="strip"` stays is open (section 12), because a terminal exists only if a row feeds it or passes through it (#85).
+- **Doors** are sub-locations: `with MAIN.door:`. The rows decide how wires cross the hinge. If a row names a strip on the door, its wire goes through that strip. If it names none, the wire goes straight to the device on the door, and there is no finding (#87). A strip on a door is declared in the door's block, like any other strip.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Single phase on a three-pole starter.** Declare `Contactor("C3", "Pump", fitted=[OL3], single_phase=True)` when a single-phase motor runs through a three-pole contactor and overload. The overload type declares the jumper that this adds: from the overload's second output (4T2) to the contactor's third input (5L3). Line 2 then passes through pole 2 and pole 3 in series. All three overload heaters carry current, so the overload trips correctly. You give the starter two lines: `with power(L1, N): with wire(C3, OL3("L13,L14")): load(MTR3)`. The jumper is a wire like any other, so the build draws it and numbers it. Lines land on the poles in the order the type lists them, so a row never says which screw a line uses.
 - **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), AC_24V_A, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports a hint that names it ("leaves out the supplied link 15-16"). Linked pins on different points are an error.
@@ -314,7 +314,7 @@ Most checks are one comparison: is the total Draw on something within its Rating
 | Primitive | What it is |
 | --- | --- |
 | Terminal | A landing position: a KN-T12, a ZIPLink point |
-| Bank | Terminals joined by jumper bars and combs, fed from one Point |
+| Bank | Terminals of a strip that are jumpered together into one point |
 | Location | Main panel, HMI panel, machine/field; decides what passes through terminals and cables |
 
 **Decisions**
@@ -369,7 +369,7 @@ A device type says how it fits, what is joined inside it, and what rules apply t
 - **What a jumper places.** A type's `Jumper` ties its two pins into one point. It places that point nowhere, so a `.pin()` on either pin places it (decisions #86). Two kinds of jumper do place their pins: a jumper to a Source pin, and a jumper that a row's line runs through, such as the single-phase jumper.
 - **Rules.** A rule that belongs to one kind of device is declared on its type. A pattern that recurs is a flag on a part, and one generic check reads it. An overload's trip contact is marked `guards="host:coil"`, and the §9 check "Overload trip contact never wired" reports a trip contact that is not in series with that coil. A rule that fits no pattern is a `check(view)` method. The view is read-only: the device's own parts and pins and the points they are on, what else is on those points, the rows its parts are used in, and its hosts and fitted devices. `view.hosts` lists the devices that hold the device. A device whose listings are in error has none. `view.powered(part, opened)` says whether a source reaches a part while the NC contacts in `opened` are open. A rule that several types share is a function that ferrule exports, such as `check_interlock(view)`. A type's `check(view)` calls it, or the type inherits `check(view)` from a type that calls it. The method returns findings, with frames at the place that a part is used or declared. It changes nothing, so it can't make the result depend on the order of the file. The check registry runs every device's rules once the model is resolved. Limits such as a PLC point's current come from data files, never from numbers typed into a check.
 
-**Derived, never declared:** wires, wire numbers, which terminal of a strip a wire lands on, banks with bars and combs, the BOM, the I/O list, cross-references, drawings.
+**Derived, never declared:** wires, wire numbers, which terminal of a strip a wire lands on, the jumper bars of a bank, the BOM, the I/O list, cross-references, drawings.
 
 ### The type catalog: `ferrule.hardware`
 
@@ -427,19 +427,27 @@ Layout is derived from the rows, never from coordinates in the code. The look fo
 - **Three ways to cross a boundary:** through a terminal on a strip that the row names (`strip`), on a cable core (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, or a new cable); the pick is recorded in the lock. Shop default: motor leads are `direct`.
 - **Cross-references** are computed from sheet and zone, so they can't go stale.
 
-## 6. Terminal banks
+## 6. Terminal strips: sizes, parts and jumpers
 
-**Under review** (#85, section 12). This section describes the earlier design, where the build adds the terminals of a bank. Under #85, a terminal exists only if a row feeds it or passes through it.
+```python
+TB2 = Strip("TB2", [
+    Bank("P1", 10, part="KN-T12"),    # 24 V
+    Comb(),                            # joins P1 to P2
+    Bank("P2", 4,  part="KN-T12"),
+    Terminals(3,    part="KN-T10"),    # larger terminals
+    Terminals(10,   part="KN-T12"),
+])
+```
 
-For each point with more wires than its device pins have clamps, count the connections that land on it, add one position for the feed, and round up to what the jumper bars can build. Rails are the usual case; a safety test output fanned out to several switches is another.
-
-- **One wire per clamp** (decisions #37). A second wire in a clamp, or a reused position, is an error unless declared.
-- **Counting:** every device pin on the rail takes one clamp, and both clamps of a jumpered position take device wires, so a position holds two connections. Pins jumpered on the device itself count once (`coil_common(DC_0V, jumpered=True)`). `bank_feeds="field"` counts only field devices; the default `"all"` matches how Tumbler is built. Spares: `spare=1` or `spare="20%"`.
-- **Defaults:** KN-T12 terminals in the rail's colour (26–12 AWG, 20 A); jumpers KN-2J12 / 3J12 / 4J12 / 10J12 (24 A). Jumpers are **never cut**: a bank uses the smallest bar that covers it; 5–9 positions take a 10-pole bar, unused positions are spares.
-- **Over 10 positions:** 10-pole bars plus the smallest bar for the rest, joined across each gap by a **KN-2JCC12** comb jumper, or fed separately. A comb takes one landing point on each of the two terminals it joins (2 points per join).
-- **Options, not decisions:** `DC_24V.bank().options()` returns e.g. `[10+4 bars, 1 comb, 14 positions, 1 feed]` and `[10+3 bars, 0 combs, 13 positions, 2 feeds]`; the agent picks.
-- **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) count toward the banks.
-- **Common-point blocks** (KN-T12SP4, four points per block) can be suggested in place of a short jumpered bank.
+- **You write how many.** If there are too few, the build warns, and the extra wires have no terminal number. A terminal with no wires is a spare, and there is no finding.
+- **You join banks yourself,** with a wire (`with power(TB2.P1): feed(TB2.P2)`) or with a `Comb()` between them in the list. The build adds neither. A joining wire and a comb each use a wire spot on both banks. If a bank is full, the build uses another bank on the same point.
+- **`part=` is optional.** Without it, the build still checks the wiring. It allows two wires on each terminal, one on each side. It lists no bar and gives no warning about the bank size.
+- **The catalog entry describes the part:** how many wires it accepts, its levels, whether it is plain, a fuse, a disconnect or a ground, which jumpers fit it, and how many amps it carries. The core has no list of brands or jumper sizes. One strip can have several parts.
+- **Jumper bars.** When the part has an entry, the build lists the bars that cover each bank. For a size that no bar fits, such as 7, it lists the next larger bar, warns, and leaves the size as written. "Never cut a bar" is a project setting.
+- **Stocked sizes.** The build uses every bar in the catalog entry. A project setting can limit it to the sizes you stock. The name of the setting is open (section 12).
+- **Amps.** Too many amps for a terminal is an error, once the amp checks exist (section 7).
+- **One wire per clamp** (#37). Pins that are jumpered on the device itself count once.
+- **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) land on the common banks.
 - **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Gauge comes from the protection calculation (section 7). Both are derived, then kept in the lock.
 - **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
 
@@ -543,6 +551,8 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Number written on a rail point | Warning | `R4.contact("7")` where the contact's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
+| Strip mistakes | Error | Two supplies feed one bank; a row uses a bank that nothing feeds; `TB4[15]` on a strip of 10; two circuits use `TB4[3]`; more wires on a terminal than it accepts; `power(TB2)` on a strip with several banks |
+| Strip warnings | Warning | Too few terminals; a bank size that no bar fits; a terminal that a row feeds and no row starts from |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
 | Part bypassed | Error | `wire(FU2, PLC1.y[1])` and `wire(PLC1.y[2])`, both from 24vdc, share V1: FU2's two sides are one point |
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
@@ -625,12 +635,11 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 
 ## 12. Open questions
 
-- Banks over 10 positions: default to a comb jumper (one feed, two points lost) or separate feeds (one more feed wire)?
-- Terminal strips (decisions #85). None of these is settled:
-  - the names of the terminal types, and how a row names a jumpered group (`TB2.P`);
-  - whether you write a group's size or the build counts it, and what becomes of `bank()` in section 6;
-  - which mistakes are errors. Proposed: a group that a row uses and nothing feeds, two different feeds into one group, and `power(TB2)` on a strip with several groups;
-  - whether `door="strip"` (section 4) stays, because it adds terminals that no row names.
+- Terminal strips (#87). These are not settled:
+  - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
+  - how a catalog entry writes its jumpers and levels;
+  - how the parts list shows a strip item that has no part, or a part with no catalog entry.
+- Later, not now: separators, end covers and end brackets as items of a strip. They would be on the parts list and the strip drawing, with no number.
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
 - Shop standard for safety inputs: from the controller's test outputs, or plain 24 V?
