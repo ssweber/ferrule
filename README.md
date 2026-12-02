@@ -2,7 +2,7 @@
 
 Control panel wiring as code, the companion to [pyrung](https://pyrung.com).
 
-Write the panel the way the schematic reads. ferrule derives the wire numbers, terminal banks, I/O list, cross-references and drawings, and checks the result.
+Write the panel the way the schematic reads. ferrule derives the wire numbers, terminal positions, I/O list, cross-references and drawings, and checks the result.
 
 ```python
 with Sheet("PLC inputs"):
@@ -24,7 +24,7 @@ with Sheet("Pump control"):
 
 ## What it does (planned)
 
-- **Derives** wire numbers (frozen once built), terminal banks with jumper bars, the I/O list, cross-references, the BOM.
+- **Derives** wire numbers (frozen once built), terminal positions, the I/O list, cross-references, the BOM.
 - **Checks** unconnected pins, open circuits, contacts used twice, PLC point and common limits, supply mismatches, drift between sheets and cables.
 - **Calculates** loads, power supply and transformer sizes, wire gauge, breaker ratings, and hands part *selection* to an agent working from your parts history.
 - **Draws** ANSI-style sheets: rows, device blocks, feeders. Exports cables to WireViz, connections to uniwire, I/O to pyrung's TagMap.

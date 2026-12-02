@@ -11,7 +11,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). The design i
 ## Principles
 
 - **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, lock), never missing.
-- **Twelve words.** `Sheet power wire as load sense`, pin verbs `.pin() .unused()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
+- **Thirteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .unused()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
@@ -32,7 +32,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). The design i
 1. **Model + recorder.** Primitives (design §5) and the block grammar. `examples/tumbler/tumbler.py` imports and records without errors.
 2. **Points and wire list.** Resolve circuit points, apply inline and locked numbers, number the rest, write `ferrule.lock`. Output a from-to wire list for Tumbler and compare with the PDF.
 3. **Checks.** The table in design §9, with fix-it messages. Each mistake in `examples/tumbler/README.md`'s table becomes a small test that reproduces it and expects the check to fire.
-4. **Locations, terminals, cables, banks.** Derive TB assignments and cable cores; `bank().options()` per design §6.
+4. **Locations, terminals, cables, banks.** Record strips and `feed()` (design §3). Choose which terminal a row lands on and which cable core a wire uses. `bank().options()` per design §6 is under review (§12).
 5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
 6. **Rendering.** ANSI symbol set, rows, device blocks, feeders, title blocks, cross-references. Compare visually with the PDF.
 7. **Exports.** pyrung TagMap / I/O list, WireViz YAML, uniwire 2.0 JSON.
