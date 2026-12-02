@@ -20,6 +20,10 @@ def contacts_unused(model: Model) -> list[Finding]:
     used when another finding already reports one of its pins. The drawing
     then gets one finding for that mistake, not two. The check reads only
     the roles of the parts, never the device type.
+
+    A device and the blocks fitted to it are checked as one, by the names
+    that rows use for their parts: `M1.aux[2]` in a row is a used contact
+    of M1. A block is checked with the device at the bottom of its stack.
     """
     col = model.collected
     named = {(id(el.device), el.part) for el in [*col.uses, *col.endpoints] if el.part}
@@ -27,29 +31,41 @@ def contacts_unused(model: Model) -> list[Finding]:
     covered = landed | set(model.unused) | model.unresolved
     found: list[Finding] = []
     for rec in model.project.devices:
-        loads = [name for name, part in rec.parts.items() if part.role == "Load"]
-        in_rows = [name for name in loads if (id(rec), name) in named]
+        if rec.named_on is not None:
+            continue
+        parts = {name: rec.names.get(name, (rec, name)) for name in rec.names or rec.parts}
+        roles = {name: owner.parts[key] for name, (owner, key) in parts.items()}
+        loads = [name for name, part in roles.items() if part.role == "Load"]
+        in_rows = [name for name in loads if (id(parts[name][0]), parts[name][1]) in named]
         if not in_rows:
             continue
-        load_pins = {pin for name in loads for pin in rec.parts[name].pin_names}
-        switching = [name for name, part in rec.parts.items() if isinstance(part, Through)]
+        load_pins = {(id(parts[name][0]), pin) for name in loads for pin in roles[name].pin_names}
+        switching = [name for name, part in roles.items() if isinstance(part, Through)]
         if not switching:
             continue
-        if any(
-            (id(rec), name) in named
-            or any(
-                col.pin(rec, pin) in covered
-                for pin in rec.parts[name].pin_names
-                if pin not in load_pins
-            )
-            for name in switching
-        ):
+        if any(_used(model, parts[name], named, covered, load_pins) for name in switching):
             continue
         found.append(_unused(rec, in_rows, switching))
     return found
 
 
+def _used(
+    model: Model,
+    at: tuple[DeviceRec, str],
+    named: set[tuple[int, str]],
+    covered: set[int],
+    load_pins: set[tuple[int, str]],
+) -> bool:
+    """Return whether a row names the switching part *at*, or a declaration covers one of its pins."""
+    owner, key = at
+    if (id(owner), key) in named:
+        return True
+    pins = [pin for pin in owner.parts[key].pin_names if (id(owner), pin) not in load_pins]
+    return any(model.collected.pin(owner, pin) in covered for pin in pins)
+
+
 def _unused(rec: DeviceRec, loads: list[str], parts: list[str]) -> Finding:
+    """Return the finding for *rec*, with its parts by the names that rows use."""
     device = py_name(rec.tag)
     load_texts = [f"{device}.{name}" for name in loads]
     texts = [f"{device}.{name}" for name in parts]

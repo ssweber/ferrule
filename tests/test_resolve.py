@@ -46,9 +46,22 @@ from test_build import (
     rows,
     tumbler,
 )
+from test_fitting import (
+    ALL_UNREAD,
+    BLOCK_READ,
+    BLOCK_UNREAD,
+    CHAIN,
+    CHAIN_EARLY,
+    HOST_READ,
+    NO_ROOM,
+    OVERLOAD,
+    STACK,
+    SUPPRESSED,
+    TWO_WAYS,
+    line_of,
+)
 from test_fitting import AUX as BLOCK_AUX
 from test_fitting import BRIDGED as BLOCK_BRIDGED
-from test_fitting import CHAIN, CHAIN_EARLY, NO_ROOM, OVERLOAD, STACK, SUPPRESSED, TWO_WAYS, line_of
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -283,6 +296,10 @@ ORDERS = {
     "block fitted inside a block": CHAIN,
     "jumper on a block": BLOCK_BRIDGED,
     "row on a block before the block is fitted": CHAIN_EARLY,
+    "coil whose only used contact is on a block": BLOCK_READ,
+    "host whose only used contact is on its block": HOST_READ,
+    "coil-only host whose block is in no row": BLOCK_UNREAD,
+    "host and block with no contact in a row": ALL_UNREAD,
     "blocks on a contactor with a built-in aux": BLOCK_AUX,
     "block declared unused": BLOCK_AUX.replace(
         'AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),'

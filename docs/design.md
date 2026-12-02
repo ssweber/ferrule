@@ -461,7 +461,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
 | PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
-| Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The code is `contacts-unused` |
+| Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The parts of the blocks fitted to the device count as its own, and the finding names them as rows do: `M1.aux[2]`. The code is `contacts-unused` |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
 | Inductive load without suppression | Hint | Contactor coil on a relay contact; satisfied by a fitted suppressor |
 | Accessory doesn't fit its host | Error | A diode suppressor on an AC coil, or a coil voltage outside its range |

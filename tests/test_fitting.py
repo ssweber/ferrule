@@ -127,6 +127,12 @@ class CheckedBlock(NOBlock):
 
 
 @dataclass(kw_only=True)
+class CoilOnly(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    front = Attach(kind="aux-block")
+
+
+@dataclass(kw_only=True)
 class Latching(Device):
     set = Load("A1", Return("A2"))
     reset = Load("B1", Return("B2"))
@@ -598,6 +604,69 @@ def test_a_guard_names_the_hosts_part_as_rows_do(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
     messages = [f.message for f in built.findings if f.code == "guard-not-in-series"]
     assert messages == ["~M1.aux[2] is not in series with M1.aux[1]"]
+
+
+# ── contacts that a coil switches, on blocks ───────────────────────────
+
+# K1's coil is in a row. Its only contact is on AUX1. Each case adds rows.
+COIL_ONLY = TYPES + (
+    "with MAIN:\n" + RELAY.format(n=1) + '    AUX1 = AuxBlock("AUX1")\n'
+    '    K1 = CoilOnly("K1", fitted=[AUX1]).pin(Return, DC_0V)\n'
+    'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        load(K1)\n"
+)
+BLOCK_READ = COIL_ONLY + "        with wire(K1.aux): load(R1)\n"
+BLOCK_UNREAD = COIL_ONLY + "        load(R1)\n"
+# M1 has a built-in aux and AUX1. No row uses either, or the poles.
+ALL_UNREAD = TYPES + (
+    "with MAIN:\n"
+    '    AUX1 = AuxBlock("AUX1")\n'
+    '    M1 = AuxContactor("M1", fitted=[AUX1]).pin(Return, DC_0V)\n'
+    'with Sheet("S"):\n'
+    "    with power(DC_24V): load(M1)\n"
+)
+
+
+# M1's own contacts are in no row, and a row uses AUX1's contact as M1.aux[2].
+HOST_READ = ALL_UNREAD.replace("with MAIN:\n", "with MAIN:\n" + RELAY.format(n=1)) + (
+    "    with power(DC_24V):\n        with wire(M1.aux[2]): load(R1)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "text", [BLOCK_READ, HOST_READ], ids=["coil-only host", "host with contacts of its own"]
+)
+def test_a_coil_whose_only_used_contact_is_on_a_block(tmp_path: Path, text: str) -> None:
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert "contacts-unused" not in [f.code for f in built.findings]
+
+
+def test_a_coil_only_host_whose_block_is_in_no_row(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, BLOCK_UNREAD, "panel.py")
+    finding = found(built.findings, "contacts-unused", path, line_of(BLOCK_UNREAD, "K1 = "))
+    assert finding.message == "K1.coil is in a row, and K1.aux is in none"
+    assert finding.hint == 'use K1.aux in a row, or declare K1.unused("aux") if it stays unwired'
+    assert [f.message for f in built.findings if f.code == "unconnected-pin"] == [
+        "K1:53 is unconnected",
+        "K1:54 is unconnected",
+    ]
+
+
+def test_a_host_and_its_block_with_no_contact_in_a_row(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, ALL_UNREAD, "panel.py")
+    finding = found(built.findings, "contacts-unused", path, line_of(ALL_UNREAD, "M1 = "))
+    assert finding.message == (
+        "M1.coil is in a row, and M1.poles, M1.aux[1] and M1.aux[2] are in none"
+    )
+    assert finding.hint == (
+        "use one of them in a row, or declare "
+        'M1.unused("poles", "aux[1]", "aux[2]") if they stay unwired'
+    )
+    # The names in the hint are the ones that .unused() reads on M1.
+    text = ALL_UNREAD.replace(".pin(Return, DC_0V)", '.pin(Return, DC_0V).unused("aux[2]")')
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert "contacts-unused" not in [f.code for f in built.findings]
 
 
 def test_a_blocks_check_reads_the_block(tmp_path: Path) -> None:
