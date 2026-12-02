@@ -5,21 +5,25 @@
 sheets or declarations. Only derived numbers follow source order, and a
 finding's line can depend on it. The steps:
 
-1. Bonds. A connection between an earth rail and a Source part's pin, as
+1. Meetings. A row that lands on the line side of a part brings a circuit
+   there. These rows are judged before they are joined. When two different
+   circuits reach the same line-side pins, none of these rows lands on those
+   pins, and the model lists the rows in `meets`, for a check to report.
+2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
-2. Conflicts. A pin is contested when a `.pin()` claims it and its claims
+3. Conflicts. A pin is contested when a `.pin()` claims it and its claims
    name more than one place. The drawing (rows, mounting and device
    jumpers) and the `.pin()`s that claim no contested pin decide where it
    goes. Pins that mounting or a device jumper ties together are judged as
    one pin. A `.pin()` that disagrees with the drawing is left out. When
    only `.pin()`s claim a pin and they disagree, all of them are left out
    and the pin is on no point.
-3. Joins. Pins that a device type joins inside the device are one point
+4. Joins. Pins that a device type joins inside the device are one point
    once something else connects one of them. When other connections put
    two of them on different points, the join is left out and the model
    lists it in `apart`, for a check to report.
-4. Returns. The steps above read no `ret=`, and no `ret=` removes a
+5. Returns. The steps above read no `ret=`, and no `ret=` removes a
    connection that they kept. The wire that a `ret=` asks for lands only on
    a Return pin that nothing else places. A `.pin()` that names another
    point stays, and a conflict reports it. When the `ret=`s name different
@@ -27,13 +31,13 @@ finding's line can depend on it. The steps:
    and the model lists it in `ret_apart`. The name that a `ret=` writes on a
    supply output stays on the output's wires, whether or not the `ret=`
    lands.
-5. Points: the groups of nodes that the remaining connections join.
-6. Wires: one for each remaining connection. The rows' wires come first, in
+6. Points: the groups of nodes that the remaining connections join.
+7. Wires: one for each remaining connection. The rows' wires come first, in
    source order. The wires of `ret=` come next, in the order of their rows.
    The wires of the declarations come last. Mounting, joins and supplied
    links are not wires. Neither is a row or `.pin()` that mounting or a
    supplied link already makes, or a repeat of a wire.
-7. Names: a rail or supply name, else the first number written in the rows,
+8. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
 
 The result is a Model, which the checks read. Resolution reports nothing.
@@ -42,10 +46,20 @@ The result is a Model, which the checks read. Resolution reports nothing.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Set
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ferrule.connect import DRAWN, Collected, Connection, Label, Ret, Run, run_connections
+from ferrule.connect import (
+    DRAWN,
+    JOINING,
+    Collected,
+    Connection,
+    Label,
+    Ret,
+    Run,
+    run_connections,
+)
 from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact
@@ -95,6 +109,38 @@ class Conflict:
     row: Connection | None = None
     by: PinDecl | None = None
     asked: int | None = None
+
+
+@dataclass(frozen=True)
+class OtherStart:
+    """A circuit that reaches a line side without a line-side row.
+
+    `circuit` is the circuit's number, as in `Meet`. `node` is a start of the
+    circuit, and `pins` are the pins that it brings the circuit to.
+    """
+
+    circuit: int
+    node: int
+    pins: frozenset[int]
+
+
+@dataclass(frozen=True, eq=False)
+class Meet:
+    """Line-side rows that the build left out, because they would join two circuits.
+
+    `rows` are the rows that land on one line side. `circuits` has a number
+    for each of them. Rows of the same circuit have the same number. `others`
+    are the circuits that reach the line side some other way.
+    """
+
+    rows: tuple[Connection, ...]
+    circuits: tuple[int, ...]
+    others: tuple[OtherStart, ...]
+
+    @property
+    def ends(self) -> frozenset[int]:
+        """The nodes at the two ends of each left-out row."""
+        return frozenset(n for c in self.rows for n in (c.a, c.b))
 
 
 @dataclass(eq=False)
@@ -209,18 +255,18 @@ class _Group:
 class Model:
     """The resolved model: what every check reads, and what the built project is made from.
 
-    `connections` are the connections that stand after conflicts, in source
-    order. `point_of` maps each node on a point to the point's index.
-    `connected` holds the pin nodes that a standing connection or a cable
-    reaches, and `wired` the ones that a standing connection other than a
-    join reaches, or a cable. `unresolved` holds pin nodes that a finding already covers.
-    `lock_nodes` maps each lock key to its pin node, or None when no such
-    pin is declared. `unused` maps each pin node that `.unused()` names to
-    its declaration. `spares` lists the pins left unconnected on purpose.
-    `apart` lists the joined pin groups that other connections put on
-    different points. `ret_apart` lists the Return pins that get no `ret=`
-    wire, because the `ret=`s name different points or the pin is tied to
-    another source.
+    `connections` are the connections that stand, in source order. `point_of`
+    maps each node on a point to the point's index. `connected` holds the pin
+    nodes that a standing connection or a cable reaches, and `wired` the ones
+    that a standing connection other than a join reaches, or a cable.
+    `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
+    maps each lock key to its pin node, or None when no such pin is declared.
+    `unused` maps each pin node that `.unused()` names to its declaration.
+    `spares` lists the pins left unconnected on purpose. `apart` lists the
+    joined pin groups that other connections put on different points.
+    `ret_apart` lists the Return pins that get no `ret=` wire, because the
+    `ret=`s name different points or the pin is tied to another source.
+    `meets` lists the rows that would join two circuits.
     """
 
     project: RecordedProject
@@ -241,6 +287,7 @@ class Model:
     spares: list[str] = field(default_factory=list)
     apart: list[Apart] = field(default_factory=list)
     ret_apart: list[RetApart] = field(default_factory=list)
+    meets: list[Meet] = field(default_factory=list)
 
     def text(self, node: int) -> str:
         """Return how the wire list writes *node*."""
@@ -323,6 +370,9 @@ class _Resolver:
         self.apart: list[Apart] = []
         self.ret_apart: list[RetApart] = []
         self.ret_judged: set[int] = set()
+        self.meets: list[Meet] = []
+        # The connections that `_meet` keeps. The steps after it read no other.
+        self.kept: list[Connection] = collected.connections
         self.names: set[int] = set()
         self.lost: dict[int, set[str]] = {}
         self.unresolved = set(collected.unresolved)
@@ -331,8 +381,9 @@ class _Resolver:
 
     def run(self) -> Model:
         col = self.col
+        self._meet()
         # A join decides nothing about where a pin goes, so it is no claim and no evidence.
-        galvanic = [c for c in col.connections if not is_bond(col, c) and c.kind != "join"]
+        galvanic = [c for c in self.kept if not is_bond(col, c) and c.kind != "join"]
         self.tied = _tied([c for c in galvanic if self._ties(c)])
         self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
@@ -377,9 +428,148 @@ class _Resolver:
         )
         model.apart = self.apart
         model.ret_apart = self.ret_apart
+        model.meets = self.meets
         _name_points(model)
         model.spares = _spares(model)
         return model
+
+    # ── meetings ────────────────────────────────────────────────────────
+
+    def _meet(self) -> None:
+        """Leave out the line-side rows that would join two different circuits.
+
+        The drawing without its line-side rows comes first. Starts that it
+        puts on one point are one circuit. A `.pin()`, a `ret=` or a `Joins`
+        joins nothing here, so a wrong one can't make two circuits look like
+        one. Each place where line-side rows land is then judged alone. When
+        one circuit reaches it, its rows stand. When two or more reach it,
+        none of its rows does.
+        """
+        col = self.col
+        drawn = [c for c in col.connections if c.kind in DRAWN and not is_bond(col, c)]
+        body = self._united([c for c in drawn if JOINING[c.kind] == "tie"])
+        rows = [c for c in drawn if c.line]
+        rest = [c for c in drawn if not c.line]
+        point = self._united(rest)
+        starts = self._starts(rest)
+        circuit, inside = self._joined_starts(rest, point, starts)
+        own = self._own_starts(rows, rest, point, starts)
+        for landed, pins in self._places(rows, point, body, own):
+            start = own.get(point.find(landed[0].b))
+            others = [] if start is None else [(start, pins)]
+            joined = {n for pin in pins for n in inside.get(pin, ())} - pins
+            others += [(n, frozenset({n})) for n in sorted(joined)]
+            meet = Meet(
+                tuple(landed),
+                tuple(circuit.find(c.a) for c in landed),
+                tuple(OtherStart(circuit.find(n), n, at) for n, at in others),
+            )
+            if len({*meet.circuits, *(other.circuit for other in meet.others)}) > 1:
+                self.meets.append(meet)
+        if self.meets:
+            self._leave_out({id(c) for meet in self.meets for c in meet.rows})
+
+    def _own_starts(
+        self, rows: list[Connection], rest: list[Connection], point: _UnionFind, starts: set[int]
+    ) -> dict[int, int]:
+        """Return the first start on each point that has one, by the node that stands for the point.
+
+        Poles in a ring can lead a row back to the pins that it lands on.
+        That is the row's own circuit, so such a point has no start.
+        """
+        own: dict[int, int] = {}
+        for n in sorted(starts, key=lambda n: self.nodes[n].key):
+            own.setdefault(point.find(n), n)
+        for at in {point.find(c.b) for c in rows} & set(own):
+            pins = {n.index for n in self.nodes if point.find(n.index) == at}
+            if not pins & self._starts(rest, pins):
+                del own[at]
+        return own
+
+    def _places(
+        self, rows: list[Connection], point: _UnionFind, body: _UnionFind, own: dict[int, int]
+    ) -> list[tuple[list[Connection], frozenset[int]]]:
+        """Return the line-side rows that land on each place, with the pins of the place.
+
+        A place is the pins that mounting or a device's jumper ties together.
+        A point that no circuit starts on is one place, whatever joins its
+        pins.
+        """
+        places: dict[frozenset[int], list[Connection]] = {}
+        for c in rows:
+            same = body if point.find(c.b) in own else point
+            at = same.find(c.b)
+            pins = frozenset(n.index for n in self.nodes if same.find(n.index) == at)
+            places.setdefault(pins, []).append(c)
+        return [(landed, pins) for pins, landed in sorted(places.items(), key=lambda p: min(p[0]))]
+
+    def _leave_out(self, out: set[int]) -> None:
+        """Drop the rows in *out*, and mark the pins that lose a connection as covered."""
+        self.kept = [c for c in self.col.connections if id(c) not in out]
+        tied = self._united([c for c in self.kept if _inside(c)])
+        ends = {n for meet in self.meets for n in meet.ends}
+        lost = {tied.find(c.b) for meet in self.meets for c in meet.rows}
+        self.unresolved.update(
+            n.index
+            for n in self.nodes
+            if n.kind == "pin" and (n.index in ends or tied.find(n.index) in lost)
+        )
+
+    def _starts(self, rest: list[Connection], without: Set[int] = frozenset()) -> set[int]:
+        """Return the nodes that a circuit starts at.
+
+        They are the rails, the supply names, the Source pins, and the load
+        pin of each pole whose line pin something reaches. A connection that
+        no device makes itself reaches a pin. So does a start that is tied to
+        the pin. A pole with both pins on one point separates no circuits, so
+        no circuit starts at its load pin. The connections of the pins in
+        *without* do not count.
+        """
+        col = self.col
+        inside = [c for c in col.connections if _inside(c)]
+        tied = self._united(inside)
+        whole = self._united([*rest, *inside])
+        poles = [(a, b) for a, b in col.poles if whole.find(a) != whole.find(b)]
+        starts = {n.index for n in self.nodes if n.source or n.kind == "supply"}
+        reached = {n for c in col.connections if not _inside(c) for n in (c.a, c.b)}
+        reached |= {ret.connection.b for ret in col.rets} | starts
+        reached -= without
+        live = {tied.find(n) for n in reached}
+        grew = True
+        while grew:
+            grew = False
+            for a, b in poles:
+                if b not in starts and tied.find(a) in live:
+                    starts.add(b)
+                    live.add(tied.find(b))
+                    grew = True
+        return starts
+
+    def _joined_starts(
+        self, rest: list[Connection], point: _UnionFind, starts: set[int]
+    ) -> tuple[_UnionFind, dict[int, list[int]]]:
+        """Return the circuits, and the starts that a `Joins` alone would bring to each pin.
+
+        Starts that a device joins inside are one circuit, unless *rest*
+        puts pins of the group on different points. A start that no
+        connection reaches is on no point of its own, so a `Joins` would put
+        it on the point of the other pins of its group.
+        """
+        col = self.col
+        circuit = self._united(rest)
+        drawn = {n for c in rest for n in (c.a, c.b)}
+        reached = {n for c in col.connections if c.kind != "join" for n in (c.a, c.b)}
+        inside: dict[int, list[int]] = {}
+        for rec in self.project.devices:
+            for names in rec.joins:
+                nodes = [col.pin(rec, name) for name in names]
+                joined = [n for n in nodes if n in starts]
+                if len({point.find(n) for n in nodes if n in drawn}) < 2:
+                    for n in joined[1:]:
+                        circuit.union(joined[0], n)
+                for pin in nodes:
+                    inside.setdefault(pin, []).extend(n for n in joined if n not in reached)
+        return circuit, inside
 
     # ── conflicts ───────────────────────────────────────────────────────
 
@@ -516,7 +706,7 @@ class _Resolver:
         # A row that lands on the fed side is to blame only when no .pin() agrees with it.
         alone = all(c.rank == 0 for c in kept)
         fed_rows = [c.connection for c in kept if c.connection.fed and alone]
-        for row in {id(r.where): r for r in fed_rows}.values():
+        for row in {id(r.element): r for r in fed_rows}.values():
             decl = ordered[0].connection.decl
             assert decl is not None
             self.conflicts.append(
@@ -576,7 +766,7 @@ class _Resolver:
     def _standing(self) -> tuple[list[Connection], dict[int, tuple[str, ...]]]:
         """Return the connections without the lost claims, and the pins each run still links."""
         standing: list[Connection] = []
-        for c in self.col.connections:
+        for c in self.kept:
             decl = c.decl
             if decl is None or id(decl) not in self.lost:
                 standing.append(c)
@@ -1050,6 +1240,11 @@ def _reach(start: set[int], links: list[Connection]) -> set[int]:
     return reached
 
 
+def _inside(c: Connection) -> bool:
+    """Say whether a device makes *c* itself: mounting, a type's jumper or a `Joins`."""
+    return c.kind in ("mount", "jumper", "join")
+
+
 def _place(where: Where) -> tuple[str, int]:
     return (where.file, where.line)
 
@@ -1136,7 +1331,17 @@ def _spares(model: Model) -> list[str]:
     """
     col = model.collected
     other_sides: set[int] = set()
-    used_sides = {(id(el.device), el.part, el.nc) for el in col.uses}
+    feeds = {id(el) for el in col.feeds}
+    through = [el for el in col.uses if id(el) not in feeds]
+    used_sides = {(id(el.device), el.part, el.nc) for el in [*through, *col.starts]}
+    # A feed() lands on the common of a changeover contact, and power() says which
+    # side is used. With no power() on the part, the side that feed() names counts.
+    chosen = {(rec_id, part_name) for rec_id, part_name, _ in used_sides}
+    used_sides |= {
+        (id(el.device), el.part, el.nc)
+        for el in col.feeds
+        if (id(el.device), el.part) not in chosen
+    }
     for rec_id, part_name, nc in used_sides:
         rec = next(d for d in model.project.devices if id(d) == rec_id)
         part = rec.parts.get(part_name or "")

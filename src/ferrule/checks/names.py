@@ -123,8 +123,10 @@ def name_two_points(model: Model) -> list[Finding]:
 
     A rail or supply output keeps its name, and the finding goes to the
     number written on the other point. Between two numbers, the first point
-    keeps it.
+    keeps it. Two points at the ends of rows that the build left out have a
+    `rows-joined` or `contact-twice` finding, which covers them.
     """
+    met = [{model.point_of[n] for n in meet.ends if n in model.point_of} for meet in model.meets]
     found = []
     named: dict[str, list[ModelPoint]] = {}
     for point in model.points:
@@ -134,7 +136,7 @@ def name_two_points(model: Model) -> list[Finding]:
         rails = [p for p in points if p.origin == "rail"]
         keeper = (rails or points)[0]
         for point in points:
-            if point is keeper:
+            if point is keeper or any({point.index, keeper.index} <= ends for ends in met):
                 continue
             assert point.where is not None and keeper.where is not None
             if point.origin == "rail":
@@ -153,7 +155,10 @@ def name_two_points(model: Model) -> list[Finding]:
 
 
 def number_no_wire(model: Model) -> list[Finding]:
-    """Report each number written on a point that has no wire."""
+    """Report each number written on a point that has no wire.
+
+    A point whose wires the build left out has another finding.
+    """
     return [
         finding(
             "number-no-wire",
@@ -162,7 +167,10 @@ def number_no_wire(model: Model) -> list[Finding]:
             level="warning",
         )
         for point in model.points
-        if point.origin == "inline" and not point.wired and point.where is not None
+        if point.origin == "inline"
+        and not point.wired
+        and point.where is not None
+        and not model.unresolved.intersection(point.nodes)
     ]
 
 

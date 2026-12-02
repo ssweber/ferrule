@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
     from ferrule.grammar import And, Or
 
-Verb = Literal["wire", "load", "sense", "power"]
+Verb = Literal["wire", "load", "sense", "feed", "power"]
 Numbering = Literal["sequential", "sheet-line"]
 NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 
@@ -198,9 +198,9 @@ def misused_point(name: str, kind: str, used: object | None) -> None:
 
 @dataclass(eq=False)
 class Endpoint:
-    """`load(...)` or `sense(...)`: where a row ends."""
+    """`load(...)`, `sense(...)` or `feed(...)`: where a row ends."""
 
-    verb: Literal["load", "sense"]
+    verb: Literal["load", "sense", "feed"]
     element: Element
     where: Where
     seq: int

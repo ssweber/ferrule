@@ -37,7 +37,7 @@ from ferrule.findings import UnknownName as UnknownName
 from ferrule.findings import Where as Where
 from ferrule.findings import finding as finding
 from ferrule.findings import site as site
-from ferrule.grammar import And, Or, Sheet, comment, load, power, sense, wire
+from ferrule.grammar import And, Or, Sheet, comment, feed, load, power, sense, wire
 from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Attach as Attach
@@ -68,6 +68,7 @@ __all__ = [
     "wire",
     "load",
     "sense",
+    "feed",
     "comment",
     "Or",
     "And",

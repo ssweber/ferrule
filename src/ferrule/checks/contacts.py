@@ -26,7 +26,8 @@ def contacts_unused(model: Model) -> list[Finding]:
     of M1. A block is checked with the device at the bottom of its stack.
     """
     col = model.collected
-    named = {(id(el.device), el.part) for el in [*col.uses, *col.endpoints] if el.part}
+    rows = [*col.uses, *col.starts, *col.endpoints]
+    named = {(id(el.device), el.part) for el in rows if el.part}
     landed = {col.pin(decl.device, name) for decl in model.project.pin_decls for name in decl.pins}
     covered = landed | set(model.unused) | model.unresolved
     found: list[Finding] = []

@@ -222,7 +222,8 @@ def device_views(model: Model) -> list[DeviceView]:
             )
         )
     uses = sorted(
-        [*col.uses, *col.endpoints], key=lambda el: (el.where.file, el.where.line, el.where.col)
+        [*col.uses, *col.starts, *col.endpoints],
+        key=lambda el: (el.where.file, el.where.line, el.where.col),
     )
     circuit = Circuit.of(model)
     views: list[DeviceView] = []
