@@ -8,6 +8,8 @@ For illustration only, not a design to build from.
 """
 
 from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import Breaker, Contactor, ControlRelay, LimitSwitch, Motor, Overload, PowerSupply
 
 Project("Pump", numbering="sequential")
 

@@ -9,6 +9,10 @@ Pins no row reaches are declared with `.pin(function_or_label, point)` or
 side of a load), Supply, Earth, Shield. A screw label overrides its function.
 """
 from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import (
+    HMI, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
+    Motor, Overload, PowerSupply, Prox3W, RelayModule, TempSwitch, Thermocouple, Transformer)
 
 Project("Tumbler", numbering="sequential")
 

@@ -3,7 +3,7 @@
 A finding prints like a compiler diagnostic, in the shape that pyrung uses:
 
     [earth-on-supply] error
-     --> tumbler.py:40:48
+     --> tumbler.py:44:48
       |
       |  Earth:                       DC_0V})  # GRD is unconnected on the PDF
       |                               ^^^^^ earth pin on 0vdc

@@ -16,7 +16,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from ferrule.context import current, user_frame, where
+from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip
 from ferrule.device import ROLES, Device, Ref, to_element
 from ferrule.findings import RecordError, Where, site
@@ -502,6 +502,45 @@ _BAD_ITEM_FIX = {
 def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
     hint = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     project.report("bad-item", site(at, "not a device or one of its parts"), hint=hint)
+
+
+_PART_TYPE_FIX = {
+    "Load": "in a row, write load({x})",
+    "Transform": "in a row, write load({x})",
+    "Input": "in a row, write sense({x})",
+    "Source": "in a row, write power({x})",
+    "Through": "in a row, write wire({x})",
+    "Port": 'join its port to another with a Cable: Cable("eth1", ends=({x}, ...))',
+    "Pin": "in a row, write wire({x}), load({x}) or sense({x}), by what {x} does",
+}
+
+
+def part_type(kind: str, role: str, items: Sequence[Any], index: int) -> None:
+    """Report a part type called on something that is not a pin name, such as Load(R1).
+
+    *kind* is the name of the part type that was called, and *role* is its role,
+    or "Pin". *items* are the arguments of the call, and the one at *index* is
+    not a pin. While a file records, this adds a finding at the call and the run
+    goes on. Outside a recording it raises TypeError.
+    """
+    project = _active.get()
+    if project is None:
+        raise TypeError(f"{kind}() accepts pin names, not {_text(items[index])}.")
+    at = where()
+    args = _args(project, kind, len(items))
+    text = args[index][0] or _text(items[index])
+    parent = project._stack[-1] if project._stack else None
+    if isinstance(parent, PowerBlock | WireBlock):
+        # The row tried to feed this block, so the block is not reported as empty.
+        project._tried.add(parent)
+        hint = _PART_TYPE_FIX[role].format(x=text)
+    else:
+        hint = f'give pin names as strings, such as {kind}("A1")'
+    project.report(
+        "part-type",
+        site(at, f"{kind} declares a part of a device type, and accepts only pin names"),
+        hint=hint,
+    )
 
 
 _ROLE_FIX = {
