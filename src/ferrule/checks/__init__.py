@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.lock import lock_layout
@@ -73,6 +74,7 @@ CHECKS: tuple[Check, ...] = (
     bypassed,
     fed_by_itself,
     unguarded,
+    contactors_both_on,
     device_unused,
     unused_connected,
     contacts_unused,

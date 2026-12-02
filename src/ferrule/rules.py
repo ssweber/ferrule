@@ -30,18 +30,26 @@ def check_interlock(view: DeviceView) -> list[Finding]:
         for other in hosts:
             if other is host:
                 continue
-            opened = [
-                (device, name)
-                for device in _stack(other)
-                for name, part in device.parts.items()
-                if part.nc
-            ]
-            for name, part in host.parts.items():
-                if part.role != "Load" or not part.default or not host.powered(name):
-                    continue
-                if host.powered(name, opened):
-                    found.append(_unbroken(host, name, other))
+            _, unbroken = coils(host, other)
+            found += [_unbroken(host, name, other) for name in unbroken]
     return found
+
+
+def coils(host: DeviceView, other: DeviceView) -> tuple[list[str], list[str]]:
+    """Return the default Load parts of *host* that have power, and which of them *other* can't cut.
+
+    *other* can't cut a part that still has power when every NC contact of
+    *other* is open.
+    """
+    opened = [
+        (device, name) for device in _stack(other) for name, part in device.parts.items() if part.nc
+    ]
+    powered = [
+        name
+        for name, part in host.parts.items()
+        if part.role == "Load" and part.default and host.powered(name)
+    ]
+    return powered, [name for name in powered if host.powered(name, opened)]
 
 
 def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:

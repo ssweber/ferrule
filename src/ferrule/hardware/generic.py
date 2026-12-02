@@ -159,6 +159,7 @@ class Contactor(Device):
     interlock clips into the side socket. That socket has no pins.
     """
 
+    contactor = True
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
 

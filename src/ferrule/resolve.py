@@ -9,6 +9,8 @@ finding's line can depend on it. The steps:
    there. These rows are judged before they are joined. When two different
    circuits reach the same line-side pins, none of these rows lands on those
    pins, and the model lists the rows in `meets`, for a check to report.
+   `feed()` rows from different contactors may meet. Those rows stand, and
+   the model lists the parts that they feed in `shared`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -62,7 +64,7 @@ from ferrule.connect import (
 )
 from ferrule.findings import Where
 from ferrule.lock import Lock
-from ferrule.parts import Contact
+from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, UnusedDecl
 
 Origin = Literal["rail", "inline", "lock", "derived"]
@@ -266,7 +268,8 @@ class Model:
     joined pin groups that other connections put on different points.
     `ret_apart` lists the Return pins that get no `ret=` wire, because the
     `ret=`s name different points or the pin is tied to another source.
-    `meets` lists the rows that would join two circuits.
+    `meets` lists the rows that would join two circuits. `shared` holds the
+    ids of the elements that `feed()` rows from different contactors end on.
     """
 
     project: RecordedProject
@@ -288,6 +291,7 @@ class Model:
     apart: list[Apart] = field(default_factory=list)
     ret_apart: list[RetApart] = field(default_factory=list)
     meets: list[Meet] = field(default_factory=list)
+    shared: set[int] = field(default_factory=set)
 
     def text(self, node: int) -> str:
         """Return how the wire list writes *node*."""
@@ -338,6 +342,21 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     )
 
 
+def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
+    """Return each contactor that has main poles, with the load pins of those poles.
+
+    The poles of a block count as poles of the device that names its parts.
+    """
+    loads: dict[int, tuple[DeviceRec, set[int]]] = {}
+    for rec in project.devices:
+        host = rec.named_on or rec
+        for part in rec.parts.values():
+            if host.contactor and isinstance(part, Through) and not part.contact:
+                _, pins = loads.setdefault(id(host), (host, set()))
+                pins |= {col.pin(rec, load.name) for _, load in part.poles}
+    return list(loads.values())
+
+
 def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
     """Return the resolved model of *collected*, naming points from *lock*."""
     return _Resolver(project, collected, lock).run()
@@ -371,6 +390,7 @@ class _Resolver:
         self.ret_apart: list[RetApart] = []
         self.ret_judged: set[int] = set()
         self.meets: list[Meet] = []
+        self.shared: set[int] = set()
         # The connections that `_meet` keeps. The steps after it read no other.
         self.kept: list[Connection] = collected.connections
         self.names: set[int] = set()
@@ -429,6 +449,7 @@ class _Resolver:
         model.apart = self.apart
         model.ret_apart = self.ret_apart
         model.meets = self.meets
+        model.shared = self.shared
         _name_points(model)
         model.spares = _spares(model)
         return model
@@ -443,7 +464,7 @@ class _Resolver:
         joins nothing here, so a wrong one can't make two circuits look like
         one. Each place where line-side rows land is then judged alone. When
         one circuit reaches it, its rows stand. When two or more reach it,
-        none of its rows does.
+        none of its rows does, unless `_from_contactors` allows them all.
         """
         col = self.col
         drawn = [c for c in col.connections if c.kind in DRAWN and not is_bond(col, c)]
@@ -465,9 +486,42 @@ class _Resolver:
                 tuple(OtherStart(circuit.find(n), n, at) for n, at in others),
             )
             if len({*meet.circuits, *(other.circuit for other in meet.others)}) > 1:
-                self.meets.append(meet)
+                if self._from_contactors(meet):
+                    self.shared |= {id(c.element) for c in landed}
+                else:
+                    self.meets.append(meet)
+        self.shared -= {id(c.element) for meet in self.meets for c in meet.rows}
         if self.meets:
             self._leave_out({id(c) for meet in self.meets for c in meet.rows})
+
+    def _from_contactors(self, meet: Meet) -> bool:
+        """Say whether *meet* is one `feed()` row from each of several contactors, and nothing else.
+
+        Every row lands on the same pin and starts at a main pole of a
+        contactor, a different contactor for each row. Nothing but that row
+        is on the load pins of its contactor, except the mounting of the
+        part that the row feeds.
+        """
+        col, rows = self.col, meet.rows
+        feeds = {id(el) for el in col.feeds}
+        if len({c.b for c in rows}) > 1 or not all(id(c.element) in feeds for c in rows):
+            return False
+        if any(other.circuit not in meet.circuits for other in meet.others):
+            return False
+        fed = self.nodes[rows[0].b].device
+        loads = contactor_loads(self.project, col)
+        every = [*col.connections, *(ret.connection for ret in col.rets)]
+        used: set[int] = set()
+        for row in rows:
+            rec, pins = next((item for item in loads if row.a in item[1]), (None, set()))
+            if rec is None:
+                return False
+            used.add(id(rec))
+            for c in every:
+                mount = c.kind == "mount" and fed in (self.nodes[n].device for n in (c.a, c.b))
+                if pins & {c.a, c.b} and c.element is not row.element and not mount:
+                    return False
+        return len(used) == len(rows)
 
     def _own_starts(
         self, rows: list[Connection], rest: list[Connection], point: _UnionFind, starts: set[int]

@@ -232,6 +232,8 @@ class Device:
     one block with every terminal. A type sets `parts_on_host = True` when a
     device of the type, once fitted, adds its parts and pins to its host, as
     an auxiliary contact block does. Rows then name those parts on the host.
+    A type sets `contactor = True` when it is a contactor. Its main poles
+    are its Through parts that are not Contacts.
     A rule that no flag on a part covers is a `check(view)` static method.
     """
 
@@ -246,6 +248,7 @@ class Device:
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[str | None] = None
     parts_on_host: ClassVar[bool] = False
+    contactor: ClassVar[bool] = False
     _class_defs: ClassVar[dict[str, Decl]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -302,6 +305,7 @@ class Device:
             joins=joins,
             check=cls.check,
             parts_on_host=cls.parts_on_host,
+            contactor=cls.contactor,
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
