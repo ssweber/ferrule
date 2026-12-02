@@ -60,11 +60,11 @@ class BuiltWire:
 
     An end is a pin or a rail's name. A wire that a row starts from a rail
     runs from the rail. The terminal it lands on is assigned in a later step.
-    `kind` is `"wire"` for a wire a row or a `.pin()` asks for, and
+    `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for, and
     `"jumper"` for a wire that a device's options add, such as the
     single-phase jumper. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
-    name. `file` and `line` point at the row or declaration.
+    name. `file` and `line` point at the row, the `ret=` or the declaration.
     """
 
     number: str | None

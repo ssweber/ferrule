@@ -286,8 +286,8 @@ class Load(_Ends):
     """Something that consumes power: a coil, lamp, solenoid, motor or horn.
 
     A row lands on the pins without a function. Pins with the Return function
-    are the always-connected side, which the declaration pins:
-    `Load("A1", Return("A2"))`.
+    are the always-connected side: `Load("A1", Return("A2"))`. The row's power
+    block connects them with `ret=`, or you connect them with `.pin()`.
     """
 
     role = "Load"

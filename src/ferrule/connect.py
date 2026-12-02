@@ -47,7 +47,7 @@ from ferrule.project import (
 )
 
 NodeKind = Literal["pin", "rail", "supply"]
-Kind = Literal["row", "or", "supply", "pin", "feed", "link", "mount", "jumper", "join"]
+Kind = Literal["row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join"]
 
 DRAWN: frozenset[Kind] = frozenset({"row", "or", "supply", "mount", "jumper"})
 """The kinds of connection that the drawing makes itself, as opposed to a `.pin()`."""
@@ -91,6 +91,8 @@ class Connection:
 
     - `"row"`: a row lands a line on a pin.
     - `"or"`: an `Or` joins the end of a later branch to the end of the first.
+    - `"ret"`: a block's `ret=` lands a Return pin of a part that a row in
+      the block ends on. `where` is where `ret=` writes its point.
     - `"supply"`: a labelled supply output feeds its supply node.
     - `"pin"`: a `.pin()` connects a pin to its point.
     - `"feed"` and `"link"`: a `jumpered=True` declaration's feed wire, and a
@@ -160,6 +162,19 @@ class AddedJumper:
     owner: DeviceRec | None
 
 
+@dataclass(frozen=True, eq=False)
+class Ret:
+    """A wire that a block's `ret=` asks for, from its point to a Return pin.
+
+    `connection` runs from the point to the pin. `supply` is the connection
+    that names the supply output, when `ret=` names a labelled one. The build
+    adds neither until the resolver has decided that the wire lands.
+    """
+
+    connection: Connection
+    supply: Connection | None = None
+
+
 @dataclass
 class Collected:
     """Everything the first pass collected.
@@ -174,9 +189,13 @@ class Collected:
     reported again as unconnected pins. `earth` holds the nodes of the rails
     declared with `earth=True`. `effective` maps a declaration's id to the
     pins it connects once labels have overridden its pin functions.
-    `jumpers` lists the jumpers that the build adds. `fits` holds the ids of
-    the fitted devices that their hosts hold. Such a device fits every host
-    that lists it, and its listings have no mistake.
+    `jumpers` lists the jumpers that the build adds. `crossed` holds the pairs
+    of pins where a row's line runs on through a jumper or mounting, from one
+    pole to the next. The row whose line crosses the pair lands on neither
+    pin. `rets` lists the wires that `ret=` asks for, which are not in
+    `connections`. `fits` holds the ids of the fitted devices that their
+    hosts hold. Such a device fits every host that lists it, and its listings
+    have no mistake.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -193,6 +212,8 @@ class Collected:
     earth: set[int] = field(default_factory=set)
     effective: dict[int, tuple[str, ...]] = field(default_factory=dict)
     jumpers: list[AddedJumper] = field(default_factory=list)
+    crossed: set[frozenset[int]] = field(default_factory=set)
+    rets: list[Ret] = field(default_factory=list)
     fits: set[int] = field(default_factory=set)
     findings: list[Finding] = field(default_factory=list)
 
@@ -232,6 +253,12 @@ class _Collector:
         self.jumpered: dict[int, list[int]] = {}
         self.optional: dict[tuple[int, str], list[AddedJumper]] = {}
         self.mounted: dict[int, list[int]] = {}
+        # `above` maps each endpoint to the power blocks around it, innermost
+        # first. `starts` holds how many lines each power block starts.
+        # `loads` lists the rows that end on a load(), with their sheets.
+        self.above: dict[int, tuple[PowerBlock, ...]] = {}
+        self.starts: dict[int, int] = {}
+        self.loads: list[tuple[Endpoint, Part, str | None]] = []
         self.pole_out: dict[int, int | None] = {}
         self.pole_links: list[tuple[int, int]] = []
         out = self.out
@@ -273,9 +300,12 @@ class _Collector:
         project = self.project
         self._mount()
         for sheet in project.sheets:
+            self._find_powers(sheet.body, ())
+        for sheet in project.sheets:
             self.sheet = sheet.title
             self._body(sheet.body, [])
         self._drain()
+        self._returns()
         self.sheet = None
         for added in self.unlisted:
             # No row uses the jumpered parts, so the jumper is listed with the
@@ -624,6 +654,13 @@ class _Collector:
             starts: list[_Line] = []
             for source in item.sources:
                 starts += self._source(source)
+            self.starts[id(item)] = len(starts)
+            if item.ret_at is not None and len(starts) > 1:
+                self._report(
+                    "ret-lines",
+                    site(item.ret_at, f"power() starts {len(starts)} lines, and ret= needs one"),
+                    hint="remove ret=, and connect each return with .pin(Return, point)",
+                )
             self._body(item.body, starts)
         elif isinstance(item, WireBlock):
             out = self._series(item.header, lines)
@@ -819,6 +856,9 @@ class _Collector:
                 # A jumper between two outputs of the part leaves the line where it is.
                 node = node if nxt in outs else nxt
                 break
+            if jumpered is self.jumpered:
+                # `_option_for` follows jumpers that the build does not add.
+                self.out.crossed.add(frozenset((node, nxt)))
             node = after
         return node
 
@@ -864,6 +904,82 @@ class _Collector:
                 self.out.unresolved.add(node)
             else:
                 self._connect("row", line, node, el.where, element=el)
+        if isinstance(part, Load):
+            self.loads.append((ep, part, self.sheet))
+
+    def _find_powers(self, items: Sequence[_Item], above: tuple[PowerBlock, ...]) -> None:
+        """Note the power blocks around each endpoint in *items*, innermost first."""
+        for item in items:
+            if isinstance(item, PowerBlock):
+                self._find_powers(item.body, (item, *above))
+            elif isinstance(item, WireBlock):
+                self._find_powers(item.body, above)
+            else:
+                self.above[id(item)] = above
+
+    def _ret_block(self, ep: Endpoint) -> PowerBlock | None:
+        """Return the power block whose ret= applies to *ep*, or None.
+
+        That is the innermost block that writes ret=. A block that starts
+        several lines does not inherit ret= from the blocks around it.
+        """
+        for block in self.above.get(id(ep), ()):
+            if block.ret_at is not None:
+                return block
+            if self.starts[id(block)] != 1:
+                return None
+        return None
+
+    def _returns(self) -> None:
+        """List the wire that each `ret=` asks for, to each Return pin of the loads under it.
+
+        This runs once every row is collected, because `ret=` can name a point
+        that a later row binds. The resolver decides which wires land.
+        """
+        out = self.out
+        targets: dict[int, tuple[_Line, Connection | None]] = {}
+        for ep, part, sheet in self.loads:
+            block = self._ret_block(ep)
+            if block is None:
+                continue
+            el = ep.element
+            nodes = [out.pin(el.device, p.name) for p in part.pins if p.function == "Return"]
+            if not nodes:
+                continue
+            self.sheet = sheet
+            if id(block) not in targets:
+                targets[id(block)] = self._ret_target(block)
+            target, supply = targets[id(block)]
+            for node in nodes:
+                if target is None:
+                    # A finding already says why the block has no return rail.
+                    out.unresolved.add(node)
+                elif target != node:
+                    self.order += 1
+                    where = block.ret_at or block.where
+                    wire = Connection("ret", target, node, where, sheet, self.order, element=el)
+                    out.rets.append(Ret(wire, supply))
+
+    def _ret_target(self, block: PowerBlock) -> tuple[_Line, Connection | None]:
+        """Return the line of *block*'s `ret=` point, and the connection that names its supply.
+
+        The line is None after a finding says why the block has no such point.
+        """
+        out = self.out
+        if block.ret is None or self.starts[id(block)] != 1:
+            return None, None
+        before = len(out.connections)
+        lines = self._source(block.ret)
+        # The supply's name is a wire of its own, so it waits for the ret= wire.
+        named, out.connections[before:] = out.connections[before:], []
+        if len(lines) != 1:
+            self._report(
+                "line-count",
+                site(block.ret_at or block.where, f"{len(lines)} lines, and ret= accepts one"),
+                hint="give ret= one line: a rail, a supply output or a point named with `as`",
+            )
+            return None, None
+        return lines[0], named[0] if named else None
 
     def _fail(self, el: Element, part: Part | None, lines: list[_Line], count: int) -> list[_Line]:
         """Mark the nodes around a part that could not be resolved, and return *count* dead lines."""

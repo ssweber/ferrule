@@ -26,9 +26,8 @@ with PANEL:
     DC_24V, DC_0V  = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
 
     PUMP_OVERLOAD  = Overload("OL1", "Pump overload")
-    PUMP_STARTER   = (Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
-                      .pin(Return, DC_0V))
-    PUMP_RELAY     = ControlRelay("CR1", "Pump run").pin(Return, DC_0V)
+    PUMP_STARTER   = Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
+    PUMP_RELAY     = ControlRelay("CR1", "Pump run")
 
     PLC            = (Click("PLC1", part="C0-10DD2E-D")
                       .pin({("C1", "C2", "0V"): DC_0V, ("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})
@@ -52,6 +51,6 @@ with Sheet("PLC inputs"):
         with wire(PUMP_STARTER.aux):                sense(PLC.x[3])
 
 with Sheet("Pump control"):
-    with power(DC_24V):
+    with power(DC_24V, ret=DC_0V):
         with wire(PLC.y[1]):                        load(PUMP_RELAY)
         with wire(PUMP_RELAY, ~PUMP_OVERLOAD.trip): load(PUMP_STARTER)

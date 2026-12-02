@@ -225,13 +225,21 @@ class WireBlock:
 
 @dataclass(eq=False)
 class PowerBlock:
-    """`with power(...)`: where a circuit starts, and what it feeds."""
+    """`with power(...)`: where a circuit starts, and what it feeds.
+
+    `ret` is the point that `ret=` names, the return rail of the rows in the
+    block. `ret_at` is where the call writes that point. It is set whenever
+    the call gives `ret=`. `ret` is then None if the value is not a point,
+    and a finding says so.
+    """
 
     sources: list[Rail | Point | Element]
     where: Where
     seq: int
     comment: str | None = None
     body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
+    ret: Rail | Point | Element | None = None
+    ret_at: Where | None = None
 
 
 @dataclass(eq=False)

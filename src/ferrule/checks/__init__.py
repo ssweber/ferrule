@@ -38,6 +38,7 @@ from ferrule.checks.points import (
     earth_on_supply,
     joined_apart,
     on_earth_rail,
+    rets_apart,
     two_sources,
 )
 from ferrule.findings import Finding
@@ -50,6 +51,7 @@ CHECKS: tuple[Check, ...] = (
     device_rules,
     contact_twice,
     conflicting_pins,
+    rets_apart,
     joined_apart,
     lock_stale,
     two_names,

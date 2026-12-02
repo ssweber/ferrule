@@ -20,7 +20,7 @@ from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip
 from ferrule.device import ROLES, Device, Ref, RefList, family_members, to_element
 from ferrule.findings import RecordError, Where, site
-from ferrule.names import NOT_FOUND, call_args, with_target
+from ferrule.names import NOT_FOUND, call_args, call_keyword, with_target
 from ferrule.parts import Part, Pin, Through
 from ferrule.project import (
     DeviceRec,
@@ -151,15 +151,24 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
     """`with power(DC_24V):` where a circuit starts: rails, supply outputs or named points.
 
     Three names start three lines. Inside a wire body it starts again from
-    some of the lines or from a named point.
+    some of the lines or from a named point. `ret=DC_0V` names the return
+    rail of the block. When a row in the block ends on a part, the build
+    lands that part's Return pins on it. A nested `power(..., ret=...)` names
+    its own.
     """
 
     kind = "power"
 
-    def __init__(self, *sources: Any) -> None:
+    def __init__(self, *sources: Any, ret: Any = None) -> None:
         super().__init__()
         self._sources = sources
-        self._args = _args(current(), "power", len(sources))
+        self._ret = ret
+        project = current()
+        self._args = _args(project, "power", len(sources))
+        self._ret_arg: _Arg = (None, None)
+        frame = user_frame()
+        if ret is not None and frame is not None:
+            self._ret_arg = call_keyword(project, frame, "power", "ret") or (None, None)
 
     def __enter__(self) -> None:
         self._entered = True
@@ -195,6 +204,9 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         block = PowerBlock(
             sources, self.where, project.next_seq(), comment=_take_comment(project, parent)
         )
+        if self._ret is not None:
+            block.ret_at = self._ret_arg[1] or self.where
+            block.ret = _ret(project, self._ret, self.where, self._ret_arg)
         if parent is not None:
             parent.body.append(block)
         project._blocks.append(block)
@@ -480,6 +492,38 @@ def _source(
     return None
 
 
+_RET_FIX = "give ret= one rail, supply output or named point, such as ret=DC_0V"
+
+
+def _ret(
+    project: RecordedProject, item: Any, at: Where, arg: _Arg
+) -> Rail | Point | Element | None:
+    """Return the point that `ret=` names, or None after reporting a value that is not one."""
+    text, arg_at = arg
+    place = arg_at or at
+    if isinstance(item, Rail | Point):
+        return item
+    if not isinstance(item, Ref | Device):
+        if isinstance(item, RefList):
+            _bare_family(project, item, place)
+        else:
+            project.report(
+                "bad-item", site(place, "not a rail, supply output or point"), hint=_RET_FIX
+            )
+        return None
+    element = to_element(item, "power", at=place, written=text)
+    if element.part is not None and element.device.parts[element.part].role != "Source":
+        role = element.device.parts[element.part].role
+        project.report(
+            "not-source",
+            site(place, f"a {role} part, and ret= accepts only a Source, a rail or a named point"),
+            hint=_RET_FIX,
+        )
+        return None
+    check_element(project, element, "power")
+    return element
+
+
 def _header_item(
     project: RecordedProject, item: Any, where_in: str, *, allow_point: bool, at: Where, arg: _Arg
 ) -> Element | Or | And | Rail | Point | None:
@@ -735,14 +779,14 @@ def _used_points(project: RecordedProject) -> set[Point]:
     # Every block, including one outside a sheet (a finding already says so).
     for block in project._blocks:
         if isinstance(block, PowerBlock):
-            used.update(s for s in block.sources if isinstance(s, Point))
+            used.update(s for s in [*block.sources, block.ret] if isinstance(s, Point))
         else:
             header(block.header)
     # A power() written without `with` names its points too. A finding says so,
     # and calling those points unused as well would only confuse.
     for called in project._called:
         if isinstance(called, power) and not called._entered:
-            used.update(s for s in called._sources if isinstance(s, Point))
+            used.update(s for s in [*called._sources, called._ret] if isinstance(s, Point))
     used.update(d.target for d in project.pin_decls if isinstance(d.target, Point))
     return used
 

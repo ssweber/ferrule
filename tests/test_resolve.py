@@ -25,6 +25,7 @@ from test_build import (
     EARTH_ON_0V,
     EARTH_ON_0V_LABELS,
     INPUT_LINKED,
+    JUMPERED_RETURNS,
     MISFIT,
     MOUNT,
     NEVER_READ,
@@ -38,6 +39,7 @@ from test_build import (
     SEVERAL_UNREAD,
     SHIELD,
     SINGLE,
+    SINGLE_PINNED,
     UNREAD,
     build_text,
     caret_text,
@@ -76,6 +78,16 @@ from test_interlock import (
     THREE_HOSTS,
     TWO_PLACES,
 )
+from test_ret import BASIC as RET_BASIC
+from test_ret import JUMPERED as RET_JUMPERED
+from test_ret import NAMED as RET_NAMED
+from test_ret import NESTED as RET_NESTED
+from test_ret import NO_RETURN as RET_NONE
+from test_ret import ORDER_CASES as RET_CASES
+from test_ret import PIN_ELSEWHERE as RET_PIN
+from test_ret import SWITCHED as RET_SWITCHED
+from test_ret import TWO_LINE_RET, TWO_RETS
+from test_ret import TWO_LINES as RET_LINES
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -273,6 +285,8 @@ ORDERS = {
     "attachment point with no pins": AUX,
     "jumper that a type declares": SERIES.format(lines="DC_24V"),
     "jumper between two inputs": INPUT_LINKED,
+    **{f"jumpered return, {name}": text for name, text in JUMPERED_RETURNS.items()},
+    **{f"jumper that a row runs through, {name}": text for name, text in SINGLE_PINNED.items()},
     "parallel poles": PARALLEL,
     "joined cable ports": PORTS,
     "overload on a host type without its option": OWN_HOST,
@@ -336,6 +350,18 @@ ORDERS = {
     "interlock after a side block": TAKEN_FIRST,
     "interlock between two locations": TWO_PLACES,
     **{f"interlock in error, {name}": text for name, (text, _) in IN_ERROR.items()},
+    "ret=": RET_BASIC,
+    "ret= nested": RET_NESTED,
+    "ret= and a switched return": RET_SWITCHED,
+    "ret= and a .pin() to another point": RET_PIN,
+    "ret= and a .pin() to the same point": RET_PIN.replace(".pin(Return, N2)", ".pin(Return, N1)"),
+    "two ret= points for one part": TWO_RETS,
+    "ret= with no return pin": RET_NONE,
+    "ret= on two lines": RET_LINES,
+    "ret= on a named point": RET_NAMED,
+    **RET_CASES,
+    "ret= on a source of two lines": TWO_LINE_RET,
+    "ret= on a jumpered pin": RET_JUMPERED,
 }
 
 
@@ -350,6 +376,20 @@ def test_the_order_of_rows_and_declarations_changes_nothing(tmp_path: Path, text
 def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str, seed: int) -> None:
     forward, mixed = shuffled(tmp_path, text, seed)
     assert forward == mixed
+
+
+RET_TEXTS = {"pin": RET_PIN, "two rets": TWO_RETS, **RET_CASES}
+
+
+@pytest.mark.parametrize("text", list(RET_TEXTS.values()), ids=list(RET_TEXTS))
+def test_a_ret_finding_is_the_same_in_any_order(tmp_path: Path, text: str) -> None:
+    # The frames of a finding about ret= are in the order of the file, not of the build.
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    lock = tmp_path / "none" / "ferrule.lock"
+    forward = ferrule.build(ferrule.record(path), lock=lock)
+    backward = ferrule.build(reverse(ferrule.record(path)), lock=lock)
+    assert [str(f) for f in forward.findings] == [str(f) for f in backward.findings]
 
 
 def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
@@ -479,7 +519,7 @@ def test_two_supplies_with_one_name(tmp_path: Path) -> None:
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
         (26, 'PE = Rail("PE", earth=True)', 'PE = Rail("PE", earth=True); X = Rail("24vdc")'),
-        (144, "with power(AC_24V_A):", "with power(X):"),
+        (144, "with power(AC_24V_A,", "with power(X,"),
     )
     path, built = build_text(tmp_path, text)
     finding = found(built.findings, "number-two-points", path, 26)
