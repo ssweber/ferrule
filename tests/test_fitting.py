@@ -612,6 +612,21 @@ def test_a_pin_on_an_overloads_line_side_that_agrees_with_mounting(tmp_path: Pat
     assert points_of(built)["OL1:1L1"][1] == {"C1:2T1", "OL1:1L1"}
 
 
+@pytest.mark.parametrize(
+    ("first", "token"),
+    [('"1L1", B', "B"), ('"1L1", L1', "L1")],
+    ids=["another as point", "a rail"],
+)
+def test_a_pin_on_an_overloads_line_side_that_disagrees_with_the_row(
+    tmp_path: Path, first: str, token: str
+) -> None:
+    text = OVERLOAD + f'OL1.pin({first}).pin("3L2", B).pin("5L3", C)\n'
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "pin-two-points", path, line_of(text, "OL1.pin("))
+    assert finding.message == "OL1:1L1 is already on A"
+    assert caret_text(finding) == token
+
+
 def test_a_pin_on_an_overloads_line_side_in_a_row(tmp_path: Path) -> None:
     text = (
         OVERLOAD.replace(

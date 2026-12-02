@@ -330,7 +330,8 @@ class _Resolver:
 
         Mounting joins pins into one point and places it nowhere. A claim on
         any of those pins is a claim on that point, so their claims are judged
-        together, under the lowest of the pins.
+        together, under the lowest of the pins. A pin that `as` names is on
+        that named point, so the row that names it claims it there.
         """
         claims: dict[int, list[Claim]] = {}
 
@@ -338,6 +339,10 @@ class _Resolver:
             key = self.mounted[claim.pin][0] if claim.pin in self.mounted else claim.pin
             claims.setdefault(key, []).append(claim)
 
+        for point, node in self.col.bound:
+            if self.nodes[node].kind == "pin":
+                named = Connection("row", node, node, point.where, None, -1)
+                add(Claim(node, node, named, 0))
         for c in galvanic:
             if c.kind == "mount":
                 continue
