@@ -130,9 +130,8 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     (("24vdc", "24vdc", "LS4:1"), ("24vdc", "24vdc", "LS4:BN"), "README: LS4 is 3-wire"),
     (("4", "LS4:2", "PLC1:X4"), ("4", "LS4:BK", "PLC1:X4"), "README: LS4 is 3-wire"),
     (None, ("0vdc", "0vdc", "LS4:BU"), "README: LS4's 0V lead"),
-    # README: wire 7 into R3 has no source on the PDF. It is fed from 24vac-A, so
-    # it carries the rail's name.
-    (("7", "", "R3:1"), ("24vac-A", "24vac-A", "R3:1"), "README: wire 7"),
+    # README: wire 7 is a stand-in on the PDF. No such wire exists.
+    (("7", "", "R3:1"), None, "README: wire 7"),
     # README: PLC1's GRD terminal is grounded.
     (None, ("PE", "PE", "PLC1:GRD"), "README: PLC1 GRD"),
     # tumbler.py pins PWS1's earth to PE. The PDF draws no earth on PWS1.

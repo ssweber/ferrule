@@ -1,8 +1,8 @@
 """Tumbler electrical package, 9-sheet revision, transcribed into ferrule.
 
-Answer key for the DSL: every row below corresponds to a row on the PDF,
-corrected where the PDF is wrong or silent (see README.md).
-For illustration only, not a design for construction: see README.md.
+Answer key for the DSL: every row below corresponds to a row on the PDF, corrected where the PDF is
+wrong or silent. For illustration only, not a design for construction: see README.md.
+Tumbler is a controls retrofit. `leads=` gives the colours of factory wiring that was left in place.
 
 A power block's `ret=` connects the Return pins of the parts that its rows end on. Other pins
 that no row reaches are declared with `.pin(function_or_label, point)` or `.pin({...})`, or marked
@@ -58,9 +58,9 @@ with MACH:
     MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
     MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO",            # closed at running speed
                  leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
-    R3   = IgnitionControl("R3", "IntermittentBurnerControl")
-                                                     # drawn as a relay: call-for-heat input A1-A2,
-                                                     # valve output 1-2
+    R3   = IgnitionControl("R3", "IntermittentBurnerControl",
+                           leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
+                                                          # A1-A2, gas valve output 2
     FU1  = Fuse("FU1")
     LS1  = LimitSwitch("LS1", "Door")                # NO, closed when the door is shut
     LS2  = LimitSwitch("LS2", "Lint")                # NO
@@ -76,7 +76,7 @@ with MACH:
 with HMIP:
     HMI1 = HMI("HMI1").pin(Earth, PE)
     AS1  = Horn("AS1")
-    HTB1 = Strip("TB1")                              # same tag, other panel
+    TB5  = Strip("TB5")
 
 # Cables span locations, so they sit outside the blocks.
 # Core assignments (cbl1: +24V, 24vac-B, 1, 2, 15, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
@@ -141,8 +141,8 @@ with Sheet("Burner Loop"):
             with wire(MTR2.speed("25"), ~TS1("26"), ~TS2):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat
 
-    with power(AC_24V_A, ret=AC_24V_B):                  # wire 7: from 24vac-A, not drawn on the PDF
-        with wire(R3.valve("8")):           load(SV1)
+    # One wire runs from R3 to the gas valve. Wire 7 on the PDF is a stand-in, not a real wire.
+    with power(R3.valve("8"), ret=AC_24V_B):             load(SV1)
 
 with Sheet("Cables", show=[cbl1, cbl2]):
     ...

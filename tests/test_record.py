@@ -59,7 +59,7 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
         ("TB2", "MainPanel"),
         ("TB3", "MainPanel"),
         ("TB4", "MainPanel"),
-        ("TB1", "HMIPanel"),
+        ("TB5", "HMIPanel"),
     ]
     assert [c.tag for c in tumbler.cables] == ["cbl1", "cbl2", "eth1"]
     c1 = tumbler.device("C1")
@@ -77,6 +77,8 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert outputs == {f"y[{n}]": f"Through({'V1' if n <= 4 else 'V2'}, Y{n})" for n in range(1, 7)}
     assert tumbler.device("MTR2").leads == {"1": "WHT/BRN", "2": "BRN/WHT"}
     assert tumbler.device("LS3").leads == {"1": "ORG/BRN", "2": "WHT/ORG"}
+    assert tumbler.device("R3").leads == {"2": "White/Purple"}
+    assert tumbler.device("TS2").leads == {"2": "Purple"}
 
 
 def test_tumbler_sheets_in_order(tumbler: ferrule.RecordedProject) -> None:
@@ -209,6 +211,15 @@ def test_strip_outside_location_raises() -> None:
     assert (finding.code, finding.where.line) == ("outside-location", 87)
     assert "declare it inside one" in finding.hint
     assert caret_text(finding) == 'Strip("TB9")'
+
+
+def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProject) -> None:
+    source = edit(79, 'Strip("TB5")', 'Strip("TB1")')
+    project = ferrule.record(TUMBLER, source=source)
+    assert project.findings == []
+    assert len(project.strips) == len(tumbler.strips)
+    codes = [f.code for f in ferrule.build(project).findings]
+    assert codes == [f.code for f in ferrule.build(tumbler).findings]
 
 
 def test_wire_without_power_raises() -> None:
