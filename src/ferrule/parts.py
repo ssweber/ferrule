@@ -9,12 +9,14 @@ device refers to.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
 if TYPE_CHECKING:
     from ferrule.device import Ref
+    from ferrule.project import DeviceRec
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port"]
 
@@ -78,23 +80,32 @@ class Pin:
 PinLike = str | Pin
 
 
-def _not_a_pin_name(kind: str, role: str, items: Sequence[Any], index: int) -> None:
+def _not_a_pin_name(
+    kind: str, role: str, items: Sequence[Any], index: int, inner: object = None
+) -> None:
     # The grammar imports this module, so the import waits until a mistake needs it.
     from ferrule.grammar import part_type
 
-    part_type(kind, role, items, index)
+    part_type(kind, role, items, index, inner)
 
 
 def _check_pins(part: Part, items: Sequence[Any], *, poles: bool = False) -> bool:
     """Return True if each of *items* is a pin, or a pair of pins when *poles* is True.
 
-    Otherwise report the first item that is not, and return False.
+    Otherwise report the first item that is not, and return False. A pole
+    written as a tuple is checked pin by pin, so `Through(("1L1", R1))` is
+    reported too.
     """
     kinds = (str, Pin, tuple) if poles else (str, Pin)
     for index, item in enumerate(items):
         if not isinstance(item, kinds):
             _not_a_pin_name(type(part).__name__, part.role, items, index)
             return False
+        if isinstance(item, tuple):
+            for inner in item:
+                if not isinstance(inner, str | Pin):
+                    _not_a_pin_name(type(part).__name__, part.role, items, index, inner)
+                    return False
     return True
 
 
@@ -218,6 +229,10 @@ class Contact(Through):
     ) -> None:
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
+        for side in (_side(no), _side(nc)):
+            if not _check_pins(self, side, poles=any(isinstance(i, tuple) for i in side)):
+                no, nc = (), ()
+                break
         self.poles = _make_poles(_poles(_side(no), "Contact(no=...)"), confirmed)
         self.nc = _make_poles(_poles(_side(nc), "Contact(nc=...)"), confirmed)
         self.symmetric = symmetric
@@ -318,27 +333,109 @@ class Port(_Ends):
 
 
 class Attach:
-    """An attachment point: pins where another device can be fitted, and its kind.
+    """An attachment point: a place on a device where another device can be fitted.
 
-    `fitted=[OL1]` joins an attachment point of OL1 to one of its host's
-    with the same kind, pin by pin in the order each lists them. The point
-    that they make has no wire and no number. The kind says which side of a
-    device the point is on, so `Attach("2T1", "4T2", "6T3", kind="iec-3p-load")`
-    on a contactor fits only an overload's `Attach("1L1", "3L2", "5L3",
-    kind="iec-3p-load")`. An attachment point with no pins fits mechanically,
-    as an auxiliary contact block does.
+    An attachment point is a socket unless it is declared with `plug=True`.
+    When you list a device in a host's `fitted=[...]`, the build puts the
+    device's plug into a free socket of the same kind. It searches the host
+    first, then each device fitted before this one, in the order `fitted=`
+    lists them. Each socket accepts one plug. A fitted device brings its own
+    sockets, so a contact block with a plug and a socket can carry the next
+    block.
+
+    Each entry names pins the way `.pin()` reads a name: a pin, a label or
+    a part. Fitting joins the plug's pins to the socket's pins, in the order
+    each lists them. The point that they make has no wire and no number. An
+    attachment point with no pins fits mechanically, as a contact block
+    does. The kind decides what fits, so `Attach("1L1", "3L2", "5L3",
+    kind="iec-3p-load", plug=True)` on an overload fits a contactor's
+    `Attach("2T1", "4T2", "6T3", kind="iec-3p-load")` and nothing else. The
+    name of the attribute means nothing to the build.
     """
 
-    def __init__(self, *pins: str, kind: str) -> None:
+    def __init__(self, *pins: str, kind: str, plug: bool = False) -> None:
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
         self.kind = kind
+        self.plug = plug
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
 
+    def resolved(self, pins: Sequence[str]) -> Attach:
+        """Return a copy of this attachment point that lists *pins*, the pins its entries name."""
+        out = Attach(*pins, kind=self.kind, plug=self.plug)
+        out.attr = self.attr
+        return out
+
     def __repr__(self) -> str:
-        return f"Attach({', '.join(self.pins)}, kind={self.kind!r})"
+        plug = ", plug=True" if self.plug else ""
+        return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug})"
+
+
+# A socket that a plug matches: the plug, the device with the socket, the
+# socket's name in that device's type, and the socket.
+Match = tuple[Attach, "DeviceRec", str, Attach]
+
+
+@dataclass
+class Fit:
+    """How the plugs of one fitted device meet the sockets on its host and the devices before it.
+
+    `matches` lists every socket of a plug's kind. `free` lists the ones that
+    no earlier device took, cut to the first when one plug matches several
+    sockets with no pins. `holders` maps each taken socket to the device
+    whose plug took it.
+    """
+
+    plugs: list[Attach]
+    matches: list[Match]
+    free: list[Match]
+    holders: dict[tuple[int, str], DeviceRec]
+
+    @property
+    def one_plug(self) -> bool:
+        """Say whether the free sockets all match one plug."""
+        return len({id(m[0]) for m in self.free}) == 1
+
+    @property
+    def ok(self) -> bool:
+        """Say whether the device fits: one free socket, and pins that pair up."""
+        if len(self.free) != 1:
+            return False
+        plug, _, _, socket = self.free[0]
+        return not plug.pins or not socket.pins or len(plug.pins) == len(socket.pins)
+
+
+def fit_all(host: DeviceRec) -> list[tuple[DeviceRec, Fit]]:
+    """Fit each device in *host*'s `fitted` list, in its order, and return how each one fits.
+
+    A plug goes into a free socket of its kind on *host* or on a device that
+    fitted before it, and the device then brings its own sockets. The build
+    and the recorder both call this, so they agree on which devices fit.
+    """
+    sockets = [(host, name, point) for name, point in host.attach.items() if not point.plug]
+    taken: dict[tuple[int, str], DeviceRec] = {}
+    out: list[tuple[DeviceRec, Fit]] = []
+    for rec in host.fitted:
+        plugs = [point for point in rec.attach.values() if point.plug]
+        matches = [
+            (plug, other, name, socket)
+            for plug in plugs
+            for other, name, socket in sockets
+            if socket.kind == plug.kind
+        ]
+        free = [m for m in matches if (id(m[1]), m[2]) not in taken]
+        fit = Fit(plugs, matches, free, dict(taken))
+        if len(free) > 1 and fit.one_plug and not any(m[3].pins for m in free):
+            # Sockets with no pins are interchangeable, so the plug takes the first.
+            fit.free = free[:1]
+        if fit.ok:
+            _, other, name, _ = fit.free[0]
+            taken[(id(other), name)] = rec
+            sockets += [(rec, n, point) for n, point in rec.attach.items() if not point.plug]
+        out.append((rec, fit))
+    return out
 
 
 class Jumper:
@@ -369,12 +466,15 @@ class Joins:
     """A group of pins that are connected inside the device, such as a module's commons.
 
     `commons = Joins("Common-1", "Common-2", "Common-3")` puts the three pins
-    on one point. The connection has no wire and no number. A type whose
-    groups depend on its options returns a `Joins` from `define()`.
+    on one point. Each entry names pins the way `.pin()` reads a name: a pin,
+    a label or a part. `Joins("Common")` joins every pin labelled Common. The
+    entries must name two pins or more. The connection has no wire and no
+    number. A type whose groups depend on its options returns a `Joins` from
+    `define()`.
     """
 
     def __init__(self, *pins: str) -> None:
-        if len(pins) < 2:
+        if not pins:
             raise TypeError("Joins needs two pins or more.")
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
         self.attr: str | None = None
@@ -393,6 +493,21 @@ jumper or a group of joined pins."""
 
 HOST = "host:"
 """The prefix that names a pin, label or part of the host, as in `"host:coil"`."""
+
+
+def renamed(part: Part, names: Mapping[str, str]) -> Part:
+    """Return a copy of *part* whose pins are renamed by *names*, each keeping its printed label."""
+
+    def one(pin: Pin) -> Pin:
+        new = names.get(pin.name, pin.name)
+        return pin if new == pin.name else replace(pin, name=new, label=pin.text)
+
+    out = copy.copy(part)
+    out.pins = tuple(one(p) for p in part.pins)
+    if isinstance(part, Through) and isinstance(out, Through):
+        out.poles = tuple((one(a), one(b)) for a, b in part.poles)
+        out.nc = tuple((one(a), one(b)) for a, b in part.nc)
+    return out
 
 
 def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) -> list[str]:

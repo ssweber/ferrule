@@ -26,8 +26,9 @@ import re
 import types
 import typing
 import weakref
-from collections.abc import Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, fields
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar, overload
 
 from ferrule.context import current, user_frame, where
@@ -44,7 +45,9 @@ from ferrule.parts import (
     PinFunction,
     PinLike,
     Through,
+    fit_all,
     pins_named,
+    renamed,
 )
 from ferrule.project import DeviceRec, Element, PinDecl, RecordedProject, UnusedDecl, Verb, py_name
 
@@ -128,6 +131,14 @@ class RefList:
             )
         return Ref(self.device, key)
 
+    def __call__(self, labels: str | int) -> RefList:
+        """Return the family again. A row must name one of its parts, and a finding says so."""
+        return self
+
+    def __invert__(self) -> RefList:
+        """Return the family again. A row must name one of its parts, and a finding says so."""
+        return self
+
     def __repr__(self) -> str:
         return f"<{py_name(self.device.tag)}.{self.name}>"
 
@@ -208,8 +219,10 @@ class Device:
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
     supplied jumpers can join, and `drawn_as = "block"` for a device drawn as
-    one block with every terminal. A rule that no flag on a part covers is a
-    `check(view)` static method.
+    one block with every terminal. A type sets `parts_on_host = True` when a
+    device of the type, once fitted, adds its parts and pins to its host, as
+    an auxiliary contact block does. Rows then name those parts on the host.
+    A rule that no flag on a part covers is a `check(view)` static method.
     """
 
     tag: str
@@ -222,6 +235,7 @@ class Device:
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[str | None] = None
+    parts_on_host: ClassVar[bool] = False
     _class_defs: ClassVar[dict[str, Decl]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -257,6 +271,9 @@ class Device:
         parts, pins, attach, jumpers, joins = _assemble(cls, self.define(), tuple(self.terminals))
         self._parts = parts
         self._pins = pins
+        # The device that owns each pin in `_pins`, and its name there. A
+        # block's pins are in `_pins` of the device that names its parts.
+        self._owners: dict[str, tuple[DeviceRec, str]] = {}
         rec = DeviceRec(
             tag=self.tag,
             type=cls.__name__,
@@ -274,6 +291,7 @@ class Device:
             jumpers=jumpers,
             joins=joins,
             check=cls.check,
+            parts_on_host=cls.parts_on_host,
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -296,6 +314,7 @@ class Device:
                     site(at, "not a device", _written(item)),
                     hint="list declared devices only, such as fitted=[OL1]",
                 )
+        _name_parts(project, self, at)
         for other in project.devices:
             if other.tag == self.tag:
                 tag = f'"{self.tag}"'
@@ -346,6 +365,24 @@ class Device:
         return self._lookup(name)
 
     def _lookup(self, name: str) -> Ref | RefList:
+        rec = self._rec
+        # The family on this block includes the parts of the blocks fitted to it.
+        stack = [rec, *(block._rec for block in _blocks(self))]
+        named = [
+            r.part_text(key)
+            for r in stack
+            if r.named_on is rec.named_on
+            for key in r.named_as
+            if _family(key) == name
+        ]
+        if named and rec.named_on is not None:
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"{self.tag} adds its parts to {rec.named_on.tag}",
+                f"write {' or '.join(named)}",
+                token=name,
+            )
         if name in self._parts:
             return Ref(self, name)
         if any(key.startswith(name + "[") for key in self._parts):
@@ -358,13 +395,12 @@ class Device:
             token=name,
         )
 
-    def _ref(self, name: str | None) -> Ref:
+    def _ref(self, name: str | None) -> Ref | RefList:
         if name is None or "_parts" not in self.__dict__:
             raise AttributeError(name)
-        ref = self._lookup(name)
-        if not isinstance(ref, Ref):
-            raise AttributeError(name)
-        return ref
+        # A fitted block can add a second part to a family, so the name of a
+        # part can mean the family: `M1.aux` once a block adds `M1.aux[2]`.
+        return self._lookup(name)
 
     def __call__(self, labels: str | int) -> Ref:
         """Label the wire that leaves the device's default part: `CB1("L10,L11,L12")`."""
@@ -401,21 +437,22 @@ class Device:
             if resolved is None:
                 _report_bad_key(project, key, what_at or at)
                 continue
-            pins = tuple(dict.fromkeys(name for name, _ in resolved))
-            via = tuple(dict.fromkeys(name for name, by_function in resolved if by_function))
-            project.pin_decls.append(
-                PinDecl(
-                    device=self._rec,
-                    what=_key_text(key),
-                    pins=pins,
-                    function_pins=via,
-                    target=_pin_target(project, target, target_at or at),
-                    jumpered=jumpered,
-                    where=at,
-                    what_at=what_at,
-                    target_at=target_at,
+            point_of = _pin_target(project, target, target_at or at)
+            via = {self._owner(n) for n, by_function in resolved if by_function}
+            for on, found in self._by_owner(name for name, _ in resolved).items():
+                project.pin_decls.append(
+                    PinDecl(
+                        device=on,
+                        what=_key_text(key),
+                        pins=found,
+                        function_pins=tuple(n for n in found if (on, n) in via),
+                        target=point_of,
+                        jumpered=jumpered,
+                        where=at,
+                        what_at=what_at,
+                        target_at=target_at,
+                    )
                 )
-            )
         return self
 
     def unused(self, *what: Any) -> Self:
@@ -449,16 +486,40 @@ class Device:
                         # The caret goes under the pin's own label when the key writes it.
                         token = f'"{name}"' if name in _key_labels(key) else ""
                         places.setdefault(name, (key_at, token))
-        project.unused_decls.append(
-            UnusedDecl(
-                device=self._rec,
-                what=tuple(_key_text(k) for k in what),
-                pins=tuple(dict.fromkeys(pins)),
-                where=at,
-                places=places,
+        # The device itself is declared even when every pin named is a block's.
+        for on, found in {self._rec: (), **self._by_owner(pins)}.items():
+            project.unused_decls.append(
+                UnusedDecl(
+                    device=on,
+                    what=tuple(_key_text(k) for k in what),
+                    pins=found,
+                    where=at,
+                    places={
+                        self._owner(n)[1]: place
+                        for n, place in places.items()
+                        if self._owner(n)[0] is on
+                    },
+                )
             )
-        )
         return self
+
+    def _owner(self, name: str) -> tuple[DeviceRec, str]:
+        """Return the device that owns pin *name* of `_pins`, and the pin's name there."""
+        return self._owners.get(name, (self._rec, name))
+
+    def _by_owner(self, names: Iterable[str]) -> dict[DeviceRec, tuple[str, ...]]:
+        """Return the pins *names* grouped by the device that owns them, each in its own names.
+
+        A declaration on a device whose stack has blocks can name a block's
+        pins. It is recorded on the block. The device itself comes first.
+        """
+        out: dict[DeviceRec, list[str]] = {self._rec: []}
+        for name in names:
+            owner, pin = self._owner(name)
+            found = out.setdefault(owner, [])
+            if pin not in found:
+                found.append(pin)
+        return {owner: tuple(found) for owner, found in out.items() if found}
 
     def _resolve(self, key: Any, at: Where) -> list[tuple[str, bool]] | None:
         """Return the pins *key* names, each with whether a pin function chose it.
@@ -803,10 +864,19 @@ def _assemble(
                 f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
                 "Mark at most one."
             )
-    for name, point in attach.items():
-        _known(cls, name, point.pins, pins)
+    attach = {
+        name: point.resolved(_named(cls, name, point.pins, parts, pins))
+        for name, point in attach.items()
+    }
+    groups: list[tuple[str, ...]] = []
     for name, group in joins.items():
-        _known(cls, name, group.pins, pins)
+        named = _named(cls, name, group.pins, parts, pins)
+        if len(named) < 2:
+            raise TypeError(
+                f"{cls.__name__}.{name}: Joins needs two pins or more, and "
+                f"{', '.join(group.pins)} names {len(named)}."
+            )
+        groups.append(named)
     for name, part in parts.items():
         guards = part.guards
         if guards is not None and not guards.startswith(HOST):
@@ -832,21 +902,38 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the host that "
                 f"{cls.__name__} is fitted to."
             )
-    return parts, pins, attach, jumpers, tuple(group.pins for group in joins.values())
+    return parts, pins, attach, jumpers, tuple(groups)
 
 
-def _known(cls: type, what: str, names: Sequence[str], pins: Mapping[str, Pin]) -> None:
-    unknown = [n for n in names if n not in pins]
-    if unknown:
-        raise TypeError(f"{cls.__name__}.{what}: the type has no pin {', '.join(unknown)}.")
+def _named(
+    cls: type, what: str, names: Sequence[str], parts: Mapping[str, Part], pins: Mapping[str, Pin]
+) -> tuple[str, ...]:
+    """Return the pins that *names* name, read the way `.pin()` reads a name, in order.
+
+    Raise TypeError when one of *names* is no pin, label or part of the type.
+    """
+    found: list[str] = []
+    for name in names:
+        named = pins_named(parts, pins, name)
+        if not named:
+            raise TypeError(f"{cls.__name__}.{what}: the type has no pin, label or part {name}.")
+        found += named
+    return tuple(dict.fromkeys(found))
 
 
 def default_part(rec: DeviceRec, verb: Verb) -> str | None:
-    """Return the part a bare device name means for *verb*, or None if the type marks none."""
-    if len(rec.parts) == 1:
-        return next(iter(rec.parts))
-    for name, part in rec.parts.items():
-        if part.default and part.role in ROLES[verb]:
+    """Return the part a bare device name means for *verb*, or None if the type marks none.
+
+    The name is the one that rows use on *rec*. A block's part is never the
+    default by its mark. It is the default only when it is the one part
+    that the name names.
+    """
+    names = rec.names or {key: (rec, key) for key in rec.parts}
+    if len(names) == 1:
+        return next(iter(names))
+    for name, (owner, key) in names.items():
+        part = owner.parts[key]
+        if owner is rec and part.default and part.role in ROLES[verb]:
             return name
     return None
 
@@ -863,12 +950,160 @@ def to_element(
     ref = item if isinstance(item, Ref) else Ref(item, None)
     rec = ref.device._rec
     part = ref.part if ref.part is not None else default_part(rec, verb)
+    owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
+    via = None
+    if (owner, key) != (rec, part):
+        # A row on a device whose stack has blocks names the part by its name there.
+        via = py_name(rec.tag) if ref.part is None else f"{py_name(rec.tag)}.{part}"
+    # The build reports the row if a later declaration fits *rec* as a block.
+    via_device = rec if via is not None else None
     return Element(
-        device=rec,
-        part=part,
+        device=owner,
+        part=key,
         bare=ref.part is None,
         nc=ref.nc,
         labels=ref.labels,
         where=at or ref.where,
         written=written,
+        via=via,
+        via_device=via_device,
     )
+
+
+# ── names that blocks add to the device at the bottom of their stack ────
+
+
+def _blocks(device: Device) -> list[Device]:
+    """Return the blocks fitted to *device* and to its blocks, depth first, in `fitted=` order.
+
+    A block is a device whose type sets `parts_on_host`. A device that does
+    not fit adds nothing, and neither do the devices fitted to it.
+    """
+    rec = device._rec
+    fits = {id(fitted) for fitted, fit in fit_all(rec) if fit.ok}
+    out: list[Device] = []
+    for item in device.fitted:
+        if (
+            isinstance(item, Device)
+            and item._rec.host is rec
+            and id(item._rec) in fits
+            and item.parts_on_host
+        ):
+            out += [item, *_blocks(item)]
+    return out
+
+
+def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
+    """Give *host* a name for each part of the blocks in its stack, in the order they fit.
+
+    The blocks keep their parts and pins. *host* only gains names for them.
+    A part joins the host's family of the same name. A family with one
+    member keeps the plain name. A family with more is indexed: the host's
+    own parts come first, then each block's parts. A pin is shown under the
+    host's tag with the name that the block's type gives it. If a pin of
+    the block prints the same label as a pin already shown there, a finding
+    reports it, and the block's pins are shown under its own tag.
+    """
+    rec = host._rec
+    blocks = _blocks(host)
+    if not blocks:
+        return
+    pins = dict(rec.pins)
+    owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
+    printed = {pin.text: rec.tag for pin in rec.pins.values()}
+    entries: list[tuple[str, Part, DeviceRec]] = [
+        (key, part, rec) for key, part in rec.parts.items()
+    ]
+    for block in blocks:
+        brec = block._rec
+        # A block that named the parts of its own blocks names nothing once it is fitted.
+        brec.names = {}
+        block._parts = dict(brec.parts)
+        block._pins = dict(brec.pins)
+        block._owners = {}
+        clashes = {pin.text: printed[pin.text] for pin in brec.pins.values() if pin.text in printed}
+        if clashes:
+            others = list(dict.fromkeys(clashes.values()))
+            owners_text = _and([other + "'s" for other in others])
+            each = "both" if len(others) == 1 else "all"
+            project.report(
+                "label-clash",
+                site(
+                    at,
+                    f"{_and([*others, brec.tag])} {each} print {_and(list(clashes))}",
+                    py_name(brec.tag),
+                ),
+                hint=f"choose a part for {brec.tag} whose labels differ from "
+                f"{owners_text}, or fit it to another host",
+            )
+        apart = bool(clashes) or any(name in pins for name in brec.pins)
+        names: dict[str, str] = {}
+        for name, pin in brec.pins.items():
+            key = f"{brec.tag}:{name}" if apart else name
+            pins[key] = replace(pin, name=key, label=pin.text) if apart else pin
+            owners[key] = (brec, name)
+            printed.setdefault(pin.text, brec.tag)
+            names[name] = key
+        for key, part in brec.parts.items():
+            entries.append((key, renamed(part, names) if apart else part, brec))
+        brec.named_on = rec
+        brec.named_as = {}
+        brec.shown_on = None if apart else rec
+    parts: dict[str, Part] = {}
+    rec.names = {}
+    for (key, part, owner), new in zip(entries, _family_keys(entries, rec), strict=True):
+        parts[new] = part
+        rec.names[new] = (owner, key)
+        if owner is not rec:
+            owner.named_as[key] = new
+    host._parts = parts
+    host._pins = pins
+    host._owners = owners
+
+
+def _family(key: str) -> str:
+    return key.split("[")[0]
+
+
+def _index(key: str) -> int:
+    inside = key[len(_family(key)) + 1 : -1]
+    return int(inside) if inside.isdigit() else 0
+
+
+def _family_keys(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec) -> list[str]:
+    """Return the name that each part in *entries* has on *host*, in the same order.
+
+    A family that no block adds to keeps its names. In a family that one
+    does, a lone part has the plain name. Otherwise the host's indexed parts
+    keep their index, and every other part takes the next one.
+    """
+    grown = {_family(key) for key, _, owner in entries if owner is not host}
+    count = Counter(_family(key) for key, _, _ in entries)
+    last: dict[str, int] = {}
+    for key, _, owner in entries:
+        if owner is host and "[" in key and _family(key) in grown:
+            last[_family(key)] = max(last.get(_family(key), 0), _index(key))
+    out: list[str] = []
+    for key, _, owner in entries:
+        family = _family(key)
+        if family not in grown or (owner is host and "[" in key):
+            out.append(key)
+        elif count[family] == 1:
+            out.append(family)
+        else:
+            last[family] = last.get(family, 0) + 1
+            out.append(f"{family}[{last[family]}]")
+    return out
+
+
+def family_members(device: Device, family: str) -> list[str]:
+    """Return the names of the parts of *device* in *family*, by index: `["aux[1]", "aux[2]"]`."""
+    keys = [key for key in device._parts if key.startswith(family + "[")]
+    return sorted(keys, key=_index)
+
+
+def _and(items: Sequence[str]) -> str:
+    """Return *items* joined as a list in a sentence: "A", "A and B", "A, B and C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"

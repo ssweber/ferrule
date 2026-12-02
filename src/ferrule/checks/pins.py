@@ -40,7 +40,7 @@ def unused_connected(model: Model) -> list[Finding]:
                 found.append(
                     finding(
                         "unused-connected",
-                        site(at, f"{rec.tag}:{name} is connected", token),
+                        site(at, f"{rec.pin_text(name)} is connected", token),
                         hint=f"remove {name} from .unused(), or remove its connection",
                     )
                 )
@@ -89,7 +89,9 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
             f'or {device}.unused("{name}") if it stays unwired'
         )
     return finding(
-        "unconnected-pin", site(rec.where, f"{rec.tag}:{name}{what} is unconnected"), hint=hint
+        "unconnected-pin",
+        site(rec.where, f"{rec.pin_text(name)}{what} is unconnected"),
+        hint=hint,
     )
 
 

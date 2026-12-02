@@ -46,6 +46,22 @@ from test_build import (
     rows,
     tumbler,
 )
+from test_fitting import (
+    ALL_UNREAD,
+    BLOCK_READ,
+    BLOCK_UNREAD,
+    CHAIN,
+    CHAIN_EARLY,
+    HOST_READ,
+    NO_ROOM,
+    OVERLOAD,
+    STACK,
+    SUPPRESSED,
+    TWO_WAYS,
+    line_of,
+)
+from test_fitting import AUX as BLOCK_AUX
+from test_fitting import BRIDGED as BLOCK_BRIDGED
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -175,6 +191,20 @@ with Sheet("S"):
     with power(DC_24V): load(R1)
     with power(DC_24V): load(R2)
 """
+# A row names C1's three outputs A, B and C, and a .pin() names one of them again.
+AS_PINNED = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+with MAIN:
+    C1 = Contactor("C1").unused("A1", "A2")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(C1) as (A, B, C): ...
+MTR1.pin("U", A).pin("V", B).pin("W", C)
+"""
 # Two rows land on R1:A1, one from A and one from B, so A and B name one point.
 TWO_AS = rows() + (
     "        with wire(LS1) as A: ...\n"
@@ -208,6 +238,8 @@ ORDERS = {
     "two supplies with one name": tumbler((34, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
     "number with a rail's name": tumbler((110, 'LS2("2")', 'LS2("0vdc")')),
     "two cross pins": CROSS,
+    "pin on an as point that names another": AS_PINNED + 'C1.pin("2T1", B)\n',
+    "pin on an as point that names a rail": AS_PINNED + 'C1.pin("2T1", L2)\n',
     "two pins onto a rail": CROSS_RAIL,
     "two as names on one point": TWO_AS,
     "short through a coil": COIL_SHORT,
@@ -260,6 +292,24 @@ ORDERS = {
         f"contact used or declared unused: {how}": UNREAD.format(decl=decl, rows=rows)
         for how, (decl, rows) in READ.items()
     },
+    "stack of three blocks": STACK,
+    "block fitted inside a block": CHAIN,
+    "jumper on a block": BLOCK_BRIDGED,
+    "row on a block before the block is fitted": CHAIN_EARLY,
+    "coil whose only used contact is on a block": BLOCK_READ,
+    "host whose only used contact is on its block": HOST_READ,
+    "coil-only host whose block is in no row": BLOCK_UNREAD,
+    "host and block with no contact in a row": ALL_UNREAD,
+    "blocks on a contactor with a built-in aux": BLOCK_AUX,
+    "block declared unused": BLOCK_AUX.replace(
+        'AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),'
+    ).replace('with wire(M1.aux[2]("7")): load(R1)', "load(R1)"),
+    "suppressor on a coil whose return is pinned": SUPPRESSED,
+    "pin on an overload that agrees": OVERLOAD + 'OL1.pin("1L1", A).pin("3L2", B).pin("5L3", C)\n',
+    "pin on an overload that disagrees": OVERLOAD
+    + 'OL1.pin("1L1", B).pin("3L2", A).pin("5L3", C)\n',
+    "block with no free socket": NO_ROOM.replace("{fitted}", "B1, B2, B3, B4"),
+    "plug that fits two sockets with pins": TWO_WAYS,
 }
 
 
@@ -345,6 +395,21 @@ def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
     on = {pin: p.pins for p in built.points for pin in p.pins}
     assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
     assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
+
+
+@pytest.mark.parametrize(
+    ("point", "token"), [("B", "B"), ("L2", "L2")], ids=["another as point", "a rail"]
+)
+def test_a_pin_on_a_pin_that_as_names(tmp_path: Path, point: str, token: str) -> None:
+    # `as A` puts C1:2T1 on A, so a .pin() that names another point disagrees with the row.
+    text = AS_PINNED + f'C1.pin("2T1", {point})\n'
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "pin-two-points", path, line_of(text, 'C1.pin("2T1"'))
+    assert finding.message == "C1:2T1 is already on A"
+    assert caret_text(finding) == token
+    # The .pin() is left out, so A stays apart from the other point.
+    on = {pin: set(p.pins) for p in built.points for pin in p.pins}
+    assert on["C1:2T1"] == {"C1:2T1", "MTR1:U"}
 
 
 def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
