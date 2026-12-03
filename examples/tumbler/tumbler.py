@@ -49,10 +49,10 @@ with MAIN:
             .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15
     R4   = ControlRelay("R4", "SailRelay")
 
-    TB1  = Strip("TB1")                              # strips are named here; which terminal
-    TB2  = Strip("TB2")                              # each wire lands on is derived, then
-    TB3  = Strip("TB3")                              # frozen in ferrule.lock
-    TB4  = Strip("TB4")
+    TB1  = Strip("TB1")                              # Sheet 3's numbers for these three strips have
+    TB2  = Strip("TB2")                              # gaps or do not start at 1, so no row names
+    TB3  = Strip("TB3")                              # their terminals yet. See README.md.
+    TB4  = Strip("TB4", [Terminals(4)])              # 15, 24, 25 and 26
 
 with MACH:
     MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
@@ -76,7 +76,7 @@ with MACH:
 with HMIP:
     HMI1 = HMI("HMI1").pin(Earth, PE)
     AS1  = Horn("AS1")
-    TB5  = Strip("TB5")
+    TB5  = Strip("TB5", [Terminals(1), Bank("N", 2), Terminals(1)])   # 24vdc, 0vdc (jumpered), 16
 
 # Cables span locations, so they sit outside the blocks.
 # Core assignments (cbl1: +24V, 24vac-B, 1, 2, 15, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
@@ -131,14 +131,16 @@ with Sheet("Control"):
         with wire(R5_8.ch[4]("16")) as HORN:             ...   # continues on HMI
 
 with Sheet("HMI"):
-    with power(DC_24V, ret=DC_0V):          load(HMI1)
-    with power(HORN, ret=DC_0V):            load(AS1)
+    with power(DC_24V, ret=DC_0V):
+        with wire(TB5[1]):                  load(HMI1)
+    with power(HORN, ret=DC_0V):
+        with wire(TB5[4]):                  load(AS1)
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=AC_24V_B):
-        with wire(LS3("24")):                            # airflow proven
+        with wire(TB4[1], LS3("24")):                    # airflow proven
             load(R4.coil)                                # SailRelay, read back on x3
-            with wire(MTR2.speed("25"), ~TS1("26"), ~TS2):   # at speed, cabinet limit, overheat
+            with wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], ~TS2):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat
 
     # One wire runs from R3 to the gas valve. Wire 7 on the PDF is a stand-in, not a real wire.
