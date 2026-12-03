@@ -54,6 +54,7 @@ from ferrule.checks.strips import (
     terminal_not_fed,
     terminal_not_started,
 )
+from ferrule.checks.supplies import same_supply
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -90,6 +91,7 @@ CHECKS: tuple[Check, ...] = (
     earth_bonds,
     bypassed,
     fed_by_itself,
+    same_supply,
     unguarded,
     contactors_both_on,
     device_unused,
