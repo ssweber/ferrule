@@ -30,6 +30,7 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 9 vs 4 | Cable ends use old tags: C3-Door, C4-Lint, C13-BurnerLoop for LS1, LS2 and the burner loop | Derived from the rows |
 | Sheet 9 vs 7 | cbl2's far end lands on TB5; the HMI panel strip is TB1 | TB5 in the HMI panel |
 | Sheet 9 vs 4, 8 | Core colours: sheet 4 says #1 Red/White, #3 Red, #4 Red/Black; sheet 9 draws every core black | Black |
+| Sheet 9 vs 8 | Sheet 9 labels cbl1 core 5 `R7` at the panel, and R7's output is wire 15. Sheet 8 marks wire 26 `#5 Blue` | Sam ruled that core 5 is wire 26 |
 | Sheet 8 | R3's valve output is drawn as a relay contact, and wire 7 into it has no source | Wire 7 is a stand-in, not a real wire. R3's valve output feeds SV1 through one White/Purple wire, number 8 |
 | Sheets 4, 7 | HMI1 has power but no comms link to PLC1 | Ethernet |
 | Sheet 6 | Overload trip contacts (C3, C4) drawn NC on terminals 97–98, which are the NO pair | 95–96, from the overload's device definition |

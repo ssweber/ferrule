@@ -79,7 +79,7 @@ with HMIP:
     TB5  = Strip("TB5", [Terminals(1), Bank("N", 2), Terminals(1)])   # 24vdc, 0vdc (jumpered), 16
 
 # Cables span locations, so they sit outside the blocks.
-# Core assignments (cbl1: +24V, 24vac-B, 1, 2, 15, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
+# Core assignments (cbl1: +24V, 24vac-B, 1, 2, 26, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
 # are derived and kept in ferrule.lock.
 cbl1 = Cable("cbl1", cores=9, ends=(MAIN, MACH))
 cbl2 = Cable("cbl2", cores=4, ends=(MAIN, HMIP))
