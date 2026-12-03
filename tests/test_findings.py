@@ -121,6 +121,10 @@ TUMBLER_EDITS = [
 ]
 
 
+# These change no wire, so they do not stop the wire list (decisions #91).
+WARNINGS = {"comment-twice", "comment-dangling"}
+
+
 @pytest.mark.parametrize(
     ("code", "at", "line", "old", "new", "hint"),
     TUMBLER_EDITS,
@@ -129,11 +133,12 @@ TUMBLER_EDITS = [
 def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: str) -> None:
     project = ferrule.record(TUMBLER, source=edit(line, old, new))
     finding = found(project.findings, code, TUMBLER, at)
-    assert finding.level == "error"
+    level = "warning" if code in WARNINGS else "error"
+    assert finding.level == level
     assert hint in finding.hint
     assert finding.concise().startswith(f"tumbler.py:{at}:")
-    assert f": error[{code}]: " in finding.concise()
-    assert str(finding).startswith(f"[{code}] error\n")
+    assert f": {level}[{code}]: " in finding.concise()
+    assert str(finding).startswith(f"[{code}] {level}\n")
     assert f"\n --> tumbler.py:{at}:" in str(finding)
 
 
@@ -495,3 +500,10 @@ def test_as_names_without_column_positions() -> None:
         check=True,
     ).stdout.strip()
     assert out == "['L10', 'L11', 'L12', 'CALL_HEAT', 'HORN'] []"
+
+
+def test_stray_comments_do_not_stop_the_build() -> None:
+    source = edit(104, "...", 'comment("a"); comment("b")')
+    built = ferrule.build(ferrule.record(TUMBLER, source=source))
+    assert built.errors == []
+    assert {"comment-twice", "comment-dangling"} <= {f.code for f in built.findings}
