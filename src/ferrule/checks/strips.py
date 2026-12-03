@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups
-from ferrule.findings import Finding, Where, finding, site
+from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.project import part_name
 from ferrule.resolve import Model
-
-# Without a part, a terminal accepts one wire on each side (decisions #87).
-WIRES = 2
+from ferrule.terminals import WIRES
 
 
 def strip_tag(model: Model) -> list[Finding]:
@@ -91,22 +90,63 @@ def terminal_full(model: Model) -> list[Finding]:
     """Report each separate terminal that has more wires than it accepts."""
     col = model.collected
     found = []
-    for rec in (strip._rec for strip in model.project.strips):
-        for name in rec.parts:
-            node = col.pin(rec, name)
-            wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
-            if name.startswith("[") and len(wires) > WIRES:
-                found.append(
-                    finding(
-                        "terminal-full",
-                        # Two wires of one row, or of one ret=, show one frame.
-                        *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
-                        problem=f"{model.text(node)} has {len(wires)} wires, and a terminal "
-                        f"accepts {WIRES}.",
-                        hint="land a wire on another terminal, or use a Bank for this point",
-                    )
+    strips = [strip._rec for strip in model.project.strips]
+    nodes = [col.pin(rec, f"[{n}]") for rec in strips for n in rec.separate]
+    for node in [*nodes, *col.bare]:
+        wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
+        if len(wires) > WIRES:
+            found.append(
+                finding(
+                    "terminal-full",
+                    # Two wires of one row, or of one ret=, show one frame.
+                    *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
+                    problem=f"{model.text(node)} has {len(wires)} wires, and a terminal "
+                    f"accepts {WIRES}.",
+                    hint="land a wire on another terminal, or use a Bank for this point",
                 )
+            )
     return found
+
+
+def strip_too_small(model: Model) -> list[Finding]:
+    """Warn about each strip with too few separate terminals, and each bank with too little room."""
+    found = []
+    for rec, short in model.picks.no_free:
+        found.append(
+            finding(
+                "strip-too-small",
+                *(el.where for el in short),
+                problem=f"{rec.tag} has no free terminal for {count(len(short), 'row')}.",
+                hint="add terminals to the strip's list with Terminals(...)",
+                level="warning",
+            )
+        )
+    for bank, wires in model.picks.no_room.items():
+        found.append(
+            finding(
+                "strip-too-small",
+                *dict.fromkeys(connection_at(w.connection) for w in wires),
+                problem=f"{model.text(bank)} has no room for {count(len(wires), 'wire')}.",
+                hint=f"make the bank larger; each of its terminals accepts {WIRES} wires",
+                level="warning",
+            )
+        )
+    return found
+
+
+def strips_alike(model: Model) -> list[Finding]:
+    """Report bare strips that are wired to the same places, so the lock cannot tell them apart."""
+    return [
+        finding(
+            "bare-strip",
+            *(el.where for el in alike),
+            problem=f"These uses of {alike[0].text} are wired to the same places, so the lock cannot "
+            "tell their terminals apart.",
+            hint="name the terminal in each one, such as "
+            + part_name(alike[0].device.tag, f"[{alike[0].device.separate[0]}]"),
+        )
+        for alike in model.picks.alike
+    ]
 
 
 def _spot(where: Where) -> tuple[str, int, int]:

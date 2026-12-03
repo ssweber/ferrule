@@ -119,17 +119,17 @@ def test_builds_without_findings(tmp_path: Path, text: str) -> None:
 
 def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, SUPPLY, "panel.py")
-    assert ends(built, "R1:A2") == [("TB:N", "neutral", None, 10)]
+    assert ends(built, "R1:A2") == [("TB:8", "neutral", None, 10)]
     assert {
-        ("hot", "TB:P", "hot"),
-        ("TB:P", "LS1:1", "hot"),
+        ("hot", "TB:1", "hot"),
+        ("TB:1", "LS1:1", "hot"),
         ("LS1:2", "TB:11", "1"),
         ("TB:11", "R1:A1", "1"),
-        ("TB:P", "TB:12", "hot"),
+        ("TB:2", "TB:12", "hot"),
         ("TB:12", "LS2:1", "hot"),
         ("LS2:2", "TB:13", "2"),
         ("TB:13", "R2:A1", "2"),
-        ("TB:N", "R2:A2", "neutral"),
+        ("TB:7", "R2:A2", "neutral"),
     } <= wires(built)
     hot = next(p for p in built.points if p.name == "hot")
     assert hot.pins == ("T1:X1-1", "LS1:1", "LS2:1", "TB:P", "TB:12")
@@ -144,7 +144,7 @@ def test_passing_through_builds_the_same_wires_as_feed_and_power(tmp_path: Path)
 
 def test_a_comb_makes_no_wire(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, COMBED, "panel.py")
-    assert wires(built) == {("P", "TB:A", "P"), ("TB:B", "R1:A1", "P"), ("N1", "R1:A2", "N1")}
+    assert wires(built) == {("P", "TB:1", "P"), ("TB:3", "R1:A1", "P"), ("N1", "R1:A2", "N1")}
 
 
 def test_a_derived_number_is_keyed_by_a_device_pin(tmp_path: Path) -> None:
@@ -342,13 +342,13 @@ MISTAKES = {
         "TB[1]",
         "as (A, B, C)",
     ),
-    "bare strip in a wire": (
-        f"{BANKS}\n{LS1}\n{R1N}",
+    "bare strip of banks": (
+        f'TB = Strip("TB", [Bank("P", 2)])\n{LS1}\n{R1N}',
         "with power(P):\n    with wire(LS1, TB): load(R1)",
         "bare-strip",
         11,
         "TB",
-        "TB.P, TB.N, TB[11] to TB[13]",
+        "terminal or bank: TB.P",
     ),
     "bare strip in a feed": (
         f"{TB}\n{LS1}",

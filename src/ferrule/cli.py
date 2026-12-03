@@ -22,7 +22,7 @@ from pathlib import Path
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.findings import Finding, RecordError, count
-from ferrule.lock import lock_path, new_numbers, write_lock
+from ferrule.lock import lock_path, new_numbers, new_terminals, write_lock
 from ferrule.record import record
 from ferrule.wirelist import wire_list_csv
 
@@ -69,8 +69,8 @@ def _parser() -> argparse.ArgumentParser:
         ("check", "Run the build and report the findings. Writes no file."),
         (
             "build",
-            "Run the build. If it finds no error, add new wire numbers to ferrule.lock and "
-            "write the wire list.",
+            "Run the build. If it finds no error, add new wire numbers and terminals to "
+            "ferrule.lock and write the wire list.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -126,8 +126,10 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
     if write_lock(built, lock):
-        added = len(new_numbers(built))
-        print(f"Wrote {_shown(str(lock))}: {count(added, 'new number')}.", file=stream)
+        added = count(len(new_numbers(built)), "new number")
+        if picked := new_terminals(built):
+            added += f", {count(len(picked), 'new terminal')}"
+        print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{file.stem}.wires.csv"

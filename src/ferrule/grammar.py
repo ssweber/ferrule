@@ -462,16 +462,24 @@ def _args(project: RecordedProject, name: str, count: int) -> list[_Arg]:
     return [(text, at) for text, at in found]
 
 
+_BARE = {
+    "power": "names a strip, and a circuit starts from one terminal",
+    "feed": "names a strip, and a row ends on one terminal",
+}
+"""What `bare-strip` says about a verb that accepts no bare strip."""
+
+
 def _element(
     project: RecordedProject, item: Ref | Device | Strip, verb: Verb, at: Where, arg: _Arg
 ) -> Element:
     text, arg_at = arg
     if isinstance(item, Strip):
-        project.report(
-            "bare-strip",
-            site(arg_at or at, "names a strip, and the build does not pick a terminal yet"),
-            hint=item._use(),
-        )
+        if verb != "wire" or not item._rec.separate:
+            project.report(
+                "bare-strip",
+                site(arg_at or at, _BARE.get(verb, "names a strip with no separate terminal")),
+                hint=item._use(),
+            )
         return to_element(Ref(item, None), verb, at=arg_at or at, written=text)
     element = to_element(item, verb, at=arg_at or at, written=text)
     check_element(project, element, verb)
@@ -600,7 +608,10 @@ def _fresh(item: Or | And) -> Or | And:
 def _holds_terminal(item: Element | Or | And | Rail | Point) -> bool:
     """Say whether *item*, a branch of an Or, names a terminal at any depth."""
     if isinstance(item, Element):
-        return item.part is not None and isinstance(item.device.parts[item.part], Terminal)
+        if item.part is None:
+            # The build picks a terminal for a bare strip.
+            return bool(item.device.separate)
+        return isinstance(item.device.parts[item.part], Terminal)
     if isinstance(item, And):
         return any(_holds_terminal(i) for i in item.items)
     return False

@@ -103,6 +103,11 @@ class DeviceRec:
         """
         return self.hosts[0] if len(self.hosts) == 1 else None
 
+    @property
+    def separate(self) -> list[int]:
+        """The numbers of the separate terminals of a strip. A bank's terminals are not in it."""
+        return [int(name[1:-1]) for name in self.parts if name.startswith("[")]
+
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
         return f"{(self.shown_on or self).tag}:{name}"

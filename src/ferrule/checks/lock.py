@@ -3,28 +3,83 @@
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.lock import add_numbers
+from ferrule.lock import add_entries, lock_entry
 from ferrule.resolve import Model
 
 
 def lock_layout(model: Model) -> list[Finding]:
-    """Report a lock that exists and can't take the new numbers without changing its meaning."""
+    """Report a lock that exists and can't take the new entries without changing its meaning."""
     lock = model.lock
     path = lock.path
-    new = {p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name}
-    if not new or not lock.ok or path is None or not path.exists():
+    new = {
+        "numbers": {
+            p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
+        },
+        "terminals": {pick.key: str(pick.number) for pick in model.picks.all if pick.new},
+    }
+    if not lock.ok or path is None or not path.exists():
         return []
-    if add_numbers(lock.text, new) is not None:
-        return []
-    return [
-        finding(
-            "lock-layout",
-            site(
-                Where(str(path), lock.numbers_line),
-                f"can't add {count(len(new), 'new number')} here",
-                "numbers",
-            ),
-            hint='write the numbers as a [numbers] header with one "PIN" = "NUMBER" line under '
-            "it for each entry",
+    found = []
+    for table, entries in new.items():
+        if not entries or add_entries(lock.text, {table: entries}) is not None:
+            continue
+        what = table[:-1]
+        found.append(
+            finding(
+                "lock-layout",
+                site(
+                    Where(str(path), lock.tables.get(table, 0)),
+                    f"can't add {count(len(entries), f'new {what}')} here",
+                    table,
+                ),
+                hint=f"write the {table} as a [{table}] header with one entry on each line under it, "
+                f"such as {_EXAMPLE[table]}",
+            )
         )
+    return found
+
+
+_EXAMPLE = {"numbers": '"LS1:2" = "27"', "terminals": '"TB4 LS1:2" = "1"'}
+
+
+def lock_terminals(model: Model) -> list[Finding]:
+    """Report the terminals in the lock that the build cannot use, and those whose wires changed.
+
+    When a row has a mistake, its wires are missing, so the wires of a terminal
+    seem to have changed. The check then reports only the first kind.
+    """
+    lock = model.lock
+    found = [
+        finding(
+            "lock-terminal",
+            site(lock.where(key), f"the build cannot use terminal {lock.terminals[key]}", key),
+            hint="write the number of a terminal that the strip has, with room for the wire and "
+            "named in no row or other entry, or delete the entry to let the build pick",
+        )
+        for key in model.picks.wrong
     ]
+    mistakes = [*model.project.findings, *model.collected.findings]
+    if model.meets or model.picks.alike or any(f.level == "error" for f in mistakes):
+        return found
+    for key, wired in model.picks.rewired:
+        number = str(lock.terminals[key])
+        found.append(
+            finding(
+                "lock-rewired",
+                site(lock.where(key), f"the wires on terminal {number} changed", key),
+                hint=f"if it is the same terminal, write its entry as {lock_entry(wired, number)}",
+                level="warning",
+            )
+        )
+    for key in model.picks.stale:
+        number = lock.terminals[key]
+        found.append(
+            finding(
+                "lock-stale",
+                site(lock.where(key), "nothing in the drawing matches this entry", key),
+                hint=f"if the row is gone, delete this entry to free terminal {number}; if the row "
+                f"changed, write {number} in its new entry and delete this one",
+                level="warning",
+            )
+        )
+    return found

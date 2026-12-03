@@ -13,7 +13,7 @@ from collections.abc import Callable
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.devices import device_rules, unguarded
-from ferrule.checks.lock import lock_layout
+from ferrule.checks.lock import lock_layout, lock_terminals
 from ferrule.checks.names import (
     lock_contradicts,
     lock_renumbered,
@@ -47,6 +47,8 @@ from ferrule.checks.points import (
 )
 from ferrule.checks.strips import (
     strip_tag,
+    strip_too_small,
+    strips_alike,
     terminal_full,
     terminal_not_fed,
     terminal_not_started,
@@ -66,6 +68,9 @@ CHECKS: tuple[Check, ...] = (
     terminal_not_fed,
     terminal_not_started,
     terminal_full,
+    strips_alike,
+    strip_too_small,
+    lock_terminals,
     conflicting_pins,
     rets_apart,
     joined_apart,

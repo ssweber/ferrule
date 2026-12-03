@@ -7,7 +7,7 @@ passes:
    `.pin()` declarations, mounting, supplied links and device options ask
    for. It joins nothing.
 2. `resolve()` (resolve.py) works out the points, the bonds to earth, the
-   wires and the names from the complete list.
+   wires, the names and the terminals from the complete list.
 3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
    findings. `place()` (carets.py) then reads the source line and the caret
    of each finding.
@@ -26,6 +26,7 @@ from ferrule.built import (
     BuiltPart,
     BuiltPoint,
     BuiltProject,
+    BuiltTerminal,
     BuiltWire,
 )
 from ferrule.carets import place, reader
@@ -37,11 +38,11 @@ from ferrule.resolve import Model, resolve
 
 
 def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProject:
-    """Return the built project for *project*, reading the wire numbers in *lock*.
+    """Return the built project for *project*, reading the numbers and terminals in *lock*.
 
     *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
     is an empty one. The build writes nothing: `write_lock()` adds the new
-    numbers to the lock.
+    numbers and terminals to the lock.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
@@ -72,7 +73,7 @@ def built_project(model: Model) -> BuiltProject:
             id=p.id,
             name=p.name,
             origin=p.origin,
-            pins=tuple(nodes[n].text for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
+            pins=tuple(model.text(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
             rails=tuple(nodes[n].text for n in p.rails),
             wired=p.wired,
             anchor=p.anchor,
@@ -83,8 +84,8 @@ def built_project(model: Model) -> BuiltProject:
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
-            start=model.text(w.connection.a),
-            end=model.text(w.connection.b),
+            start=model.end(w, w.connection.a),
+            end=model.end(w, w.connection.b),
             kind="jumper" if w.connection.kind == "jumper" else "wire",
             sheet=w.connection.sheet,
             file=w.connection.where.file,
@@ -118,6 +119,10 @@ def built_project(model: Model) -> BuiltProject:
                 points=on,
             )
         )
+    terminals = [
+        BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
+        for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, p.number))
+    ]
     return BuiltProject(
         project=project.name,
         file=project.file,
@@ -128,4 +133,5 @@ def built_project(model: Model) -> BuiltProject:
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
         devices=devices,
         spares=model.spares,
+        terminals=terminals,
     )

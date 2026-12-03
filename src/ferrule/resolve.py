@@ -43,6 +43,8 @@ finding's line can depend on it. The steps:
    supplied link already makes, or a repeat of a wire.
 8. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
+9. Terminals: a terminal for each bare strip and for each wire on a bank, the
+   lock's or a new one (terminals.py).
 
 The result is a Model, which the checks read. Resolution reports nothing.
 """
@@ -68,6 +70,7 @@ from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, UnusedDecl
+from ferrule.terminals import Picks, pick
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 _DIGITS = "0123456789"
@@ -272,6 +275,7 @@ class Model:
     `ret=`s name different points or the pin is tied to another source.
     `meets` lists the rows that would join two circuits. `shared` holds the
     ids of the elements that `feed()` rows from different contactors end on.
+    `picks` are the terminals that the build picked.
     """
 
     project: RecordedProject
@@ -294,10 +298,17 @@ class Model:
     ret_apart: list[RetApart] = field(default_factory=list)
     meets: list[Meet] = field(default_factory=list)
     shared: set[int] = field(default_factory=set)
+    picks: Picks = field(default_factory=Picks)
 
     def text(self, node: int) -> str:
-        """Return how the wire list writes *node*."""
-        return self.collected.nodes[node].text
+        """Return how findings write *node*. A bare strip has the terminal that the build picked."""
+        bare = self.picks.bare.get(node)
+        return bare.text if bare is not None else self.collected.nodes[node].text
+
+    def end(self, wire: ModelWire, node: int) -> str:
+        """Return how the wire list writes the end of *wire* on *node*: in a bank, the terminal."""
+        spot = self.picks.banks.get((wire, node))
+        return spot.text if spot is not None else self.text(node)
 
     def galvanic(self) -> list[Connection]:
         """Return the standing connections that join points, which is every one but a bond."""
@@ -454,6 +465,7 @@ class _Resolver:
         model.shared = self.shared
         _name_points(model)
         model.spares = _spares(model)
+        pick(model)
         return model
 
     # ── meetings ────────────────────────────────────────────────────────
