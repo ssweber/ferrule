@@ -92,7 +92,7 @@ class PowerSupply(Device):
 
     input = Transform("L1", "L2", "L3", symbol="power_supply", default=True)
     pos = Source("+")
-    neg = Source("-")
+    neg = Source("-", minus=True)
     earth = Earth("PE", confirmed=False)
 
 

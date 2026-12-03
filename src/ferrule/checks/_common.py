@@ -6,7 +6,7 @@ from ferrule.connect import Connection
 from ferrule.declare import Rail
 from ferrule.findings import Where
 from ferrule.project import Element, PinDecl, Point
-from ferrule.resolve import Model
+from ferrule.resolve import Model, ModelPoint
 
 
 def connection_at(connection: Connection) -> Where:
@@ -37,6 +37,15 @@ def target_text(decl: PinDecl) -> str:
     if isinstance(target, Point):
         return target.name or "the named point"
     return "its point"
+
+
+def shorted(model: Model, point: ModelPoint) -> bool:
+    """Say whether *point* joins sources that may not be joined.
+
+    The minus outputs of DC supplies may be one point.
+    """
+    nodes = model.collected.nodes
+    return len(point.sources) > 1 and not all(nodes[n].minus for n in point.sources)
 
 
 def source_text(model: Model, node: int) -> str:

@@ -43,6 +43,7 @@ from ferrule.checks.points import (
     joined_apart,
     on_earth_rail,
     rets_apart,
+    shared_minus,
     two_sources,
 )
 from ferrule.checks.strips import (
@@ -83,6 +84,7 @@ CHECKS: tuple[Check, ...] = (
     name_two_points,
     numbering,
     two_sources,
+    shared_minus,
     on_earth_rail,
     earth_on_supply,
     earth_bonds,

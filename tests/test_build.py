@@ -1541,6 +1541,75 @@ def test_two_rails_on_one_point(tmp_path: Path) -> None:
     assert "connect it to one of them only" in finding.hint
 
 
+TWO_SUPPLIES = """\
+from ferrule import *
+from ferrule.hardware.generic import Breaker, ControlRelay, PowerSupply
+Project("P", numbering="sequential")
+MAIN = Location("Panel")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE, N0 = Rail("PE", earth=True), Rail("N0")
+with MAIN:
+    CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)
+    PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).pin(Earth, PE)
+    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")
+    PWS2 = PowerSupply("PWS2", volts_in=480, volts_out=24).pin(Earth, PE).pin("-", DC_0V)
+    DC_24B = PWS2.pos("24vdc-B")
+    R1, R2 = (ControlRelay(tag).unused("contact") for tag in ("R1", "R2"))
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1): load(PWS1)
+        with wire(CB2): load(PWS2)
+    with power(DC_24V, ret=DC_0V): load(R1)
+    with power(DC_24B, ret=DC_0V): load(R2)
+"""
+
+
+def test_two_supplies_may_share_a_minus(tmp_path: Path) -> None:
+    path, built = build_text(tmp_path, TWO_SUPPLIES, "panel.py")
+    assert [(f.code, f.level) for f in built.findings] == [("shared-minus", "info")]
+    note = found(built.findings, "shared-minus", path, 11)
+    assert note.message == "0vdc (PWS1:-) and PWS2:- are one point"
+    ends = {(w.start, w.end) for w in built.wires if w.number == "0vdc"}
+    assert {("0vdc", "PWS2:-"), ("0vdc", "R1:A2"), ("0vdc", "R2:A2")} <= ends
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('.pin("-", DC_0V)', '.pin("-", DC_24V)', "shorts 24vdc (PWS1:+) and PWS2:-"),
+        ('.pin("-", DC_0V)', '.pin("+", DC_24V)', "shorts 24vdc (PWS1:+) and PWS2:+"),
+        ('.pin("-", DC_0V)', '.pin("-", N0)', "shorts PWS2:- and N0"),
+    ],
+)
+def test_other_sources_may_not_be_one_point(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    text = TWO_SUPPLIES.replace(old, new)
+    if "+" in new:
+        text = text.replace('PWS2.pos("24vdc-B")', "DC_24V")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.message for f in built.findings if f.code == "two-sources"] == [message]
+    assert "shared-minus" not in [f.code for f in built.findings]
+
+
+def test_a_shared_minus_with_one_name_lists_each_wire_once(tmp_path: Path) -> None:
+    text = TWO_SUPPLIES.replace(
+        'DC_24B = PWS2.pos("24vdc-B")', 'DC_24B, B0 = PWS2.pos("24vdc-B"), PWS2.neg("0vdc")'
+    ).replace("power(DC_24B, ret=DC_0V)", "power(DC_24B, ret=B0)")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.code for f in built.findings] == ["shared-minus"]
+    ends = sorted(tuple(sorted((w.start, w.end))) for w in built.wires if w.number == "0vdc")
+    assert ends == [("0vdc", "PWS1:-"), ("0vdc", "PWS2:-"), ("0vdc", "R1:A2"), ("0vdc", "R2:A2")]
+
+
+def test_a_shared_minus_has_one_name(tmp_path: Path) -> None:
+    text = TWO_SUPPLIES.replace(
+        'DC_24B = PWS2.pos("24vdc-B")', 'DC_24B, B0 = PWS2.pos("24vdc-B"), PWS2.neg("0vdc-B")'
+    ).replace("power(DC_24B, ret=DC_0V)", "power(DC_24B, ret=B0)")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.code for f in built.findings] == ["shared-minus", "two-numbers"]
+
+
 # PWS1's 0 V output is bonded to PE at line 6. The earth pins make PE the earth rail.
 BOND = """\
 from ferrule import *

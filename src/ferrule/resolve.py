@@ -1258,6 +1258,7 @@ class _Resolver:
         fed = self._link_fed(standing, run_pins)
         wires: list[Connection] = []
         seen: set[tuple[bool, frozenset[int]]] = set()
+        names: dict[tuple[int, str], int] = {}
         first: dict[int, int] = {}
         for c in standing:
             if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
@@ -1265,13 +1266,23 @@ class _Resolver:
             if c.kind in ("row", "pin") and (frozenset((c.a, c.b)) in mounted or c.b in fed):
                 # Mounting or a supplied link already makes this connection.
                 continue
-            key = (c.kind == "jumper", frozenset((c.a, c.b)))
-            if key in seen:
+            # Two outputs on one point may have one supply name. It is one end of a wire.
+            ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (c.a, c.b))
+            key = (c.kind == "jumper", ends)
+            if key in seen or len(ends) == 1:
                 continue
             seen.add(key)
             first.setdefault(uf.find(self._wire_node(c)), len(wires))
             wires.append(c)
         return first, wires
+
+    def _end(self, n: int, uf: _UnionFind) -> tuple[int, str]:
+        """Return a key that is the same for two nodes that are one end of a wire.
+
+        Supply names with one text on one point are one end.
+        """
+        node = self.nodes[n]
+        return (uf.find(n), node.text) if node.kind == "supply" else (n, "")
 
     def _wire_node(self, c: Connection) -> int:
         """Return the end of *c* whose point names the wire: the earth end of a bond."""
