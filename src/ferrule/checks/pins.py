@@ -131,6 +131,8 @@ def contact_twice(model: Model) -> list[Finding]:
     can start from it. A part that a row passes through is in that row, and a
     `power()` on it is a second row.
 
+    `feed()` rows from different contactors may feed one part (`Model.shared`).
+
     A block that the build dropped connects nothing and has its own finding, so this check skips it.
     """
     col = model.collected
@@ -151,7 +153,7 @@ def contact_twice(model: Model) -> list[Finding]:
         if el is started.get(_side(el)) and _side(el) not in first:
             continue
         earlier = first.setdefault(_side(el), el)
-        if earlier is el:
+        if earlier is el or {id(el), id(earlier)} <= model.shared:
             continue
         text = side_text(el)
         if _side(el) not in fed:

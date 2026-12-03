@@ -43,7 +43,8 @@ class DeviceRec:
     `attach` and `jumpers` are the type's attachment points and jumpers.
     The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
-    `check` is the type's `check(view)` rule.
+    `check` is the type's `check(view)` rule. `contactor` is True when the
+    type is a contactor.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the
@@ -79,6 +80,7 @@ class DeviceRec:
     joins: tuple[tuple[str, ...], ...] = ()
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
+    contactor: bool = False
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)

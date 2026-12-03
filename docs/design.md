@@ -156,7 +156,7 @@ A `feed()` and a `power()` on one part follow these rules:
 
 - A part is fed when a `feed()` row lands on its line side. A `wire` header that names the part does not feed it, and neither does a `.pin()` (decisions #88).
 - The `feed()` and the `power()` may be on different sheets, in either order.
-- One row feeds a part, and any number of `power()` blocks may start from it.
+- One row feeds a part, and any number of `power()` blocks may start from it. Several contactors may feed one part, with one row each (§3).
 - A part that is fed and never started is an error. `.unused()` on the load side says that it was left open on purpose (decisions #89).
 - `feed()` and `power()` name the same side of a changeover contact. If `power()` starts from both sides, one `feed()` by either name is right.
 
@@ -188,6 +188,24 @@ with power(AC_24V_A, ret=AC_24V_B):
 ```
 
 `ret=` accepts one rail, one supply output, or one point named with `as`. When a `load()` in the block ends a row on a part, each Return pin of the part that nothing else places lands on that point. Rows in nested `wire` and `power` blocks count too. A nested `power()` with its own `ret=` replaces the outer one for its own rows. A nested one-line `power()` without `ret=` keeps the outer one. A nested `power()` that starts two or three lines does not inherit `ret=`. A Return pin that a row already connects keeps that connection (§4, switching on the return side). The row can connect it directly, or through mounting, a device's jumper or a `Joins`. A Return pin that a `.pin()` connects keeps that connection too (§4). Pins tied together in one of those ways get one `ret=` wire at most. Chained `Joins` and two outputs that a device joins have limits (§12). A part with no Return pin, such as a motor's windings, is left alone. So is a block whose rows reach no Return pin. A `power()` that starts two or three lines has no single return, so `ret=` on it is a `ret-lines` error. Pin each device's return with `.pin(Return, point)` instead.
+
+Two or more contactors may feed one part (decisions #90). This is a reversing starter:
+
+```python
+with power(L1, L2, L3):
+    with wire(C1):  feed(OL1.poles)
+with power(L3, L2, L1):
+    with wire(C2):  feed(OL1.poles)
+with power(OL1.poles):  load(MTR1)
+```
+
+The build accepts these rows when all of the following are true:
+
+- Each row ends with `feed()`, and the rows land on the same line side.
+- The last part before each `feed()` is the main poles of a contactor. Each row has a different contactor.
+- Nothing but that row is on the load side of its contactor. The overload may be mounted there if it is the part that the rows feed.
+
+Rows from different points that meet in any other shape are an error (§9). The build does not work out which contacts are closed. It only warns you to make sure that C1 and C2 cannot be on at the same time (§9).
 
 **Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin function or a lock entry. Rejected so far: see [decisions.md](decisions.md).
 
@@ -375,6 +393,7 @@ A device type says how it fits, what is joined inside it, and what rules apply t
 - **Internal joins.** Pins that are connected inside the device are declared with `Joins`, one group each. The three Common terminals of a C0-04THM are `Joins("Common-1", "Common-2", "Common-3")`. A type writes a `Joins` as a class attribute, or returns it from `define()` when it depends on the options, as Click does. Once a wire or a `.pin()` connects one pin of the group, the whole group is on that point, so no wire between them is needed. A pin of the group that has no wire is a spare. You may name it in `.unused()`, and you don't have to. Two of them on different points is the "Linked pins on different points" error (§9).
 - **Option jumpers.** A jumper that a host's option adds is declared on the type that owns the pattern. The overload type declares `Jumper("4T2", "host:5L3", when="single_phase")`. The jumper is added only when the overload is fitted to a host that sets `single_phase=True`; otherwise it does nothing. An overload type whose single-phase wiring differs, such as one that mounts beside its contactor on its own base, declares its own jumper pins.
 - **What a jumper places.** A type's `Jumper` ties its two pins into one point. It places that point nowhere, so a `.pin()` on either pin places it (decisions #86). Two kinds of jumper do place their pins: a jumper to a Source pin, and a jumper that a row's line runs through, such as the single-phase jumper.
+- **Contactors.** A contactor's type sets `contactor = True`. Its main poles are its Through parts that are not Contacts. The main poles of a block count as poles of the device that names its parts. The build reads this mark to decide which rows may meet (§3), and the `contactors-both-on` check reads it (§9). The generic `Contactor` sets it.
 - **Rules.** A rule that belongs to one kind of device is declared on its type. A pattern that recurs is a flag on a part, and one generic check reads it. An overload's trip contact is marked `guards="host:coil"`, and the §9 check "Overload trip contact never wired" reports a trip contact that is not in series with that coil. A rule that fits no pattern is a `check(view)` method. The view is read-only: the device's own parts and pins and the points they are on, what else is on those points, the rows its parts are used in, and its hosts and fitted devices. `view.hosts` lists the devices that hold the device. A device whose listings are in error has none. `view.powered(part, opened)` says whether a source reaches a part while the NC contacts in `opened` are open. A rule that several types share is a function that ferrule exports, such as `check_interlock(view)`. A type's `check(view)` calls it, or the type inherits `check(view)` from a type that calls it. The method returns findings, with frames at the place that a part is used or declared. It changes nothing, so it can't make the result depend on the order of the file. The check registry runs every device's rules once the model is resolved. Limits such as a PLC point's current come from data files, never from numbers typed into a check.
 
 **Derived, never declared:** wires, wire numbers, which terminal of a strip a wire lands on, the jumper bars of a bank, the BOM, the I/O list, cross-references, drawings.
@@ -389,7 +408,7 @@ from ferrule.hardware.generic import Contactor, Overload, PowerSupply
 
 `from ferrule import *` imports the language and the primitives for writing a device type. The primitives are:
 
-- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host.
+- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors.
 - The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform` and `Port`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
 - `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
 - `DeviceView`, `Finding`, `finding` and `site`, for a `check(view)` method.
@@ -549,14 +568,15 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Part type written in a row | Error | `Load(R1)` where the row means `load(R1)`. Hint: in a row, write load(R1) |
 | Line count doesn't match | Error | Two lines into a three-pole starter with a fitted overload: declare `single_phase=True` |
 | Bare name with no default | Error | `wire(MTR2)`: write `MTR2.speed`; the message lists the motor's parts |
-| Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1. `FU1` is also used twice when two `feed()` rows name it, or a `feed()` row and a `wire` header do |
-| Rows with different points on one line side | Error | `feed(CR1.contact)` from LS1 and `feed(~CR1.contact)` from LS2 both land on the common, CR1:11. The build leaves out every line-side row there, and reports one finding. It compares the points that the rows start from. The names of the parts do not matter, and neither does the form: `feed()` or a `wire` header. Rows that bring the same point are fine. The code is `rows-joined` (decisions #88) |
+| Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1. `FU1` is also used twice when two `feed()` rows name it, or a `feed()` row and a `wire` header do. `feed()` rows from different contactors are allowed (§3) |
+| Rows with different points on one line side | Error | `feed(CR1.contact)` from LS1 and `feed(~CR1.contact)` from LS2 both land on the common, CR1:11. The build leaves out every line-side row there, and reports one finding. It compares the points that the rows start from. The names of the parts do not matter, and neither does the form: `feed()` or a `wire` header. Rows that bring the same point are fine. So are `feed()` rows from different contactors (§3). The code is `rows-joined` (decisions #88 and #90) |
 | `power()` on a part that nothing feeds | Error | `power(FU1)` with no `feed(FU1)`. Hint: end a row on it with feed(FU1). Parts that feed each other in a ring, with no source, are also an error: one finding for each ring. The code is `not-fed` |
 | A part that is fed and never started | Error | `feed(FU1)` with no `power(FU1)`. Hint: start a row from it with power(FU1). `feed(CR1)` when only `power(~CR1)` starts. Hint: write feed(~CR1). The code is `not-started` |
 | `~` on a device with no NC contact | Error | `~M1.aux` when the aux is NO only |
 | Block type doesn't match the row | Error | `ES1.block[1]` on an NC block: write `~ES1.block[1]` |
 | Overload trip contact never wired | Warning | OL1's NC trip contact is not in series with C1's coil. The motor then runs with no overload protection. The code is `guard-not-in-series` |
 | Mechanical interlock without an electrical one | Warning | `interlock-not-in-series`: no NC contact of C2 is in series with C1's coil, or no NC contact of C1 with C2's. The coil is each contactor's default Load part. The interlock type's `check(view)` calls `check_interlock(view)`. Hint: put an NC contact of C2 in series with C1.coil |
+| Two contactors that feed the same point | Warning | `contactors-both-on`: C1 and C2 both feed OL1, or both are wired straight to MTR1, as in `with wire(C1): load(MTR1)`. "Make sure that they cannot be on at the same time." There is one warning for each pair. It goes away when each coil circuit has an NC contact of the other contactor in series. A contactor with no coil, or with a coil that has no power, counts as lacking the contact. When a mechanical interlock already warns about the pair, there is no second warning. Errors elsewhere do not stop this warning (decisions #90) |
 | Supply mismatch | Error | Outputs in a 24 V block with V1 on 0 V |
 | Two numbers on one point | Error | Points `105` and `107` joined, inline or in the lock |
 | Number written on a rail point | Warning | `R4.contact("7")` where the contact's output is joined to 24vac-A: the point is named by its rail |
@@ -674,6 +694,12 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A part that a row feeds and no `power()` starts from can have an `unconnected-pin` finding beside `not-started`. This happens when two poles in series share a pin, as with `Through("1", "2")` and `Through("2", "3")`: pin 3 has the second finding. It also happens when the load pin is joined to a spare pin, as with `Through("1", "2")` and `Joins("2", "9")`: pin 9 has it. No catalog type has either shape. Should `not-started` cover those pins too?
 - A part that a row feeds can have a false `not-started` finding when a `.pin()` reaches its load side only through a `Joins`, as with `Through("1", "2")`, `Joins("2", "9")` and a `.pin()` on 9. No catalog type has this shape.
 - A part whose own jumper bridges its pole, as with `Through("1", "2")` and `Jumper("1", "2")`, can lead to a false `rows-joined` finding farther along. The `bypassed` finding on the bridged part is correct. No catalog type has this shape.
+- The `contactors-both-on` warning (#90). These cases are open:
+  - Two contactors that bring the same lines in the same order still warn, although no phases meet when both are on.
+  - A contactor whose type marks no Load part as its default cannot clear the warning.
+  - A pair that feeds two overloads in parallel (C1 and C2 both feed OL1 and OL2) is an error.
+  - A bypass pair, where both contactors may be on by design, still warns.
+  - Two contactors that meet only past another part do not warn. An example is C1 with OL1 and C2 with OL2, when both end on MTR1. Another is a pair where only one contactor has an overload. The check compares only the points on the contactors' own load sides.
 - A finding about an `And` or `Or` that several rows use points at the line where it is written. Should it point at the rows that use it?
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
 - Two outputs that a device joins, `Joins("V", "W")`, with `ret=K.v` in one block and `ret=K.w` in another for the same part. If nothing else connects either output, the build reports a false `ret-two-points`. The same happens when a coil is in one block and its mounted suppressor is in the other. Should `ret=` compare its points after the joins are settled?
