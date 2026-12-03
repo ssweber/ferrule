@@ -6,6 +6,7 @@ from ferrule.checks._common import (
     bond_text,
     connection_at,
     joined,
+    shorted,
     source_text,
     target_at,
     target_text,
@@ -15,22 +16,16 @@ from ferrule.connect import Connection, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
 from ferrule.project import Element, py_name
-from ferrule.resolve import Conflict, Model
+from ferrule.resolve import Conflict, Model, ModelPoint
 
 
 def two_sources(model: Model) -> list[Finding]:
-    """Report each point that joins two sources, which shorts them."""
+    """Report each point that joins sources that may not be joined."""
     found = []
     for point in model.points:
-        if len(point.sources) < 2:
+        if not shorted(model, point):
             continue
-        path = model.path(point.sources[0], point.sources[1])
-        # The connection that the drawing makes last is the one that closes the short.
-        where = (
-            connection_at(max(path, key=lambda c: c.order))
-            if path
-            else _first_where(model, point.index)
-        )
+        where = _joined_at(model, point)
         texts = [source_text(model, n) for n in point.sources]
         found.append(
             finding(
@@ -40,6 +35,35 @@ def two_sources(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def shared_minus(model: Model) -> list[Finding]:
+    """Report each point that the minus outputs of two or more supplies share."""
+    found = []
+    for point in model.points:
+        if len(point.sources) < 2 or shorted(model, point):
+            continue
+        texts = [source_text(model, n) for n in point.sources]
+        found.append(
+            finding(
+                "shared-minus",
+                site(_joined_at(model, point), f"{joined(texts)} are one point"),
+                hint="if the supplies are not meant to share a minus, remove this connection",
+                level="info",
+            )
+        )
+    return found
+
+
+def _joined_at(model: Model, point: ModelPoint) -> Where:
+    """Return the place that joins the first two sources of *point*.
+
+    Of the connections between them, it is the last one in the drawing.
+    """
+    path = model.path(point.sources[0], point.sources[1])
+    if path:
+        return connection_at(max(path, key=lambda c: c.order))
+    return _first_where(model, point.index)
 
 
 def earth_on_supply(model: Model) -> list[Finding]:
@@ -88,13 +112,14 @@ def on_earth_rail(model: Model) -> list[Finding]:
     """Report each pin on the earth rail's point that is not an earth or shield pin.
 
     Such a pin puts a circuit on earth, which is an `earth-rail-circuit`
-    error. A point that already joins two sources is left to `two_sources`.
+    error. `two_sources` reports a point that joins sources that may not be
+    joined, so this check skips it.
     """
     nodes = model.collected.nodes
     found = []
     for point in model.points:
         earth = set(point.nodes) & model.collected.earth
-        if not earth or len(point.sources) > 1:
+        if not earth or shorted(model, point):
             continue
         rail = nodes[min(earth)].text
         for node in point.nodes:

@@ -319,10 +319,25 @@ class Input(_Ends):
 
 
 class Source(_Ends):
-    """Where a circuit can start: a supply output, a transformer secondary, a thermocouple."""
+    """Where a circuit can start: a supply output, a transformer secondary, a thermocouple.
+
+    `minus=True` marks the minus output of a DC supply. The minus outputs of
+    several supplies may be one point.
+    """
 
     role = "Source"
     default_symbol = "source"
+
+    def __init__(
+        self,
+        *pins: PinLike,
+        symbol: str | None = None,
+        default: bool = False,
+        confirmed: bool = True,
+        minus: bool = False,
+    ) -> None:
+        super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
+        self.minus = minus
 
 
 class Port(_Ends):

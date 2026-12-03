@@ -589,7 +589,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Two numbers on one point | Error | Points `105` and `107` joined, inline or in the lock |
 | Number written on a rail point | Warning | `R4.contact("7")` where the contact's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
-| Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
+| Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short. Minus outputs of supplies may share a point (next row) |
+| Supplies that share a minus | Info | `PWS2.pin("-", DC_0V)`, where DC_0V is PWS1's minus. A device type marks a minus output with `Source("-", minus=True)`. The code is `shared-minus` |
 | Two circuits on one terminal or bank | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined` |
 | A terminal or bank that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
 | Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`, when its `Terminals` accept two. The code is `terminal-full` |
@@ -711,6 +712,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Terminal strips, questions for Sam:
   - How should a row with several lines, such as a thermocouple's, pass through terminals? One `wire` header could name several terminals.
   - May parallel switches each land on one bank? Two different points on one bank are an error.
+  - May a row from each of two supplies' minus outputs land on one bank? It is a `rows-joined` error today. Pin the second supply to the bank with `PWS2.pin("-", TB2.N)` instead.
   - May two contactors, such as forward and reverse, meet on the motor terminals? That is an error, although #90 allows it at other parts.
   - How does a drawing show the bond from neutral to earth on a strip?
   - A dry contact for outside use ends on a terminal that no row starts from. Should that be a `not-started` warning?
@@ -722,6 +724,9 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - Should a bare `feed(TB4)` be allowed? It is an error.
   - Two rows from one bank through the same two bare strips must name their terminals. Should the build pick them instead?
   - What should happen to the bank's end of a wire when a redline moves the strip's terminal? Its entry is stale, because the entry names the strip's number.
+- Shared minus (#97), limits:
+  - A supply whose minus is tied with a `.pin()` has two limits. A row may not start from that minus, as in `power(PWS2.neg)`. A `.pin()` may not give it a name, as in `R3.pin(Return, PWS2.neg("0vdc"))`. Either one makes the tie a `pin-two-points` error. Use the other supply's name. `ret=` is not affected.
+  - A supply with its plus and its minus both bonded to earth gets only notes. Both can be bonds, as in `PWS1.pin("-", PE).pin("+", PE)`, or the minus can be shared with one that is bonded.
 - Later, not now: separators, end covers and end brackets as items of a strip. They would be on the parts list and the strip drawing, with no number.
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.

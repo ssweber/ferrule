@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ferrule.checks._common import shorted
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.resolve import Model, ModelPoint
 
@@ -12,7 +13,7 @@ def two_names(model: Model) -> list[Finding]:
     nodes = model.collected.nodes
     for point in model.points:
         if point.origin == "rail":
-            if len(point.sources) > 1:
+            if shorted(model, point):
                 continue  # two-sources reports the short.
             rails = sorted((nodes[n] for n in point.rails), key=lambda n: (n.kind != "rail", n.key))
             first = rails[0]

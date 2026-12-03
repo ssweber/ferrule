@@ -35,7 +35,19 @@ from typing import Any, Literal
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
-from ferrule.parts import HOST, Fit, Jumper, Load, Part, Pin, Terminal, Through, fit_all, pins_named
+from ferrule.parts import (
+    HOST,
+    Fit,
+    Jumper,
+    Load,
+    Part,
+    Pin,
+    Source,
+    Terminal,
+    Through,
+    fit_all,
+    pins_named,
+)
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -87,7 +99,8 @@ class Node:
     name of a labelled supply output, such as 24vdc on PWS1:+, and `"terminal"`
     for a terminal or a bank of a strip, such as TB4:9 or TB2:P. `text`
     is how the wire list writes the node. `source` is True for a rail and for
-    a pin of a Source part. A supply node is not a source itself, because the
+    a pin of a Source part. `minus` is True for a pin of a Source part
+    declared with `minus=True`. A supply node is not a source itself, because the
     pin it names is one. `supply_of` is that pin's node. `where` is the
     rail's declaration, or the first place in the files that names the supply.
     """
@@ -99,6 +112,7 @@ class Node:
     pin: str | None = None
     rail: Rail | None = None
     source: bool = False
+    minus: bool = False
     supply_of: int | None = None
     where: Where | None = None
 
@@ -322,9 +336,20 @@ class _Collector:
             sources = {
                 n for part in rec.parts.values() if part.role == "Source" for n in part.pin_names
             }
+            minus = {
+                n
+                for part in rec.parts.values()
+                if isinstance(part, Source) and part.minus
+                for n in part.pin_names
+            }
             for name in rec.pins:
                 node = self._node(
-                    "pin", rec.pin_text(name), device=rec, pin=name, source=name in sources
+                    "pin",
+                    rec.pin_text(name),
+                    device=rec,
+                    pin=name,
+                    source=name in sources,
+                    minus=name in minus,
                 )
                 out.pins[(id(rec), name)] = node
         self.rails: dict[int, int] = {}
