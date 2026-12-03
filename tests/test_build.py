@@ -68,11 +68,11 @@ def codes(built: BuiltProject) -> list[tuple[str, int]]:
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
-def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
+def test_tumbler_has_one_info_and_nothing_else(tmp_path: Path) -> None:
     # Sheet 6: R5-8 is jumpered 13 to 15 on 24vac-A, and 16 is on 24vdc.
     path, built = build_text(tmp_path, tumbler())
     assert [f.render(lambda _: "tumbler.py") for f in built.findings] == [
-        "[link-left-out] hint\n"
+        "[link-left-out] info\n"
         " --> tumbler.py:49:18\n"
         "  |\n"
         '  |  .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15\n'
@@ -81,7 +81,7 @@ def test_tumbler_has_one_hint_and_nothing_else(tmp_path: Path) -> None:
         "  = hint: leave the supplied link 15-16 out when you fit the jumpers",
     ]
     assert [f.concise(lambda _: "tumbler.py") for f in built.findings] == [
-        "tumbler.py:49:18: hint[link-left-out]: 15 and 16 are not jumpered together"
+        "tumbler.py:49:18: info[link-left-out]: 15 and 16 are not jumpered together"
     ]
     assert ferrule.new_numbers(built) == {"TS2:2": "27"}
     assert (built.project, built.numbering) == ("Tumbler", "sequential")
@@ -408,7 +408,7 @@ def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert main(["check", str(path)]) == 0
     assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 hint."
+    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
 
 def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:

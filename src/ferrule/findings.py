@@ -28,9 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-# An info states a fact worth knowing, and a hint suggests a change, as in
-# LSP's Information and Hint. Neither changes the exit code.
-Level = Literal["error", "warning", "info", "hint"]
+# An info states a fact worth knowing. It does not change the exit code.
+Level = Literal["error", "warning", "info"]
 
 
 def count(n: int, noun: str) -> str:
