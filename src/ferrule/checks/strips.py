@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups
+from ferrule.declare import WIRES
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.project import part_name
 from ferrule.resolve import Model
-from ferrule.terminals import WIRES
 
 
 def strip_tag(model: Model) -> list[Finding]:
@@ -90,19 +90,35 @@ def terminal_full(model: Model) -> list[Finding]:
     """Report each separate terminal that has more wires than it accepts."""
     col = model.collected
     found = []
-    strips = [strip._rec for strip in model.project.strips]
-    nodes = [col.pin(rec, f"[{n}]") for rec in strips for n in rec.separate]
-    for node in [*nodes, *col.bare]:
+    strips = model.project.strips
+    limits = {col.pin(s._rec, f"[{n}]"): wires for s in strips for n, wires in s._wires.items()}
+    # The build may put a bare strip on any of its separate terminals.
+    least = {id(s._rec): min(s._wires.values()) for s in strips if s._wires}
+    limits |= {n: least[id(e.device)] for n, e in col.bare.items() if id(e.device) in least}
+    for node, limit in limits.items():
         wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
-        if len(wires) > WIRES:
+        if len(wires) > limit:
+            bare = col.bare.get(node)
+            who = f"a bare {bare.text}" if bare else "the terminal"
+            fix = (
+                "name a terminal that accepts more"
+                if bare
+                and any(
+                    n >= len(wires)
+                    for s in strips
+                    if s._rec is bare.device
+                    for n in s._wires.values()
+                )
+                else f"write wires={len(wires)} in its Terminals(...) if the part accepts that many"
+            )
             found.append(
                 finding(
                     "terminal-full",
                     # Two wires of one row, or of one ret=, show one frame.
                     *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
-                    problem=f"{model.text(node)} has {len(wires)} wires, and a terminal "
-                    f"accepts {WIRES}.",
-                    hint="land a wire on another terminal, or use a Bank for this point",
+                    problem=f"{model.text(node)} has {len(wires)} wires, and {who} "
+                    f"accepts {limit}.",
+                    hint=f"land a wire on another terminal, use a Bank for this point, or {fix}",
                 )
             )
     return found

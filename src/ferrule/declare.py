@@ -7,7 +7,7 @@ project records.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
 from ferrule.context import current, where
@@ -136,6 +136,10 @@ class Rail:
         return self
 
 
+WIRES = 2
+"""How many wires a terminal accepts when the drawing does not say (decisions #87, #95)."""
+
+
 @dataclass(frozen=True)
 class Bank:
     """Terminals of a strip that are jumpered together, so they are one point: `Bank("P", 6)`.
@@ -149,9 +153,13 @@ class Bank:
 
 @dataclass(frozen=True)
 class Terminals:
-    """Separate terminals of a strip: `Terminals(10)`."""
+    """Separate terminals of a strip: `Terminals(10)`.
+
+    Each accepts two wires. `Terminals(4, wires=4)` sets another number.
+    """
 
     size: int
+    wires: int = field(default=WIRES, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -206,6 +214,7 @@ class Strip:
                 break
         self._banks: list[tuple[str, range]] = []
         self._combs: list[tuple[str, str]] = []
+        self._wires: dict[int, int] = {}
         parts = self._read(project, items)
         self._rec = DeviceRec(
             tag=tag,
@@ -259,10 +268,18 @@ class Strip:
                     "write how many terminals the item has, such as Terminals(10)",
                 )
                 continue
+            counted = isinstance(item, Terminals) and type(item.wires) is int and item.wires > 0
+            if isinstance(item, Terminals) and not counted:
+                wrong(
+                    f"{item.wires!r} is not a number of wires",
+                    "write how many wires each terminal accepts, such as wires=4",
+                )
             spots = range(number, number + item.size)
             number += item.size
             if isinstance(item, Terminals):
                 parts |= {f"[{n}]": Terminal(f"[{n}]") for n in spots}
+                if counted:
+                    self._wires |= dict.fromkeys(spots, item.wires)
             elif item.name in parts:
                 wrong(f"two banks called {item.name}", "give each bank its own name")
             elif not _bank_name(item.name) or hasattr(self, item.name):

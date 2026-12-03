@@ -52,7 +52,7 @@ with MAIN:
     TB1  = Strip("TB1")                              # Sheet 3's numbers for these three strips have
     TB2  = Strip("TB2")                              # gaps or do not start at 1, so no row names
     TB3  = Strip("TB3")                              # their terminals yet. See README.md.
-    TB4  = Strip("TB4", [Terminals(4)])              # 15, 24, 25 and 26
+    TB4  = Strip("TB4", [Terminals(4, wires=4)])     # 15, 24, 25 and 26, on a barrier strip
 
 with MACH:
     MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
@@ -138,7 +138,7 @@ with Sheet("HMI"):
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=AC_24V_B):
-        with wire(TB4[1], LS3("24")):                    # airflow proven
+        with wire(TB4[1], LS3("24"), TB4[2]):            # airflow proven
             load(R4.coil)                                # SailRelay, read back on x3
             with wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], ~TS2):   # at speed, cabinet limit, overheat
                 load(R3.call)                            # call for heat

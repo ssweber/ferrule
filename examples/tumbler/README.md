@@ -44,12 +44,13 @@ The rows name some of the terminals that the PDF shows. On the PDF, most marks o
 
 | Terminal | Wire | PDF |
 | --- | --- | --- |
-| `TB4[1]`, `TB4[3]`, `TB4[4]` | 15, 25, 26 | Sheet 8, marks 15, 25 and 26, and the TB4 table |
+| `TB4[1]`, `TB4[2]`, `TB4[3]`, `TB4[4]` | 15, 24, 25, 26 | Sheet 8, marks 15, TB4 - 2, 25 and 26, and the TB4 table |
 | `TB5[1]`, `TB5[4]` | 24vdc, 16 | Sheet 7, marks 24vdc and 16, and the table of the HMI panel strip |
+
+Sheet 8 draws three wires on TB4-2, from LS3, R4 and MTR2. Sam said on 2026-12-03 that TB4 is a barrier strip, and that each of its terminals accepts four wires.
 
 These terminals are on the PDF, and the rows do not name them yet:
 
-- **TB4-2.** Sheet 8 draws three wires on it, from LS3, R4 and MTR2. ferrule accepts two wires on a terminal that has no `part=`, and `part=` is not built.
 - **TB5-2 and TB5-3.** They are jumpered. Sheet 7 lands AS1's 0 V wire on TB5-2 (printed `TB1 - 2`), and a row cannot choose a terminal inside a bank. HMI1's 0 V wire is marked `TB1` with no number.
 - **TB1, TB2 and TB3.** Sheet 3 numbers their terminals 1, 2, 3, 30, 31, 32 (TB1), 4 to 13 and 16 to 19 (TB2), and 21 to 26 (TB3). ferrule numbers the terminals of each strip from 1 with no gaps.
 - **Marks with no strip.** `24vdc` at R5-8 pin 16 (sheet 6) and `24vac-B` at R4 A2 (sheet 8) show only a supply's name.

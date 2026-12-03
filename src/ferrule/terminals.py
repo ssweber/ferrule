@@ -23,13 +23,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
+from ferrule.declare import WIRES
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model, ModelWire
-
-WIRES = 2
-"""How many wires a terminal accepts when it has no part (decisions #87)."""
 
 
 @dataclass(frozen=True)
