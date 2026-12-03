@@ -95,6 +95,8 @@ from test_interlock import (
     THREE_HOSTS,
     TWO_PLACES,
 )
+from test_paths_meet import JOINED as PATHS_JOINED
+from test_paths_meet import MEET_TEXTS as PATHS_MEET
 from test_ret import BASIC as RET_BASIC
 from test_ret import JUMPERED as RET_JUMPERED
 from test_ret import NAMED as RET_NAMED
@@ -107,6 +109,7 @@ from test_ret import TWO_LINE_RET, TWO_RETS
 from test_ret import TWO_LINES as RET_LINES
 from test_strips import GOOD as STRIP_GOOD
 from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
+from test_strips import OR_MEET as STRIP_OR_MEET
 from test_strips import OR_POINTS as STRIP_OR
 from test_strips import OTHER_CIRCUIT as STRIP_OTHER
 from test_strips import PASSED as STRIP_PASSED
@@ -470,7 +473,10 @@ ORDERS = {
     "strip, or of two points": STRIP_OR,
     "strip, or wire counts": STRIP_PASSED,
     **{f"strip, or wires, {name}": text for name, text in STRIP_SHARED.items()},
+    **{f"strip, or meets, {name}": text for name, text in STRIP_OR_MEET.items()},
     **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
+    **{f"paths, {name}": text for name, text in PATHS_MEET.items()},
+    **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
 }
 
@@ -500,8 +506,9 @@ def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str,
     assert resolved(mixed) == resolved(locked)
 
 
-# Two circuits may meet at a coil or in an `Or`. `circuits_met` drops every row that
-# lands on a terminal, so it also lists these allowed meetings.
+# Two circuits may meet at a coil or in an `Or`, and paths from one wire may meet at a
+# terminal. `circuits_met` drops every row that lands on a terminal, so it also lists these
+# allowed meetings.
 MEET_PAST_TERMINALS = {
     "strip, at the coil": [["LS1:2", "LS2:2"]],
     "terminals, branch before": [["LS1:2", "LS2:2"]],
@@ -525,8 +532,8 @@ MEET_PAST_TERMINALS = {
         f"strip, or, {name}": [["LS2:2", "M1:2", "START:2"]]
         for name in ("nested", "nested in an And", "three ends")
     },
-    # These are errors. The build leaves out the rows on the shared terminal, and the
-    # wires of the Ors still meet there.
+    # On two rails these are errors. The build leaves out the rows on the shared terminal,
+    # and the wires of the Ors still meet there. On one rail the paths meet.
     **{
         f"strip, or wires, {name}, {rails}": [["LS1:2", end]]
         for name, end in (
@@ -537,7 +544,45 @@ MEET_PAST_TERMINALS = {
         )
         for rails in ("two rails", "one rail")
     },
+    "strip, or wires, contacts in one, one rail": [["LS1:2", "LS3:2", "LS4:2"]],
+    **{
+        f"strip, or meets, {name}": [["M1:2", "START:2"]]
+        for name in (
+            "two branches on one terminal",
+            "two branches on one bank",
+            "the end of the Or",
+        )
+    },
+    # The meetings that the paths-meet warning names.
+    **{
+        f"paths, {name}": [["M1:53", "START:2"]]
+        for name in ("example", "named point", "skips the stop button", "a bank", "a comb")
+    },
+    "paths, three paths": [["M1:53", "START:2"], ["LS1:2", "LS2:2", "LS3:2"]],
+    "paths, two starters on one rail": [["C1:2", "C2:2", "START1:2", "START2:2"]],
+    "paths, a wire from a fuse": [["LS1:2", "LS2:2"]],
+    "paths, a place farther along": [["M1:53", "START:2"], ["LS1:2", "LS2:2"]],
+    "paths, a terminal at the end of an Or": [["M1:53", "START:2", "STOP:2"]],
+    "paths, a terminal before the coil": [["LS1:2", "LS2:2", "LS3:2"]],
+    "paths, two places at one coil": [["LS1:2", "LS2:2", "LS3:2", "LS4:2"]],
+    "paths, a form C common": [["CR1:14", "LS2:2"]],
+    **{
+        f"paths, {name}": [["LS1:2", "LS2:2"]]
+        for name in (
+            "two poles of one switch",
+            "a ret= on the place",
+            "a Return pin on the place",
+            "a coil pinned to the place",
+        )
+    },
 }
+
+
+def test_every_path_that_may_meet_has_a_warning() -> None:
+    # Guard for the list above: each entry for a paths drawing is a drawing that warns.
+    assert {n for n in MEET_PAST_TERMINALS if n.startswith("paths, ")} == {
+        f"paths, {name}" for name in PATHS_MEET
+    }
 
 
 @pytest.mark.parametrize("name", ORDERS)
@@ -556,6 +601,19 @@ def test_the_line_side_guard_sees_rows_that_join(
     # LS1 and FU1 have both sides on one point here too.
     missed = [n for n, text in STRIP_TWO_CIRCUITS.items() if not circuits_met(tmp_path, text)]
     assert missed == ["passing through", "past a fuse"]
+
+
+@pytest.mark.parametrize("text", PATHS_MEET.values(), ids=PATHS_MEET)
+def test_a_paths_finding_is_the_same_in_any_order(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    lock = tmp_path / "none" / "ferrule.lock"
+    forward = ferrule.build(ferrule.record(path), lock=lock)
+    backward = ferrule.build(reverse(ferrule.record(path)), lock=lock)
+    assert [str(f) for f in forward.findings] == [str(f) for f in backward.findings]
+    for seed in (1, 2, 3):
+        mixed = ferrule.build(shuffle(ferrule.record(path), seed), lock=lock)
+        assert [str(f) for f in forward.findings] == [str(f) for f in mixed.findings]
 
 
 def test_every_kind_of_connection_is_classed() -> None:

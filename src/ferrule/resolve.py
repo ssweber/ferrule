@@ -13,6 +13,8 @@ finding's line can depend on it. The steps:
    the model lists the parts that they feed in `shared`. A terminal starts
    no circuit of its own. Terminals that a comb or a row joins are judged as
    one place, and the one circuit that reaches the place goes on from it.
+   Rows that reach a place from one wire, by different paths of switch
+   contacts, also stand. The model lists them in `paths_meet`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -51,9 +53,10 @@ The result is a Model, which the checks read. Resolution reports nothing.
 
 from __future__ import annotations
 
-from collections import deque
-from collections.abc import Container, Set
+from collections import Counter, deque
+from collections.abc import Container, Iterator, Set
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any, Literal
 
 from ferrule.connect import (
@@ -65,6 +68,7 @@ from ferrule.connect import (
     Ret,
     Run,
     run_connections,
+    side_name,
 )
 from ferrule.findings import Where
 from ferrule.lock import Lock
@@ -74,6 +78,8 @@ from ferrule.terminals import Picks, pick
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 _DIGITS = "0123456789"
+# A finding lists this many paths at most for each contact that feeds the place.
+_PATHS = 4
 
 
 @dataclass(frozen=True, eq=False)
@@ -148,6 +154,35 @@ class Meet:
     def ends(self) -> frozenset[int]:
         """The nodes at the two ends of each left-out row."""
         return frozenset(n for c in self.rows for n in (c.a, c.b))
+
+
+@dataclass(frozen=True, eq=False)
+class PathsMeet:
+    """Rows that reach one place of terminals from one wire, by different paths.
+
+    `name` names the wire, and `start` is a node on it. Each path lists its
+    switch contacts. `more` is True when some paths are left out.
+    """
+
+    rows: tuple[Connection, ...]
+    name: str
+    start: int
+    paths: frozenset[tuple[_Way, ...]]
+    more: bool
+
+
+@dataclass(frozen=True)
+class _Way:
+    """How current can come to the node `to`.
+
+    It comes through a switch contact or along a row, from the node `start`.
+    `start` is None when it comes any other way, such as from a rail or
+    through a fuse. `name` is the name of the contact, or empty.
+    """
+
+    to: int
+    start: int | None = None
+    name: str = ""
 
 
 @dataclass(eq=False)
@@ -275,7 +310,9 @@ class Model:
     joined pin groups that other connections put on different points.
     `ret_apart` lists the Return pins that get no `ret=` wire, because the
     `ret=`s name different points or the pin is tied to another source.
-    `meets` lists the rows that would join two circuits. `shared` holds the
+    `meets` lists the rows that would join two circuits. `paths_meet` lists
+    the rows that stand, although they bring different points to a terminal,
+    because the points lead back to one wire. `shared` holds the
     ids of the elements that `feed()` rows from different contactors end on.
     `picks` are the terminals that the build picked.
     """
@@ -299,6 +336,7 @@ class Model:
     apart: list[Apart] = field(default_factory=list)
     ret_apart: list[RetApart] = field(default_factory=list)
     meets: list[Meet] = field(default_factory=list)
+    paths_meet: list[PathsMeet] = field(default_factory=list)
     shared: set[int] = field(default_factory=set)
     picks: Picks = field(default_factory=Picks)
 
@@ -317,7 +355,8 @@ class Model:
         return [c for c in self.connections if not is_bond(self.collected, c)]
 
     def path(self, a: int, b: int) -> list[Connection]:
-        """Return the connections on a shortest path from node *a* to node *b*."""
+        """Return the connections on a shortest path from node *a* to node *b*, last first."""
+        nodes = self.collected.nodes
         links: dict[int, list[tuple[int, Connection]]] = {}
         for c in self.galvanic():
             links.setdefault(c.a, []).append((c.b, c))
@@ -328,7 +367,8 @@ class Model:
             node = queue.popleft()
             if node == b:
                 break
-            for nxt, c in links.get(node, []):
+            # The names of the nodes decide between two paths of one length.
+            for nxt, c in sorted(links.get(node, []), key=lambda x: (nodes[x[0]].text, x[0])):
                 if nxt not in came:
                     came[nxt] = (node, c)
                     queue.append(nxt)
@@ -381,6 +421,11 @@ class _UnionFind:
     def __init__(self, size: int) -> None:
         self.parent = list(range(size))
 
+    def copy(self) -> _UnionFind:
+        new = _UnionFind(0)
+        new.parent = list(self.parent)
+        return new
+
     def find(self, node: int) -> int:
         while self.parent[node] != node:
             self.parent[node] = self.parent[self.parent[node]]
@@ -405,6 +450,7 @@ class _Resolver:
         self.ret_apart: list[RetApart] = []
         self.ret_judged: set[int] = set()
         self.meets: list[Meet] = []
+        self.paths_meet: list[PathsMeet] = []
         self.shared: set[int] = set()
         # The connections that `_meet` keeps. The steps after it read no other.
         self.kept: list[Connection] = collected.connections
@@ -468,6 +514,7 @@ class _Resolver:
         model.apart = self.apart
         model.ret_apart = self.ret_apart
         model.meets = self.meets
+        model.paths_meet = self.paths_meet
         model.shared = self.shared
         _name_points(model)
         model.spares = _spares(model)
@@ -495,7 +542,9 @@ class _Resolver:
         starts = self._starts(rest)
         circuit, inside = self._joined_starts(rest, point, starts)
         own = self._own_starts(rows, rest, point, starts)
-        for n in self._terminals([c for c in drawn if c.line], rest, circuit):
+        ways = self._ways(rows)
+        landed_on, circuit = self._terminals([c for c in drawn if c.line], rest, circuit, ways)
+        for n in landed_on:
             own.setdefault(point.find(n), n)
         for landed, pins in self._places(rows, point, body, own):
             start = own.get(point.find(landed[0].b))
@@ -517,14 +566,28 @@ class _Resolver:
             self._leave_out({id(c) for meet in self.meets for c in meet.rows})
 
     def _terminals(
-        self, drawn: list[Connection], rest: list[Connection], circuit: _UnionFind
-    ) -> list[int]:
-        """Judge the rows that bring a circuit to a terminal, and return the terminals they land on.
+        self,
+        drawn: list[Connection],
+        rest: list[Connection],
+        first: _UnionFind,
+        ways: list[_Way],
+    ) -> tuple[list[int], _UnionFind]:
+        """Judge the rows that bring a circuit to a terminal.
 
-        Terminals that a comb or a row joins are one place. When rows of one
-        circuit reach the place, *circuit* joins the place to it. That can
-        make two other rows one circuit, so this repeats until nothing
+        Return the terminals that the rows which stand land on, and the
+        circuits of *first* with those rows joined.
+
+        Terminals that a comb or a row joins are one place. The rows of a
+        place pass when they bring one circuit, or when their paths lead back
+        to one wire (`_paths`). A place that passes is joined to its rows. That
+        can make two other rows one circuit, so this repeats until nothing
         changes. The rows of every other place are left out.
+
+        A join at one place can short a contact on the paths of another. So
+        the paths are traced again at the end. If they then fail, that place
+        is barred from passing on its paths, and everything is judged again.
+        All places are judged before any of them is joined, so their order
+        changes nothing.
 
         A wire of an `Or` that touches a terminal joins two circuits only
         after the rows of that terminal's place have passed. Otherwise the
@@ -541,22 +604,144 @@ class _Resolver:
             if c.b in terminals:
                 landed.setdefault(place.find(c.b), []).append(c)
         ors = [c for c in rest if self._or_at_terminal(c)]
-        good: list[int] = []
-        grew = True
-        while grew:
-            grew = False
+
+        def join(circuit: _UnionFind, passed: Set[int], left: Set[int]) -> None:
+            for at in passed:
+                for c in landed[at]:
+                    circuit.union(c.a, at)
             for c in ors:
-                if not {place.find(n) for n in (c.a, c.b) if n in terminals} & landed.keys():
+                if not {place.find(n) for n in (c.a, c.b) if n in terminals} & left:
                     circuit.union(c.a, c.b)
-            for at, rows in list(landed.items()):
-                if len({circuit.find(c.a) for c in rows}) == 1:
-                    circuit.union(rows[0].a, at)
-                    good += [c.b for c in landed.pop(at)]
-                    grew = True
-        for at in sorted(landed):
+
+        def paths(circuit: _UnionFind, at: int, left: Set[int]) -> PathsMeet | None:
+            joined = circuit.copy()
+            join(joined, {at}, left - {at})
+            return self._paths(landed[at], first, joined, ways)
+
+        barred: set[int] = set()
+        while True:
+            circuit, left = first.copy(), set(landed)
+            met: set[int] = set()
+            passed: set[int] = set()
+            while True:
+                join(circuit, passed, left)
+                passed = {at for at in left if len({circuit.find(c.a) for c in landed[at]}) == 1}
+                if not passed:
+                    passed = {at for at in left - barred if paths(circuit, at, left)}
+                    met |= passed
+                if not passed:
+                    break
+                left -= passed
+            found = {at: paths(circuit, at, left) for at in sorted(met)}
+            wrong = {at for at, meet in found.items() if meet is None}
+            if not wrong:
+                break
+            barred |= wrong
+        self.paths_meet = [meet for meet in found.values() if meet is not None]
+        for at in sorted(left):
             rows = landed[at]
             self.meets.append(Meet(tuple(rows), tuple(circuit.find(c.a) for c in rows), ()))
-        return sorted(good)
+        return sorted(c.b for at in landed.keys() - left for c in landed[at]), circuit
+
+    def _ways(self, rows: list[Connection]) -> list[_Way]:
+        """Return every way that current can come to a node, apart from the rows on terminals.
+
+        *rows* land on the line side of a part. The trace does not follow a
+        connection that the drawing does not make, such as a `.pin()`. So
+        current can come to both of its ends, except from a pin of a load
+        that nothing else is wired to.
+        """
+        col = self.col
+        names: dict[frozenset[int], str] = {}
+        loads: set[int] = set()
+        others: set[int] = set()
+        for rec in self.project.devices:
+            for name, part in rec.parts.items():
+                pins = loads if part.role == "Load" else others
+                pins.update(col.pin(rec, pin) for pin in part.pin_names)
+                if isinstance(part, Contact):
+                    for nc, poles in ((False, part.poles), (True, part.nc)):
+                        for a, b in poles:
+                            pole = frozenset((col.pin(rec, a.name), col.pin(rec, b.name)))
+                            names[pole] = side_name(rec, name, nc)
+        ways = [_Way(n.index) for n in self.nodes if n.source or n.kind == "supply"]
+        for a, b in col.poles:
+            name = names.get(frozenset((a, b)))
+            ways.append(_Way(b, a, name) if name else _Way(b))
+        ends = Counter(n for c in col.connections for n in (c.a, c.b))
+        for c in col.connections:
+            if JOINING[c.kind] == "judged":
+                for node, far in ((c.a, c.b), (c.b, c.a)):
+                    if far not in loads - others or ends[far] > 1:
+                        ways.append(_Way(node))
+        ways += [_Way(c.b, c.a) for c in rows]
+        return sorted(ways, key=lambda w: (w.name, w.to, -1 if w.start is None else w.start))
+
+    def _paths(
+        self, rows: list[Connection], first: _UnionFind, joined: _UnionFind, ways: list[_Way]
+    ) -> PathsMeet | None:
+        """Return how *rows* lead back to one wire through switch contacts, or None.
+
+        *joined* are the points with the rows joined at their place. The trace
+        starts at the place and follows every way back, to the nearest wire
+        that all of them reach. It never goes through the place itself, so
+        what the rows join there is no evidence. A way that leads back to the
+        place is a contact that the rows would short.
+        """
+        at = joined.find(rows[0].b)
+        # Two rows that land on one pin from one point are one way.
+        into: dict[int, dict[tuple[int | None, _Way | None], None]] = {}
+        for way in ways:
+            start = None if way.start is None else joined.find(way.start)
+            into.setdefault(joined.find(way.to), {})[start, way if way.name else None] = None
+        ends = into.get(at, {})
+        own = {first.find(way.to) for _, way in ends if way}
+        if not all(way for _, way in ends) or not {first.find(c.a) for c in rows} <= own:
+            return None
+
+        def between(wire: int) -> set[int | None]:
+            """Return the points from the place back to *wire*, or nothing if it fails."""
+            seen: set[int | None] = {at}
+            walk = [at]
+            for node in walk:
+                starts = {start for start, _ in into.get(node, {})}
+                if not starts or starts & {None, at}:
+                    return set()
+                walk += [n for n in starts - seen if n is not None and n != wire]
+                seen |= starts
+            # Behind the wire, a way from the place would make a ring.
+            behind = [wire]
+            for node in behind:
+                behind += {n for n, _ in into.get(node, {}) if n is not None} - {*behind}
+            return seen if wire in seen and at not in behind else set()
+
+        def back(node: int, path: tuple[_Way, ...], seen: Set[int]) -> Iterator[tuple[_Way, ...]]:
+            if node == wire:
+                yield path
+                return
+            for start, way in into[node]:
+                if start is not None and start not in seen:
+                    yield from back(start, (way, *path) if way else path, seen | {start})
+
+        wires = {start for found in into.values() for start, _ in found if start is not None}
+        near = {n: len(points) for n in wires - {at} if (points := between(n))}
+        if not near:
+            return None
+        wire = min(near, key=lambda n: near[n])
+        paths: set[tuple[_Way, ...]] = set()
+        more = False
+        for start, way in ends:
+            assert start is not None and way is not None
+            some = list(islice(back(start, (way,), frozenset((at, start))), _PATHS + 1))
+            if not some:
+                return None
+            more |= len(some) > _PATHS
+            paths.update(some[:_PATHS])
+        pins = [way.to for way in ways if joined.find(way.to) == wire]
+        name = self._point_name(joined, [wire], pins)
+        nodes = [self.nodes[n] for n in pins or [wire]]
+        begin = min(nodes, key=lambda n: (n.text != name, n.kind != "rail", n.key)).index
+        return PathsMeet(tuple(rows), name, begin, frozenset(paths), more)
 
     def _or_at_terminal(self, c: Connection) -> bool:
         """Say whether *c* is a wire of an `Or` with an end on a terminal."""

@@ -431,6 +431,42 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
     return finding("rows-joined", *sorted(frames.values(), key=_spot), problem=problem, hint=hint)
 
 
+def paths_meet(model: Model) -> list[Finding]:
+    """Warn about each place of terminals that rows reach by different paths from one wire."""
+    nodes = model.collected.nodes
+    found = []
+    for meet in model.paths_meet:
+        places = sorted({c.b for c in meet.rows}, key=lambda n: nodes[n].key)
+        texts = []
+        for path in meet.paths:
+            names, node = [], meet.start
+            for way in path:
+                assert way.start is not None
+                names += [*_terminals(model, node, [way.start]), way.name]
+                node = way.to
+            texts.append(", ".join(names + _terminals(model, node, places)))
+        count = f"More than {len(texts)}" if meet.more else str(len(texts))
+        to = joined([model.text(n) for n in places])
+        problem = f"{count} paths from {meet.name} lead to {to}: {' / '.join(sorted(texts))}"
+        hint = (
+            "if these are one circuit, an Or can state it in one row. If not, land the rows on "
+            "terminals that nothing joins"
+        )
+        frames = sorted({c.where for c in meet.rows}, key=_spot)
+        found.append(finding("paths-meet", *frames, problem=problem, hint=hint, level="warning"))
+    return found
+
+
+def _terminals(model: Model, node: int, ends: list[int]) -> list[str]:
+    """Return the terminals between *node* and the nearest of *ends*, in order."""
+    names = []
+    for c in reversed(min((model.path(node, end) for end in ends), key=len)):
+        node = c.a + c.b - node
+        if node in model.collected.terminals and node not in ends:
+            names.append(model.text(node))
+    return names
+
+
 def _reported(a: _Arrival, b: _Arrival) -> bool:
     """Say whether `contact_twice` or `bypassed` reports that *a* and *b* meet."""
     one, two = a.element, b.element
