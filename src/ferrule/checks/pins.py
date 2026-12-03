@@ -107,7 +107,7 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
 
 
 def link_left_out(model: Model) -> list[Finding]:
-    """Suggest leaving out each supplied link that a jumpered `.pin()` does not use."""
+    """Report each supplied link that a jumpered `.pin()` does not use."""
     return [
         finding(
             "link-left-out",
@@ -117,7 +117,7 @@ def link_left_out(model: Model) -> list[Finding]:
             ),
             hint=f"leave the supplied link {link.pins[0]}-{link.pins[1]} out when you fit "
             "the jumpers",
-            level="hint",
+            level="info",
         )
         for link in model.links
         if not link.fitted and link.decl is not None and not link.lost

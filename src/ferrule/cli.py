@@ -7,7 +7,7 @@ a diagnostic with its source line and caret, then a count. `--concise` prints
 one line per finding instead, `file:line:col: level[code]: message`, and
 `--json` prints the findings' structure. The exit code is 1 when there are
 errors, or warnings with `--strict`, 2 when the file does not exist, and 0
-otherwise. Info and hint findings never change it.
+otherwise. An info never changes it.
 """
 
 from __future__ import annotations
@@ -116,10 +116,9 @@ def _print_findings(findings: list[Finding], form: str) -> None:
             print(finding.render(_shown), end="\n\n")
     counts = [count(sum(f.level == "error" for f in findings), "error")]
     counts.append(count(sum(f.level == "warning" for f in findings), "warning"))
-    for level in ("info", "hint"):
-        n = sum(f.level == level for f in findings)
-        if n:
-            counts.append(count(n, level))
+    infos = sum(f.level == "info" for f in findings)
+    if infos:
+        counts.append(count(infos, "info"))
     print(", ".join(counts) + ".")
 
 

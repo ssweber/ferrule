@@ -253,7 +253,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 - **Doors** are sub-locations: `with MAIN.door:`. The rows decide how wires cross the hinge. If a row names a strip on the door, its wire goes through that strip. If it names none, the wire goes straight to the device on the door, and there is no finding (#87). A strip on a door is declared in the door's block, like any other strip.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Single phase on a three-pole starter.** Declare `Contactor("C3", "Pump", fitted=[OL3], single_phase=True)` when a single-phase motor runs through a three-pole contactor and overload. The overload type declares the jumper that this adds: from the overload's second output (4T2) to the contactor's third input (5L3). Line 2 then passes through pole 2 and pole 3 in series. All three overload heaters carry current, so the overload trips correctly. You give the starter two lines: `with power(L1, N): with wire(C3, OL3("L13,L14")): load(MTR3)`. The jumper is a wire like any other, so the build draws it and numbers it. Lines land on the poles in the order the type lists them, so a row never says which screw a line uses.
-- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), AC_24V_A, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports a hint that names it ("leaves out the supplied link 15-16"). Linked pins on different points are an error.
+- **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), AC_24V_A, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports an info that names the pins ("15 and 16 are not jumpered together"). Linked pins on different points are an error.
 - **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
 - **Accessories** are devices fitted to a host: `Contactor("M1", part="CWB9-11-30D02", fitted=[SurgeSuppressor(part="DIB-C33"), AuxBlock(part="BFB-11")])`. Each is a BOM line, but its pins connect straight to the host's: no wires, numbers or terminals, and its location is the host's. One either sits across a host part (a suppressor across the coil) or adds parts to the host. An aux block adds `M1.aux[2]`, and a timer module adds a timed contact to the state table. Its attachment points say which hosts it fits (§5). A mechanical interlock is fitted to two hosts (Devices fitted to two hosts, below).
 - **Accessory parts on the host.** An aux block's type declares `parts_on_host = True`. Once the block fits, rows name its parts on the host:
@@ -348,7 +348,7 @@ Most checks are one comparison: is the total Draw on something within its Rating
 | Primitive | What it is |
 | --- | --- |
 | Option | One candidate choice with its facts: positions, feeds, part count |
-| Check | A rule that reads the model and reports an error, warning, info or hint |
+| Check | A rule that reads the model and reports an error, warning or info |
 
 ```python
 class C0_10DD2E_D(Device):
@@ -555,7 +555,7 @@ ferrule finds the caret from the source. The recorder notes the line and column 
 
 If no copy of the token counts, the caret underlines the whole expression. Python started with `-X no_debug_ranges` gives no column. Then ferrule takes the first copy of the token on the line. If there is none, the frame shows the line with no caret, and the label moves to the problem line.
 
-A finding has one of four levels. An error and a warning report a mistake. An info states a fact worth knowing, and a hint suggests a change, as LSP's Information and Hint do. Neither an info nor a hint changes the exit code (§10).
+A finding has one of three levels. An error and a warning report a mistake. An info states a fact worth knowing, and it does not change the exit code (§10).
 
 | Check | Level | Example |
 | --- | --- | --- |
@@ -597,7 +597,7 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Pin put on two points | Error | `PLC1.pin("V1", DC_0V)` when a row already lands 24 VDC on V1, `C1.pin("2T1", B)` when `with wire(C1) as (A, B, C)` names 2T1's point A, or two `.pin()`s that put one pin on different points: the pin goes on neither, and one finding shows both `.pin()`s. `R1.pin(Return, N2)` when R1's row is in `power(P, ret=N1)`: the pin stays on N2, and one finding shows the `.pin()` and the `ret=` |
 | Return pin under two `ret=` points | Error | `with power(P, ret=N1): load(R1)` and `with power(P, ret=N2): load(R1)`: R1:A2 goes on neither point, and one finding shows both rows. A `ret=` that names another point than a Source pin that the device ties to the Return pin is the same error. The code is `ret-two-points` |
 | `ret=` on several lines | Error | `with power(L1, L2, ret=N)`: a block of two or three lines has no single return. The code is `ret-lines` |
-| Supplied link left out | Hint | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
+| Supplied link left out | Info | RS4N-DE 15 jumpered to 24vac-A and 16 on 24 VDC: the link 15–16 is not fitted |
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
 | Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
@@ -631,17 +631,17 @@ ferrule build tumbler.py            # build, add new numbers to ferrule.lock, wr
 
 Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints the findings in one of three forms. The form changes only what is printed. The exit code stays the same.
 
-- **Diagnostic**, the default. Each finding prints as §9 shows, with a blank line after it. A count such as `0 errors, 0 warnings, 1 info, 1 hint.` follows. The count always lists errors and warnings, and lists infos and hints when there are some.
+- **Diagnostic**, the default. Each finding prints as §9 shows, with a blank line after it. A count such as `0 errors, 0 warnings, 1 info.` follows. The count always lists errors and warnings, and lists infos when there are some.
 - **`--concise`.** Each finding prints on one line as `file:line:col: level[code]: message`, for CI logs and grep. The message is the problem line if the finding has one, and otherwise the label of its first frame. The count follows.
 
   ```
-  tumbler.py:49:18: hint[link-left-out]: 15 and 16 are not jumpered together
+  tumbler.py:49:18: info[link-left-out]: 15 and 16 are not jumpered together
   ```
 - **`--json`.** The command prints a JSON list of the findings and no count. Each finding has `code`, `level`, `problem`, `hint` and `frames`. Each frame has `file`, `line` and `col` (counted from 1, and 0 when the column is unknown), `lines` (the source lines, without their indentation), `caret` and `label`. `caret` is `[line, col, length]` within `lines`, counted from 0, or `null`. `ferrule build --json` prints the names of the files it writes on stderr.
 
 `ferrule build` writes the lock and the wire list only when the build finds no error. With an error, it writes nothing and prints the findings, as `ferrule check` does. `ferrule build --out DIR` writes the wire list to `DIR` instead of the drawing file's folder.
 
-The exit code is 0 when there is no error, 1 when there is one, and 2 when the file does not exist. With `--strict`, a warning also gives 1. An info or a hint never does.
+The exit code is 0 when there is no error, 1 when there is one, and 2 when the file does not exist. With `--strict`, a warning also gives 1. An info never does.
 
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
