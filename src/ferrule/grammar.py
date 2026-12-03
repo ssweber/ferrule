@@ -25,7 +25,7 @@ from ferrule.declare import Cable, Rail, Strip
 from ferrule.device import ROLES, Device, Ref, RefList, family_members, to_element
 from ferrule.findings import RecordError, Where, site
 from ferrule.names import NOT_FOUND, call_args, call_keyword, with_target
-from ferrule.parts import Part, Pin, Through
+from ferrule.parts import Part, Pin, Terminal, Through
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -37,6 +37,7 @@ from ferrule.project import (
     Verb,
     WireBlock,
     _Comment,
+    part_name,
     py_name,
 )
 
@@ -77,6 +78,14 @@ class Or:
             converted = _header_item(
                 project, branch, "Or", allow_point=True, at=self.where, arg=arg
             )
+            if converted is not None and _holds_terminal(converted):
+                project.report(
+                    "terminal-in-or",
+                    site((arg[1] or self.where), "a terminal inside an Or"),
+                    hint="end the branch at the terminal and name that point: "
+                    "with wire(PB, TB[3]) as B: ..., then Or(C1.aux, B)",
+                )
+                converted = _drop_terminals(converted)
             if converted is not None:
                 self.branches.append(converted)
 
@@ -154,7 +163,8 @@ class Sheet(_Block):
 class power(_Block):  # noqa: N801 (a word of the drawing language)
     """`with power(DC_24V):` where a circuit starts: rails, supply outputs or named points.
 
-    A part that a row feeds can start a circuit too, from its load side.
+    A part that a row feeds can start a circuit too, from its load side. So
+    can a terminal or a bank that a row lands on.
     Three names start three lines. Inside a wire body it starts again from
     some of the lines or from a named point. `ret=DC_0V` names the return
     rail of the block. When a row in the block ends on a part, the build
@@ -365,10 +375,10 @@ def sense(*items: Any) -> None:
 
 
 def feed(*items: Any) -> None:
-    """End the row on the line side of a part that passes the power on, such as a fuse or main
-    poles.
+    """End the row on a terminal, or on the line side of a part that passes the power on.
 
-    `power()` on the part starts from its load side.
+    `power()` on the part starts from its load side. A terminal or a bank is
+    one point, so `power()` on it starts from the same point.
     """
     _endpoint("feed", items)
 
@@ -453,9 +463,16 @@ def _args(project: RecordedProject, name: str, count: int) -> list[_Arg]:
 
 
 def _element(
-    project: RecordedProject, item: Ref | Device, verb: Verb, at: Where, arg: _Arg
+    project: RecordedProject, item: Ref | Device | Strip, verb: Verb, at: Where, arg: _Arg
 ) -> Element:
     text, arg_at = arg
+    if isinstance(item, Strip):
+        project.report(
+            "bare-strip",
+            site(arg_at or at, "names a strip, and the build does not pick a terminal yet"),
+            hint=item._use(),
+        )
+        return to_element(Ref(item, None), verb, at=arg_at or at, written=text)
     element = to_element(item, verb, at=arg_at or at, written=text)
     check_element(project, element, verb)
     return element
@@ -487,7 +504,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         )
         return
     item = items[0]
-    if not isinstance(item, Ref | Device):
+    if not isinstance(item, Ref | Device | Strip):
         _bad_item(project, verb, item, args[0][1] or at)
         return
     element = _element(project, item, verb, at, args[0])
@@ -501,13 +518,13 @@ def _source(
 ) -> Rail | Point | Element | None:
     if isinstance(item, Rail | Point):
         return item
-    if isinstance(item, Ref | Device):
+    if isinstance(item, Ref | Device | Strip):
         return _element(project, item, "power", at, arg)
     _bad_item(project, "power", item, arg[1] or at)
     return None
 
 
-_RET_FIX = "give ret= one rail, supply output or named point, such as ret=DC_0V"
+_RET_FIX = "give ret= one rail, supply output, terminal, bank or named point, such as ret=DC_0V"
 
 
 def _ret(
@@ -527,11 +544,14 @@ def _ret(
             )
         return None
     element = to_element(item, "power", at=place, written=text)
-    if element.part is not None and element.device.parts[element.part].role != "Source":
-        role = element.device.parts[element.part].role
+    role = element.device.parts[element.part].role if element.part is not None else None
+    if role not in (None, "Source", "Terminal"):
         project.report(
             "not-source",
-            site(place, f"a {role} part, and ret= accepts only a Source, a rail or a named point"),
+            site(
+                place,
+                f"a {role} part, and ret= accepts only a Source, a rail, a terminal or a named point",
+            ),
             hint=_RET_FIX,
         )
         return None
@@ -542,7 +562,7 @@ def _ret(
 def _header_item(
     project: RecordedProject, item: Any, where_in: str, *, allow_point: bool, at: Where, arg: _Arg
 ) -> Element | Or | And | Rail | Point | None:
-    if isinstance(item, Ref | Device):
+    if isinstance(item, Ref | Device | Strip):
         return _element(project, item, "wire", at, arg)
     if isinstance(item, Or):
         return _fresh(item)
@@ -575,6 +595,26 @@ def _fresh(item: Or | And) -> Or | And:
     else:
         made.branches = [each(b) for b in made.branches]
     return made
+
+
+def _holds_terminal(item: Element | Or | And | Rail | Point) -> bool:
+    """Say whether *item*, a branch of an Or, names a terminal at any depth."""
+    if isinstance(item, Element):
+        return item.part is not None and isinstance(item.device.parts[item.part], Terminal)
+    if isinstance(item, And):
+        return any(_holds_terminal(i) for i in item.items)
+    return False
+
+
+def _drop_terminals(
+    item: Element | Or | And | Rail | Point,
+) -> Element | Or | And | Rail | Point | None:
+    """Return *item* without the terminals in it. A finding already reports them."""
+    if isinstance(item, And):
+        kept = [_drop_terminals(i) for i in item.items]
+        item.items = [i for i in kept if i is not None]
+        return item if item.items else None
+    return None if _holds_terminal(item) else item
 
 
 def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, text: str) -> None:
@@ -675,11 +715,13 @@ _ROLE_FIX = {
     "Transform": "end the row on it with load({x})",
     "Input": "end the row on it with sense({x})",
     "Source": "start from it with power({x})",
+    "Terminal": "end the row on it with feed({x})",
     "Port": 'join it to another port with a Cable: Cable("eth1", ends=({x}, ...))',
 }
 _VERB_TAKES = {
     "wire": "a wire() header takes only parts that current passes through",
-    "power": "power() starts only from a Source, a rail, a named point or a part that a row feeds",
+    "power": "power() starts only from a Source, a rail, a named point, a terminal or a part that "
+    "a row feeds",
     "load": "load() takes only a Load or a Transform",
     "sense": "sense() takes only an Input",
     "feed": "feed() takes only a part that passes the power on",
@@ -727,7 +769,7 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     if element.via is not None:
         plain = element.via
     else:
-        plain = f"{name}.{element.part}" if not element.bare else name
+        plain = part_name(rec.tag, element.part) if not element.bare else name
     if part.role not in ROLES[verb]:
         project.report(
             _ROLE_CODE[verb],

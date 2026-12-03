@@ -2,10 +2,11 @@
 
 `collect(project)` is the build's first pass. It walks mounting, the rows
 sheet by sheet, the `.pin()` declarations and the cables, and returns the
-nodes and the connections between them. A node is a device pin, a rail, or
-the name of a labelled supply output. A connection joins two nodes and says
-what asked for it: a row, a `.pin()`, a supplied link, mounting, a jumper
-that a device type declares, or pins that a type joins inside the device.
+nodes and the connections between them. A node is a device pin, a rail, a
+terminal or bank of a strip, or the name of a labelled supply output. A
+connection joins two nodes and says what asked for it: a row, a `.pin()`, a
+supplied link, mounting, a jumper that a device type declares, pins that a
+type joins inside the device, or a comb between two banks.
 
 Everything that one kind of device does comes from its type's declarations:
 attachment points (`Attach`), jumpers (`Jumper`) and joined pins (`Joins`).
@@ -34,7 +35,7 @@ from typing import Any, Literal
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
-from ferrule.parts import HOST, Fit, Jumper, Load, Part, Pin, Through, fit_all, pins_named
+from ferrule.parts import HOST, Fit, Jumper, Load, Part, Pin, Terminal, Through, fit_all, pins_named
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -47,12 +48,15 @@ from ferrule.project import (
     py_name,
 )
 
-NodeKind = Literal["pin", "rail", "supply"]
-Kind = Literal["row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join"]
+NodeKind = Literal["pin", "rail", "supply", "terminal"]
+Kind = Literal[
+    "row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join", "comb"
+]
 
 JOINING: dict[Kind, Literal["tie", "drawn", "judged"]] = {
     "mount": "tie",
     "jumper": "tie",
+    "comb": "tie",
     "row": "drawn",
     "or": "drawn",
     "supply": "drawn",
@@ -64,10 +68,10 @@ JOINING: dict[Kind, Literal["tie", "drawn", "judged"]] = {
 }
 """How the resolver treats each kind of connection.
 
-- `"tie"`: a device or its mounting joins two pins. The connection stands.
+- `"tie"`: a device, its mounting or a comb joins two nodes. The connection stands.
 - `"drawn"`: the rows join two nodes. The connection stands, unless it is a row
-  that lands on the line side of a part (`Connection.line`). The resolver
-  judges those rows.
+  that brings a circuit to the line side of a part or to a terminal
+  (`Connection.line`). The resolver judges those rows.
 - `"judged"`: the connection stands only if a step of the resolver keeps it.
 """
 
@@ -79,8 +83,9 @@ DRAWN: frozenset[Kind] = frozenset(kind for kind, how in JOINING.items() if how 
 class Node:
     """A place where a connection can end.
 
-    `kind` is `"pin"` for a device pin, `"rail"` for a Rail, and `"supply"`
-    for the name of a labelled supply output, such as 24vdc on PWS1:+. `text`
+    `kind` is `"pin"` for a device pin, `"rail"` for a Rail, `"supply"` for the
+    name of a labelled supply output, such as 24vdc on PWS1:+, and `"terminal"`
+    for a terminal or a bank of a strip, such as TB4:9 or TB2:P. `text`
     is how the wire list writes the node. `source` is True for a rail and for
     a pin of a Source part. A supply node is not a source itself, because the
     pin it names is one. `supply_of` is that pin's node. `where` is the
@@ -123,13 +128,15 @@ class Connection:
     - `"jumper"`: a jumper that a device type declares (`Jumper`).
     - `"join"`: two pins that a device type lists in a `Joins`. The resolver
       decides whether it stands.
+    - `"comb"`: a comb joins two banks of a strip.
 
     A wire runs from `a` to `b`. `order` is the position in source order.
     `decl` is the `.pin()` that asked for a pin, feed or link connection.
     `fed` is True for a row that lands on the fed side of a symmetric
     contact, when a `.pin()` chose that side. `element` is the part that a
     row lands on. `line` is True for a row that lands on the line side of a
-    Through part, in a `wire()` header or in a `feed()`.
+    Through part, in a `wire()` header or in a `feed()`. It is also True for
+    a row that lands on a terminal, unless the row comes from a terminal.
     """
 
     kind: Kind
@@ -226,6 +233,9 @@ class Collected:
     `ret=` asks for, which are not in `connections`. `fits` holds the ids of
     the fitted devices that their hosts hold. Such a device fits every host
     that lists it, and its listings have no mistake.
+    `terminals` holds the nodes of the terminals and banks of the strips.
+    `lands` lists the terminals that a `feed()` or a `wire()` header names.
+    `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -250,6 +260,9 @@ class Collected:
     crossed: set[frozenset[int]] = field(default_factory=set)
     rets: list[Ret] = field(default_factory=list)
     fits: set[int] = field(default_factory=set)
+    terminals: set[int] = field(default_factory=set)
+    lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
+    taps: list[tuple[Element, int]] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     def dropped(self, rec: DeviceRec) -> bool:
@@ -318,6 +331,12 @@ class _Collector:
             )
             if rail.earth:
                 out.earth.add(self.rails[id(rail)])
+        for strip in project.strips:
+            rec = strip._rec
+            for name in rec.parts:
+                text = f"{rec.tag}:{name.strip('[]')}"
+                out.pins[(id(rec), name)] = self._node("terminal", text)
+                out.terminals.add(out.pin(rec, name))
         for decl in project.pin_decls:
             out.effective[id(decl)] = effective_pins(project, decl)
         for rec in project.devices:
@@ -344,6 +363,10 @@ class _Collector:
     def run(self) -> Collected:
         project = self.project
         self._mount()
+        for strip in project.strips:
+            for a, b in strip._combs:
+                rec = strip._rec
+                self._connect("comb", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
         self.fed.update(self.out.pin(rec, name) for rec, name in project.covered)
@@ -760,6 +783,10 @@ class _Collector:
         part = self._part(el)
         if isinstance(part, Through):
             return self._start(el, part)
+        if isinstance(part, Terminal):
+            node = self.out.pin(rec, part.pin_names[0])
+            self.out.taps.append((el, node))
+            return [node]
         if part is None or part.role != "Source":
             self.out.failed_starts.append(el)
             return [None]
@@ -938,6 +965,8 @@ class _Collector:
         out = self.out
         out.used.add(id(rec))
         part = self._part(el)
+        if isinstance(part, Terminal):
+            return self._terminal(el, part, lines, ends_row)
         if not isinstance(part, Through):
             return self._fail(el, part, lines, len(lines))
         poles = self._sides(el, part)
@@ -968,6 +997,27 @@ class _Collector:
         if not ends_row:
             self._label_ends(el, ends)
         return ends
+
+    def _terminal(
+        self, el: Element, part: Terminal, lines: list[_Line], ends_row: bool
+    ) -> list[_Line]:
+        """Land one line on a terminal or bank, and return the line that leaves it."""
+        out = self.out
+        node = out.pin(el.device, part.pin_names[0])
+        out.lands.append((el, node, "feed" if ends_row else "wire"))
+        if len(lines) != 1 and not _any_dead(lines):
+            self._report(
+                "line-count",
+                site(el.where, f"takes 1 line, and the row brings {len(lines)}"),
+                hint="name each line with `as (A, B, C)`, and land each one on its own terminal",
+            )
+            return self._fail(el, part, lines, len(lines))
+        if _any_dead(lines):
+            out.unresolved.add(node)
+        elif lines[0] is not None:
+            outside = lines[0] not in out.terminals
+            self._connect("row", lines[0], node, el.where, element=el, line=outside)
+        return [node]
 
     def _routes(
         self, rec: DeviceRec, poles: Sequence[tuple[Pin, Pin]], jumpered: dict[int, list[int]]

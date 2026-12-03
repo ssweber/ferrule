@@ -20,10 +20,11 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class BuiltPoint:
-    """One circuit point: a set of pins that are connected.
+    """One circuit point: a set of pins and terminals that are connected.
 
-    `id` names the point in this build: its first pin in declaration order,
-    or its rail's name for a point with no pin. It does not change when rows
+    `id` names the point in this build: its first device pin in declaration
+    order. A point with no device pin has the name of its rail, or of its
+    first terminal or bank. It does not change when rows
     are reordered.
 
     `name` is the point's wire number or rail name. It is None when the point
@@ -38,9 +39,11 @@ class BuiltPoint:
     - `"lock"`: an entry in `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
 
-    `rails` lists the rail and supply names on the point. A bond to earth
-    leaves the two points apart, so it adds no name. `anchor` is the pin
-    that keys the point's entry in the lock, for a derived or locked number.
+    `pins` lists the device pins on the point, and then its terminals and
+    banks, such as TB4:9 and TB2:P. `rails` lists the rail and supply names
+    on the point. A bond to earth leaves the two points apart, so it adds no
+    name. `anchor` is the device pin that keys the point's entry in the lock,
+    for a derived or locked number.
     `as_names` lists the names that `with wire(...) as NAME` gave the point.
     """
 
@@ -58,8 +61,8 @@ class BuiltPoint:
 class BuiltWire:
     """One conductor, from one end to the other, with the number of its point.
 
-    An end is a pin or a rail's name. A wire that a row starts from a rail
-    runs from the rail. The terminal it lands on is assigned in a later step.
+    An end is a pin, a rail's name, a terminal such as TB4:9, or a bank such
+    as TB2:P. The build does not yet pick a terminal in a bank.
     `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for, and
     `"jumper"` for a wire that a device's options add, such as the
     single-phase jumper. `point` is the id of the point whose name the wire

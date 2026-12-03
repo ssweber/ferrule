@@ -343,8 +343,15 @@ def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
     """Return what brings each circuit to the place of *meet*, in the order of the files."""
     col = model.collected
     nodes = col.nodes
+    # `contact-twice` does not apply to a terminal, so leave its element out.
     arrivals = [
-        _Arrival(circuit, id(c.element), c.where, c.element, _bridged(model, c))
+        _Arrival(
+            circuit,
+            id(c.element),
+            c.where,
+            None if c.b in col.terminals else c.element,
+            _bridged(model, c),
+        )
         for circuit, c in zip(meet.circuits, meet.rows, strict=True)
     ]
     for other in meet.others:
@@ -414,12 +421,14 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             f"This row comes from another point than {model.text(source)}, and {pin} would "
             "connect them."
         )
-    return finding(
-        "rows-joined",
-        *sorted(frames.values(), key=_spot),
-        problem=problem,
-        hint="start these rows from one point, or use a part with a line side of its own",
-    )
+    hint = "start these rows from one point, or use a part with a line side of its own"
+    on = {c.b for m, _ in meets for c in m.rows} & model.collected.terminals
+    if on:
+        # Rows that land on several terminals meet through a comb or a row between them.
+        names = joined([model.text(n) for n in sorted(on, key=lambda n: nodes[n].key)])
+        problem = f"These rows come from different points, and {names} would connect them."
+        hint = "start these rows from one point, or land them on terminals that nothing joins"
+    return finding("rows-joined", *sorted(frames.values(), key=_spot), problem=problem, hint=hint)
 
 
 def _reported(a: _Arrival, b: _Arrival) -> bool:

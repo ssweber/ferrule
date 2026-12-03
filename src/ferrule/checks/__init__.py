@@ -45,6 +45,12 @@ from ferrule.checks.points import (
     rets_apart,
     two_sources,
 )
+from ferrule.checks.strips import (
+    strip_tag,
+    terminal_full,
+    terminal_not_fed,
+    terminal_not_started,
+)
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -56,6 +62,10 @@ CHECKS: tuple[Check, ...] = (
     contact_twice,
     rows_joined,
     not_started,
+    strip_tag,
+    terminal_not_fed,
+    terminal_not_started,
+    terminal_full,
     conflicting_pins,
     rets_apart,
     joined_apart,

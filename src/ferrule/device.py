@@ -49,17 +49,27 @@ from ferrule.parts import (
     pins_named,
     renamed,
 )
-from ferrule.project import DeviceRec, Element, PinDecl, RecordedProject, UnusedDecl, Verb, py_name
+from ferrule.project import (
+    DeviceRec,
+    Element,
+    PinDecl,
+    RecordedProject,
+    UnusedDecl,
+    Verb,
+    part_name,
+    py_name,
+)
 
 if TYPE_CHECKING:
+    from ferrule.declare import Strip
     from ferrule.view import DeviceView
 
 ROLES: dict[Verb, tuple[str, ...]] = {
-    "wire": ("Through",),
+    "wire": ("Through", "Terminal"),
     "load": ("Load", "Transform"),
     "sense": ("Input",),
-    "feed": ("Through",),
-    "power": ("Source", "Through"),
+    "feed": ("Through", "Terminal"),
+    "power": ("Source", "Through", "Terminal"),
 }
 # The roles whose `default=True` mark a bare name reads, one group at a time. The mark
 # on a contactor's poles is for wire(), so a row in feed() names the poles (decisions #70).
@@ -93,7 +103,7 @@ class Ref:
 
     def __init__(
         self,
-        device: Device,
+        device: Device | Strip,
         part: str | None,
         labels: tuple[str, ...] = (),
         nc: bool = False,
@@ -115,8 +125,9 @@ class Ref:
 
     @property
     def text(self) -> str:
-        name = py_name(self.device.tag)
-        return ("~" if self.nc else "") + (name if self.part is None else f"{name}.{self.part}")
+        tag = self.device.tag
+        name = py_name(tag) if self.part is None else part_name(tag, self.part)
+        return ("~" if self.nc else "") + name
 
     def __repr__(self) -> str:
         labels = f"({','.join(self.labels)!r})" if self.labels else ""
@@ -715,12 +726,17 @@ def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
         return target
     if isinstance(target, Ref | Device):
         el = to_element(target, "power")
-        if el.part is not None and el.device.parts[el.part].role == "Source":
+        role = el.device.parts[el.part].role if el.part is not None else None
+        if role == "Source":
             return el
+        if role == "Terminal":
+            # A finding about the terminal points here, not at `DC_0V = TB2.N`.
+            return replace(el, where=at)
     project.report(
         "pin-target",
         site(at, "not a point"),
-        hint="give a Rail, a supply output such as PWS1.neg, or a point named with `as NAME`",
+        hint="give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
+        "or a point named with `as NAME`",
     )
     return None
 
@@ -946,6 +962,8 @@ def default_part(rec: DeviceRec, verb: Verb) -> str | None:
     block.
     """
     names = rec.names or {key: (rec, key) for key in rec.parts}
+    # A bare strip names none of its terminals.
+    names = {n: at for n, at in names.items() if at[0].parts[at[1]].role != "Terminal"}
     own = {name: key for name, (owner, key) in names.items() if owner is rec}
     for roles in _MARKS[verb]:
         for name, key in own.items():

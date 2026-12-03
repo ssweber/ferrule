@@ -1,4 +1,4 @@
-"""Declarations that are not devices: the project, locations, rails, strips and cables.
+"""Declarations around the rows: the project, locations, rails, strips and cables.
 
 Each of these objects is both what the drawing file holds and what the
 project records.
@@ -6,12 +6,23 @@ project records.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, NoReturn
 
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, to_element
-from ferrule.findings import RecordError, site
-from ferrule.project import NUMBERINGS, Element, Numbering, misused_point, py_name
+from ferrule.findings import RecordError, UnknownName, Where, site
+from ferrule.parts import Terminal
+from ferrule.project import (
+    NUMBERINGS,
+    DeviceRec,
+    Element,
+    Numbering,
+    RecordedProject,
+    misused_point,
+    py_name,
+)
 
 
 class Project:
@@ -125,10 +136,52 @@ class Rail:
         return self
 
 
-class Strip:
-    """A terminal strip. Which terminal each wire lands on is derived by the build."""
+@dataclass(frozen=True)
+class Bank:
+    """Terminals of a strip that are jumpered together, so they are one point: `Bank("P", 6)`.
 
-    def __init__(self, tag: str) -> None:
+    The name is an attribute of the strip, such as `TB2.P`.
+    """
+
+    name: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Terminals:
+    """Separate terminals of a strip: `Terminals(10)`."""
+
+    size: int
+
+
+@dataclass(frozen=True)
+class Comb:
+    """A comb that joins the bank before it to the bank after it. It has no terminal number."""
+
+
+class TerminalRef(Ref):
+    """One terminal or bank, as a row names it: `TB4[9]` or `TB2.P`."""
+
+    __slots__ = ()
+
+    def __call__(self, labels: object) -> Ref:
+        misused_point(self.text, "terminal", labels)
+        return self
+
+    def __invert__(self) -> Ref:
+        misused_point(self.text, "terminal", None)
+        return self
+
+
+class Strip:
+    """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
+
+    Terminals are numbered left to right, in the order of the list. `TB2.P`
+    is a bank, and `TB2[7]` is one terminal. Each is one point. A strip with
+    no list has a name and a location only.
+    """
+
+    def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.tag = tag
         self.where = where()
         project = current()
@@ -150,10 +203,134 @@ class Strip:
                     hint="give each strip in a location its own tag",
                 )
                 break
+        self._banks: list[tuple[str, range]] = []
+        self._combs: list[tuple[str, str]] = []
+        parts = self._read(project, items)
+        self._rec = DeviceRec(
+            tag=tag,
+            type="Strip",
+            description=None,
+            part=None,
+            location=self.location,
+            options={},
+            pins={name: part.pins[0] for name, part in parts.items()},
+            parts=dict(parts),
+            leads={},
+            links=(),
+            drawn_as=None,
+            where=self.where,
+        )
         project.strips.append(self)
+
+    def _read(
+        self, project: RecordedProject, items: Sequence[Bank | Terminals | Comb]
+    ) -> dict[str, Terminal]:
+        """Return a part for each bank and each separate terminal in *items*.
+
+        A bank's part has the bank's name, and terminal 9's part is "[9]".
+        """
+
+        def wrong(label: str, hint: str) -> None:
+            project.report("strip-item", site(self.where, label), hint=hint)
+
+        listed = list(items) if isinstance(items, list | tuple) else [items]
+        parts: dict[str, Terminal] = {}
+        number = 1
+        for i, item in enumerate(listed):
+            if isinstance(item, Comb):
+                beside = [listed[i - 1] if i else None, *listed[i + 1 : i + 2]]
+                names = [b.name for b in beside if isinstance(b, Bank)]
+                if len(names) == 2:
+                    self._combs.append((names[0], names[1]))
+                else:
+                    wrong("a Comb() with no bank on one side", "put it between two Bank() items")
+                continue
+            if not isinstance(item, Bank | Terminals):
+                wrong(
+                    "not an item of a strip",
+                    "list only Bank(...), Terminals(...) and Comb() items: "
+                    f'Strip("{self.tag}", [Terminals(10)])',
+                )
+                continue
+            if type(item.size) is not int or item.size < 1:
+                wrong(
+                    f"{item.size!r} is not a number of terminals",
+                    "write how many terminals the item has, such as Terminals(10)",
+                )
+                continue
+            spots = range(number, number + item.size)
+            number += item.size
+            if isinstance(item, Terminals):
+                parts |= {f"[{n}]": Terminal(f"[{n}]") for n in spots}
+            elif item.name in parts:
+                wrong(f"two banks called {item.name}", "give each bank its own name")
+            elif not _bank_name(item.name) or hasattr(self, item.name):
+                # `TB2.P` could not name the bank, so the rows would fail too.
+                raise RecordError(
+                    "strip-item",
+                    self.where,
+                    f"a bank can't be called {item.name!r}",
+                    'use a short Python name for the bank, such as Bank("P", 6)',
+                )
+            else:
+                parts[item.name] = Terminal(item.name)
+                self._banks.append((item.name, spots))
+        # A bank that has a mistake of its own is not in the list, and its comb joins nothing.
+        self._combs = [pair for pair in self._combs if set(pair) <= parts.keys()]
+        return parts
+
+    def __getitem__(self, number: int) -> Ref:
+        key = f"[{number}]"
+        if type(number) is int and key in self._rec.parts:
+            return TerminalRef(self, key)
+        bank = next((name for name, spots in self._banks if number in spots), None)
+        if bank is not None:
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"terminal {number} is in the bank {bank}",
+                f"write {py_name(self.tag)}.{bank}; the build does not place wires in a bank yet",
+            )
+        self._unknown(f"[{number!r}]", where())
+
+    def __getattr__(self, name: str) -> Ref:
+        if name.startswith("_") or "_rec" not in self.__dict__:
+            raise AttributeError(name)
+        if name in self._rec.parts:
+            return TerminalRef(self, name)
+        self._unknown(f".{name}", where())
+
+    def _unknown(self, text: str, at: Where) -> NoReturn:
+        name = py_name(self.tag)
+        raise UnknownName("unknown-part", at, f"{self.tag} has no {name}{text}", self._use())
+
+    def _use(self) -> str:
+        """Return what to write in place of a name that the strip does not have."""
+        name = py_name(self.tag)
+        if not self._rec.parts:
+            return f'list its terminals: {name} = Strip("{self.tag}", [Terminals(10)])'
+        numbers = [key for key in self._rec.parts if key.startswith("[")]
+        runs = [f"{name}.{bank}" for bank, _ in self._banks]
+        if numbers:
+            # Several Terminals() items can leave a gap that a bank fills.
+            last = f" to {name}{numbers[-1]}" if len(numbers) > 1 else ""
+            runs.append(f"{name}{numbers[0]}{last}")
+        return f"name one terminal or bank: {', '.join(runs)}"
+
+    def __call__(self, labels: object) -> Strip:
+        """Return the strip again. A row must name one of its terminals, and a finding says so."""
+        return self
+
+    def __invert__(self) -> Strip:
+        """Return the strip again. A row must name one of its terminals, and a finding says so."""
+        return self
 
     def __repr__(self) -> str:
         return f"Strip({self.tag!r})"
+
+
+def _bank_name(name: object) -> bool:
+    return isinstance(name, str) and name.isidentifier() and not name.startswith("_")
 
 
 class Cable:

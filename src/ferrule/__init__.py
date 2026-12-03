@@ -25,7 +25,7 @@ from importlib.metadata import version
 
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
-from ferrule.declare import Cable, Location, Project, Rail, Strip
+from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, Terminals
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
 from ferrule.device import OptionError as OptionError
@@ -82,6 +82,9 @@ __all__ = [
     "Location",
     "Rail",
     "Strip",
+    "Bank",
+    "Terminals",
+    "Comb",
     "Cable",
     # primitives for writing a device type
     "Device",

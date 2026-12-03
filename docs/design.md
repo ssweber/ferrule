@@ -129,8 +129,12 @@ with Sheet("PLC"):
 A `Strip` is the whole row of terminals. A `Bank` is terminals that are jumpered together, so they are one point. Its name is an attribute of the strip: `TB2.P`. `Terminals(10)` is ten separate terminals. Terminals are numbered left to right, in the order of the list. A `Comb()` takes no number. Changing the size of an item renumbers the terminals after it. The wires on a bank have the name of the supply output that feeds it, such as `24vdc`. Section 6 describes sizes, parts and jumpers (#87).
 
 - **A terminal is in a circuit only if a row feeds it or passes through it.** The build never adds one. A row that names no terminal lands on none. For example, its wire can run from a cable straight to a ZIPLink.
-- **The build may pick which terminal.** `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it. `TB4[9]` names terminal 9. `TB4` picks only from the `Terminals` of the strip, never from a bank. On a strip whose `Terminals` have different parts, you name the terminal.
-- **A plain terminal is one point.** The wires on both sides have the same number.
+- **The build may pick which terminal.** This is not built yet, and a row that names a bare strip is an error (section 12). `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it. `TB4[9]` names terminal 9. `TB4` picks only from the `Terminals` of the strip, never from a bank. On a strip whose `Terminals` have different parts, you name the terminal.
+- **A plain terminal is one point.** The wires on both sides have the same number. Write the number where the wire leaves a part, such as `LS1("1")`. A number on a terminal is an error.
+- **One circuit for each terminal.** Two rows may land on one terminal when they bring the same point. Two rows that bring different points are an error, and the build leaves out both. Terminals that a comb or a row joins count as one place. The exception for contactors (#90) does not apply to terminals (#93).
+- **A terminal does not go inside an `Or`.** End the branch at the terminal and name that point: `with wire(PB, TB4[3]) as B: ...`, then `wire(Or(C1.aux, B))`. A terminal may come after the `Or`: `wire(Or(LS1, LS2), TB4[1])` (#93).
+- **Each line has its own terminal.** This works only for lines that have a name. The two lines of a thermocouple cannot pass through terminals yet (section 12). For a three-phase row, name the lines with `as (A, B, C)` and write `feed(TB1[1])` from each one. `power(TB1[1], TB1[2], TB1[3])` starts again with three lines.
+- **`.pin()` and `ret=` may name a terminal or a bank,** as in `R1.pin(Return, TB2.N)`. A `.pin()` or a `ret=` does not feed it, so a row must.
 - **You can pass through a terminal, or end at it and start again.** These two forms build the same wires:
 
 ```python
@@ -468,7 +472,7 @@ TB2 = Strip("TB2", [
 
 - **You write how many.** If there are too few, the build warns, and the extra wires have no terminal number. A terminal with no wires is a spare, and there is no finding.
 - **You join banks yourself,** with a wire (`with power(TB2.P1): feed(TB2.P2)`) or with a `Comb()` between them in the list. The build adds neither. A joining wire and a comb each use a wire spot on both banks. If a bank is full, the build uses another bank on the same point.
-- **`part=` is optional.** Without it, the build still checks the wiring. It allows two wires on each terminal, one on each side. It lists no bar and gives no warning about the bank size.
+- **`part=` is optional.** It is not built yet (section 12). Without it, the build still checks the wiring. It allows two wires on each terminal, one on each side. It lists no bar and gives no warning about the bank size.
 - **The catalog entry describes the part:** how many wires it accepts, its levels, whether it is plain, a fuse, a disconnect or a ground, which jumpers fit it, and how many amps it carries. The core has no list of brands or jumper sizes. One strip can have several parts.
 - **Jumper bars.** When the part has an entry, the build lists the bars that cover each bank. For a size that no bar fits, such as 7, it lists the next larger bar, warns, and leaves the size as written. "Never cut a bar" is a project setting.
 - **Stocked sizes.** The build uses every bar in the catalog entry. A project setting can limit it to the sizes you stock. The name of the setting is open (section 12).
@@ -584,8 +588,16 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Number written on a rail point | Warning | `R4.contact("7")` where the contact's output is joined to 24vac-A: the point is named by its rail |
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
-| Strip mistakes | Error | Two supplies feed one bank; a row uses a bank that nothing feeds; `TB4[15]` on a strip of 10; two circuits use `TB4[3]`; more wires on a terminal than it accepts; `power(TB2)` on a strip with several banks |
-| Strip warnings | Warning | Too few terminals; a bank size that no bar fits; a terminal that a row feeds and no row starts from |
+| Two circuits on one terminal or bank | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined` |
+| A terminal or bank that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
+| Too many wires on a terminal | Error | Three wires on `TB4[3]`. The code is `terminal-full`. The build does not count the wires on a bank yet |
+| Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, or `TB2[3]` when terminal 3 is inside a bank. The code is `unknown-part` |
+| A strip with no terminal named | Error | `feed(TB4)` or `power(TB2)`. The code is `bare-strip` |
+| A mistake in the list of a strip | Error | A `Comb()` that is not between two banks, two banks with one name, `Terminals(0)`. The code is `strip-item`. A bank name that Python cannot use as an attribute, such as `Bank("24V", 2)`, stops the run with the same code |
+| A terminal inside an `Or` | Error | `Or(LS1, And(LS2, TB4[1]))`. The code is `terminal-in-or` |
+| Two strips with one tag | Error | `Strip("TB1", [...])` in two locations, or with the tag of a device. The code is `duplicate-tag` |
+| A terminal that a row feeds and no row starts from | Warning | `feed(TB4[3])` with no `power(TB4[3])`. The code is `not-started` |
+| Strip sizes | Warning | Too few terminals; a bank size that no bar fits. Neither is built yet |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
 | Part bypassed | Error | `wire(LS1): load(R1)` and `load(R1)`, both from 24vdc: LS1's two sides are one point |
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
@@ -672,6 +684,21 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
   - how a catalog entry writes its jumpers and levels;
   - how the parts list shows a strip item that has no part, or a part with no catalog entry.
+- Terminal strips, not built yet. Rows can land on a terminal or bank that they name, and start from it. These parts of sections 2 and 6 are missing:
+  - The build does not pick a terminal, so `TB4` in a row is an error. A wire on a bank has no terminal number, and `TB2[3]` inside a bank is an error. The build does not say that a bank is too small.
+  - The lock and the built project have no list of terminals.
+  - `part=` raises a `TypeError`. There are no catalog entries, jumper bars, amps, or fuse and disconnect terminals.
+  - A bond to earth through a bank, such as `PWS1.pin("-", TB1.PE)`, does not work. Write `PWS1.pin("-", PE)`.
+  - There is no `.unused()` on a terminal. A terminal with no wires is a spare.
+  - A row of several lines that have no name cannot pass through terminals. A thermocouple's two lines are one case.
+  - Some rows that bring one circuit get a false `rows-joined`. For example, two switches land on a bank each and meet at a coil, and both banks then feed a third bank.
+- Terminal strips, questions for Sam:
+  - How should a row with several lines, such as a thermocouple's, pass through terminals? One `wire` header could name several terminals.
+  - May parallel switches each land on one bank? Two different points on one bank are an error.
+  - May two contactors, such as forward and reverse, meet on the motor terminals? That is an error, although #90 allows it at other parts.
+  - How does a drawing show the bond from neutral to earth on a strip?
+  - A dry contact for outside use ends on a terminal that no row starts from. Should that be a `not-started` warning?
+  - May strips in two locations have the same tag?
 - Later, not now: separators, end covers and end brackets as items of a strip. They would be on the parts list and the strip drawing, with no number.
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
