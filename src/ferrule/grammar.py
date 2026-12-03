@@ -523,6 +523,12 @@ def _leaf_texts(leaves: Sequence[tuple[Any, Written]]) -> list[str]:
     return [arg.text or _text(item) for item, arg in leaves]
 
 
+def point_texts(group: Sequence[Any], arg: Written) -> list[str]:
+    """Return how the file writes each point in *group*, once."""
+    points = [leaf for leaf in _leaves(group, arg) if is_point(leaf[0])]
+    return list(dict.fromkeys(_leaf_texts(points)))
+
+
 def _places_text(leaves: Sequence[tuple[Any, Written]]) -> str:
     """Return how a row writes *leaves* in parentheses.
 
@@ -715,9 +721,8 @@ def _ret(
     if not isinstance(item, Ref | Device):
         if isinstance(item, RefList):
             _bare_family(project, item, place)
-        elif isinstance(item, tuple | list) and (leaves := _leaves(item, arg)):
-            points = dict.fromkeys(_leaf_texts([x for x in leaves if is_point(x[0])]))
-            fix = " or ".join(f"ret={text}" for text in points)
+        elif isinstance(item, tuple | list) and _leaves(item, arg):
+            fix = " or ".join(f"ret={text}" for text in point_texts(item, arg))
             project.report(
                 "bad-item",
                 site(place, "parentheses or brackets, and ret= accepts one point"),

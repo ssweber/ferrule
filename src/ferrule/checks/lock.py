@@ -53,8 +53,8 @@ def lock_terminals(model: Model) -> list[Finding]:
         finding(
             "lock-terminal",
             site(lock.where(key), f"the build cannot use terminal {lock.terminals[key]}", key),
-            hint="write the number of a terminal that the strip has, with room for the wire and "
-            "named in no row or other entry, or delete the entry to let the build pick",
+            hint="write the number or name of a terminal that the strip has, with room for the "
+            "wire and named in no row or other entry, or delete the entry to let the build pick",
         )
         for key in model.picks.wrong
     ]
@@ -62,7 +62,7 @@ def lock_terminals(model: Model) -> list[Finding]:
     if model.meets or model.picks.alike or any(f.level == "error" for f in mistakes):
         return found
     for key, wired in model.picks.rewired:
-        number = str(lock.terminals[key])
+        number = lock.terminals[key]
         found.append(
             finding(
                 "lock-rewired",

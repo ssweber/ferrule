@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
-from ferrule.parts import Attach, Jumper, Part, Pin
+from ferrule.parts import Attach, Jumper, Part, Pin, Terminal
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
@@ -122,9 +122,13 @@ class DeviceRec:
         return self.location.name if self.location is not None else ""
 
     @property
-    def separate(self) -> list[int]:
-        """The numbers of the separate terminals of a strip. A bank's terminals are not in it."""
-        return [int(name[1:-1]) for name in self.parts if name.startswith("[")]
+    def separate(self) -> list[str]:
+        """The parts that are separate terminals of a strip, in order. A bank is not one."""
+        return [
+            name
+            for name, part in self.parts.items()
+            if isinstance(part, Terminal) and not part.bank
+        ]
 
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""

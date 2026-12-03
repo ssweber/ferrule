@@ -55,7 +55,8 @@ _AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
-    `numbers` are the wire numbers, and `terminals` the terminal numbers.
+    `numbers` are the wire numbers, and `terminals` the terminals, as
+    the strips mark them.
     `tables` holds the line of each of the two tables.
     `ok` is False when the file exists and the build could not read all of it.
     `text` is the file's text, or "" when there is no file.
@@ -64,7 +65,7 @@ class Lock:
     path: Path | None
     text: str = ""
     numbers: dict[str, str] = field(default_factory=dict)
-    terminals: dict[str, int] = field(default_factory=dict)
+    terminals: dict[str, str] = field(default_factory=dict)
     lines: dict[str, int] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
@@ -132,12 +133,12 @@ def read_lock(path: str | Path | None) -> Lock:
         if " " not in key:
             hint = 'key each terminal by its strip and a wire end, such as "TB4 LS1:2" = "1"'
             _not_a(lock, "terminals", key, "no wire end", hint)
-        elif isinstance(value, bool) or not re.fullmatch("[1-9][0-9]*", str(value)):
+        elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
             label = f"{value!r} is not a terminal number"
             hint = f'write the number as text, such as "{key}" = "3"'
             _not_a(lock, "terminals", key, label, hint)
         else:
-            lock.terminals[key] = int(value)
+            lock.terminals[key] = str(value)
     if any(f.code == "lock-value" for f in lock.findings):
         # Adding to the file could repeat a key that the build skipped.
         lock.ok = False

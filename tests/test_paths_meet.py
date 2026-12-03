@@ -12,6 +12,8 @@ from test_build import build_text, caret_text
 from test_ret import panel
 from test_strips import FORM_C, wires
 
+import ferrule
+
 TB1 = 'TB1 = Strip("TB1", [Terminals(8, wires=6), Bank("A", 4), Comb(), Bank("B", 4)])'
 MOTOR = (
     'M1 = Contactor("M1", aux="NO").unused("poles")\n'
@@ -428,3 +430,19 @@ def test_rows_that_stand_are_one_circuit_farther_along(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, drawing, "panel.py")
     assert "paths-meet" in {f.code for f in built.findings}
     assert "rows-joined" not in {f.code for f in built.findings}
+
+
+def test_the_places_in_the_message_do_not_follow_the_declarations(tmp_path: Path) -> None:
+    strips = [f'{tag} = Strip("{tag}", [Terminals(12, wires=6)])' for tag in ("TA", "TB")]
+    rows = (
+        "with power(P):\n    with wire(LS1): feed(TB[10])\n    with wire(LS2): feed(TA[9])\n"
+        "with power(TB[10]): feed(TB[9])\nwith power(TB[9]): feed(TA[9])\n"
+        "with power(TA[9]): load(R1)"
+    )
+    problems = []
+    for order in (strips, strips[::-1]):
+        path = tmp_path / "panel.py"
+        path.write_text(panel("\n".join([*order, LS1, LS2, R1]), rows), encoding="utf-8")
+        built = ferrule.build(ferrule.record(path))
+        problems += [f.problem for f in built.findings if f.code == "paths-meet"]
+    assert problems == ["2 paths from P lead to TA:9 and TB:10: LS1 / LS2"] * 2

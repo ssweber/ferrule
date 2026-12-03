@@ -31,6 +31,7 @@ from ferrule.built import (
 )
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
+from ferrule.checks._common import name_order
 from ferrule.connect import collect
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import RecordedProject
@@ -121,7 +122,7 @@ def built_project(model: Model) -> BuiltProject:
         )
     terminals = [
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
-        for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, p.number))
+        for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
     return BuiltProject(
         project=project.name,

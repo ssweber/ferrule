@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar
 
 from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, RecordError, UnknownName, Where, site
-from ferrule.names import call_node, node_where
+from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     HOST,
     Attach,
@@ -452,15 +452,15 @@ class Device:
         if isinstance(what, dict) and point is not None:
             project.report(
                 "pin-extra",
-                site(extra or at, "not used, because the dict gives each pin its point"),
-                hint=f"remove {_describe(point)}, or put it in the dict",
+                site(extra.at or at, "not used, because the dict gives each pin its point"),
+                hint=f"remove {extra.text or _describe(point)}, or put it in the dict",
             )
-        for (key, target), (what_at, target_at) in zip(items, places, strict=True):
+        for (key, target), (what_at, arg) in zip(items, places, strict=True):
             resolved = self._resolve(key, what_at or at)
             if resolved is None:
                 _report_bad_key(project, key, what_at or at)
                 continue
-            point_of = _pin_target(project, target, target_at or at)
+            point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}
             for on, found in self._by_owner(name for name, _ in resolved).items():
                 project.pin_decls.append(
@@ -473,7 +473,7 @@ class Device:
                         jumpered=jumpered,
                         where=at,
                         what_at=what_at,
-                        target_at=target_at,
+                        target_at=arg.at,
                     )
                 )
         return self
@@ -661,30 +661,34 @@ def _report_bad_key(project: RecordedProject, key: Any, at: Where) -> None:
 
 def _pin_places(
     project: RecordedProject, count: int, is_dict: bool
-) -> tuple[list[tuple[Where | None, Where | None]], Where | None]:
-    """Return where the running `.pin()` writes each pin key and point, and its extra argument.
+) -> tuple[list[tuple[Where | None, Written]], Written]:
+    """Return where the running `.pin()` writes each pin key, and how it writes each point.
 
-    The extra argument is a point given after a dict. Places that can't be
-    read from the source are None.
+    The last item is how it writes its extra argument, a point given after a
+    dict. A key that can't be read from the source is at None.
     """
-    blank: list[tuple[Where | None, Where | None]] = [(None, None)] * count
+    blank: list[tuple[Where | None, Written]] = [(None, Written())] * count
     frame = user_frame()
     found = call_node(project, frame, "pin") if frame is not None else None
     if frame is None or found is None or not found[1].args:
-        return blank, None
+        return blank, Written()
     source, call = found
     file = frame.f_code.co_filename
 
     def at(node: ast.expr | None) -> Where | None:
         return None if node is None else node_where(source, file, node)
 
+    def written(node: ast.expr | None) -> Written:
+        return Written() if node is None else written_at(source, file, node)
+
     first = call.args[0]
     second = call.args[1] if len(call.args) > 1 else None
     if not is_dict:
-        return [(at(first), at(second))], None
+        return [(at(first), written(second))], Written()
     if not isinstance(first, ast.Dict) or len(first.keys) != count:
-        return blank, at(second)
-    return [(at(k), at(v)) for k, v in zip(first.keys, first.values, strict=True)], at(second)
+        return blank, written(second)
+    pairs = zip(first.keys, first.values, strict=True)
+    return [(at(k), written(v)) for k, v in pairs], written(second)
 
 
 def _arg_places(project: RecordedProject, name: str, count: int) -> list[Where | None]:
@@ -718,8 +722,9 @@ def _written(item: Any) -> str:
     return _key_text(item)
 
 
-def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
+def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
     from ferrule.declare import Cable, Rail
+    from ferrule.grammar import point_texts
     from ferrule.project import Point
 
     if isinstance(target, Rail | Point):
@@ -741,19 +746,10 @@ def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
         hint = target._bare("pin", hint)
     elif isinstance(target, tuple | list) and target:
         label = "parentheses or brackets, and .pin() accepts one point"
-        points = dict.fromkeys(_describe(item) for item in _flat(target) if is_point(item))
-        if points:
+        if points := point_texts(target, arg):
             hint = f"write {' or '.join(points)}"
     project.report("pin-target", site(at, label), hint=hint)
     return None
-
-
-def _flat(items: Sequence[Any]) -> list[Any]:
-    """Return *items* with the items of each tuple or list in its place."""
-    found: list[Any] = []
-    for item in items:
-        found += _flat(item) if isinstance(item, tuple | list) else [item]
-    return found
 
 
 def is_point(item: object) -> bool:
