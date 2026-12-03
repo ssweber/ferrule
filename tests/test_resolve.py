@@ -105,6 +105,12 @@ from test_ret import PIN_ELSEWHERE as RET_PIN
 from test_ret import SWITCHED as RET_SWITCHED
 from test_ret import TWO_LINE_RET, TWO_RETS
 from test_ret import TWO_LINES as RET_LINES
+from test_strips import GOOD as STRIP_GOOD
+from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
+from test_strips import OR_POINTS as STRIP_OR
+from test_strips import OTHER_CIRCUIT as STRIP_OTHER
+from test_strips import SAME_CIRCUIT as STRIP_SAME
+from test_strips import TWO_CIRCUIT_TEXTS as STRIP_TWO_CIRCUITS
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -206,7 +212,7 @@ def circuits_met(tmp_path: Path, text: str) -> list[list[str]]:
 
     point = groups(stands)
     without = groups([c for c in stands if not c.line])
-    inside = ("mount", "jumper", "join")
+    inside = ("mount", "jumper", "join", "comb")
     live = {point(n) for c in stands if c.kind not in inside for n in (c.a, c.b)}
     starts = {n.index for n in col.nodes if n.source}
     starts |= {b for a, b in col.poles if point(a) != point(b) and point(a) in live}
@@ -440,6 +446,12 @@ ORDERS = {
     "feed beside a device's own source": FEED_TO_SOURCE,
     **{f"feed, {name}": text for name, (text, _) in FEED_RINGS.items()},
     "feed, backfed ring": FEED_BACKFED,
+    **{f"strip, {name}": text for name, text in STRIP_GOOD.items()},
+    **{f"strip, two circuits, {name}": text for name, text in STRIP_TWO_CIRCUITS.items()},
+    "strip, two circuits past a terminal": STRIP_OTHER,
+    "strip, one circuit past a terminal": STRIP_SAME,
+    "strip, or of two points": STRIP_OR,
+    **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
 }
 
 
@@ -456,9 +468,17 @@ def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str,
     assert forward == mixed
 
 
-@pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
-def test_one_circuit_reaches_each_line_side(tmp_path: Path, text: str) -> None:
-    assert circuits_met(tmp_path, text) == []
+# Two circuits may meet at a coil or in an `Or`. `circuits_met` drops every row that
+# lands on a terminal, so it also lists these two allowed meetings.
+MEET_PAST_TERMINALS = {
+    "strip, at the coil": [["LS1:2", "LS2:2"]],
+    "strip, or of two points": [["TS1:2", "TS2:2"]],
+}
+
+
+@pytest.mark.parametrize("name", ORDERS)
+def test_one_circuit_reaches_each_line_side(tmp_path: Path, name: str) -> None:
+    assert circuits_met(tmp_path, ORDERS[name]) == MEET_PAST_TERMINALS.get(name, [])
 
 
 def test_the_line_side_guard_sees_rows_that_join(
@@ -469,6 +489,9 @@ def test_the_line_side_guard_sees_rows_that_join(
     missed = [name for name, (text, _) in FEED_JOINED.items() if not circuits_met(tmp_path, text)]
     # The join puts both sides of LS1 on one point, so LS1 starts no circuit of its own.
     assert missed == ["one rail, straight and through a switch"]
+    # LS1 and FU1 have both sides on one point here too.
+    missed = [n for n, text in STRIP_TWO_CIRCUITS.items() if not circuits_met(tmp_path, text)]
+    assert missed == ["passing through", "past a fuse"]
 
 
 def test_every_kind_of_connection_is_classed() -> None:

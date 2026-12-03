@@ -30,6 +30,11 @@ def py_name(tag: str) -> str:
     return re.sub(r"\W", "_", tag)
 
 
+def part_name(tag: str, part: str) -> str:
+    """Return how a row names *part* of the device *tag*: `M1.aux`, or `TB4[9]` for a terminal."""
+    return py_name(tag) + (part if part.startswith("[") else f".{part}")
+
+
 @dataclass(eq=False)
 class DeviceRec:
     """One declared device: its type's pins and parts, and what the declaration said.
@@ -146,7 +151,7 @@ class Element:
         if self.via is not None:
             name = self.via
         elif not self.bare:
-            name = f"{name}.{self.part}"
+            name = part_name(self.device.tag, self.part or "None")
         return ("~" if self.nc else "") + name
 
     def __repr__(self) -> str:

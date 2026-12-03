@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from ferrule.device import Ref
     from ferrule.project import DeviceRec
 
-Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port"]
+Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Terminal"]
 
 
 class PinFunction:
@@ -330,6 +330,18 @@ class Port(_Ends):
 
     role = "Port"
     default_symbol = "port"
+
+
+class Terminal(Part):
+    """One terminal of a strip, or a bank of terminals that are jumpered together: one point.
+
+    A `Strip` makes these. No device type declares one.
+    """
+
+    role = "Terminal"
+
+    def __init__(self, name: str) -> None:
+        super().__init__([Pin(name)], symbol="terminal", default=False)
 
 
 class Attach:

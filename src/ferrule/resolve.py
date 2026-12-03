@@ -5,12 +5,14 @@
 sheets or declarations. Only derived numbers follow source order, and a
 finding's line can depend on it. The steps:
 
-1. Meetings. A row that lands on the line side of a part brings a circuit
-   there. These rows are judged before they are joined. When two different
+1. Meetings. A row that lands on the line side of a part, or on a terminal,
+   brings a circuit there. These rows are judged before they are joined. When two different
    circuits reach the same line-side pins, none of these rows lands on those
    pins, and the model lists the rows in `meets`, for a check to report.
    `feed()` rows from different contactors may meet. Those rows stand, and
-   the model lists the parts that they feed in `shared`.
+   the model lists the parts that they feed in `shared`. A terminal starts
+   no circuit of its own. Terminals that a comb or a row joins are judged as
+   one place, and the one circuit that reaches the place goes on from it.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -36,8 +38,8 @@ finding's line can depend on it. The steps:
 6. Points: the groups of nodes that the remaining connections join.
 7. Wires: one for each remaining connection. The rows' wires come first, in
    source order. The wires of `ret=` come next, in the order of their rows.
-   The wires of the declarations come last. Mounting, joins and supplied
-   links are not wires. Neither is a row or `.pin()` that mounting or a
+   The wires of the declarations come last. Mounting, joins, combs and
+   supplied links are not wires. Neither is a row or `.pin()` that mounting or a
    supplied link already makes, or a repeat of a wire.
 8. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
@@ -469,12 +471,14 @@ class _Resolver:
         col = self.col
         drawn = [c for c in col.connections if c.kind in DRAWN and not is_bond(col, c)]
         body = self._united([c for c in drawn if JOINING[c.kind] == "tie"])
-        rows = [c for c in drawn if c.line]
+        rows = [c for c in drawn if c.line and c.b not in col.terminals]
         rest = [c for c in drawn if not c.line]
         point = self._united(rest)
         starts = self._starts(rest)
         circuit, inside = self._joined_starts(rest, point, starts)
         own = self._own_starts(rows, rest, point, starts)
+        for n in self._terminals([c for c in drawn if c.line], rest, circuit):
+            own.setdefault(point.find(n), n)
         for landed, pins in self._places(rows, point, body, own):
             start = own.get(point.find(landed[0].b))
             others = [] if start is None else [(start, pins)]
@@ -493,6 +497,39 @@ class _Resolver:
         self.shared -= {id(c.element) for meet in self.meets for c in meet.rows}
         if self.meets:
             self._leave_out({id(c) for meet in self.meets for c in meet.rows})
+
+    def _terminals(
+        self, drawn: list[Connection], rest: list[Connection], circuit: _UnionFind
+    ) -> list[int]:
+        """Judge the rows that bring a circuit to a terminal, and return the terminals they land on.
+
+        Terminals that a comb or a row joins are one place. When rows of one
+        circuit reach the place, *circuit* joins the place to it. That can
+        make two other rows one circuit, so this repeats until nothing
+        changes. The rows of every other place are left out.
+        """
+        terminals = self.col.terminals
+        # An `Or` that joins two terminals is a drawn parallel, so it does not make them
+        # one place.
+        links = [c for c in rest if c.kind != "or" and c.a in terminals and c.b in terminals]
+        place = self._united(links)
+        landed: dict[int, list[Connection]] = {}
+        for c in drawn:
+            if c.b in terminals:
+                landed.setdefault(place.find(c.b), []).append(c)
+        good: list[int] = []
+        grew = True
+        while grew:
+            grew = False
+            for at, rows in list(landed.items()):
+                if len({circuit.find(c.a) for c in rows}) == 1:
+                    circuit.union(rows[0].a, at)
+                    good += [c.b for c in landed.pop(at)]
+                    grew = True
+        for at in sorted(landed):
+            rows = landed[at]
+            self.meets.append(Meet(tuple(rows), tuple(circuit.find(c.a) for c in rows), ()))
+        return sorted(good)
 
     def _from_contactors(self, meet: Meet) -> bool:
         """Say whether *meet* is one `feed()` row from each of several contactors, and nothing else.
@@ -666,12 +703,12 @@ class _Resolver:
     def _ties(self, c: Connection) -> bool:
         """Say whether *c* ties two pins into one point and places that point nowhere.
 
-        Mounting does, and so does a device's jumper. A jumper to a Source pin
+        Mounting and a comb do, and so does a device's jumper. A jumper to a Source pin
         places the point on that source. A jumper that a row's line runs
         through places it on that row.
         """
         if c.kind != "jumper":
-            return c.kind == "mount"
+            return c.kind in ("mount", "comb")
         return not (
             self.nodes[c.a].source
             or self.nodes[c.b].source
@@ -1156,7 +1193,7 @@ class _Resolver:
         seen: set[tuple[bool, frozenset[int]]] = set()
         first: dict[int, int] = {}
         for c in standing:
-            if c.kind in ("link", "mount", "join") or id(c) in self.names:
+            if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
                 continue
             if c.kind in ("row", "pin") and (frozenset((c.a, c.b)) in mounted or c.b in fed):
                 # Mounting or a supplied link already makes this connection.
@@ -1295,8 +1332,8 @@ def _reach(start: set[int], links: list[Connection]) -> set[int]:
 
 
 def _inside(c: Connection) -> bool:
-    """Say whether a device makes *c* itself: mounting, a type's jumper or a `Joins`."""
-    return c.kind in ("mount", "jumper", "join")
+    """Say whether a device or a strip makes *c* itself: mounting, a jumper, a `Joins` or a comb."""
+    return c.kind in ("mount", "jumper", "join", "comb")
 
 
 def _place(where: Where) -> tuple[str, int]:
@@ -1368,13 +1405,16 @@ def _name_points(model: Model) -> None:
 
 
 def _anchor(model: Model, point: ModelPoint) -> str | None:
-    """Return the pin end of the point's first wire, which keys its number in the lock."""
-    if point.first_wire is None:
-        return None
-    c = model.wires[point.first_wire].connection
-    for node in (c.a, c.b):
-        if model.collected.nodes[node].kind == "pin" and model.point_of.get(node) == point.index:
-            return model.text(node)
+    """Return the pin that keys the point's number in the lock.
+
+    It is the pin end of the point's first wire. A wire between two terminals
+    has no pin end, so the first wire that has one counts.
+    """
+    for wire in model.wires if point.wired else []:
+        for node in (wire.connection.a, wire.connection.b):
+            on_point = model.point_of.get(node) == point.index
+            if on_point and model.collected.nodes[node].kind == "pin":
+                return model.text(node)
     return None
 
 

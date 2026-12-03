@@ -303,14 +303,18 @@ def test_ret_that_is_not_a_point_is_a_finding(tmp_path: Path) -> None:
     project = record_text(tmp_path, BASIC.replace("ret=N1", 'ret="N1"'))
     finding = found(project.findings, "bad-item", tmp_path / "panel.py", 10)
     assert caret_text(finding) == '"N1"'
-    assert finding.hint == "give ret= one rail, supply output or named point, such as ret=DC_0V"
+    assert finding.hint == (
+        "give ret= one rail, supply output, terminal, bank or named point, such as ret=DC_0V"
+    )
 
 
 def test_ret_on_a_load_part_is_a_finding(tmp_path: Path) -> None:
     text = BASIC.replace(f"{R2}\n", f"{R2}\n    {R3}\n").replace("ret=N1", "ret=R3.coil")
     project = record_text(tmp_path, text)
     finding = found(project.findings, "not-source", tmp_path / "panel.py", 11)
-    assert finding.message == "a Load part, and ret= accepts only a Source, a rail or a named point"
+    assert finding.message == (
+        "a Load part, and ret= accepts only a Source, a rail, a terminal or a named point"
+    )
     assert caret_text(finding) == "R3.coil"
 
 

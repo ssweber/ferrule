@@ -72,7 +72,7 @@ def built_project(model: Model) -> BuiltProject:
             id=p.id,
             name=p.name,
             origin=p.origin,
-            pins=tuple(nodes[n].text for n in p.nodes if nodes[n].kind == "pin"),
+            pins=tuple(nodes[n].text for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
             rails=tuple(nodes[n].text for n in p.rails),
             wired=p.wired,
             anchor=p.anchor,
