@@ -69,11 +69,11 @@ GOOD = {
 }
 
 
-def picks(built: BuiltProject) -> dict[str, int]:
+def picks(built: BuiltProject) -> dict[str, int | str]:
     return {t.key: t.number for t in built.terminals}
 
 
-def lock_of(tmp_path: Path, text: str) -> dict[str, int]:
+def lock_of(tmp_path: Path, text: str) -> dict[str, int | str]:
     """Build *text*, write the lock, and return the picks."""
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.errors == []
@@ -371,6 +371,7 @@ NAMES_3 = two(ONE, TWO).replace("load(R3)", "with wire(TB[3]): load(R3)")
     [
         (two(ONE, TWO), '"4"', '"9"', 3, "9"),
         (two(ONE, TWO), '"4"', "4", 3, "4"),
+        (two(ONE, TWO), '"4"', '"x"', 3, "x"),
         (NAMES_3, '"3"', '"1"', 2, "3"),
     ],
 )
@@ -397,7 +398,9 @@ def test_a_bank_terminal_in_the_lock_that_cannot_be_used(tmp_path: Path, entry: 
     assert caret_text(error) == "TB:P P"
 
 
-@pytest.mark.parametrize("line", ['"TB LS1:2" = "x"', '"TB LS1:2" = true', '"TB" = "1"', "x = 0"])
+@pytest.mark.parametrize(
+    "line", ['"TB LS1:2" = ""', '"TB LS1:2" = 1.5', '"TB LS1:2" = true', '"TB" = "1"', "x = 0"]
+)
 def test_a_terminal_in_the_lock_that_is_not_one(tmp_path: Path, line: str) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text(f"[terminals]\n{line}\n", encoding="utf-8")
@@ -443,7 +446,8 @@ def test_two_bare_strips_with_the_same_ends(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, text, "panel.py")
     (finding,) = built.findings
     assert (finding.code, caret_text(finding), len(finding.frames)) == ("bare-strip", "TB", 2)
-    assert "such as TB[1]" in finding.hint
+    # The hint lists the terminals, and does not pick one.
+    assert finding.hint == "name one terminal or bank in each one: TB.P, TB[1] to TB[2]"
 
 
 @pytest.mark.parametrize(

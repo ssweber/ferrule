@@ -350,14 +350,15 @@ class Port(_Ends):
 class Terminal(Part):
     """One terminal of a strip, or a bank of terminals that are jumpered together: one point.
 
-    A `Strip` makes these. No device type declares one.
+    A `Strip` makes these. No device type declares one. `bank` is True for a bank.
     """
 
     role = "Terminal"
 
-    def __init__(self, name: PinLike) -> None:
+    def __init__(self, name: PinLike, *, bank: bool = False) -> None:
         pin = name if isinstance(name, Pin) else Pin(name)
         super().__init__([pin], symbol="terminal", default=False)
+        self.bank = bank
 
 
 class Core(Terminal):

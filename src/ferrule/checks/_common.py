@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from ferrule.connect import Connection
 from ferrule.declare import Rail
 from ferrule.findings import Where
@@ -65,6 +67,16 @@ def bond_text(model: Model, node: int) -> str:
     if item.kind != "pin":
         return item.text
     return next((n.text for n in nodes if n.supply_of == node), item.text)
+
+
+def name_order(text: str) -> tuple[list[int | str], str]:
+    """Return a sort key for a name in a message, with the numbers in it in order: TB:9, TB:10.
+
+    Messages sort names with it, so that they do not follow the declarations.
+    """
+    parts = re.split(r"(\d+)", text)
+    # Two names can have equal parts, such as TB:1 and TB:01.
+    return [int(t) if t.isdecimal() else t for t in parts], text
 
 
 def joined(texts: list[str]) -> str:

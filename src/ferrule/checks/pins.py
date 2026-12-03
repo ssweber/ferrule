@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import joined, what_at
+from ferrule.checks._common import joined, name_order, what_at
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
@@ -420,11 +419,7 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
     fix = "use a part with a line side of its own"
     if terminals:
         # Lines that land on several terminals meet through a comb or a row between them.
-        # Sorted by name, with numbers in order, so that the declarations change nothing.
-        def parts(text: str) -> list[int | str]:
-            return [int(t) if t.isdecimal() else t for t in re.split(r"(\d+)", text)]
-
-        pin = joined(sorted((model.text(n) for n in terminals), key=parts))
+        pin = joined(sorted((model.text(n) for n in terminals), key=name_order))
         fix = "land them on terminals or cores that nothing joins"
     problem = f"These lines come from different points, and {pin} would connect them."
     if len(frames) == 1 and not terminals:
@@ -439,10 +434,9 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
 
 def paths_meet(model: Model) -> list[Finding]:
     """Warn about each place of terminals that rows reach by different paths from one wire."""
-    nodes = model.collected.nodes
     found = []
     for meet in model.paths_meet:
-        places = sorted({c.b for c in meet.rows}, key=lambda n: nodes[n].key)
+        places = sorted({c.b for c in meet.rows}, key=lambda n: name_order(model.text(n)))
         texts = []
         for path in meet.paths:
             names, node = [], meet.start

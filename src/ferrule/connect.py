@@ -378,11 +378,10 @@ class _Collector:
                 out.earth.add(self.rails[id(rail)])
         for strip in project.strips:
             rec = strip._rec
-            for name in rec.parts:
-                text = f"{rec.tag}:{name.strip('[]')}"
-                out.pins[(id(rec), name)] = self._node("terminal", text)
+            for name, pin in rec.pins.items():
+                out.pins[(id(rec), name)] = self._node("terminal", f"{rec.tag}:{pin.text}")
                 out.terminals.add(out.pin(rec, name))
-            out.limits |= {out.pin(rec, f"[{n}]"): wires for n, wires in strip._wires.items()}
+            out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
         for rec in (cable._rec for cable in project.cables):
             for name, core in rec.pins.items():
                 node = self._node("terminal", f"{rec.tag}:{core.text}")
@@ -1278,7 +1277,7 @@ class _Collector:
             out.terminals.add(node)
             out.bare[node] = el
             # The build may put a bare strip on any of its separate terminals.
-            parts = [out.pin(el.device, f"[{n}]") for n in el.device.separate]
+            parts = [out.pin(el.device, name) for name in el.device.separate]
             # A `wires=` with a mistake gives its terminals no limit.
             if known := [out.limits[n] for n in parts if n in out.limits]:
                 out.limits[node] = min(known)

@@ -1546,6 +1546,23 @@ def test_a_pin_hint_names_a_rail(tmp_path: Path) -> None:
     assert next(f for f in built.findings if f.code == "pin-target").hint == "write N1 or L1"
 
 
+@pytest.mark.parametrize(
+    ("args", "code", "hint"),
+    [
+        ("Return, (HOT, TB[2])", "pin-target", "write HOT or TB[2]"),
+        ("{Return: [HOT, OUT]}", "pin-target", "write HOT or OUT"),
+        ("Return, (HOT, TB[2, 3])", "pin-target", "write HOT or TB[2] or TB[3]"),
+        ("{Return: N1}, HOT", "pin-extra", "remove HOT, or put it in the dict"),
+    ],
+)
+def test_a_pin_hint_names_a_point_as_the_file_writes_it(
+    tmp_path: Path, args: str, code: str, hint: str
+) -> None:
+    devices = f'{TB}HOT, OUT = Rail("X1"), TB[4]\n{R1}.pin({args})'
+    _, built = build_any(tmp_path, drawing(devices, "with power(P): load(R1)"))
+    assert next(f for f in built.findings if f.code == code).hint == hint
+
+
 def test_a_pin_hint_names_only_points(tmp_path: Path) -> None:
     devices = f"{TB}LS1 = LimitSwitch('LS1').unused()\n{R1}.pin(Return, (LS1, TB[2], TB[3]))"
     sheet = "with power(P): load(R1)\nwith power(N1): feed(TB[2])"

@@ -6,7 +6,6 @@ from ferrule.checks._common import connection_at
 from ferrule.connect import groups
 from ferrule.declare import WIRES
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.project import part_name
 from ferrule.resolve import Model
 
 
@@ -153,14 +152,14 @@ def strip_too_small(model: Model) -> list[Finding]:
 
 def strips_alike(model: Model) -> list[Finding]:
     """Report bare strips that are wired to the same places, so the lock cannot tell them apart."""
+    strips = {id(strip._rec): strip for strip in model.project.strips}
     return [
         finding(
             "bare-strip",
             *(el.where for el in alike),
             problem=f"These uses of {alike[0].text} are wired to the same places, so the lock cannot "
             "tell their terminals apart.",
-            hint="name the terminal in each one, such as "
-            + part_name(alike[0].device.tag, f"[{alike[0].device.separate[0]}]"),
+            hint=strips[id(alike[0].device)]._use(" in each one"),
         )
         for alike in model.picks.alike
     ]

@@ -27,15 +27,16 @@ from ferrule.declare import WIRES
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
+    from ferrule.declare import Strip
     from ferrule.resolve import Model, ModelWire
 
 
 @dataclass(frozen=True)
 class Pick:
-    """A terminal that the build picked, with its key in the lock."""
+    """A terminal that the build picked, as its strip marks it, with its key in the lock."""
 
     strip: DeviceRec
-    number: int
+    number: int | str
     key: str
     new: bool
 
@@ -77,23 +78,23 @@ def pick(model: Model) -> None:
     strips = [strip for strip in model.project.strips if strip._rec.parts]
     starts = [f"{s._rec.tag} " for s in strips]
     starts += [f"{s._rec.tag}:{bank} " for s in strips for bank, _ in s._banks]
-    entries: dict[str, dict[str, int]] = {start: {} for start in starts}
+    entries: dict[str, dict[str, str]] = {start: {} for start in starts}
     for key, number in model.lock.terminals.items():
         # A tag may have a space, so "TB 1" also starts with "TB ".
         if fits := [start for start in starts if key.startswith(start)]:
             entries[max(fits, key=len)][key] = number
     used: set[str] = set()
     for strip in strips:
-        used |= _separate(model, strip._rec, entries[f"{strip._rec.tag} "])
+        used |= _separate(model, strip, entries[f"{strip._rec.tag} "])
     # A wire between a bank and a bare strip is keyed by the number that the strip got.
     for strip in strips:
         used |= _banks(model, strip._rec, strip._banks, strip._combs, entries)
     model.picks.stale = [key for key in model.lock.terminals if key not in used]
 
 
-def _separate(model: Model, rec: DeviceRec, entries: dict[str, int]) -> set[str]:
-    """Pick a terminal for each bare *rec* in the rows, and return the *entries* they match."""
-    col, picks = model.collected, model.picks
+def _separate(model: Model, strip: Strip, entries: dict[str, str]) -> set[str]:
+    """Pick a terminal for each bare *strip* in the rows, and return the *entries* they match."""
+    col, picks, rec = model.collected, model.picks, strip._rec
     bare = [n for n, el in col.bare.items() if el.device is rec]
     ends = {n: wired for n in bare if (wired := _ends_of(model, n))}
     same: dict[tuple[str, ...], list[int]] = {}
@@ -110,18 +111,20 @@ def _separate(model: Model, rec: DeviceRec, entries: dict[str, int]) -> set[str]
     }
     match = _match(model, entries, ends, keys)
     named = {n for _, n, *_ in col.lands} | {n for _, n in col.taps}
-    unnamed = [n for n in rec.separate if col.pin(rec, f"[{n}]") not in named]
-    taken: set[int] = set()
+    marks = {key: marking for marking, key in strip._keys.items()}
+    # The lock holds the text of each marking.
+    unnamed = {str(marks[k]): marks[k] for k in rec.separate if col.pin(rec, k) not in named}
+    taken: set[str] = set()
     for node, key in match.items():
         number = entries[key]
         if number not in unnamed or number in taken:
             picks.wrong.append(key)
             continue
         taken.add(number)
-        picks.bare[node] = Pick(rec, number, key, new=False)
+        picks.bare[node] = Pick(rec, unnamed[number], key, new=False)
         if key != keys[node]:
             picks.rewired.append((key, keys[node]))
-    free = [n for n in unnamed if n not in entries.values()]
+    free = [mark for text, mark in unnamed.items() if text not in entries.values()]
     short = []
     for node, key in keys.items():
         if node in match:
@@ -137,7 +140,7 @@ def _separate(model: Model, rec: DeviceRec, entries: dict[str, int]) -> set[str]
 
 def _match(
     model: Model,
-    entries: dict[str, int],
+    entries: dict[str, str],
     ends: dict[int, tuple[int, ...]],
     keys: dict[int, str],
 ) -> dict[int, str]:
@@ -178,7 +181,7 @@ def _banks(
     rec: DeviceRec,
     listed: list[tuple[str, range]],
     combs: list[tuple[str, str]],
-    entries: dict[str, dict[str, int]],
+    entries: dict[str, dict[str, str]],
 ) -> set[str]:
     """Pick a terminal for each wire on a bank of *rec*, and return the lock entries they match.
 
@@ -209,8 +212,10 @@ def _banks(
                 others = []
             lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
     locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
-    for key, number in locked:
+    numbers = {str(n): n for n in room}
+    for key, text in locked:
         wire, bank, allowed = lands.get(key, (None, 0, ()))
+        number = numbers.get(text, 0)
         if wire is not None and (number not in allowed or room[number] < 1):
             picks.wrong.append(key)
         else:

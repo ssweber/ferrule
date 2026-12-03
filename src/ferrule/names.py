@@ -64,7 +64,7 @@ class Written:
 
     `text` is the source text on one line. `text` and `at` are None when the
     source can't be read. `items` holds the items of an argument that the
-    call writes as a tuple. For `CBL2[1, 2, 3]` it holds the place of each
+    call writes as a tuple or a list. For `CBL2[1, 2, 3]` it holds the place of each
     number, with no text.
     """
 
@@ -111,7 +111,7 @@ def call_args(project: RecordedProject, frame: FrameType, name: str) -> list[Wri
     if any(isinstance(a, ast.Starred) for a in call.args):
         return None
     file = frame.f_code.co_filename
-    return [_written_at(source, file, arg) for arg in call.args]
+    return [written_at(source, file, arg) for arg in call.args]
 
 
 def call_keyword(
@@ -127,17 +127,19 @@ def call_keyword(
     source, call = found
     for kw in call.keywords:
         if kw.arg == keyword:
-            return _written_at(source, frame.f_code.co_filename, kw.value)
+            return written_at(source, frame.f_code.co_filename, kw.value)
     return None
 
 
-def _written_at(source: _Source, file: str, arg: ast.expr) -> Written:
+def written_at(source: _Source, file: str, arg: ast.expr) -> Written:
     """Return how the file writes *arg*, on one line, and where."""
     text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
     written = " ".join(text.split()) if "\n" in text else text
     items: tuple[Written, ...] = ()
-    if isinstance(arg, ast.Tuple) and not any(isinstance(e, ast.Starred) for e in arg.elts):
-        items = tuple(_written_at(source, file, e) for e in arg.elts)
+    if isinstance(arg, ast.Tuple | ast.List) and not any(
+        isinstance(e, ast.Starred) for e in arg.elts
+    ):
+        items = tuple(written_at(source, file, e) for e in arg.elts)
     elif isinstance(arg, ast.Subscript) and isinstance(arg.slice, ast.Tuple):
         items = tuple(Written(at=node_where(source, file, e)) for e in arg.slice.elts)
     return Written(written, node_where(source, file, arg), items)
