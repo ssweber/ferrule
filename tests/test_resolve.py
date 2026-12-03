@@ -111,6 +111,7 @@ from test_strips import OR_POINTS as STRIP_OR
 from test_strips import OTHER_CIRCUIT as STRIP_OTHER
 from test_strips import SAME_CIRCUIT as STRIP_SAME
 from test_strips import TWO_CIRCUIT_TEXTS as STRIP_TWO_CIRCUITS
+from test_terminals import GOOD as TERMINALS_GOOD
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -163,16 +164,30 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
 
 
 def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
-    """Return what must not depend on order: points, wires, bonds, devices and finding codes."""
+    """Return what must not depend on order: points, wires, bonds, devices and finding codes.
+
+    Each terminal that the build picked is written as its strip, because new
+    picks follow the order of the rows.
+    """
     derived = {p.id for p in built.points if p.origin == "derived"}
+    picked = {f"{t.strip}:{t.number}": t.strip for t in built.terminals if t.origin == "derived"}
+
+    def end(text: str) -> str:
+        return picked.get(text, text)
+
     return {
         "points": sorted(
-            (p.id, p.pins, p.rails, p.wired, p.as_names, p.origin)
+            (p.id, sorted(map(end, p.pins)), p.rails, p.wired, p.as_names, p.origin)
             + ((None,) if p.id in derived else (p.name,))
             for p in built.points
         ),
         "wires": Counter(
-            (frozenset((w.start, w.end)), w.kind, w.point, None if w.point in derived else w.number)
+            (
+                frozenset((end(w.start), end(w.end))),
+                w.kind,
+                w.point,
+                None if w.point in derived else w.number,
+            )
             for w in built.wires
         ),
         "bonds": sorted((b.point, b.earth) for b in built.bonds),
@@ -452,6 +467,7 @@ ORDERS = {
     "strip, one circuit past a terminal": STRIP_SAME,
     "strip, or of two points": STRIP_OR,
     **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
+    **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
 }
 
 
@@ -468,10 +484,24 @@ def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str,
     assert forward == mixed
 
 
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("text", TERMINALS_GOOD.values(), ids=TERMINALS_GOOD)
+def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str, seed: int) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    ferrule.write_lock(ferrule.build(ferrule.record(path)))
+    locked = ferrule.build(ferrule.record(path))
+    mixed = ferrule.build(shuffle(ferrule.record(path), seed))
+    assert mixed.terminals == locked.terminals
+    assert resolved(mixed) == resolved(locked)
+
+
 # Two circuits may meet at a coil or in an `Or`. `circuits_met` drops every row that
-# lands on a terminal, so it also lists these two allowed meetings.
+# lands on a terminal, so it also lists these allowed meetings.
 MEET_PAST_TERMINALS = {
     "strip, at the coil": [["LS1:2", "LS2:2"]],
+    "terminals, branch before": [["LS1:2", "LS2:2"]],
+    "terminals, meet after": [["LS1:2", "LS2:2"]],
     "strip, or of two points": [["TS1:2", "TS2:2"]],
 }
 

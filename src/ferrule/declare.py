@@ -177,8 +177,9 @@ class Strip:
     """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
 
     Terminals are numbered left to right, in the order of the list. `TB2.P`
-    is a bank, and `TB2[7]` is one terminal. Each is one point. A strip with
-    no list has a name and a location only.
+    is a bank, and `TB2[7]` is one terminal. Each is one point. In a row, a
+    bare `TB2` is a separate terminal that the build picks. A strip with no
+    list has a name and a location only.
     """
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
@@ -289,7 +290,7 @@ class Strip:
                 "unknown-part",
                 where(),
                 f"terminal {number} is in the bank {bank}",
-                f"write {py_name(self.tag)}.{bank}; the build does not place wires in a bank yet",
+                f"write {py_name(self.tag)}.{bank}; the build picks a terminal of the bank",
             )
         self._unknown(f"[{number!r}]", where())
 
@@ -318,11 +319,11 @@ class Strip:
         return f"name one terminal or bank: {', '.join(runs)}"
 
     def __call__(self, labels: object) -> Strip:
-        """Return the strip again. A row must name one of its terminals, and a finding says so."""
+        misused_point(py_name(self.tag), "terminal", labels)
         return self
 
     def __invert__(self) -> Strip:
-        """Return the strip again. A row must name one of its terminals, and a finding says so."""
+        misused_point(py_name(self.tag), "terminal", None)
         return self
 
     def __repr__(self) -> str:

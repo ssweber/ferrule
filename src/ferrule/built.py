@@ -40,11 +40,11 @@ class BuiltPoint:
     - `"derived"`: a number that this build gave the point.
 
     `pins` lists the device pins on the point, and then its terminals and
-    banks, such as TB4:9 and TB2:P. `rails` lists the rail and supply names
-    on the point. A bond to earth leaves the two points apart, so it adds no
-    name. `anchor` is the device pin that keys the point's entry in the lock,
-    for a derived or locked number.
-    `as_names` lists the names that `with wire(...) as NAME` gave the point.
+    banks, such as TB4:9 and TB2:P. A bare strip that got no terminal is TB4.
+    `rails` lists the rail and supply names on the point. A bond to earth
+    leaves the two points apart, so it adds no name. `anchor` is the device
+    pin that keys the point's entry in the lock, for a derived or locked
+    number. `as_names` lists the names that `with wire(...) as NAME` gave the point.
     """
 
     id: str
@@ -61,8 +61,9 @@ class BuiltPoint:
 class BuiltWire:
     """One conductor, from one end to the other, with the number of its point.
 
-    An end is a pin, a rail's name, a terminal such as TB4:9, or a bank such
-    as TB2:P. The build does not yet pick a terminal in a bank.
+    An end is a pin, a rail's name, or a terminal such as TB4:9. When no
+    terminal is left for the wire, the end is the strip, such as TB4, or the
+    bank, such as TB2:P.
     `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for, and
     `"jumper"` for a wire that a device's options add, such as the
     single-phase jumper. `point` is the id of the point whose name the wire
@@ -103,6 +104,21 @@ class BuiltLink:
     device: str
     pins: tuple[str, str]
     fitted: bool
+
+
+@dataclass(frozen=True)
+class BuiltTerminal:
+    """A terminal that the build picked for a bare strip, or for one wire on a bank.
+
+    `strip` is the strip's tag. `key` is the pick's key in the lock. `origin`
+    is `"lock"` when the lock has the pick, and `"derived"` when it is new. A
+    bank terminal with two wires is listed twice.
+    """
+
+    strip: str
+    number: int
+    key: str
+    origin: Literal["lock", "derived"]
 
 
 @dataclass(frozen=True)
@@ -149,6 +165,7 @@ class BuiltProject:
     links: list[BuiltLink] = field(default_factory=list)
     devices: list[BuiltDevice] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
+    terminals: list[BuiltTerminal] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property

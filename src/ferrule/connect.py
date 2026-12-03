@@ -236,6 +236,8 @@ class Collected:
     `terminals` holds the nodes of the terminals and banks of the strips.
     `lands` lists the terminals that a `feed()` or a `wire()` header names.
     `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
+    `bare` maps the node of each terminal that the build picks to the element
+    that names the strip, such as `TB4`. Those nodes are in `terminals` too.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -263,6 +265,7 @@ class Collected:
     terminals: set[int] = field(default_factory=set)
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
+    bare: dict[int, Element] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     def dropped(self, rec: DeviceRec) -> bool:
@@ -965,7 +968,7 @@ class _Collector:
         out = self.out
         out.used.add(id(rec))
         part = self._part(el)
-        if isinstance(part, Terminal):
+        if isinstance(part, Terminal) or (part is None and rec.separate and not ends_row):
             return self._terminal(el, part, lines, ends_row)
         if not isinstance(part, Through):
             return self._fail(el, part, lines, len(lines))
@@ -999,11 +1002,19 @@ class _Collector:
         return ends
 
     def _terminal(
-        self, el: Element, part: Terminal, lines: list[_Line], ends_row: bool
+        self, el: Element, part: Terminal | None, lines: list[_Line], ends_row: bool
     ) -> list[_Line]:
-        """Land one line on a terminal or bank, and return the line that leaves it."""
+        """Land one line on a terminal or bank, and return the line that leaves it.
+
+        *part* is None for a bare strip. Each one is a terminal of its own.
+        """
         out = self.out
-        node = out.pin(el.device, part.pin_names[0])
+        if part is not None:
+            node = out.pin(el.device, part.pin_names[0])
+        else:
+            node = self._node("terminal", el.device.tag)
+            out.terminals.add(node)
+            out.bare[node] = el
         out.lands.append((el, node, "feed" if ends_row else "wire"))
         if len(lines) != 1 and not _any_dead(lines):
             self._report(

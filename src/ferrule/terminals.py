@@ -1,0 +1,233 @@
+"""Pick a terminal for each wire that lands on a strip, when no row names the terminal.
+
+There are two cases. A bare strip in a row, such as `TB4`, gets one of the
+strip's separate terminals. Each wire on a bank, such as `TB2.P`, gets one of
+the bank's terminals. A pick changes no point and no wire.
+
+New picks go left to right, in source order. The lock keeps each pick:
+
+- A separate terminal is keyed by its strip and what it is wired to:
+  `TB4 LS1:2 PLC1:X1`. When some of its wires change, it keeps its number if
+  only one entry can be its own. A finding then says what key to write.
+- A wire on a bank is keyed by the bank and the other end of the wire:
+  `TB2:P LS1:1`.
+
+The build never picks a terminal that an entry names, even when the entry
+matches nothing in the drawing. A finding reports such an entry.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from ferrule.connect import groups
+from ferrule.project import DeviceRec, Element
+
+if TYPE_CHECKING:
+    from ferrule.resolve import Model, ModelWire
+
+WIRES = 2
+"""How many wires a terminal accepts when it has no part (decisions #87)."""
+
+
+@dataclass(frozen=True)
+class Pick:
+    """A terminal that the build picked, with its key in the lock."""
+
+    strip: DeviceRec
+    number: int
+    key: str
+    new: bool
+
+    @property
+    def text(self) -> str:
+        return f"{self.strip.tag}:{self.number}"
+
+
+@dataclass
+class Picks:
+    """The terminals that the build picked, and what it could not pick.
+
+    `bare` maps the node of a bare strip to its pick. `banks` maps a wire and
+    the bank node that it lands on to the wire's pick. `no_free` lists, for
+    each strip, the bare strips that found no free terminal. `no_room` lists,
+    for each bank node, the wires that found no room. `alike` lists the bare
+    strips that the lock could not tell apart. `wrong` lists the lock entries
+    that the build cannot use. `rewired` lists each lock entry whose terminal
+    has other wires, with the key that it should have. `stale` lists the lock
+    entries that match nothing in the drawing.
+    """
+
+    bare: dict[int, Pick] = field(default_factory=dict)
+    banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
+    no_free: list[tuple[DeviceRec, list[Element]]] = field(default_factory=list)
+    no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
+    alike: list[list[Element]] = field(default_factory=list)
+    wrong: list[str] = field(default_factory=list)
+    rewired: list[tuple[str, str]] = field(default_factory=list)
+    stale: list[str] = field(default_factory=list)
+
+    @property
+    def all(self) -> list[Pick]:
+        return [*self.bare.values(), *self.banks.values()]
+
+
+def pick(model: Model) -> None:
+    """Pick the terminals of *model*, and store them in `model.picks`."""
+    strips = [strip for strip in model.project.strips if strip._rec.parts]
+    starts = [f"{s._rec.tag} " for s in strips]
+    starts += [f"{s._rec.tag}:{bank} " for s in strips for bank, _ in s._banks]
+    entries: dict[str, dict[str, int]] = {start: {} for start in starts}
+    for key, number in model.lock.terminals.items():
+        # A tag may have a space, so "TB 1" also starts with "TB ".
+        if fits := [start for start in starts if key.startswith(start)]:
+            entries[max(fits, key=len)][key] = number
+    used: set[str] = set()
+    for strip in strips:
+        used |= _separate(model, strip._rec, entries[f"{strip._rec.tag} "])
+    # A wire between a bank and a bare strip is keyed by the number that the strip got.
+    for strip in strips:
+        used |= _banks(model, strip._rec, strip._banks, strip._combs, entries)
+    model.picks.stale = [key for key in model.lock.terminals if key not in used]
+
+
+def _separate(model: Model, rec: DeviceRec, entries: dict[str, int]) -> set[str]:
+    """Pick a terminal for each bare *rec* in the rows, and return the *entries* they match."""
+    col, picks = model.collected, model.picks
+    bare = [n for n, el in col.bare.items() if el.device is rec]
+    ends = {n: wired for n in bare if (wired := _ends_of(model, n))}
+    same: dict[tuple[str, ...], list[int]] = {}
+    for node, wired in ends.items():
+        same.setdefault(tuple(sorted(col.nodes[n].text for n in wired)), []).append(node)
+    for nodes in same.values():
+        if len(nodes) > 1:
+            picks.alike.append([col.bare[node] for node in nodes])
+            for node in nodes:
+                del ends[node]
+    keys = {
+        node: " ".join([rec.tag, *(col.nodes[n].text for n in wired)])
+        for node, wired in ends.items()
+    }
+    match = _match(model, entries, ends, keys)
+    named = {n for _, n, *_ in col.lands} | {n for _, n in col.taps}
+    unnamed = [n for n in rec.separate if col.pin(rec, f"[{n}]") not in named]
+    taken: set[int] = set()
+    for node, key in match.items():
+        number = entries[key]
+        if number not in unnamed or number in taken:
+            picks.wrong.append(key)
+            continue
+        taken.add(number)
+        picks.bare[node] = Pick(rec, number, key, new=False)
+        if key != keys[node]:
+            picks.rewired.append((key, keys[node]))
+    free = [n for n in unnamed if n not in entries.values()]
+    short = []
+    for node, key in keys.items():
+        if node in match:
+            continue
+        if free:
+            picks.bare[node] = Pick(rec, free.pop(0), key, new=True)
+        else:
+            short.append(col.bare[node])
+    if short:
+        picks.no_free.append((rec, short))
+    return set(match.values())
+
+
+def _match(
+    model: Model,
+    entries: dict[str, int],
+    ends: dict[int, tuple[int, ...]],
+    keys: dict[int, str],
+) -> dict[int, str]:
+    """Return the lock entry of each bare strip that has one.
+
+    An entry with the strip's key goes first. After that, an entry and a strip
+    match when they have a device pin in common, and neither has one in common
+    with another entry or strip that is still left.
+    """
+    match = {node: key for node, key in keys.items() if key in entries}
+    nodes = model.collected.nodes
+    pairs = [
+        (node, key)
+        for node, wired in ends.items()
+        for key in entries
+        if node not in match
+        and key not in keys.values()
+        and any(nodes[n].kind == "pin" and f" {nodes[n].text} " in f"{key} " for n in wired)
+    ]
+    of_node = Counter(node for node, _ in pairs)
+    of_key = Counter(key for _, key in pairs)
+    return match | {n: key for n, key in pairs if of_node[n] == of_key[key] == 1}
+
+
+def _ends_of(model: Model, node: int) -> tuple[int, ...]:
+    """Return what the bare strip *node* is wired to, the end that the row comes from first.
+
+    The text of another bare strip is its tag, because its number may change.
+    """
+    text = [n.text for n in model.collected.nodes]
+    ends = [(w.connection.a, w.connection.b) for w in model.wires]
+    into = sorted((a for a, b in ends if b == node), key=lambda n: text[n])
+    return (*into, *sorted((b for a, b in ends if a == node), key=lambda n: text[n]))
+
+
+def _banks(
+    model: Model,
+    rec: DeviceRec,
+    listed: list[tuple[str, range]],
+    combs: list[tuple[str, str]],
+    entries: dict[str, dict[str, int]],
+) -> set[str]:
+    """Pick a terminal for each wire on a bank of *rec*, and return the lock entries they match.
+
+    A comb takes a place on the two terminals beside it. A wire that joins two
+    banks takes a place on each of them. When a bank is full, a wire may go to
+    a bank that a comb or a wire joins to it.
+    """
+    col, picks, lock = model.collected, model.picks, model.lock
+    spots = {col.pin(rec, name): tuple(numbers) for name, numbers in listed}
+    joined = groups([(c.a, c.b) for c in model.galvanic() if c.a in spots and c.b in spots])
+    room = Counter({n: WIRES for numbers in spots.values() for n in numbers})
+    for a, b in combs:
+        room[spots[col.pin(rec, a)][-1]] -= 1
+        room[spots[col.pin(rec, b)][0]] -= 1
+    # Each wire on a bank, by its key, with the terminals that it may land on.
+    lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
+    joins: list[str] = []
+    for wire in model.wires:
+        c = wire.connection
+        for bank, far in ((c.a, c.b), (c.b, c.a)):
+            if bank not in spots or (far in col.bare and far not in picks.bare):
+                continue
+            key = f"{model.text(bank)} {model.text(far)}"
+            others = [b for b in spots if b != bank and joined(b) == joined(bank)]
+            if far in others:
+                # A wire that joins two banks stays on both of them.
+                joins.append(key)
+                others = []
+            lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
+    locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
+    for key, number in locked:
+        wire, bank, allowed = lands.get(key, (None, 0, ()))
+        if wire is not None and (number not in allowed or room[number] < 1):
+            picks.wrong.append(key)
+        else:
+            room[number] -= 1
+            if wire is not None:
+                picks.banks[wire, bank] = Pick(rec, number, key, new=False)
+    # `joins` goes first, because those wires have only one bank to land on.
+    for key in dict.fromkeys([*joins, *lands]):
+        wire, bank, allowed = lands[key]
+        if key in lock.terminals:
+            continue
+        number = next((n for n in allowed if room[n] > 0), None)
+        if number is None:
+            picks.no_room.setdefault(bank, []).append(wire)
+        else:
+            room[number] -= 1
+            picks.banks[wire, bank] = Pick(rec, number, key, new=True)
+    return lands.keys() & lock.terminals.keys()

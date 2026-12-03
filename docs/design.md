@@ -129,7 +129,8 @@ with Sheet("PLC"):
 A `Strip` is the whole row of terminals. A `Bank` is terminals that are jumpered together, so they are one point. Its name is an attribute of the strip: `TB2.P`. `Terminals(10)` is ten separate terminals. Terminals are numbered left to right, in the order of the list. A `Comb()` takes no number. Changing the size of an item renumbers the terminals after it. The wires on a bank have the name of the supply output that feeds it, such as `24vdc`. Section 6 describes sizes, parts and jumpers (#87).
 
 - **A terminal is in a circuit only if a row feeds it or passes through it.** The build never adds one. A row that names no terminal lands on none. For example, its wire can run from a cable straight to a ZIPLink.
-- **The build may pick which terminal.** This is not built yet, and a row that names a bare strip is an error (section 12). `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it. `TB4[9]` names terminal 9. `TB4` picks only from the `Terminals` of the strip, never from a bank. On a strip whose `Terminals` have different parts, you name the terminal.
+- **The build may pick which terminal.** `TB4` or `TB2.P` leaves the choice to the build, and the lock keeps it (section 10). `TB4[9]` names terminal 9. For `TB4`, the build picks only from the `Terminals` of the strip, never from a bank, and it never picks a terminal that a row names. On a strip whose `Terminals` have different parts, you name the terminal.
+- **Each bare `TB4` is a terminal of its own.** You can write it only in a `wire` header. `feed(TB4)` and `power(TB4)` are the error `bare-strip`, and `ret=TB4` and `.pin("-", TB4)` are errors too. Name the terminal there. Two uses of one strip that are wired to the same places are also `bare-strip`. This happens when two rows pass through three bare strips. In both rows, the middle strip is wired to the same two strips. It also happens when two rows go from one bank through the same two strips, as in `with wire(TB4, TB5, LS1, TB5, TB4):` under `power(TB2.P)`.
 - **A plain terminal is one point.** The wires on both sides have the same number. Write the number where the wire leaves a part, such as `LS1("1")`. A number on a terminal is an error.
 - **One circuit for each terminal.** Two rows may land on one terminal when they bring the same point. Two rows that bring different points are an error, and the build leaves out both. Terminals that a comb or a row joins count as one place. The exception for contactors (#90) does not apply to terminals (#93).
 - **A terminal does not go inside an `Or`.** End the branch at the terminal and name that point: `with wire(PB, TB4[3]) as B: ...`, then `wire(Or(C1.aux, B))`. A terminal may come after the `Or`: `wire(Or(LS1, LS2), TB4[1])` (#93).
@@ -470,8 +471,9 @@ TB2 = Strip("TB2", [
 ])
 ```
 
-- **You write how many.** If there are too few, the build warns, and the extra wires have no terminal number. A terminal with no wires is a spare, and there is no finding.
-- **You join banks yourself,** with a wire (`with power(TB2.P1): feed(TB2.P2)`) or with a `Comb()` between them in the list. The build adds neither. A joining wire and a comb each use a wire spot on both banks. If a bank is full, the build uses another bank on the same point.
+- **You write how many.** If there are too few, the build warns, and the extra wires have no terminal number. The wire list shows only the strip or the bank for them: `TB4` or `TB2:P`. The code is `strip-too-small`. A terminal with no wires is a spare, and there is no finding.
+- **You join banks yourself,** with a wire (`with power(TB2.P1): feed(TB2.P2)`) or with a `Comb()` between them in the list. The build adds neither. A joining wire and a comb each use a wire spot on both banks. A comb uses its spot on the two terminals beside it. A joining wire always has an end on each of its two banks. Any other wire on a full bank goes to another bank of the strip that combs or joining wires connect to it. A bank that is on the same point in another way does not count, because the moved wire could be the only one that connects the two banks (#94).
+- **New picks go left to right.** The build takes the rows in source order. It picks the first free terminal for each bare strip. It puts two wires on a bank's terminal before it uses the next one.
 - **`part=` is optional.** It is not built yet (section 12). Without it, the build still checks the wiring. It allows two wires on each terminal, one on each side. It lists no bar and gives no warning about the bank size.
 - **The catalog entry describes the part:** how many wires it accepts, its levels, whether it is plain, a fuse, a disconnect or a ground, which jumpers fit it, and how many amps it carries. The core has no list of brands or jumper sizes. One strip can have several parts.
 - **Jumper bars.** When the part has an entry, the build lists the bars that cover each bank. For a size that no bar fits, such as 7, it lists the next larger bar, warns, and leaves the size as written. "Never cut a bar" is a project setting.
@@ -590,14 +592,18 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short |
 | Two circuits on one terminal or bank | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined` |
 | A terminal or bank that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
-| Too many wires on a terminal | Error | Three wires on `TB4[3]`. The code is `terminal-full`. The build does not count the wires on a bank yet |
+| Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`. The code is `terminal-full` |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, or `TB2[3]` when terminal 3 is inside a bank. The code is `unknown-part` |
-| A strip with no terminal named | Error | `feed(TB4)` or `power(TB2)`. The code is `bare-strip` |
+| A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
+| A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, two entries have it, or a bank's terminal is full. The code is `lock-terminal` |
+| A locked terminal whose wires changed | Warning | `LS1` is renamed, or one wire moves to another pin. The terminal keeps its number, and the hint shows the entry to write. The code is `lock-rewired` |
+| A terminal in the lock that nothing matches | Warning | The row was deleted, or two rows swapped their switches. The build never picks the entry's terminal, and a changed row gets another one. The hint says how to keep the number. The code is `lock-stale` |
 | A mistake in the list of a strip | Error | A `Comb()` that is not between two banks, two banks with one name, `Terminals(0)`. The code is `strip-item`. A bank name that Python cannot use as an attribute, such as `Bank("24V", 2)`, stops the run with the same code |
 | A terminal inside an `Or` | Error | `Or(LS1, And(LS2, TB4[1]))`. The code is `terminal-in-or` |
 | Two strips with one tag | Error | `Strip("TB1", [...])` in two locations, or with the tag of a device. The code is `duplicate-tag` |
 | A terminal that a row feeds and no row starts from | Warning | `feed(TB4[3])` with no `power(TB4[3])`. The code is `not-started` |
-| Strip sizes | Warning | Too few terminals; a bank size that no bar fits. Neither is built yet |
+| Too few terminals | Warning | Three rows on the bare strip `TB4` with `Terminals(2)`, or five wires on `Bank("P", 2)`. The code is `strip-too-small` |
+| A bank size that no bar fits | Warning | Not built yet |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
 | Part bypassed | Error | `wire(LS1): load(R1)` and `load(R1)`, both from 24vdc: LS1's two sides are one point |
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
@@ -630,7 +636,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers, the terminal that each row lands on, and cores from the complete set, so the order of rows, sheets and declarations changes only the derived numbers and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; and the devices, with the point that each pin is on. The lock's state is not part of it: `new_numbers(built)` lists the numbers that the build derived, and `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers, the terminal that each row lands on, and cores from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
 
 **Commands.**
 
@@ -638,7 +644,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 ferrule check tumbler.py            # build and report; writes no file
 ferrule check --concise tumbler.py  # one line per finding
 ferrule check --json tumbler.py     # the findings as JSON
-ferrule build tumbler.py            # build, add new numbers to ferrule.lock, write tumbler.wires.csv
+ferrule build tumbler.py            # build, add numbers and terminals to ferrule.lock, write tumbler.wires.csv
 ```
 
 Both commands record the file and run the whole build. The build reads only the recorded project and the lock. Each command prints the findings in one of three forms. The form changes only what is printed. The exit code stays the same.
@@ -662,11 +668,17 @@ The exit code is 0 when there is no error, 1 when there is one, and 2 when the f
 ```toml
 [numbers]
 "TS2:2" = "27"
+
+[terminals]
+"TB4 LS1:2 PLC1:X1" = "1"
+"TB2:P LS1:1" = "3"
 ```
 
 The wire-number format is not in the lock. It comes from the drawing file's `Project(..., numbering=...)` (#73). Sheet-line numbering is not built yet. With it set, the build reports an error and derives no number. A point that a rail, a row or the lock names keeps its name. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
 
 - **Wire numbers.** A point is named by its rail if it has one, else by the number in its rows that comes first in the files, else by its lock entry. Each point that is still unnamed and has a wire gets the next number after the highest number in the rows and the lock, in source order. The build never fills a gap, so the number of a deleted row stays unused. If you write a number in a row on a point that the lock already numbers, the row's number names the point. The build reports a warning, and the lock's number stays unused. A point that mounting makes, such as C1 to its fitted OL1, has no wire and gets no number (#62).
+- **Terminals.** `[terminals]` lists the terminals that the build picked. The entry of a separate terminal is keyed by the strip and everything the terminal is wired to. Another bare strip is written as its tag. The entry of a wire on a bank is keyed by the bank and the wire's other end. The wire list shows the pick as `TB4:1`.
+- **A locked terminal keeps its number, or a finding says otherwise.** There is one exception. If you leave a `lock-rewired` warning and later draw the old row again, the old row gets the number back. First, each terminal gets the entry with exactly its key. Then the build compares the entries and the terminals that are left. If an entry and a terminal have a device pin in common, and neither has one in common with any other that is left, the terminal keeps the number. The build warns with `lock-rewired`. The warning shows the terminal's number and the entry to write in the lock. Any other entry that is left is `lock-stale`. That warning says that nothing in the drawing matches the entry. Its hint says that a changed row gets another terminal, and how to keep the number. If an error leaves out the wires of a row, the build writes nothing and gives neither warning.
 - **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
 - **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
 - **Locked is not issued.** Every `ferrule build` without errors writes the lock (#72). `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
@@ -684,9 +696,13 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
   - how a catalog entry writes its jumpers and levels;
   - how the parts list shows a strip item that has no part, or a part with no catalog entry.
-- Terminal strips, not built yet. Rows can land on a terminal or bank that they name, and start from it. These parts of sections 2 and 6 are missing:
-  - The build does not pick a terminal, so `TB4` in a row is an error. A wire on a bank has no terminal number, and `TB2[3]` inside a bank is an error. The build does not say that a bank is too small.
-  - The lock and the built project have no list of terminals.
+- Terminal strips, not built yet. Rows can land on a terminal or bank, and start from one that they name. The build picks the terminals that the rows do not name. These parts of sections 2 and 6 are missing:
+  - You cannot choose the bank terminal in a row. `TB2[3]` inside a bank is an error. You can edit the lock.
+  - The built project lists the terminals that the build picked, and no others.
+  - A wire from a bank to a bare strip is keyed by the strip's number, such as `TB2:P TB4:3`. If you change the number of the strip's terminal in the lock, the bank's entry is stale.
+  - If you add a comb beside a bank that is full, the locked wires no longer fit, and the build reports `lock-terminal`.
+  - If you make a bank larger, the terminals after it are renumbered. The numbers in the lock stay the same. If a number is then in another bank, the build reports `lock-terminal`, unless the two banks are joined. Then the wire moves to the other bank without a finding.
+  - A wire from a bank to a bare strip that found no free terminal has no terminal number on the bank.
   - `part=` raises a `TypeError`. There are no catalog entries, jumper bars, amps, or fuse and disconnect terminals.
   - A bond to earth through a bank, such as `PWS1.pin("-", TB1.PE)`, does not work. Write `PWS1.pin("-", PE)`.
   - There is no `.unused()` on a terminal. A terminal with no wires is a spare.
@@ -699,6 +715,13 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - How does a drawing show the bond from neutral to earth on a strip?
   - A dry contact for outside use ends on a terminal that no row starts from. Should that be a `not-started` warning?
   - May strips in two locations have the same tag?
+  - Which wire should a terminal's number follow when a row changes? The build does not choose. Two rows that swap their switches both get new terminals, with two warnings.
+  - In what order should the build pick? It picks left to right, in source order, and it puts two wires on a bank's terminal before it uses the next one.
+  - Should the terminal of a deleted row stay taken? It stays taken, with a warning, until you delete the entry.
+  - Is the form of the lock's entries right? `"TB4 LS1:2 PLC1:X1" = "1"`, and `"TB2:P LS1:1" = "3"` for a bank.
+  - Should a bare `feed(TB4)` be allowed? It is an error.
+  - Two rows from one bank through the same two bare strips must name their terminals. Should the build pick them instead?
+  - What should happen to the bank's end of a wire when a redline moves the strip's terminal? Its entry is stale, because the entry names the strip's number.
 - Later, not now: separators, end covers and end brackets as items of a strip. They would be on the parts list and the strip drawing, with no number.
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.
