@@ -434,10 +434,11 @@ def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
 def on_rail() -> str:
     """Return a panel whose row writes the number 5 on a point of the rail DC_0V.
 
-    The last row joins R1:A1, and so LS1:2, to DC_0V. That shorts R1's coil and
-    bypasses no switch.
+    The last row joins R1:A1, and so LS1:2, to DC_0V. R1 returns to DC_24V, so
+    its coil is between two supplies. The row bypasses no switch.
     """
     text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
+    text = text.replace("pin(Return, DC_0V)", "pin(Return, DC_24V)", 1)
     return text + "    with power(DC_0V): load(R1)\n"
 
 

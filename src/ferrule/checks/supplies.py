@@ -1,0 +1,186 @@
+"""The check for a load that has one supply on both sides."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+from ferrule.checks._common import connection_at, shorted, target_at
+from ferrule.findings import Finding, Level, finding, site
+from ferrule.parts import Load, Part, Through
+from ferrule.project import DeviceRec, py_name
+from ferrule.resolve import Model, is_bond
+
+Nodes = tuple[int, ...]
+
+
+def same_supply(model: Model) -> list[Finding]:
+    """Report each Load or Transform part whose pins all reach one supply, and no other.
+
+    The check counts every contact as closed, and it lets current pass through
+    every other part. So no switch position can put a voltage across a part
+    that it reports. It skips a part when a pin may reach something that the
+    drawing does not show. The finding is a warning when a pin reaches a
+    terminal before it reaches the supply, because the terminal may lead off
+    the drawing.
+    """
+    col = model.collected
+    parts = {
+        (id(rec), name): tuple(col.pin(rec, pin) for pin in part.pin_names)
+        for rec in model.project.devices
+        for name, part in rec.parts.items()
+        if part.role != "Port"
+    }
+    on: dict[int, list[Nodes]] = {}
+    for nodes in [*parts.values(), *(_loose(model, rec) for rec in model.project.devices)]:
+        for node in nodes:
+            on.setdefault(node, []).append(nodes)
+    unsure = _unsure(model)
+    found = []
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if not isinstance(part, Load):
+                continue
+            pins = _needed(model, rec, part)
+            own = parts[id(rec), name]
+            passed: set[int] = set()
+            reached = {_supplies(model, pin, own, on, unsure, passed) for pin in pins}
+            supplies = next(iter(reached), frozenset())
+            if len(pins) < 2 or len(reached) > 1 or len(supplies) != 1:
+                continue
+            point = model.points[next(iter(supplies))]
+            # The earth-rail-circuit error already reports a load on the earth rail.
+            if not set(point.nodes) & col.earth:
+                supply = col.nodes[(point.rails or point.sources)[0]].text
+                level = "error" if passed.isdisjoint(col.terminals) else "warning"
+                found.append(_found(model, rec, name, pins, supply, level))
+    return found
+
+
+def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:
+    """Return the pins that *part* needs, with the Return pins last.
+
+    Earth and shield pins do not count. Nor does an unconnected pin that the
+    device type or the drawing leaves open on purpose.
+    """
+    pins = []
+    for pin in sorted(part.pins, key=lambda p: p.function == "Return"):
+        node = model.collected.pin(rec, pin.name)
+        left_open = node not in model.point_of and (pin.spare or node in model.unused)
+        if pin.function not in ("Earth", "Shield") and not left_open:
+            pins.append(node)
+    return pins
+
+
+def _loose(model: Model, rec: DeviceRec) -> Nodes:
+    """Return the pins of *rec* that the check treats as one more part.
+
+    They are the pins that no part connects to another pin, the Supply pins,
+    and every pin of a Through part that has a Supply pin. The device connects
+    them inside, and its type does not say how. A PLC input reaches the common.
+    The output of an NPN sensor reaches its return.
+    """
+    paired = {
+        pin
+        for part in rec.parts.values()
+        if len(part.pins) > 1 or part.role in ("Source", "Port")
+        for pin in part.pin_names
+    }
+    pins = [p for p in rec.pins.values() if p.function not in ("Earth", "Shield")]
+    if all(p.name in paired for p in pins):
+        return ()
+    fed = {
+        pin
+        for part in rec.parts.values()
+        if isinstance(part, Through)
+        and any(rec.pins[name].function == "Supply" for name in part.pin_names)
+        for pin in part.pin_names
+    }
+    loose = [p for p in pins if p.name not in paired or p.function == "Supply" or p.name in fed]
+    return tuple(model.collected.pin(rec, p.name) for p in loose)
+
+
+def _unsure(model: Model) -> set[int]:
+    """Return the nodes that may connect to anything: cable ports, and the places of mistakes.
+
+    Other checks report those mistakes. They are unresolved and contested pins,
+    the two ends of each left-out connection, and unconnected pins.
+    """
+    col = model.collected
+    unsure = model.unresolved | col.ports
+    for conflict in model.conflicts:
+        unsure |= {conflict.pin, conflict.pin if conflict.asked is None else conflict.asked}
+    wanted = [c for c in col.connections if not is_bond(col, c)]
+    for c in [*wanted, *(c for apart in model.ret_apart for c in apart.connections)]:
+        # The build left this connection out.
+        if c.a not in model.point_of or model.point_of[c.a] != model.point_of.get(c.b):
+            unsure |= {c.a, c.b}
+    spares = set(model.spares)
+    pins = {n.index for n in col.nodes if n.kind == "pin"}
+    open_pins = pins - model.connected - set(model.unused)
+    return unsure | {node for node in open_pins if model.text(node) not in spares}
+
+
+def _supplies(
+    model: Model,
+    start: int,
+    own: Nodes,
+    on: Mapping[int, Sequence[Nodes]],
+    unsure: set[int],
+    passed: set[int],
+) -> frozenset[int]:
+    """Return the points with a source that *start* reaches without passing through *own*.
+
+    The set is empty when *start* may reach anything. The nodes on the way are
+    added to *passed*, but not those of a point with a source.
+    """
+    found: set[int] = set()
+    seen = {start}
+    queue = [start]
+    for node in queue:
+        index = model.point_of.get(node)
+        point = None if index is None else model.points[index]
+        if node in unsure or (point is not None and shorted(model, point)):
+            return frozenset()
+        if point is not None and point.sources:
+            found.add(point.index)
+            continue
+        nodes = (node,) if point is None else point.nodes
+        if unsure.intersection(nodes):
+            return frozenset()
+        seen.update(nodes)
+        passed.update(nodes)
+        for part in (part for n in nodes for part in on.get(n, ()) if part is not own):
+            if len(part) == 1:
+                # Its other side is not in the drawing.
+                return frozenset()
+            queue += [n for n in part if n not in seen]
+            seen.update(part)
+    return frozenset(found)
+
+
+def _found(
+    model: Model, rec: DeviceRec, name: str, pins: Sequence[int], supply: str, level: Level
+) -> Finding:
+    """Return the finding for part *name* of *rec*, at the wire that puts its return on the supply.
+
+    A part with no Return pin has its finding at the wire to its last pin.
+    """
+    tied = ("mount", "jumper", "join")
+    to_last = [c for c in model.connections if pins[-1] in (c.a, c.b)]
+    last = min(to_last, key=lambda c: (c.kind in tied, c.order), default=None)
+    where, change = rec.where, "power()"
+    if last is not None:
+        where = target_at(last.decl) if last.decl is not None else connection_at(last)
+        ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
+        change = ways.get(last.kind, change)
+    loads = [part for part in rec.parts.values() if isinstance(part, Load)]
+    text = py_name(rec.tag) if len(loads) == 1 else rec.part_text(name)
+    if len(pins) == 2:
+        label = f"{text} has {supply} on both sides"
+        hint = f"change {change} so that {text} is between the two sides of its supply"
+    else:
+        label = f"{text} has {supply} on every pin"
+        hint = f"change {change} so that the pins of {text} are on different lines"
+    if level == "warning":
+        hint += "; this is a warning because a terminal may lead off the drawing"
+    return finding("same-supply", site(where, label), hint=hint, level=level)
