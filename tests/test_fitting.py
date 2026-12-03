@@ -758,6 +758,157 @@ def test_a_suppressor_across_a_coil_whose_return_is_pinned(tmp_path: Path) -> No
     assert on["SUP1:2"] == ("DC_0V", {"C1:A2", "SUP1:2"})
 
 
+NO_COIL_WIRE = (
+    TYPES.replace(
+        "MAIN = Location",
+        "@dataclass(kw_only=True)\n"
+        "class SocketRelay(Device):\n"
+        '    coil = Load("A1", Return("A2"))\n'
+        '    contact = Contact(no=("13", "14"))\n'
+        '    face = Attach("A1", "A2", kind="coil")\n'
+        "\n\nMAIN = Location",
+    )
+    + "with MAIN:\n"
+    '    SUP1 = Suppressor("SUP1")\n'
+    '    K1 = SocketRelay("K1", fitted=[SUP1])\n' + RELAY.format(n=1) + 'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        with wire(K1.contact): load(R1)\n"
+)
+
+
+def test_a_fitted_suppressor_does_not_hide_a_coil_with_no_wire(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, NO_COIL_WIRE, "panel.py")
+    line = line_of(NO_COIL_WIRE, "K1 = ")
+    assert [(f.code, f.where.line, f.message) for f in built.findings] == [
+        ("unconnected-pin", line, "K1:A1 is unconnected"),
+        ("unconnected-pin", line, "K1:A2 (Return) is unconnected"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("fitted=[SUP1])", 'fitted=[SUP1]).unused("A1", "A2")'),
+        ('Suppressor("SUP1")', 'Suppressor("SUP1").unused("1", "2")'),
+    ],
+    ids=["host", "suppressor"],
+)
+def test_unused_on_either_device_settles_a_coil_with_no_wire(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    assert NO_COIL_WIRE.count(old) == 1
+    _, built = build_text(tmp_path, NO_COIL_WIRE.replace(old, new), "panel.py")
+    assert built.findings == []
+
+
+FIT_TYPES = TYPES.replace(
+    "MAIN = Location",
+    "@dataclass(kw_only=True)\n"
+    "class Valve(Device):\n"
+    '    coil = Load("1", Return("2"), default=True)\n'
+    '    face = Attach("1", "2", kind="din")\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Cordset(Device):\n"
+    '    core = Through("BN", "1")\n'
+    '    back = Through("2", "BU")\n'
+    '    plug = Attach("1", "2", kind="din", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class JoinedCordset(Device):\n"
+    '    core = Through("BN", "1")\n'
+    '    inner = Through("2i", "BU")\n'
+    '    two = Pin("2")\n'
+    '    tie = Joins("2", "2i")\n'
+    '    plug = Attach("1", "2", kind="din", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Driver(Device):\n"
+    '    plus = Source("P")\n'
+    '    minus = Source("N")\n'
+    '    plug = Attach("P", "N", kind="coil", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class SocketRelay(Device):\n"
+    '    coil = Load("A1", Return("A2"), default=True)\n'
+    '    contact = Contact(no=("11", "14"), nc=("11", "12"))\n'
+    '    base = Attach("A1", "A2", "11", "12", "14", kind="socket")\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Socket(Device):\n"
+    + "".join(f'    p{n} = Pin("{n}")\n' for n in ("A1", "A2", "11", "12", "14"))
+    + '    face = Attach("A1", "A2", "11", "12", "14", kind="socket", plug=True)\n'
+    "\n\nMAIN = Location",
+)
+
+# Drawings with no mistake: a fitted part carries the current, or a pin is spare.
+GOOD_FITS = {
+    "cordset": (
+        '    CS1 = Cordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
+    ),
+    "cordset with a joined pin": (
+        '    CS1 = JoinedCordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
+    ),
+    "coil driver": (
+        '    D1 = Driver("D1")\n'
+        '    C1 = Contactor("C1", fitted=[D1]).unused("poles")\n' + RELAY.format(n=1),
+        "    with power(DC_24V): load(R1)\n",
+    ),
+    "socket, NO side": (
+        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1", fitted=[X1])\n' + RELAY.format(n=1),
+        "    with power(DC_24V, ret=DC_0V): load(K1)\n"
+        "    with power(DC_24V):\n        with wire(K1.contact): load(R1)\n",
+    ),
+    "socket, NC side": (
+        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1", fitted=[X1])\n' + RELAY.format(n=1),
+        "    with power(DC_24V, ret=DC_0V): load(K1)\n"
+        "    with power(DC_24V):\n        with wire(~K1.contact): load(R1)\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", GOOD_FITS)
+def test_a_fitted_part_that_carries_current_or_is_spare(tmp_path: Path, name: str) -> None:
+    devices, rows = GOOD_FITS[name]
+    text = f'{FIT_TYPES}with MAIN:\n{devices}with Sheet("S"):\n{rows}'
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert built.findings == []
+
+
+def test_a_socket_does_not_hide_a_coil_with_no_wire(tmp_path: Path) -> None:
+    devices, rows = GOOD_FITS["socket, NO side"]
+    rows = rows.replace("    with power(DC_24V, ret=DC_0V): load(K1)\n", "")
+    text = f'{FIT_TYPES}with MAIN:\n{devices}with Sheet("S"):\n{rows}'
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.message for f in built.findings if f.code == "unconnected-pin"] == [
+        "K1:A1 is unconnected",
+        "K1:A2 (Return) is unconnected",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("header", "code"),
+    [
+        ('Or(LS1, K1.contact)("3")', "label-point"),
+        ('And(LS1, K1.contact)("3")', "label-point"),
+        ("~Or(LS1, K1.contact)", "nc-point"),
+        ("~And(LS1, K1.contact)", "nc-point"),
+    ],
+)
+def test_a_label_or_a_not_on_a_group_of_contacts(tmp_path: Path, header: str, code: str) -> None:
+    # The mistake is a finding, and the group keeps its wires.
+    rows = "    with power(DC_24V, ret=DC_0V):\n        load(K1.coil)\n"
+    plain = header.lstrip("~").replace('("3")', "")
+    text = NO_COIL_WIRE.replace(
+        "with MAIN:\n", 'with MAIN:\n    LS1 = LimitSwitch("LS1")\n'
+    ).replace("with wire(K1.contact)", f"with wire({plain})")
+    text += rows
+    _, good = build_text(tmp_path, text, "panel.py")
+    assert good.findings == []
+    path = tmp_path / "bad.py"
+    path.write_text(text.replace(f"wire({plain})", f"wire({header})"), encoding="utf-8")
+    bad = ferrule.build(ferrule.record(path))
+    assert [f.code for f in bad.findings] == [code]
+    assert points_of(bad) == points_of(good)
+
+
 def test_a_pin_on_the_suppressor_side_places_the_point(tmp_path: Path) -> None:
     text = SUPPRESSED.replace('Suppressor("SUP1")', 'Suppressor("SUP1").pin("2", DC_0V)').replace(
         ".pin(Return, DC_0V)", ""

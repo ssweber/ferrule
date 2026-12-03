@@ -565,7 +565,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 | Check | Level | Example |
 | --- | --- | --- |
-| Unconnected pin | Error | `PRS4:BU (Return) is unconnected`. Hint: connect it in a row, or declare `PRS4.pin(Return, point)` or `PRS4.unused("BU")` |
+| Unconnected pin | Error | `PRS4:BU (Return) is unconnected`. Hint: connect it in a row, or declare `PRS4.pin(Return, point)` or `PRS4.unused("BU")`. A suppressor fitted on a coil doesn't connect the coil. `.unused()` on the coil or the suppressor settles it |
 | Wire with nothing in its body | Error | Open circuit after `Door` |
 | Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
 | Comment that describes no row | Warning | `comment-dangling`: no row follows the `comment()` at its level |
