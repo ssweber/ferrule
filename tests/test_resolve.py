@@ -49,6 +49,12 @@ from test_build import (
     rows,
     tumbler,
 )
+from test_cables import GOOD as CABLE_GOOD
+from test_cables import JOIN_DRAWINGS as CABLE_JOINS
+from test_cables import MISTAKE_DRAWINGS as CABLE_MISTAKES
+from test_cables import RETURNS as CABLE_RETURNS
+from test_cables import WARNED as CABLE_WARNED
+from test_cables import return_text
 from test_feed import BACKFED as FEED_BACKFED
 from test_feed import BOTH as FEED_BOTH
 from test_feed import FEED_MISTAKES, FEED_TEXTS, LOOPS, MOUNTED_START, loop_text
@@ -140,6 +146,7 @@ def reverse(project: RecordedProject) -> RecordedProject:
     project.sheets.reverse()
     for sheet in project.sheets:
         body(sheet.body)
+    project.cables.reverse()
     project.pin_decls.reverse()
     project.unused_decls.reverse()
     return project
@@ -163,6 +170,7 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
     rng.shuffle(project.sheets)
     for sheet in project.sheets:
         body(sheet.body)
+    rng.shuffle(project.cables)
     rng.shuffle(project.pin_decls)
     rng.shuffle(project.unused_decls)
     return project
@@ -478,6 +486,11 @@ ORDERS = {
     **{f"paths, {name}": text for name, text in PATHS_MEET.items()},
     **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
+    **{f"cable, {name}": text for name, text in CABLE_GOOD.items()},
+    **{f"cable, {name} in error": text for name, text in CABLE_MISTAKES.items()},
+    **{f"cable, joined, {name} in error": text for name, text in CABLE_JOINS.items()},
+    **{f"cable, {name}": case[0] for name, case in CABLE_WARNED.items()},
+    **{f"cable, {name}": return_text(name) for name in CABLE_RETURNS},
 }
 
 
@@ -511,6 +524,12 @@ def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str,
 # allowed meetings.
 MEET_PAST_TERMINALS = {
     "strip, at the coil": [["LS1:2", "LS2:2"]],
+    "cable, or": [["LS1:2", "LS2:2"]],
+    "cable, or of three lines": [[f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")],
+    "cable, group in an And and an Or": [
+        [f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")
+    ],
+    "cable, two paths to one core": [["LS1:2", "LS2:2"]],
     "terminals, branch before": [["LS1:2", "LS2:2"]],
     "terminals, meet after": [["LS1:2", "LS2:2"]],
     "strip, or of two points": [["TS1:2", "TS2:2"]],
@@ -805,7 +824,7 @@ def test_a_fuse_before_a_shared_common(tmp_path: Path) -> None:
     finding = found(built.findings, "rows-joined", path, 116)
     assert finding.level == "error"
     assert finding.problem == (
-        "These rows come from different points, and PLC1:V1 would connect them."
+        "These lines come from different points, and PLC1:V1 would connect them."
     )
     assert "bypassed" not in [f.code for f in built.findings]
 

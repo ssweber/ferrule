@@ -63,7 +63,7 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     ]
     assert [c.tag for c in tumbler.cables] == ["cbl1", "cbl2", "eth1"]
     c1 = tumbler.device("C1")
-    assert c1.location.name == "MainPanel"
+    assert c1.location_name == "MainPanel"
     assert c1.options == {"aux": "NO", "single_phase": False}
     assert [d.tag for d in c1.fitted] == ["OL1"]
     assert tumbler.device("OL1").host is c1
@@ -112,6 +112,7 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
     assert ls3.where.line == 141
     coil, inner = ls3.body
     assert isinstance(coil, Endpoint)
+    assert isinstance(coil.element, Element)
     assert (coil.verb, coil.element.text, coil.element.part) == ("load", "R4.coil", "coil")
     assert isinstance(inner, WireBlock)
     assert [(e.text, e.part, e.labels) for e in elements(inner)] == [
@@ -121,7 +122,9 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
         ("TB4[4]", "[4]", ()),
         ("~TS2", "contact", ()),
     ]
-    assert child(inner, 0, Endpoint).element.text == "R3.call"
+    call = child(inner, 0, Endpoint).element
+    assert isinstance(call, Element)
+    assert call.text == "R3.call"
 
 
 def test_tumbler_named_points(tumbler: ferrule.RecordedProject) -> None:

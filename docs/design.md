@@ -21,7 +21,7 @@ Detail lives in three levels, mirroring pyrung's tags, logic and TagMap:
 | --- | --- | --- |
 | Sheets | `Sheet`, `power` and `wire` blocks: the circuits | Skimming the machine |
 | Declarations | What each device is: type, part, ratings, returns and other pins, factory lead colours, location | Checking a device |
-| Lock | `ferrule.lock`: every wire number, terminal, cable core, gauge and colour, whether derived or edited by hand (section 10) | Building, wiring or redlining the panel |
+| Lock | `ferrule.lock`: every wire number, terminal, gauge and colour, whether derived or edited by hand (section 10) | Building, wiring or redlining the panel |
 
 **Not in scope:** panel layout geometry, wire routing and harnessing inside the panel, free-form drawing, pneumatics, mechanical drawings. Anything can be *connected*; only rows, device blocks and feeders are *drawn* well.
 
@@ -144,7 +144,7 @@ with power(TB1[4], ret=N):          load(M1)
 ```
 
 - **A terminal may stand inside an `Or`,** at the start, in the middle or at the end of a branch: `wire(~STOP, Or(And(START, TB1[4]), And(TB1[3], M1.aux)))`. It is in the branch as it is in a `wire` header, with a wire on each side. When a branch ends at a terminal, the row leaves the `Or` from a part, so that the terminal gets one wire more. If no branch ends at a part, the row leaves from a bank. If there is no bank either, the terminals are wired in a chain, and the row leaves from the one that accepts the most wires. That terminal, and each terminal in the middle of the chain, needs room for three wires. The order of the branches does not change how many wires a named terminal or a bank gets. Two branches that end on one terminal or bank follow the rule for parallel paths. So does a row from the end of the `Or` back onto a terminal that a branch ends on (#96, #99).
-- **Each line has its own terminal.** This works only for lines that have a name. The two lines of a thermocouple cannot pass through terminals yet (section 12). For a three-phase row, name the lines with `as (A, B, C)` and write `feed(TB1[1])` from each one. `power(TB1[1], TB1[2], TB1[3])` starts again with three lines.
+- **Each line has its own terminal.** A row of several lines names one place for each line, in parentheses and in that order: `wire(CB1, (TB1[1], TB1[2], TB2.P))`. A place is a separate terminal, a bank or a cable core, and the places may be on different strips and cables. `TB1[1, 2, 3]` is short for `(TB1[1], TB1[2], TB1[3])`. A range has a `*`: `TB1[*range(1, 4)]`. You can write this in `wire()`, `feed()`, `power()`, `Or` and `And`. Each place follows the same rules as it does in a row of one line. The lines need no name, so a thermocouple's two lines can pass through terminals. End the block with `as (A, B, C)` to name the lines (#103).
 - **`.pin()` and `ret=` may name a terminal or a bank,** as in `R1.pin(Return, TB2.N)`. A `.pin()` or a `ret=` does not feed it, so a row must.
 - **You can pass through a terminal, or end at it and start again.** These two forms build the same wires:
 
@@ -177,7 +177,57 @@ A `feed()` and a `power()` on one part follow these rules:
 
 ### Communications and cables
 
-Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`; which core carries which point is derived and kept in the lock. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
+Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
+
+**A row names the cable core, as it names a terminal** (#101):
+
+```python
+PANEL, FIELD = Location("Panel"), Location("Field")
+CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
+CBL2 = Cable("CBL2", "Motor", cores=[1, 2, 3, "GNYE"], ends=(PANEL, FIELD))
+CBL1 = Cable("CBL1", cores=24, ends=(PANEL, FIELD))        # cores 1 to 24
+
+with FIELD:
+    PRS1 = Prox3W("PRS1").pin(Return, CBL3.BU)
+    MTR1 = Motor("MTR1").pin(Earth, CBL2.GNYE)
+
+with power(DC_0V):    feed(CBL3.BU)
+with power(PE):       feed(CBL2.GNYE)
+with power(DC_24V):
+    with wire(CBL3.BN, PRS1, CBL3.BK):           sense(PLC1.x[1])
+with power(L1, L2, L3):
+    with wire(CB1, M1, OL1, CBL2[1, 2, 3]):      load(MTR1)    # one core for each line
+```
+
+- **A core is one point,** the same as a separate terminal such as `TB4[9]`. A row can pass through it, end on it with `feed()` or start from it. `ret=` and `.pin()` can name it. It follows the rules of a separate terminal, with one difference: any number of wires may connect to a core.
+- **Numbers go in brackets, names get dots, and several names go in parentheses:** `CBL2[1, 2, 3]` and `(CBL3.BN, CBL3.BU, CBL3.BK)`. Both are one core for each line of the row, in that order. If the row has another number of lines, it is a `line-count` error. You can give the cores a name of their own: `LEADS = CBL2[1, 2, 3]`, then `wire(CB1, LEADS)`.
+- **The dot name comes from the marking.** Each character that Python does not allow in a name becomes `_`, so the marking `BU/WH` is `CBL3.BU_WH`. The wire list, the lock and the messages still print `BU/WH`. A marking has no dot name if it starts with a digit (`24V`), would start with `_` (`+24V`), is a Python keyword (`if`) or is the name of something that a cable already has (`tag`). Write it in brackets with quotes: `CBL3["24V"]`. Quotes on any other marking are an error, and the hint shows the dot name: `CBL3.BN` for `CBL3["BN"]`.
+- **The name is the marking on the core.** `cores=24` marks the cores with the numbers 1 to 24. `cores=[...]` lists numbers or text. Each marking is used once in a cable. `CBL1["18"]` does not find the core with the number 18, and the hint says to write `CBL1[18]`.
+- **A return or an earth goes on a core in two steps.** A row feeds the core once: `with power(DC_0V): feed(CBL1[24])`. Each device then names the core, with `ret=CBL1[24]` or `.pin(Return, CBL1[24])`. Any number of devices may name it. One row can feed a plus core and a return core together, and one block can hold several `feed()` lines. The example after this list does both.
+- **Each connection is a line of the wire list:** `24vdc` to `CBL3:BN`, then `CBL3:BN` to `PRS1:BN`. A core that feeds five devices has six lines.
+- **You declare a cable only if the drawing shows it.** Other wiring has no cable.
+- **The build never picks a core.** If no row, `ret=` or `.pin()` names a core of a cable, the cable adds no wires. A later step may pick cores (section 12).
+
+When many cables are of one type, Python's `partial` writes the cores once:
+
+```python
+from functools import partial
+
+ProxCable = partial(Cable, cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
+CBL3, CBL4 = ProxCable("CBL3"), ProxCable("CBL4")
+
+with FIELD:
+    PRS1 = Prox3W("PRS1").pin(Return, CBL3.BU)
+    PRS2 = Prox3W("PRS2").pin(Return, CBL4.BU)
+
+with power(DC_24V, DC_0V):
+    feed((CBL3.BN, CBL3.BU))
+    feed((CBL4.BN, CBL4.BU))
+with power(CBL3.BN):
+    with wire(PRS1, CBL3.BK):                    sense(PLC1.x[1])
+with power(CBL4.BN):
+    with wire(PRS2, CBL4.BK):                    sense(PLC1.x[2])
+```
 
 **Connectors and cordsets.** A port is a connector with numbered pins (an M12 4-pin: 1 +V, 2, 3 0 V, 4). A cordset is a cable whose ends are two ports, and it joins their pins by number: `Cable("cs1", "M12 cordset", ends=(PRS1.m12, DB1.port[1]))`. Plug joins have no wire, number or terminal. A factory-wired part (an M12 distribution block with its homerun) defines its internal joins in its device type, so it fixes which homerun core carries which port pin; the lock can't reassign them. Cores the part provides but nothing uses are spares and need no label. Rows still say what connects to what (`with wire(PRS1): sense(PLC1.x[104])`); the build finds the physical route through plugs, blocks and cores, and reports a row that no route can carry.
 
@@ -466,7 +516,7 @@ Layout is derived from the rows, never from coordinates in the code. The look fo
 - **Symbols belong to parts.** Each part kind maps to one symbol: NO/NC contact, coil, lamp, solenoid, motor, fuse, breaker, overload, transformer, ground, thermocouple, horn. About 15 cover most packages. A symbol set (ANSI first) is a folder of SVGs keyed by part kind.
 - **Some devices are blocks** (`drawn_as="block"`): PLC cards, relay modules, VFDs, power supplies, HMIs.
 - **Rows name their terminals** (section 3, Terminal strips). The renderer draws each terminal on its wire.
-- **Three ways to cross a boundary:** through a terminal on a strip that the row names (`strip`), on a cable core (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, or a new cable); the pick is recorded in the lock. Shop default: motor leads are `direct`.
+- **Three ways to cross a boundary:** through a terminal on a strip that the row names (`strip`), on a cable core that the row names (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, or a new cable); the pick is recorded in the lock. Shop default: motor leads are `direct`.
 - **Cross-references** are computed from sheet and zone, so they can't go stale.
 
 ## 6. Terminal strips: sizes, parts and jumpers
@@ -584,7 +634,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])`, `feed(M1.coil)` |
 | Part type written in a row | Error | `Load(R1)` where the row means `load(R1)`. Hint: in a row, write load(R1) |
-| Line count doesn't match | Error | Two lines into a three-pole starter with a fitted overload: declare `single_phase=True` |
+| Line count doesn't match | Error | Two lines into a three-pole starter with a fitted overload: declare `single_phase=True`. Three lines into `TB1[1]` or `(TB1[1], TB1[2])`: the hint says how many places to add. `(TB1[1], TB1[1], TB1[2])`, which names one place twice. Three lines into `wire(TB1[1], TB1[2], TB1[3])`: the hint says `TB1[1, 2, 3]`. The hint never picks a place. The code is `line-count` |
+| Wrong item in parentheses | Error | A device, a bare strip or cable, a rail or a name that `as` made in `(TB1[1], LS1, TB1[2])`. Parentheses inside parentheses. Several places in `load()`, `sense()`, `ret=` or `.pin()`. The code is the one for that item, such as `bad-item`, `point-in-header`, `bare-strip`, `wrong-verb` or `pin-target` |
 | Bare name with no default | Error | `wire(MTR2)`: write `MTR2.speed`; the message lists the motor's parts |
 | Contact used twice | Error | `M1.aux` in two rows; Options list the aux blocks that fit M1. `FU1` is also used twice when two `feed()` rows name it, or a `feed()` row and a `wire` header do. `feed()` rows from different contactors are allowed (§3) |
 | Rows with different points on one line side | Error | `feed(CR1.contact)` from LS1 and `feed(~CR1.contact)` from LS2 both land on the common, CR1:11. The build leaves out every line-side row there, and reports one finding. It compares the points that the rows start from. The names of the parts do not matter, and neither does the form: `feed()` or a `wire` header. Rows that bring the same point are fine. So are `feed()` rows from different contactors (§3). The code is `rows-joined` (decisions #88 and #90) |
@@ -601,20 +652,23 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Lock entry contradicts the sheets | Error | A hand-set terminal for a pin that is no longer on that point |
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short. Minus outputs of supplies may share a point (next row) |
 | Supplies that share a minus | Info | `PWS2.pin("-", DC_0V)`, where DC_0V is PWS1's minus. A device type marks a minus output with `Source("-", minus=True)`. The code is `shared-minus` |
-| One supply on both sides of a load | Error, or a warning if a pin reaches a terminal | `with power(DC_24V, ret=DC_24V): load(R1)`: "R1 has 24vdc on both sides". Every pin that the Load or Transform part needs reaches the same supply point, through any contacts, fuses and other loads, and reaches no other. It is a warning if a pin reaches a terminal or a bank before it reaches the supply, because a terminal may lead off the drawing. A terminal on the supply itself leaves it an error. The check skips a part that has only one pin, and a load on the earth rail. It also skips a part if one of its pins reaches a cable port, a part with one pin, an unresolved pin, an unconnected pin that has a finding, or an end of a left-out row. The code is `same-supply` |
-| Two circuits on one terminal or bank | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined`. The next row is about switch paths from one wire |
-| Paths from one wire that meet at a terminal or bank | Warning | `2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux`. The build keeps the rows. The message lists the switch contacts and the terminals on each path. That list can show you a wrong terminal number, or a path that skips the stop button. There is one warning for each place. For each contact that feeds the place, it lists at most four paths. The hint says that an `Or` can state one circuit in one row. The code is `paths-meet` (§2, decisions #99) |
-| A terminal or bank that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
+| One supply on both sides of a load | Error, or a warning if a pin reaches a terminal | `with power(DC_24V, ret=DC_24V): load(R1)`: "R1 has 24vdc on both sides". Every pin that the Load or Transform part needs reaches the same supply point, through any contacts, fuses and other loads, and reaches no other. It is a warning if a pin reaches a terminal, a bank or a core before it reaches the supply, because that place may lead off the drawing. A terminal on the supply itself leaves it an error. The check skips a part that has only one pin, and a load on the earth rail. It also skips a part if one of its pins reaches a cable port, a part with one pin, an unresolved pin, an unconnected pin that has a finding, or an end of a left-out row. The code is `same-supply` |
+| Two circuits on one terminal, bank or core | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined`. The next row is about switch paths from one wire |
+| Paths from one wire that meet at a terminal, bank or core | Warning | `2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux`. The build keeps the rows. The message lists the switch contacts and the terminals on each path. That list can show you a wrong terminal number, or a path that skips the stop button. There is one warning for each place. For each contact that feeds the place, it lists at most four paths. The hint says that an `Or` can state one circuit in one row. The code is `paths-meet` (§2, decisions #99) |
+| A terminal, bank or core that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
 | Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`, when its `Terminals` accept two. The code is `terminal-full` |
-| Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, or `TB2[3]` when terminal 3 is inside a bank. The code is `unknown-part` |
+| Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB2[3]` when terminal 3 is inside a bank. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, two entries have it, or a bank's terminal is full. The code is `lock-terminal` |
 | A locked terminal whose wires changed | Warning | `LS1` is renamed, or one wire moves to another pin. The terminal keeps its number, and the hint shows the entry to write. The code is `lock-rewired` |
 | A terminal in the lock that nothing matches | Warning | The row was deleted, or two rows swapped their switches. The build never picks the entry's terminal, and a changed row gets another one. The hint says how to keep the number. The code is `lock-stale` |
 | A mistake in the list of a strip | Error | A `Comb()` that is not between two banks, two banks with one name, `Terminals(0)`. The code is `strip-item`. A bank name that Python cannot use as an attribute, such as `Bank("24V", 2)`, stops the run with the same code |
-| A branch of an `Or` that holds terminals only, when another branch holds a part | Error | `Or(LS1, TB4[1])`: the branch bypasses LS1. The build does not join its end to the others. The code is `bypassed` |
+| A branch of an `Or` that holds terminals only, when another branch holds a part | Error | `Or(LS1, TB4[1])`: the branch bypasses LS1. So does a branch that ends on the place that it starts from, as in `wire(TB4[1], Or(LS1, And(LS2, TB4[1])))`. The build does not join its end to the others. The code is `bypassed` |
 | Two strips with one tag | Error | `Strip("TB1", [...])` in two locations, or with the tag of a device. The code is `duplicate-tag` |
-| A terminal that a row feeds and no row starts from | Warning | `feed(TB4[3])` with no `power(TB4[3])`. The code is `not-started` |
+| A cable and something else with one tag | Error | `Cable("LS1", ...)` and `LimitSwitch("LS1")`, or a strip with terminals, when a row, a `ret=` or a `.pin()` names a core of the cable. The code is `duplicate-tag` |
+| Wrong `cores=` | Error | `cores=0`, `cores=[]`, the same marking twice, or two markings with one dot name, such as `BU/WH` and `BU-WH`. The code is `cable-cores` |
+| Unknown core | Stops the run | `CBL1["18"]` when the marking is the number 18, `CBL3["BN"]` (write `CBL3.BN`), `CBL3.BX`, `CBL3["BN", "BU"]` (write `(CBL3.BN, CBL3.BU)`), a core of a cable with no `cores=`, or a core of a cable between ports. The code is `unknown-part` |
+| A terminal or core that a row feeds and no row starts from | Warning | `feed(TB4[3])` with no `power(TB4[3])`. The code is `not-started` |
 | Too few terminals | Warning | Three rows on the bare strip `TB4` with `Terminals(2)`, or five wires on `Bank("P", 2)`. The code is `strip-too-small` |
 | A bank size that no bar fits | Warning | Not built yet |
 | Name on two points | Error | Two supplies both named 24vdc, or `LS2("0vdc")` in a row on a point that is not 0vdc |
@@ -649,7 +703,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers, the terminal that each row lands on, and cores from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
 
 **Commands.**
 
@@ -676,7 +730,7 @@ The exit code is 0 when there is no error, 1 when there is one, and 2 when the f
 
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
-**The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, cable cores, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
+**The lock.** `ferrule.lock` (TOML, next to the project) holds every assignment the build makes or a person sets: wire numbers, terminal positions, gauges, colours, crossing routes. Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
 
 ```toml
 [numbers]
@@ -717,12 +771,11 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - If you make a bank larger, the terminals after it are renumbered. The numbers in the lock stay the same. If a number is then in another bank, the build reports `lock-terminal`, unless the two banks are joined. Then the wire moves to the other bank without a finding.
   - A wire from a bank to a bare strip that found no free terminal has no terminal number on the bank.
   - `part=` raises a `TypeError`. There are no catalog entries, jumper bars, amps, or fuse and disconnect terminals.
-  - A bond to earth through a bank, such as `PWS1.pin("-", TB1.PE)`, does not work. Write `PWS1.pin("-", PE)`.
+  - A bond to earth through a bank or a core, such as `PWS1.pin("-", TB1.PE)`, does not work. Write `PWS1.pin("-", PE)`.
   - There is no `.unused()` on a terminal. A terminal with no wires is a spare.
-  - A row of several lines that have no name cannot pass through terminals. A thermocouple's two lines are one case.
+  - A bare strip cannot stand in parentheses. Name the terminals.
   - Some rows that bring one circuit get a false `rows-joined`. For example, two fuses land on a bank each and meet at a coil, and both banks then feed a third bank.
 - Terminal strips, questions for Sam:
-  - How should a row with several lines, such as a thermocouple's, pass through terminals? One `wire` header could name several terminals.
   - May a row from each of two supplies' minus outputs land on one bank? It is a `rows-joined` error today. Pin the second supply to the bank with `PWS2.pin("-", TB2.N)` instead.
   - May two contactors, such as forward and reverse, meet on the motor terminals? That is an error, although #90 allows it at other parts.
   - How does a drawing show the bond from neutral to earth on a strip?
@@ -735,6 +788,16 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - Should a bare `feed(TB4)` be allowed? It is an error.
   - Two rows from one bank through the same two bare strips must name their terminals. Should the build pick them instead?
   - What should happen to the bank's end of a wire when a redline moves the strip's terminal? Its entry is stale, because the entry names the strip's number.
+- Cable cores (#101), not built yet:
+  - A shield is not a core, and no wire ends on one.
+  - A core that no row names has no finding and no `.unused()`.
+  - The wire list does not show the colour of a core, except where the colour is its marking.
+  - A cordset, or any cable between two ports, has no cores that a row can name.
+  - The build does not derive cores, and the lock does not hold them.
+  - A cable has no gauge.
+  - Two contactors that reverse a motor cannot both land on its cable, as in `feed(CBL2[1, 2, 3])` and `feed(CBL2[3, 2, 1])`. It is a `rows-joined` error (#93). End both rows on the overload with `feed(OL1.poles)`, and run the cable from there.
+  - Nothing checks that the devices on a core are at the locations in `ends=`.
+  - WireViz output is not built.
 - Shared minus (#97), limits:
   - A supply whose minus is tied with a `.pin()` has two limits. A row may not start from that minus, as in `power(PWS2.neg)`. A `.pin()` may not give it a name, as in `R3.pin(Return, PWS2.neg("0vdc"))`. Either one makes the tie a `pin-two-points` error. Use the other supply's name. `ret=` is not affected.
   - A supply with its plus and its minus both bonded to earth gets only notes. Both can be bonds, as in `PWS1.pin("-", PE).pin("+", PE)`, or the minus can be shared with one that is bonded.

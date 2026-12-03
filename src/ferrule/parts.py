@@ -355,8 +355,13 @@ class Terminal(Part):
 
     role = "Terminal"
 
-    def __init__(self, name: str) -> None:
-        super().__init__([Pin(name)], symbol="terminal", default=False)
+    def __init__(self, name: PinLike) -> None:
+        pin = name if isinstance(name, Pin) else Pin(name)
+        super().__init__([pin], symbol="terminal", default=False)
+
+
+class Core(Terminal):
+    """One core of a cable. It follows the rules of a separate terminal. A `Cable` makes these."""
 
 
 class Attach:

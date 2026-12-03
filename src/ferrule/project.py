@@ -9,7 +9,7 @@ wires: that is the build's job.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -35,6 +35,18 @@ def part_name(tag: str, part: str) -> str:
     return py_name(tag) + (part if part.startswith("[") else f".{part}")
 
 
+def lines_text(names: Sequence[str]) -> str:
+    """Return how a row writes the places *names*, one for each line.
+
+    Numbers of one strip or cable are `TB1[1, 2]`. Others are `(TB1[1], CBL3.BN)`.
+    """
+    numbered = [re.fullmatch(r"(\w+)\[(\d+)\]", name) for name in names]
+    owners = {m[1] if m else None for m in numbered}
+    if len(names) > 1 and len(owners) == 1 and None not in owners:
+        return f"{names[0].split('[')[0]}[{', '.join(m[2] for m in numbered if m)}]"
+    return names[0] if len(names) == 1 else f"({', '.join(names)})"
+
+
 @dataclass(eq=False)
 class DeviceRec:
     """One declared device: its type's pins and parts, and what the declaration said.
@@ -49,7 +61,8 @@ class DeviceRec:
     The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor.
+    type is a contactor. The record of a strip or a cable is a DeviceRec too.
+    Its parts are terminals or cores, and the `location` of a cable is None.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the
@@ -70,7 +83,7 @@ class DeviceRec:
     type: str
     description: str | None
     part: str | None
-    location: Location
+    location: Location | None
     options: dict[str, Any]
     pins: dict[str, Pin]
     parts: dict[str, Part]
@@ -102,6 +115,11 @@ class DeviceRec:
         nothing on a device with two hosts.
         """
         return self.hosts[0] if len(self.hosts) == 1 else None
+
+    @property
+    def location_name(self) -> str:
+        """The name of the location. It is empty for a cable."""
+        return self.location.name if self.location is not None else ""
 
     @property
     def separate(self) -> list[int]:
@@ -165,6 +183,24 @@ class Element:
 
 
 @dataclass(eq=False)
+class Lines:
+    """Several places that a row names in parentheses, one for each line: `(TB1[1], TB1[2])`.
+
+    A place is a core, a separate terminal or a bank. `where` is where the
+    row writes the parentheses. `reported` is True when a finding says that
+    the row may not write them there, or that one of the items is not a
+    place. `places` then also holds the devices among the items.
+    """
+
+    places: list[Element]
+    where: Where
+    reported: bool = False
+
+    def __repr__(self) -> str:
+        return f"Lines({', '.join(el.text for el in self.places)})"
+
+
+@dataclass(eq=False)
 class Point:
     """The end of a wire, named by `with wire(...) as NAME`.
 
@@ -213,7 +249,7 @@ class Endpoint:
     """`load(...)`, `sense(...)` or `feed(...)`: where a row ends."""
 
     verb: Literal["load", "sense", "feed"]
-    element: Element
+    element: Element | Lines
     where: Where
     seq: int
     comment: str | None = None
@@ -227,7 +263,7 @@ class WireBlock:
     no `as` has none.
     """
 
-    header: list[Element | Or | And]
+    header: list[Element | Lines | Or | And]
     where: Where
     seq: int
     comment: str | None = None
@@ -245,7 +281,7 @@ class PowerBlock:
     and a finding says so.
     """
 
-    sources: list[Rail | Point | Element]
+    sources: list[Rail | Point | Element | Lines]
     where: Where
     seq: int
     comment: str | None = None

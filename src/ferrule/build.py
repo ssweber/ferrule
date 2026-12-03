@@ -112,7 +112,7 @@ def built_project(model: Model) -> BuiltProject:
                 type=rec.type,
                 description=rec.description,
                 part=rec.part,
-                location=rec.location.name,
+                location=rec.location_name,
                 host=hosts[0] if len(hosts) == 1 else None,
                 hosts=hosts,
                 parts=parts,

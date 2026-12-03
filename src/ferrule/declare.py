@@ -6,21 +6,26 @@ project records.
 
 from __future__ import annotations
 
+import json
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
+from keyword import iskeyword
+from typing import Any, ClassVar, NoReturn, Self, overload
 
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, to_element
 from ferrule.findings import RecordError, UnknownName, Where, site
-from ferrule.parts import Terminal
+from ferrule.parts import Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
     DeviceRec,
     Element,
     Numbering,
     RecordedProject,
+    lines_text,
     misused_point,
+    part_name,
     py_name,
 )
 
@@ -171,23 +176,116 @@ class TerminalRef(Ref):
     """One terminal or bank, as a row names it: `TB4[9]` or `TB2.P`."""
 
     __slots__ = ()
+    kind: ClassVar[str] = "terminal"
 
     def __call__(self, labels: object) -> Ref:
-        misused_point(self.text, "terminal", labels)
+        misused_point(self.text, self.kind, labels)
         return self
 
     def __invert__(self) -> Ref:
-        misused_point(self.text, "terminal", None)
+        misused_point(self.text, self.kind, None)
         return self
 
 
-class Strip:
+class CoreRef(TerminalRef):
+    """One core of a cable, as a row names it: `CBL3.BN` or `CBL1[18]`."""
+
+    __slots__ = ()
+    kind = "core"
+
+
+class Places:
+    """The names of terminals or cores, which a strip and a cable read in the same way.
+
+    `_keys` holds the part of each number, marking and bank. A row writes a
+    part such as "[7]" in brackets, and one such as "BN" after a dot.
+    """
+
+    tag: str
+    _rec: DeviceRec
+    _keys: dict[int | str, str]
+    _ref: ClassVar[type[TerminalRef]] = TerminalRef
+
+    def __getattr__(self, name: str) -> Ref:
+        if name.startswith("_") or "_rec" not in self.__dict__:
+            raise AttributeError(name)
+        if name in self._rec.parts:
+            return self._ref(self, name)
+        self._unknown(f".{name}", where())
+
+    @overload
+    def __getitem__(self, number: int | str) -> Ref: ...
+    @overload
+    def __getitem__(self, number: tuple[int, ...]) -> tuple[Ref, ...]: ...
+    def __getitem__(self, number: Any) -> Any:
+        if isinstance(number, tuple) and all(type(n) is int for n in number):
+            keys = [self._keys.get(n, "") for n in number]
+            if all(key in self._rec.parts for key in keys):
+                return tuple(self._ref(self, key) for key in keys)
+        elif type(number) in (int, str):
+            key = self._keys.get(number, "")
+            if key in self._rec.parts and key.startswith("["):
+                return self._ref(self, key)
+        self._wrong(number)
+
+    def _wrong(self, item: object) -> NoReturn:
+        """Raise the error for *item*, which a row wrote in brackets."""
+        listed: list[object] = [item]
+        if isinstance(item, list | tuple | range | slice):
+            listed = [] if isinstance(item, slice) else list(item)
+        parts, kind = self._rec.parts, self._ref.kind
+        # A name may be written in the wrong way, such as "18" for 18.
+        found = {key: key for key in parts}
+        found |= {str(marking): key for marking, key in self._keys.items() if key in parts}
+        keys = list(dict.fromkeys(found[str(i)] for i in listed if str(i) in found))
+        hint = self._use("" if len(listed) == 1 else " for each line, in parentheses")
+        if keys and len(keys) == len(listed):
+            hint = f"write {lines_text([part_name(self.tag, key) for key in keys])}"
+        if isinstance(item, list | range | slice):
+            label = f"names several {kind}s in one item"
+            raise UnknownName("unknown-part", where(), label, hint)
+        missing = [i for i in listed if str(i) not in found]
+        shown = ", ".join(repr(i) for i in (missing[:1] or listed))
+        self._unknown(f"[{shown}]", where(), hint)
+
+    def _unknown(self, text: str, at: Where, hint: str = "") -> NoReturn:
+        label = f"{self.tag} has no {py_name(self.tag)}{text}"
+        raise UnknownName("unknown-part", at, label, hint or self._use())
+
+    def _use(self, each: str = "") -> str:
+        raise NotImplementedError
+
+    def __call__(self, labels: object) -> Self:
+        misused_point(py_name(self.tag), self._ref.kind, labels)
+        return self
+
+    def __invert__(self) -> Self:
+        misused_point(py_name(self.tag), self._ref.kind, None)
+        return self
+
+
+def dot_name(owner: object, marking: str) -> str | None:
+    """Return the name that a row writes after a dot for *marking*, such as BU_WH for BU/WH.
+
+    It is None when Python cannot read that name from *owner*. A row then
+    writes the marking in brackets.
+    """
+    # Python normalizes the names in a file in this way.
+    text = unicodedata.normalize("NFKC", marking)
+    name = "".join(c if f"_{c}".isidentifier() else "_" for c in text)
+    if name.startswith("_") or not name.isidentifier() or iskeyword(name) or hasattr(owner, name):
+        return None
+    return name
+
+
+class Strip(Places):
     """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
 
     Terminals are numbered left to right, in the order of the list. `TB2.P`
-    is a bank, and `TB2[7]` is one terminal. Each is one point. In a row, a
-    bare `TB2` is a separate terminal that the build picks. A strip with no
-    list has a name and a location only.
+    is a bank, and `TB2[7]` is one terminal. Each is one point. `TB2[7, 8]`
+    is short for the tuple `(TB2[7], TB2[8])`. In a row, a bare `TB2` is a
+    separate terminal that the build picks. A strip with no list has a name
+    and a location only.
     """
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
@@ -216,6 +314,8 @@ class Strip:
         self._combs: list[tuple[str, str]] = []
         self._wires: dict[int, int] = {}
         parts = self._read(project, items)
+        self._keys = {name: name for name, _ in self._banks}
+        self._keys |= {int(key[1:-1]): key for key in parts if key.startswith("[")}
         self._rec = DeviceRec(
             tag=tag,
             type="Strip",
@@ -297,32 +397,19 @@ class Strip:
         self._combs = [pair for pair in self._combs if set(pair) <= parts.keys()]
         return parts
 
-    def __getitem__(self, number: int) -> Ref:
-        key = f"[{number}]"
-        if type(number) is int and key in self._rec.parts:
-            return TerminalRef(self, key)
-        bank = next((name for name, spots in self._banks if number in spots), None)
-        if bank is not None:
-            raise UnknownName(
-                "unknown-part",
-                where(),
-                f"terminal {number} is in the bank {bank}",
-                f"write {py_name(self.tag)}.{bank}; the build picks a terminal of the bank",
-            )
-        self._unknown(f"[{number!r}]", where())
+    def _wrong(self, item: object) -> NoReturn:
+        for number in item if isinstance(item, tuple) else [item]:
+            bank = next((name for name, spots in self._banks if number in spots), None)
+            if bank is not None:
+                raise UnknownName(
+                    "unknown-part",
+                    where(),
+                    f"terminal {number} is in the bank {bank}",
+                    f"write {py_name(self.tag)}.{bank}; the build picks a terminal of the bank",
+                )
+        super()._wrong(item)
 
-    def __getattr__(self, name: str) -> Ref:
-        if name.startswith("_") or "_rec" not in self.__dict__:
-            raise AttributeError(name)
-        if name in self._rec.parts:
-            return TerminalRef(self, name)
-        self._unknown(f".{name}", where())
-
-    def _unknown(self, text: str, at: Where) -> NoReturn:
-        name = py_name(self.tag)
-        raise UnknownName("unknown-part", at, f"{self.tag} has no {name}{text}", self._use())
-
-    def _use(self) -> str:
+    def _use(self, each: str = "") -> str:
         """Return what to write in place of a name that the strip does not have."""
         name = py_name(self.tag)
         if not self._rec.parts:
@@ -333,15 +420,7 @@ class Strip:
             # Several Terminals() items can leave a gap that a bank fills.
             last = f" to {name}{numbers[-1]}" if len(numbers) > 1 else ""
             runs.append(f"{name}{numbers[0]}{last}")
-        return f"name one terminal or bank: {', '.join(runs)}"
-
-    def __call__(self, labels: object) -> Strip:
-        misused_point(py_name(self.tag), "terminal", labels)
-        return self
-
-    def __invert__(self) -> Strip:
-        misused_point(py_name(self.tag), "terminal", None)
-        return self
+        return f"name one terminal or bank{each}: {', '.join(runs)}"
 
     def __repr__(self) -> str:
         return f"Strip({self.tag!r})"
@@ -351,13 +430,19 @@ def _bank_name(name: object) -> bool:
     return isinstance(name, str) and name.isidentifier() and not name.startswith("_")
 
 
-class Cable:
+class Cable(Places):
     """A multi-core cable between two locations, or a comms link between two ports.
 
+    `cores` is how many cores the cable has, or a list of their markings.
+    `cores=24` marks them 1 to 24. In a row, `CBL1[18]` names a core with a
+    number, and `CBL3.BN` names a core with a name. `CBL2[1, 2, 3]` is short
+    for the tuple `(CBL2[1], CBL2[2], CBL2[3])`.
     `ends` is two Locations (`ends=(MAIN, MACH)`) or two ports
     (`ends=(PLC1.ethernet, HMI1.ethernet)`). `shield` is the Location where
     a shield's drain is grounded.
     """
+
+    _ref = CoreRef
 
     def __init__(
         self,
@@ -365,7 +450,7 @@ class Cable:
         description: str | None = None,
         /,
         *,
-        cores: int | None = None,
+        cores: int | Sequence[int | str] | None = None,
         ends: tuple[Any, ...] = (),
         shield: Location | None = None,
     ) -> None:
@@ -379,7 +464,7 @@ class Cable:
             project.report(
                 "cable-in-location",
                 site(self.where, f"inside the Location block for {project._locations[-1].name}"),
-                hint="declare it after the Location blocks; its ends= say where it runs",
+                hint="declare it before or after the Location blocks; its ends= say where it runs",
             )
         self.ends: tuple[Location, Location] | tuple[Element, Element] | None = _ends(self, ends)
         for other in project.cables:
@@ -393,6 +478,82 @@ class Cable:
                 )
                 break
         project.cables.append(self)
+        self._keys: dict[int | str, str] = {}
+        pins = self._read(project)
+        self._rec = DeviceRec(
+            tag=tag,
+            type="Cable",
+            description=description,
+            part=None,
+            location=None,
+            options={},
+            pins=pins,
+            parts={name: Core(pin) for name, pin in pins.items()},
+            leads={},
+            links=(),
+            drawn_as=None,
+            where=self.where,
+        )
+
+    def _read(self, project: RecordedProject) -> dict[str, Pin]:
+        """Return a pin for each core, by how a row names it: "[18]", "BN" or '["24V"]'."""
+
+        def wrong(label: str, hint: str) -> None:
+            project.report("cable-cores", site(self.where, label, "cores="), hint=hint)
+
+        cores = self.cores
+        if cores is None:
+            return {}
+        if type(cores) is int and cores > 0:
+            cores = range(1, cores + 1)
+        elif not isinstance(cores, Sequence) or isinstance(cores, str) or not cores:
+            wrong(
+                f"{cores!r} is not a number of cores or a list of them",
+                'write how many cores the cable has, or list their markings: cores=["BN", "BU"]',
+            )
+            return {}
+        pins: dict[str, Pin] = {}
+        for core in cores:
+            if type(core) is not int and not (isinstance(core, str) and core.strip()):
+                wrong(f"{core!r} is not a marking", "write each marking as a number or a string")
+                continue
+            name = dot_name(self, core) if isinstance(core, str) else None
+            # A marking is written as a drawing file writes it, so that a hint can be pasted.
+            key = name or f"[{json.dumps(core, ensure_ascii=False)}]"
+            if any(pin.label == str(core) for pin in pins.values()):
+                wrong(f"two cores are marked {core}", "give each core its own marking")
+            elif key in pins:
+                both = f"{pins[key].label} and {core}"
+                wrong(f"{both} would both be {part_name(self.tag, key)}", "change one marking")
+            else:
+                self._keys[core] = key
+                pins[key] = Pin(key, label=str(core))
+        return {} if self._is_link() else pins
+
+    def _is_link(self) -> bool:
+        return self.ends is not None and not isinstance(self.ends[0], Location)
+
+    def _use(self, each: str = "") -> str:
+        """Return what to write in place of the bare cable, or of a core that it does not have."""
+        if self._is_link():
+            return (
+                "use a cable between two Locations, because the cores of a link between ports "
+                "have no names"
+            )
+        names = [part_name(self.tag, key) for key in self._rec.pins]
+        if not names:
+            return "give the cable its cores, such as cores=4"
+        if isinstance(self.cores, int) and len(names) > 1:
+            return f"name one core{each}: {names[0]} to {names[-1]}"
+        return f"name one core{each}: {', '.join(names)}"
+
+    def _bare(self, verb: str, other: str) -> str:
+        """Return the hint for the bare cable in *verb*, which accepts *other* too."""
+        if self._is_link():
+            return f"rows do not name the cores of a link between ports; {other}"
+        if verb in ("load", "sense") and self._rec.pins:
+            return "end the row on a core with feed(); " + self._use()
+        return self._use()
 
     def __repr__(self) -> str:
         return f"Cable({self.tag!r})"

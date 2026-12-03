@@ -911,10 +911,10 @@ def test_rows_with_two_points_on_one_line_side(tmp_path: Path, text: str, pin: s
     joined = built.findings[0]
     assert joined.level == "error"
     assert joined.problem == (
-        f"These rows come from different points, and {pin} would connect them."
+        f"These lines come from different points, and {pin} would connect them."
     )
     assert joined.hint == (
-        "start these rows from one point, or use a part with a line side of its own"
+        "start these lines from one point, or use a part with a line side of its own"
     )
     lines = [f.where.line for f in joined.frames]
     assert len(lines) == 2
@@ -999,7 +999,7 @@ def test_plc_outputs_that_share_a_supply_terminal(tmp_path: Path, one: bool) -> 
     _, built = build_text(tmp_path, text, "panel.py")
     joined = [f.problem for f in built.findings if f.code == "rows-joined"]
     expected = (
-        [] if one else ["These rows come from different points, and PLC1:V1 would connect them."]
+        [] if one else ["These lines come from different points, and PLC1:V1 would connect them."]
     )
     assert joined == expected
 

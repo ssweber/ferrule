@@ -20,8 +20,8 @@ def same_supply(model: Model) -> list[Finding]:
     every other part. So no switch position can put a voltage across a part
     that it reports. It skips a part when a pin may reach something that the
     drawing does not show. The finding is a warning when a pin reaches a
-    terminal before it reaches the supply, because the terminal may lead off
-    the drawing.
+    terminal or core before it reaches the supply, because that place may lead
+    off the drawing.
     """
     col = model.collected
     parts = {
@@ -182,5 +182,5 @@ def _found(
         label = f"{text} has {supply} on every pin"
         hint = f"change {change} so that the pins of {text} are on different lines"
     if level == "warning":
-        hint += "; this is a warning because a terminal may lead off the drawing"
+        hint += "; this is a warning because a terminal or core may lead off the drawing"
     return finding("same-supply", site(where, label), hint=hint, level=level)

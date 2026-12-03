@@ -503,7 +503,7 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
     pins = TWO_CIRCUITS[name][2]
     assert joined.code == "rows-joined"
     assert joined.problem == (
-        f"These rows come from different points, and {pins} would connect them."
+        f"These lines come from different points, and {pins} would connect them."
     )
     assert len(joined.frames) == 2
     # The build leaves the rows out, so no point has two rails.
@@ -615,7 +615,7 @@ MISTAKES = {
         "line-count",
         9,
         "TB[1]",
-        "as (A, B, C)",
+        "the row has 3 lines, and this is 1 place: TB[1]. Add 2",
     ),
     "bare strip of banks": (
         f'TB = Strip("TB", [Bank("P", 2)])\n{LS1}\n{R1N}',
@@ -738,7 +738,7 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
     [
         ("TB[14]", "TB has no TB[14]", "TB[11] to TB[13]"),
         ("TB[0]", "TB has no TB[0]", "TB.P, TB.N"),
-        ("TB['P']", "TB has no TB['P']", "TB.P, TB.N"),
+        ("TB['P']", "TB has no TB['P']", "write TB.P"),
         ("TB.Q", "TB has no TB.Q", "TB.P, TB.N"),
         ("TB[7]", "terminal 7 is in the bank N", "write TB.N"),
         ('T2 = Strip("T2"); T2[1]', "T2 has no T2[1]", 'Strip("T2", [Terminals(10)])'),

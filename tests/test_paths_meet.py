@@ -235,7 +235,7 @@ def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> N
     assert [caret_text(meet, n) for n in range(2)] == ["TB1[4]", "TB1[4]"]
     assert meet.hint == (
         "if these are one circuit, an Or can state it in one row. If not, land the rows on "
-        "terminals that nothing joins"
+        "terminals or cores that nothing joins"
     )
 
 

@@ -413,7 +413,7 @@ def test_a_load_that_reaches_a_terminal_has_a_warning(
     found = [f for f in built.findings if f.level != "info"]
     assert [(f.code, f.level, f.message) for f in found] == [("same-supply", "warning", label)]
     assert caret_text(found[0]) == caret
-    why = "; this is a warning because a terminal may lead off the drawing"
+    why = "; this is a warning because a terminal or core may lead off the drawing"
     assert found[0].hint.endswith(why)
 
 
