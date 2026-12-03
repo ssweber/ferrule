@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Set
 from dataclasses import dataclass
 
@@ -413,21 +414,26 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             if a.where is not None and a.circuit not in seen:
                 seen.add(a.circuit)
                 frames[a.row] = a.where
-    pin = model.text(min((c.b for m, _ in meets for c in m.rows), key=lambda n: nodes[n].key))
-    problem = f"These rows come from different points, and {pin} would connect them."
-    if len(frames) == 1:
+    on = {c.b for m, _ in meets for c in m.rows}
+    pin = model.text(min(on, key=lambda n: nodes[n].key))
+    terminals = on & model.collected.terminals
+    fix = "use a part with a line side of its own"
+    if terminals:
+        # Lines that land on several terminals meet through a comb or a row between them.
+        # Sorted by name, with numbers in order, so that the declarations change nothing.
+        def parts(text: str) -> list[int | str]:
+            return [int(t) if t.isdecimal() else t for t in re.split(r"(\d+)", text)]
+
+        pin = joined(sorted((model.text(n) for n in terminals), key=parts))
+        fix = "land them on terminals or cores that nothing joins"
+    problem = f"These lines come from different points, and {pin} would connect them."
+    if len(frames) == 1 and not terminals:
         source = min((o.node for m, _ in meets for o in m.others), key=lambda n: nodes[n].key)
         problem = (
             f"This row comes from another point than {model.text(source)}, and {pin} would "
             "connect them."
         )
-    hint = "start these rows from one point, or use a part with a line side of its own"
-    on = {c.b for m, _ in meets for c in m.rows} & model.collected.terminals
-    if on:
-        # Rows that land on several terminals meet through a comb or a row between them.
-        names = joined([model.text(n) for n in sorted(on, key=lambda n: nodes[n].key)])
-        problem = f"These rows come from different points, and {names} would connect them."
-        hint = "start these rows from one point, or land them on terminals that nothing joins"
+    hint = f"start these lines from one point, or {fix}"
     return finding("rows-joined", *sorted(frames.values(), key=_spot), problem=problem, hint=hint)
 
 
@@ -450,7 +456,7 @@ def paths_meet(model: Model) -> list[Finding]:
         problem = f"{count} paths from {meet.name} lead to {to}: {' / '.join(sorted(texts))}"
         hint = (
             "if these are one circuit, an Or can state it in one row. If not, land the rows on "
-            "terminals that nothing joins"
+            "terminals or cores that nothing joins"
         )
         frames = sorted({c.where for c in meet.rows}, key=_spot)
         found.append(finding("paths-meet", *frames, problem=problem, hint=hint, level="warning"))
@@ -496,7 +502,7 @@ def fitted_location(model: Model) -> list[Finding]:
     held = model.collected.fits
     for rec in model.project.devices:
         hosts = rec.hosts if id(rec) in held else []
-        places = list(dict.fromkeys(host.location.name for host in hosts))
+        places = list(dict.fromkeys(host.location_name for host in hosts))
         tags = joined([host.tag for host in hosts])
         if len(places) > 1:
             found.append(
@@ -504,7 +510,7 @@ def fitted_location(model: Model) -> list[Finding]:
                     "fitted-location",
                     *(site(host.where, token=f'"{host.tag}"') for host in hosts),
                     problem=f"{rec.tag} is fitted to "
-                    + joined([f"{host.tag} in {host.location.name}" for host in hosts])
+                    + joined([f"{host.tag} in {host.location_name}" for host in hosts])
                     + ", and it can be in one place only.",
                     hint=f"declare {tags} in the same Location block",
                 )

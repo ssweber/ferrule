@@ -61,7 +61,7 @@ from ferrule.project import (
 )
 
 if TYPE_CHECKING:
-    from ferrule.declare import Strip
+    from ferrule.declare import Places
     from ferrule.view import DeviceView
 
 ROLES: dict[Verb, tuple[str, ...]] = {
@@ -103,7 +103,7 @@ class Ref:
 
     def __init__(
         self,
-        device: Device | Strip,
+        device: Device | Places,
         part: str | None,
         labels: tuple[str, ...] = (),
         nc: bool = False,
@@ -719,7 +719,7 @@ def _written(item: Any) -> str:
 
 
 def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
-    from ferrule.declare import Rail
+    from ferrule.declare import Cable, Rail
     from ferrule.project import Point
 
     if isinstance(target, Rail | Point):
@@ -732,16 +732,49 @@ def _pin_target(project: RecordedProject, target: Any, at: Where) -> Any:
         if role == "Terminal":
             # A finding about the terminal points here, not at `DC_0V = TB2.N`.
             return replace(el, where=at)
-    project.report(
-        "pin-target",
-        site(at, "not a point"),
-        hint="give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
-        "or a point named with `as NAME`",
+    hint = (
+        "give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
+        "a cable core, or a point named with `as NAME`"
     )
+    label = "not a point"
+    if isinstance(target, Cable):
+        hint = target._bare("pin", hint)
+    elif isinstance(target, tuple | list) and target:
+        label = "parentheses or brackets, and .pin() accepts one point"
+        points = dict.fromkeys(_describe(item) for item in _flat(target) if is_point(item))
+        if points:
+            hint = f"write {' or '.join(points)}"
+    project.report("pin-target", site(at, label), hint=hint)
     return None
 
 
+def _flat(items: Sequence[Any]) -> list[Any]:
+    """Return *items* with the items of each tuple or list in its place."""
+    found: list[Any] = []
+    for item in items:
+        found += _flat(item) if isinstance(item, tuple | list) else [item]
+    return found
+
+
+def is_point(item: object) -> bool:
+    """Say whether `ret=` and `.pin()` accept *item* as a point."""
+    from ferrule.declare import Rail
+    from ferrule.project import Point
+
+    if isinstance(item, Ref | Device):
+        el = to_element(item, "power")
+        return el.part is not None and el.device.parts[el.part].role in ("Source", "Terminal")
+    return isinstance(item, Rail | Point)
+
+
 def _describe(item: Any) -> str:
+    from ferrule.declare import Rail
+    from ferrule.project import Point
+
+    if isinstance(item, Rail):
+        return item.name
+    if isinstance(item, Point):
+        return item.name or "a named point"
     if isinstance(item, Ref):
         return item.text
     if isinstance(item, Device):

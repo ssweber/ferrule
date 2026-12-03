@@ -58,6 +58,21 @@ class _Source:
     calls_at: defaultdict[int, list[ast.Call]] = field(default_factory=_by_line)
 
 
+@dataclass(frozen=True)
+class Written:
+    """How a call writes one argument, and where.
+
+    `text` is the source text on one line. `text` and `at` are None when the
+    source can't be read. `items` holds the items of an argument that the
+    call writes as a tuple. For `CBL2[1, 2, 3]` it holds the place of each
+    number, with no text.
+    """
+
+    text: str | None = None
+    at: Where | None = None
+    items: tuple[Written, ...] = ()
+
+
 def with_target(project: RecordedProject, frame: FrameType) -> ast.expr | None | object:
     """Return the `as` target of the `with` item running in *frame*.
 
@@ -82,9 +97,7 @@ def with_target(project: RecordedProject, frame: FrameType) -> ast.expr | None |
     return item.optional_vars
 
 
-def call_args(
-    project: RecordedProject, frame: FrameType, name: str
-) -> list[tuple[str, Where]] | None:
+def call_args(project: RecordedProject, frame: FrameType, name: str) -> list[Written] | None:
     """Return the source text and place of each positional argument of the call in *frame*.
 
     *name* is the function's name, used to match on the line when positions
@@ -103,7 +116,7 @@ def call_args(
 
 def call_keyword(
     project: RecordedProject, frame: FrameType, name: str, keyword: str
-) -> tuple[str, Where] | None:
+) -> Written | None:
     """Return the source text and place of the *keyword* argument of the call in *frame*.
 
     Return None when the call can't be found or does not write *keyword*.
@@ -118,11 +131,16 @@ def call_keyword(
     return None
 
 
-def _written_at(source: _Source, file: str, arg: ast.expr) -> tuple[str, Where]:
+def _written_at(source: _Source, file: str, arg: ast.expr) -> Written:
     """Return how the file writes *arg*, on one line, and where."""
     text = ast.get_source_segment(source.text, arg) or ast.unparse(arg)
     written = " ".join(text.split()) if "\n" in text else text
-    return written, node_where(source, file, arg)
+    items: tuple[Written, ...] = ()
+    if isinstance(arg, ast.Tuple) and not any(isinstance(e, ast.Starred) for e in arg.elts):
+        items = tuple(_written_at(source, file, e) for e in arg.elts)
+    elif isinstance(arg, ast.Subscript) and isinstance(arg.slice, ast.Tuple):
+        items = tuple(Written(at=node_where(source, file, e)) for e in arg.slice.elts)
+    return Written(written, node_where(source, file, arg), items)
 
 
 def call_node(

@@ -1,4 +1,4 @@
-"""Checks on terminal strips: tags, and what feeds, starts from and lands on each terminal."""
+"""Checks on strips and cables: tags, and what each terminal or core connects to."""
 
 from __future__ import annotations
 
@@ -13,23 +13,28 @@ from ferrule.resolve import Model
 def strip_tag(model: Model) -> list[Finding]:
     """Report each strip with terminals whose tag a device, or such a strip elsewhere, also has.
 
-    The wire list would show two ends with one name. Two strips in one
-    location have a `duplicate-tag` finding from the recorder.
+    A cable whose cores are named counts as such a strip. The wire list would
+    show two ends with one name. Two strips in one location, and two cables,
+    have a `duplicate-tag` finding from the recorder.
     """
     found = []
     strips = [strip._rec for strip in model.project.strips if strip._rec.parts]
-    for i, rec in enumerate(strips):
-        others = [s for s in strips[:i] if s.location is not rec.location]
+    cables = [cable._rec for cable in model.project.cables]
+    named = [rec for rec in cables if id(rec) in model.collected.used]
+    recs = [*strips, *named]
+    for i, rec in enumerate(recs):
+        others = [s for s in recs[:i] if s.location is not rec.location]
         for other in [*model.project.devices, *others]:
             if other.tag == rec.tag:
                 token = f'"{rec.tag}"'
+                kind, spots = ("cable", "cores") if rec in named else ("strip", "terminals")
                 found.append(
                     finding(
                         "duplicate-tag",
                         site(rec.where, token=token),
                         site(other.where, token=token),
                         problem=f"The tag {rec.tag} is declared twice.",
-                        hint="give the strip a tag of its own, because wires name its terminals",
+                        hint=f"give the {kind} a tag of its own, because wires name its {spots}",
                     )
                 )
                 break
