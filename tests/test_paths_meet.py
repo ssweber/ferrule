@@ -1,0 +1,430 @@
+"""Rows that reach one terminal by different paths from one wire: the `paths-meet` warning.
+
+test_resolve.py builds the same texts with their rows and declarations in other orders.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import build_text, caret_text
+from test_ret import panel
+from test_strips import FORM_C, wires
+
+TB1 = 'TB1 = Strip("TB1", [Terminals(8, wires=6), Bank("A", 4), Comb(), Bank("B", 4)])'
+MOTOR = (
+    'M1 = Contactor("M1", aux="NO").unused("poles")\n'
+    'START, STOP = LimitSwitch("START"), TempSwitch("STOP")'
+)
+LOAD = "with power(TB1[4], ret=N1): load(M1)\n"
+
+
+def switch(tag: str) -> str:
+    return f'{tag} = LimitSwitch("{tag}")'
+
+
+R1 = 'R1 = ControlRelay("R1").pin(Return, N1).unused("contact")'
+LS1, LS2, LS3 = switch("LS1"), switch("LS2"), switch("LS3")
+
+
+def text(rows: str, more: str = "") -> str:
+    """Return a drawing with a starter's devices, the devices in *more* and *rows*."""
+    return panel(f"{TB1}\n{MOTOR}\n{more}".rstrip(), rows)
+
+
+def stopped(first: str, second: str, at: str = "TB1[4]", to: str = "TB1[4]") -> str:
+    """Return the rows of a starter: *first* lands on *at* and *second* on *to*, after STOP."""
+    return (
+        "with power(P):\n    with wire(TB1[1], ~STOP):\n"
+        f"        with wire({first}): feed({at})\n        with wire({second}): feed({to})\n"
+    )
+
+
+def plain(rows: str, devices: str) -> str:
+    """Return a drawing with the strip, R1, *devices* and *rows*. TB1[4] feeds R1."""
+    return panel(f"{TB1}\n{R1}\n{devices}", f"{rows}\nwith power(TB1[4]): load(R1)")
+
+
+def starters(rail: str, strip: str = "TB1[4]") -> str:
+    """Return the rows of two starters on one terminal. The second one starts from *rail*."""
+    rows = ""
+    for n, start in ((1, "P"), (2, rail)):
+        rows += (
+            f"with power({start}):\n    with wire(STOP{n}):\n"
+            f"        with wire(START{n}): feed({strip})\n"
+            f"        with wire(C{n}): feed({strip})\n"
+        )
+    return panel(
+        f"{TB1}\n"
+        + "\n".join(switch(f"{t}{n}") for n in (1, 2) for t in ("STOP", "START", "C"))
+        + f"\n{R1}",
+        rows + f"with power({strip}): load(R1)",
+    )
+
+
+def two(devices: str = "", more: str = "", load: str = R1) -> str:
+    """Return a drawing with LS1 and LS2 from P onto TB1[4], *devices* and the rows *more*."""
+    return panel(
+        f"{TB1}\n{LS1}\n{LS2}\n{load}\n{devices}".rstrip(),
+        "with power(P):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])\n"
+        + more,
+    )
+
+
+FEED_R1 = "with power(TB1[4]): load(R1)\n"
+HOLD = "TB1[3], M1.aux"
+EXAMPLE = text(stopped("START", HOLD) + LOAD)
+NAMED = text(
+    LOAD + "with power(P):\n    with wire(TB1[1], ~STOP) as W3: ...\n"
+    f"with power(W3):\n    with wire({HOLD}): feed(TB1[4])\n"
+    "with power(W3):\n    with wire(START): feed(TB1[4])"
+)
+THREE = text(
+    stopped("START", HOLD)
+    + LOAD
+    + "with power(P):\n    with wire(LS1): feed(TB1[5])\n    with wire(LS2): feed(TB1[5])\n"
+    "    with wire(LS3): feed(TB1[5])\n"
+    "with power(TB1[5]): load(R1)",
+    f"{LS1}\n{LS2}\n{LS3}\n{R1}",
+)
+SKIPS = text(
+    "with power(P):\n    with wire(TB1[1], ~STOP, START): feed(TB1[4])\n"
+    f"    with wire({HOLD}): feed(TB1[4])\n{LOAD}"
+)
+BANK = text(stopped("START", HOLD, "TB1.A", "TB1.A") + LOAD.replace("[4]", ".A"))
+COMB = text(stopped("START", HOLD, "TB1.A", "TB1.B") + LOAD.replace("[4]", ".B"))
+# The rows of a drawing, and the message of each warning.
+MEET = {
+    "example": (EXAMPLE, ["2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux"]),
+    "named point": (NAMED, ["2 paths from W3 lead to TB1:4: START / TB1:3, M1.aux"]),
+    "three paths": (
+        THREE,
+        [
+            "2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux",
+            "3 paths from P lead to TB1:5: LS1 / LS2 / LS3",
+        ],
+    ),
+    "skips the stop button": (
+        SKIPS,
+        ["2 paths from P lead to TB1:4: TB1:1, ~STOP, START / TB1:3, M1.aux"],
+    ),
+    "a bank": (BANK, ["2 paths from STOP:2 lead to TB1:A: START / TB1:3, M1.aux"]),
+    "a comb": (COMB, ["2 paths from STOP:2 lead to TB1:A and TB1:B: START / TB1:3, M1.aux"]),
+    "two starters on one rail": (
+        starters("P"),
+        ["4 paths from P lead to TB1:4: STOP1, C1 / STOP1, START1 / STOP2, C2 / STOP2, START2"],
+    ),
+    "a wire from a fuse": (
+        plain(
+            "with power(P):\n    with wire(FU1):\n"
+            "        with wire(LS1): feed(TB1[4])\n        with wire(LS2): feed(TB1[4])",
+            f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
+        ),
+        ["2 paths from FU1:2T1 lead to TB1:4: LS1 / LS2"],
+    ),
+    "a place farther along": (
+        text(
+            stopped("START", HOLD)
+            + LOAD
+            + "with power(TB1[4]):\n    with wire(LS1): feed(TB1[5])\n"
+            "    with wire(LS2): feed(TB1[5])\nwith power(TB1[5]): load(R1)",
+            f"{LS1}\n{LS2}\n{R1}",
+        ),
+        [
+            "2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux",
+            "2 paths from M1:53 lead to TB1:5: TB1:4, LS1 / TB1:4, LS2",
+        ],
+    ),
+}
+R2 = R1.replace("R1", "R2")
+LS4 = switch("LS4")
+# A device type with two poles on one contact part, and one with a form C contact.
+TYPES = """from dataclasses import dataclass
+@dataclass(kw_only=True)
+class TwoPole(Device):
+    contact = Contact(no=[("1", "2"), ("3", "4")], default=True)
+@dataclass(kw_only=True)
+class FormC(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("11", "14"), nc=("11", "12"))
+MAIN = """
+COMMON = (
+    "with power(P):\n    load(CR1.coil)\n    with wire(LS1) as X: ...\n"
+    "with power(X):\n    with wire(CR1.contact): feed(TB1[4])\n    with wire(~CR1.contact): load(R2)\n"
+    "with power(P):\n    with wire(LS2): feed(TB1[4])"
+)
+TO_R1 = "2 paths from P lead to TB1:4: LS1 / LS2"
+MEET |= {
+    "a terminal at the end of an Or": (
+        text(
+            "with power(P):\n    with wire(Or(And(START, TB1[2]), M1.aux)): feed(TB1[4])\n"
+            f"    with wire(LS1, ~STOP): feed(TB1[4])\n{LOAD}",
+            LS1,
+        ),
+        ["3 paths from P lead to TB1:4: LS1, ~STOP / M1.aux / START, TB1:2"],
+    ),
+    "a terminal before the coil": (
+        two(LS3, f"    with wire(LS3, TB1[7]): load(R1)\n{FEED_R1}"),
+        ["3 paths from P lead to TB1:4: LS1 / LS2 / LS3, TB1:7"],
+    ),
+    "two places at one coil": (
+        two(
+            f"{LS3}\n{LS4}",
+            "    with wire(LS3): feed(TB1[5])\n    with wire(LS4): feed(TB1[5])\n"
+            f"{FEED_R1}with power(TB1[5]): load(R1)",
+        ),
+        [
+            "4 paths from P lead to TB1:4: LS1 / LS2 / LS3, TB1:5 / LS4, TB1:5",
+            "4 paths from P lead to TB1:5: LS1, TB1:4 / LS2, TB1:4 / LS3 / LS4",
+        ],
+    ),
+    "a form C common": (
+        plain(COMMON, f'CR1 = FormC("CR1").pin(Return, N1)\n{R2}\n{LS1}\n{LS2}').replace(
+            "MAIN = ", TYPES, 1
+        ),
+        ["2 paths from P lead to TB1:4: LS1, CR1.contact / LS2"],
+    ),
+    "two poles of one switch": (
+        plain(
+            "with power(P, P):\n    with wire(S2) as (A, B): ...\n"
+            "with power(A):\n    with wire(LS1): feed(TB1[4])\n"
+            "with power(B):\n    with wire(LS2): feed(TB1[4])",
+            f'S2 = TwoPole("S2")\n{LS1}\n{LS2}',
+        ).replace("MAIN = ", TYPES, 1),
+        ["2 paths from P lead to TB1:4: S2, LS1 / S2, LS2"],
+    ),
+    # These connections bring no current to TB1[4].
+    "a ret= on the place": (
+        two(load=R1.replace(".pin(Return, N1)", ""), more="with power(N2, ret=TB1[4]): load(R1)"),
+        [TO_R1],
+    ),
+    "a Return pin on the place": (
+        two(load=R1.replace("N1", "TB1[4]"), more="with power(N2): load(R1)"),
+        [TO_R1],
+    ),
+    "a coil pinned to the place": (
+        two(load=R1.replace(".unused", '.pin("A1", TB1[4]).unused')),
+        [TO_R1],
+    ),
+}
+MEET_TEXTS = {name: case[0] for name, case in MEET.items()}
+
+
+@pytest.mark.parametrize("name", MEET)
+def test_paths_from_one_wire_are_a_warning(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, MEET[name][0], "panel.py")
+    assert [f.problem for f in built.findings] == MEET[name][1]
+    assert {(f.code, f.level) for f in built.findings} == {("paths-meet", "warning")}
+
+
+def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, EXAMPLE, "panel.py")
+    assert {w[:2] for w in wires(built)} == {
+        ("P", "TB1:1"),
+        ("TB1:1", "STOP:1"),
+        ("STOP:2", "START:1"),
+        ("START:2", "TB1:4"),
+        ("STOP:2", "TB1:3"),
+        ("TB1:3", "M1:54"),
+        ("M1:53", "TB1:4"),
+        ("TB1:4", "M1:A1"),
+        ("N1", "M1:A2"),
+    }
+    (meet,) = built.findings
+    assert [caret_text(meet, n) for n in range(2)] == ["TB1[4]", "TB1[4]"]
+    assert meet.hint == (
+        "if these are one circuit, an Or can state it in one row. If not, land the rows on "
+        "terminals that nothing joins"
+    )
+
+
+def test_a_named_point_builds_the_same_wires(tmp_path: Path) -> None:
+    results = []
+    for drawing in (EXAMPLE, NAMED):
+        _, built = build_text(tmp_path, drawing, "panel.py")
+        results.append({w[:2] for w in wires(built)})
+    assert results[0] == results[1]
+
+
+def test_many_paths_are_cut_short(tmp_path: Path) -> None:
+    tags = [f"LS{n}" for n in range(1, 8)]
+    drawing = text(
+        stopped(f"Or({', '.join(tags)}), START", HOLD) + LOAD, "\n".join(map(switch, tags))
+    )
+    _, built = build_text(tmp_path, drawing, "panel.py")
+    (meet,) = built.findings
+    assert meet.message.startswith("More than 5 paths from STOP:2 lead to TB1:4: LS")
+    assert meet.message.endswith(" / TB1:3, M1.aux")
+
+
+PLC = (
+    'PLC1 = Click("PLC1", part="C0-10DD2E-D").unused('
+    + ", ".join(f'"{p}"' for p in ("C1", "C2", "0V", "V2", "C0", "24vdc", "ETH"))
+    + ")"
+)
+# Two places pass alone. Together they would short LS1.
+TOGETHER = text(
+    "with power(P):\n    with wire(~STOP) as W: ...\n"
+    "with power(W):\n    with wire(START) as X: feed(TB1[4])\n"
+    "    with wire(M1.aux) as Y: feed(TB1[4])\n"
+    "with power(X):\n    with wire(LS1): feed(TB1[5])\n"
+    f"with power(Y): feed(TB1[5])\n{LOAD}with power(TB1[5]): load(R1)",
+    f"{LS1}\n{R1}",
+)
+
+
+# Rows that do not lead back to one wire through switch contacts.
+JOINED = {
+    "two rails": plain(
+        "with power(P):\n    with wire(LS1): feed(TB1[4])\n"
+        "with power(N2):\n    with wire(LS2): feed(TB1[4])",
+        f"{LS1}\n{LS2}",
+    ),
+    "two fuses": plain(
+        "with power(P):\n    with wire(FU1): feed(TB1[4])\n    with wire(FU2): feed(TB1[4])",
+        'FU1, FU2 = Fuse("FU1"), Fuse("FU2")',
+    ),
+    "a fuse on one path": plain(
+        "with power(P):\n    with wire(FU1, LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
+        f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
+    ),
+    "two sensors": plain(
+        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
+        "\n".join(f'PX{n} = Prox3W("PX{n}").pin(Return, N1)' for n in (1, 2)),
+    ),
+    "two starters on two rails": starters("N2"),
+    "two starters on one bank and two rails": starters("N2", "TB1.A"),
+    "no contact on a path": plain(
+        "with power(P):\n    with wire(LS3):\n"
+        "        with wire(LS1): feed(TB1[4])\n        with wire(TB1[3]) as X: ...\n"
+        "with power(X): feed(TB1[4])",
+        f"{LS1}\n{LS3}",
+    ),
+    "one path is part of the other": plain(
+        "with power(P):\n    with wire(LS3):\n        with wire(LS1) as X: feed(TB1[4])\n"
+        "with power(X):\n    with wire(LS2): feed(TB1[4])",
+        f"{LS1}\n{LS2}\n{LS3}",
+    ),
+    "another rail at the coil": plain(
+        "with power(P):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])\n"
+        "with power(N2):\n    with wire(LS3): load(R1)",
+        f"{LS1}\n{LS2}\n{LS3}",
+    ),
+    "together": TOGETHER,
+    # A `.pin()` brings current that the rows do not show.
+    "a fuse pinned to the place": two(
+        'FU1 = Fuse("FU1").pin("1L1", P).pin("2T1", TB1[4])', FEED_R1
+    ),
+    "a fuse pinned from another rail": two(
+        'FU1 = Fuse("FU1").pin("1L1", N2).pin("2T1", TB1[4])', FEED_R1
+    ),
+    "a switch pinned to the place": two(
+        'LS3 = LimitSwitch("LS3").pin("1", N2).pin("2", TB1[4])', FEED_R1
+    ),
+    "a ring": plain(
+        "with power(TB1[4]):\n    with wire(LS3) as W: ...\n"
+        "with power(W):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
+        f"{LS1}\n{LS2}\n{LS3}",
+    ),
+    "a main pole and a switch": plain(
+        "with power(P, N1, N2):\n    with wire(M1) as (A, B, C): ...\n"
+        "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
+        f'M1 = Contactor("M1", aux="NO")\n{LS1}',
+    ),
+    "an overload heater and a switch": plain(
+        "with power(P, N1, N2):\n    with wire(OL1) as (A, B, C): ...\n"
+        "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
+        f'OL1 = Overload("OL1")\n{LS1}',
+    ),
+}
+
+
+@pytest.mark.parametrize("name", JOINED)
+def test_other_paths_are_an_error(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, JOINED[name], "panel.py")
+    assert "rows-joined" in {f.code for f in built.errors}
+    assert "paths-meet" not in {f.code for f in built.findings}
+
+
+# These are not in JOINED, because test_resolve.py would list the meeting at the `.pin()`.
+SUPPLY = ".pin('L1', P).pin('L2', N1).pin('L3', N2).pin(Earth, PE)"
+PINNED = {
+    "a supply on the place": plain(
+        "with power(PS1.pos):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])\n"
+        "with power(PS1.neg): feed(TB1[5])",
+        f"PE = Rail('PE', earth=True)\n{LS1}\n{LS2}\nPS1 = PowerSupply('PS1'){SUPPLY}\n"
+        f"PS2 = PowerSupply('PS2'){SUPPLY}.pin('+', TB1[4]).pin('-', TB1[5])",
+    ),
+    "a fuse on a path": plain(
+        "with power(P):\n    with wire(LS1, TB1[5], LS3): feed(TB1[4])\n"
+        "    with wire(LS2): feed(TB1[4])",
+        f'FU1 = Fuse("FU1").pin("1L1", N2).pin("2T1", TB1[5])\n{LS1}\n{LS2}\n{LS3}',
+    ),
+}
+
+
+@pytest.mark.parametrize("name", PINNED)
+def test_a_pin_that_brings_current_is_an_error(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, PINNED[name], "panel.py")
+    assert [f.code for f in built.errors] == ["rows-joined"]
+    assert "paths-meet" not in {f.code for f in built.findings}
+
+
+def test_two_bare_strips_have_the_terminals_that_the_build_picks(tmp_path: Path) -> None:
+    drawing = plain(
+        "with power(P):\n    with wire(TB2, LS1): feed(TB1[4])\n"
+        "    with wire(TB2, LS2): feed(TB1[4])",
+        f'TB2 = Strip("TB2", Terminals(4))\n{LS1}\n{LS2}',
+    )
+    _, built = build_text(tmp_path, drawing, "panel.py")
+    (meet,) = built.findings
+    assert meet.problem == "2 paths from P lead to TB1:4: TB2:1, LS1 / TB2:2, LS2"
+
+
+def test_the_order_of_the_strips_does_not_change_the_message(tmp_path: Path) -> None:
+    strips = ['TC = Strip("TC", [Terminals(4)])', 'TD = Strip("TD", [Terminals(4)])']
+    rows = """\
+with power(P):
+    feed(TD[2])
+    feed(TC[1])
+with power(TD[2]): feed(TB1[3])
+with power(TC[1]): feed(TB1[3])
+with power(TB1[3]):
+    with wire(LS1): feed(TB1[4])
+with power(P):
+    with wire(LS2): feed(TB1[4])
+with power(TB1[4]): load(R1)"""
+    messages = []
+    for order in (strips, strips[::-1]):
+        drawing = panel("\n".join([TB1, R1, LS1, LS2, *order]), rows)
+        _, built = build_text(tmp_path, drawing, "panel.py")
+        messages.append([f.message for f in built.findings if f.code == "paths-meet"])
+    assert messages[0] == messages[1] == ["2 paths from P lead to TB1:4: LS2 / TC:1, TB1:3, LS1"]
+
+
+def test_two_plc_outputs_are_an_error(tmp_path: Path) -> None:
+    drawing = plain(
+        "with power(P):\n    with wire(PLC1.y[1]): feed(TB1[4])\n"
+        "    with wire(PLC1.y[2]): feed(TB1[4])",
+        PLC,
+    ).replace(
+        "from ferrule.hardware.generic",
+        "from ferrule.hardware.automationdirect import Click\nfrom ferrule.hardware.generic",
+    )
+    _, built = build_text(tmp_path, drawing, "panel.py")
+    assert "rows-joined" in {f.code for f in built.errors}
+    assert "paths-meet" not in {f.code for f in built.findings}
+
+
+def test_rows_that_stand_are_one_circuit_farther_along(tmp_path: Path) -> None:
+    # The two paths lead to TB[1], so the two rows on CR1's common bring one point.
+    drawing = FORM_C.format(other="LS2")
+    drawing = drawing.replace(
+        "with wire(LS2): feed(~CR1.contact)",
+        "with wire(LS2) as Y:\n            feed(TB[1])\n            feed(~CR1.contact)",
+    )
+    drawing = drawing.replace("Terminals(4)", "Terminals(4, wires=4)")
+    _, built = build_text(tmp_path, drawing, "panel.py")
+    assert "paths-meet" in {f.code for f in built.findings}
+    assert "rows-joined" not in {f.code for f in built.findings}

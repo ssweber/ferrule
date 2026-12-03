@@ -282,6 +282,12 @@ def test_other_rows_count_against_a_terminal_in_an_or(tmp_path: Path) -> None:
 def test_another_circuit_on_a_terminal_in_an_or(tmp_path: Path, branches: tuple[str, str]) -> None:
     after = "with power(P):\n    with wire(LS2): feed(TB[4])"
     _, built = build_text(tmp_path, or_row(*branches, more=LS2, after=after), "panel.py")
+    assert "rows-joined" not in {f.code for f in built.errors}
+    (meet,) = [f for f in built.findings if f.code == "paths-meet"]
+    assert "3 paths from P lead to TB:4" in meet.message
+    # From another rail, the row is an error.
+    after = after.replace("power(P)", "power(N2)")
+    _, built = build_text(tmp_path, or_row(*branches, more=LS2, after=after), "panel.py")
     (joined,) = built.errors
     assert joined.code == "rows-joined"
     assert "TB:4 would connect them" in joined.message
@@ -323,14 +329,40 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
         rows += f"with power({start}):\n    with wire(~STOP{n}, Or({ors})): load(M{n})\n"
     text = panel("\n".join(devices), rows + more).replace("~STOP", "STOP")
     _, built = build_text(tmp_path, text, "panel.py")
-    assert "rows-joined" in {f.code for f in built.errors}
+    if rail == "N2":
+        assert "rows-joined" in {f.code for f in built.errors}
+        return
+    # The starters share the rail. The warning names the paths of both, with their stop buttons.
+    (meet,) = built.findings
+    assert meet.code == "paths-meet"
+    assert meet.message.startswith("4 paths from P lead to TB:")
+    paths = meet.message.partition(": ")[2].split(" / ")
+    assert len(paths) == 4
+    for n in (1, 2):
+        assert any(p.endswith(f"STOP{n}, START{n}") for p in paths)
+        assert f"STOP{n}, M{n}.contact" in paths
 
 
-# Rows that bring two points to one terminal through a single row's Ors.
-OR_JOINED = {
-    "two branches on one terminal": or_row("And(START, TB[4])", "And(M1.contact, TB[4])"),
+# Two points on one terminal, through a single row's Ors. They come from LS1 by two paths.
+OR_MEET = {
+    "two branches on one terminal": or_row(
+        "And(START, TB[4])", "And(M1.contact, TB[4])", items=THREE_WIRES
+    ),
     "two branches on one bank": or_row("And(START, TB.B)", "And(M1.contact, TB.B)"),
     "the end of the Or": or_row(START_4, SEAL_3, after="with power(X): feed(TB[4])"),
+}
+
+
+@pytest.mark.parametrize("text", OR_MEET.values(), ids=OR_MEET)
+def test_two_branches_of_an_or_that_meet_at_a_terminal(tmp_path: Path, text: str) -> None:
+    _, built = build_text(tmp_path, text, "panel.py")
+    (meet,) = built.findings
+    assert meet.code == "paths-meet"
+    assert meet.message.startswith("2 paths from LS1:2 lead to TB:")
+
+
+# The terminal would join both sides of a contact in the row.
+OR_JOINED = {
     "two Ors in series": or_row(
         "And(START, TB.B)", "M1.contact), Or(And(LS2, TB.B)", "LS3", more=f"{LS2}\n{LS3}"
     ),
@@ -376,19 +408,23 @@ SHARED_TEXTS = {
 @pytest.mark.parametrize("text", SHARED_TEXTS.values(), ids=SHARED_TEXTS)
 def test_the_wires_of_an_or_are_no_proof_of_one_circuit(tmp_path: Path, text: str) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
-    joined = [f for f in built.errors if f.code == "rows-joined"]
+    two_rails = "power(N2)" in text
+    code, other = ("rows-joined", "paths-meet") if two_rails else ("paths-meet", "rows-joined")
+    assert other not in {f.code for f in built.findings}
+    joined = [f for f in built.findings if f.code == code]
     assert joined
     assert all("TB:5" in f.message or "TB:B" in f.message for f in joined)
 
 
 # The Or joins Y to B, and the one row on TB[4] passes. So the rows on TB[2] are one circuit.
+# The fuse keeps them from being two paths of switches.
 PASSED_ROWS = (
     "with power(P):\n    with wire(LS1) as X: ...\n"
     "with power(X):\n    with wire(TB[4]) as B: ...\n"
-    "with power(P):\n    with wire(LS2, Or(LS3, B)) as Y: ...\n"
+    "with power(P):\n    with wire(FU1, Or(LS3, B)) as Y: ...\n"
     "with power(X): feed(TB[2])\nwith power(Y): feed(TB[2])\nwith power(TB[2]): load(R1)"
 )
-PASSED_DEVICES = f"TB = Strip('TB', [Terminals(4, wires=3)])\n{LS1}\n{LS2}\n{LS3}\n{R1N}"
+PASSED_DEVICES = f"TB = Strip('TB', [Terminals(4, wires=3)])\n{LS1}\n{FU1}\n{LS3}\n{R1N}"
 PASSED = panel(PASSED_DEVICES, PASSED_ROWS)
 
 
@@ -424,7 +460,8 @@ def test_a_strip_without_a_list_is_as_before(tmp_path: Path) -> None:
 TWO_CIRCUITS = {
     "one terminal": (
         f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(LS1): feed(TB[1])\n    with wire(LS2): feed(TB[1])\n"
+        "with power(P):\n    with wire(LS1): feed(TB[1])\n"
+        "with power(N2):\n    with wire(LS2): feed(TB[1])\n"
         "with power(TB[1]): load(R1)",
         "TB:1",
     ),

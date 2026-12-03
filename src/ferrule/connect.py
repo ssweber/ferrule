@@ -1552,12 +1552,16 @@ def side_text(el: Element) -> str:
     Every element that names the side has the same text, so a finding says the
     same thing whichever row comes first.
     """
-    rec = el.device
+    return side_name(el.device, el.part or "", el.nc)
+
+
+def side_name(rec: DeviceRec, part: str, nc: bool) -> str:
+    """Return the text of one side of the Through part *part* of *rec*, as `side_text` writes it."""
     if len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2:
         name = py_name(rec.tag)
     else:
-        name = rec.part_text(el.part or "")
-    return ("~" if el.nc else "") + name
+        name = rec.part_text(part)
+    return ("~" if nc else "") + name
 
 
 def groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:
