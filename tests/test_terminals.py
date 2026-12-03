@@ -452,7 +452,7 @@ def test_two_bare_strips_with_the_same_ends(tmp_path: Path) -> None:
         ('with wire(LS1, TB("5")): load(R1)', "label-point"),
         ("with wire(LS1): feed(TB)\n    load(R1)", "bare-strip"),
         ("with wire(LS1, ~TB): load(R1)", "nc-point"),
-        ("with wire(Or(LS1, TB)): load(R1)", "terminal-in-or"),
+        ("with wire(Or(LS1, TB)): load(R1)", "bypassed"),
         (
             "with wire(LS1, TB):\n        load(R1)\n        with wire(TB[2]): load(R1)",
             "terminal-full",

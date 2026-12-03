@@ -83,6 +83,45 @@ OR_POINTS = panel(
     "with power(A):\n    with wire(~TS1, TB[3]) as C: ...\n"
     "with power(C):\n    with wire(Or(And(B, ~TS2), C)): load(R1)",
 )
+# A row goes through TB[1] and LS1 to an Or, and then to M1's coil. The branches use a start
+# switch and M1's own contact, which are wired through terminals.
+START = LS1.replace("LS1", "START")
+M1 = R1.replace("R1", "M1").replace('.unused("contact")', ".pin(Return, N1)")
+LS3 = LS1.replace("LS1", "LS3")
+
+
+def or_row(*branches: str, items: str = "Terminals(6)", after: str = "", more: str = "") -> str:
+    """Return a drawing with *branches* in an Or, *more* devices and the rows *after* it."""
+    strip = f'TB = Strip("TB", [{items}, Bank("B", 4)])'
+    return panel(
+        "\n".join([strip, LS1, M1, START, more]).rstrip(),
+        f"with power(P):\n    with wire(TB[1], LS1, Or({', '.join(branches)})) as X: load(M1)\n"
+        f"{after}",
+    )
+
+
+START_4, SEAL_3 = 'And(START("4"), TB[4])', "And(TB[3], M1.contact)"
+START_END, SEAL_END = "And(START, TB[4])", "And(M1.contact, TB[2])"
+THREE_WIRES = "Terminals(6, wires=3)"
+OR_GOOD = {
+    "seal-in": or_row(START_4, SEAL_3),
+    "seal-in, other order": or_row(SEAL_3, START_4),
+    "middle": or_row("And(START, TB[4], LS2)", "M1.contact", more=LS2),
+    "bank": or_row("And(START, TB.B)", "M1.contact"),
+    "bare strip": or_row("And(START, TB)", "And(TB, M1.contact)"),
+    "nested": or_row("Or(And(START, TB[4]), And(LS2, TB[2]))", "M1.contact", more=LS2),
+    "nested in an And": or_row(
+        "M1.contact", "And(LS3, Or(And(LS2, TB[2]), And(START, TB[4])))", more=f"{LS2}\n{LS3}"
+    ),
+    "two ends": or_row(START_END, SEAL_END, items=THREE_WIRES),
+    "room on one": or_row(
+        "And(START, TB[2])", "And(M1.contact, TB[4])", items="Terminals(3), Terminals(3, wires=3)"
+    ),
+    "three ends": or_row(START_END, SEAL_END, "And(LS2, TB[3])", items=THREE_WIRES, more=LS2),
+    "other row": or_row(
+        START_4, SEAL_3, items=THREE_WIRES, more=R1N, after="with power(TB[4]): load(R1)"
+    ),
+}
 # Earth pins land on a bank that the earth rail feeds.
 THREE = (
     'L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)\n'
@@ -108,6 +147,7 @@ GOOD = {
     "one circuit": ONE_CIRCUIT,
     "at the coil": AT_THE_COIL,
     "motor": MOTOR,
+    **{f"or, {name}": text for name, text in OR_GOOD.items()},
 }
 
 
@@ -158,7 +198,7 @@ def test_an_or_of_two_points_on_terminals_is_no_meeting(tmp_path: Path) -> None:
     assert "rows-joined" not in {f.code for f in built.findings}
 
 
-def test_the_or_hint_shows_a_form_that_builds(tmp_path: Path) -> None:
+def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
     text = panel(
         f"{TB}\n{LS1.replace('LS1', 'PB')}\n"
         'C1 = Contactor("C1", aux="NO").pin(Return, N1)\n'
@@ -171,6 +211,204 @@ def test_the_or_hint_shows_a_form_that_builds(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
     assert {("PB:2", "TB:3", "1"), ("C1:53", "C1:A1", "1")} <= wires(built)
+
+
+# ── terminals inside an Or ──────────────────────────────────────────────
+
+
+def or_wires(built: BuiltProject) -> set[frozenset[str]]:
+    """Return the two ends of each wire past LS1, except the wire to M1's return."""
+    known = [{"P", "TB:1"}, {"TB:1", "LS1:1"}, {"N1", "M1:A2"}]
+    return {frozenset((w.start, w.end)) for w in built.wires if {w.start, w.end} not in known}
+
+
+SEAL_WIRES = "LS1:2 START:1, START:2 TB:4, LS1:2 TB:3, TB:3 M1:1, TB:4 M1:2, M1:2 M1:A1"
+# The wires past LS1 of some of the texts in OR_GOOD.
+OR_WIRES = {
+    "seal-in": SEAL_WIRES,
+    "seal-in, other order": SEAL_WIRES,
+    "nested": "LS1:2 START:1, START:2 TB:4, LS1:2 LS2:1, LS2:2 TB:2, LS1:2 M1:1, TB:4 M1:2, "
+    "TB:2 M1:2, M1:2 M1:A1",
+    "bank": "LS1:2 START:1, START:2 TB:7, LS1:2 M1:1, TB:7 M1:2, M1:2 M1:A1",
+    # The row leaves from TB[4], which accepts three wires.
+    "room on one": "LS1:2 START:1, START:2 TB:2, LS1:2 M1:1, M1:2 TB:4, TB:2 TB:4, TB:4 M1:A1",
+    # Three terminals meet in a chain, so none has more than three wires.
+    "three ends": "LS1:2 START:1, START:2 TB:4, LS1:2 LS2:1, LS2:2 TB:3, LS1:2 M1:1, M1:2 TB:2, "
+    "TB:4 TB:3, TB:3 TB:2, TB:2 M1:A1",
+}
+
+
+@pytest.mark.parametrize("name", OR_WIRES)
+def test_the_wires_of_terminals_in_an_or(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, OR_GOOD[name], "panel.py")
+    assert or_wires(built) == {frozenset(pair.split()) for pair in OR_WIRES[name].split(", ")}
+
+
+OR_BRANCHES = [
+    (START_4, SEAL_3),
+    (START_END, SEAL_END),
+    ("And(START, TB.B)", SEAL_END),
+    ("START", SEAL_END, "And(LS2, TB[4])"),
+    ("START", "M1.contact", "And(LS2, TB[4])"),
+]
+
+
+@pytest.mark.parametrize("branches", OR_BRANCHES, ids=" ".join)
+def test_the_order_of_the_branches_changes_no_wire(
+    tmp_path: Path, branches: tuple[str, ...]
+) -> None:
+    more = LS2 if len(branches) > 2 else ""
+    results = []
+    for order in (branches, branches[::-1]):
+        _, built = build_text(tmp_path, or_row(*order, more=more), "panel.py")
+        results.append((or_wires(built), [f.message for f in built.findings]))
+    assert results[0] == results[1]
+
+
+def test_two_terminals_that_meet_leave_one_full(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, or_row(START_END, SEAL_END), "panel.py")
+    (full,) = built.findings
+    assert full.code == "terminal-full"
+    assert full.message == "TB:2 has 3 wires, and the terminal accepts 2."
+
+
+def test_other_rows_count_against_a_terminal_in_an_or(tmp_path: Path) -> None:
+    text = or_row(START_4, SEAL_3, more=R1N, after="with power(TB[4]): load(R1)")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.code for f in built.findings] == ["terminal-full"]
+
+
+@pytest.mark.parametrize("branches", [(START_4, SEAL_3), (SEAL_3, START_4)], ids=" ".join)
+def test_another_circuit_on_a_terminal_in_an_or(tmp_path: Path, branches: tuple[str, str]) -> None:
+    after = "with power(P):\n    with wire(LS2): feed(TB[4])"
+    _, built = build_text(tmp_path, or_row(*branches, more=LS2, after=after), "panel.py")
+    (joined,) = built.errors
+    assert joined.code == "rows-joined"
+    assert "TB:4 would connect them" in joined.message
+
+
+# Two starters. Each writes the branches of its Or, and some have a row or two more.
+STARTERS = {
+    "one terminal": (
+        ("And(START1, TB[4])", "M1.contact"),
+        ("And(START2, TB[4])", "M2.contact"),
+        "",
+    ),
+    "one bank": (("And(START1, TB.B)", "M1.contact"), ("And(START2, TB.B)", "M2.contact"), ""),
+    "seal-in branch": (
+        ("START1", "And(M1.contact, TB[4])"),
+        ("START2", "And(M2.contact, TB[4])"),
+        "",
+    ),
+    "terminals that a row joins": (
+        ("And(START1, TB[4])", "M1.contact"),
+        ("And(START2, TB[5])", "M2.contact"),
+        "with power(TB[4]): feed(TB[5])",
+    ),
+}
+
+
+@pytest.mark.parametrize("flip", [False, True], ids=["", "other order"])
+@pytest.mark.parametrize("rail", ["N2", "P"])
+@pytest.mark.parametrize("name", STARTERS)
+def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip: bool) -> None:
+    first, second, more = STARTERS[name]
+    devices = ['TB = Strip("TB", [Terminals(12, wires=4), Bank("B", 6)])']
+    for n in (1, 2):
+        devices += [M1.replace("M1", f"M{n}")]
+        devices += [LS1.replace("LS1", f"{tag}{n}") for tag in ("START", "STOP")]
+    rows = ""
+    for n, start, branches in ((1, "P", first), (2, rail, second)):
+        ors = ", ".join(branches[::-1] if flip else branches)
+        rows += f"with power({start}):\n    with wire(~STOP{n}, Or({ors})): load(M{n})\n"
+    text = panel("\n".join(devices), rows + more).replace("~STOP", "STOP")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert "rows-joined" in {f.code for f in built.errors}
+
+
+# Rows that bring two points to one terminal through a single row's Ors.
+OR_JOINED = {
+    "two branches on one terminal": or_row("And(START, TB[4])", "And(M1.contact, TB[4])"),
+    "two branches on one bank": or_row("And(START, TB.B)", "And(M1.contact, TB.B)"),
+    "the end of the Or": or_row(START_4, SEAL_3, after="with power(X): feed(TB[4])"),
+    "two Ors in series": or_row(
+        "And(START, TB.B)", "M1.contact), Or(And(LS2, TB.B)", "LS3", more=f"{LS2}\n{LS3}"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", OR_JOINED.values(), ids=OR_JOINED)
+def test_one_row_that_brings_two_points_to_a_terminal(tmp_path: Path, text: str) -> None:
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert "rows-joined" in {f.code for f in built.errors}
+
+
+# Two circuits meet at one terminal or bank, through the Ors of two rows.
+SHARED = {
+    "terminals only": "with power(P):\n    with wire(LS1, Or(TB[4], TB[5])): load(R1)\n"
+    "with power(N2):\n    with wire(LS2, Or(TB[6], TB[5])): load(R2)",
+    "terminals and a bank only": "with power(P):\n    with wire(LS1, Or(TB[4], TB.B)): load(R1)\n"
+    "with power(N2):\n    with wire(LS2, Or(TB[6], TB.B)): load(R2)",
+    "branches that start at a point": "with power(P):\n    with wire(LS1) as X: ...\n"
+    "with power(N2):\n    with wire(LS2) as Y: ...\n"
+    "with power(P):\n    with wire(Or(And(X, TB[4]), And(X, TB[5]))): load(R1)\n"
+    "with power(N2):\n    with wire(Or(And(Y, TB[6]), And(Y, TB[5]))): load(R2)",
+    "contacts in one": "with power(P):\n    with wire(LS1, Or(TB[4], TB[5])): load(R1)\n"
+    "with power(N2):\n    with wire(LS2, Or(And(LS3, TB[5]), LS4)): load(R2)",
+    "points on terminals": "with power(P):\n    with wire(LS1) as X: ...\n"
+    "with power(N2):\n    with wire(LS2) as Y: ...\n"
+    "with power(X):\n    with wire(TB[5]) as B: ...\nwith power(Y): feed(TB[5])\n"
+    "with power(P):\n    with wire(Or(X, B)): load(R1)\n"
+    "with power(N2):\n    with wire(Or(Y, B)): load(R2)",
+}
+SHARED_DEVICES = 'TB = Strip("TB", [Terminals(12, wires=6), Bank("B", 6)])\n' + "\n".join(
+    [LS1, LS2, LS3, LS1.replace("LS1", "LS4"), R1N, R2N]
+)
+SHARED_TEXTS = {
+    f"{name}, {rails}": panel(
+        SHARED_DEVICES, rows if rails == "two rails" else rows.replace("power(N2)", "power(P)")
+    )
+    for name, rows in SHARED.items()
+    for rails in ("two rails", "one rail")
+}
+
+
+@pytest.mark.parametrize("text", SHARED_TEXTS.values(), ids=SHARED_TEXTS)
+def test_the_wires_of_an_or_are_no_proof_of_one_circuit(tmp_path: Path, text: str) -> None:
+    _, built = build_text(tmp_path, text, "panel.py")
+    joined = [f for f in built.errors if f.code == "rows-joined"]
+    assert joined
+    assert all("TB:5" in f.message or "TB:B" in f.message for f in joined)
+
+
+# The Or joins Y to B, and the one row on TB[4] passes. So the rows on TB[2] are one circuit.
+PASSED_ROWS = (
+    "with power(P):\n    with wire(LS1) as X: ...\n"
+    "with power(X):\n    with wire(TB[4]) as B: ...\n"
+    "with power(P):\n    with wire(LS2, Or(LS3, B)) as Y: ...\n"
+    "with power(X): feed(TB[2])\nwith power(Y): feed(TB[2])\nwith power(TB[2]): load(R1)"
+)
+PASSED_DEVICES = f"TB = Strip('TB', [Terminals(4, wires=3)])\n{LS1}\n{LS2}\n{LS3}\n{R1N}"
+PASSED = panel(PASSED_DEVICES, PASSED_ROWS)
+
+
+def test_an_or_wire_counts_once_its_terminal_passes(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, PASSED, "panel.py")
+    assert built.errors == []
+
+
+def test_an_or_wire_never_counts_if_its_terminal_fails(tmp_path: Path) -> None:
+    rows = f"{PASSED_ROWS}\nwith power(N2): feed(TB[4])"
+    _, built = build_text(tmp_path, panel(PASSED_DEVICES, rows), "panel.py")
+    joined = [f.message for f in built.errors if f.code == "rows-joined"]
+    assert any("TB:4" in m for m in joined)
+    assert any("TB:2" in m for m in joined)
+
+
+def test_a_wire_across_a_contact_in_an_or_is_a_bypass(tmp_path: Path) -> None:
+    after = "with power(TB[3]): feed(TB[4])"
+    _, built = build_text(tmp_path, or_row(START_4, SEAL_3, after=after), "panel.py")
+    assert {"rows-joined", "bypassed"} <= {f.code for f in built.errors}
 
 
 def test_a_strip_without_a_list_is_as_before(tmp_path: Path) -> None:
@@ -383,13 +621,29 @@ MISTAKES = {
         "remove the ~",
     ),
     "load": (TB, "with power(P): load(TB[1])", "wrong-verb", 8, "TB[1]", "feed(TB[1])"),
-    "in an Or": (
+    "bypass in an Or": (
         f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(Or(LS1, And(LS2, TB[1]))): load(R1)",
-        "terminal-in-or",
+        "with power(P):\n    with wire(Or(And(LS1, LS2), And(TB[1], TB[2]))): load(R1)",
+        "bypassed",
         12,
-        "And(LS2, TB[1])",
-        "Or(C1.aux, B)",
+        "TB[2]",
+        "remove the branch",
+    ),
+    "bypass by the terminal before the Or": (
+        f"{TB}\n{LS1}\n{LS2}\n{R1N}",
+        "with power(P):\n    with wire(TB[1], Or(And(LS1, LS2), TB[1])): load(R1)",
+        "bypassed",
+        12,
+        "TB[1]",
+        "remove the branch",
+    ),
+    "number on a terminal in an Or": (
+        f"{TB}\n{LS1}\n{LS2}\n{R1N}",
+        "with power(P):\n    with wire(Or(LS1, And(LS2, TB[1]('5')))): load(R1)",
+        "label-point",
+        12,
+        "TB[1]('5')",
+        "LS1",
     ),
     "tag of a device": (
         f'TB = Strip("R1", [Terminals(1)])\n{R1N}',
@@ -478,6 +732,10 @@ def test_wires_is_a_number(tmp_path: Path, wires: str) -> None:
     text = f'TB = Strip("TB", [Terminals(4, wires={wires}), Terminals(2)])\n{R1N}'
     row = "with power(P):\n    with wire(TB[1], TB[5]): load(R1)"
     _, built = build_any(tmp_path, panel(text, row))
+    assert [f.code for f in built.findings] == ["strip-item"]
+    # The row names a bare strip, and no terminal of the strip has a valid number.
+    text = text.replace(", Terminals(2)", "")
+    _, built = build_any(tmp_path, panel(text, row.replace("TB[1], TB[5]", "TB")))
     assert [f.code for f in built.findings] == ["strip-item"]
 
 

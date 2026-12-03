@@ -131,7 +131,7 @@ class Connection:
     `kind` says what asked for the connection:
 
     - `"row"`: a row lands a line on a pin.
-    - `"or"`: an `Or` joins the end of a later branch to the end of the first.
+    - `"or"`: an `Or` joins the end of one branch to the end of another.
     - `"ret"`: a block's `ret=` lands a Return pin of a part that a row in
       the block ends on. `where` is where `ret=` writes its point.
     - `"supply"`: a labelled supply output feeds its supply node.
@@ -252,6 +252,8 @@ class Collected:
     `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
     `bare` maps the node of each terminal that the build picks to the element
     that names the strip, such as `TB4`. Those nodes are in `terminals` too.
+    `limits` maps the node of each separate terminal, and of each bare strip,
+    to the number of wires that it accepts.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -280,6 +282,7 @@ class Collected:
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
     bare: dict[int, Element] = field(default_factory=dict)
+    limits: dict[int, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     def dropped(self, rec: DeviceRec) -> bool:
@@ -365,6 +368,7 @@ class _Collector:
                 text = f"{rec.tag}:{name.strip('[]')}"
                 out.pins[(id(rec), name)] = self._node("terminal", text)
                 out.terminals.add(out.pin(rec, name))
+            out.limits |= {out.pin(rec, f"[{n}]"): wires for n, wires in strip._wires.items()}
         for decl in project.pin_decls:
             out.effective[id(decl)] = effective_pins(project, decl)
         for rec in project.devices:
@@ -963,10 +967,85 @@ class _Collector:
         return lines
 
     def _or(self, item: Or, lines: list[_Line]) -> list[_Line]:
-        outs = [self._series([branch], lines) for branch in item.branches]
+        outs = self._branches(item, lines)
+        return self._meet(item, outs) if outs else lines
+
+    def _branches(self, item: Or, lines: list[_Line]) -> list[list[_Line]]:
+        """Return the ends of the branches of *item*, which `_meet` joins.
+
+        A branch that holds terminals only bypasses the others. It is
+        reported, and its end is left out.
+        """
+        out = self.out
+        outs: list[list[_Line]] = []
+        bypasses: list[tuple[Element, list[list[_Line]]]] = []
+        for branch in item.branches:
+            start, landed = len(out.connections), len(out.lands)
+            ends = self._ends(branch, lines)
+            named = len(out.lands) > landed
+            if named and all(self._behind(end, start) == lines for end in ends):
+                bypasses.append((out.lands[-1][0], ends))
+            else:
+                outs += ends
         if not outs:
-            return lines
-        first = outs[0]
+            # Every branch holds terminals only, so there is no part to bypass.
+            return [end for _, ends in bypasses for end in ends]
+        for el, _ in bypasses:
+            self._report(
+                "bypassed",
+                site(el.where, "this branch bypasses the other branches of the Or"),
+                hint="add the contact that the branch needs, or remove the branch",
+            )
+        return outs
+
+    def _ends(self, item: Any, lines: list[_Line]) -> list[list[_Line]]:
+        """Return the ends of one branch of an `Or`.
+
+        An `Or` at the end of the branch meets at the same place as the `Or`
+        around it. If all its ends are separate terminals, they are returned
+        one by one, because the outer `Or` may have an end with more room.
+        """
+        if isinstance(item, And) and item.items:
+            return self._ends(item.items[-1], self._series(item.items[:-1], lines))
+        if isinstance(item, Or):
+            outs = self._branches(item, lines)
+            if outs and all(self._rank(end)[0] == 2 for end in outs):
+                return outs
+            return [self._meet(item, outs) if outs else lines]
+        return [self._series([item], lines)]
+
+    def _behind(self, line: list[_Line], start: int) -> list[_Line]:
+        """Return the node that feeds the terminals at the end of a branch, or *line* itself.
+
+        The branch made the connections from *start* on.
+        """
+        if len(line) != 1:
+            return line
+        node = line[0]
+        for c in reversed(self.out.connections[start:]):
+            if c.kind == "row" and c.b == node and node in self.out.terminals:
+                node = c.a
+        return [node]
+
+    def _rank(self, end: list[_Line]) -> tuple[int, int, str]:
+        """Return a sort key: parts first, then banks, then terminals from the highest limit to the lowest."""
+        out = self.out
+        node = end[0] if end else None
+        if node is None:
+            return (3, 0, "")
+        kind = 2 if node in out.limits else 1 if node in out.terminals else 0
+        return (kind, -out.limits.get(node, 0), out.nodes[node].text)
+
+    def _meet(self, item: Or, outs: list[list[_Line]]) -> list[_Line]:
+        """Join the ends of the branches of *item*, and return the one that the row leaves from.
+
+        Each end is joined to that one. When only separate terminals meet,
+        they are joined in a chain instead, so that the terminal with the
+        fewest wires to spare gets one wire.
+        """
+        if any(line in self.out.terminals for out in outs for line in out):
+            outs = sorted(outs, key=self._rank)
+        first = to = outs[0]
         for other in outs[1:]:
             if len(other) != len(first) and not _any_dead(first, other):
                 self._report(
@@ -975,11 +1054,13 @@ class _Collector:
                     hint="give every branch the same number of lines",
                 )
                 continue
-            for a, b in zip(first, other, strict=False):
+            for a, b in zip(to, other, strict=False):
                 if a is None or b is None:
                     self._unresolved((a, b))
                 else:
                     self._connect("or", b, a, item.where)
+            if self._rank(first)[0] == 2:
+                to = other
         return first
 
     def _through(self, el: Element, lines: list[_Line], *, ends_row: bool = False) -> list[_Line]:
@@ -1040,6 +1121,11 @@ class _Collector:
             node = self._node("terminal", el.device.tag)
             out.terminals.add(node)
             out.bare[node] = el
+            # The build may put a bare strip on any of its separate terminals.
+            parts = [out.pin(el.device, f"[{n}]") for n in el.device.separate]
+            # A `wires=` with a mistake gives its terminals no limit.
+            if known := [out.limits[n] for n in parts if n in out.limits]:
+                out.limits[node] = min(known)
         out.lands.append((el, node, "feed" if ends_row else "wire"))
         if len(lines) != 1 and not _any_dead(lines):
             self._report(
