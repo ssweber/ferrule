@@ -525,6 +525,11 @@ class _Resolver:
         circuit reach the place, *circuit* joins the place to it. That can
         make two other rows one circuit, so this repeats until nothing
         changes. The rows of every other place are left out.
+
+        A wire of an `Or` that touches a terminal joins two circuits only
+        after the rows of that terminal's place have passed. Otherwise the
+        wire could make two rows look like one circuit when only the place
+        itself would connect them.
         """
         terminals = self.col.terminals
         # An `Or` that joins two terminals is a drawn parallel, so it does not make them
@@ -535,10 +540,14 @@ class _Resolver:
         for c in drawn:
             if c.b in terminals:
                 landed.setdefault(place.find(c.b), []).append(c)
+        ors = [c for c in rest if self._or_at_terminal(c)]
         good: list[int] = []
         grew = True
         while grew:
             grew = False
+            for c in ors:
+                if not {place.find(n) for n in (c.a, c.b) if n in terminals} & landed.keys():
+                    circuit.union(c.a, c.b)
             for at, rows in list(landed.items()):
                 if len({circuit.find(c.a) for c in rows}) == 1:
                     circuit.union(rows[0].a, at)
@@ -548,6 +557,10 @@ class _Resolver:
             rows = landed[at]
             self.meets.append(Meet(tuple(rows), tuple(circuit.find(c.a) for c in rows), ()))
         return sorted(good)
+
+    def _or_at_terminal(self, c: Connection) -> bool:
+        """Say whether *c* is a wire of an `Or` with an end on a terminal."""
+        return c.kind == "or" and not self.col.terminals.isdisjoint((c.a, c.b))
 
     def _from_contactors(self, meet: Meet) -> bool:
         """Say whether *meet* is one `feed()` row from each of several contactors, and nothing else.
@@ -659,13 +672,14 @@ class _Resolver:
     ) -> tuple[_UnionFind, dict[int, list[int]]]:
         """Return the circuits, and the starts that a `Joins` alone would bring to each pin.
 
+        The circuits leave out the wires of an `Or` at a terminal. `_terminals` adds them.
         Starts that a device joins inside are one circuit, unless *rest*
         puts pins of the group on different points. A start that no
         connection reaches is on no point of its own, so a `Joins` would put
         it on the point of the other pins of its group.
         """
         col = self.col
-        circuit = self._united(rest)
+        circuit = self._united([c for c in rest if not self._or_at_terminal(c)])
         drawn = {n for c in rest for n in (c.a, c.b)}
         reached = {n for c in col.connections if c.kind != "join" for n in (c.a, c.b)}
         inside: dict[int, list[int]] = {}

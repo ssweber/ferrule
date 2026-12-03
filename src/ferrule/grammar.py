@@ -25,7 +25,7 @@ from ferrule.declare import Cable, Rail, Strip
 from ferrule.device import ROLES, Device, Ref, RefList, family_members, to_element
 from ferrule.findings import RecordError, Where, site
 from ferrule.names import NOT_FOUND, call_args, call_keyword, with_target
-from ferrule.parts import Part, Pin, Terminal, Through
+from ferrule.parts import Part, Pin, Through
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -98,14 +98,6 @@ class Or(_Group):
             converted = _header_item(
                 project, branch, "Or", allow_point=True, at=self.where, arg=arg
             )
-            if converted is not None and _holds_terminal(converted):
-                project.report(
-                    "terminal-in-or",
-                    site((arg[1] or self.where), "a terminal inside an Or"),
-                    hint="end the branch at the terminal and name that point: "
-                    "with wire(PB, TB[3]) as B: ..., then Or(C1.aux, B)",
-                )
-                converted = _drop_terminals(converted)
             if converted is not None:
                 self.branches.append(converted)
 
@@ -623,29 +615,6 @@ def _fresh(item: Or | And) -> Or | And:
     else:
         made.branches = [each(b) for b in made.branches]
     return made
-
-
-def _holds_terminal(item: Element | Or | And | Rail | Point) -> bool:
-    """Say whether *item*, a branch of an Or, names a terminal at any depth."""
-    if isinstance(item, Element):
-        if item.part is None:
-            # The build picks a terminal for a bare strip.
-            return bool(item.device.separate)
-        return isinstance(item.device.parts[item.part], Terminal)
-    if isinstance(item, And):
-        return any(_holds_terminal(i) for i in item.items)
-    return False
-
-
-def _drop_terminals(
-    item: Element | Or | And | Rail | Point,
-) -> Element | Or | And | Rail | Point | None:
-    """Return *item* without the terminals in it. A finding already reports them."""
-    if isinstance(item, And):
-        kept = [_drop_terminals(i) for i in item.items]
-        item.items = [i for i in kept if i is not None]
-        return item if item.items else None
-    return None if _holds_terminal(item) else item
 
 
 def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, text: str) -> None:

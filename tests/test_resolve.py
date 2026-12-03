@@ -109,7 +109,9 @@ from test_strips import GOOD as STRIP_GOOD
 from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
 from test_strips import OR_POINTS as STRIP_OR
 from test_strips import OTHER_CIRCUIT as STRIP_OTHER
+from test_strips import PASSED as STRIP_PASSED
 from test_strips import SAME_CIRCUIT as STRIP_SAME
+from test_strips import SHARED_TEXTS as STRIP_SHARED
 from test_strips import TWO_CIRCUIT_TEXTS as STRIP_TWO_CIRCUITS
 from test_terminals import GOOD as TERMINALS_GOOD
 
@@ -466,6 +468,8 @@ ORDERS = {
     "strip, two circuits past a terminal": STRIP_OTHER,
     "strip, one circuit past a terminal": STRIP_SAME,
     "strip, or of two points": STRIP_OR,
+    "strip, or wire counts": STRIP_PASSED,
+    **{f"strip, or wires, {name}": text for name, text in STRIP_SHARED.items()},
     **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
 }
@@ -503,6 +507,36 @@ MEET_PAST_TERMINALS = {
     "terminals, branch before": [["LS1:2", "LS2:2"]],
     "terminals, meet after": [["LS1:2", "LS2:2"]],
     "strip, or of two points": [["TS1:2", "TS2:2"]],
+    "strip, or wire counts": [["LS1:2", "LS3:2"]],
+    "strip, number on a terminal in an Or in error": [["LS1:2", "LS2:2"]],
+    **{
+        f"strip, or, {name}": [["M1:2", "START:2"]]
+        for name in (
+            "seal-in",
+            "seal-in, other order",
+            "bank",
+            "bare strip",
+            "two ends",
+            "room on one",
+            "other row",
+        )
+    },
+    **{
+        f"strip, or, {name}": [["LS2:2", "M1:2", "START:2"]]
+        for name in ("nested", "nested in an And", "three ends")
+    },
+    # These are errors. The build leaves out the rows on the shared terminal, and the
+    # wires of the Ors still meet there.
+    **{
+        f"strip, or wires, {name}, {rails}": [["LS1:2", end]]
+        for name, end in (
+            ("terminals only", "LS2:2"),
+            ("terminals and a bank only", "LS2:2"),
+            ("branches that start at a point", "LS2:2"),
+            ("contacts in one", "LS4:2"),
+        )
+        for rails in ("two rails", "one rail")
+    },
 }
 
 

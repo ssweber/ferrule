@@ -91,11 +91,7 @@ def terminal_full(model: Model) -> list[Finding]:
     col = model.collected
     found = []
     strips = model.project.strips
-    limits = {col.pin(s._rec, f"[{n}]"): wires for s in strips for n, wires in s._wires.items()}
-    # The build may put a bare strip on any of its separate terminals.
-    least = {id(s._rec): min(s._wires.values()) for s in strips if s._wires}
-    limits |= {n: least[id(e.device)] for n, e in col.bare.items() if id(e.device) in least}
-    for node, limit in limits.items():
+    for node, limit in col.limits.items():
         wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
         if len(wires) > limit:
             bare = col.bare.get(node)
