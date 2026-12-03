@@ -460,3 +460,33 @@ def test_unknown_name_stops_the_run(tmp_path: Path, line: str, label: str, hint:
         build_text(tmp_path, panel(f"{BANKS}\n{line}", "pass"), "panel.py")
     assert caught.value.finding.frames[0].label == label
     assert hint in caught.value.finding.hint
+
+
+@pytest.mark.parametrize(("wires", "codes"), [(2, ["terminal-full"]), (3, []), (4, [])])
+@pytest.mark.parametrize("name", ["TB[1]", "TB"])
+def test_a_strip_says_how_many_wires_a_terminal_accepts(
+    tmp_path: Path, name: str, wires: int, codes: list[str]
+) -> None:
+    declare = f'TB = Strip("TB", [Terminals(4, wires={wires})])\n{R1N}\n{R2N}'
+    row = f"with power(P):\n    with wire({name}):\n        load(R1)\n        load(R2)"
+    _, built = build_any(tmp_path, panel(declare, row))
+    assert [f.code for f in built.findings] == codes
+
+
+@pytest.mark.parametrize("wires", ["0", "True", "'4'"])
+def test_wires_is_a_number(tmp_path: Path, wires: str) -> None:
+    text = f'TB = Strip("TB", [Terminals(4, wires={wires}), Terminals(2)])\n{R1N}'
+    row = "with power(P):\n    with wire(TB[1], TB[5]): load(R1)"
+    _, built = build_any(tmp_path, panel(text, row))
+    assert [f.code for f in built.findings] == ["strip-item"]
+
+
+def test_a_bare_strip_accepts_the_smallest_number_of_wires(tmp_path: Path) -> None:
+    text = f'TB = Strip("TB", [Terminals(1), Terminals(2, wires=4)])\n{R1N}\n{R2N}'
+    row = "with power(P):\n    with wire({}):\n        load(R1)\n        load(R2)"
+    _, built = build_any(tmp_path, panel(text, row.format("TB")))
+    (finding,) = built.findings
+    assert "a bare TB accepts 2" in finding.message
+    assert "name a terminal that accepts more" in finding.hint
+    _, built = build_any(tmp_path, panel(text, row.format("TB[2]")))
+    assert built.findings == []

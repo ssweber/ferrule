@@ -104,7 +104,11 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
     assert [getattr(s, "name", None) for s in call_heat.sources] == ["CALL_HEAT"]
     ls3 = call_heat.body[0]
     assert isinstance(ls3, WireBlock)
-    assert [(e.text, e.labels) for e in elements(ls3)] == [("TB4[1]", ()), ("LS3", ("24",))]
+    assert [(e.text, e.labels) for e in elements(ls3)] == [
+        ("TB4[1]", ()),
+        ("LS3", ("24",)),
+        ("TB4[2]", ()),
+    ]
     assert ls3.where.line == 141
     coil, inner = ls3.body
     assert isinstance(coil, Endpoint)

@@ -113,8 +113,9 @@ PDF_WIRES: set[Wire] = {
     ("0vdc", "0vdc", "AS1:A2"),
     # Sheet 8, Burner Loop. The PDF prints no number on the wire from TS2 to
     # R3, only the lead colour Purple.
-    ("24", "LS3:2", "R4:A1"),
-    ("24", "LS3:2", "MTR2:1"),
+    ("24", "LS3:2", "TB4:2"),
+    ("24", "TB4:2", "R4:A1"),
+    ("24", "TB4:2", "MTR2:1"),
     ("24vac-B", "24vac-B", "R4:A2"),
     ("25", "MTR2:2", "TB4:3"),
     ("25", "TB4:3", "TS1:1"),
