@@ -2,9 +2,12 @@
 
 PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
 need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
-wire that the PDF draws from a rail, through a terminal or a cable core, is
-written from the rail's name, because terminals and cores are assigned in a
-later milestone.
+wire that the PDF draws through a cable core skips the core, because cores are
+assigned in a later milestone. The terminals that tumbler.py names are in
+PDF_WIRES. Their numbers come from the strip tables on sheets 7 and 8. A wire
+that the PDF draws through any other terminal skips it. If that wire comes
+from a rail, it is written from the rail's name. The PDF's TB1 on sheet 7 is
+written TB5 (README).
 
 CORRECTED lists each wire where the derived list differs from the PDF, and
 says why. Most entries are corrections from examples/tumbler/README.md. One
@@ -98,10 +101,13 @@ PDF_WIRES: set[Wire] = {
     ("24vac-B", "24vac-B", "C2:A2"),
     # Sheets 6 and 8: wire 15 continues to the burner loop. Sheets 6 and 7:
     # wire 16 continues to the horn.
-    ("15", "R5-8:11", "LS3:1"),
-    ("16", "R5-8:12", "AS1:A1"),
+    ("15", "R5-8:11", "TB4:1"),
+    ("15", "TB4:1", "LS3:1"),
+    ("16", "R5-8:12", "TB5:4"),
+    ("16", "TB5:4", "AS1:A1"),
     # Sheet 7, HMI.
-    ("24vdc", "24vdc", "HMI1:1"),
+    ("24vdc", "24vdc", "TB5:1"),
+    ("24vdc", "TB5:1", "HMI1:1"),
     ("0vdc", "0vdc", "HMI1:2"),
     ("PE", "PE", "HMI1:3"),
     ("0vdc", "0vdc", "AS1:A2"),
@@ -110,8 +116,10 @@ PDF_WIRES: set[Wire] = {
     ("24", "LS3:2", "R4:A1"),
     ("24", "LS3:2", "MTR2:1"),
     ("24vac-B", "24vac-B", "R4:A2"),
-    ("25", "MTR2:2", "TS1:1"),
-    ("26", "TS1:2", "TS2:1"),
+    ("25", "MTR2:2", "TB4:3"),
+    ("25", "TB4:3", "TS1:1"),
+    ("26", "TS1:2", "TB4:4"),
+    ("26", "TB4:4", "TS2:1"),
     ("", "TS2:2", "R3:A1"),
     ("24vac-B", "24vac-B", "R3:A2"),
     ("7", "", "R3:1"),
@@ -204,7 +212,7 @@ def test_tumbler_spares(built: BuiltProject) -> None:
 def test_wire_list_rows_and_csv(built: BuiltProject) -> None:
     rows = wire_list(built)
     assert rows[0] == ("L1", "L1", "C1:1L1", "AC Power", "tumbler.py:92")
-    assert ("27", "TS2:2", "R3:A1", "Burner Loop", "tumbler.py:142") in rows
+    assert ("27", "TS2:2", "R3:A1", "Burner Loop", "tumbler.py:144") in rows
     # A wire that a declaration asks for has no sheet.
     assert ("PE", "PE", "PWS1:PE", "", "tumbler.py:31") in rows
     text = wire_list_csv(built)

@@ -104,15 +104,17 @@ def test_tumbler_burner_loop_rows(tumbler: ferrule.RecordedProject) -> None:
     assert [getattr(s, "name", None) for s in call_heat.sources] == ["CALL_HEAT"]
     ls3 = call_heat.body[0]
     assert isinstance(ls3, WireBlock)
-    assert [(e.text, e.labels) for e in elements(ls3)] == [("LS3", ("24",))]
-    assert ls3.where.line == 139
+    assert [(e.text, e.labels) for e in elements(ls3)] == [("TB4[1]", ()), ("LS3", ("24",))]
+    assert ls3.where.line == 141
     coil, inner = ls3.body
     assert isinstance(coil, Endpoint)
     assert (coil.verb, coil.element.text, coil.element.part) == ("load", "R4.coil", "coil")
     assert isinstance(inner, WireBlock)
     assert [(e.text, e.part, e.labels) for e in elements(inner)] == [
         ("MTR2.speed", "speed", ("25",)),
+        ("TB4[3]", "[3]", ()),
         ("~TS1", "contact", ("26",)),
+        ("TB4[4]", "[4]", ()),
         ("~TS2", "contact", ()),
     ]
     assert child(inner, 0, Endpoint).element.text == "R3.call"
@@ -214,7 +216,7 @@ def test_strip_outside_location_raises() -> None:
 
 
 def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProject) -> None:
-    source = edit(79, 'Strip("TB5")', 'Strip("TB1")')
+    source = edit(79, 'Strip("TB5",', 'Strip("TB1",')
     project = ferrule.record(TUMBLER, source=source)
     assert project.findings == []
     assert len(project.strips) == len(tumbler.strips)

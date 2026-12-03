@@ -38,6 +38,22 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 4 | PLC1's GRD terminal is unconnected | Grounded (`.pin(Earth, PE)`); earth pins can't be declared unused |
 | Sheet 2 | Motors drawn without a location | On the machine (`MACH`); leads run `direct` to the overloads, the shop default |
 
+## Terminals
+
+The rows name some of the terminals that the PDF shows. On the PDF, most marks of a terminal show one of these: its wire number (`15`), its strip (`TB2`), or its strip and terminal number (`TB4 - 2`). A few show a supply's name (`24vdc`). The strip tables on sheets 7 and 8 give the numbers.
+
+| Terminal | Wire | PDF |
+| --- | --- | --- |
+| `TB4[1]`, `TB4[3]`, `TB4[4]` | 15, 25, 26 | Sheet 8, marks 15, 25 and 26, and the TB4 table |
+| `TB5[1]`, `TB5[4]` | 24vdc, 16 | Sheet 7, marks 24vdc and 16, and the table of the HMI panel strip |
+
+These terminals are on the PDF, and the rows do not name them yet:
+
+- **TB4-2.** Sheet 8 draws three wires on it, from LS3, R4 and MTR2. ferrule accepts two wires on a terminal that has no `part=`, and `part=` is not built.
+- **TB5-2 and TB5-3.** They are jumpered. Sheet 7 lands AS1's 0 V wire on TB5-2 (printed `TB1 - 2`), and a row cannot choose a terminal inside a bank. HMI1's 0 V wire is marked `TB1` with no number.
+- **TB1, TB2 and TB3.** Sheet 3 numbers their terminals 1, 2, 3, 30, 31, 32 (TB1), 4 to 13 and 16 to 19 (TB2), and 21 to 26 (TB3). ferrule numbers the terminals of each strip from 1 with no gaps.
+- **Marks with no strip.** `24vdc` at R5-8 pin 16 (sheet 6) and `24vac-B` at R4 A2 (sheet 8) show only a supply's name.
+
 ## Transcription caveats
 
 - LS1–LS3 are NO limit switches (LS3 is the sail switch); LS4 is a NO 3-wire prox.
