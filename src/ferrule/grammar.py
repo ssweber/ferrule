@@ -386,6 +386,7 @@ def comment(text: str) -> None:
             pending.where,
             problem="Two comment() calls describe one row.",
             hint="keep one",
+            level="warning",
         )
         return
     project._comment = _Comment(str(text), at, parent)
@@ -794,6 +795,7 @@ def _report_dangling(project: RecordedProject, pending: _Comment) -> None:
         "comment-dangling",
         site(pending.where, "no row after it"),
         hint="put it directly above the power, wire, load, sense or feed that it describes",
+        level="warning",
     )
 
 

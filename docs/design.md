@@ -562,6 +562,8 @@ A finding has one of four levels. An error and a warning report a mistake. An in
 | Unconnected pin | Error | `PRS4:BU (Return) is unconnected`. Hint: connect it in a row, or declare `PRS4.pin(Return, point)` or `PRS4.unused("BU")` |
 | Wire with nothing in its body | Error | Open circuit after `Door` |
 | Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
+| Comment that describes no row | Warning | `comment-dangling`: no row follows the `comment()` at its level |
+| Two comments on one row | Warning | `comment-twice`: the build keeps the first one |
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])`, `feed(M1.coil)` |
@@ -699,7 +701,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - A contactor whose type marks no Load part as its default cannot clear the warning.
   - A pair that feeds two overloads in parallel (C1 and C2 both feed OL1 and OL2) is an error.
   - A bypass pair, where both contactors may be on by design, still warns.
-  - Two contactors that meet only past another part do not warn. An example is C1 with OL1 and C2 with OL2, when both end on MTR1. Another is a pair where only one contactor has an overload. The check compares only the points on the contactors' own load sides.
+  - Two contactors that meet only past another part do not warn. An example is C1 with OL1 and C2 with OL2, when both end on MTR1. Another is a pair where only one contactor has an overload. The check compares only the points on the contactors' own load sides. A later check that follows series and parallel paths could catch these too.
 - A finding about an `And` or `Or` that several rows use points at the line where it is written. Should it point at the rows that use it?
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
 - Two outputs that a device joins, `Joins("V", "W")`, with `ret=K.v` in one block and `ret=K.w` in another for the same part. If nothing else connects either output, the build reports a false `ret-two-points`. The same happens when a coil is in one block and its mounted suppressor is in the other. Should `ret=` compare its points after the joins are settled?
