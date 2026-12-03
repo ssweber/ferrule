@@ -18,7 +18,7 @@ import copy
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip
@@ -44,7 +44,27 @@ from ferrule.project import (
 _Arg = tuple[str | None, Where | None]
 
 
-class And:
+class _Group:
+    """What `And` and `Or` share: `~` and a wire number belong on a contact, not on a group."""
+
+    def __invert__(self) -> Self:
+        current().report(
+            "nc-point",
+            site(where(), "~ on a group of contacts"),
+            hint="write ~ on each contact that is normally closed, such as Or(~LS1, ~LS2)",
+        )
+        return self
+
+    def __call__(self, *labels: object) -> Self:
+        current().report(
+            "label-point",
+            site(where(), "wire number on a group of contacts"),
+            hint='number the wire where it leaves a contact, such as Or(LS1("1"), LS2)',
+        )
+        return self
+
+
+class And(_Group):
     """Contacts in series within one wire header, as in pyrung."""
 
     def __init__(self, *items: Any) -> None:
@@ -63,7 +83,7 @@ class And:
         return f"And({', '.join(_text(i) for i in self.items)})"
 
 
-class Or:
+class Or(_Group):
     """Parallel branches within one wire header, as in pyrung.
 
     A branch may start at a rail or a named point: `Or(Sel.hand, And(FEED, Relay, Sel.auto))`.

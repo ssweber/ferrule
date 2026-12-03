@@ -52,7 +52,7 @@ The result is a Model, which the checks read. Resolution reports nothing.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Set
+from collections.abc import Container, Set
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -265,7 +265,9 @@ class Model:
     `connections` are the connections that stand, in source order. `point_of`
     maps each node on a point to the point's index. `connected` holds the pin
     nodes that a standing connection or a cable reaches, and `wired` the ones
-    that a standing connection other than a join reaches, or a cable.
+    that a standing connection other than a join reaches, or a cable. Both
+    leave out a host's pin that mounting reaches and that still needs a wire.
+    `wired` also leaves out such pins when they are spare (`_mounted_alone`).
     `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
     maps each lock key to its pin node, or None when no such pin is declared.
     `unused` maps each pin node that `.unused()` names to its declaration.
@@ -438,6 +440,14 @@ class _Resolver:
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
         wired = {n for c in standing if c.kind != "join" for n in (c.a, c.b)} | col.ports
         wired = {n for n in wired if self.nodes[n].kind == "pin"}
+        unused = {
+            col.pin(decl.device, name): decl
+            for decl in reversed(self.project.unused_decls)
+            for name in decl.pins
+        }
+        hosts, spare = self._mounted_alone(standing, unused)
+        connected -= hosts
+        wired -= hosts | spare
         model = Model(
             project=self.project,
             collected=col,
@@ -453,11 +463,7 @@ class _Resolver:
             wired=wired,
             unresolved=self.unresolved,
             lock_nodes={key: self._lock_node(key) for key in self.lock.numbers},
-            unused={
-                col.pin(decl.device, name): decl
-                for decl in reversed(self.project.unused_decls)
-                for name in decl.pins
-            },
+            unused=unused,
         )
         model.apart = self.apart
         model.ret_apart = self.ret_apart
@@ -997,6 +1003,55 @@ class _Resolver:
             uf.union(c.a, c.b)
         return uf
 
+    def _mounted_alone(
+        self, standing: list[Connection], unused: Container[int]
+    ) -> tuple[set[int], set[int]]:
+        """Return two sets of pins that mounting joins and no wire reaches.
+
+        The first set holds the host pins that need a wire. The second holds
+        the pins that are spare.
+
+        A fitted device can carry current to its host or from it, as an
+        overload or a cordset does. The build takes it that a device does when
+        its pin there, or a pin that a `Joins` ties to that pin, is in one of
+        its parts. A coil suppressor has plain pins only, so a wire is missing.
+        The host's pin stands for the pins joined to it, so the wire is
+        reported once. The pins are spare when `.unused()` names one of them,
+        when a device type declares one spare, or when one is on the unused
+        side of a changeover contact.
+        """
+        col = self.col
+        inside = ("mount", "join")
+        uf = self._united([c for c in standing if c.kind in inside])
+        mounts = [c for c in standing if c.kind == "mount"]
+        wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
+        wired |= {uf.find(n) for n in col.ports}
+        plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
+        carried = {
+            uf.find(n.index)
+            for n in self.nodes
+            if (uf.find(n.index), id(n.device)) in plugged and self._in_part(n.index)
+        }
+        alone = {n for c in mounts for n in (c.a, c.b) if uf.find(n) not in wired | carried}
+        open_sides = _open_sides(self.project, col)
+        settled = {
+            uf.find(n.index)
+            for n in self.nodes
+            if n.index in unused or n.index in open_sides or self._spare_pin(n.index)
+        }
+        spare = {n for n in alone if uf.find(n) in settled}
+        return alone - spare - {c.b for c in mounts}, spare
+
+    def _in_part(self, node: int) -> bool:
+        """Say whether a part of the device names the pin *node*."""
+        rec, pin = self.nodes[node].device, self.nodes[node].pin
+        return rec is not None and any(pin in part.pin_names for part in rec.parts.values())
+
+    def _spare_pin(self, node: int) -> bool:
+        """Say whether the device type declares the pin *node* spare."""
+        rec, pin = self.nodes[node].device, self.nodes[node].pin
+        return rec is not None and pin is not None and rec.pins[pin].spare
+
     def _firm(self, connections: list[Connection], uf: _UnionFind) -> set[int]:
         """Return the points of *uf* that a row, a `.pin()`, a Source jumper or a crossed jumper is on."""
         return {
@@ -1430,13 +1485,9 @@ def _anchor(model: Model, point: ModelPoint) -> str | None:
     return None
 
 
-def _spares(model: Model) -> list[str]:
-    """Return the pins left with no wire on purpose, in device and pin order.
-
-    A pin that only a join inside its device connects is a spare.
-    """
-    col = model.collected
-    other_sides: set[int] = set()
+def _open_sides(project: RecordedProject, col: Collected) -> set[int]:
+    """Return the pins of each changeover contact on the side that no row uses."""
+    open_sides: set[int] = set()
     feeds = {id(el) for el in col.feeds}
     through = [el for el in col.uses if id(el) not in feeds]
     used_sides = {(id(el.device), el.part, el.nc) for el in [*through, *col.starts]}
@@ -1449,12 +1500,22 @@ def _spares(model: Model) -> list[str]:
         if (id(el.device), el.part) not in chosen
     }
     for rec_id, part_name, nc in used_sides:
-        rec = next(d for d in model.project.devices if id(d) == rec_id)
+        rec = next(d for d in project.devices if id(d) == rec_id)
         part = rec.parts.get(part_name or "")
         if isinstance(part, Contact) and part.poles and part.nc:
             used = {p.name for pole in (part.nc if nc else part.poles) for p in pole}
             other = {p.name for pole in (part.poles if nc else part.nc) for p in pole}
-            other_sides.update(col.pin(rec, name) for name in other - used)
+            open_sides.update(col.pin(rec, name) for name in other - used)
+    return open_sides
+
+
+def _spares(model: Model) -> list[str]:
+    """Return the pins left with no wire on purpose, in device and pin order.
+
+    A pin that only a join inside its device connects is a spare.
+    """
+    col = model.collected
+    other_sides = _open_sides(model.project, col)
     declared = {id(d.device) for d in model.project.unused_decls}
     spares: list[str] = []
     for rec in model.project.devices:
