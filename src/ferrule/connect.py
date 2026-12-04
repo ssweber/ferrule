@@ -254,7 +254,10 @@ class Collected:
     that a `power()` starts from. `failed_starts` lists the parts that a
     `power()` names and can't start from, which have a finding. `passes`
     lists, for each part in `uses` and `starts`, the node where a line enters
-    it and the node where that line leaves it. `poles` lists the line pin and
+    it and the node where that line leaves it. `steps` lists each pole that
+    a line of a pass runs through, as the node where the line enters the pole
+    and the node where it leaves it. A line that runs on through a jumper or
+    mounting runs through several poles. `poles` lists the line pin and
     the load pin of each pole of every Through part, on its NO side and on its
     NC side. `endpoints` lists the parts that a `load()` or `sense()` ends a
     row on. `used` holds the ids of the devices that a row, a `.pin()`, a
@@ -297,6 +300,7 @@ class Collected:
     starts: list[Element] = field(default_factory=list)
     failed_starts: list[Element] = field(default_factory=list)
     passes: list[tuple[Element, int, int]] = field(default_factory=list)
+    steps: list[tuple[int, int]] = field(default_factory=list)
     poles: list[tuple[int, int]] = field(default_factory=list)
     endpoints: list[Element] = field(default_factory=list)
     used: set[int] = field(default_factory=set)
@@ -409,6 +413,9 @@ class _Collector:
         self.unfed: list[Element] = []
         self.pole_out: dict[int, int | None] = {}
         self.pole_links: list[tuple[int, int]] = []
+        # `crossings` maps the node where a line lands on a part to the poles that the line
+        # runs through, each as the node it enters by and the node it leaves by (`_exit`).
+        self.crossings: dict[int, list[tuple[int, int]]] = {}
         out = self.out
         for rec in project.devices:
             sources = {
@@ -978,9 +985,11 @@ class _Collector:
     def _pass(
         self, el: Element, poles: Sequence[tuple[Pin, Pin]], routes: Sequence[tuple[int, int]]
     ) -> None:
-        """Record where each line of *el* enters the part and where it leaves."""
+        """Record where each line of *el* enters the part and where it leaves, and its poles."""
         for i, end in routes:
-            self.out.passes.append((el, self.out.pin(el.device, poles[i][0].name), end))
+            start = self.out.pin(el.device, poles[i][0].name)
+            self.out.passes.append((el, start, end))
+            self.out.steps.extend(self.crossings.get(start, ()))
 
     def _sides(self, el: Element, part: Through) -> list[tuple[Pin, Pin]]:
         """Return the poles of the side that *el* names, each with its line side first."""
@@ -1452,11 +1461,15 @@ class _Collector:
         The line runs through the pole of *start*. From an output that a jumper
         or mounting joins to another pin, it runs on through the pole of that
         pin. It leaves at an output of the part that no jumper joins, or where
-        the path stops.
+        the path stops. `crossings` keeps each pole that the line runs through,
+        for `_pass`.
         """
         outs = set(own.values())
         seen = {start}
         node = own[start]
+        steps = [(start, node)]
+        if jumpered is self.jumpered:
+            self.crossings[start] = steps
         while not (node in outs and node not in jumpered):
             if node in jumpered:
                 nxt: int | None = jumpered[node][0]
@@ -1473,6 +1486,7 @@ class _Collector:
             if jumpered is self.jumpered:
                 # `_option_for` follows jumpers that the build does not add.
                 self.out.crossed.add(frozenset((node, nxt)))
+            steps.append((nxt, after))
             node = after
         return node
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
-from ferrule.parts import Attach, Jumper, Part, Pin, Terminal
+from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
@@ -61,6 +61,8 @@ class DeviceRec:
     `attach` and `jumpers` are the type's attachment points and jumpers.
     The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
+    `groups` maps the name of each `Group` in the type to the group, with
+    the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor. `catalog` is True when the type comes from
     `ferrule.hardware`. The record of a strip or a cable is a DeviceRec too.
@@ -101,6 +103,7 @@ class DeviceRec:
     attach: dict[str, Attach] = field(default_factory=dict)
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
+    groups: dict[str, Group] = field(default_factory=dict)
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
     contactor: bool = False

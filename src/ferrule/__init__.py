@@ -46,6 +46,7 @@ from ferrule.parts import Attach as Attach
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Decl as Decl
 from ferrule.parts import Earth, Return, Shield, Supply
+from ferrule.parts import Group as Group
 from ferrule.parts import Input as Input
 from ferrule.parts import Joins as Joins
 from ferrule.parts import Jumper as Jumper
@@ -105,6 +106,7 @@ __all__ = [
     "Attach",
     "Joins",
     "Jumper",
+    "Group",
     # what a part draws or carries: draw=VA(sealed=7, inrush=70), rating=HP(5, volts="480vac")
     "Watts",
     "VA",

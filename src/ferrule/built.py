@@ -228,10 +228,11 @@ class BuiltLoad:
     - watts ÷ volts on DC;
     - VA ÷ volts on AC, and VA ÷ (volts × √3) when lines feed three or more
       of the part's points;
-    - the amps that the part states.
+    - the amps that the part states, such as `ma=` or `fla=`. These need
+      no voltage.
 
-    `amps` is None when the part states no draw, or when the voltage is not
-    known.
+    `amps` is None when the part states no draw. It is None too when the
+    draw is in watts or VA and the voltage is not known.
     """
 
     device: str
@@ -241,6 +242,69 @@ class BuiltLoad:
     supplies: tuple[str, ...]
     draw: Quantity | None
     amps: float | None
+
+
+@dataclass(frozen=True)
+class BuiltLimit:
+    """The most current that each output or each common of a group may carry, and its source.
+
+    `source` cites the page of a data row, such as "AutomationDirect, CLICK
+    PLCs, tCLP-97". For a `per_point=` or `per_common=` in the device type,
+    it is the file and line of the `Group` that writes it.
+    """
+
+    amps: float
+    source: str
+
+
+@dataclass(frozen=True)
+class BuiltCurrent:
+    """The current through one output of a group, or through the group's common.
+
+    `part` is the output's part name, such as "y[1]". It is None for the
+    common. `counted` lists the loads whose current is in `amps`, and
+    `uncounted` the loads that state no current the build can use. A load
+    is written "TAG.part", such as "SV1.coil". After those loads,
+    `uncounted` lists each pole that no row passes on a point that the
+    output reaches, such as "FU1.path: no row passes it". The build does
+    not cross such a pole, so the loads behind it are missing from `amps`.
+    It also lists each load with a known current or draw that the output
+    reaches and does not count, with the reason: "SW1.path: no pin to
+    count its draw through" or "SV2.coil: only its Return is on this
+    point".
+    """
+
+    part: str | None
+    amps: float
+    counted: tuple[str, ...]
+    uncounted: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BuiltGroup:
+    """A `Group` of a device: parts that share a common and a current budget.
+
+    `name` is the group's name in the device type, such as "outputs".
+    `parts` are its part names, and `common_pins` the names of its common
+    pins. `output` is True for a group of Through parts, and False for a
+    group of Input parts.
+
+    An output group has its ratings, `per_point` and `per_common`, each
+    None when neither the type nor a data row gives it. `currents` has one
+    entry for each output, in the order of `parts`, and `common` is the sum
+    for the group. Every load counts as on at once. An input group has no
+    ratings and no currents.
+    """
+
+    device: str
+    name: str
+    parts: tuple[str, ...]
+    common_pins: tuple[str, ...]
+    output: bool
+    per_point: BuiltLimit | None = None
+    per_common: BuiltLimit | None = None
+    currents: tuple[BuiltCurrent, ...] = ()
+    common: BuiltCurrent | None = None
 
 
 @dataclass
@@ -257,6 +321,7 @@ class BuiltProject:
     devices: list[BuiltDevice] = field(default_factory=list)
     rails: list[BuiltRail] = field(default_factory=list)
     loads: list[BuiltLoad] = field(default_factory=list)
+    groups: list[BuiltGroup] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)

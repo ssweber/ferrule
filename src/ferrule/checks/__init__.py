@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ferrule.checks.capacity import capacity
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.devices import device_rules, unguarded
@@ -104,6 +105,7 @@ CHECKS: tuple[Check, ...] = (
     fed_by_itself,
     same_supply,
     volts_mismatch,
+    capacity,
     unguarded,
     contactors_both_on,
     device_unused,

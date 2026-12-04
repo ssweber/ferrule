@@ -404,7 +404,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
   | --- | --- | --- |
   | `Watts` | `Watts(1.5)` | A draw |
   | `VA` | `VA(sealed=7, inrush=70)` | A draw of an AC load |
-  | `Amps` | `Amps(0.05)`, `Amps(per_point=0.1, per_common=0.6)` | A draw or a rating |
+  | `Amps` | `Amps(0.05)` | One current: a draw or a rating |
   | `HP` | `HP(5, volts="480vac")` | A motor's draw, or a rating |
 
   A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on one part: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating or volts) and its part:
@@ -558,7 +558,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
   The interlock's type declares its rule. It warns when the coil circuit of either contactor has no NC contact of the other contactor in series (§9). The coil circuit is the circuit of the contactor's default Load part, the part that `load(C1)` means. An NC contact on a block fitted to a contactor counts as the contactor's own.
 - **Parts of one device.** `M1.coil`, `M1.poles`, `M1.aux` can each appear on a different sheet; they are one contactor because they share a name. That gives cross-references, one BOM line, and a check that no contact is used twice. Several contacts are indexed: `M1.aux[1]`. The device names the parts of its fitted blocks in the same family (Accessory parts on the host, above).
-- **The bare name.** A row can name a device instead of one of its parts: `wire(LS1)`, `load(M1)`. Parts are the Load, Source, Through and Group entries of a type; a lone `Pin` such as a return is not a part. A type with one part needs nothing. A type with several parts marks at most one part per verb `default=True`: a contactor is its poles in `wire()` and its coil in `load()`. Naming the default part is also correct (`load(M1.coil)`). Every other part must be named in the row (`M1.aux`, `MTR2.speed`). A fitted block's `default=True` mark does not count on its host. A host's own default, or its only part of its own, stays its bare name when blocks are fitted beside it. A host with no part of its own, such as a pushbutton operator, means a block's contact when that contact is the only part that rows can name on the host: `wire(PB1)`. With two blocks, a bare `PB1` is a `no-default` error that lists `PB1.block[1]` and `PB1.block[2]`. `wire(MTR2)` is an error, because the motor's speed switch would read as the motor in series. The error lists the motor's parts. No mark counts in `feed()`: a bare name there needs a device with one part. In `power()`, a mark on a Source counts before a mark on a Through part.
+- **The bare name.** A row can name a device instead of one of its parts: `wire(LS1)`, `load(M1)`. Parts are the Load, Source, Through, Input and Transform entries of a type. A `Group`, and a lone `Pin` such as a return, are not parts. A type with one part needs nothing. A type with several parts marks at most one part per verb `default=True`: a contactor is its poles in `wire()` and its coil in `load()`. Naming the default part is also correct (`load(M1.coil)`). Every other part must be named in the row (`M1.aux`, `MTR2.speed`). A fitted block's `default=True` mark does not count on its host. A host's own default, or its only part of its own, stays its bare name when blocks are fitted beside it. A host with no part of its own, such as a pushbutton operator, means a block's contact when that contact is the only part that rows can name on the host: `wire(PB1)`. With two blocks, a bare `PB1` is a `no-default` error that lists `PB1.block[1]` and `PB1.block[2]`. `wire(MTR2)` is an error, because the motor's speed switch would read as the motor in series. The error lists the motor's parts. No mark counts in `feed()`: a bare name there needs a device with one part. In `power()`, a mark on a Source counts before a mark on a Through part.
 - **State table.** Every switching device has states, the state the drawing shows, and which contact parts close in each state. The device type supplies it (contactor: off/on; pushbutton and e-stop: released/pressed; pressure or float switch: below/above; overload: normal/tripped), so most declarations write nothing. `~` means closed in the drawn state; the plain name means closed away from it. Selectors with three or more positions declare a cam chart: `Selector("SW1", positions=("HAND", "OFF", "AUTO"), drawn="OFF", cam={1: "HAND", 2: "AUTO"})`; `SW1.pos("HAND")` is the block closed in HAND, and an error points to `.block[n]` if two are. Modular operators declare their blocks, `EStop("ES-1", blocks=("NC", "NC", "NO"))`, each a BOM line; a row must match the block (`~ES1.block[1]` on an NC block). A mechanical interlock is a device of its own, listed in the `fitted=` of both contactors: a BOM line and the fact "never both on". The table is also what a simulation needs.
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way; three or more positions use `SW1.pos("HAND")`.
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it. On a strip, `.unused()` takes the markings of terminals instead (§2, Terminal strips).
@@ -577,7 +577,7 @@ Fourteen primitives, in four groups. A new device type is a combination of them,
 | --- | --- | --- |
 | Pin | One physical screw or lead. May carry two labels, the screw number and a function, drawn as "9 / L1". | `A1`, `13`, `BN`, `X3` |
 | Part | A pair of pins with a role: Source, Through, Load, Input or Transform. Parts may share a pin: a form C common, a stack light's lamp common, a relay module's coil common. | A coil (A1–A2), an aux contact (13–14) |
-| Group | Pins sharing a common and a current budget | PLC inputs X1–X4 on common C1 |
+| Group | Parts that share a common and a current budget. It names parts that the type already declares, and adds no connection. | PLC inputs X1–X4 on common C1; outputs Y1–Y6 on V1 and V2 |
 | Device | A named thing made of parts and groups, with a part number and, if it switches, a state table. May be fitted to a host device (an accessory). | M1, PLC1, PRS4, a coil suppressor |
 | Attachment point | A place on a device type where devices fit together, with a kind and optional pins. It is a socket, or a plug when declared `plug=True`. A fitted device's plug goes into a free socket of the same kind. | A contactor's load side, socket 2T1 4T2 6T3; an overload's line side, plug 1L1 3L2 5L3 |
 | Point | A set of connected pins: one circuit point, with its wire number, locked once derived | Wire 105, rail 24V |
@@ -588,7 +588,7 @@ Fourteen primitives, in four groups. A new device type is a combination of them,
 | --- | --- | --- |
 | Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail.supply("L1", "L2", "L3", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, and a load's `volts=` (§4) | Points (rails), Transform outputs |
 | Draw | What a load consumes: watts, VA or amps, plus inrush. Built so far: `draw=Watts(...)`, `VA(...)`, `Amps(...)` or `HP(...)`, and keywords such as `va=` (§4) | Load parts |
-| Rating | What something can carry: amps, volts, AWG range, SCCR. Built so far: `rating=Amps(...)` or `HP(...)`, and `amps=` (§4) | Through parts, groups, terminals, wire |
+| Rating | What something can carry: amps, volts, AWG range, SCCR. Built so far: `rating=Amps(...)` or `HP(...)`, `amps=` (§4), and `per_point=Amps(...)` and `per_common=Amps(...)` on a Group | Through parts, groups, terminals, wire |
 
 Most checks are one comparison: is the total Draw on something within its Rating, at that Supply? For signals: does the Supply's signal type match what the input accepts?
 
@@ -608,11 +608,30 @@ Most checks are one comparison: is the total Draw on something within its Rating
 | Check | A rule that reads the model and reports an error, warning or info |
 
 ```python
-class C0_10DD2E_D(Device):
-    inputs  = Group(Input, pins="X1..X4", common="C1")
-    inputs2 = Group(Input, pins="X5..X8", common="C2")
-    outputs = Group(Through, pins="Y1..Y4", supply="V1", rating=Amps(per_point=0.1))
+class Card(Device):
+    y1 = Through("V", "Y1")
+    y2 = Through("V", "Y2")
+    x1 = Input("X1")
+    com = Pin("C")
+    outputs = Group("y1", "y2", common="V", per_point=Amps(0.5), per_common=Amps(1.0))
+    inputs  = Group("x1", common="C")
 ```
+
+A `Group` names parts that the type already declares, so rows name the same parts as before (`wire(CD1.y1)`). It adds no part, no connection and no new way to wire (#120). `Click` returns its groups from `define()`:
+
+```python
+parts["inputs"]  = Group("x[1]", "x[2]", "x[3]", "x[4]", common="C1")
+parts["inputs2"] = Group("x[5]", "x[6]", "x[7]", "x[8]", common="C2")
+parts["outputs"] = Group("y", common=("V1", "V2"))   # 0.1 A per point and 0.6 A per common, from the data file
+```
+
+- Each entry names a part, such as `"y[1]"`, or a family, such as `"y"` for every part `y[1]`, `y[2]` and so on.
+- `common=` names one pin or more, the way `.pin()` reads a name. The build does not connect them.
+- The parts are all Through parts, which make an output group, or all Input parts, which make an input group. A part may be in one group only. Each pole of an output has exactly one pin in `common=`. The other pin is its far pin, where its load goes. A type that breaks any of these rules raises TypeError.
+- An output group's ratings are `per_point=` and `per_common=` in the type, each an `Amps`: the most that each output carries, and the most that the common carries. A rating that the type leaves out comes from the data row `output_max_per_point` or `output_max_per_common` of the device's part number (§7). A value that is not an `Amps`, such as `per_point=0.5`, or a wrong `Amps`, such as `Amps(-1)`, is `rating-value` at its keyword, and the group has no rating there.
+- An input group records its common. Nothing checks an input group's current, so `per_point=` or `per_common=` on it is `rating-value`.
+- A type that contradicts itself raises `TypeError` when you declare a device of that type. Examples are an entry that names no part or family, a group that mixes Through and Input parts, and a part in two groups.
+- `BuiltProject.groups` lists each group of each device, with its parts, its common pins, its ratings and the current through each output and its common (§7).
 
 ### What a device type declares
 
@@ -708,6 +727,7 @@ from ferrule.hardware.generic import Contactor, Overload, PowerSupply
 - The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform` and `Port`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
 - The quantities `Watts`, `VA`, `Amps` and `HP`, for `draw=` and `rating=` (§4).
 - `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
+- `Group`, for parts that share a common and a current budget.
 - `DeviceView`, `Finding`, `finding` and `site`, for a `check(view)` method.
 
 The star import includes no device type. The types that ferrule ships are the type catalog, `ferrule.hardware`, and you import each one that you use by name. A drawing file then shows which parts come from the type catalog and which are your shop's own (#78). A part type such as `Load` declares a part of a device type. A row never calls one. If a row writes `Load(R1)` where it means `load(R1)`, the recorder reports a `part-type` error at that line (§9).
@@ -794,7 +814,7 @@ Every load declares power and voltage type; the library turns that into currents
 
 Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). Sense inputs draw milliamps and are left out of supply sizing.
 
-**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load is built (below).
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load and the PLC outputs are built (below).
 
 **The voltage at each point.** The build traces each point back to the rails and supply outputs that feed it:
 
@@ -828,7 +848,8 @@ The current is worked out like this:
 
 - `watts=` on DC: I = W / V.
 - `va=` on AC: I = VA / V, from the sealed VA. When the part's pins sit on three or more points that lines feed, I = VA / (V × √3). The build counts points, not line names. A coil across two reversing motor leads sees three line names, because one lead carries L1 or L3, but it sits on only two points.
-- `ma=`, `fla=` or `Amps(...)`: the current itself.
+- `ma=`, `fla=` or `Amps(...)`: the current itself. It needs no voltage, so a load gets it even when the build can't tell the voltage across the load (#121).
+- `watts=` and `va=` need the voltage. When the build can't tell it, they give no current.
 - `watts=` on AC gives no current. On AC, the current depends on the power factor, and watts don't give it, so write `va=` or `ma=` instead (#117).
 - Anything else, such as `hp=`, gives no current yet.
 
@@ -872,7 +893,7 @@ The numbers come from `src/ferrule/data/tolerances.toml`. It follows the rules o
 
 How the current changes when the voltage is off is not worked out yet.
 
-**PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, suggest an interposing relay.
+**PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, the hint suggests an interposing relay. It never picks one (#24).
 
 **Suppression** (Sam ruled this on 2026-12-02; the syntax below is planned, not built). An inductive load, such as a solenoid or a contactor or relay coil, needs suppression when a contact or an output switches it. Any one of three sources is enough:
 - **The load's own type.** The datasheet says the coil is suppressed, and the type declares it on the Load: `Load("A1", Return("A2"), suppressed="diode")`. The values are `"diode"`, `"varistor"` and `"rc"`. Relay modules such as the RS4N have suppression built in.
@@ -881,7 +902,27 @@ How the current changes when the voltage is off is not worked out yet.
 
 The suppressor must suit the coil's supply. A diode suits DC only, and its voltage rating must cover the coil's voltage. A mismatch is an error. A coil with a built-in diode is polarity-sensitive: its Load pin takes the positive side, and its Return pin takes the negative side. Wiring the positive side to its Return pin is an error.
 
-**Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating.
+**Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating. The outputs and commons of a `Group` (§5) are built. Supply totals are not built yet.
+
+```python
+with power(DC_24V, ret=DC_0V):
+    with wire(PLC1.y[1]):
+        load(SV1)                          # ma=60
+        with wire(LS1, TB[1]): load(SV2)   # ma=60: y[1] carries 0.12 A
+```
+
+- The current through an output is the sum of the currents of the loads that draw current from a point that a walk reaches. The walk starts from the far pin of each pole of the output, the pin that is not a common pin (§5). It follows wires, terminals and jumpers, and it crosses each pole of a Through part only from the side where a row enters the pole to the side where the row leaves it. So it goes downstream only. A line that runs on through a jumper or mounting passes each pole on its way. The walk crosses an output of a group from its common pin to its far pin, whether a row or a `.pin()` places the output. A contact counts whether it is open or closed. The walk stops at a load, and it never enters a point that a rail or a supply output is on.
+- A load draws current from a point only through certain pins: its own pins, less its Return pins and the pins of its poles. A pole's Supply pin stays. So a Load counts through its in pins, and an Input with its own draw, such as a monitor's `ma=`, counts through its Input pins. A 3-wire prox counts through its Supply pin, never through its Return pin or the load side of its pole. A prox wired in parallel with an output adds nothing to that output, and a prox powered from the output counts on it.
+- A load with a known current or draw that the walk reaches is either counted or listed in `uncounted`. It is never left out silently. The walk reaches a load when one of the pins that its draw flows through is on a reached point. Those pins are the ones above plus its Return pins. A part with none of the pins above has its draw flow through all its pins. Examples are a two-wire switch, a prox type that gives no pin the Supply function, and a contact with a draw. `BuiltGroup` lists such a part as "SW1.path: no pin to count its draw through". It lists a load whose only reached pin is a Return pin as "SV2.coil: only its Return is on this point". A load that sinks into the output is listed that way. Neither listing is a finding.
+- A HAND contact that bypasses an output therefore adds nothing to it, whatever feeds the contact. So does a second card wired in parallel. An output that feeds another common of its own group carries the loads of the outputs on that common.
+- The walk never crosses a pole that no row passes, such as a fuse that only `.pin()` connects. A load that the walk could reach only through such a pole is not counted. `BuiltGroup` lists the pole in `uncounted` as "FU1.path: no row passes it", and it is not a finding.
+- A load that draws current from the output's own point counts too. On a sourcing output, such as the CLICK's, that is the load that the output switches.
+- The common carries the sum of the loads that any output of the group feeds. A load that two outputs feed counts once.
+- A load's current is its `amps` in `BuiltProject.loads` (above). A load with no current, such as a coil with no stated draw, adds nothing. `BuiltGroup` lists it in `uncounted`, and it is not a finding.
+- An output over its rating per point is `point-current`. A common over its rating per common is `common-current`. Each is an error over the rating, and a warning above 80 % of it, up to the rating. A current within one part in a billion of a bound counts as on that bound. So six outputs of 0.1 A on a 0.6 A common get a warning, not an error.
+- An output with no rating per point, or a common with no rating per common, is not checked. The ratings come from the group's `per_point=` and `per_common=` (§5), or else from the data rows. Inrush is not checked yet.
+
+On Tumbler, Y1–Y4 each feed one coil of R5-8. The type of R5-8 states no coil draw, so each output carries 0 A, with its coil listed as not counted.
 
 **Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
 
@@ -1012,7 +1053,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. `tolerance=` on a type that takes no `volts=` gets the hint `remove tolerance=`. The code is `rating-keyword` (§4) |
-| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)` or `per_point=0.5` on a `Group`. `per_point=` or `per_common=` on an input group: the hint is `remove per_point=`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
@@ -1048,7 +1089,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
 | Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
-| PLC point or common over limit | Error | 0.15 A solenoid on a 0.1 A point. Above 80% of the limit is a warning: 0.09 A on a 0.1 A point |
+| Output over its rating per point | Error, or a warning above 80% of the rating | A 0.15 A solenoid on a 0.1 A output: "PLC1.y[1] carries 0.15 A to SV1, over its rating of 0.1 A per point". Hint: drive SV1 through an interposing relay. A 0.09 A solenoid is a warning: "90% of its rating". The current counts every load that the output feeds, through contacts open or closed (§7). The caret marks the first row that names the output. The code is `point-current` |
+| Common over its rating | Error, or a warning above 80% of the rating | "PLC1's outputs carry 0.7 A together, over their rating of 0.6 A per common". `outputs` is the group's name in the device type. Hint: move a load to an output on another common, or drive loads through interposing relays. The finding points at the device's declaration. The code is `common-current` |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
 | Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The parts of the blocks fitted to the device count as its own, and the finding names them as rows do: `M1.aux[2]`. The code is `contacts-unused` |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
@@ -1175,7 +1217,9 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A motor protector above a single-phase starter. The overload's jumper always lands on `host:5L3`. With a motor protector above the contactor in a single-phase starter, the protector's pole 3 is left out of the loop, and the build reports it as `unconnected-pin`. Should the jumper follow the line to the top of the stack?
 - A row that names a part through a block fitted to another block (`B2.block[2]`, with B2 fitted to PB1) is always an error, but its hint depends on whether the row comes before or after PB1's declaration, and a bare `B2.block` is `bare-family` before and `unknown-part` after. The recorder checks the name when the row runs. Should these checks move to the build, so the code and hint never depend on order? A bare-family row also leaves the owning devices reported as unused. The same holds for a row that names `NC1.block` when NC1 is listed in two hosts: before both declarations the build reports only `fitted-twice`, and after either one the run stops with an `UnknownName` that names that host.
 - Draws, ratings and voltages (§4, #114). These parts are not built or are open:
-  - `Group` is not built (§5). So `rating=Amps(per_point=0.1)` has no group to go on yet. A Through part accepts it.
+  - The RS4N-DE relay module has no `Group`, and its coils state no draw. So Tumbler's outputs Y1–Y4 carry 0 A, with each coil listed as not counted. A spec sheet for the module's coil current would fill this in.
+  - An output wired straight to the other rail, with no load between them, is a short when the output closes. The build reports nothing for it. The capacity walk never enters a rail's point, so the output carries 0 A. Should a check report an output with no load before the other rail?
+  - The current of a sinking output is not counted. The walk goes downstream from the output, and the CLICK in the data is sourcing. A load whose Return pin is on the output's point, or on a point downstream of it, is listed as "SV2.coil: only its Return is on this point". A load that sits upstream of the output behind a contact is neither counted nor listed. Should the walk go upstream from a sinking output, and how would its type say that it sinks?
   - Which types take which keywords is a first list, for Sam to check. Sam confirmed that `Contactor` takes only `volts=`. Its coil VA and HP rating come from its part's data row, or from `draw=` and `rating=` in a subclass. The relay module `RS4N-DE` takes no `volts=`, because its part number gives the coil voltage.
   - R3's valve output has no voltage. Its type would need to say that the output carries the voltage of its call input.
 - A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
