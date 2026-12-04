@@ -584,7 +584,20 @@ def points(built: BuiltProject) -> set[tuple[Any, ...]]:
 
 # The drawings leave out the NC contacts that the interlock asks for. The build
 # also says that a bond and a shared minus are there, and what a jumper leaves out.
+# Some drawings bring three wires to one screw.
 ALLOWED = {
+    **dict.fromkeys(
+        (
+            "a chain of four, with the feed last and two rows from one screw",
+            "a chain back to its own start",
+            ".pin() of two pins on one screw",
+            "three rows in a loop that a .pin() feeds",
+            "three .pin()s in a loop that a ret= feeds",
+            "two rings of ret=, and one starts from the other",
+            "a jumpered run in a loop",
+        ),
+        ("screw-full",),
+    ),
     "reversing contactors": ("interlock-not-in-series",),
     "two phases swapped at the screws": ("interlock-not-in-series",),
     "a terminal among the screws": ("interlock-not-in-series",),
@@ -612,7 +625,9 @@ def test_the_points_are_those_of_the_drawing_without_screws(tmp_path: Path, name
         text = text.replace(old, new)
     _, plain = build_any(tmp_path, text)
     assert points(built) == points(plain)
-    assert [code for code, _ in codes(built)] == [code for code, _ in codes(plain)]
+    # The wires start at other screws, so other screws can be full.
+    kept = [[code for code, _ in codes(b) if code != "screw-full"] for b in (built, plain)]
+    assert kept[0] == kept[1]
 
 
 @pytest.mark.parametrize("name", CASES)

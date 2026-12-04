@@ -66,9 +66,11 @@ class Breaker(Device):
     poles: PartOption[Literal[1, 2, 3]] = PartOption()
 
     def define(self) -> dict[str, Decl]:
+        parts = super().define()
         poles: int = self.option("poles")
         # Labels for one or two poles follow the three-pole pattern. No drawing shows them.
-        return {"poles": Through(*_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3)}
+        parts["poles"] = Through(*_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3)
+        return parts
 
 
 @dataclass(kw_only=True)
@@ -114,15 +116,14 @@ class Transformer(Device):
         high = "480v-3" if self.primary == 480 else "240v-7"
         low = "24v-3" if self.secondary == 24 else "115v-4"
         used = {"H1", "X1-1", high, low}
-        spares = {t: Pin(t, spare=True) for t in _TAPS if t not in used}
-        return {
-            **spares,
-            "primary": Transform(
-                high, "H1", symbol="transformer", default=True, confirmed=self.primary == 480
-            ),
-            "x1": Source("X1-1"),
-            "x2": Source(low, confirmed=self.secondary == 24),
-        }
+        parts = super().define()
+        parts |= {t: Pin(t, spare=True) for t in _TAPS if t not in used}
+        parts["primary"] = Transform(
+            high, "H1", symbol="transformer", default=True, confirmed=self.primary == 480
+        )
+        parts["x1"] = Source("X1-1")
+        parts["x2"] = Source(low, confirmed=self.secondary == 24)
+        return parts
 
 
 @dataclass(kw_only=True)
@@ -362,7 +363,7 @@ class RelayModule(Device):
     ch = Each()
 
     def define(self) -> dict[str, Decl]:
-        parts: dict[str, Decl] = {}
+        parts = super().define()
         for n in range(1, 5):
             parts[f"coil[{n}]"] = Load(str(4 + n), Return(str(n)), symbol="relay_coil")
         for n in range(1, 5):

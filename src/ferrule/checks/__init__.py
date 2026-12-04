@@ -32,6 +32,7 @@ from ferrule.checks.pins import (
     not_started,
     paths_meet,
     rows_joined,
+    screw_full,
     unconnected_pins,
     unused_connected,
 )
@@ -74,6 +75,7 @@ CHECKS: tuple[Check, ...] = (
     screw_not_fed,
     terminal_not_started,
     terminal_full,
+    screw_full,
     strips_alike,
     strip_too_small,
     lock_terminals,

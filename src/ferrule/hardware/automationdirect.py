@@ -68,5 +68,7 @@ class Click(Device):
 
     def define(self) -> dict[str, Decl]:
         # The terminals come first, so the pins keep the order the drawing shows.
+        # A subclass's own declarations come after them. A pin that the subclass
+        # repeats keeps its place among the terminals.
         terminals: dict[str, Decl] = {t: Pin(t) for t in _CLICK_TERMINALS[self.part]}
-        return terminals | _CLICK_PARTS[self.part]()
+        return terminals | super().define() | _CLICK_PARTS[self.part]()

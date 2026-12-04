@@ -71,7 +71,7 @@ L2.pin("X2", L1["X2"])                              # L1:X2 to L2:X2
 
 Without `power(L1["X1"])`, the wire to L2:X1 starts at the switch, PB1. The points, the wire numbers and the findings are the same both ways. Only the start of the wire differs. There are four exceptions:
 
-- The checks that count the wires on a terminal see the real wires. So `terminal-full` and `strip-too-small` can differ.
+- The checks that count the wires on a terminal or a screw see the real wires. So `terminal-full`, `strip-too-small` and `screw-full` can differ.
 - With `ret=`, you can pin a return to a point that `as` names. You cannot pin it to a screw on that point (§4).
 - A bond to earth does not work through a screw that a terminal feeds (§12).
 - A loop through a jumpered run can change the order in which the build numbers wires. Wires outside the loop can change too.
@@ -500,6 +500,27 @@ A device type says how it fits, what is joined inside it, and what rules apply t
 - **Internal joins.** Pins that are connected inside the device are declared with `Joins`, one group each. The three Common terminals of a C0-04THM are `Joins("Common-1", "Common-2", "Common-3")`. A type writes a `Joins` as a class attribute, or returns it from `define()` when it depends on the options, as Click does. Once a wire or a `.pin()` connects one pin of the group, the whole group is on that point, so no wire between them is needed. A pin of the group that has no wire is a spare. You may name it in `.unused()`, and you don't have to. Two of them on different points is the "Linked pins on different points" error (§9).
 - **Option jumpers.** A jumper that a host's option adds is declared on the type that owns the pattern. The overload type declares `Jumper("4T2", "host:5L3", when="single_phase")`. The jumper is added only when the overload is fitted to a host that sets `single_phase=True`; otherwise it does nothing. An overload type whose single-phase wiring differs, such as one that mounts beside its contactor on its own base, declares its own jumper pins.
 - **What a jumper places.** A type's `Jumper` ties its two pins into one point. It places that point nowhere, so a `.pin()` on either pin places it (decisions #86). Two kinds of jumper do place their pins: a jumper to a Source pin, and a jumper that a row's line runs through, such as the single-phase jumper.
+- **Wires on a screw.** A screw of a device accepts two wires. If it accepts more or fewer, the type says so (decisions #108):
+
+  ```python
+  class Socket(Device):
+      coil = Load(Pin("1", wires=4), Return("2", wires=4))
+  ```
+
+  - `wires=` works on `Pin`, `Return`, `Supply`, `Earth` and `Shield`. The number is an int above 0.
+  - A screw with more wires gets a `screw-full` warning. The warning changes no wire.
+  - The build counts the wires in the wire list that end on the screw. A jumper that the type declares is in the list, so it counts. A supplied link is not in the list, so it does not count.
+  - The wire list starts some wires at a supply's name, such as `24vdc`, and not at its screw. Those wires do not count on the screw.
+  - The check skips the pins of a `Port`, because a plug fills a port.
+  - To set the number on a catalog type, subclass it and repeat the pin under a name of its own, such as `a2`. This works on every type in `ferrule.hardware`, because each `define()` starts from `super().define()`. For a catalog type, the hint of `screw-full` says "in a subclass of".
+
+    ```python
+    @dataclass(kw_only=True)
+    class MyRelay(ControlRelay):
+        a2 = Return("A2", wires=3)
+    ```
+
+  - A type that writes two different numbers for one pin raises `TypeError`.
 - **Contactors.** A contactor's type sets `contactor = True`. Its main poles are its Through parts that are not Contacts. The main poles of a block count as poles of the device that names its parts. The build reads this mark to decide which rows may meet (§3), and the `contactors-both-on` check reads it (§9). The generic `Contactor` sets it.
 - **Rules.** A rule that belongs to one kind of device is declared on its type. A pattern that recurs is a flag on a part, and one generic check reads it. An overload's trip contact is marked `guards="host:coil"`, and the §9 check "Overload trip contact never wired" reports a trip contact that is not in series with that coil. A rule that fits no pattern is a `check(view)` method. The view is read-only: the device's own parts and pins and the points they are on, what else is on those points, the rows its parts are used in, and its hosts and fitted devices. `view.hosts` lists the devices that hold the device. A device whose listings are in error has none. `view.powered(part, opened)` says whether a source reaches a part while the NC contacts in `opened` are open. A rule that several types share is a function that ferrule exports, such as `check_interlock(view)`. A type's `check(view)` calls it, or the type inherits `check(view)` from a type that calls it. The method returns findings, with frames at the place that a part is used or declared. It changes nothing, so it can't make the result depend on the order of the file. The check registry runs every device's rules once the model is resolved. Limits such as a PLC point's current come from data files, never from numbers typed into a check.
 
@@ -581,7 +602,7 @@ TB2 = Strip("TB2", [
 - **Jumper bars.** When the part has an entry, the build lists the bars that cover each bank. For a size that no bar fits, such as 7, it lists the next larger bar, warns, and leaves the size as written. "Never cut a bar" is a project setting.
 - **Stocked sizes.** The build uses every bar in the catalog entry. A project setting can limit it to the sizes you stock. The name of the setting is open (section 12).
 - **Amps.** Too many amps for a terminal is an error, once the amp checks exist (section 7).
-- **One wire per clamp** (#37). Pins that are jumpered on the device itself count once.
+- **One wire per clamp** (#37). Pins that are jumpered on the device itself count once. A device screw is different: it accepts two wires, or the number in its type (§5, #108).
 - **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) land on the common banks.
 - **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Gauge comes from the protection calculation (section 7). Both are derived, then kept in the lock.
 - **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
@@ -702,6 +723,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | A screw in the wrong place | Error | `L1["X1"]` in a `wire` header, `load()`, `sense()` or `feed()`. The code is `bad-item`. `~L1["X1"]` is `nc-point` and `L1["X1"]("5")` is `label-point`, as with a named point. `L1.pin("X2", L1["X2"])` is `pin-target` |
 | Unknown screw | Stops the run | `L1["Z9"]`, or a part name or a range in the brackets: the message lists the device's pins. Also a printed label that two pins of the device have. The code is `unknown-pin` |
 | Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`, when its `Terminals` accept two. The code is `terminal-full` |
+| Too many wires on a device screw | Warning | Three wires on `R1:A2`, which accepts two unless the device type says otherwise. There is one warning for each screw. The hint says to move a wire to a terminal, to chain the wires from screw to screw, or to write `wires=` in the type. For a catalog type, it says to write it in a subclass. The code is `screw-full` (§5) |
+| Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or a terminal inside a bank, such as `TB2[3]` or `TB7["1.1"]`. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, two entries have it, or a bank's terminal is full. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
@@ -847,6 +870,9 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Shared minus (#97), limits:
   - A supply whose minus is tied with a `.pin()` has two limits. A row may not start from that minus, as in `power(PWS2.neg)`. A `.pin()` may not give it a name, as in `R3.pin(Return, PWS2.neg("0vdc"))`. Either one makes the tie a `pin-two-points` error. Use the other supply's name. `ret=` is not affected.
   - A supply with its plus and its minus both bonded to earth gets only notes. Both can be bonds, as in `PWS1.pin("-", PE).pin("+", PE)`, or the minus can be shared with one that is bonded.
+- Wires on a screw (#108), questions for Sam:
+  - The leads of a sensor, such as BN and BU, count like screws. Should they?
+  - Wires that the wire list starts at a supply's name, such as `24vdc`, do not count on the supply's screw. Should they?
 - Later, not now: separators, end covers and end brackets as items of a strip. They would be on the parts list and the strip drawing, with no number.
 - Row descriptions: when a row ending on PLC I/O has no `comment()`, fall back to the pyrung tag's name or comment?
 - Classes or templates for repeated machines (`Washer[2].DrainClosed`, like pyrung's `@udt(count=4)`): wait for a real multi-machine package. Open: tag patterns that don't follow `{n}`, and whether sheets loop.

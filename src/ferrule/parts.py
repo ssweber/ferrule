@@ -10,8 +10,9 @@ device refers to.
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
 if TYPE_CHECKING:
@@ -19,6 +20,14 @@ if TYPE_CHECKING:
     from ferrule.project import DeviceRec
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Terminal"]
+
+SCREW_WIRES = 2
+"""How many wires a device screw accepts when its type does not say (decisions #108)."""
+
+
+def counted(wires: object) -> bool:
+    """Say whether *wires* is a right `wires=`: an int above 0."""
+    return type(wires) is int and wires > 0
 
 
 class PinFunction:
@@ -31,9 +40,16 @@ class PinFunction:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    def __call__(self, name: str, *, label: str | None = None, confirmed: bool = True) -> Pin:
+    def __call__(
+        self,
+        name: str,
+        *,
+        label: str | None = None,
+        confirmed: bool = True,
+        wires: int | None = None,
+    ) -> Pin:
         """Return a pin called *name* that has this function."""
-        return Pin(name, function=self.name, label=label, confirmed=confirmed)
+        return Pin(name, function=self.name, label=label, confirmed=confirmed, wires=wires)
 
     def __repr__(self) -> str:
         return self.name
@@ -59,6 +75,8 @@ class Pin:
     document shows. Someone must check it before anything is built from it.
     `spare` marks a pin that the device type leaves unconnected on purpose,
     such as a transformer tap that the declared voltages don't use.
+    `wires` is how many wires the screw accepts: `Pin("1", wires=4)`. Without
+    it, the screw accepts two.
     """
 
     name: str
@@ -66,18 +84,65 @@ class Pin:
     label: str | None = None
     confirmed: bool = True
     spare: bool = False
+    wires: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str):
             _not_a_pin_name(self.function or "Pin", "Pin", (self.name,), 0)
+        if self.wires is not None and not counted(self.wires):
+            _not_a_wire_count(self.function or "Pin", self.wires)
 
     @property
     def text(self) -> str:
         """The label printed on the device."""
         return self.label or self.name
 
+    @property
+    def accepts(self) -> float:
+        """How many wires the screw accepts.
+
+        It is infinite after a mistake in `wires=`, so that the screw gets no
+        second finding.
+        """
+        if self.wires is None:
+            return SCREW_WIRES
+        return self.wires if counted(self.wires) else math.inf
+
+    def _copy(self, **changes: Any) -> Pin:
+        """Return a copy of the pin with *changes*, and report nothing again.
+
+        `dataclasses.replace` would run `__post_init__` again and report a
+        wrong `wires=` twice.
+        """
+        out = copy.copy(self)
+        for name, value in changes.items():
+            object.__setattr__(out, name, value)
+        return out
+
 
 PinLike = str | Pin
+
+
+def _not_a_wire_count(kind: str, wires: object) -> None:
+    """Report the `wires=` of a pin that is not a whole number above 0.
+
+    *kind* is the name that the call writes, such as "Pin" or "Return". While
+    a file records, this adds a finding at the call. Outside a recording it
+    raises TypeError.
+    """
+    # These modules import this one, so the import waits until a mistake needs it.
+    from ferrule.context import _active, where
+    from ferrule.findings import site
+
+    project = _active.get()
+    problem = f"{wires!r} is not a number of wires"
+    if project is None:
+        raise TypeError(f"{kind}(wires=...): {problem}.")
+    project.report(
+        "pin-wires",
+        site(where(), problem, "wires="),
+        hint="write how many wires the screw accepts, such as wires=4",
+    )
 
 
 def _not_a_pin_name(
@@ -111,7 +176,7 @@ def _check_pins(part: Part, items: Sequence[Any], *, poles: bool = False) -> boo
 
 def _pin(item: PinLike, confirmed: bool) -> Pin:
     pin = item if isinstance(item, Pin) else Pin(str(item))
-    return pin if confirmed else replace(pin, confirmed=False)
+    return pin if confirmed else pin._copy(confirmed=False)
 
 
 class Part:
@@ -549,7 +614,7 @@ def renamed(part: Part, names: Mapping[str, str]) -> Part:
 
     def one(pin: Pin) -> Pin:
         new = names.get(pin.name, pin.name)
-        return pin if new == pin.name else replace(pin, name=new, label=pin.text)
+        return pin if new == pin.name else pin._copy(name=new, label=pin.text)
 
     out = copy.copy(part)
     out.pins = tuple(one(p) for p in part.pins)

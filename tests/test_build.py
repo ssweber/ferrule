@@ -1135,14 +1135,20 @@ JUMPERED_RETURNS = {
 
 
 @pytest.mark.parametrize(
-    ("case", "end"),
-    [("as point", ["TS1:2"]), ("rail", ["N1"]), ("both ends", ["TS1:2"]), ("same source", [])],
+    ("case", "end", "findings"),
+    [
+        ("as point", ["TS1:2"], []),
+        ("rail", ["N1"], []),
+        # Each .pin() adds a wire to TS1:2, and R1 adds the third.
+        ("both ends", ["TS1:2"], ["TS1:2 has 3 wires, and the screw accepts 2."]),
+        ("same source", [], []),
+    ],
 )
 def test_a_pin_places_the_point_that_a_jumper_ties(
-    tmp_path: Path, case: str, end: list[str]
+    tmp_path: Path, case: str, end: list[str], findings: list[str]
 ) -> None:
     _, built = build_text(tmp_path, JUMPERED_RETURNS[case], "panel.py")
-    assert [f.code for f in built.findings] == []
+    assert [f.message for f in built.findings] == findings
     assert [w.start for w in built.wires if w.kind == "wire" and w.end == "K:3"] == end
 
 

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import joined, name_order, what_at
+from ferrule.checks._common import connection_at, joined, name_order, what_at
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
@@ -104,6 +105,46 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
         site(rec.where, f"{rec.pin_text(name)}{what} is unconnected"),
         hint=hint,
     )
+
+
+def screw_full(model: Model) -> list[Finding]:
+    """Warn about each device screw that has more wires than it accepts.
+
+    It counts the wires of the wire list, so a supplied link is no wire. It
+    does not count a wire that the wire list starts at a supply's name, such
+    as 24vdc, on that supply's screw. A pin of a Port holds no loose wire, so
+    this check skips it.
+    """
+    nodes = model.collected.nodes
+    on: dict[int, list[Connection]] = {}
+    for wire in model.wires:
+        for end in (wire.connection.a, wire.connection.b):
+            if nodes[end].kind == "pin":
+                on.setdefault(end, []).append(wire.connection)
+    found = []
+    for node in sorted(on, key=lambda n: name_order(model.text(n))):
+        wires, rec, name = on[node], nodes[node].device, nodes[node].pin
+        assert rec is not None and name is not None
+        pin = rec.pins[name]
+        ports = {n for part in rec.parts.values() if part.role == "Port" for n in part.pin_names}
+        if len(wires) <= pin.accepts or name in ports:
+            continue
+        kind, label = pin.function or "Pin", json.dumps(name, ensure_ascii=False)
+        # You can't edit a catalog type, so the hint names a subclass of it.
+        where = f"a subclass of {rec.type}" if rec.catalog else f"the type {rec.type}"
+        found.append(
+            finding(
+                "screw-full",
+                # Two wires of one row, or of one ret=, show one frame.
+                *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
+                problem=f"{model.text(node)} has {len(wires)} wires, and the screw accepts "
+                f"{pin.accepts}.",
+                hint="move a wire to a terminal, chain the wires from screw to screw, or write "
+                f"{kind}({label}, wires={len(wires)}) in {where} if the screw accepts that many",
+                level="warning",
+            )
+        )
+    return found
 
 
 def link_left_out(model: Model) -> list[Finding]:

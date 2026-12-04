@@ -1112,14 +1112,14 @@ def test_the_contact_twice_hint_does_not_depend_on_the_rows(tmp_path: Path) -> N
 LOAD_TYPES = """\
 @dataclass(kw_only=True)
 class SharedLoad(Device):
-    a = Through("1", "3")
+    a = Through("1", Pin("3", wires=3))
     b = Through("2", "3")
 
 
 @dataclass(kw_only=True)
 class TiedLoad(Device):
     a = Through("1", "2")
-    b = Through("3", "4")
+    b = Through("3", Pin("4", wires=3))
     link = Jumper("2", "4")
 
 
