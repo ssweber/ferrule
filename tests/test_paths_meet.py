@@ -255,7 +255,12 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
         stopped(f"Or({', '.join(tags)}), START", HOLD) + LOAD, "\n".join(map(switch, tags))
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
-    (meet,) = built.findings
+    (meet,) = [f for f in built.findings if f.code != "screw-full"]
+    # The seven branches of the Or meet on two screws.
+    assert [f.message.split(",")[0] for f in built.findings if f is not meet] == [
+        "LS1:2 has 7 wires",
+        "STOP:2 has 8 wires",
+    ]
     assert meet.message.startswith("More than 5 paths from STOP:2 lead to TB1:4: LS")
     assert meet.message.endswith(" / TB1:3, M1.aux")
 

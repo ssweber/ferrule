@@ -61,7 +61,8 @@ class DeviceRec:
     The pins of each attachment point are the pins that its entries name.
     `joins` lists the pin groups that are connected inside the device.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor. The record of a strip or a cable is a DeviceRec too.
+    type is a contactor. `catalog` is True when the type comes from
+    `ferrule.hardware`. The record of a strip or a cable is a DeviceRec too.
     Its parts are terminals or cores, and the `location` of a cable is None.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
@@ -99,6 +100,7 @@ class DeviceRec:
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
     contactor: bool = False
+    catalog: bool = False
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)

@@ -280,7 +280,8 @@ SILENT: dict[str, tuple[str, list[str]]] = {
             "with power(X):\n    with wire(PRS1) as Y: ...\n"
             "with power(Y, ret=X): load(R2)",
         ),
-        [],
+        # R1, the sensor and R2's return are all on the fuse's screw.
+        ["screw-full"],
     ),
     "NPN sensor, ret=": (NPN, []),
     "NPN sensor, .pin()": (

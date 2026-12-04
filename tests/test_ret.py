@@ -87,7 +87,8 @@ NESTED = panel(
 
 def test_nested_power_names_its_own_ret(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NESTED, "panel.py")
-    assert built.findings == []
+    # The three rows all start from the one screw of LS1.
+    assert [f.message for f in built.findings] == ["LS1:2 has 3 wires, and the screw accepts 2."]
     assert [point_of(built, f"R{n}:A2") for n in (1, 2, 3)] == ["N1", "N2", "N1"]
 
 

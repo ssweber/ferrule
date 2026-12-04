@@ -151,10 +151,20 @@ GOOD = {
 }
 
 
-@pytest.mark.parametrize("text", GOOD.values(), ids=GOOD)
-def test_builds_without_findings(tmp_path: Path, text: str) -> None:
-    _, built = build_text(tmp_path, text, "panel.py")
-    assert built.findings == []
+# An Or brings three wires to one screw in these drawings.
+FULL_SCREWS = {
+    "or, nested": ["LS1:2", "M1:2"],
+    "or, nested in an And": ["M1:2"],
+    "or, three ends": ["LS1:2"],
+}
+
+
+@pytest.mark.parametrize("name", GOOD)
+def test_builds_without_other_findings(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, GOOD[name], "panel.py")
+    assert [f.message for f in built.findings] == [
+        f"{screw} has 3 wires, and the screw accepts 2." for screw in FULL_SCREWS.get(name, [])
+    ]
 
 
 def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:

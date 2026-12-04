@@ -46,6 +46,7 @@ from ferrule.parts import (
     PinFunction,
     PinLike,
     Through,
+    counted,
     fit_all,
     pins_named,
     renamed,
@@ -347,6 +348,7 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             contactor=cls.contactor,
+            catalog=cls.__module__.startswith("ferrule.hardware"),
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -948,12 +950,20 @@ def _assemble(
             return
         if old.function and pin.function and old.function != pin.function:
             raise TypeError(f"{cls.__name__}: pin {pin.name} has two functions.")
-        pins[pin.name] = Pin(
-            pin.name,
+        numbers = {p.wires for p in (old, pin) if counted(p.wires)}
+        if len(numbers) > 1:
+            raise TypeError(f"{cls.__name__}: pin {pin.name} has two numbers of wires.")
+        # A right number wins over a wrong one. If every number is wrong, the pin
+        # keeps one: it already has a finding, and the screw then has no limit,
+        # so the screw gets no second finding.
+        right = [p.wires for p in (old, pin) if counted(p.wires)]
+        written = [p.wires for p in (old, pin) if p.wires is not None]
+        pins[pin.name] = old._copy(
             function=old.function or pin.function,
             label=old.label or pin.label,
             confirmed=old.confirmed and pin.confirmed,
             spare=old.spare or pin.spare,
+            wires=(right or written or [None])[0],
         )
 
     for name, item in defs.items():
@@ -1197,7 +1207,7 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
         names: dict[str, str] = {}
         for name, pin in brec.pins.items():
             key = f"{brec.tag}:{name}" if apart else name
-            pins[key] = replace(pin, name=key, label=pin.text) if apart else pin
+            pins[key] = pin._copy(name=key, label=pin.text) if apart else pin
             owners[key] = (brec, name)
             printed.setdefault(pin.text, brec.tag)
             names[name] = key
