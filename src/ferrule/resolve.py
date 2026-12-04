@@ -18,7 +18,8 @@ The steps:
    one place, and the one circuit that reaches the place goes on from it.
    Rows that reach a place from one wire, by different paths of switch
    contacts, also stand. The model lists them in `paths_meet`, unless every
-   row on the place is a branch of one `Or`.
+   row that reaches the place is a branch of one `Or`. A jumper row between
+   two terminals does not reach the place.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -689,13 +690,16 @@ class _Resolver:
         def one_or(at: int) -> bool:
             """Say whether every row that reaches the place comes from one `Or`.
 
-            A row reaches the place when it lands on the place or joins its
-            terminals. A wire that joins the branches of an `Or` reaches the
-            place when one of its ends is on the place.
+            A row reaches the place when it lands on the place. A wire that
+            joins the branches of an `Or` reaches the place when one of its
+            ends is on the place. A wire of an `Or` that joins two terminals
+            of the place also reaches it. A row outside any `Or` that only
+            joins two terminals is a jumper row. It does not reach the place.
+            A comb does not either (decisions #109).
             """
             rows = [
                 *landed[at],
-                *(c for c in links if c.kind == "row" and place.find(c.a) == at),
+                *(c for c in links if c.row_or is not None and place.find(c.a) == at),
                 *(c for c in ors if at in (place.find(c.a), place.find(c.b))),
             ]
             tops = {c.row_or for c in rows}

@@ -105,6 +105,9 @@ def lamp_test(branch: str) -> str:
 FEED_R1 = "with power(TB1[4]): load(R1)\n"
 HOLD = "TB1[3], M1.aux"
 START_4, HOLD_4 = "And(START, TB1[4])", "And(TB1[3], M1.aux, TB1[4])"
+HOLD_5 = "And(TB1[3], M1.aux, TB1[5])"
+# A jumper row: a plain wire from TB1[4] to TB1[5], with no part between them.
+JUMPER_4_5 = "with power(TB1[4]): feed(TB1[5])\n"
 EXAMPLE = text(stopped("START", HOLD) + LOAD)
 NAMED = text(
     LOAD + "with power(P):\n    with wire(TB1[1], ~STOP) as W3: ...\n"
@@ -245,11 +248,15 @@ MEET |= {
         ),
         ["3 paths from STOP:2 lead to TB1:4: START / TB1:3, LS1 / TB1:3, M1.aux"],
     ),
-    "an Or and a row that joins the place": (
+    # The jumper row from TB1[4] to TB1[5] counts as a comb, but LS1's row still meets the Or.
+    "an Or, a jumper row and a row": (
         or_starter(
-            START_4, "And(TB1[3], M1.aux, TB1[5])", rows="with power(TB1[4]): feed(TB1[5])\n"
+            START_4,
+            HOLD_5,
+            rows=f"        with wire(TB1[3], LS1): feed(TB1[5])\n{JUMPER_4_5}",
+            more=LS1,
         ),
-        ["2 paths from STOP:2 lead to TB1:4 and TB1:5: START / TB1:3, M1.aux"],
+        ["3 paths from STOP:2 lead to TB1:4 and TB1:5: START / TB1:3, LS1 / TB1:3, M1.aux"],
     ),
     # The Or of another row names RUN, a point on TB1[4], so that Or is a path of its own.
     "another row's Or": (
@@ -393,6 +400,10 @@ JOINED = {
         "with power(P, N1, N2):\n    with wire(OL1) as (A, B, C): ...\n"
         "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
         f'OL1 = Overload("OL1")\n{LS1}',
+    ),
+    # A row from TB1[4] through a switch to TB1[5] is not a jumper, because LS1 is between them.
+    "an Or and a switch between the terminals of the place": or_starter(
+        START_4, HOLD_5, rows="with power(TB1[4]):\n    with wire(LS1): feed(TB1[5])\n", more=LS1
     ),
     # The branches of one Or. They get the same errors as separate rows.
     "a fuse in a branch of an Or": panel(
@@ -541,6 +552,21 @@ ONE_OR = {
         f"{TB1}\n{R1}\n{LS1}\n{LS2}",
         "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
         "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
+    ),
+    # A jumper row joins TB1[4] and TB1[5], the same as a comb would (decisions #109).
+    "terminals that a jumper row joins": or_starter(START_4, HOLD_5, rows=JUMPER_4_5),
+    "terminals that a jumper row joins the other way": or_starter(
+        START_4, HOLD_5, rows="with power(TB1[5]): feed(TB1[4])\n"
+    ),
+    "terminals that a jumper row joins through a third terminal": or_starter(
+        START_4, HOLD_5, rows="with power(TB1[4]):\n    with wire(TB1[6]): feed(TB1[5])\n"
+    ),
+    # Neither branch ends at a part, so the Or leaves from TB1[4], and X is TB1[4]. The last row
+    # is a jumper row from TB1[4] to TB1[5].
+    "a jumper row from the end of an Or that leaves from a terminal": text(
+        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP):\n"
+        f"        with wire(Or({START_4}, {HOLD_5})) as X: load(M1)\n"
+        "with power(X): feed(TB1[5])\n"
     ),
 }
 

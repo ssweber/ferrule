@@ -634,7 +634,7 @@ MEET_PAST_TERMINALS = {
         )
     },
     "paths, an Or and a row": [["LS1:2", "M1:53", "START:2"]],
-    "paths, an Or and a row that joins the place": [["M1:53", "START:2"]],
+    "paths, an Or, a jumper row and a row": [["LS1:2", "M1:53", "START:2"]],
     **{
         f"paths, {name}": [["START2:2", "START:2", "TEST:2"]]
         for name in ("another row's Or", "another row's Or through a terminal")
@@ -648,6 +648,10 @@ MEET_PAST_TERMINALS = {
             "two terminals of a bank",
             "one terminal of a bank",
             "banks that a comb joins",
+            "terminals that a jumper row joins",
+            "terminals that a jumper row joins the other way",
+            "terminals that a jumper row joins through a third terminal",
+            "a jumper row from the end of an Or that leaves from a terminal",
         )
     },
     "one Or, a nested Or": [["LS1:2", "M1:53", "START:2"]],
