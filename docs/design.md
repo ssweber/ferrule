@@ -40,7 +40,7 @@ with Sheet("PLC"):
 | Construct | Meaning |
 | --- | --- |
 | `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
-| `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, or a named point. Three names = three-phase. |
+| `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, a named point, or a screw of a device such as `L1["X1"]` (below). Three names = three-phase. |
 | `with power(a, ret=r):` | Also names the block's return rail, `r`. When a row in the block ends on a part, and nothing else places the part's Return pin, that pin lands on `r` (§3). |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
 | `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. Allowed straight in a `power` body when nothing switches it (`with power(DC_24V): load(HMI1)`). |
@@ -57,6 +57,34 @@ with Sheet("PLC"):
 | `Or(...)`, `And(...)` | Parallel and series contacts within one header, as in pyrung. Each row that uses a saved `And` or `Or` uses its parts again, so a second row is `contact-twice`. |
 
 There are two ways to continue a circuit, and they produce the same connections. **Nest** while it reads naturally; **name a point** with `as` when nesting gets deep or the circuit continues elsewhere. The drawing follows the choice: nesting draws a tee, a named point draws off-page arrows. A short wire fits on one line: `with wire(Door): sense(PLC1.x[1])`.
+
+**To say which screw a wire starts from, name the screw** (decisions #106):
+
+```python
+with power(TB1[1], ret=N):
+    with wire(PB1("10")):
+        load(L1)
+        with power(L1["X1"]):
+            load(L2)                                # L1:X1 to L2:X1
+L2.pin("X2", L1["X2"])                              # L1:X2 to L2:X2
+```
+
+Without `power(L1["X1"])`, the wire to L2:X1 starts at the switch, PB1. The points, the wire numbers and the findings are the same both ways. Only the start of the wire differs. There are four exceptions:
+
+- The checks that count the wires on a terminal see the real wires. So `terminal-full` and `strip-too-small` can differ.
+- With `ret=`, you can pin a return to a point that `as` names. You cannot pin it to a screw on that point (§4).
+- A bond to earth does not work through a screw that a terminal feeds (§12).
+- A loop through a jumpered run can change the order in which the build numbers wires. Wires outside the loop can change too.
+
+The rules:
+
+- **The brackets accept the label of one screw,** as text or as a whole number: `L1["X1"]`, `LS1[13]`. They do not accept a part name or a range. An unknown label stops the run, and the message lists the device's pins.
+- **Several labels are one screw for each line:** `power(C1["1L1", "3L2", "5L3"])`. Screws, terminals, banks and cores may stand in one pair of parentheses: `power((C1["1L1"], TB1[2], C1["5L3"]))`.
+- **A screw goes in `power()`, in `ret=` and as the target of a `.pin()`.** In a `wire` header, `load()`, `sense()` or `feed()` it is the error `bad-item`.
+- **A screw does not connect itself.** A row, a `.pin()`, a `ret=` or a supply must connect it. If nothing does, the error is `not-fed`. Screws that are wired only to each other in a ring are one `not-fed` error. A screw pinned to itself is `pin-target`.
+- **The screw stays on the point that it is on.** A wire from the screw puts the wire's other end on that same point. The build finds what brings the circuit to the screw, and checks the wire as if it started there.
+- **A fed loop of screws is allowed,** as a fed loop of terminals is. The wire that closes the loop is in the wire list.
+- **The order of the rows and declarations does not matter.** A row may start from a screw before the row that feeds it, and a `.pin()` may name a screw that is declared later.
 
 ```python
 # Nested: a breaker feeding a supply, with a transformer across two of the lines
@@ -256,7 +284,7 @@ with power(CBL4.BN):
 | Pin verbs | `.pin()`, `.unused()` |
 | From pyrung | `~`, `Or`, `And`, `comment` |
 
-`.pin(what, point)` connects pins that no row reaches, in the declaration. `what` is a pin function (section 4), a screw label (`"2T1"`), a range when the labels share a prefix and a number (`"C1..C4"`), a part name (`"ch[2]"`), or a tuple of any of these (`("COM", "0V")`). A dict pins several at once: `.pin({Return: DC_0V, Earth: PE})`. Both verbs return the device, so they chain on the declaration.
+`.pin(what, point)` connects pins that no row reaches, in the declaration. `what` is a pin function (section 4), a screw label (`"2T1"`), a range when the labels share a prefix and a number (`"C1..C4"`), a part name (`"ch[2]"`), or a tuple of any of these (`("COM", "0V")`). A dict pins several at once: `.pin({Return: DC_0V, Earth: PE})`. `point` can be a rail, a supply output, a terminal, a bank, a cable core, a point named with `as`, or a screw of a device. With a screw, as in `L2.pin("X2", L1["X2"])`, the wire runs between the two screws (§2). Both verbs return the device, so they chain on the declaration.
 
 `ret=` on `power()` is a keyword, not a word. It names the block's return rail, the right-hand rail of a ladder:
 
@@ -266,7 +294,7 @@ with power(AC_24V_A, ret=AC_24V_B):
     with wire(R5_8.ch[2]("14"), ~OL2.trip("18")):    load(C2)    # C2:A2 lands on 24vac-B
 ```
 
-`ret=` accepts one rail, one supply output, or one point named with `as`. When a `load()` in the block ends a row on a part, each Return pin of the part that nothing else places lands on that point. Rows in nested `wire` and `power` blocks count too. A nested `power()` with its own `ret=` replaces the outer one for its own rows. A nested one-line `power()` without `ret=` keeps the outer one. A nested `power()` that starts two or three lines does not inherit `ret=`. A Return pin that a row already connects keeps that connection (§4, switching on the return side). The row can connect it directly, or through mounting, a device's jumper or a `Joins`. A Return pin that a `.pin()` connects keeps that connection too (§4). Pins tied together in one of those ways get one `ret=` wire at most. Chained `Joins` and two outputs that a device joins have limits (§12). A part with no Return pin, such as a motor's windings, is left alone. So is a block whose rows reach no Return pin. A `power()` that starts two or three lines has no single return, so `ret=` on it is a `ret-lines` error. Pin each device's return with `.pin(Return, point)` instead.
+`ret=` accepts one rail, one supply output, one terminal, bank or core, one point named with `as`, or one screw of a device. With `ret=L1["X2"]`, the wires run to that screw, and something else must connect L1's own return (§2). When a `load()` in the block ends a row on a part, each Return pin of the part that nothing else places lands on that point. Rows in nested `wire` and `power` blocks count too. A nested `power()` with its own `ret=` replaces the outer one for its own rows. A nested one-line `power()` without `ret=` keeps the outer one. A nested `power()` that starts two or three lines does not inherit `ret=`. A Return pin that a row already connects keeps that connection (§4, switching on the return side). The row can connect it directly, or through mounting, a device's jumper or a `Joins`. A Return pin that a `.pin()` connects keeps that connection too (§4). Pins tied together in one of those ways get one `ret=` wire at most. Chained `Joins` and two outputs that a device joins have limits (§12). A part with no Return pin, such as a motor's windings, is left alone. So is a block whose rows reach no Return pin. A `power()` that starts two or three lines has no single return, so `ret=` on it is a `ret-lines` error. Pin each device's return with `.pin(Return, point)` instead.
 
 Two or more contactors may feed one part (decisions #90). This is a reversing starter:
 
@@ -321,7 +349,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
   K1.pin(Return, K1_RET)
   ```
 
-  The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run. If K1's row is in a block with `ret=`, K1's return stays on K1_RET. A `.pin()` to a point that `as` names is part of the row, and `ret=` does not replace it.
+  The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run. If K1's row is in a block with `ret=`, K1's return stays on K1_RET. A `.pin()` to a point that `as` names is part of the row, and `ret=` does not replace it. A `.pin()` to a screw or a terminal on that point is not part of the row. With `ret=`, it is a `pin-two-points` error.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
 - **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the hint "pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE". A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is an `earth-rail-circuit` error: a row that starts from PE into a load, or a Return pin pinned to PE (#74, #76). A coil pin that one row lands on PE and another on 0vdc joins PE to 0vdc. That is a `two-sources` error (#75).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
@@ -670,6 +698,9 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Two circuits on one terminal, bank or core | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined`. The next row is about switch paths from one wire |
 | Paths from one wire that meet at a terminal, bank or core | Warning | `2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux`. The build keeps the rows. The message lists the switch contacts and the terminals on each path. That list can show you a wrong terminal number, or a path that skips the stop button. There is one warning for each place. For each contact that feeds the place, it lists at most four paths. The hint says that an `Or` can state one circuit in one row. The code is `paths-meet` (§2, decisions #99) |
 | A terminal, bank or core that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
+| A screw that nothing else connects | Error | `power(L1["X1"])`, `ret=L1["X2"]` or `.pin("X2", L1["X2"])`, and no row, `.pin()`, `ret=` or supply connects the screw. Screws wired only to each other in a ring are one finding. A ring through two or more parts in `wire` headers is not reported. The code is `not-fed` |
+| A screw in the wrong place | Error | `L1["X1"]` in a `wire` header, `load()`, `sense()` or `feed()`. The code is `bad-item`. `~L1["X1"]` is `nc-point` and `L1["X1"]("5")` is `label-point`, as with a named point. `L1.pin("X2", L1["X2"])` is `pin-target` |
+| Unknown screw | Stops the run | `L1["Z9"]`, or a part name or a range in the brackets: the message lists the device's pins. Also a printed label that two pins of the device have. The code is `unknown-pin` |
 | Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`, when its `Terminals` accept two. The code is `terminal-full` |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or a terminal inside a bank, such as `TB2[3]` or `TB7["1.1"]`. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
@@ -785,7 +816,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - If you make a bank larger, the counted terminals after it are renumbered. The numbers in the lock stay the same. If a number is then in another bank, the build reports `lock-terminal`, unless the two banks are joined. Then the wire moves to the other bank without a finding.
   - A wire from a bank to a bare strip that found no free terminal has no terminal number on the bank.
   - `part=` raises a `TypeError`. There are no catalog entries, jumper bars, amps, or fuse and disconnect terminals.
-  - A bond to earth through a bank or a core, such as `PWS1.pin("-", TB1.PE)`, does not work. Write `PWS1.pin("-", PE)`.
+  - A bond to earth through a bank or a core, such as `PWS1.pin("-", TB1.PE)`, does not work. Neither does a bond through a screw that one of them feeds. Write `PWS1.pin("-", PE)`.
   - There is no `.unused()` on a terminal. A terminal with no wires is a spare.
   - A bare strip cannot stand in parentheses. Name the terminals.
   - Some rows that bring one circuit get a false `rows-joined`. For example, two fuses land on a bank each and meet at a coil, and both banks then feed a third bank.

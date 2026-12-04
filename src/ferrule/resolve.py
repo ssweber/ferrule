@@ -3,7 +3,9 @@
 `resolve()` is the build's second pass. It reads the complete list that
 `collect()` returned, so nothing it decides depends on the order of rows,
 sheets or declarations. Only derived numbers follow source order, and a
-finding's line can depend on it. The steps:
+finding's line can depend on it. Before the first step, screws.py moves
+each wire from a named screw to the screw's true start. Only step 7 puts
+the wires back on their screws. The steps:
 
 1. Meetings. A row that lands on the line side of a part, or on a terminal,
    brings a circuit there. These rows are judged before they are joined. When two different
@@ -55,7 +57,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from collections.abc import Container, Iterator, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any, Literal
 
@@ -74,6 +76,7 @@ from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, UnusedDecl
+from ferrule.screws import Screws, UnfedScrew, without_screws
 from ferrule.terminals import Picks, pick
 
 Origin = Literal["rail", "inline", "lock", "derived"]
@@ -314,6 +317,8 @@ class Model:
     the rows that stand, although they bring different points to a terminal,
     because the points lead back to one wire. `shared` holds the
     ids of the elements that `feed()` rows from different contactors end on.
+    `unfed` lists the named screws that nothing else connects. `collected`
+    is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked.
     """
 
@@ -338,6 +343,7 @@ class Model:
     meets: list[Meet] = field(default_factory=list)
     paths_meet: list[PathsMeet] = field(default_factory=list)
     shared: set[int] = field(default_factory=set)
+    unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
 
     def text(self, node: int) -> str:
@@ -414,7 +420,7 @@ def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[Devi
 
 def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
     """Return the resolved model of *collected*, naming points from *lock*."""
-    return _Resolver(project, collected, lock).run()
+    return _Resolver(project, without_screws(collected), lock).run()
 
 
 class _UnionFind:
@@ -439,8 +445,10 @@ class _UnionFind:
 
 
 class _Resolver:
-    def __init__(self, project: RecordedProject, collected: Collected, lock: Lock) -> None:
+    def __init__(self, project: RecordedProject, screws: Screws, lock: Lock) -> None:
+        collected = screws.plain
         self.project = project
+        self.screws = screws
         self.col = collected
         self.lock = lock
         self.nodes = collected.nodes
@@ -477,14 +485,15 @@ class _Resolver:
         for c in standing:
             if not is_bond(col, c):
                 uf.union(c.a, c.b)
-        wires_by_root, wire_list = self._wires(standing, run_pins, uf)
+        drawn = self._drawn(standing, uf)
+        wires_by_root, wire_list = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
         wires = [ModelWire(c, point_of[self._wire_node(c)]) for c in wire_list]
         bonds = self._bonds(standing, point_of)
-        connected = {c.a for c in standing} | {c.b for c in standing} | col.ports
+        connected = {c.a for c in drawn} | {c.b for c in drawn} | col.ports
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
-        wired = {n for c in standing if c.kind != "join" for n in (c.a, c.b)} | col.ports
+        wired = {n for c in drawn if c.kind != "join" for n in (c.a, c.b)} | col.ports
         wired = {n for n in wired if self.nodes[n].kind == "pin"}
         unused = {
             col.pin(decl.device, name): decl
@@ -516,6 +525,7 @@ class _Resolver:
         model.meets = self.meets
         model.paths_meet = self.paths_meet
         model.shared = self.shared
+        model.unfed = self.screws.unfed
         _name_points(model)
         model.spares = _spares(model)
         pick(model)
@@ -1449,12 +1459,40 @@ class _Resolver:
 
     # ── wires and points ────────────────────────────────────────────────
 
+    def _drawn(self, standing: list[Connection], uf: _UnionFind) -> list[Connection]:
+        """Return *standing* with each wire from a named screw back on its screw.
+
+        A wire that closes a loop of screws says nothing about points, so the
+        earlier steps did not see it. This step adds it. The `ret=` that feeds
+        such a loop can look like a repeat of another wire. This step adds that
+        `ret=` wire as well. If a mistake has put a screw on another point than
+        its wire, the wire is left out.
+        """
+        screws = self.screws
+        drawn: list[Connection] = []
+        for c in standing:
+            screw = screws.starts.get(c.order) if c.kind != "link" else None
+            if screw is None:
+                drawn.append(c)
+            elif uf.find(screw) == uf.find(c.a):
+                drawn.append(replace(c, a=screw))
+        landed = {c.b for c in standing if c.kind == "ret"}
+        added = list(screws.loops)
+        for pins, rets in screws.rets:
+            if not pins & landed:
+                ret = min(rets, key=self._ret_key)
+                added.append(ret.connection)
+                self.names.discard(id(ret.supply))
+        drawn += [c for c in added if uf.find(c.a) == uf.find(c.b)]
+        drawn.sort(key=lambda c: c.order)
+        return drawn
+
     def _wires(
         self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
     ) -> tuple[dict[int, int], list[Connection]]:
         """Return each point root's first wire index and the wires, in source order."""
         mounted = {frozenset((c.a, c.b)) for c in standing if c.kind == "mount"}
-        fed = self._link_fed(standing, run_pins)
+        repeats = self._repeats(standing, run_pins, uf)
         wires: list[Connection] = []
         seen: set[tuple[bool, frozenset[int]]] = set()
         names: dict[tuple[int, str], int] = {}
@@ -1462,8 +1500,9 @@ class _Resolver:
         for c in standing:
             if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
                 continue
-            if c.kind in ("row", "pin") and (frozenset((c.a, c.b)) in mounted or c.b in fed):
-                # Mounting or a supplied link already makes this connection.
+            if c.kind in ("row", "pin") and frozenset((c.a, c.b)) in mounted:
+                continue  # Mounting already makes this connection.
+            if id(c) in repeats:
                 continue
             # Two outputs on one point may have one supply name. It is one end of a wire.
             ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (c.a, c.b))
@@ -1474,6 +1513,30 @@ class _Resolver:
             first.setdefault(uf.find(self._wire_node(c)), len(wires))
             wires.append(c)
         return first, wires
+
+    def _repeats(
+        self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
+    ) -> set[int]:
+        """Return the ids of the rows and `.pin()`s that the links of a jumpered run make already.
+
+        The links bring the circuit only if the run's own feed wire does. In a
+        loop, that wire leads back to the run. A row or `.pin()` is then the one
+        wire that feeds the loop, and it is no repeat.
+        """
+        fed = self._link_fed(standing, run_pins)
+        found = {id(c): c for c in standing if c.kind in ("row", "pin") and c.b in fed}
+        names: dict[tuple[int, str], int] = {}
+        piece = _UnionFind(len(self.nodes))
+        for c in standing:
+            for n in (c.a, c.b):
+                piece.union(n, names.setdefault(self._end(n, uf), n))
+            if id(c) not in found and not is_bond(self.col, c):
+                piece.union(c.a, c.b)
+        for c in sorted(found.values(), key=lambda c: (self.nodes[c.b].key, self.nodes[c.a].key)):
+            if piece.find(c.a) != piece.find(c.b) and not is_bond(self.col, c):
+                piece.union(c.a, c.b)
+                del found[id(c)]
+        return set(found)
 
     def _end(self, n: int, uf: _UnionFind) -> tuple[int, str]:
         """Return a key that is the same for two nodes that are one end of a wire.

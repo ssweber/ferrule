@@ -22,6 +22,7 @@ is decided by the build.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import types
 import typing
@@ -56,6 +57,7 @@ from ferrule.project import (
     RecordedProject,
     UnusedDecl,
     Verb,
+    misused_point,
     part_name,
     py_name,
 )
@@ -132,6 +134,34 @@ class Ref:
     def __repr__(self) -> str:
         labels = f"({','.join(self.labels)!r})" if self.labels else ""
         return f"<{self.text}{labels}>"
+
+
+class ScrewRef(Ref):
+    """One screw of a device, named by its label: `L1["X1"]` or `LS1[13]`.
+
+    `rec` is the device that owns the pin, and `pin` is the pin's name there.
+    """
+
+    __slots__ = ("key", "pin", "rec")
+
+    def __init__(self, device: Device, key: str | int, rec: DeviceRec, pin: str) -> None:
+        super().__init__(device, None)
+        self.key = key
+        self.rec = rec
+        self.pin = pin
+
+    def __call__(self, labels: object) -> Ref:
+        misused_point(self.text, "device screw", labels)
+        return self
+
+    def __invert__(self) -> Ref:
+        misused_point(self.text, "device screw", None)
+        return self
+
+    @property
+    def text(self) -> str:
+        key = json.dumps(self.key, ensure_ascii=False)
+        return f"{py_name(self.device._rec.tag)}[{key}]"
 
 
 class RefList:
@@ -433,6 +463,42 @@ class Device:
         """Use the normally closed side of the device's contact."""
         return Ref(self, None, nc=True)
 
+    @overload
+    def __getitem__(self, label: str | int) -> ScrewRef: ...
+    @overload
+    def __getitem__(self, label: tuple[str | int, ...]) -> tuple[ScrewRef, ...]: ...
+    def __getitem__(self, label: Any) -> Any:
+        """Name a screw by its label: `L1["X1"]`. Several labels name one screw for each line."""
+        if isinstance(label, tuple) and label:
+            return tuple(self._screw(item) for item in label)
+        return self._screw(label)
+
+    # Without this, Python would iterate a device through `__getitem__`.
+    __iter__ = None
+
+    def _screw(self, label: object) -> ScrewRef:
+        """Return the screw with *label*, which the file wrote in brackets.
+
+        Raise UnknownName when *label* is not the name or the printed label of
+        one pin.
+        """
+        at = where()
+        pins = ", ".join(p.text for p in self._pins.values()) or "none"
+        hint = f"name one of its pins by its label: {pins}"
+        if not isinstance(label, str | int) or isinstance(label, bool):
+            raise UnknownName("unknown-pin", at, "brackets accept only the label of a pin", hint)
+        key = str(label)
+        found = [key] if key in self._pins else []
+        found = found or [name for name, pin in self._pins.items() if pin.label == key]
+        if len(found) == 1:
+            return ScrewRef(self, label, *self._owner(found[0]))
+        problem = f"{type(self).__name__} has no pin {key!r}"
+        if found:
+            problem = f"{self.tag} has {len(found)} pins labelled {key}"
+            hint = f"name one of them by its own name: {', '.join(found)}"
+        token = json.dumps(label, ensure_ascii=False)
+        raise UnknownName("unknown-pin", at, problem, hint, token=token)
+
     def __repr__(self) -> str:
         return f'{type(self).__name__}("{self.tag}")'
 
@@ -717,6 +783,8 @@ def _written(item: Any) -> str:
     """Return how a drawing file most likely writes *item*, for finding it on the line."""
     if isinstance(item, Device):
         return py_name(item.tag)
+    if isinstance(item, ScrewRef):
+        return item.text
     if isinstance(item, str):
         return f'"{item}"'
     return _key_text(item)
@@ -734,12 +802,12 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
         role = el.device.parts[el.part].role if el.part is not None else None
         if role == "Source":
             return el
-        if role == "Terminal":
+        if role == "Terminal" or el.screw is not None:
             # A finding about the terminal points here, not at `DC_0V = TB2.N`.
             return replace(el, where=at)
     hint = (
         "give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
-        "a cable core, or a point named with `as NAME`"
+        'a cable core, a screw of a device such as L1["X2"], or a point named with `as NAME`'
     )
     label = "not a point"
     if isinstance(target, Cable):
@@ -757,6 +825,8 @@ def is_point(item: object) -> bool:
     from ferrule.declare import Rail
     from ferrule.project import Point
 
+    if isinstance(item, ScrewRef):
+        return True
     if isinstance(item, Ref | Device):
         el = to_element(item, "power")
         return el.part is not None and el.device.parts[el.part].role in ("Source", "Terminal")
@@ -1017,6 +1087,19 @@ def to_element(
     """
     ref = item if isinstance(item, Ref) else Ref(item, None)
     rec = ref.device._rec
+    if isinstance(ref, ScrewRef):
+        return Element(
+            device=ref.rec,
+            part=None,
+            bare=False,
+            nc=False,
+            labels=(),
+            where=at or ref.where,
+            written=written,
+            via=ref.text,
+            via_device=rec if ref.rec is not rec else None,
+            screw=ref.pin,
+        )
     part = ref.part if ref.part is not None else default_part(rec, verb)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
     via = None

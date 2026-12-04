@@ -1,11 +1,13 @@
-"""Checks on strips and cables: tags, and what each terminal or core connects to."""
+"""Checks on strips, cables and named screws: tags, and what each one connects to."""
 
 from __future__ import annotations
 
 from ferrule.checks._common import connection_at
-from ferrule.connect import groups
+from ferrule.connect import groups, side_name
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.parts import Through
 from ferrule.resolve import Model
+from ferrule.screws import UnfedScrew
 
 
 def strip_tag(model: Model) -> list[Finding]:
@@ -64,6 +66,50 @@ def terminal_not_fed(model: Model) -> list[Finding]:
             f"with wire({el.text}): ...",
         )
     return list(found.values())
+
+
+def screw_not_fed(model: Model) -> list[Finding]:
+    """Report each device screw that something starts from and that nothing else connects.
+
+    Screws that are wired only to each other in a ring have one finding.
+    """
+    found = []
+    for screw in model.unfed:
+        text = screw.element.text
+        hint = "connect this screw to its point with a row, a .pin() or ret="
+        if part := _part_to_feed(model, screw):
+            hint = f"end a row on the part with feed({part})"
+        label = f"nothing else connects {text}"
+        if screw.ring:
+            label = f"the wires from {text} lead back to it, and nothing else connects it"
+        found.append(
+            finding(
+                "not-fed",
+                site(screw.element.where, label),
+                hint=hint,
+            )
+        )
+    return found
+
+
+def _part_to_feed(model: Model, screw: UnfedScrew) -> str | None:
+    """Return the part that has *screw* on one side and a connected pin on the other.
+
+    A `.pin()` on the line side of K1 does not connect its load side.
+    `feed(K1)` does.
+    """
+    col, device = model.collected, screw.element.device
+    for name, part in device.parts.items():
+        if not isinstance(part, Through):
+            continue
+        for nc, poles in ((False, part.poles), (True, part.nc)):
+            for line, load in poles:
+                ends = [col.pin(device, line.name), col.pin(device, load.name)]
+                if part.symmetric and ends[0] == screw.node:
+                    ends.reverse()
+                if ends[1] == screw.node and ends[0] in model.connected:
+                    return side_name(device, name, nc)
+    return None
 
 
 def terminal_not_started(model: Model) -> list[Finding]:

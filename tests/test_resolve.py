@@ -114,6 +114,8 @@ from test_ret import PIN_ELSEWHERE as RET_PIN
 from test_ret import SWITCHED as RET_SWITCHED
 from test_ret import TWO_LINE_RET, TWO_RETS
 from test_ret import TWO_LINES as RET_LINES
+from test_screws import GOOD as SCREW_GOOD
+from test_screws import MISTAKE_TEXTS as SCREW_MISTAKES
 from test_strips import GOOD as STRIP_GOOD
 from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
 from test_strips import OR_MEET as STRIP_OR_MEET
@@ -493,6 +495,8 @@ ORDERS = {
     **{f"cable, joined, {name} in error": text for name, text in CABLE_JOINS.items()},
     **{f"cable, {name}": case[0] for name, case in CABLE_WARNED.items()},
     **{f"cable, {name}": return_text(name) for name in CABLE_RETURNS},
+    **{f"screw, {name}": text for name, text in SCREW_GOOD.items()},
+    **{f"screw, {name} in error": text for name, text in SCREW_MISTAKES.items()},
 }
 
 
@@ -523,8 +527,16 @@ def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str,
 
 # Two circuits may meet at a coil or in an `Or`, and paths from one wire may meet at a
 # terminal. `circuits_met` drops every row that lands on a terminal, so it also lists these
-# allowed meetings.
+# allowed meetings. Two contactors may feed one overload, with or without screws.
 MEET_PAST_TERMINALS = {
+    **{
+        f"screw, {name}": [[f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")]
+        for name in (
+            "reversing contactors",
+            "two phases swapped at the screws",
+            "a terminal among the screws",
+        )
+    },
     "strip, at the coil": [["LS1:2", "LS2:2"]],
     "cable, or": [["LS1:2", "LS2:2"]],
     "cable, or of three lines": [[f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")],

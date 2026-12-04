@@ -22,7 +22,16 @@ from typing import Any, Literal, Self
 
 from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail, Strip, TerminalRef
-from ferrule.device import ROLES, Device, Ref, RefList, family_members, is_point, to_element
+from ferrule.device import (
+    ROLES,
+    Device,
+    Ref,
+    RefList,
+    ScrewRef,
+    family_members,
+    is_point,
+    to_element,
+)
 from ferrule.findings import RecordError, Where, site
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
@@ -178,7 +187,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
     """`with power(DC_24V):` where a circuit starts: rails, supply outputs or named points.
 
     A part that a row feeds can start a circuit too, from its load side. So
-    can a terminal or a bank that a row lands on.
+    can a terminal or a bank that a row lands on, and a screw of a device
+    that something else connects, such as `L1["X1"]`.
     Three names start three lines. Inside a wire body it starts again from
     some of the lines or from a named point. `ret=DC_0V` names the return
     rail of the block. When a row in the block ends on a part, the build
@@ -576,7 +586,9 @@ def _lines(
             continue
         made.reported = True
         text = one.text or _text(item)
-        if isinstance(item, Rail | Point):
+        if isinstance(item, ScrewRef):
+            _screw_item(project, made.places[-1], verb)
+        elif isinstance(item, Rail | Point):
             project.report(
                 "point-in-header",
                 site(place, f"not {_PLACES}", text),
@@ -612,7 +624,7 @@ def _source_lines(
             site(place, "no starting point"),
             hint="remove it, or name a starting point, such as power(DC_24V)",
         )
-    if all(isinstance(item, TerminalRef) for item, _ in leaves):
+    if all(isinstance(item, TerminalRef | ScrewRef) for item, _ in leaves):
         nested = _report_nested(project, group, at, arg)
         places = [_element(project, item, "power", at, one) for item, one in leaves]
         return [Lines(places, place, reported=nested)] if places else []
@@ -621,7 +633,7 @@ def _source_lines(
         text = ", ".join(_leaf_texts(leaves))
         project.report(
             "bad-item",
-            site(place, f"parentheses accept only {_PLACES}"),
+            site(place, "parentheses accept only a core, a terminal, a bank or a screw"),
             hint=f"write power({text})" if all(good) else "remove the parentheses",
         )
     sources = [_source(project, item, at, one) for item, one in leaves]
@@ -671,6 +683,13 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
             hint=f"if each place has a line of its own, {fix}. "
             "If one line goes to all of them, write one feed() for each",
         )
+    elif isinstance(item, tuple) and any(
+        isinstance(leaf, ScrewRef) for leaf, _ in _leaves(item, args[0])
+    ):
+        for leaf, one in _leaves(item, args[0]):
+            if isinstance(leaf, ScrewRef):
+                _element(project, leaf, verb, at, one)
+        return
     elif len(items) != 1 or isinstance(item, tuple):
         count = len(item) if isinstance(item, tuple) else len(items)
         project.report(
@@ -706,7 +725,7 @@ def _source(
 
 
 _RET_FIX = (
-    "give ret= one rail, supply output, terminal, bank, cable core or named point, "
+    "give ret= one rail, supply output, terminal, bank, cable core, device screw or named point, "
     "such as ret=DC_0V"
 )
 
@@ -932,6 +951,10 @@ def _named_part(rec: DeviceRec, name: str) -> Part:
 
 def check_element(project: RecordedProject, element: Element, verb: Verb) -> None:
     """Report a part that *verb* doesn't take, a misused `~`, or an empty label."""
+    if element.screw is not None:
+        if verb != "power":
+            _screw_item(project, element, verb)
+        return
     rec = element.device
     text = element.written or element.text
     name = py_name(rec.tag)
@@ -997,6 +1020,27 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, "empty wire number"),
             hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
+
+
+def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
+    """Report a screw that a row names outside `power()`, with the part that has the screw."""
+    rec = element.device
+    pin = element.screw or ""
+    parts = [
+        rec.part_text(name)
+        for name, part in rec.parts.items()
+        if pin in part.pin_names and part.role in ROLES[verb]
+    ]
+    if len(parts) == 1:
+        hint = f"write {verb}({parts[0]}), or start a row from the screw with "
+    else:
+        hint = "name a part of the device, or start a row from the screw with "
+    project.covered.append((rec, pin))
+    project.report(
+        "bad-item",
+        site(element.where, "a screw, and only power(), ret= and .pin() accept a screw"),
+        hint=f"{hint}power({element.text})",
+    )
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:

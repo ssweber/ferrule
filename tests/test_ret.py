@@ -304,8 +304,8 @@ def test_ret_that_is_not_a_point_is_a_finding(tmp_path: Path) -> None:
     finding = found(project.findings, "bad-item", tmp_path / "panel.py", 10)
     assert caret_text(finding) == '"N1"'
     assert finding.hint == (
-        "give ret= one rail, supply output, terminal, bank, cable core or named point, "
-        "such as ret=DC_0V"
+        "give ret= one rail, supply output, terminal, bank, cable core, device screw or named "
+        "point, such as ret=DC_0V"
     )
 
 
