@@ -99,6 +99,7 @@ from ferrule.terminals import Picks, pick
 
 if TYPE_CHECKING:
     from ferrule.capacity import GroupCurrents
+    from ferrule.totals import SupplyTotal
     from ferrule.volts import Voltages
 
 Origin = Literal["rail", "inline", "lock", "derived"]
@@ -356,7 +357,8 @@ class Model:
     `voltages` holds the voltages that `volts.voltages()` works out the first
     time a check or the build asks for them. It is None until then.
     `currents` holds the groups and their currents that
-    `capacity.group_currents()` works out, in the same way.
+    `capacity.group_currents()` works out, in the same way. `totals` holds
+    the supply totals that `totals.supply_totals()` works out, in the same way.
     """
 
     project: RecordedProject
@@ -386,6 +388,7 @@ class Model:
     chains: list[Chain] = field(default_factory=list)
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
+    totals: list[SupplyTotal] | None = None
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

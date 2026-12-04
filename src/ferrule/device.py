@@ -57,6 +57,7 @@ from ferrule.parts import (
     Pin,
     PinFunction,
     PinLike,
+    Source,
     Through,
     counted,
     fit_all,
@@ -1117,6 +1118,11 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
             )
 
 
+def _number(volts: Voltage) -> str:
+    """Return the number of *volts* as a voltage's text writes it: "24" or "24..28"."""
+    return f"{volts.low:g}" if volts.low == volts.high else f"{volts.low:g}..{volts.high:g}"
+
+
 def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]:
     """Return each draw, rating and voltage that *device* and its type state.
 
@@ -1136,8 +1142,46 @@ def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]
             )
     for name, (kind, *on) in cls.takes.items():
         read = accepted(device._read[name], at) if name in device._read else None
+        if isinstance(read, Voltage) and len(on) == 2 and read.ac and read.dc:
+            # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
+            current().report(
+                "rating-value",
+                site(
+                    at,
+                    f"{name}={shown(getattr(device, name))} gives AC and DC, "
+                    "and a supply output gives one of them",
+                    f"{name}=",
+                ),
+                hint=f'write "{_number(read)}vac" or "{_number(read)}vdc"',
+            )
+            continue
         if read is not None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
+    for name, (kind, *on) in cls.takes.items():
+        # Only a rating of two Source parts is a supply output pair's rating. A rating
+        # that didn't parse has its own finding already.
+        if (
+            kind != "rating"
+            or len(on) != 2
+            or not all(isinstance(parts.get(p), Source) for p in on)
+            or not any(v.keyword == name for v in found)
+        ):
+            continue
+        given = [k for k, (w, *o) in cls.takes.items() if w == "volts" and set(o) == set(on)]
+        if not any(getattr(device, k, None) is not None for k in given):
+            # A supply's total needs the voltage between its two outputs (design §7).
+            current().report(
+                "rating-value",
+                site(
+                    at,
+                    f"the build can't check {py_name(device.tag)}'s {name}= without a voltage",
+                    f"{name}=",
+                ),
+                hint=f"write {_or([f'{k}=' for k in given])}"
+                if given
+                else f'map a voltage keyword to ("volts", "{on[0]}", "{on[1]}") '
+                f"in {cls.__name__}.takes",
+            )
     # The drawing's tolerance= replaces the type's on the parts that volts= describes.
     replaced: tuple[str, ...] = ()
     if device.tolerance is not None:

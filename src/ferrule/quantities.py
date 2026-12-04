@@ -498,7 +498,7 @@ class Value:
     """One quantity that a device type or a drawing states, and the line that states it.
 
     `parts` are the parts that the quantity describes: `("coil",)`, or a
-    supply's output pair. A pair lists the high side first, as in
+    supply's output pair. A pair keeps the order that the type writes, as in
     `("pos", "neg")`.
 
     `kind` is one of:

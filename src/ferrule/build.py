@@ -29,6 +29,7 @@ from ferrule.built import (
     BuiltPoint,
     BuiltProject,
     BuiltRail,
+    BuiltSupply,
     BuiltTerminal,
     BuiltWire,
 )
@@ -41,6 +42,7 @@ from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import RecordedProject
 from ferrule.resolve import Model, resolve
+from ferrule.totals import supply_totals
 from ferrule.volts import point_voltage, voltages
 
 
@@ -192,6 +194,25 @@ def built_project(model: Model) -> BuiltProject:
                 g.common,
             )
             for g in group_currents(model)
+        ],
+        supplies=[
+            BuiltSupply(
+                device=t.pair.rec.tag,
+                parts=t.pair.parts,
+                volts=t.pair.voltage,
+                unit=t.unit,
+                total=t.total,
+                counted=tuple(t.counted),
+                uncounted=t.uncounted,
+                # A rating that can't be given in the unit is a rating-value finding instead.
+                rating=t.limit if isinstance(t.limit, float) else None,
+                source=(
+                    f"{t.rating.file}:{t.rating.line}"
+                    if t.rating is not None and isinstance(t.limit, float)
+                    else None
+                ),
+            )
+            for t in supply_totals(model)
         ],
         spares=model.spares,
         terminals=terminals,

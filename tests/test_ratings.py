@@ -85,7 +85,7 @@ def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
         ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
         ('Motor("D1", hp=12)', ("windings",), "draw", HP(12)),
         ('Motor("D1", fla=12)', ("windings",), "draw", Amps(12)),
-        ('PowerSupply("D1", amps=12)', ("pos", "neg"), "rating", Amps(12)),
+        ('PowerSupply("D1", volts_out="24vdc", amps=12)', ("pos", "neg"), "rating", Amps(12)),
         ('Breaker("D1", poles=3, amps=12)', ("poles",), "rating", Amps(12)),
         ('Fuse("D1", amps=12)', ("path",), "rating", Amps(12)),
         (

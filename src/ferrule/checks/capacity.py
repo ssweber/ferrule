@@ -1,4 +1,4 @@
-"""The capacity check: each output of a group, and each common, against its rating."""
+"""The capacity check: each output of a group, each common and each supply against its rating."""
 
 from __future__ import annotations
 
@@ -8,20 +8,24 @@ from ferrule.built import BuiltCurrent, BuiltLimit
 from ferrule.capacity import GroupCurrents, group_currents
 from ferrule.checks._common import joined
 from ferrule.checks.volts import part_text
-from ferrule.findings import Finding, Level, finding, site
+from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.project import Element, part_name, py_name
+from ferrule.quantities import VA, Amps, Value, Watts
 from ferrule.resolve import Model
+from ferrule.totals import SupplyTotal, supply_totals
 
 MARGIN = 0.8
 """Above this share of a rating is a warning. A part sized at 1.25 times its load carries 80 %."""
 
 
 def capacity(model: Model) -> list[Finding]:
-    """Report each output and each common that carries more than its rating, or more than 80 % of it.
+    """Report each output, common or supply that carries more than its rating, or more than 80 % of it.
 
     Over the rating is an error, and above 80 % of it is a warning. An
-    output with no rating per point, or a common with no rating per common,
-    is not checked. A load that states no current adds nothing.
+    output with no rating per point, a common with no rating per common,
+    and a supply with no rating are not checked. A load that states no
+    current adds nothing. A supply rating that can't be given in the unit
+    of its total, such as watts on AC, is a `rating-value` error.
     """
     col = model.collected
     rows = sorted(
@@ -39,6 +43,15 @@ def capacity(model: Model) -> list[Finding]:
             level = _level(group.common.amps, group.per_common.amps)
             if level is not None:
                 found.append(_common(group, group.common, group.per_common, level))
+    for total in supply_totals(model):
+        if total.rating is None or total.limit is None:
+            continue
+        if isinstance(total.limit, str):
+            found.append(_unchecked(total, total.rating, total.limit))
+            continue
+        level = _level(total.total, total.limit)
+        if level is not None:
+            found.append(_supply(total, total.rating, total.limit, level))
     return found
 
 
@@ -55,8 +68,8 @@ def _level(amps: float, rating: float) -> Level | None:
     return None
 
 
-def _amps(amps: float) -> str:
-    return f"{round(amps, 4):g} A"
+def _amps(amps: float, unit: str = "A") -> str:
+    return f"{round(amps, 4):g} {unit}"
 
 
 def _share(amps: float, rating: float) -> str:
@@ -110,3 +123,53 @@ def _common(
         label = f"{carries}, {_share(current.amps, rating.amps)} of their rating of {per}"
     hint = "move a load to an output on another common, or drive loads through interposing relays"
     return finding("common-current", site(rec.where, label), hint=hint, level=level)
+
+
+def _written(rating: Value) -> tuple[float, str]:
+    """Return the number of *rating* and its unit as the drawing writes them: (10.0, "W")."""
+    q = rating.quantity
+    if isinstance(q, VA):
+        return q.sealed, "VA"
+    if isinstance(q, Watts):
+        return q.watts, "W"
+    return (q.amps or 0.0) if isinstance(q, Amps) else 0.0, "A"
+
+
+def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Finding:
+    """Return the finding for one supply output pair, at the keyword that states its rating.
+
+    The message gives the total and the rating in the unit that the rating
+    is written in, so `amps=1` on a 24 VAC pair reads in amps.
+    """
+    rec = total.pair.rec
+    tag = py_name(rec.tag)
+    written, unit = _written(rating)
+    scale = written / limit
+    loads = joined([part_text(x.rec, x.part) for x in total.counted.values()])
+    carries = f"{tag} supplies {_amps(total.total * scale, unit)} to {loads}"
+    of = f"its rating of {_amps(written, unit)}"
+    if level == "error":
+        label = f"{carries}, over {of}"
+    else:
+        label = f"{carries}, {_share(total.total, limit)} of {of}"
+    hint = f"use a {tag} with a larger rating, or move loads off {tag}"
+    if level == "warning":
+        hint += " to stay under 80% of the rating"
+    code = f"supply-{'va' if total.unit == 'VA' else 'current'}"
+    return finding(code, _at(rating, label), hint=hint, level=level)
+
+
+def _unchecked(total: SupplyTotal, rating: Value, reason: str) -> Finding:
+    """Return the `rating-value` finding for a rating that can't be given in the pair's unit."""
+    tag = py_name(total.pair.rec.tag)
+    label = f"the build can't check {tag}'s rating against its total in {total.unit}: {reason}"
+    if total.pair.voltage.low != total.pair.voltage.high:
+        hint = f"give {tag} one voltage"
+    else:
+        hint = f"state {tag}'s rating in {'VA or amps' if total.unit == 'VA' else 'amps or watts'}"
+    return finding("rating-value", _at(rating, label), hint=hint)
+
+
+def _at(rating: Value, label: str) -> Frame:
+    token = f"{rating.keyword}=" if rating.keyword is not None else ""
+    return site(Where(rating.file, rating.line), label, token)

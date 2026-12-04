@@ -436,6 +436,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
   - The recorder reads each one once, into a `Voltage` with a low end, a high end, and whether it is AC, DC or both.
   - Text that doesn't read is `rating-value`, and so is a bare number. The hint builds on what you wrote: for `"24v"` or `24` it is `write "24vac" or "24vdc"`.
+  - A supply output pair gives AC or DC, as `Rail.supply()` does. So `volts_out="24vac/dc"` is `rating-value`, with the hint `write "24vac" or "24vdc"`, and the pair has no voltage. A range, such as `volts_out="24..28vdc"`, is accepted.
   - Only incoming rails need a voltage, and `Rail.supply()` is the only way to state one (#119). You declare the lines of one supply and its neutral in one call:
 
     ```python
@@ -803,8 +804,8 @@ Every load declares power and voltage type; the library turns that into currents
 | Calculation | Rule | Default |
 | --- | --- | --- |
 | Current per load | I = W / V (DC); VA / V (AC) | |
-| Power supply | Sum of DC loads × margin | 1.25 |
-| Transformer | Sum of sealed VA × margin; warn when inrush exceeds rating | 1.25 |
+| Power supply | Sum of the amps of its loads ≤ `amps=`; warn above 80 % | 1.25 |
+| Transformer | Sum of sealed VA, or amps × secondary volts, ≤ `va=`; warn above 80 %. Inrush is not checked yet | 1.25 |
 | Control breaker | ≥ 1.25 × continuous amps, next standard size, ≤ wire ampacity | Miniature CB |
 | Wire gauge | Smallest gauge whose ampacity covers the protecting breaker | 18 AWG |
 | Terminal | Accepts the gauge, carries the current | KN-T12 |
@@ -812,9 +813,9 @@ Every load declares power and voltage type; the library turns that into currents
 | Contactor | HP rating at motor voltage ≥ motor HP | |
 | Overload | Range contains motor FLA; 125% (SF ≥ 1.15) or 115% (NEC 430.32, verify) | |
 
-Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). Sense inputs draw milliamps and are left out of supply sizing.
+Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). A sense input counts on its supply like any other load when it states a draw, such as a prox's `ma=` (#122). The build counts no current for a PLC input that states no draw.
 
-**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load and the PLC outputs are built (below).
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load, the PLC outputs, the power supply and the transformer are built (below).
 
 **The voltage at each point.** The build traces each point back to the rails and supply outputs that feed it:
 
@@ -893,7 +894,7 @@ The numbers come from `src/ferrule/data/tolerances.toml`. It follows the rules o
 | `contactor-coil` | 15 % | 10 % | Schneider Electric FAQ FA101358, for the coils of Square D 8910DPA definite purpose contactors: 85 to 110 % |
 | `ac-supply` | 5 % | 5 % | Pacific Gas and Electric Company, "Voltage Tolerance Boundary", page 2, which quotes ANSI C84.1 Range A |
 
-How the current changes when the voltage is off is not worked out yet.
+The build keeps each load's current at its nameplate value when the supply's voltage swings. There are no load kinds for this (#123). The build works out the current from the nominal voltage, and the tolerance check above never changes it. Sam ruled on 2026-12-04 that the 1.25 sizing factor, and so the 80 % warning on a supply, leaves room for the swing. Sam also wants the extra room for its own sake, because a supply that runs below its rating lasts longer.
 
 **PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, the hint suggests an interposing relay. It never picks one (#24).
 
@@ -904,7 +905,7 @@ How the current changes when the voltage is off is not worked out yet.
 
 The suppressor must suit the coil's supply. A diode suits DC only, and its voltage rating must cover the coil's voltage. A mismatch is an error. A coil with a built-in diode is polarity-sensitive: its Load pin takes the positive side, and its Return pin takes the negative side. Wiring the positive side to its Return pin is an error.
 
-**Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating. The outputs and commons of a `Group` (§5) are built. Supply totals are not built yet.
+**Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating. The outputs and commons of a `Group` (§5) are built, and so are supply totals (below).
 
 ```python
 with power(DC_24V, ret=DC_0V):
@@ -925,6 +926,38 @@ with power(DC_24V, ret=DC_0V):
 - An output with no rating per point, or a common with no rating per common, is not checked. The ratings come from the group's `per_point=` and `per_common=` (§5), or else from the data rows. Inrush is not checked yet.
 
 On Tumbler, Y1–Y4 each feed one coil of R5-8, an RS4N-DE. Each coil draws 200 mW from its data row, across 24 VDC, so each output carries 0.2 W ÷ 24 V = 0.0083 A. The common carries 0.033 A. Every coil is counted, and the build reports no capacity finding.
+
+**Supply totals.** A supply output pair is the two parts of a device that its stated voltage is between, such as PWS1's + and - or T1's X1 and X2 (#122):
+
+```python
+PWS1 = PowerSupply("PWS1", volts_out="24vdc", amps=2)
+T1   = Transformer("T1", primary="480vac", secondary="24vac", va=75)
+```
+
+- A load counts on a pair when the voltage across the load comes from that pair alone (above). Every load counts as on at once, so no contact's state is guessed.
+- On DC, the total is in amps. On AC, it is in volt-amps.
+- One function turns each draw and each rating into the unit of the total, or gives the reason it can't (`volts.normalize()`). The current per load above goes through it too. Amps stay amps, and VA stay their sealed VA. Watts give amps on DC: 0.2 W at 24 VDC is 0.0083 A. Amps give VA: `ma=300` at 24 VAC adds 7.2 VA. Watts on AC give no VA, and VA on DC give no current. No conversion works at a range of voltages, such as `"24..28vdc"`.
+- A second supply that only shares the 0 V point carries none of the load's current.
+- `BuiltProject.supplies` lists each pair in declaration order, with its voltage, its unit, its total, the loads that it counts, and the loads that it does not count, each with the reason. Nothing is left out silently:
+  - a load with no draw: "HMI1.power: states no draw";
+  - `watts=` on AC: "SV2.coil: watts on AC give no VA, so state VA or amps";
+  - `va=` on DC: "SV1.coil: VA on DC give no current, so state watts or amps";
+  - a load that two supplies feed at once, listed on each: "SV1.coil: PWS1 and PWS2 feed it at once";
+  - a load whose voltage comes from another source, such as the rails of one `Rail.supply()`, listed on each pair that feeds one of its points: "SV1.coil: its voltage comes from rails L1/N";
+  - a load on a point that the pair feeds whose voltage the build can't tell, listed on each pair that reaches it: "SV1.coil: the build can't tell the voltage across it";
+  - a `<family>_draw` data row whose device type has no such part, listed on every pair: "AI2.logic: no part of AI2 takes this draw, so the build can't tell which supply feeds it".
+- The rating is the keyword that the type's `takes` gives to the pair: `amps=` on a `PowerSupply`, `va=` on a `Transformer`, or another keyword in your own type, such as `watts=`. A pair with no rating is not checked, but `BuiltProject.supplies` still shows its total.
+- A rating that can't be given in the unit of the total is a `rating-value` error, at the keyword. Examples are `watts=` on AC, `va=` on DC, and `amps=` on a pair whose voltage is a range. `BuiltSupply.rating` and `source` are then None, as when nothing states a rating. When the voltage is a range, the hint is "give PWS2 one voltage".
+- A rating on a supply output pair with no voltage is a `rating-value` error at the keyword too: "the build can't check PWS2's amps= without a voltage". The hint names the type's voltage keyword for that pair: "write volts_out=". The build has no total for such a pair. The check looks only at a rating of two `Source` parts, so a two-pole fuse's `amps=` needs no voltage. It matches the voltage to the rating whichever order the type lists the two parts in. A rating that doesn't read, such as `amps=-1`, gets its own finding and not this one.
+- A DC pair over its rating is `supply-current`, and an AC pair over its rating is `supply-va`. Each is an error over the rating, and a warning above 80 % of it, as for outputs. The message gives the total in the unit that you wrote the rating in, so `amps=0.5` on a 24 VAC pair reads "PWS2 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". The hint names the device by its tag: "use a PWS2 with a larger rating, or move loads off PWS2".
+- **Why 80 %.** The warning comes from the 1.25 sizing factor above, as for outputs (#120, #121). Sam confirmed it for supplies on 2026-12-04 (#123). Two published sources recommend at least this much headroom:
+  - A Wöhrle POWER-TEC tech tip on DigiKey's TechForum (November 2026) says "Keep a reserve of about 20 % for extensions" ([link](https://forum.digikey.com/t/tech-tip-how-to-size-a-24-v-din-rail-power-supply-reserve-temperature-and-mounting/73202)). That reserve is room for added loads.
+  - An Advantech white paper (2018) recommends a supply rated 30 % above the load, so that it runs cooler and lasts longer ([link](https://www.advantech.com/resources/white-papers/14e50967-8023-4b48-9fb4-81e6947e0580)). The load is then about 77 % of the rating.
+
+  Sam notes that some size a supply at up to twice its load, which runs it at about 50 % of its rating. The build does not warn between 50 % and 80 %.
+- The CLICK C0-10DD2E-D has a `logic` part, a Load from 24vdc to 0V. Its draw is the 120 mA of the data row `logic_draw` (tCLP-19), so the CPU counts on the supply that feeds those terminals. An expansion module such as the C0-04THM takes its power through the CPU's bus, and no row connects it to the CPU. So its 25 mA is listed on every pair, never counted.
+
+On Tumbler, PWS1 carries 0.153 A: 0.12 A for PLC1 and 0.0083 A for each coil of R5-8. It lists AI2's logic draw, and HMI1 and AS1, which state no draw. T1 counts nothing. It lists AI2's logic draw, the coils of C1, C2 and R4, and R3's call input, which state no draw. It also lists SV1, whose voltage the build can't tell, because R3's valve output has none. Neither PWS1 nor T1 states a rating, so the build reports no finding for them.
 
 **Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
 
@@ -1055,7 +1088,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. `tolerance=` on a type that takes no `volts=` gets the hint `remove tolerance=`. The code is `rating-keyword` (§4) |
-| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)` or `per_point=0.5` on a `Group`. `per_point=` or `per_common=` on an input group: the hint is `remove per_point=`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)` or `per_point=0.5` on a `Group`. `per_point=` or `per_common=` on an input group: the hint is `remove per_point=`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A supply output of `"24vac/dc"`, such as `volts_out="24vac/dc"`. A supply rating that can't be given in the unit of the supply's total, such as `watts=` on AC, `va=` on DC, or `amps=` on a pair whose voltage is a range (§7). A supply rating with no voltage on its pair, such as `amps=` without `volts_out=`: the hint is `write volts_out=`. A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
@@ -1093,6 +1126,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Part fails a requirement | Error | Breaker above the wire's ampacity |
 | Output over its rating per point | Error, or a warning above 80% of the rating | A 0.15 A solenoid on a 0.1 A output: "PLC1.y[1] carries 0.15 A to SV1, over its rating of 0.1 A per point". Hint: drive SV1 through an interposing relay. A 0.09 A solenoid is a warning: "90% of its rating". The current counts every load that the output feeds, through contacts open or closed (§7). The caret marks the first row that names the output. The code is `point-current` |
 | Common over its rating | Error, or a warning above 80% of the rating | "PLC1's outputs carry 0.7 A together, over their rating of 0.6 A per common". `outputs` is the group's name in the device type. Hint: move a load to an output on another common, or drive loads through interposing relays. The finding points at the device's declaration. The code is `common-current` |
+| Supply over its rating | Error, or a warning above 80% of the rating | "PWS1 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". Hint: use a PWS1 with a larger rating, or move loads off PWS1. The caret marks `amps=`. The total counts every load whose voltage comes from the supply alone (§7). The code is `supply-current` |
+| Transformer over its rating | Error, or a warning above 80% of the rating | "T1 supplies 80 VA to SV1 and SV2, over its rating of 75 VA". Hint: use a T1 with a larger rating, or move loads off T1. The caret marks `va=`. The code is `supply-va` |
 | Signal mismatch | Error | Type J thermocouple on a type K channel |
 | Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The parts of the blocks fitted to the device count as its own, and the finding names them as rows do: `M1.aux[2]`. The code is `contacts-unused` |
 | I/O point not in the pyrung TagMap | Warning | `X3` wired but unused in logic |
@@ -1223,7 +1258,11 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - An output wired straight to the other rail, with no load between them, is a short when the output closes. The build reports nothing for it. The capacity walk never enters a rail's point, so the output carries 0 A. Should a check report an output with no load before the other rail?
   - The current of a sinking output is not counted. The walk goes downstream from the output, and the CLICK in the data is sourcing. A load whose Return pin is on the output's point, or on a point downstream of it, is listed as "SV2.coil: only its Return is on this point". A load that sits upstream of the output behind a contact is neither counted nor listed. Should the walk go upstream from a sinking output, and how would its type say that it sinks?
   - Which types take which keywords is a first list, for Sam to check. Sam confirmed that `Contactor` takes only `volts=`. Its coil VA and HP rating come from its part's data row, or from `draw=` and `rating=` in a subclass. The relay module `RS4N-DE` takes no `volts=`, because its part number gives the coil voltage.
-  - R3's valve output has no voltage. Its type would need to say that the output carries the voltage of its call input.
+  - R3's valve output has no voltage. Its type would need to say that the output carries the voltage of its call input. Until then, T1's total lists SV1 as not counted.
+  - The build keeps each load's current at its nameplate value when the supply's voltage swings. There are no load kinds for this, and none are planned (#123). Sam ruled on 2026-12-04 that the 1.25 margin leaves room for the swing.
+  - An expansion module's logic draw, such as the C0-04THM's 25 mA, is listed on every supply and counted on none. The build has no way to know which CPU's bus feeds the module. Should a module name its CPU, for example with `fitted=`?
+  - A supply's rating comes only from a keyword, such as `amps=` or `va=`. No data row gives a supply's rating, because no row name for one has been chosen and no supply part is in the data files.
+  - A supply output pair with no stated voltage gets no total, because the build traces loads to a pair through its voltage. A rating on such a pair is a `rating-value` error, so the rating is never dropped silently.
 - A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
   1. The part number fills in only what its catalog row states, and the row is entered from the datasheet.
   2. The drawing may still write the option. A disagreement between the two is a finding.
