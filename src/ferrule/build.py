@@ -92,6 +92,8 @@ def built_project(model: Model) -> BuiltProject:
             file=w.connection.where.file,
             line=w.connection.where.line,
             point=model.points[w.point].id,
+            chain=None if w.chain is None else model.text(w.chain),
+            drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
         )
         for w in model.wires
     ]

@@ -2,10 +2,11 @@
 
 `resolve()` is the build's second pass. It reads the complete list that
 `collect()` returned, so nothing it decides depends on the order of rows,
-sheets or declarations. Only derived numbers follow source order, and a
-finding's line can depend on it. Before the first step, screws.py moves
-each wire from a named screw to the screw's true start. Only step 7 puts
-the wires back on their screws. The steps:
+sheets or declarations. Only derived numbers, new terminal picks and the
+chains of step 10 follow source order, and a finding's line can depend on
+it. Before the first step, screws.py moves each wire from a named screw to
+the screw's true start. Only step 7 puts the wires back on their screws.
+The steps:
 
 1. Meetings. A row that lands on the line side of a part, or on a terminal,
    brings a circuit there. These rows are judged before they are joined. When two different
@@ -60,6 +61,10 @@ the wires back on their screws. The steps:
 9. Terminals: a terminal for each bare strip, and for each wire on a bank
    that names no terminal of the bank. It is the lock's or a new one
    (terminals.py).
+10. Chains: when a device screw has more wires than it accepts, the wires
+    run from device to device instead, in source order (chain.py). This
+    step changes only the ends of wires, so it comes after the names and
+    the terminals.
 
 The result is a Model, which the checks read. Resolution reports nothing.
 """
@@ -72,6 +77,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any, Literal
 
+from ferrule.chain import Chain, chain
 from ferrule.connect import (
     DRAWN,
     JOINING,
@@ -244,10 +250,17 @@ class Bond:
 
 @dataclass(frozen=True)
 class ModelWire:
-    """A connection that is a wire, and the point whose name it carries."""
+    """A connection that is a wire, and the point whose name it carries.
+
+    On each wire of a chain (chain.py), `chain` is the full screw, and
+    `drawn` is the connection as the rows draw it, from that screw. Both are
+    None on every other wire.
+    """
 
     connection: Connection
     point: int
+    chain: int | None = None
+    drawn: Connection | None = None
 
 
 @dataclass(frozen=True)
@@ -333,7 +346,8 @@ class Model:
     is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
-    such as the second + screw of a supply to the first.
+    such as the second + screw of a supply to the first. `chains` lists the
+    chains that the build made from full screws (chain.py).
     """
 
     project: RecordedProject
@@ -360,6 +374,7 @@ class Model:
     unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
+    chains: list[Chain] = field(default_factory=list)
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""
@@ -567,6 +582,7 @@ class _Resolver:
         _name_points(model)
         model.spares = _spares(model)
         pick(model)
+        chain(model)
         return model
 
     # ── meetings ────────────────────────────────────────────────────────
@@ -1543,7 +1559,7 @@ class _Resolver:
             if screw is None:
                 drawn.append(c)
             elif uf.find(screw) == uf.find(c.a):
-                drawn.append(replace(c, a=screw))
+                drawn.append(replace(c, a=screw, screw=True))
         landed = {c.b for c in standing if c.kind == "ret"}
         added = list(screws.loops)
         for pins, rets in screws.rets:

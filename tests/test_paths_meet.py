@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text
+from test_build import build_text, caret_text, steady
 from test_cables import drawing as with_cables
 from test_ret import panel
 from test_strips import FORM_C, wires
@@ -306,12 +306,11 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
         stopped(f"Or({', '.join(tags)}), START", HOLD) + LOAD, "\n".join(map(switch, tags))
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
-    (meet,) = [f for f in built.findings if f.code != "screw-full"]
-    # The seven branches of the Or meet on two screws.
-    assert [f.message.split(",")[0] for f in built.findings if f is not meet] == [
-        "LS1:2 has 7 wires",
-        "STOP:2 has 8 wires",
-    ]
+    # The seven branches of the Or meet on STOP:2 and LS1:2. The build chains their wires
+    # from switch to switch, so neither screw is full (decisions #112).
+    chained = sorted(f.problem.split(" is")[0] for f in built.findings if f.code == "chained")
+    assert chained == ["LS1:2", "STOP:2"]
+    (meet,) = [f for f in built.findings if f.code != "chained"]
     assert meet.message.startswith("More than 5 paths from STOP:2 lead to TB1:4: LS")
     assert meet.message.endswith(" / TB1:3, M1.aux")
 
@@ -546,14 +545,15 @@ ONE_OR = {
 }
 
 
-# In the nested Or, three branches start at STOP:2, so that screw has three wires.
-SCREW_FULL = {"a nested Or": ["STOP:2 has 3 wires, and the screw accepts 2."]}
+# In the nested Or, three branches start at STOP:2. The build chains the wire to LS1:1 from
+# START:1, so STOP:2 has two wires (decisions #112).
+CHAINED = {"a nested Or": ["STOP:2 is chained to START:1, LS1:1."]}
 
 
 @pytest.mark.parametrize("name", ONE_OR)
 def test_the_branches_of_one_or_get_no_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, ONE_OR[name], "panel.py")
-    assert [f.problem for f in built.findings] == SCREW_FULL.get(name, [])
+    assert [f.problem for f in built.findings] == CHAINED.get(name, [])
 
 
 @pytest.mark.parametrize("name", ONE_OR_BRANCHES)
@@ -563,6 +563,6 @@ def test_the_order_of_the_branches_changes_nothing(tmp_path: Path, name: str) ->
     results = []
     for order in (branches, branches[::-1]):
         _, built = build_text(tmp_path, or_starter(*order, more=more), "panel.py")
-        results.append(({w[:2] for w in wires(built)}, [f.problem for f in built.findings]))
+        results.append(({w[:2] for w in wires(built)}, steady(built)))
     assert results[0] == results[1]
-    assert results[0][1] == SCREW_FULL.get(name, [])
+    assert [f.split()[0] for f in results[0][1]] == ["chained"] * len(CHAINED.get(name, []))

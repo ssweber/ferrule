@@ -132,6 +132,10 @@ class DeviceRec:
             if isinstance(part, Terminal) and not part.bank
         ]
 
+    def plugged(self, name: str) -> bool:
+        """Say whether pin *name* is in a `Port`. A plug fills a port, so it holds no loose wire."""
+        return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
+
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
         return f"{(self.shown_on or self).tag}:{name}"
