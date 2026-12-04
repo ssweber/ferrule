@@ -132,6 +132,11 @@ class Ref:
         name = py_name(tag) if self.part is None else part_name(tag, self.part)
         return ("~" if self.nc else "") + name
 
+    @property
+    def terminal(self) -> str | None:
+        """The one terminal of a bank that the row names, as the wire list prints it, or None."""
+        return None
+
     def __repr__(self) -> str:
         labels = f"({','.join(self.labels)!r})" if self.labels else ""
         return f"<{self.text}{labels}>"
@@ -1109,6 +1114,19 @@ def to_element(
             via=ref.text,
             via_device=rec if ref.rec is not rec else None,
             screw=ref.pin,
+        )
+    if ref.terminal is not None:
+        # The part is the bank, and the row names one of its terminals.
+        return Element(
+            device=rec,
+            part=ref.part,
+            bare=False,
+            nc=ref.nc,
+            labels=ref.labels,
+            where=at or ref.where,
+            written=written,
+            via=ref.text,
+            terminal=ref.terminal,
         )
     part = ref.part if ref.part is not None else default_part(rec, verb)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)

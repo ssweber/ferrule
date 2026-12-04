@@ -80,6 +80,16 @@ def lock_terminals(model: Model) -> list[Finding]:
         )
     for key in model.picks.stale:
         number = lock.terminals[key]
+        if key in model.picks.named:
+            found.append(
+                finding(
+                    "lock-stale",
+                    site(lock.where(key), "a row names the terminal of this wire now", key),
+                    hint="delete this entry, because the build no longer picks this terminal",
+                    level="warning",
+                )
+            )
+            continue
         found.append(
             finding(
                 "lock-stale",

@@ -17,7 +17,6 @@ from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
 import ferrule
-from ferrule.findings import RecordError
 from ferrule.wirelist import wire_list
 
 
@@ -336,11 +335,16 @@ NOT_A_LIST = "is not a number of terminals or a list of them"
             "only inside one bank",
         ),
         ("Bank('A', [3, 3]), Terminals(1)", "two terminals are marked 3", "by place on the strip"),
-        ("Bank('A', ['A'])", "a terminal and a bank are both called A", "TB:A in the wire list"),
         (
             "Bank('A', ['B', 1]), Bank('B', 2)",
             "a terminal and a bank are both called B",
             "give the bank B another name",
+        ),
+        # Only the bank B itself may have a terminal marked B.
+        (
+            "Bank('A', ['B']), Bank('B', ['C'])",
+            "a terminal and a bank are both called B",
+            "mark the terminal with something else",
         ),
         (
             "Terminals(['U/V']), Bank('A', ['U_V'])",
@@ -374,28 +378,11 @@ def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) ->
         "Bank('A', 1), Bank('N_PE', ['N/PE'] * 3)",
         "Bank('A', 1), Bank('L_', ['L+'] * 4)",
         "Bank('N_PE', 2), Bank('A', ['N/PE'])",
+        # A marking may be the name of its own bank (decisions #107).
+        "Bank('A', ['A'] * 3)",
+        "Bank('A', ['A', 'B']), Bank('C', 1)",
     ],
 )
 def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
     _, built = build_any(tmp_path, loads(items, 1))
     assert built.findings == []
-
-
-@pytest.mark.parametrize(
-    ("item", "text"),
-    [
-        ('TB["1.1"]', "1.1"),
-        ("TB[3]", "3"),
-        ("TB.GND", "GND"),
-        ('TB["GND"]', "GND"),
-        ("TB.U_V", "U/V"),
-        ('TB[9, "1.1"]', "1.1"),
-    ],
-)
-def test_a_row_names_one_terminal_of_a_bank(tmp_path: Path, item: str, text: str) -> None:
-    drawing = loads('Bank("A", [3, 3, "1.1", "GND", "U/V"]), Terminals([9])', 1)
-    with pytest.raises(RecordError) as caught:
-        build_any(tmp_path, drawing.replace("feed(TB.A)", f"feed({item})"))
-    assert caught.value.finding.code == "unknown-part"
-    assert caught.value.finding.frames[0].label == f"terminal {text} is in the bank A"
-    assert caught.value.finding.hint == "write TB.A; the build picks a terminal of the bank"

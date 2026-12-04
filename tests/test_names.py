@@ -361,7 +361,7 @@ def test_the_hint_for_a_marking_twice_in_one_list(tmp_path: Path) -> None:
             'name one terminal or bank: TB.P, TB[12], TB[30], TB.GND, TB["24V"], TB[7]',
         ),
         ("TB.gnd", "TB has no TB.gnd", "TB[30], TB.GND"),
-        ("TB[5]", "terminal 5 is in the bank P", "write TB.P"),
+        ("TB['5']", "TB has no TB['5']", "write TB[5]"),
     ],
 )
 def test_unknown_name_stops_the_run(tmp_path: Path, item: str, label: str, hint: str) -> None:

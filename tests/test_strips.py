@@ -750,7 +750,7 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
         ("TB[0]", "TB has no TB[0]", "TB.P, TB.N"),
         ("TB['P']", "TB has no TB['P']", "write TB.P"),
         ("TB.Q", "TB has no TB.Q", "TB.P, TB.N"),
-        ("TB[7]", "terminal 7 is in the bank N", "write TB.N"),
+        ("TB['7']", "TB has no TB['7']", "write TB[7]"),
         ('T2 = Strip("T2"); T2[1]', "T2 has no T2[1]", 'Strip("T2", [Terminals(10)])'),
         ('Strip("T2", [Bank("tag", 2)])', "a bank can't be called 'tag'", "short Python name"),
         ('Strip("T2", [Bank("24V", 2)])', "a bank can't be called '24V'", "short Python name"),

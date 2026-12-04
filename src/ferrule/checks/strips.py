@@ -6,8 +6,10 @@ from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.parts import Through
+from ferrule.project import part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
+from ferrule.terminals import Full
 
 
 def strip_tag(model: Model) -> list[Finding]:
@@ -136,7 +138,7 @@ def terminal_not_started(model: Model) -> list[Finding]:
 
 
 def terminal_full(model: Model) -> list[Finding]:
-    """Report each separate terminal that has more wires than it accepts."""
+    """Report each separate terminal, and each terminal of a bank that rows name, that has too many wires."""
     col = model.collected
     found = []
     strips = model.project.strips
@@ -166,7 +168,37 @@ def terminal_full(model: Model) -> list[Finding]:
                     hint=f"land a wire on another terminal, use a Bank for this point, or {fix}",
                 )
             )
-    return found
+    return found + [_bank_full(full) for full in model.picks.full]
+
+
+def _bank_full(full: Full) -> Finding:
+    """Return the finding for a terminal of a bank that rows name, when it has too many wires."""
+    tag = full.strip.tag
+    mark = full.terminal[len(tag) + 1 :]
+    wires = len(full.wires)
+    room = f"room for {count(full.room, 'wire')}" if full.room else "no room"
+    if len(full.combs) == 1:
+        problem = f"{full.terminal} has {count(wires, 'wire')}, and it has {room}."
+    else:
+        problem = (
+            f"{tag} has {len(full.combs)} terminals marked {mark}. "
+            f"They have {count(wires, 'wire')}, and {room}."
+        )
+    if sum(full.combs) == 1:
+        problem += " A comb takes the place of a wire."
+    elif full.combs and sum(full.combs) > 1:
+        problem += " Each comb takes the place of a wire."
+    need = 1
+    while sum(max(need - combs, 0) for combs in full.combs) < wires:
+        need += 1
+    bank = part_name(tag, full.bank.name)
+    larger = f"write wires={need} in its Bank(...) if the part accepts that many"
+    if any(str(other) != mark for other in full.bank.marks):
+        hint = f"name another terminal of {bank}, write {bank} so that the build picks one, or {larger}"
+    else:
+        hint = f"add terminals to {bank}, or {larger}"
+    frames = sorted({connection_at(w.connection) for w in full.wires}, key=_spot)
+    return finding("terminal-full", *frames, problem=problem, hint=hint)
 
 
 def strip_too_small(model: Model) -> list[Finding]:
