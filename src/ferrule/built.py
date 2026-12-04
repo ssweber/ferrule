@@ -211,8 +211,8 @@ class BuiltLoad:
     """A part that draws current, the voltage across it, and the current it draws.
 
     The list holds every Load part, such as a coil. It also holds every
-    other part that the drawing or its type gives a voltage or a draw, such
-    as a sensor's path. `device` is the tag and `part` the part's name.
+    other part that has a voltage or a draw from the drawing, its type or a
+    data row, such as a sensor's path. `device` is the tag and `part` the part's name.
 
     `points` maps each pin that the voltage is measured on to the id of its
     point, or to None when the pin is on no point. A part with no Return pin
@@ -222,16 +222,18 @@ class BuiltLoad:
     `volts` is None when the build can't tell the voltage across the part,
     and `supplies` is then empty. Otherwise `supplies` lists the rails and
     supplies that the voltage comes from. `draw` is the part's first stated
-    draw, such as `VA(sealed=12)`, or None. `amps` is the current that it
-    gives:
+    draw, such as `VA(sealed=12)`. When the drawing and the type state none,
+    `draw` is the draw that the data row `<family>_draw` of the device's
+    part number gives, such as `Watts(0.2)` for an RS4N-DE coil. With
+    neither, it is None. `amps` is the current that the draw gives:
 
     - watts ÷ volts on DC;
     - VA ÷ volts on AC, and VA ÷ (volts × √3) when lines feed three or more
       of the part's points;
-    - the amps that the part states, such as `ma=` or `fla=`. These need
-      no voltage.
+    - the amps that the part or its data row states, such as `ma=` or
+      `fla=`. These need no voltage.
 
-    `amps` is None when the part states no draw. It is None too when the
+    `amps` is None when the part has no draw. It is None too when the
     draw is in watts or VA and the voltage is not known.
     """
 

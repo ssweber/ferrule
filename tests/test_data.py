@@ -73,8 +73,9 @@ BROKEN = [
     (SOURCE + TABLE.replace('columns = ["part", "rating", "value", "unit", "source"]', 'columns = "part, rating, value, unit, source"'), "write columns as a list"),
     (SOURCE + TABLE.replace("0.1", '"0.1"'), "write the value of output_max_per_point as a number"),
     (SOURCE + TABLE.replace("0.1", "true"), "write the value of output_max_per_point as a number"),
-    (SOURCE + TABLE.replace('"A", "sheet"', '"amps", "sheet"'), "is not one of A, mA, s, ms"),
-    (SOURCE + TABLE.replace('"A", "sheet"', '["A"], "sheet"'), "is not one of A, mA, s, ms"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"amps", "sheet"'), "is not one of A, mA, s, ms, W, mW"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '["A"], "sheet"'), "is not one of A, mA, s, ms, W, mW"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_draw").replace('"A", "sheet"', '"mw", "sheet"'), "the unit of coil_draw is not one of"),
     (SOURCE + TABLE.replace('"P1"', '""'), "row 1 of ratings needs a part and a rating"),
     (SOURCE + TABLE.replace('"sheet"]]', '"sheet"], ["P1", "output_max_per_point", 0.2, "A", "sheet"]]'), "row 2 of ratings repeats output_max_per_point of P1"),
     (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_max"), "P1 has output_inrush_max and no output_inrush_time"),
@@ -157,7 +158,14 @@ def test_a_part_with_no_rows_has_no_ratings() -> None:
 
 @pytest.mark.parametrize(
     ("value", "unit", "base", "base_unit"),
-    [(0.1, "A", 0.1, "A"), (150, "mA", 0.15, "A"), (10, "ms", 0.01, "s"), (2, "s", 2, "s")],
+    [
+        (0.1, "A", 0.1, "A"),
+        (150, "mA", 0.15, "A"),
+        (10, "ms", 0.01, "s"),
+        (2, "s", 2, "s"),
+        (200, "mW", 0.2, "W"),
+        (1.5, "W", 1.5, "W"),
+    ],
 )
 def test_a_rating_reads_in_its_base_unit(
     value: float, unit: str, base: float, base_unit: str
@@ -166,7 +174,25 @@ def test_a_rating_reads_in_its_base_unit(
     assert (rating.base, rating.base_unit) == (base, base_unit)
 
 
-def test_tumbler_shows_each_click_rating_with_its_source() -> None:
+def test_the_rs4n_de_coil_draw_reads_from_the_rb105_de_section() -> None:
+    (row,) = ratings("RS4N-DE")
+    assert (row.name, row.value, row.unit, row.base, row.base_unit) == (
+        "coil_draw",
+        200,
+        "mW",
+        0.2,
+        "W",
+    )
+    assert row.source == Source(
+        publisher="AutomationDirect",
+        title="Relays and Timers",
+        page="PDF page 3, RB105-DE Card Relay Specifications",
+        retrieved="2026-12-04",
+        url="https://cdn.automationdirect.com/static/specs/emcardrelays.pdf",
+    )
+
+
+def test_tumbler_shows_each_rating_with_its_source() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     shown = {
         (d.tag, r.name): (r.value, r.unit, r.source.cite) for d in built.devices for r in d.ratings
@@ -179,6 +205,11 @@ def test_tumbler_shows_each_click_rating_with_its_source() -> None:
         ("PLC1", "output_inrush_time"): (10, "ms", f"{sheet}, tCLP-97"),
         ("PLC1", "logic_draw"): (120, "mA", f"{sheet}, tCLP-19"),
         ("AI2", "logic_draw"): (25, "mA", f"{sheet}, tCLP-20"),
+        ("R5-8", "coil_draw"): (
+            200,
+            "mW",
+            "AutomationDirect, Relays and Timers, PDF page 3, RB105-DE Card Relay Specifications",
+        ),
     }
     plc1 = next(d for d in built.as_dict()["devices"] if d["tag"] == "PLC1")
     assert plc1["ratings"][0]["source"] == {

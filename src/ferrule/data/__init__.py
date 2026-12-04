@@ -42,6 +42,8 @@ UNITS: dict[str, tuple[str, int]] = {
     "mA": ("A", 1000),
     "s": ("s", 1),
     "ms": ("s", 1000),
+    "W": ("W", 1),
+    "mW": ("W", 1000),
 }
 SOURCE_FIELDS = ("publisher", "title", "page")
 RATING_COLUMNS = ("part", "rating", "value", "unit", "source")
@@ -85,12 +87,12 @@ class Rating:
 
     @property
     def base(self) -> float:
-        """The value in the base unit: amps for A and mA, seconds for s and ms."""
+        """The value in the base unit: amps for A and mA, seconds for s and ms, watts for W and mW."""
         return self.value / UNITS[self.unit][1]
 
     @property
     def base_unit(self) -> str:
-        """The unit of `base`, "A" or "s"."""
+        """The unit of `base`, "A", "s" or "W"."""
         return UNITS[self.unit][0]
 
 
