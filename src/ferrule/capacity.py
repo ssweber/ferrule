@@ -15,9 +15,10 @@ any output of the group feeds, each load once.
 
 A load that states no current the build can use is listed as not counted.
 So is each pole that no row passes on a point that the walk reaches,
-because the loads behind it may be missing from the sum. A load with a
-known current or draw that the walk reaches is either counted or listed.
-So a part with no pin to count its draw through, such as a two-wire
+because the loads behind it may be missing from the sum. Each listing
+gives the reason, such as "SV1.coil: states no draw". A load with a
+known current or draw that the walk reaches is either counted or
+listed. So a part with no pin to count its draw through, such as a two-wire
 switch, is listed, and so is a load whose only reached pin is its
 Return pin. Nothing here reports a finding. The capacity check
 (checks/capacity.py) reads the result.
@@ -26,13 +27,15 @@ Return pin. Nothing here reports a finding. The capacity check
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
-from ferrule.data import ratings
+from ferrule.data import max_row
 from ferrule.parts import Group, Through
 from ferrule.project import DeviceRec
+from ferrule.quantities import Unusable
 from ferrule.resolve import Model
-from ferrule.volts import LoadVolts, pins_of, voltages
+from ferrule.volts import LoadVolts, normalize, pins_of, voltages
 
 
 @dataclass(frozen=True)
@@ -46,28 +49,36 @@ class GroupCurrents:
     rec: DeviceRec
     name: str
     group: Group
-    per_point: BuiltLimit | None
-    per_common: BuiltLimit | None
+    per_point: BuiltLimit | Unusable | None
+    per_common: BuiltLimit | Unusable | None
     currents: tuple[BuiltCurrent, ...]
     common: BuiltCurrent | None
     loads: dict[str, LoadVolts]
 
 
-def limit(rec: DeviceRec, group: Group, each: str) -> BuiltLimit | None:
-    """Return the rating of *group* per *each*, "point" or "common", or None when nothing gives it.
+def limit(rec: DeviceRec, group: Group, each: str) -> BuiltLimit | Unusable | None:
+    """Return the rating of *group* per *each*, "point" or "common".
 
     The group's `per_point=` or `per_common=` comes first. Otherwise the build
     reads the data row `output_max_per_point` or `output_max_per_common` of
-    the device's part number.
+    the device's part number. Return None when neither states a rating, and
+    an Unusable when `normalize()` can't give the rating in amps.
     """
     stated = group.per_point if each == "point" else group.per_common
-    if stated is not None and stated.amps is not None and group.at is not None:
-        return BuiltLimit(stated.amps, f"{group.at.file}:{group.at.line}")
-    rows = ratings(rec.part) if rec.part is not None else ()
-    row = next((r for r in rows if r.name == f"output_max_per_{each}"), None)
-    if row is None or row.base_unit != "A":
-        return None
-    return BuiltLimit(row.base, row.source.cite)
+    if stated is not None and group.at is not None:
+        source = f"{group.at.file}:{group.at.line}"
+    else:
+        row = None if rec.part is None else max_row(rec.part, f"output_max_per_{each}")
+        if row is None:
+            return None
+        stated, source = row[0], row[1].cite
+    match normalize(stated, "A", None):
+        case int() | float() as amps:
+            return BuiltLimit(amps, source)
+        case Unusable() as unusable:
+            return unusable
+        case other:
+            assert_never(other)
 
 
 def load_text(load: LoadVolts) -> str:
@@ -80,17 +91,30 @@ def carried(
 ) -> BuiltCurrent:
     """Return the current that *loads* draw together, with what it counts and does not count.
 
-    The loads with no current are not counted. Neither is anything in
-    *unseen*: a pole that no row passes, or a load with a draw that the
-    walk reaches and does not count. Those texts follow the loads.
+    A load that states no draw is not counted, and its text reads
+    "SV1.coil: states no draw". Neither is a load whose draw gives no
+    current, and its text gives the reason: "SV1.coil: watts on AC give no
+    current, so state VA or amps". Neither is anything in *unseen*:
+    a pole that no row passes, or a load with a draw that the walk reaches
+    and does not count. Those texts follow the loads.
     """
-    known = sorted((x for x in loads if x.amps is not None), key=load_text)
-    unknown = sorted((x for x in loads if x.amps is None), key=load_text)
+    known: list[tuple[str, float]] = []
+    unknown: list[str] = []
+    for load in sorted(loads, key=load_text):
+        match load.amps:
+            case int() | float() as amps:
+                known.append((load_text(load), amps))
+            case Unusable(reason=reason):
+                unknown.append(f"{load_text(load)}: {reason}")
+            case None:
+                unknown.append(f"{load_text(load)}: states no draw")
+            case other:
+                assert_never(other)
     return BuiltCurrent(
         name,
-        sum((x.amps or 0.0 for x in known), 0.0),
-        tuple(load_text(x) for x in known),
-        (*(load_text(x) for x in unknown), *(unseen or ())),
+        sum((amps for _, amps in known), 0.0),
+        tuple(text for text, _ in known),
+        (*unknown, *(unseen or ())),
     )
 
 
@@ -200,7 +224,7 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
             point = model.point_of.get(col.pin(load.rec, pin))
             if point is not None and all(load is not x for x in on.get(point, [])):
                 on.setdefault(point, []).append(load)
-        if load.amps is None and load.draw is None:
+        if load.draw is None:
             continue
         returns = [p for p in load.pins if load.rec.pins[p].function == "Return"]
         flows = (*pins, *returns) if pins else load.pins

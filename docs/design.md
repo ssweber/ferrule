@@ -407,13 +407,13 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
   | `Amps` | `Amps(0.05)` | One current: a draw or a rating |
   | `HP` | `HP(5, volts="480vac")` | A motor's draw, or a rating |
 
-  A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on one part: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating or volts) and its part:
+  A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on one part: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating, size or volts) and its part:
 
   | Types in `ferrule.hardware.generic` | Keywords |
   | --- | --- |
   | `GasValve`, `Horn`, `HMI`, `ControlRelay`, `IgnitionControl` | `watts=`, `va=` or `ma=`, for what the load draws, and `volts=` |
   | `Prox3W` | `ma=`, for what the sensor draws for its own power, and `volts=` |
-  | `Motor` | `hp=`, `fla=` for the full-load amps, and `volts=` |
+  | `Motor` | `fla=`, for the full-load amps that the motor draws, `hp=`, for its size, and `volts=`. A motor may state both `hp=` and `fla=`. |
   | `Contactor` | `volts=`, for the coil |
   | `PowerSupply`, `Breaker`, `Fuse` | `amps=`, for what it can carry or give |
   | `Transformer` | `va=`, for how many volt-amps x1 and x2 can give |
@@ -724,7 +724,7 @@ from ferrule.hardware.generic import Contactor, Overload, PowerSupply
 
 `from ferrule import *` imports the language and the primitives for writing a device type. The primitives are:
 
-- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors. Its `takes` maps each keyword of §4 that fits, such as `hp=`, to the kind of value that the keyword gives and the part that it describes: `{"hp": ("draw", "windings")}`.
+- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors. Its `takes` maps each keyword of §4 that fits, such as `fla=`, to the kind of value that the keyword gives and the part that it describes: `{"fla": ("draw", "windings")}`. The kind is `"draw"`, `"rating"`, `"size"` or `"volts"`. A motor's `hp=` is a `"size"`: no total counts it, and it is never a second draw beside `fla=`. A draw or a size describes exactly one part, because the build can't split one number among several parts. A type whose `takes` gives a draw or a size two parts, such as `{"ma": ("draw", "a", "b")}`, raises `TypeError` when Python defines the class.
 - The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform` and `Port`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
 - The quantities `Watts`, `VA`, `Amps` and `HP`, for `draw=` and `rating=` (§4).
 - `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
@@ -845,7 +845,7 @@ with power(DC_24V, ret=DC_0V):
 - the part's draw, such as `VA(sealed=12)`;
 - the current that the draw gives.
 
-The draw is the first one that the drawing or the device type states. When they state none, the build reads the data row `<family>_draw` of the device's part number. The family is the part's name without its index, such as `coil` for `coil[2]`. So each coil of an RS4N-DE, such as `coil[2]`, draws the 200 mW of the row `coil_draw`, as `Watts(0.2)`. A row in W or mW gives watts, and a row in A or mA gives amps. A draw that the drawing writes, such as `ma=`, replaces the row.
+A part has one draw. A keyword in the drawing, such as `ma=`, replaces the `draw=` that the device type writes on the part. If the drawing writes two keywords that each give a draw for one part, such as `GasValve("SV1", va=10, ma=50)`, the build can't tell which one you mean. That is a `rating-value` error at the declaration, with the hint `keep one of va= and ma=`. The part keeps both keywords as one stated draw that gives no current. It does not fall back to the type's `draw=` or to the data row. Its `amps` is `Unusable("states two draws, va= and ma=")`, and each total lists it with that reason. Two keywords that each give a rating for the same parts, such as `amps=` and `watts=` on one supply pair, are the same error. The build doesn't check that supply's total, and it reports the error once. A type's `takes` gives each draw exactly one part. When the drawing and the type state no draw, the build reads the data row `<family>_draw` of the device's part number. The family is the part's name without its index, such as `coil` for `coil[2]`. So each coil of an RS4N-DE, such as `coil[2]`, draws the 200 mW of the row `coil_draw`, as `Watts(0.2)`. A row in W or mW gives watts, a row in A or mA gives amps, and a row in VA gives sealed VA. The row's draw then goes through `volts.normalize()`, as a draw that the drawing writes does. A draw that the drawing writes, such as `ma=`, replaces the row.
 
 The current is worked out like this:
 
@@ -854,7 +854,10 @@ The current is worked out like this:
 - `ma=`, `fla=` or `Amps(...)`: the current itself. It needs no voltage, so a load gets it even when the build can't tell the voltage across the load (#121).
 - `watts=` and `va=` need the voltage. When the build can't tell it, they give no current.
 - `watts=` on AC gives no current. On AC, the current depends on the power factor, and watts don't give it, so write `va=` or `ma=` instead (#117).
-- Anything else, such as `hp=`, gives no current yet.
+- Anything else, such as `draw=HP(5)` on a part, gives no current yet.
+- A motor's `hp=` is its size, not a draw, so the totals never read it. A motor that states only `hp=` states no draw, and a total lists it as "MTR1.windings: states no draw". Write `fla=` for the current that the totals count. Later checks, such as sizing from the NEC tables, will read `hp=`.
+
+A load's current is None only when the load states no draw. When the build can't turn a stated draw into amps, `BuiltLoad.amps` is an `Unusable` with the reason, such as "watts on AC give no current, so state VA or amps".
 
 When a part has its own `volts=`, the voltage across it must fit. If it doesn't, that is a `volts-mismatch` error (§9). A range such as `"100..240vac"` fits any voltage inside it, and `"24vac/dc"` fits both 24 VAC and 24 VDC. A supply's `volts_in=` and a transformer's `primary=` are checked the same way.
 
@@ -921,9 +924,9 @@ with power(DC_24V, ret=DC_0V):
 - The walk never crosses a pole that no row passes, such as a fuse that only `.pin()` connects. A load that the walk could reach only through such a pole is not counted. `BuiltGroup` lists the pole in `uncounted` as "FU1.path: no row passes it", and it is not a finding.
 - A load that draws current from the output's own point counts too. On a sourcing output, such as the CLICK's, that is the load that the output switches.
 - The common carries the sum of the loads that any output of the group feeds. A load that two outputs feed counts once.
-- A load's current is its `amps` in `BuiltProject.loads` (above). A load with no current, such as a coil with no stated draw, adds nothing. `BuiltGroup` lists it in `uncounted`, and it is not a finding.
+- A load's current is its `amps` in `BuiltProject.loads` (above). A load with no current, such as a coil with no stated draw, adds nothing. `BuiltGroup` lists it in `uncounted` with the reason, as `BuiltProject.supplies` does, and it is not a finding. A load with no draw reads "SV1.coil: states no draw". A load whose draw gives no current reads "SV2.coil: the build can't tell the voltage".
 - An output over its rating per point is `point-current`. A common over its rating per common is `common-current`. Each is an error over the rating, and a warning above 80 % of it, up to the rating. A current within one part in a billion of a bound counts as on that bound. So six outputs of 0.1 A on a 0.6 A common get a warning, not an error.
-- An output with no rating per point, or a common with no rating per common, is not checked. The ratings come from the group's `per_point=` and `per_common=` (§5), or else from the data rows. Inrush is not checked yet.
+- An output with no rating per point, or a common with no rating per common, is not checked. The ratings come from the group's `per_point=` and `per_common=` (§5), or else from the data rows. Each rating goes through `volts.normalize()` into amps. A rating that it can't give in amps is a `rating-value` error at the device's declaration. No drawing reaches that error today. `per_point=` and `per_common=` accept only `Amps`, and the data file rules accept a `_max` row only in A or mA. The error guards a later kind of rating. Inrush is not checked yet.
 
 On Tumbler, Y1–Y4 each feed one coil of R5-8, an RS4N-DE. Each coil draws 200 mW from its data row, across 24 VDC, so each output carries 0.2 W ÷ 24 V = 0.0083 A. The common carries 0.033 A. Every coil is counted, and the build reports no capacity finding.
 
@@ -983,17 +986,19 @@ rows = [
 - A source has a publisher, a title, a page and the date it was retrieved. It also has a URL, or `book = true` and an `edition`. A book source holds numbers that Sam entered from their own copy of a code book.
 - The numbers come from free tables that makers publish. NFPA 79 and NEC numbers come from Sam's book only where no maker publishes them. A source that cites a code names the code's edition.
 - The title is printed on the page, so a reader can find the page.
-- A value and its unit are written as the page prints them, such as 150 mA. The units are A, mA, s, ms, W and mW. `Rating.base` returns the value in amps, seconds or watts, so a check does not convert units itself.
-- A rating's name says whether the number is a limit or a draw:
-  - `<side>_max` is the most that the part can carry, such as `output_max`. Add `_per_point` or `_per_common` when the limit applies to each point or each common.
-  - `<side>_draw` is the current or the power that the part takes, such as `logic_draw`. A `<side>` can also be a part of the device's type, or a family such as `coil`. The build then reads the row as that part's draw (§7, under `BuiltProject.loads`).
-  - An inrush limit is two rows, `<side>_inrush_max` and `<side>_inrush_time`. One row needs the other.
+- A value and its unit are written as the page prints them, such as 150 mA. The units are A, mA, s, ms, W, mW and VA. `Rating.base` returns the value in amps, seconds, watts or VA, so a check does not convert units itself.
+- A rating's name says whether the number is a limit or a draw, and which units it may have:
+  - `<side>_max` is the most that the part can carry, such as `output_max`. Add `_per_point` or `_per_common` when the limit applies to each point or each common. It is in A or mA.
+  - `<side>_draw` is the current or the power that the part takes, such as `logic_draw`. It is in A, mA, W, mW or VA. A `<side>` can also be a part of the device's type, or a family such as `coil`. The build then reads the row as that part's draw (§7, under `BuiltProject.loads`).
+  - An inrush limit is two rows, `<side>_inrush_max` and `<side>_inrush_time`. One row needs the other. The first is in A or mA, and the second in s or ms.
+- When the build loads the files, it reads each `_draw` row as `Amps`, `Watts` or `VA`, and each `_max` row as `Amps`. Those are the types that the calculations read.
 - The build looks up each device's `part=` in the ratings tables of every data file. So a generic type such as `Contactor` gets the ratings of any maker's part. A part number may be in only one file. The build lists the ratings in `BuiltDevice.ratings`, each with its source. With no part number, there is no lookup.
 - A test reads every data file. It fails on any of these:
   - a row with no source;
   - a source with a missing or empty field;
   - a row with the wrong number of values;
   - a rating whose value is not a number, or whose unit is not in the list;
+  - a rating whose unit does not fit its name, such as a `_draw` in s or an `_max` in W;
   - a part with the same rating twice;
   - a part number that is in two files.
 - Ampacity and standard sizes will be tables in these files too. None of them is entered yet. Never type a number from memory.
@@ -1088,7 +1093,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. `tolerance=` on a type that takes no `volts=` gets the hint `remove tolerance=`. The code is `rating-keyword` (§4) |
-| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)` or `per_point=0.5` on a `Group`. `per_point=` or `per_common=` on an input group: the hint is `remove per_point=`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A supply output of `"24vac/dc"`, such as `volts_out="24vac/dc"`. A supply rating that can't be given in the unit of the supply's total, such as `watts=` on AC, `va=` on DC, or `amps=` on a pair whose voltage is a range (§7). A supply rating with no voltage on its pair, such as `amps=` without `volts_out=`: the hint is `write volts_out=`. A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)` or `per_point=0.5` on a `Group`. `per_point=` or `per_common=` on an input group: the hint is `remove per_point=`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A supply output of `"24vac/dc"`, such as `volts_out="24vac/dc"`. A supply rating that can't be given in the unit of the supply's total, such as `watts=` on AC, `va=` on DC, or `amps=` on a pair whose voltage is a range (§7). An output group's rating that can't be given in amps (§7). No drawing reaches this case today. Two keywords that each give a draw for one part, such as `va=10, ma=50`, or a rating for the same parts: the hint is `keep one of va= and ma=` (§7). A supply rating with no voltage on its pair, such as `amps=` without `volts_out=`: the hint is `write volts_out=`. A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |

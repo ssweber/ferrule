@@ -26,10 +26,10 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule.data import ratings
+from ferrule.data import draw_row
 from ferrule.parts import Load
 from ferrule.project import DeviceRec
-from ferrule.quantities import VA, Amps, Quantity, Voltage, Watts
+from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Voltage, Watts
 from ferrule.resolve import Model
 from ferrule.view import Circuit
 
@@ -101,8 +101,9 @@ class LoadVolts:
     `pins` are the pins that the voltage is measured on. `across` is None
     when the build can't tell the voltage. `draw` is the part's first stated
     draw, or else the draw that its part number's data row gives. `amps` is
-    None when the part has no draw. It is None too when
-    the draw is in watts or VA and the build can't tell the voltage.
+    None only when the part states no draw. When the build can't turn the
+    draw into amps, such as watts on AC, `amps` is an `Unusable` with the
+    reason.
     """
 
     rec: DeviceRec
@@ -110,7 +111,7 @@ class LoadVolts:
     pins: tuple[str, ...]
     across: Across | None
     draw: Quantity | None
-    amps: float | None
+    amps: float | Unusable | None
 
 
 @dataclass(frozen=True)
@@ -297,8 +298,8 @@ def across(
     )
 
 
-def current(draw: Quantity, volts: Across | None) -> float | None:
-    """Return the amps that *draw* takes across *volts*, or None when the build can't tell them.
+def current(draw: Quantity, volts: Across | None) -> float | Unusable:
+    """Return the amps that *draw* takes across *volts*, or why the build can't tell them.
 
     Watts need one DC voltage, and VA one AC voltage. On a three-phase part,
     VA give I = VA ÷ (V × √3). Amps, such as `ma=` or `fla=`, are a current
@@ -306,14 +307,13 @@ def current(draw: Quantity, volts: Across | None) -> float | None:
     tell the voltage.
     """
     v = None if volts is None else volts.voltage
-    found = normalize(draw, "A", v, volts is not None and volts.three_phase)
-    return found if isinstance(found, float) else None
+    return normalize(draw, "A", v, volts is not None and volts.three_phase)
 
 
 def normalize(
     stated: Quantity, unit: Literal["A", "VA"], volts: Voltage | None, three_phase: bool = False
-) -> float | str:
-    """Return *stated*, a draw or a rating, in *unit* at *volts*, or the reason it can't be.
+) -> float | Unusable:
+    """Return *stated*, a draw or a rating, in *unit* at *volts*, or an Unusable with the reason.
 
     This is the one place where a draw or a rating changes unit. Amps stay
     amps, and VA stay their sealed VA. Otherwise:
@@ -327,23 +327,27 @@ def normalize(
     known. VA on DC give neither. Each conversion needs one voltage, so a range
     gives a reason too. *volts* is None when the build can't tell the
     voltage. A reason names *unit*: "current" for amps, and "VA" for VA.
+    An `Ambiguous` value, two keywords for one draw or rating, gives its
+    own reason at any voltage.
     """
     what = "current" if unit == "A" else "VA"
+    if isinstance(stated, Ambiguous):
+        return Unusable(stated.reason)
     if unit == "VA" and isinstance(stated, VA):
         return float(stated.sealed)
     if isinstance(stated, Amps) and stated.amps is not None:
         if unit == "A":
             return float(stated.amps)
     elif not isinstance(stated, Watts | VA):
-        return f"{type(stated).__name__} gives no {what}"
+        return Unusable(f"{type(stated).__name__} gives no {what}")
     if volts is None:
-        return "the build can't tell the voltage"
+        return Unusable("the build can't tell the voltage")
     if isinstance(stated, Watts) and not volts.dc:
-        return f"watts on AC give no {what}, so state VA or amps"
+        return Unusable(f"watts on AC give no {what}, so state VA or amps")
     if isinstance(stated, VA) and not volts.ac:
-        return f"VA on DC give no {what}, so state watts or amps"
+        return Unusable(f"VA on DC give no {what}, so state watts or amps")
     if volts.low != volts.high:
-        return f"the voltage is a range, {volts}, so the build can't convert it"
+        return Unusable(f"the voltage is a range, {volts}, so the build can't convert it")
     v = volts.low
     if isinstance(stated, Watts):
         return stated.watts / v if unit == "A" else float(stated.watts)
@@ -352,22 +356,17 @@ def normalize(
     return (stated.amps or 0.0) * v
 
 
-def data_draw(rec: DeviceRec, name: str) -> Quantity | None:
-    """Return the draw of part *name* of *rec* that a data row gives, or None.
+def data_draw(rec: DeviceRec, name: str) -> Amps | Watts | VA | None:
+    """Return the draw of part *name* of *rec* that a data row gives, or None when no row gives one.
 
     The row is `<family>_draw` of the device's part number, such as
     `coil_draw` for `coil[2]` of an RS4N-DE. A row in W or mW gives `Watts`,
-    and a row in A or mA gives `Amps`.
+    a row in A or mA gives `Amps`, and a row in VA gives `VA`. The draw goes
+    through `normalize()` like any other draw.
     """
     if rec.part is None:
         return None
-    family = name.split("[", 1)[0]
-    row = next((r for r in ratings(rec.part) if r.name == f"{family}_draw"), None)
-    if row is not None and row.base_unit == "W":
-        return Watts(row.base)
-    if row is not None and row.base_unit == "A":
-        return Amps(row.base)
-    return None
+    return draw_row(rec.part, name.split("[", 1)[0])
 
 
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:

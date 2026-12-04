@@ -10,12 +10,14 @@ from pathlib import Path
 
 import pytest
 from test_resolve import reverse
+from test_totals import give_x1_a_va_row
 
 import ferrule
 from ferrule import Group
+from ferrule.build import _limit
 from ferrule.built import BuiltCurrent, BuiltGroup, BuiltLimit, BuiltProject
 from ferrule.connect import collect
-from ferrule.quantities import Amps, Quantity, Watts
+from ferrule.quantities import Amps, Quantity, Unusable, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 TCLP_97 = "AutomationDirect, CLICK PLCs, tCLP-97"
@@ -100,6 +102,12 @@ def test_a_click_lists_its_groups_with_the_ratings_of_its_data_rows(tmp_path: Pa
         (),
         None,
     )
+
+
+def test_the_built_project_writes_a_group_rating_that_gives_no_amps_as_none() -> None:
+    # No drawing reaches this case: a group's rating parses only as Amps.
+    limit = BuiltLimit(0.1, TCLP_97)
+    assert [_limit(x) for x in (limit, Unusable("no amps"), None)] == [limit, None, None]
 
 
 def test_a_rating_in_the_type_rates_the_group(tmp_path: Path) -> None:
@@ -498,12 +506,14 @@ def test_a_load_with_no_current_is_listed_as_not_counted(tmp_path: Path) -> None
     )
     built = build(tmp_path, devices, sheet)
     outputs = group(built, "PLC1", "outputs")
-    # SV2's watts need a voltage, and P gives none.
+    # SV2's watts need a voltage, and P gives none. Each listing gives its reason.
+    no_draw = "SV1.coil: states no draw"
+    unusable = "SV2.coil: the build can't tell the voltage"
     assert outputs.currents[:2] == (
-        BuiltCurrent("y[1]", 0.0, (), ("SV1.coil",)),
-        BuiltCurrent("y[2]", 0.0, (), ("SV2.coil",)),
+        BuiltCurrent("y[1]", 0.0, (), (no_draw,)),
+        BuiltCurrent("y[2]", 0.0, (), (unusable,)),
     )
-    assert outputs.common == BuiltCurrent(None, 0.0, (), ("SV1.coil", "SV2.coil"))
+    assert outputs.common == BuiltCurrent(None, 0.0, (), (no_draw, unusable))
     assert capacity(built) == []
 
 
@@ -721,10 +731,22 @@ def test_a_relay_module_coil_draws_its_data_row_unless_the_drawing_states_a_draw
         "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(R5.coil[1])",
     )
     coil = next(x for x in built.loads if x.device == "R5" and x.part == "coil[1]")
-    assert (coil.draw, round(coil.amps or 0.0, 9)) == (draw, round(amps, 9))
+    assert isinstance(coil.amps, float)
+    assert (coil.draw, round(coil.amps, 9)) == (draw, round(amps, 9))
     assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
         "y[1]", round(amps, 9), ("R5.coil[1]",), ()
     )
+
+
+def test_a_data_row_draw_that_gives_no_current_is_listed_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    give_x1_a_va_row(monkeypatch)
+    devices = f'{PLC}\nSV1 = GasValve("SV1", part="X-1")'
+    sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(SV1)"
+    built = build(tmp_path, devices, sheet)
+    listed = ("SV1.coil: VA on DC give no current, so state watts or amps",)
+    assert group(built, "PLC1", "outputs").currents[0] == BuiltCurrent("y[1]", 0.0, (), listed)
 
 
 def test_tumbler_outputs_carry_the_relay_coils_of_the_data_row() -> None:

@@ -22,11 +22,11 @@ reads the result.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
 from ferrule.capacity import load_text
 from ferrule.data import ratings
-from ferrule.quantities import Value
+from ferrule.quantities import Unusable, Value
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, Pair, normalize, voltages
 
@@ -37,8 +37,8 @@ class SupplyTotal:
 
     `unit` is "A" on DC and "VA" on AC. `rating` is the value that states
     the pair's rating, or None when nothing states one. `limit` is the
-    rating in `unit`. It is the reason instead when the rating can't be
-    given in `unit`, and None when nothing states a rating. `counted` maps
+    rating in `unit`. It is an `Unusable` with the reason when the rating
+    can't be given in `unit`, and None when nothing states a rating. `counted` maps
     each counted load, written as `load_text()` writes it, to the load.
     `uncounted` lists the loads that are not counted, each with its reason,
     in sorted order.
@@ -47,7 +47,7 @@ class SupplyTotal:
     pair: Pair
     unit: Literal["A", "VA"]
     rating: Value | None
-    limit: float | str | None
+    limit: float | Unusable | None
     total: float
     counted: dict[str, LoadVolts]
     uncounted: tuple[str, ...]
@@ -84,14 +84,17 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             # a second supply on the same 0 V, carries none of the load's current.
             (key,) = across.pairs
             share = (
-                "states no draw"
-                if load.draw is None
-                else normalize(load.draw, unit[key], found[key].voltage)
+                None if load.draw is None else normalize(load.draw, unit[key], found[key].voltage)
             )
-            if isinstance(share, float):
-                counted[key].append((load, share))
-            else:
-                listed[key].add(f"{load_text(load)}: {share}")
+            match share:
+                case int() | float():
+                    counted[key].append((load, share))
+                case Unusable(reason=reason):
+                    listed[key].add(f"{load_text(load)}: {reason}")
+                case None:
+                    listed[key].add(f"{load_text(load)}: states no draw")
+                case other:
+                    assert_never(other)
             continue
         nodes = [model.collected.pin(load.rec, pin) for pin in load.pins]
         points = {model.point_of[n] for n in nodes if n in model.point_of}

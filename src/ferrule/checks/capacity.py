@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
 from ferrule.capacity import GroupCurrents, group_currents
@@ -10,7 +11,7 @@ from ferrule.checks._common import joined
 from ferrule.checks.volts import part_text
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.project import Element, part_name, py_name
-from ferrule.quantities import VA, Amps, Value, Watts
+from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
 from ferrule.resolve import Model
 from ferrule.totals import SupplyTotal, supply_totals
 
@@ -25,7 +26,9 @@ def capacity(model: Model) -> list[Finding]:
     output with no rating per point, a common with no rating per common,
     and a supply with no rating are not checked. A load that states no
     current adds nothing. A supply rating that can't be given in the unit
-    of its total, such as watts on AC, is a `rating-value` error.
+    of its total, such as watts on AC, is a `rating-value` error. So is a
+    group's rating that can't be given in amps. A supply with two ratings
+    on one pair is not checked, and the recorder has already reported it.
     """
     col = model.collected
     rows = sorted(
@@ -34,24 +37,47 @@ def capacity(model: Model) -> list[Finding]:
     )
     found: list[Finding] = []
     for group in group_currents(model):
-        if group.per_point is not None:
-            for current in group.currents:
-                level = _level(current.amps, group.per_point.amps)
-                if level is not None:
-                    found.append(_point(group, current, group.per_point, level, rows))
-        if group.per_common is not None and group.common is not None:
-            level = _level(group.common.amps, group.per_common.amps)
-            if level is not None:
-                found.append(_common(group, group.common, group.per_common, level))
+        match group.per_point:
+            case BuiltLimit() as per_point:
+                for current in group.currents:
+                    level = _level(current.amps, per_point.amps)
+                    if level is not None:
+                        found.append(_point(group, current, per_point, level, rows))
+            case Unusable(reason=reason):
+                found.append(_unusable_limit(group, "point", reason))
+            case None:
+                pass
+            case other:
+                assert_never(other)
+        match group.per_common:
+            case BuiltLimit() as per_common:
+                if group.common is not None:
+                    level = _level(group.common.amps, per_common.amps)
+                    if level is not None:
+                        found.append(_common(group, group.common, per_common, level))
+            case Unusable(reason=reason):
+                found.append(_unusable_limit(group, "common", reason))
+            case None:
+                pass
+            case other:
+                assert_never(other)
     for total in supply_totals(model):
-        if total.rating is None or total.limit is None:
+        if total.rating is None:
             continue
-        if isinstance(total.limit, str):
-            found.append(_unchecked(total, total.rating, total.limit))
-            continue
-        level = _level(total.total, total.limit)
-        if level is not None:
-            found.append(_supply(total, total.rating, total.limit, level))
+        match total.limit:
+            case int() | float() as limit:
+                level = _level(total.total, limit)
+                if level is not None:
+                    found.append(_supply(total, total.rating, limit, level))
+            case Unusable() if isinstance(total.rating.quantity, Ambiguous):
+                # The recorder reported the two ratings at the declaration.
+                pass
+            case Unusable(reason=reason):
+                found.append(_unchecked(total, total.rating, reason))
+            case None:
+                pass
+            case other:
+                assert_never(other)
     return found
 
 
@@ -126,13 +152,22 @@ def _common(
 
 
 def _written(rating: Value) -> tuple[float, str]:
-    """Return the number of *rating* and its unit as the drawing writes them: (10.0, "W")."""
-    q = rating.quantity
-    if isinstance(q, VA):
-        return q.sealed, "VA"
-    if isinstance(q, Watts):
-        return q.watts, "W"
-    return (q.amps or 0.0) if isinstance(q, Amps) else 0.0, "A"
+    """Return the number of *rating* and its unit as the drawing writes them: (10.0, "W").
+
+    Only a rating that `normalize()` gave a number reaches here, so it is
+    VA, watts, or amps with a current. `Quantity` is an open base class, so
+    ty can't prove that with `assert_never`. Any other quantity is a bug in
+    the build, and it raises TypeError.
+    """
+    match rating.quantity:
+        case VA(sealed=sealed):
+            return sealed, "VA"
+        case Watts(watts=watts):
+            return watts, "W"
+        case Amps(amps=int() | float() as amps):
+            return amps, "A"
+        case other:
+            raise TypeError(f"a supply rating of {type(other).__name__} has no written form")
 
 
 def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Finding:
@@ -168,6 +203,14 @@ def _unchecked(total: SupplyTotal, rating: Value, reason: str) -> Finding:
     else:
         hint = f"state {tag}'s rating in {'VA or amps' if total.unit == 'VA' else 'amps or watts'}"
     return finding("rating-value", _at(rating, label), hint=hint)
+
+
+def _unusable_limit(group: GroupCurrents, each: str, reason: str) -> Finding:
+    """Return the `rating-value` finding for a group's rating that can't be given in amps."""
+    tag = py_name(group.rec.tag)
+    label = f"the build can't check {tag}'s {group.name} per {each}: {reason}"
+    hint = f"state the rating per {each} in amps, such as per_{each}=Amps(0.5)"
+    return finding("rating-value", site(group.rec.where, label), hint=hint)
 
 
 def _at(rating: Value, label: str) -> Frame:

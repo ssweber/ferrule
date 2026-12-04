@@ -31,7 +31,7 @@ from typing import Literal, TypeVar
 
 from ferrule.findings import Where, site
 
-Kind = Literal["draw", "rating", "volts", "tolerance"]
+Kind = Literal["draw", "rating", "size", "volts", "tolerance"]
 T = TypeVar("T")
 
 
@@ -42,6 +42,17 @@ class Wrong:
     message: str
     hint: str
     token: str
+
+
+@dataclass(frozen=True)
+class Unusable:
+    """A stated draw or rating that a calculation can't use, and the reason.
+
+    The reason reads after the value's name, such as "watts on AC give no
+    current, so state VA or amps".
+    """
+
+    reason: str
 
 
 def accepted(read: T | Wrong, at: Where | None = None) -> T | None:
@@ -159,6 +170,22 @@ class HP(Quantity):
 
     hp: float
     volts: Voltage | str | None = None
+
+
+@dataclass(frozen=True)
+class Ambiguous(Quantity):
+    """A draw or a rating that two or more keywords state at once, such as `va=` and `ma=` on one coil.
+
+    The recorder makes it, and reports a `rating-value` finding at the
+    declaration, because the build can't tell which value the drawing
+    means. It stays a stated value, so no reader falls back to the type's
+    draw or to a data row. `volts.normalize()` gives it no number and
+    returns `reason`, such as "states two draws, va= and ma=". A drawing
+    never writes one.
+    """
+
+    keywords: tuple[str, ...]
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -505,6 +532,8 @@ class Value:
 
     - "draw", what the part draws;
     - "rating", what the part carries or supplies;
+    - "size", how big the part is, such as a motor's `hp=`. No total
+      counts it;
     - "volts", the part's voltage, as a Voltage. On an output pair, it is
       the voltage between the two outputs.
     - "tolerance", how far the part may run from its own voltage, as a
