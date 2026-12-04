@@ -157,7 +157,9 @@ class Element:
     own: `M1.aux[2]` for the part of a block fitted to M1, or `PB1` for the
     one part that a block adds to PB1. `via_device` is the device whose name
     the row used, such as M1. `reported` is True when the recorder reported a
-    part of a block that the row names on the block.
+    part of a block that the row names on the block. `screw` is the pin that
+    the file names in brackets, as in `L1["X1"]`. `part` is then None, and
+    `via` is the name with its brackets.
     """
 
     device: DeviceRec
@@ -170,6 +172,7 @@ class Element:
     via: str | None = None
     via_device: DeviceRec | None = None
     reported: bool = False
+    screw: str | None = None
 
     @property
     def text(self) -> str:
@@ -190,10 +193,11 @@ class Element:
 class Lines:
     """Several places that a row names in parentheses, one for each line: `(TB1[1], TB1[2])`.
 
-    A place is a core, a separate terminal or a bank. `where` is where the
-    row writes the parentheses. `reported` is True when a finding says that
-    the row may not write them there, or that one of the items is not a
-    place. `places` then also holds the devices among the items.
+    A place is a core, a separate terminal or a bank. In `power()` a screw of
+    a device is a place too. `where` is where the row writes the parentheses.
+    `reported` is True when a finding says that the row may not write them
+    there, or that one of the items is not a place. `places` then also holds
+    the devices among the items.
     """
 
     places: list[Element]

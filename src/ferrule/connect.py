@@ -158,6 +158,9 @@ class Connection:
     row lands on. `line` is True for a row that lands on the line side of a
     Through part, in a `wire()` header or in a `feed()`. It is also True for
     a row that lands on a terminal, unless the row comes from a terminal.
+    `screw` is True when `a` is a screw that a `power()`, a `ret=` or a
+    `.pin()` names, as in `L1["X1"]`. The wire then starts at the screw, and
+    something else must connect the screw (screws.py).
     """
 
     kind: Kind
@@ -170,6 +173,7 @@ class Connection:
     fed: bool = False
     element: Element | None = None
     line: bool = False
+    screw: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,6 +192,7 @@ class Run:
 
     `pins` are in link order. `feed` is the pin the feed wire lands on: the
     pin written first. `group` is the device's link group that holds them.
+    `screw` is True when `target` is a screw that the declaration names.
     """
 
     decl: PinDecl
@@ -196,6 +201,7 @@ class Run:
     pins: tuple[str, ...]
     group: tuple[str, ...]
     order: int
+    screw: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -259,6 +265,7 @@ class Collected:
     core, unless the text says otherwise.
     `lands` lists the terminals that a `feed()` or a `wire()` header names.
     `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
+    `screws` lists the device screws that one of these starts from.
     `bare` maps the node of each terminal that the build picks to the element
     that names the strip, such as `TB4`. Those nodes are in `terminals` too.
     `limits` maps the node of each separate terminal, and of each bare strip,
@@ -291,6 +298,7 @@ class Collected:
     terminals: set[int] = field(default_factory=set)
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
+    screws: list[tuple[Element, int]] = field(default_factory=list)
     bare: dict[int, Element] = field(default_factory=dict)
     limits: dict[int, float] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
@@ -312,6 +320,16 @@ def collect(project: RecordedProject) -> Collected:
 # A line is the node that current is on, or None after a part that the pass
 # could not resolve.
 _Line = int | None
+
+
+class _Screw(int):
+    """The node of a screw that a `power()`, a `ret=` or a `.pin()` names.
+
+    A line keeps this mark until it lands, so that `_connect` can set
+    `Connection.screw`.
+    """
+
+
 # For each line of a row, the ends that the branches of an `Or` leave on it.
 _Ends = list[list[_Line]]
 _Item = PowerBlock | WireBlock | Endpoint
@@ -486,8 +504,11 @@ class _Collector:
         if a == b:
             return
         self.order += 1
+        screw = isinstance(a, _Screw)
         self.out.connections.append(
-            Connection(kind, a, b, where, self.sheet, self.order, decl, fed, element, line)
+            Connection(
+                kind, int(a), b, where, self.sheet, self.order, decl, fed, element, line, screw
+            )
         )
 
     def _report(
@@ -797,6 +818,8 @@ class _Collector:
             twice = "" if source.reported else self._twice(source)
             if twice:
                 hint = "name a different core, terminal or bank for each line, one that a row feeds"
+                if any(el.screw is not None for el in source.places):
+                    hint = "name a different place for each line, one that something connects"
                 self._report("line-count", site(source.where, twice), hint=hint)
             return [None] * len(starts) if twice or source.reported else starts
         if isinstance(source, Rail):
@@ -839,6 +862,13 @@ class _Collector:
         rec = el.device
         self.out.used.add(id(rec))
         part = self._part(el)
+        if el.screw is not None:
+            node = self.out.pin(rec, el.screw)
+            if self._gone(rec):
+                # The listing finding covers the pins of a block that the build dropped.
+                return [None]
+            self.out.screws.append((el, node))
+            return [_Screw(node)]
         if isinstance(part, Through):
             return self._start(el, part)
         if isinstance(part, Terminal):
@@ -1174,9 +1204,9 @@ class _Collector:
 
     def _twice(self, group: Lines) -> str:
         """Return what is wrong when *group* names one place twice, or an empty string."""
-        counts = Counter((id(el.device), el.part) for el in group.places)
+        counts = Counter((id(el.device), el.part, el.screw) for el in group.places)
         for el in group.places:
-            if counts[(id(el.device), el.part)] > 1:
+            if counts[(id(el.device), el.part, el.screw)] > 1:
                 return f"names {el.text} for more than one line"
         return ""
 
@@ -1475,7 +1505,16 @@ class _Collector:
                 elif target != node:
                     self.order += 1
                     where = block.ret_at or block.where
-                    wire = Connection("ret", target, node, where, sheet, self.order, element=el)
+                    wire = Connection(
+                        "ret",
+                        int(target),
+                        node,
+                        where,
+                        sheet,
+                        self.order,
+                        element=el,
+                        screw=isinstance(target, _Screw),
+                    )
                     out.rets.append(Ret(wire, supply))
 
     def _ret_target(self, block: PowerBlock) -> tuple[_Line, Connection | None]:
@@ -1614,6 +1653,15 @@ class _Collector:
         if target is None:
             out.unresolved.update(out.pin(rec, name) for name in names)
             return
+        itself = [name for name in names if out.pin(rec, name) == target]
+        if itself and isinstance(target, _Screw):
+            self._report(
+                "pin-target",
+                site(decl.target_at or decl.where, f"pins {out.nodes[target].text} to itself"),
+                hint="name another point for this pin, or leave it out of the pins in this .pin()",
+            )
+            out.unresolved.update(out.pin(rec, name) for name in names)
+            return
         run = self._link_run(decl, names, target) if decl.jumpered else None
         if run is None:
             for name in names:
@@ -1660,7 +1708,8 @@ class _Collector:
             )
             return None
         self.order += 1
-        return Run(decl, target, pins[0], tuple(order), tuple(group), self.order)
+        screw = isinstance(target, _Screw)
+        return Run(decl, target, pins[0], tuple(order), tuple(group), self.order, screw)
 
 
 def run_connections(collected: Collected, run: Run, pins: Sequence[str]) -> list[Connection]:
@@ -1676,7 +1725,8 @@ def run_connections(collected: Collected, run: Run, pins: Sequence[str]) -> list
         return []
     feed = run.feed if run.feed in pins else next(n for n in decl.pins if n in pins)
     where, order = decl.where, run.order
-    out = [Connection("feed", run.target, collected.pin(rec, feed), where, None, order, decl=decl)]
+    to = collected.pin(rec, feed)
+    out = [Connection("feed", run.target, to, where, None, order, decl=decl, screw=run.screw)]
     ordered = sorted(pins, key=run.group.index)
     for a, b in zip(ordered, ordered[1:], strict=False):
         if abs(run.group.index(a) - run.group.index(b)) == 1:
