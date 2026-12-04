@@ -145,15 +145,9 @@ class VA(Quantity):
 
 @dataclass(frozen=True)
 class Amps(Quantity):
-    """A current: what a load draws, or what a part carries.
-
-    `Amps(0.5)` is one current. `Amps(per_point=0.1, per_common=0.6)` is the
-    most that each output and each common of a group carries.
-    """
+    """A current: what a load draws, or what a part carries, such as `Amps(0.5)`."""
 
     amps: float | None = None
-    per_point: float | None = None
-    per_common: float | None = None
 
 
 @dataclass(frozen=True)
@@ -450,14 +444,14 @@ def _ac(volts: float) -> Voltage:
     return Voltage(volts, volts, ac=True, dc=False)
 
 
-def quantity(keyword: Kind, given: object, kinds: tuple[type[Quantity], ...]) -> Quantity | Wrong:
+def quantity(keyword: str, given: object, kinds: tuple[type[Quantity], ...]) -> Quantity | Wrong:
     """Read *given*, written as `keyword=` on a part, as one of *kinds*, or say why it isn't one.
 
     This returns a new quantity, made from the checked numbers and voltage.
     """
     if not isinstance(given, kinds):
         names = [k.__name__ for k in kinds]
-        allowed = f"{', '.join(names[:-1])} or {names[-1]}"
+        allowed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
         return Wrong(
             f"{keyword}={shown(given)} is not {allowed}",
             f"write {keyword}= as {allowed}",

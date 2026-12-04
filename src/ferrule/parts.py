@@ -15,7 +15,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
-from ferrule.quantities import HP, VA, Amps, Kind, Quantity, Watts, accepted, quantity, written_at
+from ferrule.quantities import (
+    HP,
+    VA,
+    Amps,
+    Kind,
+    Quantity,
+    Watts,
+    accepted,
+    quantity,
+    shown,
+    written_at,
+)
 from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
@@ -650,9 +661,73 @@ class Joins:
         return f"Joins({', '.join(self.pins)})"
 
 
-Decl = Part | Pin | Attach | Jumper | Joins
+class Group:
+    """Parts that share a common and a current budget, such as a PLC card's outputs.
+
+    `outputs = Group("y", common=("V1", "V2"))` names parts that the type
+    already declares. An entry is a part, such as "y[1]", or a family, such
+    as "y" for y[1], y[2] and the rest. `common` names one pin or more, the
+    way `.pin()` reads a name. A group adds no part and no connection, so
+    rows name the same parts as before.
+
+    The parts are all Through parts or all Input parts. An output group is
+    a group of Through parts. Its ratings are `per_point=` and `per_common=`,
+    each an `Amps`: the most that each output carries, and the most that the
+    common carries. The build reads a rating that the type leaves out from
+    the data row `output_max_per_point` or `output_max_per_common` of the
+    device's part number. An input group records its common only, and either
+    keyword on it is `rating-value`.
+    """
+
+    def __init__(
+        self,
+        *parts: str,
+        common: str | Sequence[str],
+        per_point: Amps | None = None,
+        per_common: Amps | None = None,
+    ) -> None:
+        if not parts:
+            raise TypeError("Group needs one part or more.")
+        names = (common,) if isinstance(common, str) else common
+        if not isinstance(names, tuple | list) or not all(isinstance(c, str) for c in names):
+            raise TypeError(
+                f"Group: common={shown(common)} is not a pin name. "
+                'Write a name such as common="C1", or several, such as common=("V1", "V2").'
+            )
+        if not names:
+            raise TypeError("Group needs a common pin.")
+        self.parts: tuple[str, ...] = tuple(str(p) for p in parts)
+        self.common: tuple[str, ...] = tuple(names)
+        self.output = False
+        given = per_point is not None or per_common is not None
+        self.at: Where | None = written_at() if given else None
+        self.per_point = self._rating("per_point", per_point)
+        self.per_common = self._rating("per_common", per_common)
+        self.attr: str | None = None
+
+    def _rating(self, keyword: str, given: object) -> Amps | None:
+        """Read *given*, written as `keyword=`, as one current. Otherwise report it."""
+        if given is None:
+            return None
+        read = accepted(quantity(keyword, given, (Amps,)), self.at)
+        return read if isinstance(read, Amps) else None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.attr = name
+
+    def resolved(self, parts: Sequence[str], common: Sequence[str], output: bool) -> Group:
+        """Return a copy of the group with the part names *parts* and the pin names *common*."""
+        out = copy.copy(self)
+        out.parts, out.common, out.output = tuple(parts), tuple(common), output
+        return out
+
+    def __repr__(self) -> str:
+        return f"Group({', '.join(self.parts)}, common={', '.join(self.common)})"
+
+
+Decl = Part | Pin | Attach | Jumper | Joins | Group
 """Anything that a device type declares by name: a part, a lone pin, an attachment point, a
-jumper or a group of joined pins."""
+jumper, a group of joined pins, or a group of parts that share a common."""
 
 
 HOST = "host:"

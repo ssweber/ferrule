@@ -268,11 +268,6 @@ def test_draw_and_rating_are_listed_with_the_lines_that_write_them(tmp_path: Pat
         ("Amps(0.05)", "None", [(("coil",), "draw", Amps(0.05))]),
         ("HP(2)", "None", [(("coil",), "draw", HP(2))]),
         ("None", "Amps(10)", [(("poles",), "rating", Amps(10))]),
-        (
-            "None",
-            "Amps(per_point=0.1, per_common=0.6)",
-            [(("poles",), "rating", Amps(per_point=0.1, per_common=0.6))],
-        ),
     ],
 )
 def test_each_kind_of_quantity(

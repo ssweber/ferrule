@@ -50,6 +50,7 @@ from ferrule.parts import (
     HOST,
     Attach,
     Decl,
+    Group,
     Joins,
     Jumper,
     Part,
@@ -433,9 +434,9 @@ class Device:
         super().__init_subclass__(**kwargs)
         defs = dict(cls._class_defs)
         for name, value in vars(cls).items():
-            if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins):
+            if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins | Group):
                 _check_part_name(cls, name)
-            if isinstance(value, Part | Pin | Attach | Jumper | Joins):
+            if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group):
                 defs[name] = value
         rule = vars(cls).get("check")
         if rule is not None and not isinstance(rule, staticmethod):
@@ -472,7 +473,9 @@ class Device:
             if f.name not in _BASE_FIELDS and f.name not in cls.takes
         }
         _check_literals(self, options, at)
-        parts, pins, attach, jumpers, joins = _assemble(cls, self.define(), tuple(self.terminals))
+        parts, pins, attach, jumpers, joins, groups = _assemble(
+            cls, self.define(), tuple(self.terminals)
+        )
         self._parts = parts
         self._pins = pins
         # The device that owns each pin in `_pins`, and its name there. A
@@ -494,6 +497,7 @@ class Device:
             attach=attach,
             jumpers=jumpers,
             joins=joins,
+            groups=groups,
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             contactor=cls.contactor,
@@ -1180,8 +1184,10 @@ def _assemble(
     dict[str, Attach],
     dict[str, Jumper],
     tuple[tuple[str, ...], ...],
+    dict[str, Group],
 ]:
-    """Return the parts, the pins in drawing order, the attachment points, the jumpers and the joins.
+    """Return the parts, the pins in drawing order, the attachment points, the jumpers, the joins
+    and the groups.
 
     Raise TypeError when the type contradicts itself, such as an attachment
     point on a pin that the type does not have.
@@ -1191,6 +1197,7 @@ def _assemble(
     attach: dict[str, Attach] = {}
     jumpers: dict[str, Jumper] = {}
     joins: dict[str, Joins] = {}
+    shared: dict[str, Group] = {}
 
     def add(pin: Pin) -> None:
         old = pins.get(pin.name)
@@ -1229,10 +1236,12 @@ def _assemble(
             jumpers[name] = item
         elif isinstance(item, Joins):
             joins[name] = item
+        elif isinstance(item, Group):
+            shared[name] = item
         else:
             raise TypeError(
-                f"{cls.__name__}.define(): {name} is not a Part, a Pin, an Attach, a Jumper "
-                "or a Joins."
+                f"{cls.__name__}.define(): {name} is not a Part, a Pin, an Attach, a Jumper, "
+                "a Joins or a Group."
             )
     if terminals:
         order = [t if isinstance(t, Pin) else Pin(str(t)) for t in terminals]
@@ -1296,7 +1305,63 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the host that "
                 f"{cls.__name__} is fitted to."
             )
-    return parts, pins, attach, jumpers, tuple(groups)
+    return parts, pins, attach, jumpers, tuple(groups), _groups(cls, shared, parts, pins)
+
+
+def _groups(
+    cls: type, groups: Mapping[str, Group], parts: Mapping[str, Part], pins: Mapping[str, Pin]
+) -> dict[str, Group]:
+    """Return each group with the parts and the common pins that its entries name.
+
+    Raise TypeError when an entry names no part or family of the type, when
+    the parts are not all Through or all Input parts, when a part is in
+    two groups, or when a pole of an output does not have exactly one pin
+    among the common pins.
+    """
+    found: dict[str, Group] = {}
+    owner: dict[str, str] = {}
+    for name, group in groups.items():
+        members: list[str] = []
+        for entry in group.parts:
+            named = [entry] if entry in parts else [k for k in parts if k.startswith(entry + "[")]
+            if not named:
+                raise TypeError(f"{cls.__name__}.{name}: the type has no part or family {entry}.")
+            members += named
+        members = list(dict.fromkeys(members))
+        roles = {"Through" if isinstance(parts[m], Through) else parts[m].role for m in members}
+        if roles not in ({"Through"}, {"Input"}):
+            raise TypeError(
+                f"{cls.__name__}.{name}: a Group holds Through parts only or Input parts only."
+            )
+        for member in members:
+            if member in owner:
+                raise TypeError(
+                    f"{cls.__name__}: {member} is in {owner[member]} and in {name}. "
+                    "Put each part in one Group."
+                )
+            owner[member] = name
+        common = _named(cls, name, group.common, parts, pins)
+        output = roles == {"Through"}
+        for member in members:
+            part = parts[member]
+            if not isinstance(part, Through):
+                continue
+            for a, b in (*part.poles, *part.nc):
+                if (a.name in common) == (b.name in common):
+                    raise TypeError(
+                        f"{cls.__name__}.{name}: {member}'s pole {a.name}-{b.name} has "
+                        f"{'both pins' if a.name in common else 'no pin'} in common=. "
+                        "Name one pin of each output's pole as a common pin."
+                    )
+        found[name] = group.resolved(members, common, output)
+        for keyword in ("per_point", "per_common") if not output else ():
+            if getattr(group, keyword) is not None:
+                wrong = Wrong(
+                    f"an input group takes no {keyword}=", f"remove {keyword}=", f"{keyword}="
+                )
+                accepted(wrong, group.at)
+                setattr(found[name], keyword, None)
+    return found
 
 
 def _named(

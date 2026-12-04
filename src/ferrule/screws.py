@@ -148,6 +148,7 @@ class _Tracer:
             rets=kept,
             starts=[*col.starts, *(el for el, _, _ in started)],
             passes=[*col.passes, *started],
+            steps=[*col.steps, *((a, load) for _, a, load in started)],
             unresolved=col.unresolved | dead,
             screws=[],
         )

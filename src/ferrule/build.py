@@ -22,6 +22,7 @@ from pathlib import Path
 from ferrule.built import (
     BuiltBond,
     BuiltDevice,
+    BuiltGroup,
     BuiltLink,
     BuiltLoad,
     BuiltPart,
@@ -31,6 +32,7 @@ from ferrule.built import (
     BuiltTerminal,
     BuiltWire,
 )
+from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.checks._common import name_order
@@ -177,6 +179,20 @@ def built_project(model: Model) -> BuiltProject:
         devices=devices,
         rails=rails,
         loads=drawn,
+        groups=[
+            BuiltGroup(
+                g.rec.tag,
+                g.name,
+                g.group.parts,
+                g.group.common,
+                g.group.output,
+                g.per_point,
+                g.per_common,
+                g.currents,
+                g.common,
+            )
+            for g in group_currents(model)
+        ],
         spares=model.spares,
         terminals=terminals,
     )

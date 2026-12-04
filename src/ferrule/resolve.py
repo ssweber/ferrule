@@ -98,6 +98,7 @@ from ferrule.screws import Screws, UnfedScrew, without_screws
 from ferrule.terminals import Picks, pick
 
 if TYPE_CHECKING:
+    from ferrule.capacity import GroupCurrents
     from ferrule.volts import Voltages
 
 Origin = Literal["rail", "inline", "lock", "derived"]
@@ -354,6 +355,8 @@ class Model:
     chains that the build made from full screws (chain.py).
     `voltages` holds the voltages that `volts.voltages()` works out the first
     time a check or the build asks for them. It is None until then.
+    `currents` holds the groups and their currents that
+    `capacity.group_currents()` works out, in the same way.
     """
 
     project: RecordedProject
@@ -382,6 +385,7 @@ class Model:
     joined: dict[int, int] = field(default_factory=dict)
     chains: list[Chain] = field(default_factory=list)
     voltages: Voltages | None = None
+    currents: list[GroupCurrents] | None = None
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

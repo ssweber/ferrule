@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule import Decl, Device, Each, Earth, Input, Joins, Pin, Port, Through
+from ferrule import Decl, Device, Each, Earth, Group, Input, Joins, Pin, Port, Through
 
 __all__ = ["Click"]
 
@@ -17,6 +17,12 @@ def _c0_10dd2e_d() -> dict[str, Decl]:
     # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
     for n in range(1, 7):
         parts[f"y[{n}]"] = Through("V1" if n <= 4 else "V2", f"Y{n}", symbol="plc_output")
+    # The wiring diagram puts X1-X4 on C1 and X5-X8 on C2.
+    parts["inputs"] = Group(*(f"x[{n}]" for n in range(1, 5)), common="C1")
+    parts["inputs2"] = Group(*(f"x[{n}]" for n in range(5, 9)), common="C2")
+    # The spec sheet lists one common for Y1-Y6. Sam ruled on 2026-12-04 that its
+    # 0.6 A covers all six outputs, although V1 feeds Y1-Y4 and V2 feeds Y5-Y6.
+    parts["outputs"] = Group("y", common=("V1", "V2"))
     parts["grd"] = Earth("GRD")
     parts["ethernet"] = Port("ETH", confirmed=False)
     return parts

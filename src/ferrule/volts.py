@@ -78,8 +78,8 @@ class LoadVolts:
 
     `pins` are the pins that the voltage is measured on. `across` is None
     when the build can't tell the voltage. `draw` is the part's first stated
-    draw. `amps` is None when the part states no draw, or the build can't
-    tell the voltage.
+    draw. `amps` is None when the part states no draw. It is None too when
+    the draw is in watts or VA and the build can't tell the voltage.
     """
 
     rec: DeviceRec
@@ -249,15 +249,19 @@ def across(
     return Across(volts, tuple(sorted(names)), len(lined) >= 3, min(short) if short else None)
 
 
-def current(draw: Quantity, volts: Across) -> float | None:
+def current(draw: Quantity, volts: Across | None) -> float | None:
     """Return the amps that *draw* takes across *volts*, or None when the build can't tell them.
 
     Watts need one DC voltage, and VA one AC voltage. On a three-phase part,
-    VA give I = VA ÷ (V × √3). Amps are a current already.
+    VA give I = VA ÷ (V × √3). Amps, such as `ma=` or `fla=`, are a current
+    already, so they need no voltage. *volts* is None when the build can't
+    tell the voltage.
     """
-    v = volts.voltage
     if isinstance(draw, Amps):
         return draw.amps
+    if volts is None:
+        return None
+    v = volts.voltage
     if v.low != v.high:
         return None
     if isinstance(draw, Watts) and v.dc:
@@ -278,6 +282,6 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
             pins = pins_of(rec, name)
             volts = across(model, fed, rec, pins)
             draw = next((v.quantity for v in own if v.kind == "draw"), None)
-            amps = None if volts is None or draw is None else current(draw, volts)
+            amps = None if draw is None else current(draw, volts)
             found.append(LoadVolts(rec, name, pins, volts, draw, amps))
     return found
