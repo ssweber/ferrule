@@ -85,8 +85,8 @@ def built_project(model: Model) -> BuiltProject:
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
-            start=model.end(w, w.connection.a),
-            end=model.end(w, w.connection.b),
+            start=model.ends(w)[0],
+            end=model.ends(w)[1],
             kind="jumper" if w.connection.kind == "jumper" else "wire",
             sheet=w.connection.sheet,
             file=w.connection.where.file,

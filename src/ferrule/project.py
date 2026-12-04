@@ -161,7 +161,10 @@ class Element:
     the row used, such as M1. `reported` is True when the recorder reported a
     part of a block that the row names on the block. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and
-    `via` is the name with its brackets.
+    `via` is the name with its brackets. `terminal` is the one terminal of a
+    bank that the row names, as the wire list prints it, such as `X1:1.1`.
+    `part` is then the bank, and `via` is the name the row wrote, such as
+    `X1["1.1"]`.
     """
 
     device: DeviceRec
@@ -175,6 +178,7 @@ class Element:
     via_device: DeviceRec | None = None
     reported: bool = False
     screw: str | None = None
+    terminal: str | None = None
 
     @property
     def text(self) -> str:

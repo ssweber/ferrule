@@ -1322,7 +1322,7 @@ def test_the_core_that_a_hint_writes_builds(tmp_path: Path, item: str) -> None:
         ("TB[1, 20]", "TB has no TB[20]", TB10),
         ("TB[0, 1]", "TB has no TB[0]", TB10),
         ("TB[1, True]", "TB has no TB[True]", TB10),
-        ("TB[1, 11]", "terminal 11 is in the bank A", "write TB.A"),
+        ("TB[1, '11']", "TB has no TB[1, '11']", "write TB[1, 11]"),
         ("TB[1, 'A']", "TB has no TB[1, 'A']", "write (TB[1], TB.A)"),
         ("TB[1:3]", "names several terminals in one item", TB10),
         ("TB[[1, 2]]", "names several terminals in one item", "write TB[1, 2]"),

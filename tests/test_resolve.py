@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from test_bank_terminal import GOOD as BANK_TERMINAL_GOOD
+from test_bank_terminal import OR_ENDS as BANK_TERMINAL_OR
 from test_banks import GOOD as BANKS_GOOD
 from test_build import (
     AI2,
@@ -490,6 +492,8 @@ ORDERS = {
     **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
     **{f"banks, {name}": text for name, text in BANKS_GOOD.items()},
+    **{f"bank terminal, {name}": text for name, text in BANK_TERMINAL_GOOD.items()},
+    **{f"bank terminal, {name}": text for name, text in BANK_TERMINAL_OR.items()},
     **{f"cable, {name}": text for name, text in CABLE_GOOD.items()},
     **{f"cable, {name} in error": text for name, text in CABLE_MISTAKES.items()},
     **{f"cable, joined, {name} in error": text for name, text in CABLE_JOINS.items()},
@@ -586,6 +590,7 @@ MEET_PAST_TERMINALS = {
             "the end of the Or",
         )
     },
+    **{f"bank terminal, {name}": [["M1:2", "START:2"]] for name in BANK_TERMINAL_OR},
     # The meetings that the paths-meet warning names.
     **{
         f"paths, {name}": [["M1:53", "START:2"]]

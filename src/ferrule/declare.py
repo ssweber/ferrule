@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import unicodedata
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from keyword import iskeyword
@@ -206,6 +207,30 @@ class TerminalRef(Ref):
         return self
 
 
+class BankTerminalRef(TerminalRef):
+    """One terminal of a bank, as a row names it: `X1["1.1"]`, `X4[3]` or `TB2.N1`.
+
+    `part` is the bank. `key` is how the row names the terminal, and `mark`
+    is its marking. The wire lands on that terminal. The terminal is on the
+    bank's point.
+    """
+
+    __slots__ = ("key", "mark")
+
+    def __init__(self, strip: Places, bank: str, key: str, mark: str) -> None:
+        super().__init__(strip, bank)
+        self.key = key
+        self.mark = mark
+
+    @property
+    def text(self) -> str:
+        return part_name(self.device.tag, self.key)
+
+    @property
+    def terminal(self) -> str | None:
+        return f"{self.device.tag}:{self.mark}"
+
+
 class CoreRef(TerminalRef):
     """One core of a cable, as a row names it: `CBL3.BN` or `CBL1[18]`."""
 
@@ -228,9 +253,10 @@ class Places:
     def __getattr__(self, name: str) -> Ref:
         if name.startswith("_") or "_rec" not in self.__dict__:
             raise AttributeError(name)
-        if name in self._rec.parts:
-            return self._ref(self, name)
-        self._wrong_name(name)
+        ref = self._find(name)
+        if ref is None:
+            self._wrong_name(name)
+        return ref
 
     @overload
     def __getitem__(self, number: int | str) -> Ref: ...
@@ -238,14 +264,29 @@ class Places:
     def __getitem__(self, number: tuple[int, ...]) -> tuple[Ref, ...]: ...
     def __getitem__(self, number: Any) -> Any:
         if isinstance(number, tuple) and all(type(n) is int for n in number):
-            keys = [self._keys.get(n, "") for n in number]
-            if all(key in self._rec.parts for key in keys):
-                return tuple(self._ref(self, key) for key in keys)
+            refs = [self._find(self._key_of(n)) for n in number]
+            if all(ref is not None for ref in refs):
+                return tuple(refs)
         elif type(number) in (int, str):
-            key = self._keys.get(number, "")
-            if key in self._rec.parts and key.startswith("["):
-                return self._ref(self, key)
+            key = self._key_of(number)
+            ref = self._find(key)
+            if ref is not None and key.startswith("["):
+                return ref
         self._wrong(number)
+
+    def _key_of(self, marking: int | str) -> str:
+        """Return the part of the place marked *marking*, or an empty string when there is none."""
+        return self._keys.get(marking, "")
+
+    def _find(self, key: str) -> Ref | None:
+        """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
+        return self._ref(self, key) if key in self._rec.parts else None
+
+    def _found(self) -> dict[str, str]:
+        """Return the part of each name and marking, as text, for the hint after a mistake."""
+        parts = self._rec.parts
+        found = {key: key for key in parts}
+        return found | {str(marking): key for marking, key in self._keys.items() if key in parts}
 
     def _mark(self, marking: object, wrong: Callable[[str, str], None], twice: str) -> str | None:
         """Return the part of a place marked *marking*, or None after reporting a mistake in it.
@@ -259,8 +300,7 @@ class Places:
     def _key(self, marking: int | str) -> str:
         """Return how a row names a place marked *marking*: "GND" after a dot, "[7]" in brackets."""
         name = dot_name(self, marking) if isinstance(marking, str) else None
-        # A marking is written as a drawing file writes it, so that a hint can be pasted.
-        return name or f"[{json.dumps(marking, ensure_ascii=False)}]"
+        return name or _bracket(marking)
 
     def _add(
         self, marking: int | str, key: str, wrong: Callable[[str, str], None], twice: str
@@ -286,10 +326,9 @@ class Places:
         listed: list[object] = [item]
         if isinstance(item, list | tuple | range | slice):
             listed = [] if isinstance(item, slice) else list(item)
-        parts, kind = self._rec.parts, self._ref.kind
+        kind = self._ref.kind
         # A name may be written in the wrong way, such as "18" for 18.
-        found = {key: key for key in parts}
-        found |= {str(marking): key for marking, key in self._keys.items() if key in parts}
+        found = self._found()
         keys = list(dict.fromkeys(found[str(i)] for i in listed if str(i) in found))
         hint = self._use("" if len(listed) == 1 else " for each line, in parentheses")
         if keys and len(keys) == len(listed):
@@ -333,6 +372,14 @@ def _is_marking(marking: object, wrong: Callable[[str, str], None]) -> TypeGuard
     return False
 
 
+def _bracket(marking: int | str) -> str:
+    """Return how a row names a place marked *marking* in brackets: "[7]" or '["1.1"]'.
+
+    A marking is written as a drawing file writes it, so that a hint can be pasted.
+    """
+    return f"[{json.dumps(marking, ensure_ascii=False)}]"
+
+
 def dot_name(owner: object, marking: str) -> str | None:
     """Return the name that a row writes after a dot for *marking*, such as BU_WH for BU/WH.
 
@@ -355,8 +402,11 @@ class Strip(Places):
     their own markings. Counted terminals are numbered by their place on the
     strip. `TB2.P` is a bank, `TB2[7]` is one terminal, and `TB2.GND` is the
     terminal marked GND. Each is one point. `TB2[7, 8]` is short for the tuple
-    `(TB2[7], TB2[8])`. In a row, a bare `TB2` is a separate terminal that
-    the build picks. A strip with no list has a name and a location only.
+    `(TB2[7], TB2[8])`. In a row, the build picks the terminal for a bare
+    `TB2` and for a bank such as `TB2.P`. A row can also name one terminal
+    of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then lands on
+    that terminal. The terminal is still on the bank's point. A strip with
+    no list has a name and a location only.
     """
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
@@ -388,8 +438,12 @@ class Strip(Places):
         # Whether each separate terminal has the number of its place.
         self._by_place = True
         self._keys = {}
-        # The marking and the bank of each bank terminal that a row may try to name after a dot.
-        self._inside: dict[str, tuple[str, str]] = {}
+        # How a row names each terminal of a bank, such as "N1" or '["1.1"]', by its marking.
+        self._marks: dict[int | str, str] = {}
+        # The bank and the marking of each such name.
+        self._spots: dict[str, tuple[str, str]] = {}
+        # The names in brackets of the bank markings that would share a name after a dot.
+        self._alike: dict[str, list[str]] = {}
         parts = self._read(project, items)
         self._rec = DeviceRec(
             tag=tag,
@@ -521,46 +575,60 @@ class Strip(Places):
         # `_keys` holds the names of the banks too.
         parts = {key: marking for marking, key in self._keys.items() if marking not in named}
         separate = {str(marking) for marking in parts.values()}
+        # 3 and "3" print the same, so they are one marking.
+        banks = [(bank, {str(mark): mark for mark in bank.marks}) for bank in self._banks]
+        dots = Counter(self._key(mark) for _, marks in banks for mark in marks.values())
         used: set[str] = set()
-        for bank in self._banks:
-            marks = {str(mark): mark for mark in bank.marks}
+        for bank, marks in banks:
             for text, mark in marks.items():
                 key = self._key(mark)
-                self._inside.setdefault(key, (text, bank.name))
-                if text in named:
+                if text in named - {bank.name}:
                     wrong(
                         f"a terminal and a bank are both called {text}",
-                        f"give the bank {text} another name, so that {self.tag}:{text} in the "
-                        "wire list is always the terminal",
+                        f"give the bank {text} another name, or mark the terminal with something else",
                     )
                 elif text in separate or text in used:
                     wrong(f"two terminals are marked {text}", clash)
                 elif key in parts:
                     both = f"{parts[key]} and {text}"
                     wrong(f"{both} would both be {part_name(self.tag, key)}", "change one marking")
+                else:
+                    if dots[key] > 1 or key in named:
+                        # The name after a dot is the bank's, or two markings would share it.
+                        bracket = _bracket(mark)
+                        if dots[key] > 1:
+                            self._alike.setdefault(key, []).append(bracket)
+                        key = bracket
+                    self._marks[mark] = key
+                    self._spots[key] = (bank.name, text)
             used |= marks.keys()
 
+    def _key_of(self, marking: int | str) -> str:
+        return self._marks.get(marking) or super()._key_of(marking)
+
+    def _find(self, key: str) -> Ref | None:
+        if key in self._spots and key not in self._rec.parts:
+            bank, text = self._spots[key]
+            return BankTerminalRef(self, bank, key, text)
+        return super()._find(key)
+
+    def _found(self) -> dict[str, str]:
+        spots = {key: key for key in self._spots}
+        return super()._found() | spots | {str(m): key for m, key in self._marks.items()}
+
     def _wrong_name(self, name: str) -> NoReturn:
-        self._in_bank(self._inside.get(name))
-        super()._wrong_name(name)
-
-    def _wrong(self, item: object) -> NoReturn:
-        inside = {str(mark): bank.name for bank in self._banks for mark in bank.marks}
-        for mark in item if isinstance(item, tuple) else [item]:
-            if type(mark) in (int, str) and str(mark) in inside:
-                self._in_bank((str(mark), inside[str(mark)]))
-        super()._wrong(item)
-
-    def _in_bank(self, found: tuple[str, str] | None) -> None:
-        """Raise the error for a name that is a terminal of a bank: its marking and its bank."""
-        if found is not None:
-            text, bank = found
+        if name in self._alike:
+            keys = self._alike[name]
+            marks = [self._spots[key][1] for key in keys]
+            listed = " and ".join([", ".join(marks[:-1]), marks[-1]])
+            every = "both" if len(keys) == 2 else "all"
             raise UnknownName(
                 "unknown-part",
                 where(),
-                f"terminal {text} is in the bank {bank}",
-                f"write {py_name(self.tag)}.{bank}; the build picks a terminal of the bank",
+                f"{listed} would {every} be {py_name(self.tag)}.{name}",
+                f"write {' or '.join(part_name(self.tag, key) for key in keys)}",
             )
+        super()._wrong_name(name)
 
     def _use(self, each: str = "") -> str:
         """Return what to write in place of a name that the strip does not have."""

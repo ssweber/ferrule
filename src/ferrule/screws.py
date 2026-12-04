@@ -39,7 +39,8 @@ class Screws:
 
     `plain` is the drawing without screws. `starts` maps the order of a wire
     in it to the screw where the wire really starts. `loops` lists the wires
-    from a screw back to the pin that brings the circuit to it. `plain` leaves
+    from a screw back to the pin that brings the circuit to it, and the wires
+    between two terminals of one bank (`Collected.loops`). `plain` leaves
     those wires out. `rets` lists the groups of tied pins that only a `ret=`
     brings a circuit to, each with the wires that can do it.
     `unfed` lists the screws that nothing connects.
@@ -54,7 +55,9 @@ class Screws:
 
 def without_screws(collected: Collected) -> Screws:
     """Return *collected* with each wire from a named screw moved to the screw's true start."""
-    return _Tracer(collected).run() if collected.screws else Screws(collected)
+    if collected.screws:
+        return _Tracer(collected).run()
+    return Screws(collected, loops=list(collected.loops))
 
 
 class _Tracer:
@@ -112,7 +115,7 @@ class _Tracer:
     def run(self) -> Screws:
         col = self.col
         self._trace()
-        out = Screws(col, unfed=self.unfed)
+        out = Screws(col, loops=list(col.loops), unfed=self.unfed)
         connections: list[Connection] = []
         for c in col.connections:
             start = self._start(c.a) if c.screw else c.a

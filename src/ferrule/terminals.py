@@ -4,6 +4,10 @@ There are two cases. A bare strip in a row, such as `TB4`, gets one of the
 strip's separate terminals. Each wire on a bank, such as `TB2.P`, gets one of
 the bank's terminals. A pick changes no point and no wire.
 
+A row can also name one terminal of a bank, such as `TB2[3]`. That wire
+gets no pick. The code counts it on its terminal before it reads the lock
+and makes new picks.
+
 New picks go left to right, in source order. The lock keeps each pick:
 
 - A separate terminal is keyed by its strip and what it is wired to:
@@ -44,6 +48,24 @@ class Pick:
         return f"{self.strip.tag}:{self.number}"
 
 
+@dataclass(frozen=True, eq=False)
+class Full:
+    """A terminal of a bank that rows name, and that has more wires than it accepts.
+
+    `terminal` is how the wire list prints it, such as `TB:3`. A marking can
+    repeat in a bank. `combs` has one count for each terminal with that
+    marking: the number of combs on it. `room` is the number of wires that
+    those terminals accept, after the combs.
+    """
+
+    strip: DeviceRec
+    bank: BankRec
+    terminal: str
+    wires: tuple[ModelWire, ...]
+    combs: tuple[int, ...]
+    room: int
+
+
 @dataclass
 class Picks:
     """The terminals that the build picked, and what it could not pick.
@@ -57,7 +79,9 @@ class Picks:
     of bare strips that the build cannot use, and `wrong_banks` those of wires
     on a bank. `rewired` lists each lock entry whose terminal has other wires,
     with the key that it should have. `stale` lists the lock entries that match
-    nothing in the drawing.
+    nothing in the drawing. `named` lists the lock keys of wires whose
+    terminal a row names. Their entries fill no terminal. `full` lists the
+    terminals of banks that rows name and that have too many wires.
     """
 
     bare: dict[int, Pick] = field(default_factory=dict)
@@ -70,6 +94,8 @@ class Picks:
     wrong_banks: list[str] = field(default_factory=list)
     rewired: list[tuple[str, str]] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
+    named: list[str] = field(default_factory=list)
+    full: list[Full] = field(default_factory=list)
 
     @property
     def all(self) -> list[Pick]:
@@ -195,6 +221,10 @@ def _banks(
     Terminals of one bank may have one marking, so the code counts the wires
     by place on the strip. An entry in the lock names a marking. It goes to
     the first terminal with that marking that has room.
+
+    The code counts each wire whose row names a terminal of the bank first.
+    That wire never moves to another terminal or bank. An old lock entry for
+    it fills no terminal.
     """
     col, picks, lock = model.collected, model.picks, model.lock
     marks = [mark for bank in listed for mark in bank.marks]
@@ -204,30 +234,60 @@ def _banks(
         places = range(len(room), len(room) + len(bank.marks))
         spots[col.pin(rec, bank.name)] = tuple(places)
         room |= dict.fromkeys(places, bank.wires)
+    of_node = dict(zip(spots, listed, strict=True))
     joined = groups([(c.a, c.b) for c in model.galvanic() if c.a in spots and c.b in spots])
+    combed = Counter[int]()
     for a, b in combs:
-        room[spots[col.pin(rec, a)][-1]] -= 1
-        room[spots[col.pin(rec, b)][0]] -= 1
+        combed[spots[col.pin(rec, a)][-1]] += 1
+        combed[spots[col.pin(rec, b)][0]] += 1
+    for place, count in combed.items():
+        room[place] -= count
     for bank, places in zip(listed, spots.values(), strict=True):
         if any(room[place] < 0 for place in places):
             picks.no_comb.append((rec, bank))
     # Each wire on a bank, by its key, with the terminals that it may land on.
     lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
     joins: list[str] = []
+    # The wires on each terminal that a row names, by its bank and how the wire list prints it.
+    named: dict[tuple[int, str], list[ModelWire]] = {}
+    # The keys that the lock may still hold from before a row named the terminal.
+    old: list[str] = []
     for wire in model.wires:
         c = wire.connection
-        for bank, far in ((c.a, c.b), (c.b, c.a)):
-            if bank not in spots or (far in col.bare and far not in picks.bare):
+        for bank, at, far, far_at in ((c.a, c.a_at, c.b, c.b_at), (c.b, c.b_at, c.a, c.a_at)):
+            if bank not in spots:
                 continue
-            key = f"{model.text(bank)} {model.text(far)}"
+            if at is not None:
+                named.setdefault((bank, at), []).append(wire)
+                old += [f"{model.text(bank)} {far_at or model.text(far)}"]
+                old += [f"{model.text(bank)} {model.text(far)}"]
+                continue
+            if far in col.bare and far not in picks.bare:
+                continue
+            key = f"{model.text(bank)} {far_at or model.text(far)}"
             others = [b for b in spots if b != bank and joined(b) == joined(bank)]
             if far in others:
                 # A wire that joins two banks stays on both of them.
                 joins.append(key)
                 others = []
             lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
+    # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
+    picks.named += [key for key in dict.fromkeys(old) if key not in lands]
+    for (bank, at), wires in named.items():
+        places = [n for n in spots[bank] if f"{rec.tag}:{marks[n]}" == at]
+        have = sum(max(room[n], 0) for n in places)
+        left = len(wires)
+        for n in places:
+            took = min(left, max(room[n], 0))
+            room[n] -= took
+            left -= int(took)
+        if left:
+            combs_on = tuple(combed[n] for n in places)
+            picks.full.append(Full(rec, of_node[bank], at, tuple(wires), combs_on, int(have)))
     locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
     for key, text in locked:
+        if key in picks.named:
+            continue
         wire, bank, allowed = lands.get(key, (None, 0, tuple(room)))
         place = next((n for n in allowed if str(marks[n]) == text and room[n] > 0), None)
         if place is not None:
