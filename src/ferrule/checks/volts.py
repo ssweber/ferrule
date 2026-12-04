@@ -1,0 +1,174 @@
+"""The check for a load that is built for another voltage than the one it is wired across."""
+
+from __future__ import annotations
+
+import math
+
+from ferrule.checks._common import joined
+from ferrule.data import tolerance
+from ferrule.findings import Finding, Where, finding, site
+from ferrule.project import DeviceRec, py_name
+from ferrule.quantities import Tolerance, Voltage
+from ferrule.resolve import Model
+from ferrule.volts import voltages
+
+
+def volts_mismatch(model: Model) -> list[Finding]:
+    """Report each part whose own voltage does not hold the voltage across it.
+
+    A range holds any voltage inside it, and "vac/dc" holds AC and DC. A
+    part with a tolerance must hold the whole swing of its supply (`holds()`).
+    A part whose voltage the build can't tell is not reported.
+    """
+    found = []
+    for load in voltages(model).loads:
+        if load.across is None:
+            continue
+        volts = load.across.voltage
+        mine = [v for v in load.rec.values if v.parts == (load.part,)]
+        band = next((v.quantity for v in mine if isinstance(v.quantity, Tolerance)), None)
+        if band == Tolerance(0, 0):
+            band = None
+        for value in mine:
+            own = value.quantity
+            if value.kind != "volts" or not isinstance(own, Voltage) or holds(own, volts, band):
+                continue
+            text = part_text(load.rec, load.part)
+            sources = joined(list(load.across.sources))
+            keyword = f"{value.keyword or 'volts'}="
+            built, across = f"{own}", f"{volts}"
+            if band is not None:
+                built += f" {band} ({volts_range(*widened(own, band))})"
+                if volts.ac:
+                    swung = Tolerance(*tolerance("ac-supply"))
+                    across += f" {swung} ({volts_range(*swing(volts))})"
+            label = f"{text} is built for {built} but is wired across {across} from {sources}"
+            hint = ", or ".join(fixes(text, keyword, own, volts, band))
+            rail = rail_hint(load.across.short_line, own, volts, band)
+            if rail is not None:
+                hint = f"{rail}; otherwise {hint}"
+            at = site(Where(value.file, value.line), label, keyword)
+            found.append(finding("volts-mismatch", at, hint=hint))
+    return found
+
+
+def rail_hint(
+    line: str | None, own: Voltage, volts: Voltage, band: Tolerance | None = None
+) -> str | None:
+    """Return advice for rail *line* when its short form may hide a lower voltage to neutral.
+
+    *line* is the short-form line that the load runs from to the neutral,
+    or None. The advice uses the load's own number. A 347 V lamp on a
+    600 V line fits a wye: 347 × √3 is about 600. A 120 V lamp on a 240 V
+    line fits split phase: 120 × 2 is 240. Anything else gets no advice.
+    There is no advice either when the load's *band* can't take the swing
+    of its own number, because the advice would not clear the error.
+    """
+    if line is None or own.low != own.high or not own.ac:
+        return None
+    if not holds(own, Voltage(own.low, own.low, ac=True, dc=False), band):
+        return None
+    load, rail = own.low, volts.low
+    if abs(load * math.sqrt(3) - rail) <= 0.01 * rail:
+        return f'if {line} is one phase of a wye, write volts="{rail:g}y/{load:g}vac" on {line}'
+    if abs(load * 2 - rail) <= 0.01 * rail:
+        return f'if {line} is split phase, write volts="{load:g}/{rail:g}vac" on {line}'
+    return None
+
+
+def part_text(rec: DeviceRec, name: str) -> str:
+    """Return how a row names part *name* of *rec*: the bare tag for its only or default part."""
+    if len(rec.parts) == 1 or rec.parts[name].default:
+        return py_name(rec.tag)
+    return rec.part_text(name)
+
+
+def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
+    """Say whether a part built for *own*, with tolerance *band*, may be wired across *volts*.
+
+    With no band, the part's own range must hold the nominal voltage
+    across it. With a band, the part's range, widened by the band, must
+    hold the lowest and highest voltage that the supply gives (`swing()`).
+    """
+    kind = (own.ac or not volts.ac) and (own.dc or not volts.dc)
+    if band is None:
+        return kind and own.low <= volts.low and volts.high <= own.high
+    (low, high), (least, most) = widened(own, band), swing(volts)
+    return kind and low <= least and most <= high
+
+
+def fixes(
+    text: str, keyword: str, own: Voltage, volts: Voltage, band: Tolerance | None
+) -> list[str]:
+    """Return each change to the drawing that lets part *text* hold *volts*, as hint clauses.
+
+    *own* is what `keyword` states, and *band* is the part's tolerance.
+    Every clause clears the error if you follow it, and no clause names
+    the voltage that the drawing already gives. The list is never empty.
+    A changed voltage that the band can't hold also names the tolerance
+    that it needs.
+    """
+    found = []
+    if volts != own:
+        found.append(f'change {keyword} to "{written(volts)}"')
+        if band is not None and not holds(volts, volts, band):
+            found[-1] += f" and write tolerance={python(wider(volts, volts, band))}"
+        if holds(own, own, band):
+            found.append(f"wire {text} across {own}")
+    if band is not None:
+        need = wider(own, volts, band)
+        # tolerance() refuses an end over 1, so the hint offers no wider tolerance.
+        if max(need.minus, need.plus) <= 1 and holds(own, volts, need):
+            found.append(f"write tolerance={python(need)} if {text}'s datasheet allows it")
+        if holds(own, volts):
+            found.append("write tolerance=0 to compare the stated voltages only")
+    return found
+
+
+def wider(own: Voltage, volts: Voltage, band: Tolerance) -> Tolerance:
+    """Return *band*, with each end widened as far as a part built for *own* needs to hold *volts*.
+
+    A widened end is rounded up to a whole percent.
+    """
+    least, most = swing(volts)
+    needs = (1 - least / own.low, most / own.high - 1)
+    ends = (
+        have if have >= need else math.ceil(round(need * 100, 6)) / 100
+        for have, need in zip((band.minus, band.plus), needs, strict=True)
+    )
+    return Tolerance(*ends)
+
+
+def python(band: Tolerance) -> str:
+    """Return *band* as a drawing writes `tolerance=`: "0.05" or "(0.15, 0.1)"."""
+    if band.minus == band.plus:
+        return f"{band.minus:g}"
+    return f"({band.minus:g}, {band.plus:g})"
+
+
+def widened(own: Voltage, band: Tolerance) -> tuple[float, float]:
+    """Return the lowest and highest voltage that a part built for *own* takes within *band*."""
+    return own.low * (1 - band.minus), own.high * (1 + band.plus)
+
+
+def swing(volts: Voltage) -> tuple[float, float]:
+    """Return the lowest and highest voltage that a supply of *volts* gives.
+
+    An AC voltage comes from an incoming line or a transformer that the line
+    feeds, so it swings by the "ac-supply" tolerance. A DC supply regulates
+    its output, so a DC voltage stays at its nominal value.
+    """
+    minus, plus = tolerance("ac-supply") if volts.ac else (0.0, 0.0)
+    return volts.low * (1 - minus), volts.high * (1 + plus)
+
+
+def volts_range(low: float, high: float) -> str:
+    """Return *low* to *high* as a message writes it, such as "414..506 V"."""
+    return f"{round(low, 1):g}..{round(high, 1):g} V"
+
+
+def written(volts: Voltage) -> str:
+    """Return *volts* as a drawing writes it, such as "24vdc"."""
+    unit = "vac/dc" if volts.ac and volts.dc else "vac" if volts.ac else "vdc"
+    span = f"{volts.low:g}" if volts.low == volts.high else f"{volts.low:g}..{volts.high:g}"
+    return span + unit

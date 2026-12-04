@@ -17,7 +17,7 @@ from ferrule.findings import Finding
 if TYPE_CHECKING:
     from ferrule.data import Rating
     from ferrule.project import Numbering
-    from ferrule.quantities import Value, Voltage
+    from ferrule.quantities import Quantity, Value, Voltage
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,14 @@ class BuiltPoint:
     leaves the two points apart, so it adds no name. `anchor` is the device
     pin that keys the point's entry in the lock, for a derived or locked
     number. `as_names` lists the names that `with wire(...) as NAME` gave the point.
+
+    `supplies` lists the rails and supplies whose stated voltage reaches the
+    point. The voltage reaches it through wires, terminals and the poles of
+    contacts (volts.py). A supply is listed by its tag, such as PWS1.
+    `volts` is the voltage that they all state: a rail's voltage, or the
+    voltage between a supply's two outputs. So the 0 V side of a 24 V DC
+    supply shows 24 VDC too. `volts` is None when the list is empty, or when
+    the rails and supplies on it state different voltages.
     """
 
     id: str
@@ -58,6 +66,8 @@ class BuiltPoint:
     wired: bool
     anchor: str | None = None
     as_names: tuple[str, ...] = ()
+    supplies: tuple[str, ...] = ()
+    volts: Voltage | None = None
 
 
 @dataclass(frozen=True)
@@ -177,7 +187,10 @@ class BuiltDevice:
 class BuiltRail:
     """One rail, the voltage that its declaration gives, and the line that declares it.
 
-    `voltage` is None when the declaration gives none.
+    `voltage` is the voltage between two lines. It is None when the
+    declaration gives none. `to_neutral` is the voltage from the line to the
+    neutral, which only a long form such as "480y/277vac" gives. `neutral` is
+    True for the rail that `Rail("N", neutral=True)` declares.
     """
 
     name: str
@@ -185,6 +198,45 @@ class BuiltRail:
     voltage: Voltage | None
     file: str
     line: int
+    neutral: bool = False
+    to_neutral: Voltage | None = None
+
+
+@dataclass(frozen=True)
+class BuiltLoad:
+    """A part that draws current, the voltage across it, and the current it draws.
+
+    The list holds every Load part, such as a coil. It also holds every
+    other part that the drawing or its type gives a voltage or a draw, such
+    as a sensor's path. `device` is the tag and `part` the part's name.
+
+    `points` maps each pin that the voltage is measured on to the id of its
+    point, or to None when the pin is on no point. A part with no Return pin
+    of its own, such as a sensor's path, also has the device's Return pins
+    that no other part has.
+
+    `volts` is None when the build can't tell the voltage across the part,
+    and `supplies` is then empty. Otherwise `supplies` lists the rails and
+    supplies that the voltage comes from. `draw` is the part's first stated
+    draw, such as `VA(sealed=12)`, or None. `amps` is the current that it
+    gives:
+
+    - watts ÷ volts on DC;
+    - VA ÷ volts on AC, and VA ÷ (volts × √3) when lines feed three or more
+      of the part's points;
+    - the amps that the part states.
+
+    `amps` is None when the part states no draw, or when the voltage is not
+    known.
+    """
+
+    device: str
+    part: str
+    points: dict[str, str | None]
+    volts: Voltage | None
+    supplies: tuple[str, ...]
+    draw: Quantity | None
+    amps: float | None
 
 
 @dataclass
@@ -200,6 +252,7 @@ class BuiltProject:
     links: list[BuiltLink] = field(default_factory=list)
     devices: list[BuiltDevice] = field(default_factory=list)
     rails: list[BuiltRail] = field(default_factory=list)
+    loads: list[BuiltLoad] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)

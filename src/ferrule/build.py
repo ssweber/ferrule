@@ -23,6 +23,7 @@ from ferrule.built import (
     BuiltBond,
     BuiltDevice,
     BuiltLink,
+    BuiltLoad,
     BuiltPart,
     BuiltPoint,
     BuiltProject,
@@ -38,6 +39,7 @@ from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import RecordedProject
 from ferrule.resolve import Model, resolve
+from ferrule.volts import point_voltage, voltages
 
 
 def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProject:
@@ -71,6 +73,8 @@ def built_project(model: Model) -> BuiltProject:
     project = model.project
     col = model.collected
     nodes = col.nodes
+    worked = voltages(model)
+    fed = worked.feeds
     points = [
         BuiltPoint(
             id=p.id,
@@ -81,8 +85,26 @@ def built_project(model: Model) -> BuiltProject:
             wired=p.wired,
             anchor=p.anchor,
             as_names=p.as_names,
+            supplies=tuple(sorted({f.name for f in fed.get(p.index, ())})),
+            volts=point_voltage(fed.get(p.index, frozenset())),
         )
         for p in model.points
+    ]
+    drawn = [
+        BuiltLoad(
+            device=load.rec.tag,
+            part=load.part,
+            points={
+                pin: model.points[model.point_of[node]].id if node in model.point_of else None
+                for pin in load.pins
+                for node in (col.pin(load.rec, pin),)
+            },
+            volts=None if load.across is None else load.across.voltage,
+            supplies=() if load.across is None else load.across.sources,
+            draw=load.draw,
+            amps=load.amps,
+        )
+        for load in worked.loads
     ]
     wires = [
         BuiltWire(
@@ -128,7 +150,8 @@ def built_project(model: Model) -> BuiltProject:
             )
         )
     rails = [
-        BuiltRail(r.name, r.earth, r.voltage, r.where.file, r.where.line) for r in project.rails
+        BuiltRail(r.name, r.earth, r.voltage, r.where.file, r.where.line, r.neutral, r.to_neutral)
+        for r in project.rails
     ]
     terminals = [
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
@@ -144,6 +167,7 @@ def built_project(model: Model) -> BuiltProject:
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
         devices=devices,
         rails=rails,
+        loads=drawn,
         spares=model.spares,
         terminals=terminals,
     )

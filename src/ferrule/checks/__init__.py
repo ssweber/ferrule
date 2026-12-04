@@ -60,6 +60,7 @@ from ferrule.checks.strips import (
     terminal_not_started,
 )
 from ferrule.checks.supplies import same_supply
+from ferrule.checks.volts import volts_mismatch
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -102,6 +103,7 @@ CHECKS: tuple[Check, ...] = (
     bypassed,
     fed_by_itself,
     same_supply,
+    volts_mismatch,
     unguarded,
     contactors_both_on,
     device_unused,

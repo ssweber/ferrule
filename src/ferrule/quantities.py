@@ -31,7 +31,7 @@ from typing import Literal, TypeVar
 
 from ferrule.findings import Where, site
 
-Kind = Literal["draw", "rating", "volts"]
+Kind = Literal["draw", "rating", "volts", "tolerance"]
 T = TypeVar("T")
 
 
@@ -169,7 +169,7 @@ class HP(Quantity):
 
 @dataclass(frozen=True)
 class Voltage(Quantity):
-    """A voltage or a range of voltages, read from text by `voltage()`.
+    """One voltage or a range of voltages, read from text by `voltage()`.
 
     "24vac" gives low = high = 24 and ac only. "100..240vac" gives a range.
     "24vac/dc" sets both ac and dc.
@@ -180,11 +180,82 @@ class Voltage(Quantity):
     ac: bool
     dc: bool
 
+    def __str__(self) -> str:
+        """Return the voltage as a message writes it: "24 VAC" or "100..240 VDC"."""
+        unit = "VAC/DC" if self.ac and self.dc else "VAC" if self.ac else "VDC"
+        if self.low == self.high:
+            return f"{self.low:g} {unit}"
+        return f"{self.low:g}..{self.high:g} {unit}"
+
+
+@dataclass(frozen=True)
+class Tolerance(Quantity):
+    """How far below and above its own voltage a part may run, as fractions of that voltage.
+
+    `Tolerance(0.15, 0.10)` is -15 % and +10 %. `Tolerance(0, 0)` means the
+    part is exact.
+    """
+
+    minus: float
+    plus: float
+
+    def __str__(self) -> str:
+        """Return the tolerance as a message writes it: "±10%" or "-15%/+10%"."""
+        minus, plus = (f"{round(end * 100, 2):g}%" for end in (self.minus, self.plus))
+        return f"±{plus}" if minus == plus else f"-{minus}/+{plus}"
+
+
+def tolerance(name: str, given: object) -> Tolerance | Wrong:
+    """Read *given*, written as `name=`, as a Tolerance, or say why it isn't one.
+
+    A number is the same fraction both ways, so 0.10 is ±10 %. A tuple of
+    two is (below, above), so (0.15, 0.10) is -15 % and +10 %. Each
+    fraction must be from 0 to 1.
+    """
+    pair = given if isinstance(given, tuple) and len(given) == 2 else (given, given)
+    ends = []
+    for end in pair:
+        # number() checks every number, and it refuses 0, so 0 is let through here first.
+        zero = isinstance(end, int | float) and not isinstance(end, bool) and end == 0
+        read = 0.0 if zero else number(name, end)
+        if isinstance(read, Wrong) or read > 1:
+            return Wrong(
+                f"{name}={shown(given)} is not a tolerance",
+                f"write a fraction from 0 to 1, such as {name}=0.10 for ±10%, "
+                f"or {name}=(0.15, 0.10) for -15% and +10%",
+                f"{name}=",
+            )
+        ends.append(read)
+    return Tolerance(*ends)
+
+
+@dataclass(frozen=True)
+class RailVoltage:
+    """The voltage of an incoming line, read from text by `rail_voltage()`.
+
+    `line` is the voltage between two lines. `neutral` is the voltage from
+    a line to the neutral. Only a long form gives it, such as "480y/277vac"
+    for a three-phase wye or "120/240vac" for split phase. It is None when
+    the text gives one voltage, such as "480vac".
+    """
+
+    line: Voltage
+    neutral: Voltage | None = None
+
 
 _NUMBER = r"\d+(?:\.\d+)?"
 _VOLTAGE = re.compile(rf"({_NUMBER})(?:\.\.({_NUMBER}))?(vac/dc|vac|vdc)")
+# A three-phase wye: line to line, then line to neutral.
+_WYE = re.compile(rf"({_NUMBER})y/({_NUMBER})vac")
+# Two numbers with a slash: a wye in either order, or split phase, such as "120/240vac".
+_SPLIT = re.compile(rf"({_NUMBER})/({_NUMBER})vac")
 # A number with no unit, or a unit cut short, such as "24" or "24v".
 _NO_UNIT = re.compile(rf"({_NUMBER})(?:v[a-z/]*)?")
+
+
+def _text(given: object) -> str:
+    """Return *given* without spaces and in lower case, or "" when it is not a str."""
+    return re.sub(r"\s", "", given).lower() if isinstance(given, str) else ""
 
 
 def voltage(name: str, given: object) -> Voltage | Wrong:
@@ -192,16 +263,29 @@ def voltage(name: str, given: object) -> Voltage | Wrong:
 
     The text is a number or a range `lo..hi`, then vac, vdc or vac/dc. Case
     and spaces don't matter: "24vac", "24 VAC", "13.8vdc", "100..240vac".
-    Anything but a str is not a voltage.
+    Anything but a str is not a voltage. A long form, such as "480y/277vac",
+    gives two voltages, and only a rail accepts it (`rail_voltage()`).
     """
-    text = re.sub(r"\s", "", given).lower() if isinstance(given, str) else ""
+    text = _text(given)
+    if two := _WYE.fullmatch(text) or _SPLIT.fullmatch(text):
+        # In every long form, the higher number is between lines and the lower one to neutral.
+        line, to_neutral = sorted((two[1], two[2]), key=float, reverse=True)
+        return Wrong(
+            f"{name}={shown(given)} gives a line and a neutral voltage, and only a rail has both",
+            f'write the one voltage that the part is built for: "{line}vac" between lines, '
+            f'or "{to_neutral}vac" from a line to neutral',
+            f"{name}=",
+        )
     found = _VOLTAGE.fullmatch(text)
     if found:
         # The pattern allows only digits and a point, so float() reads each end.
         low, high = (number(name, float(end)) for end in (found[1], found[2] or found[1]))
-        if isinstance(low, float) and isinstance(high, float) and low <= high:
-            return Voltage(low, high, ac=found[3] != "vdc", dc=found[3] != "vac")
-        hint = 'write a voltage above 0, with the low end first, such as "100..240vac"'
+        if isinstance(low, float) and isinstance(high, float):
+            if low <= high:
+                return Voltage(low, high, ac=found[3] != "vdc", dc=found[3] != "vac")
+            hint = f'write the low end first: "{high:g}..{low:g}{found[3]}"'
+        else:
+            hint = "write each voltage above 0"
     else:
         # Build the hint from the number that was written, as in "24v" or 24.
         written = _NO_UNIT.fullmatch(text or shown(given))
@@ -211,6 +295,86 @@ def voltage(name: str, given: object) -> Voltage | Wrong:
             else 'write a voltage such as "24vac" or "24vdc"'
         )
     return Wrong(f"{name}={shown(given)} is not a voltage", hint, f"{name}=")
+
+
+def rail_voltage(name: str, given: object) -> RailVoltage | Wrong:
+    """Read the text *given*, written as a rail's `name=`, or say why it isn't a voltage.
+
+    A rail accepts every form that `voltage()` reads. It also accepts long
+    forms that give the voltage from a line to the neutral too:
+
+    - "480y/277vac" is a three-phase wye: 480 V between lines, 277 V to
+      neutral. 277 × √3 must be within 1% of 480.
+    - Two numbers with a slash that are √3 apart, within 1%, are a wye in
+      either order: "480/277vac" and "277/480vac" both mean "480y/277vac".
+    - "120/240vac" is split phase: the lower number first, and the higher
+      one double it, within 1%.
+
+    "240/120vac" is an error, because drawings write a high-leg delta that
+    way. So is any other pair of numbers. "347y/600vac" is an error too,
+    and its hint swaps the two numbers.
+
+    Each hint gives only forms that keep the numbers as written. So
+    following a hint gives the right voltage, or no voltage to neutral.
+    """
+    text = _text(given)
+    wye, split = _WYE.fullmatch(text), _SPLIT.fullmatch(text)
+    found = wye or split
+    if found is None:
+        read = voltage(name, given)
+        return read if isinstance(read, Wrong) else RailVoltage(read)
+    written = f"{name}={shown(given)}"
+    first, second = float(found[1]), float(found[2])
+    if not all(isinstance(number(name, n), float) for n in (first, second)):
+        return Wrong(f"{written} is not a voltage", "write each voltage above 0", f"{name}=")
+    high, low = max(first, second), min(first, second)
+    root3 = math.sqrt(3)
+    # Each choice keeps one of the written numbers, so the user picks the one the supply has.
+    from_line = f"{high:g}y/{high / root3:.0f}vac"
+    from_neutral = f"{low * root3:.0f}y/{low:g}vac"
+    # If both choices round to the same text, the hint gives it once.
+    wyes = (
+        f'write "{from_line}"'
+        if from_line == from_neutral
+        else f'write "{from_line}" if the lines are {high:g} V apart, '
+        f'or "{from_neutral}" if each line is {low:g} V to neutral'
+    )
+    agree = abs(low * root3 - high) <= 0.01 * high
+    if wye:
+        if abs(second * root3 - first) <= 0.01 * first:
+            return RailVoltage(_ac(first), _ac(second))
+        message = f"{second:g} V times √3 is {second * root3:.0f} V, not {first:g} V"
+        # "347y/600vac" agrees in the other order. Swapping keeps both written numbers.
+        swap = f'write "{high:g}y/{low:g}vac"'
+        return Wrong(f"{written} does not agree: {message}", swap if agree else wyes, f"{name}=")
+    if agree:
+        return RailVoltage(_ac(high), _ac(low))
+    if abs(low * 2 - high) <= 0.01 * high:
+        if first < second:
+            return RailVoltage(_ac(high), _ac(low))
+        return Wrong(
+            f"{written} puts the higher voltage first, which is how drawings write a high-leg delta",
+            f'a high-leg delta isn\'t supported yet; write "{high:g}vac" and declare no '
+            f'neutral, or "{low:g}/{high:g}vac" only if this is split phase',
+            f"{name}=",
+        )
+    # Within 10% of √3 apart, the hint offers the wyes that fit.
+    close = abs(low * root3 - high) <= 0.1 * high
+    other = (
+        f'write "{high:g}vac" and declare no neutral, or write the two voltages that '
+        "the supply's nameplate gives"
+    )
+    return Wrong(
+        f"{written} is neither a wye nor split phase: {high:g} V is not {low:g} V "
+        "times √3 or times 2",
+        wyes if close else other,
+        f"{name}=",
+    )
+
+
+def _ac(volts: float) -> Voltage:
+    """Return one AC voltage of *volts*."""
+    return Voltage(volts, volts, ac=True, dc=False)
 
 
 def quantity(keyword: Kind, given: object, kinds: tuple[type[Quantity], ...]) -> Quantity | Wrong:
@@ -276,6 +440,8 @@ class Value:
     - "rating", what the part carries or supplies;
     - "volts", the part's voltage, as a Voltage. On an output pair, it is
       the voltage between the two outputs.
+    - "tolerance", how far the part may run from its own voltage, as a
+      Tolerance.
 
     `keyword` is the keyword or the option that wrote the value, such as
     "ma" or "volts_out". It is None for `draw=` and `rating=`. `ma=15`

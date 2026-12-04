@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import ferrule
-from ferrule.data import Rating, Source, data_files, overlaps, problems, ratings
+from ferrule.data import Rating, Source, data_files, overlaps, problems, ratings, tolerance
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -86,6 +86,48 @@ BROKEN = [
 def test_a_broken_data_file_is_reported(text: str, problem: str) -> None:
     found = problems(tomllib.loads(text))
     assert len(found) == 1 and problem in found[0], found
+
+
+TOLERANCES = """
+[tolerances]
+columns = ["kind", "minus", "plus", "source"]
+rows = [["motor", 0.1, 0.1, "sheet"]]
+"""
+
+# (what the tolerances table says, the problem that the check reports)
+BROKEN_TOLERANCES = [
+    (TOLERANCES.replace('"kind", ', ""), "table tolerances has no kind column"),
+    (TOLERANCES.replace('"motor"', '""'), "row 1 of tolerances needs a kind"),
+    (TOLERANCES.replace("0.1, 0.1", "-0.1, 0.1"), "write minus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "0.1, 1.5"), "write plus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", '"0.1", 0.1'), "write minus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "true, 0.1"), "write minus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "nan, 0.1"), "write minus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace('"sheet"]]', '"sheet"], ["motor", 0.2, 0.2, "sheet"]]'), "row 2 of tolerances repeats motor"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("text", "problem"), BROKEN_TOLERANCES)
+def test_a_broken_tolerances_table_is_reported(text: str, problem: str) -> None:
+    found = problems(tomllib.loads(SOURCE + text))
+    assert len(found) == 1 and problem in found[0], found
+
+
+def test_a_tolerances_table_follows_the_rules() -> None:
+    assert problems(tomllib.loads(SOURCE + TOLERANCES)) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "read"),
+    [("motor", (0.10, 0.10)), ("contactor-coil", (0.15, 0.10)), ("ac-supply", (0.05, 0.05))],
+)
+def test_each_tolerance_reads_from_its_data_row(kind: str, read: tuple[float, float]) -> None:
+    assert tolerance(kind) == read
+
+
+def test_a_tolerance_that_no_file_lists_raises_key_error() -> None:
+    with pytest.raises(KeyError, match="no data file lists the tolerance lamp"):
+        tolerance("lamp")
 
 
 def test_a_source_that_is_not_a_table_is_reported() -> None:

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
 from ferrule.quantities import HP, VA, Amps, Kind, Quantity, Watts, accepted, quantity, written_at
+from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
     from ferrule.device import Ref
@@ -382,6 +383,10 @@ class Load(_Ends):
 
     `draw=` is what the load draws: `Watts(1.5)`, `VA(sealed=7, inrush=70)`,
     `Amps(0.05)`, or `HP(5)` for a motor.
+
+    `tolerance=` is how far below and above its own voltage the load may
+    run, from its datasheet: `0.10` is ±10 %, and `(0.15, 0.10)` is -15 %
+    and +10 %. A drawing's `tolerance=` on the device replaces it.
     """
 
     role = "Load"
@@ -394,9 +399,14 @@ class Load(_Ends):
         default: bool = False,
         confirmed: bool = True,
         draw: Watts | VA | Amps | HP | None = None,
+        tolerance: float | tuple[float, float] | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))
+        read = None if tolerance is None else accepted(read_tolerance("tolerance", tolerance))
+        if read is not None:
+            self.stated["tolerance"] = read
+            self.at = written_at()
 
     @property
     def ins(self) -> tuple[str, ...]:

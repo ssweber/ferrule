@@ -31,7 +31,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
-from ferrule.quantities import Voltage, Wrong, accepted, voltage
+from ferrule.quantities import Voltage, Wrong, accepted, rail_voltage
 
 
 class Project:
@@ -110,24 +110,45 @@ class Location:
 
 
 class Rail:
-    """A named point with no location: an incoming line or protective earth.
+    """A named point with no location: an incoming line, a neutral or protective earth.
 
     `earth=True` declares an earth rail: earth pins land on it, and supplies
-    are bonded to it. `volts=` gives the voltage of an incoming line, as in
-    `Rail("L1", volts="480vac")`. The rail keeps it as `voltage`. A voltage
-    that doesn't parse, and a voltage on an earth rail, are `rating-value`
-    findings. The rail then has no voltage.
+    are bonded to it. `neutral=True` declares the neutral of the incoming
+    lines. `volts=` gives the voltage of an incoming line, as in
+    `Rail("L1", volts="480vac")`. The rail keeps the voltage between two
+    lines as `voltage`. It keeps the voltage from a line to the neutral as
+    `to_neutral`. Only a long form, such as "480y/277vac" or "120/240vac",
+    gives that one. These are `rating-value` findings:
+
+    - a voltage that doesn't parse, or a long form whose numbers don't agree;
+    - a voltage on an earth rail or a neutral rail;
+    - a rail that is both earth and neutral.
+
+    After a finding, the rail has no voltage. A rail that is both earth and
+    neutral stays an earth rail.
     """
 
-    def __init__(self, name: str, *, earth: bool = False, volts: str | None = None) -> None:
+    def __init__(
+        self, name: str, *, earth: bool = False, neutral: bool = False, volts: str | None = None
+    ) -> None:
         self.name = name
         self.earth = earth
+        self.neutral = neutral and not earth
         self.where = where()
         self.voltage: Voltage | None = None
-        if earth and volts is not None:
-            accepted(Wrong("an earth rail has no voltage", "remove volts=", "volts="), self.where)
+        self.to_neutral: Voltage | None = None
+        if earth and neutral:
+            wrong = Wrong(
+                "a rail can't be both earth and neutral", "remove one of them", "neutral="
+            )
+            accepted(wrong, self.where)
+        if (earth or neutral) and volts is not None:
+            kind = "an earth rail" if earth else "a neutral rail"
+            accepted(Wrong(f"{kind} has no voltage", "remove volts=", "volts="), self.where)
         elif volts is not None:
-            self.voltage = accepted(voltage("volts", volts), self.where)
+            read = accepted(rail_voltage("volts", volts), self.where)
+            if read is not None:
+                self.voltage, self.to_neutral = read.line, read.neutral
         project = current()
         for other in project.rails:
             if other.name == name:
@@ -142,7 +163,9 @@ class Rail:
         project.rails.append(self)
 
     def __repr__(self) -> str:
-        return f"Rail({self.name!r}, earth=True)" if self.earth else f"Rail({self.name!r})"
+        if self.earth:
+            return f"Rail({self.name!r}, earth=True)"
+        return f"Rail({self.name!r}, neutral=True)" if self.neutral else f"Rail({self.name!r})"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)

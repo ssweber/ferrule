@@ -16,9 +16,13 @@ ratings in one file only, and each rating once. An inrush limit is two rows,
 such as `output_inrush_max` and `output_inrush_time`. Neither row may appear
 without the other.
 
+A `tolerances` table has the columns kind, minus, plus and source. Minus
+and plus are fractions from 0 to 1. Each kind is in one row only.
+
 `problems(data)` lists what breaks these rules in one file. `overlaps(data)`
 lists the part numbers that are in more than one file. `ratings(part)`
 returns the ratings of one part number, whichever file holds them.
+`tolerance(kind)` returns the minus and plus of one kind.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ UNITS: dict[str, tuple[str, int]] = {
 }
 SOURCE_FIELDS = ("publisher", "title", "page")
 RATING_COLUMNS = ("part", "rating", "value", "unit", "source")
+TOLERANCE_COLUMNS = ("kind", "minus", "plus", "source")
 INRUSH = ("_inrush_max", "_inrush_time")
 
 
@@ -134,7 +139,7 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
         return [f"table {name}: write rows as a list of rows"]
     if not all(isinstance(row, list) for row in rows):
         return [f"table {name}: write each row as a list of values, in brackets"]
-    needed = RATING_COLUMNS if name == "ratings" else ("source",)
+    needed = {"ratings": RATING_COLUMNS, "tolerances": TOLERANCE_COLUMNS}.get(name, ("source",))
     missing = [column for column in needed if column not in columns]
     if missing:
         return [f"table {name} has no {', '.join(missing)} column"]
@@ -149,8 +154,27 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
                 found.append(f"row {n} of {name} names no source of this file")
             if name == "ratings":
                 found += _rating(n, values, seen)
+            if name == "tolerances":
+                found += _tolerance(n, values, seen)
     if name == "ratings":
         found += _inrush(seen)
+    return found
+
+
+def _tolerance(n: int, values: dict[str, Any], seen: set[tuple[str, str]]) -> list[str]:
+    kind = values["kind"]
+    if not _filled(kind):
+        return [f"row {n} of tolerances needs a kind"]
+    found = [
+        f"row {n} of tolerances: write {end} of {kind} as a number from 0 to 1"
+        for end in ("minus", "plus")
+        if not isinstance(values[end], int | float)
+        or isinstance(values[end], bool)
+        or not 0 <= values[end] <= 1
+    ]
+    if (kind, "") in seen:
+        found.append(f"row {n} of tolerances repeats {kind}")
+    seen.add((kind, ""))
     return found
 
 
@@ -261,3 +285,24 @@ def ratings(part: str) -> tuple[Rating, ...]:
     breaks the rules, or when two files hold the same part number.
     """
     return _ratings().get(part, ())
+
+
+@cache
+def tolerance(kind: str) -> tuple[float, float]:
+    """Return the minus and plus of *kind*, such as "motor", from the tolerances tables.
+
+    Raise KeyError when no file lists *kind*. Raise ValueError when a data
+    file breaks the rules, or when two files list *kind*.
+    """
+    found = [
+        (row["minus"], row["plus"])
+        for file in data_files()
+        if "tolerances" in _parsed(file)
+        for row in rows(file, "tolerances")
+        if row["kind"] == kind
+    ]
+    if not found:
+        raise KeyError(f"no data file lists the tolerance {kind}")
+    if len(found) > 1:
+        raise ValueError(f"tolerance {kind} is in more than one data file")
+    return found[0]

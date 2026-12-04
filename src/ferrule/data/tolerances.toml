@@ -1,0 +1,38 @@
+# How far below and above its own voltage a kind of load may run, and how far a
+# supply swings, as fractions of the voltage. Each row is entered from the page
+# that its source names.
+
+# The sheet is DOE/GO-102012-3736, dated November 2012.
+[sources.doe-motor-tip-sheet-9]
+publisher = "U.S. Department of Energy"
+title = "Motor Systems Tip Sheet #9: Improve Motor Operation at Off-Design Voltages"
+page = "1"
+retrieved = 2026-12-04
+url = "https://www.energy.gov/sites/prod/files/2014/04/f15/motor_tip_sheet9.pdf"
+
+# The page covers the coils of Square D 8910 and 8911 definite purpose contactors.
+[sources.schneider-fa101358]
+publisher = "Schneider Electric"
+title = "What is the tolerance or voltage range for Definite Purpose 8910DPA coils?"
+page = "FAQ FA101358"
+retrieved = 2026-12-04
+url = "https://www.se.com/us/en/faqs/FA101358"
+
+# The page quotes ANSI C84.1 Range A for service voltage. It names no edition.
+[sources.pge-voltage-tolerance]
+publisher = "Pacific Gas and Electric Company"
+title = "Voltage Tolerance Boundary"
+page = "2"
+retrieved = 2026-12-04
+url = "https://PGE.com/assets/pge/docs/contact-us/report-an-issue/Voltage_Tolerance.pdf"
+
+# minus is how far below the voltage, and plus is how far above it.
+# "motor" is a motor's windings, and "contactor-coil" is a contactor's coil.
+# "ac-supply" is how far an incoming line swings. A transformer secondary swings with its line.
+[tolerances]
+columns = ["kind", "minus", "plus", "source"]
+rows = [
+    ["motor", 0.10, 0.10, "doe-motor-tip-sheet-9"],
+    ["contactor-coil", 0.15, 0.10, "schneider-fa101358"],
+    ["ac-supply", 0.05, 0.05, "pge-voltage-tolerance"],
+]

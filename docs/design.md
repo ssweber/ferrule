@@ -437,10 +437,46 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
   - The recorder reads each one once, into a `Voltage` with a low end, a high end, and whether it is AC, DC or both.
   - Text that doesn't read is `rating-value`, and so is a bare number. The hint builds on what you wrote: for `"24v"` or `24` it is `write "24vac" or "24vdc"`.
   - Only incoming rails need a voltage. An earth rail with one is `rating-value`.
+  - `N = Rail("N", neutral=True)` declares the neutral. A neutral has no voltage of its own, so giving it `volts=` is `rating-value`. So is a rail with both `earth=True` and `neutral=True`.
+  - A rail's voltage is line to line: `volts="480vac"` on L1, L2 and L3 means 480 V between any two of them (#117).
+  - With the short form, the same number is also the voltage from a line to the neutral, so `"120vac"` on L1 gives 120 V from L1 to N.
+  - A drawing doesn't say which rails belong to one supply. So the build treats any two AC lines with the same number as one supply, and gives that number between them. This is a known limit (#117). A later step, `Rail.supply`, will let a drawing say which rails go together.
+  - When a load from a short-form line to N gets a `volts-mismatch`, the hint starts with advice for the rail. The advice uses the load's own number:
+    - A 347 V lamp on a 600 V line fits a wye, because 347 × √3 is about 600: `if L1 is one phase of a wye, write volts="600y/347vac" on L1`.
+    - A 120 V lamp on a 240 V line fits split phase, because 120 × 2 is 240: `if L1 is split phase, write volts="120/240vac" on L1`.
+    - A load for AC and DC, such as `"120vac/dc"`, gets the same advice as a load for AC.
+    - A load that fits neither, such as a 24 V valve on a 480 V line, gets only the usual hint.
+  - Long forms give a lower voltage to the neutral. Only a rail takes them; on a part they are `rating-value`, and the hint gives both numbers to choose from.
+    - `"480y/277vac"` is a three-phase wye: 480 V between lines, 277 V to neutral. 277 × √3 must be within 1% of 480.
+    - Two numbers with a slash that are √3 apart, within 1%, are a wye in either order. `"480/277vac"` and `"277/480vac"` both mean `"480y/277vac"`.
+    - `"120/240vac"` is split phase: 240 V between lines, 120 V to neutral. The lower number comes first, and the higher one is double it, within 1%. `"24vac/dc"` is not split phase, because its slash comes after the unit.
+    - `"240/120vac"` is `rating-value`. Drawings write a high-leg delta that way, and the build doesn't support one yet. The hint: `a high-leg delta isn't supported yet; write "240vac" and declare no neutral, or "120/240vac" only if this is split phase`.
+    - Any other pair of numbers is `rating-value`.
+  - Following a hint always gives the right voltage, or no voltage to neutral. So a hint keeps one of the numbers you wrote. For `"480y/300vac"` it is `write "480y/277vac" if the lines are 480 V apart, or "520y/300vac" if each line is 300 V to neutral`. When the two numbers of a wye agree in the other order, as in `"347y/600vac"`, the hint swaps them: `write "600y/347vac"`. When the two numbers fit no form, the hint is `write "250vac" and declare no neutral, or write the two voltages that the supply's nameplate gives`.
+  - The recorder reads a rail's voltage into two `Voltage`s: the voltage between lines and the voltage to neutral. `"480y/277vac"` and `"480vac"` therefore have the same voltage between lines.
   - A supply says what it puts out with its own options. The type's `takes` names the parts that each option describes: `"volts_out": ("volts", "pos", "neg")` on `PowerSupply`. A pair of parts means the voltage is between them. `takes` accepts only an option that the type declares as `str`.
   - The voltage in `HP(5, volts="480vac")` reads the same way.
   - A transformer's `primary=` and `secondary=` read the same way too, so `primary="480 VAC"` is fine. A voltage that no tap fits, such as `"600vac"`, is the error `option-value`. So is a value that is not a voltage, such as `primary=480`, and its message says so. Both hints list the taps: `give primary "240vac" or "480vac"`. A shop's own type picks its taps the same way, with `self.option_tap()` in `define()`.
-  - The build lists each rail in `BuiltProject.rails`, and each other voltage in `BuiltDevice.values`. It does not yet work out the voltage at each point (#114, #115).
+  - The build lists each rail in `BuiltProject.rails`, and each other voltage in `BuiltDevice.values`. It works out the voltage at each point from them (§7).
+- **Tolerance.** A part's `volts=` is the voltage on its nameplate. Most parts also run a little below or above it. `tolerance=` says how far (#118):
+
+  ```python
+  class Contactor(Device):
+      coil = Load("A1", Return("A2"), tolerance=tolerance_of("contactor-coil"))  # -15 % / +10 %
+
+  MTR1 = Motor("MTR1", volts="460vac")                            # ±10 %, from its type
+  SV1  = GasValve("SV1", volts="120vac", tolerance=(0.15, 0.10))  # from the valve's datasheet
+  MTR3 = Motor("MTR3", volts="460vac", tolerance=0)               # exact
+  ```
+
+  - `0.10` means 10 % below and 10 % above. `(0.15, 0.10)` means 15 % below and 10 % above. `0` means exact.
+  - A device type writes the tolerance on a Load part, from the part's datasheet.
+  - A drawing writes `tolerance=` on the device. It replaces the type's tolerance. It covers the same part that `volts=` covers.
+  - On a type that takes no `volts=`, `tolerance=` is the error `rating-keyword`.
+  - Each number must be from 0 to 1. Anything else is the error `rating-value`: a negative number, a number over 1, text, a list, or a tuple that does not hold two numbers.
+  - A part with no tolerance is exact.
+  - A type takes its tolerance from a data file with `tolerance_of()` (§7). In `ferrule.hardware.generic`, the windings of `Motor` take ±10 %, and the coil of `Contactor` takes -15 % / +10 %. The other generic types have no tolerance, because no source for one has been found yet.
+  - The build lists each tolerance in `BuiltDevice.values`, with the kind "tolerance".
 - **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the hint "pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE". A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is an `earth-rail-circuit` error: a row that starts from PE into a load, or a Return pin pinned to PE (#74, #76). A coil pin that one row lands on PE and another on 0vdc joins PE to 0vdc. That is a `two-sources` error (#75).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
@@ -734,7 +770,83 @@ Every load declares power and voltage type; the library turns that into currents
 
 Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). Sense inputs draw milliamps and are left out of supply sizing.
 
-**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. None of the calculations in the table is built yet.
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load is built (below).
+
+**The voltage at each point.** The build traces each point back to the rails and supply outputs that feed it:
+
+```python
+with power(DC_24V, ret=DC_0V):
+    with wire(LS1("1"), TB[1]):  load(SV1)    # point 1 is 24 VDC from PWS1
+```
+
+- A rail gives its own `volts=`. A supply or transformer gives the voltage of its output pair, such as PWS1's `volts_out="24vdc"`. A neutral rail gives no voltage, but the build still traces it.
+- The voltage passes through wires, terminals and jumpers. It also passes through the poles of every Through part: contacts, fuses, breakers, overload heaters, PLC outputs and sensor paths. A contact passes it whether it is open or closed, so the build does not guess which contacts are closed.
+- It does not pass through a load, a transformer or a supply. A point fed by the output of any other device, such as R3's valve output on Tumbler, has no voltage.
+- A point with no voltage is not a finding.
+- `BuiltPoint.supplies` lists the rails and supplies that reach a point, and `BuiltPoint.volts` gives their voltage. Both sides of a supply show the supply's voltage, so 0vdc shows 24 VDC from PWS1. A point on a rail shows the voltage between lines, so a point on a `"480y/277vac"` rail shows 480 VAC.
+
+**The voltage across a load.** A load sits between points, and its voltage is the voltage between them:
+
+- Between the two outputs of one supply, it is that supply's voltage: 24 VDC between 24vdc and 0vdc.
+- Between two AC lines that give the same line-to-line voltage, it is that voltage (#117). A motor across L1, L2 and L3 sees 480 VAC. L1 at `"480y/277vac"` and L2 at `"480vac"` also give 480 VAC.
+- Between an AC line and the neutral, it is the line's voltage to neutral (§4, #117). `"480y/277vac"` gives 277 VAC, `"120/240vac"` gives 120 VAC, and `"120vac"` gives 120 VAC.
+- Anything else gives no voltage. That includes a line and a rail that is not declared neutral.
+- When a part has no Return pin, such as a prox's path, the build also uses the device's Return pins that no other part has. So a prox sees the voltage between BN and BU.
+
+`BuiltProject.loads` lists every Load part, and every other part that has its own voltage or draw. Each entry has:
+
+- the point of each pin that the voltage is measured on;
+- the voltage across the part, and where it comes from;
+- the part's first stated draw, such as `VA(sealed=12)`;
+- the current that the draw gives.
+
+The current is worked out like this:
+
+- `watts=` on DC: I = W / V.
+- `va=` on AC: I = VA / V, from the sealed VA. When the part's pins sit on three or more points that lines feed, I = VA / (V × √3). The build counts points, not line names. A coil across two reversing motor leads sees three line names, because one lead carries L1 or L3, but it sits on only two points.
+- `ma=`, `fla=` or `Amps(...)`: the current itself.
+- `watts=` on AC gives no current. On AC, the current depends on the power factor, and watts don't give it, so write `va=` or `ma=` instead (#117).
+- Anything else, such as `hp=`, gives no current yet.
+
+When a part has its own `volts=`, the voltage across it must fit. If it doesn't, that is a `volts-mismatch` error (§9). A range such as `"100..240vac"` fits any voltage inside it, and `"24vac/dc"` fits both 24 VAC and 24 VDC. A supply's `volts_in=` and a transformer's `primary=` are checked the same way.
+
+**Tolerance.** When a part has a tolerance (§4), the check compares ranges, not single voltages. The range that the supply gives must fit inside the range that the part takes (#118):
+
+- The part takes its own voltage, widened by its tolerance. A 460 V motor at ±10 % takes 414 to 506 V.
+- An AC voltage swings ±5 %. That is ANSI C84.1 Range A, which utilities publish for their service voltage. A line at 480 VAC gives 456 to 504 V. A transformer's secondary swings with its line, so it also swings ±5 %.
+- A DC supply holds its output steady, so a DC voltage stays at its stated value.
+- With no tolerance, or with `tolerance=0`, the check compares the stated voltages, as above.
+
+| Part | What it takes | Supply | What the supply gives | Result |
+| --- | --- | --- | --- | --- |
+| 460 V motor, ±10 % | 414–506 V | 480 VAC line | 456–504 V | fits |
+| 230 V motor, ±10 % | 207–253 V | 208 VAC line | 197.6–218.4 V | `volts-mismatch` |
+| `"208..230vac"` motor, ±10 % | 187.2–253 V | 208 VAC line | 197.6–218.4 V | fits |
+| 120 V contactor coil, -15 % / +10 % | 102–132 V | 115 VAC secondary | 109.25–120.75 V | fits |
+| 460 V motor, `tolerance=0` | 460 V | 480 VAC line | 480 V | `volts-mismatch` |
+
+A plain ±10 % on the stated voltages would let the 230 V motor run on 208 V, because 208 is only 9.6 % below 230. The swing of the supply is what catches it.
+
+A band narrower than the supply's ±5 % fails even at its own nominal voltage. A 120 V valve at ±2 % takes 117.6 to 122.4 V, and a 120 VAC line gives 114 to 126 V.
+
+With a tolerance, the hint offers only changes that clear the error. It never names the voltage that the drawing already gives:
+
+- `change volts= to "480vac"` when the part's band holds the supply's swing at that voltage. If it doesn't, the clause also names the tolerance that the part would need: `change volts= to "480vac" and write tolerance=0.05`.
+- `wire MTR1 across 230 VAC` when the part's band holds the swing of its own voltage.
+- `write tolerance=(0.15, 0.1) if MTR1's datasheet allows it`. Each end of the band is widened as far as the supply needs, and rounded up to a whole percent. The datasheet decides whether the part takes it, so the hint offers a wide tolerance too, such as `(0.02, 0.82)`. The hint offers no end over 1, because `tolerance=` accepts none.
+- `write tolerance=0 to compare the stated voltages only` when the stated voltages fit, as above.
+
+For the 230 V motor on 208 V, the hint is `change volts= to "208vac", or wire MTR1 across 230 VAC, or write tolerance=(0.15, 0.1) if MTR1's datasheet allows it`. The rail advice of §4 comes only when the part's band holds the swing of its own number.
+
+The numbers come from `src/ferrule/data/tolerances.toml`. It follows the rules of #113: each row names its source. A type reads a row with `tolerance_of()`.
+
+| Row | Minus | Plus | Source |
+| --- | --- | --- | --- |
+| `motor` | 10 % | 10 % | U.S. Department of Energy, Motor Systems Tip Sheet #9, "Improve Motor Operation at Off-Design Voltages", page 1 |
+| `contactor-coil` | 15 % | 10 % | Schneider Electric FAQ FA101358, for the coils of Square D 8910DPA definite purpose contactors: 85 to 110 % |
+| `ac-supply` | 5 % | 5 % | Pacific Gas and Electric Company, "Voltage Tolerance Boundary", page 2, which quotes ANSI C84.1 Range A |
+
+How the current changes when the voltage is off is not worked out yet.
 
 **PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, suggest an interposing relay.
 
@@ -864,6 +976,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short. Minus outputs of supplies may share a point (next row) |
 | Supplies that share a minus | Info | `PWS2.pin("-", DC_0V)`, where DC_0V is PWS1's minus. A device type marks a minus output with `Source("-", minus=True)`. The code is `shared-minus` |
 | One supply on both sides of a load | Error, or a warning if a pin reaches a terminal | `with power(DC_24V, ret=DC_24V): load(R1)`: "R1 has 24vdc on both sides". Every pin that the Load or Transform part needs reaches the same supply point, through any contacts, fuses and other loads, and reaches no other. It is a warning if a pin reaches a terminal, a bank or a core before it reaches the supply, because that place may lead off the drawing. A terminal on the supply itself leaves it an error. The check skips a part that has only one pin, and a load on the earth rail. It also skips a part if one of its pins reaches a cable port, a part with one pin, an unresolved pin, an unconnected pin that has a finding, or an end of a left-out row. The code is `same-supply` |
+| Load built for another voltage | Error | `GasValve("SV1", volts="24vac")` between 24vdc and 0vdc: "SV1 is built for 24 VAC but is wired across 24 VDC from PWS1". Hint: change volts= to "24vdc", or wire SV1 across 24 VAC. A wrong number is the same error, and so is a voltage outside a range. The check reads the voltage across the part (§7). When the build can't tell that voltage, there is no finding. For a load from a short-form line to N, the hint starts with advice for the rail when the load's number fits a wye or split phase, as in `if L1 is one phase of a wye, write volts="480y/277vac" on L1` (§4). When the part has a tolerance, the message gives the range that the part takes. On AC, it also gives the range that the supply gives: "MTR1 is built for 230 VAC ±10% (207..253 V) but is wired across 208 VAC ±5% (197.6..218.4 V) from L1, L2 and L3". A DC supply does not swing, so the message gives its voltage alone: "SV1 is built for 26 VDC ±5% (24.7..27.3 V) but is wired across 24 VDC from PWS1". With a tolerance, the hint offers only changes that clear the error (§7). The code is `volts-mismatch` |
 | Two circuits on one terminal, bank or core | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined`. The next row is about switch paths from one wire |
 | Paths from one wire that meet at a terminal, bank or core | Warning | `2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux`. The build keeps the rows. The message lists the switch contacts and the terminals on each path. That list can show you a wrong terminal number, or a path that skips the stop button. There is one warning for each place. For each contact that feeds the place, it lists at most four paths. The hint says that an `Or` can state one circuit in one row. There is no warning when every row that reaches the place comes from one `Or`. Another row's `Or` that names a point on the place counts as a row that reaches it. A jumper row between two terminals of the place does not count as a row that reaches it. A comb does not either. The code is `paths-meet` (§2, decisions #99, #109) |
 | A terminal, bank or core that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. There is no finding when a `power()`, `ret=` or `.pin()` names a terminal of that place that `.unused()` marks (§2). The code is `not-fed` |
@@ -874,8 +987,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Too many wires on a device screw | Warning | Three wires on `R1:A2`, which accepts two unless the device type says otherwise. The build first tries to chain the wires from device to device (§2). The warning comes when no wire on the screw may move, or when none of the chains that §2 lists fits. For example, the rows name the screw for every wire, as in `ret=R1["A2"]`, or two devices on the chain have no room for one more wire. There is one warning for each screw. The hint says to move a wire to a terminal or to write `wires=` in the type. If a device that the screw reaches has room for one more wire, the hint names its screw, such as `R2["A2"]`, and says to start one of the wires there. For a catalog type, the hint says to write `wires=` in a subclass. The code is `screw-full` (§5) |
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
-| A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. The code is `rating-keyword` (§4) |
-| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
+| A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. `tolerance=` on a type that takes no `volts=` gets the hint `remove tolerance=`. The code is `rating-keyword` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
