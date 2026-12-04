@@ -31,7 +31,12 @@ the wires back on their screws. The steps:
 4. Joins. Pins that a device type joins inside the device are one point
    once something else connects one of them. When other connections put
    two of them on different points, the join is left out and the model
-   lists it in `apart`, for a check to report.
+   lists it in `apart`, for a check to report. Source pins that one
+   `Joins` lists, such as the two + screws of a supply, are one source.
+   Every step puts them in one group from the start (`_UnionFind`), so
+   every step sees them as one point. Only the wire list keeps each wire on
+   the screw that its row names. A plus pin and a minus pin are never one
+   source.
 5. Returns. The steps above read no `ret=`, and no `ret=` removes a
    connection that they kept. The wire that a `ret=` asks for lands only on
    a Return pin that nothing else places. A `.pin()` that names another
@@ -62,7 +67,7 @@ The result is a Model, which the checks read. Resolution reports nothing.
 from __future__ import annotations
 
 from collections import Counter, deque
-from collections.abc import Container, Iterator, Set
+from collections.abc import Container, Iterator, Mapping, Set
 from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any, Literal
@@ -199,7 +204,8 @@ class ModelPoint:
     """One circuit point of the resolved model.
 
     `nodes` are sorted so that they do not depend on the order of the rows.
-    `sources` are its rails and Source pins. `rails` are its rail and supply
+    `sources` are its rails and Source pins. Source pins that a device joins
+    inside are one source, so `sources` holds only one of them. `rails` are its rail and supply
     nodes. `numbers` are the wire numbers written on it, in the order they appear in the files.
     `hits` are the lock entries keyed by a pin on it, by line in the lock,
     for a point with a wire. `first_wire` is the index of its first wire.
@@ -325,7 +331,9 @@ class Model:
     ids of the elements that `feed()` rows from different contactors end on.
     `unfed` lists the named screws that nothing else connects. `collected`
     is the drawing without screws (screws.py).
-    `picks` are the terminals that the build picked.
+    `picks` are the terminals that the build picked. `joined` maps each
+    Source pin that a device joins inside to the first pin of its group,
+    such as the second + screw of a supply to the first.
     """
 
     project: RecordedProject
@@ -351,6 +359,11 @@ class Model:
     shared: set[int] = field(default_factory=set)
     unfed: list[UnfedScrew] = field(default_factory=list)
     picks: Picks = field(default_factory=Picks)
+    joined: dict[int, int] = field(default_factory=dict)
+
+    def one_source(self, a: int, b: int) -> bool:
+        """Say whether *a* and *b* are Source pins that a device joins inside."""
+        return a in self.joined and self.joined.get(b) == self.joined[a]
 
     def text(self, node: int) -> str:
         """Return how findings write *node*. A bare strip has the terminal that the build picked."""
@@ -439,11 +452,21 @@ def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model
 
 
 class _UnionFind:
-    def __init__(self, size: int) -> None:
+    """Groups of nodes.
+
+    *joined* maps each Source pin that a device joins inside to the first pin
+    of its group (`_same_sources`). Every new grouping starts with those pins
+    together. The argument has no default, so no grouping can leave out the
+    joined screws of a supply by mistake.
+    """
+
+    def __init__(self, size: int, joined: Mapping[int, int]) -> None:
         self.parent = list(range(size))
+        for pin, first in joined.items():
+            self.union(pin, first)
 
     def copy(self) -> _UnionFind:
-        new = _UnionFind(0)
+        new = _UnionFind(0, {})
         new.parent = list(self.parent)
         return new
 
@@ -482,13 +505,15 @@ class _Resolver:
         self.unresolved = set(collected.unresolved)
         self.claims: dict[int, list[Claim]] = {}
         self.tied: dict[int, list[int]] = {}
+        # Many supplies have two + screws that are joined inside, so the two are one source.
+        self.joined = _same_sources(project, collected)
 
     def run(self) -> Model:
         col = self.col
         self._meet()
         # A join decides nothing about where a pin goes, so it is no claim and no evidence.
         galvanic = [c for c in self.kept if not is_bond(col, c) and c.kind != "join"]
-        self.tied = _tied([c for c in galvanic if self._ties(c)])
+        self.tied = _tied([c for c in galvanic if self._ties(c)], self.joined)
         self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
@@ -496,10 +521,7 @@ class _Resolver:
         standing, settled = self._land(standing)
         standing = self._finish_joins(standing, waiting, settled)
         standing = self._keep_names(standing)
-        uf = _UnionFind(len(self.nodes))
-        for c in standing:
-            if not is_bond(col, c):
-                uf.union(c.a, c.b)
+        uf = self._united([c for c in standing if not is_bond(col, c)])
         drawn = self._drawn(standing, uf)
         wires_by_root, wire_list = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
@@ -535,6 +557,7 @@ class _Resolver:
             lock_nodes={key: self._lock_node(key) for key in self.lock.numbers},
             unused=unused,
         )
+        model.joined = self.joined
         model.apart = self.apart
         model.ret_apart = self.ret_apart
         model.meets = self.meets
@@ -554,9 +577,11 @@ class _Resolver:
         The drawing without its line-side rows comes first. Starts that it
         puts on one point are one circuit. A `.pin()`, a `ret=` or a `Joins`
         joins nothing here, so a wrong one can't make two circuits look like
-        one. Each place where line-side rows land is then judged alone. When
-        one circuit reaches it, its rows stand. When two or more reach it,
-        none of its rows does, unless `_from_contactors` allows them all.
+        one. Only the joined screws of one supply output are one point from
+        the start. Each place where line-side rows land is then judged
+        alone. When one circuit reaches it, its rows stand. When two or more
+        reach it, none of its rows does, unless `_from_contactors` allows
+        them all.
         """
         col = self.col
         drawn = [c for c in col.connections if c.kind in DRAWN and not is_bond(col, c)]
@@ -1017,10 +1042,13 @@ class _Resolver:
             id(c.connection.decl) for other in contested for c in self.claims[other] if c.rank
         }
         group = set(self.tied.get(pin, [pin]))
-        uf = _UnionFind(len(self.nodes))
-        for c in galvanic:
-            if c.a not in group and c.b not in group and id(c.decl) not in barred:
-                uf.union(c.a, c.b)
+        uf = self._united(
+            [
+                c
+                for c in galvanic
+                if c.a not in group and c.b not in group and id(c.decl) not in barred
+            ]
+        )
         found: dict[int, list[Claim]] = {}
         for claim in claims:
             found.setdefault(uf.find(claim.far), []).append(claim)
@@ -1241,8 +1269,11 @@ class _Resolver:
         self.unresolved.update(group.nodes)
 
     def _united(self, connections: list[Connection]) -> _UnionFind:
-        """Return the groups of nodes that *connections* join."""
-        uf = _UnionFind(len(self.nodes))
+        """Return the groups of nodes that *connections* join.
+
+        The Source pins that a device joins inside are in one group too.
+        """
+        uf = _UnionFind(len(self.nodes), self.joined)
         for c in connections:
             uf.union(c.a, c.b)
         return uf
@@ -1578,7 +1609,7 @@ class _Resolver:
         fed = self._link_fed(standing, run_pins)
         found = {id(c): c for c in standing if c.kind in ("row", "pin") and c.b in fed}
         names: dict[tuple[int, str], int] = {}
-        piece = _UnionFind(len(self.nodes))
+        piece = _UnionFind(len(self.nodes), self.joined)
         for c in standing:
             for n in (c.a, c.b):
                 piece.union(n, names.setdefault(self._end(n, uf), n))
@@ -1628,7 +1659,8 @@ class _Resolver:
         A point is a group of two or more nodes, or one node that carries a
         number, a bond or a wire. A bank whose only wire runs between two of
         its terminals is such a node. Points come in the order of their first
-        wire.
+        wire. The joined screws of one supply output are not a point when
+        nothing else is on them, because nothing uses them.
         """
         col = self.col
         members: dict[int, list[int]] = {}
@@ -1636,7 +1668,15 @@ class _Resolver:
             members.setdefault(uf.find(node.index), []).append(node.index)
         labelled = {uf.find(label.node) for label in col.labels}
         alone = labelled | bonded | first_wire.keys()
-        roots = [r for r, nodes in members.items() if len(nodes) > 1 or r in alone]
+
+        def unused_output(nodes: list[int]) -> bool:
+            return len({self.joined.get(n) for n in nodes}) == 1 and nodes[0] in self.joined
+
+        roots = [
+            r
+            for r, nodes in members.items()
+            if (len(nodes) > 1 and not unused_output(nodes)) or r in alone
+        ]
         least = {r: min(self.nodes[n].key for n in members[r]) for r in roots}
         roots.sort(key=lambda r: (first_wire.get(r, len(col.connections)), least[r]))
         names: dict[int, list[str]] = {}
@@ -1661,7 +1701,7 @@ class _Resolver:
                     index=index,
                     id=(pins[0] if pins else self.nodes[nodes[0]]).text,
                     nodes=nodes,
-                    sources=tuple(n for n in nodes if self.nodes[n].source),
+                    sources=self._sources(nodes),
                     rails=tuple(n for n in nodes if self.nodes[n].kind in ("rail", "supply")),
                     numbers=tuple(
                         sorted(
@@ -1675,6 +1715,19 @@ class _Resolver:
                 )
             )
         return points, point_of
+
+    def _sources(self, nodes: tuple[int, ...]) -> tuple[int, ...]:
+        """Return the rails and Source pins among *nodes*, with one pin for each joined group.
+
+        Source pins that a device joins inside are one source. The pin kept
+        for them is one that a supply name labels, if there is one.
+        """
+        labelled = {self.nodes[n].supply_of for n in nodes}
+        found: dict[int, int] = {}
+        for n in sorted(nodes, key=lambda n: (n not in labelled, self.nodes[n].key)):
+            if self.nodes[n].source:
+                found.setdefault(self.joined.get(n, n), n)
+        return tuple(sorted(found.values(), key=lambda n: self.nodes[n].key))
 
     def _bonds(self, standing: list[Connection], point_of: dict[int, int]) -> list[Bond]:
         bonds: dict[tuple[int, int], Bond] = {}
@@ -1752,6 +1805,27 @@ def _reach(start: set[int], links: list[Connection]) -> set[int]:
     return reached
 
 
+def _same_sources(project: RecordedProject, col: Collected) -> dict[int, int]:
+    """Return each Source pin that a `Joins` puts with another, mapped to the first of its group.
+
+    Such pins are one source, such as the two + screws of a DIN-rail supply.
+    The pins of a group are all plus or all minus, so a type that joins a
+    plus pin to a minus pin makes no group of them. Groups that share a pin
+    are one group.
+    """
+    uf = _UnionFind(len(col.nodes), {})
+    pins: set[int] = set()
+    for rec in project.devices:
+        for names in rec.joins:
+            sources = [n for n in (col.pin(rec, name) for name in names) if col.nodes[n].source]
+            for minus in (False, True):
+                same = [n for n in sources if col.nodes[n].minus == minus]
+                for n in same[1:]:
+                    uf.union(same[0], n)
+                    pins |= {same[0], n}
+    return {n: uf.find(n) for n in sorted(pins)}
+
+
 def _inside(c: Connection) -> bool:
     """Say whether a device or a strip makes *c* itself: mounting, a jumper, a `Joins` or a comb."""
     return c.kind in ("mount", "jumper", "join", "comb")
@@ -1765,14 +1839,18 @@ def _spot(where: Where) -> tuple[str, int, int]:
     return (where.file, where.line, where.col)
 
 
-def _tied(ties: list[Connection]) -> dict[int, list[int]]:
-    """Return each pin that *ties* connect, mapped to its group of tied pins, lowest first."""
-    uf = _UnionFind(max((max(c.a, c.b) for c in ties), default=-1) + 1)
-    for c in ties:
-        uf.union(c.a, c.b)
+def _tied(ties: list[Connection], joined: Mapping[int, int]) -> dict[int, list[int]]:
+    """Return each pin that *ties* connect, mapped to its group of tied pins, lowest first.
+
+    The *joined* Source pins are tied to each other too.
+    """
+    ends = [(c.a, c.b) for c in ties] + list(joined.items())
+    uf = _UnionFind(max((max(pair) for pair in ends), default=-1) + 1, joined)
+    for a, b in ends:
+        uf.union(a, b)
     groups: dict[int, list[int]] = {}
-    for c in ties:
-        for node in (c.a, c.b):
+    for pair in ends:
+        for node in pair:
             group = groups.setdefault(uf.find(node), [])
             if node not in group:
                 group.append(node)

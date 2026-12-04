@@ -583,7 +583,7 @@ def points(built: BuiltProject) -> set[tuple[Any, ...]]:
 
 
 # The drawings leave out the NC contacts that the interlock asks for. The build
-# also says that a bond and a shared minus are there, and what a jumper leaves out.
+# also says that a bond is there, and what a jumper leaves out.
 # Some drawings bring three wires to one screw.
 ALLOWED = {
     **dict.fromkeys(
@@ -602,7 +602,6 @@ ALLOWED = {
     "two phases swapped at the screws": ("interlock-not-in-series",),
     "a terminal among the screws": ("interlock-not-in-series",),
     "the load sides of a three-pole contactor": ("interlock-not-in-series",),
-    "a second minus screw that is a Source too": ("shared-minus",),
     "0 V bonded to the earth screw of its supply": ("earth-bond",),
 }
 

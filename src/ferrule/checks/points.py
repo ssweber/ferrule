@@ -58,9 +58,15 @@ def shared_minus(model: Model) -> list[Finding]:
 def _joined_at(model: Model, point: ModelPoint) -> Where:
     """Return the place that joins the first two sources of *point*.
 
-    Of the connections between them, it is the last one in the drawing.
+    Of the connections between them, it is the last one in the drawing. A
+    join between two Source pins of one source does not count, because the
+    device makes it and the drawing does not.
     """
-    path = model.path(point.sources[0], point.sources[1])
+    path = [
+        c
+        for c in model.path(point.sources[0], point.sources[1])
+        if not (c.kind == "join" and model.one_source(c.a, c.b))
+    ]
     if path:
         return connection_at(max(path, key=lambda c: c.order))
     return _first_where(model, point.index)
