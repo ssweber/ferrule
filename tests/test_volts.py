@@ -25,10 +25,7 @@ from ferrule.quantities import (
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
-RAILS = (
-    'L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))\n'
-    'N = Rail("N", neutral=True)'
-)
+RAILS = 'L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")'
 DC = (
     'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
     'DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")'
@@ -166,8 +163,8 @@ def test_a_three_phase_load_draws_va_over_v_times_root_3(tmp_path: Path) -> None
 def test_a_load_between_a_phase_and_the_neutral_has_the_voltage_to_neutral(
     tmp_path: Path, lines: tuple[str, ...], line: str, volts: str, across: Voltage
 ) -> None:
-    rails = "".join(f'{n} = Rail("{n}", volts="{line}")\n' for n in lines)
-    rails += 'N = Rail("N", neutral=True)'
+    names = ", ".join(f'"{n}"' for n in lines)
+    rails = f'{", ".join(lines)}, N = Rail.supply({names}, neutral="N", volts="{line}")'
     devices = f'SV1 = GasValve("SV1", va=12, volts="{volts}")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     assert seen(built, "SV1") == (across, ("L1", "N"), pytest.approx(12 / across.low))
@@ -175,32 +172,69 @@ def test_a_load_between_a_phase_and_the_neutral_has_the_voltage_to_neutral(
     assert mismatches(built) == []
 
 
+# The utility gives L and N. A UPS gives UL and UN. Nothing ties the two together.
+TWO_SOURCES = (
+    'L, N = Rail.supply("L", neutral="N", volts="120vac")\n'
+    'UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")'
+)
+TWO_SOURCES_DEVICES = (
+    'SV1 = GasValve("SV1", va=12, volts="120vac")\nSV2 = GasValve("SV2", va=24, volts="120vac")'
+)
+TWO_SOURCES_SHEET = "with power(L, ret=N): load(SV1)\nwith power(UL, ret=UN): load(SV2)"
+
+
 def test_two_separate_120v_sources_each_give_their_valve_120v(tmp_path: Path) -> None:
-    # The utility gives L and N. A UPS gives UL and UN. Nothing ties the two together.
-    rails = (
-        'L = Rail("L", volts="120vac")\nN = Rail("N", neutral=True)\n'
-        'UL = Rail("UL", volts="120vac")\nUN = Rail("UN", neutral=True)'
-    )
-    devices = (
-        'SV1 = GasValve("SV1", va=12, volts="120vac")\nSV2 = GasValve("SV2", va=24, volts="120vac")'
-    )
-    sheet = "with power(L, ret=N): load(SV1)\nwith power(UL, ret=UN): load(SV2)"
-    built = build(tmp_path, panel(devices, sheet, rails))
+    built = build(tmp_path, panel(TWO_SOURCES_DEVICES, TWO_SOURCES_SHEET, TWO_SOURCES))
     assert seen(built, "SV1") == (ac(120), ("L", "N"), pytest.approx(0.1))
     assert seen(built, "SV2") == (ac(120), ("UL", "UN"), pytest.approx(0.2))
     assert built.findings == []
 
 
 @pytest.mark.parametrize(
+    ("line", "ret"),
+    [("L", "UL"), ("L", "UN"), ("UL", "N")],
+    ids=["line-to-line", "line-to-other-neutral", "ups-line-to-utility-neutral"],
+)
+def test_rails_of_two_supplies_give_no_voltage_between_them(
+    tmp_path: Path, line: str, ret: str
+) -> None:
+    # Both supplies state 120 V, but nothing says that the utility and the UPS are in phase.
+    devices = 'SV3 = GasValve("SV3", va=12, volts="240vac")'
+    sheet = f"with power({line}, ret={ret}): load(SV3)"
+    built = build(tmp_path, panel(devices, sheet, TWO_SOURCES))
+    assert seen(built, "SV3") == (None, (), None)
+    assert built.findings == []
+
+
+def test_the_order_of_two_supplies_changes_no_voltage(tmp_path: Path) -> None:
+    devices = (
+        f"{TWO_SOURCES_DEVICES}\n"
+        'SV3 = GasValve("SV3", va=12, volts="120vac")\n'
+        'SV4 = GasValve("SV4", va=12, volts="240vac")'
+    )
+    sheet = (
+        f"{TWO_SOURCES_SHEET}\nwith power(L, ret=UN): load(SV3)\nwith power(L, ret=UL): load(SV4)"
+    )
+
+    def facts(rails: str) -> list[tuple[str, str, tuple[str, ...], float | None]]:
+        built = build(tmp_path, panel(devices, sheet, rails))
+        return sorted((x.device, str(x.volts), x.supplies, x.amps) for x in built.loads)
+
+    swapped = "\n".join(TWO_SOURCES.splitlines()[::-1])
+    assert facts(TWO_SOURCES) == facts(swapped)
+    assert facts(TWO_SOURCES)[2:] == [("SV3", "None", (), None), ("SV4", "None", (), None)]
+
+
+@pytest.mark.parametrize(
     ("line", "load", "advice"),
     [
         # 347 × √3 is about 600, so the load's own number fits a wye.
-        ("600vac", "347vac", 'if L1 is one phase of a wye, write volts="600y/347vac" on L1; '),
-        ("480vac", "277vac", 'if L1 is one phase of a wye, write volts="480y/277vac" on L1; '),
+        ("600vac", "347vac", 'if L1 is one phase of a wye, write volts="600y/347vac" {in_l1}; '),
+        ("480vac", "277vac", 'if L1 is one phase of a wye, write volts="480y/277vac" {in_l1}; '),
         # 120 × 2 is 240, so it fits split phase.
-        ("240vac", "120vac", 'if L1 is split phase, write volts="120/240vac" on L1; '),
+        ("240vac", "120vac", 'if L1 is split phase, write volts="120/240vac" {in_l1}; '),
         # A part for AC and DC gets the same advice as a part for AC.
-        ("240vac", "120vac/dc", 'if L1 is split phase, write volts="120/240vac" on L1; '),
+        ("240vac", "120vac/dc", 'if L1 is split phase, write volts="120/240vac" {in_l1}; '),
         # 24 V fits neither, so the hint gives no advice on the rail.
         ("480vac", "24vac", ""),
     ],
@@ -209,14 +243,15 @@ def test_a_mismatch_from_a_short_form_line_to_neutral_puts_the_rail_advice_first
     tmp_path: Path, line: str, load: str, advice: str
 ) -> None:
     # A short form gives its own number from L1 to N.
-    rails = f'L1 = Rail("L1", volts="{line}")\nN = Rail("N", neutral=True)'
+    rails = f'L1, N = Rail.supply("L1", neutral="N", volts="{line}")'
     devices = f'SV1 = GasValve("SV1", volts="{load}")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     otherwise = "otherwise " if advice else ""
+    advice = advice.format(in_l1="in the Rail.supply() line that declares L1")
     own, across = voltage("volts", load), voltage("volts", line)
     assert mismatches(built) == [
         (
-            7,
+            6,
             f"SV1 is built for {own} but is wired across {across} from L1 and N",
             f'{advice}{otherwise}change volts= to "{line}", or wire SV1 across {own}',
         )
@@ -224,7 +259,7 @@ def test_a_mismatch_from_a_short_form_line_to_neutral_puts_the_rail_advice_first
 
 
 def test_a_load_wired_to_the_neutral_with_the_wrong_voltage_is_an_error(tmp_path: Path) -> None:
-    rails = 'L1 = Rail("L1", volts="480y/277vac")\nN = Rail("N", neutral=True)'
+    rails = 'L1, N = Rail.supply("L1", neutral="N", volts="480y/277vac")'
     devices = 'SV1 = GasValve("SV1", volts="480vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     assert [m for _, m, _ in mismatches(built)] == [
@@ -232,39 +267,375 @@ def test_a_load_wired_to_the_neutral_with_the_wrong_voltage_is_an_error(tmp_path
     ]
 
 
-def test_a_rail_that_is_not_declared_neutral_gives_no_voltage_to_a_line(tmp_path: Path) -> None:
-    rails = 'L1 = Rail("L1", volts="480y/277vac")\nN = Rail("N")'
+def test_a_rail_that_is_not_the_supply_neutral_gives_no_voltage_to_a_line(tmp_path: Path) -> None:
+    rails = '(L1,) = Rail.supply("L1", volts="480y/277vac")\nN = Rail("N")'
     devices = 'SV1 = GasValve("SV1", va=48, volts="120vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     assert seen(built, "SV1") == (None, (), None)
     assert mismatches(built) == []
 
 
+def test_a_supply_lists_its_rails_lines_first(tmp_path: Path) -> None:
+    built = build(tmp_path, panel("pass", "pass"))
+    supply = ("L1", "L2", "L3", "N")
+    assert [(r.name, r.neutral, r.voltage, r.to_neutral, r.supply) for r in built.rails] == [
+        ("L1", False, ac(480), ac(277), supply),
+        ("L2", False, ac(480), ac(277), supply),
+        ("L3", False, ac(480), ac(277), supply),
+        ("N", True, None, None, supply),
+    ]
+    assert built.findings == []
+
+
+# ── Findings on rails and supplies ──────────────────────────────────────
+
+
+SUPPLY_HINT = (
+    "remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with "
+    'Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", '
+    'volts="480y/277vac")'
+)
+
+
 @pytest.mark.parametrize(
-    ("rail", "message", "hint"),
+    ("rail", "token"),
     [
+        ('L1 = Rail("L1", volts="480vac")', "volts="),
+        ('L1 = Rail("L1", volts=480)', "volts="),
+        ('L1 = Rail("L1", volts="120/240vac")', "volts="),
+        ('N = Rail("N", neutral=True)', "neutral="),
+        ('N = Rail("N", neutral=True, volts="120vac")', "volts="),
+    ],
+    ids=["short", "number", "split", "neutral", "neutral-volts"],
+)
+def test_a_voltage_or_a_neutral_on_rail_is_one_rail_supply_finding_with_a_fixed_hint(
+    tmp_path: Path, rail: str, token: str
+) -> None:
+    built = build(tmp_path, panel("pass", "pass", rail))
+    (found,) = built.findings
+    assert (found.code, found.where.line, found.hint) == ("rail-supply", 4, SUPPLY_HINT)
+    assert found.frames[0].token == token
+    (made,) = built.rails
+    assert (made.voltage, made.neutral, made.supply) == (None, False, ())
+
+
+def test_the_example_in_the_rail_supply_hint_builds_with_no_finding(tmp_path: Path) -> None:
+    example = SUPPLY_HINT.split("such as ", 1)[1]
+    built = build(tmp_path, panel("pass", "pass", example))
+    assert built.findings == []
+    assert [(r.name, r.neutral, r.voltage) for r in built.rails] == [
+        ("L1", False, ac(480)),
+        ("L2", False, ac(480)),
+        ("L3", False, ac(480)),
+        ("N", True, None),
+    ]
+
+
+def test_an_earth_rail_reports_each_wrong_keyword(tmp_path: Path) -> None:
+    rail = 'PE = Rail("PE", earth=True, neutral=True, volts="480vac")'
+    built = build(tmp_path, panel("pass", "pass", rail))
+    found = [(f.code, f.frames[0].token, f.hint) for f in built.findings]
+    assert found == [
+        ("rating-value", "volts=", "remove volts="),
+        ("rail-supply", "neutral=", "remove neutral="),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rail", "found"),
+    [
+        # A string for neutral= is not a neutral, and its voltage is not kept.
         (
-            'Rail("N", neutral=True, volts="277vac")',
-            "a neutral rail has no voltage",
-            "remove volts=",
+            'L1 = Rail("L1", neutral="N", volts="120vac")',
+            [
+                ("rating-value", "neutral=", "remove neutral="),
+                ("rail-supply", "volts=", SUPPLY_HINT),
+            ],
+        ),
+        ('N = Rail("N", neutral="N")', [("rating-value", "neutral=", "remove neutral=")]),
+        ('N = Rail("N", neutral=1)', [("rating-value", "neutral=", "remove neutral=")]),
+        ('PE = Rail("PE", earth="yes")', [("rating-value", "earth=", "write earth=True")]),
+        ('PE = Rail("PE", earth=0)', [("rating-value", "earth=", "remove earth=")]),
+        (
+            'PE = Rail("PE", earth="yes", volts="480vac")',
+            [
+                ("rating-value", "earth=", "write earth=True"),
+                ("rating-value", "volts=", "remove volts="),
+            ],
+        ),
+    ],
+    ids=[
+        "neutral-str-volts",
+        "neutral-str",
+        "neutral-int",
+        "earth-str",
+        "earth-zero",
+        "earth-str-volts",
+    ],
+)
+def test_earth_and_neutral_on_rail_must_be_a_bool(
+    tmp_path: Path, rail: str, found: list[tuple[str, str, str]]
+) -> None:
+    built = build(tmp_path, panel("pass", "pass", rail))
+    assert [(f.code, f.frames[0].token, f.hint) for f in built.findings] == found
+    (made,) = built.rails
+    assert (made.earth, made.neutral, made.voltage, made.supply) == (False, False, None, ())
+
+
+def followed(rail: str, hints: list[str]) -> str:
+    """Return *rail* after doing what each of *hints* says to its keywords."""
+    for hint in hints:
+        if hint == SUPPLY_HINT:
+            keywords = ["volts=", "neutral="]
+        elif hint == "write earth=True":
+            rail = re.sub(r"earth=[^,)]*", "earth=True", rail)
+            continue
+        else:
+            assert hint.startswith("remove "), hint
+            keywords = [hint.removeprefix("remove ")]
+        for keyword in keywords:
+            rail = re.sub(rf", {keyword}[^,)]*", "", rail)
+    return rail
+
+
+@pytest.mark.parametrize(
+    ("rail", "role"),
+    [
+        ('L1 = Rail("L1", volts="480vac")', "rail"),
+        ('L1 = Rail("L1", volts=480)', "rail"),
+        ('N = Rail("N", neutral=True)', "rail"),
+        ('N = Rail("N", neutral=True, volts="480y/277vac")', "rail"),
+        ('L1 = Rail("L1", neutral="N", volts="120vac")', "rail"),
+        ('N = Rail("N", neutral=0)', "rail"),
+        ('PE = Rail("PE", earth="yes", volts="480vac")', "earth"),
+        ('PE = Rail("PE", earth=0)', "rail"),
+        ('PE = Rail("PE", earth=True, volts="480vac")', "earth"),
+        ('PE = Rail("PE", earth=True, neutral=True, volts="480vac")', "earth"),
+    ],
+    ids=[
+        "line",
+        "line-number",
+        "neutral",
+        "neutral-wye",
+        "neutral-str-volts",
+        "neutral-zero",
+        "earth-str-volts",
+        "earth-zero",
+        "earth-volts",
+        "earth-neutral-volts",
+    ],
+)
+def test_following_the_hints_of_any_rail_gives_no_error_and_the_right_role(
+    tmp_path: Path, rail: str, role: str
+) -> None:
+    built = build(tmp_path, panel("pass", "pass", rail))
+    assert built.findings
+    drawing = followed(rail, [f.hint for f in built.findings])
+    again = build(tmp_path, panel("pass", "pass", drawing))
+    assert again.findings == [], drawing
+    (made,) = again.rails
+    assert (made.neutral, made.voltage) == (False, None), drawing
+    assert ("earth" if made.earth else "rail") == role, drawing
+
+
+LINE_HINT = 'give each line a name in quotes, such as Rail.supply("L1", "L2", volts="480vac")'
+RAIL_HINT = 'give the rail a name in quotes, such as Rail("L1")'
+
+
+@pytest.mark.parametrize(
+    ("rails", "row", "token", "hint"),
+    [
+        ("X = Rail(True)", "with power(X): load(SV1)", "True", RAIL_HINT),
+        ("X = Rail(1)", "with power(X): load(SV1)", "1", RAIL_HINT),
+        ('X = Rail("")', "with power(X): load(SV1)", '""', RAIL_HINT),
+        # A rail written with neutral=True is not a neutral, so it gets the hint for a rail.
+        ("X = Rail(True, neutral=True)", "with power(X): load(SV1)", "True", RAIL_HINT),
+        (
+            "X = Rail(True, earth=True)",
+            "with power(X): load(SV1)",
+            "True",
+            'give the rail a name in quotes, such as Rail("PE", earth=True)',
         ),
         (
-            'Rail("N", neutral=True, earth=True)',
-            "a rail can't be both earth and neutral",
-            "remove one of them",
+            'L1, L2 = Rail.supply("L1", 2, volts="480vac")',
+            "with power(L1, ret=L2): load(SV1)",
+            "2",
+            LINE_HINT,
+        ),
+        (
+            'L1, N = Rail.supply("L1", neutral=True, volts="120vac")',
+            "with power(L1, ret=N): load(SV1)",
+            "neutral=",
+            'give the neutral a name in quotes, such as neutral="N"',
+        ),
+        (
+            'PE = Rail("PE", earth=True)\n(L1,) = Rail.supply(PE, volts="480vac")',
+            "with power(L1): load(SV1)",
+            "Rail('PE', earth=True)",
+            LINE_HINT,
+        ),
+    ],
+    ids=["bool", "int", "empty", "neutral-rail", "earth", "line", "neutral", "rail"],
+)
+def test_a_rail_name_that_is_not_text_is_a_finding(
+    tmp_path: Path, rails: str, row: str, token: str, hint: str
+) -> None:
+    devices = 'SV1 = GasValve("SV1", va=12, volts="120vac")'
+    built = build(tmp_path, panel(devices, row, rails))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.hint) == (token, hint)
+    assert all(isinstance(r.name, str) and r.name for r in built.rails)
+
+
+@pytest.mark.parametrize(
+    "rails",
+    [
+        'L1, N = Rail.supply("L1", neutral="L1", volts="120vac")',
+        'N, N0, X = Rail.supply("N", "N0", neutral="N0", volts="208y/120vac")',
+    ],
+)
+def test_a_neutral_named_like_a_line_of_its_supply_needs_its_own_name(
+    tmp_path: Path, rails: str
+) -> None:
+    built = build(tmp_path, panel("pass", "pass", rails))
+    (found,) = built.findings
+    assert (found.code, found.frames[0].token, found.hint) == (
+        "duplicate-tag",
+        "neutral=",
+        "give the neutral a name that no line of its supply has",
+    )
+
+
+def supply(lines: str, neutral: bool, volts: str | None) -> str:
+    """Return a `Rail.supply` line for the rails named in *lines*, such as "L1 L2"."""
+    names = lines.split()
+    targets = ", ".join(names + ["N"] * neutral)
+    args = [f'"{n}"' for n in names] + ['neutral="N"'] * neutral
+    args += [] if volts is None else [f'volts="{volts}"']
+    return f"{targets} = Rail.supply({', '.join(args)})"
+
+
+@pytest.mark.parametrize(
+    ("lines", "neutral", "volts", "message", "hint", "fixes"),
+    [
+        (
+            "L1 L2",
+            True,
+            "208vac",
+            "volts='208vac' doesn't give the voltage from a line to the neutral",
+            'write "208y/120vac" for a wye, or "104/208vac" for split phase',
+            [("208y/120vac", True), ("104/208vac", True)],
+        ),
+        (
+            "L1 L2",
+            True,
+            "240vac",
+            "volts='240vac' doesn't give the voltage from a line to the neutral",
+            'write "240y/139vac" for a wye, or "120/240vac" for split phase',
+            [("240y/139vac", True), ("120/240vac", True)],
+        ),
+        # Three lines are never split phase, so the hint gives the wye alone.
+        (
+            "L1 L2 L3",
+            True,
+            "480vac",
+            "volts='480vac' doesn't give the voltage from a line to the neutral",
+            'write "480y/277vac"',
+            [("480y/277vac", True)],
+        ),
+        # The voltage to neutral keeps a decimal where a whole number would not agree.
+        (
+            "L1 L2 L3",
+            True,
+            "24vac",
+            "volts='24vac' doesn't give the voltage from a line to the neutral",
+            'write "24y/13.9vac"',
+            [("24y/13.9vac", True)],
+        ),
+        (
+            "L1 L2 L3",
+            True,
+            "120/240vac",
+            "volts='120/240vac' is split phase, which has two lines, not 3",
+            'a high-leg delta isn\'t supported yet; write "240vac" and declare no neutral',
+            [("240vac", False)],
+        ),
+        (
+            "L1 L2 L3",
+            False,
+            "120/240vac",
+            "volts='120/240vac' is split phase, which has two lines, not 3",
+            'a high-leg delta isn\'t supported yet; write "240vac" and declare no neutral',
+            [("240vac", False)],
+        ),
+        (
+            "L1",
+            True,
+            "100..240vac",
+            "volts='100..240vac' is a range, and a supply gives one voltage",
+            'write the voltage that the supply gives, such as "240vac"',
+            [("240vac", True)],
+        ),
+        (
+            "L1",
+            True,
+            "24vac/dc",
+            "volts='24vac/dc' gives AC and DC, and a supply gives one of them",
+            'write "24vac" or "24vdc"',
+            [("24vac", True), ("24vdc", True)],
+        ),
+        (
+            "L1",
+            True,
+            None,
+            "the supply states no voltage",
+            'write the voltage between its lines, such as volts="480vac"',
+            [("480vac", True)],
         ),
     ],
 )
-def test_a_neutral_rail_with_a_voltage_or_earth_is_a_rating_value(
-    tmp_path: Path, rail: str, message: str, hint: str
+def test_a_voltage_that_does_not_fit_the_supply_is_a_rating_value(
+    tmp_path: Path,
+    lines: str,
+    neutral: bool,
+    volts: str | None,
+    message: str,
+    hint: str,
+    fixes: list[tuple[str, bool]],
 ) -> None:
-    rails = f'L1 = Rail("L1", volts="480y/277vac")\nN = {rail}'
-    devices = 'SV1 = GasValve("SV1", volts="277vac")'
-    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
-    assert [(f.message, f.hint) for f in built.findings if f.code == "rating-value"] == [
-        (message, hint)
-    ]
-    assert mismatches(built) == []
+    built = build(tmp_path, panel("pass", "pass", supply(lines, neutral, volts)))
+    (found,) = built.findings
+    assert (found.code, found.message, found.hint) == ("rating-value", message, hint)
+    assert all(r.voltage is None and r.to_neutral is None for r in built.rails)
+    # Each voltage that the hint names is one that the supply accepts.
+    for fixed, keep in fixes:
+        assert f'"{fixed}"' in hint
+        again = build(tmp_path, panel("pass", "pass", supply(lines, keep, fixed)))
+        assert again.findings == [], fixed
+
+
+@pytest.mark.parametrize(
+    ("rails", "code"),
+    [
+        ('(N,) = Rail.supply(neutral="N", volts="120vac")', "rail-supply"),
+        ('L1, L1b = Rail.supply("L1", "L1", volts="480vac")', "duplicate-tag"),
+        (
+            'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
+            'L2, N2 = Rail.supply("L2", neutral="N", volts="120vac")',
+            "duplicate-tag",
+        ),
+    ],
+    ids=["no-lines", "line-twice", "neutral-in-two-supplies"],
+)
+def test_a_supply_with_no_lines_or_a_name_used_twice_is_a_finding(
+    tmp_path: Path, rails: str, code: str
+) -> None:
+    built = build(tmp_path, panel("pass", "pass", rails))
+    assert [f.code for f in built.findings] == [code]
+    if code == "rail-supply":
+        assert built.findings[0].hint == (
+            'name each line before neutral=, as in Rail.supply("L", neutral="N", volts="120vac")'
+        )
 
 
 def test_a_load_beyond_a_contact_and_a_terminal_gets_the_voltage_of_its_source(
@@ -348,8 +719,8 @@ def test_a_load_built_for_another_voltage_is_an_error(
 ) -> None:
     devices = f'{supply}\nSV1 = GasValve("SV1", volts="{volts}")'
     built = build(tmp_path, panel(devices, sheet))
-    # Main's first line is line 7, and an empty supply leaves an empty line.
-    line = 7 + len(f"{supply}\n".splitlines())
+    # Main's first line is line 6, and an empty supply leaves an empty line.
+    line = 6 + len(f"{supply}\n".splitlines())
     assert mismatches(built) == [(line, message, hint)]
     (found,) = [f for f in built.findings if f.code == "volts-mismatch"]
     assert found.level == "error"
@@ -378,7 +749,7 @@ def test_a_supply_input_is_checked_like_a_load(tmp_path: Path) -> None:
     built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(PWS1)"))
     assert mismatches(built) == [
         (
-            7,
+            6,
             "PWS1 is built for 100..240 VAC but is wired across 480 VAC from L1, L2 and L3",
             'change volts_in= to "480vac", or wire PWS1 across 100..240 VAC',
         )
@@ -417,23 +788,25 @@ def test_a_long_form_line_and_a_short_form_line_have_the_same_voltage() -> None:
     assert long.line == short.line
 
 
-@pytest.mark.parametrize("other", ["480y/277vac", "480vac"])
-def test_a_long_form_rail_gives_its_line_to_line_voltage(tmp_path: Path, other: str) -> None:
-    rails = f'L1 = Rail("L1", volts="480y/277vac")\nL2 = Rail("L2", volts="{other}")'
+@pytest.mark.parametrize(
+    ("volts", "to_neutral"), [("480y/277vac", ac(277)), ("480vac", None)], ids=["wye", "delta"]
+)
+def test_a_supply_gives_its_line_to_line_voltage_between_two_lines(
+    tmp_path: Path, volts: str, to_neutral: Voltage | None
+) -> None:
+    rails = f'L1, L2 = Rail.supply("L1", "L2", volts="{volts}")'
     devices = 'SV1 = GasValve("SV1", volts="240vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)", rails))
     assert load(built, "SV1").volts == ac(480)
     assert built.point("L1").volts == ac(480)
-    assert built.rails[0].to_neutral == ac(277)
+    assert built.rails[0].to_neutral == to_neutral
     assert [m for _, m, _ in mismatches(built)] == [
         "SV1 is built for 240 VAC but is wired across 480 VAC from L1 and L2"
     ]
 
 
 def test_a_split_phase_rail_gives_240_between_lines_and_120_to_neutral(tmp_path: Path) -> None:
-    rails = (
-        'L1, L2 = (Rail(n, volts="120/240vac") for n in ("L1", "L2"))\nN = Rail("N", neutral=True)'
-    )
+    rails = 'L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")'
     devices = 'SV1 = GasValve("SV1", volts="240vac")\nSV2 = GasValve("SV2", volts="120vac")'
     sheet = "with power(L1, ret=L2): load(SV1)\nwith power(L1, ret=N): load(SV2)"
     built = build(tmp_path, panel(devices, sheet, rails))
@@ -514,7 +887,7 @@ def test_every_screw_of_a_supply_output_has_its_voltage(tmp_path: Path) -> None:
 def test_a_long_form_that_does_not_agree_is_a_rating_value(
     tmp_path: Path, text: str, message: str, hint: str
 ) -> None:
-    rails = f'L1 = Rail("L1", volts="{text}")'
+    rails = f'(L1,) = Rail.supply("L1", volts="{text}")'
     built = build(tmp_path, panel("pass", "pass", rails))
     (found,) = [f for f in built.findings if f.code == "rating-value"]
     assert (found.message, found.hint) == (message, hint)
@@ -574,7 +947,7 @@ SECONDARY_115 = (
 
 def three_phase(volts: str) -> str:
     """Return the rails L1, L2 and L3 at *volts*, such as "208vac"."""
-    return f'L1, L2, L3 = (Rail(n, volts="{volts}") for n in ("L1", "L2", "L3"))'
+    return f'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="{volts}")'
 
 
 @pytest.mark.parametrize(
@@ -719,7 +1092,8 @@ def test_each_clause_of_a_tolerance_hint_clears_the_error(
     [
         (
             "(0.15, 0.10)",
-            'if L1 is one phase of a wye, write volts="600y/347vac" on L1; otherwise ',
+            'if L1 is one phase of a wye, write volts="600y/347vac" in the Rail.supply() line that declares L1; '
+            "otherwise ",
         ),
         # 347 V ±2% can't take the swing of 347 V, so the rail advice would not clear the error.
         ("0.02", ""),
@@ -728,7 +1102,7 @@ def test_each_clause_of_a_tolerance_hint_clears_the_error(
 def test_the_rail_advice_comes_only_when_the_band_holds_the_load_number(
     tmp_path: Path, band: str, advice: str
 ) -> None:
-    rails = 'L1 = Rail("L1", volts="600vac")\nN = Rail("N", neutral=True)'
+    rails = 'L1, N = Rail.supply("L1", neutral="N", volts="600vac")'
     devices = f'SV1 = GasValve("SV1", volts="347vac", tolerance={band})'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     (hint,) = [found for _, _, found in mismatches(built)]

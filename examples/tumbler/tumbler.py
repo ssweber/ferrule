@@ -22,7 +22,7 @@ HMIP = Location("HMIPanel")
 MACH = Location("Tumbler")          # the machine: field devices and sheet 8's dashed box
 
 # ── Incoming supply ────────────────────────────────────────────────────
-L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))   # lands on TB1
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")   # lands on TB1
 PE = Rail("PE", earth=True)                          # protective earth
 
 # ── Devices, by where they are mounted ─────────────────────────────────

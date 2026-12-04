@@ -190,7 +190,10 @@ class BuiltRail:
     `voltage` is the voltage between two lines. It is None when the
     declaration gives none. `to_neutral` is the voltage from the line to the
     neutral, which only a long form such as "480y/277vac" gives. `neutral` is
-    True for the rail that `Rail("N", neutral=True)` declares.
+    True for the rail that `neutral=` of `Rail.supply()` names. `supply`
+    names the rails that the same `Rail.supply()` declares, lines first and
+    then the neutral. It is empty for a rail that `Rail.supply()` did not
+    declare.
     """
 
     name: str
@@ -200,6 +203,7 @@ class BuiltRail:
     line: int
     neutral: bool = False
     to_neutral: Voltage | None = None
+    supply: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

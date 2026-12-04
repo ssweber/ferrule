@@ -69,10 +69,11 @@ def rail_hint(
     if not holds(own, Voltage(own.low, own.low, ac=True, dc=False), band):
         return None
     load, rail = own.low, volts.low
+    supply = f"in the Rail.supply() line that declares {line}"
     if abs(load * math.sqrt(3) - rail) <= 0.01 * rail:
-        return f'if {line} is one phase of a wye, write volts="{rail:g}y/{load:g}vac" on {line}'
+        return f'if {line} is one phase of a wye, write volts="{rail:g}y/{load:g}vac" {supply}'
     if abs(load * 2 - rail) <= 0.01 * rail:
-        return f'if {line} is split phase, write volts="{load:g}/{rail:g}vac" on {line}'
+        return f'if {line} is split phase, write volts="{load:g}/{rail:g}vac" {supply}'
     return None
 
 
