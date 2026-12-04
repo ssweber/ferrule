@@ -163,7 +163,9 @@ class Connection:
     something else must connect the screw (screws.py). `a_at` and `b_at`
     are the terminals of a bank that the drawing names at each end, such as
     `X1:1.1`. They are None at an end that names no such terminal. The node
-    at that end is then the bank.
+    at that end is then the bank. `row_or` is the number of the outermost
+    `Or` that made the connection, or None if no `Or` made it. Each use of
+    an `Or` gets its own number.
     """
 
     kind: Kind
@@ -179,6 +181,7 @@ class Connection:
     screw: bool = False
     a_at: str | None = None
     b_at: str | None = None
+    row_or: int | None = None
 
 
 @dataclass(frozen=True)
@@ -395,6 +398,10 @@ class _Collector:
         self.loads: list[tuple[Endpoint, Element, Part, str | None]] = []
         # `runs` maps each place in a header to it and the places written beside it.
         self.runs: dict[int, list[Element]] = {}
+        # `row_or` is the number of the outermost `Or` being read, or None outside an `Or`.
+        # `or_count` is the last number given to an `Or`.
+        self.row_or: int | None = None
+        self.or_count = 0
         # `fed` holds the line-side nodes that a feed() lands on. When a feed() has
         # a mistake, it also holds every node that the author may have meant.
         # `unfed` lists the parts that a power() names and no feed() lands on.
@@ -557,6 +564,7 @@ class _Collector:
             screw,
             a_at=a_at,
             b_at=b_at,
+            row_or=self.row_or,
         )
         # A wire between two terminals of one bank joins no points.
         (self.out.loops if loop else self.out.connections).append(made)
@@ -1091,8 +1099,17 @@ class _Collector:
                 self.runs.setdefault(id(el), places)
 
     def _or(self, item: Or, lines: list[_Line]) -> list[_Line]:
+        # Every connection made inside an outermost `Or` gets that `Or`'s number. That
+        # includes the `Or`'s own join wires and the connections of any `Or` inside it.
+        outermost = self.row_or is None
+        if outermost:
+            self.or_count += 1
+            self.row_or = self.or_count
         ends = self._branches(item, lines)
-        return self._meet(item, ends) if ends else lines
+        lines = self._meet(item, ends) if ends else lines
+        if outermost:
+            self.row_or = None
+        return lines
 
     def _branches(self, item: Or, lines: list[_Line]) -> _Ends:
         """Return the ends of the branches of *item*, which `_meet` joins.

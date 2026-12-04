@@ -73,7 +73,7 @@ def or_ends(*branches: str) -> str:
 
 
 START_B2, SEAL_B1 = "And(START, TB.B2)", "And(M1.contact, TB.B1)"
-# Two paths from LS1:2 meet at the bank B, as they do in test_strips.py when the rows name TB.B.
+# Two branches of one Or meet at the bank B, as they do in test_strips.py when the rows name TB.B.
 OR_ENDS = {
     "or": or_ends(START_B2, SEAL_B1),
     "or, other order": or_ends(SEAL_B1, START_B2),
@@ -365,9 +365,8 @@ def test_a_jumpered_run_from_a_named_terminal(tmp_path: Path) -> None:
 @pytest.mark.parametrize("text", OR_ENDS.values(), ids=OR_ENDS)
 def test_an_or_whose_branches_end_on_one_bank(tmp_path: Path, text: str) -> None:
     _, built = build_any(tmp_path, text)
-    (meet,) = built.findings
-    assert meet.code == "paths-meet"
-    assert meet.message.startswith("2 paths from LS1:2 lead to TB:B")
+    # The branches of one Or meet on the bank, so there is no paths-meet warning.
+    assert built.findings == []
     # Each branch lands on its own terminal, and the line leaves from the first one.
     on_b = {(a, b) for a, b in ends(built) if "TB:B" in a + b}
     assert on_b == {("START:2", "TB:B2"), ("M1:2", "TB:B1"), ("TB:B1", "M1:A1")}

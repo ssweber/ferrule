@@ -106,6 +106,7 @@ from test_interlock import (
 )
 from test_paths_meet import JOINED as PATHS_JOINED
 from test_paths_meet import MEET_TEXTS as PATHS_MEET
+from test_paths_meet import ONE_OR as PATHS_ONE_OR
 from test_ret import BASIC as RET_BASIC
 from test_ret import JUMPERED as RET_JUMPERED
 from test_ret import NAMED as RET_NAMED
@@ -120,6 +121,7 @@ from test_screws import GOOD as SCREW_GOOD
 from test_screws import MISTAKE_TEXTS as SCREW_MISTAKES
 from test_strips import GOOD as STRIP_GOOD
 from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
+from test_strips import OR_END as STRIP_OR_END
 from test_strips import OR_MEET as STRIP_OR_MEET
 from test_strips import OR_POINTS as STRIP_OR
 from test_strips import OTHER_CIRCUIT as STRIP_OTHER
@@ -487,9 +489,11 @@ ORDERS = {
     "strip, or wire counts": STRIP_PASSED,
     **{f"strip, or wires, {name}": text for name, text in STRIP_SHARED.items()},
     **{f"strip, or meets, {name}": text for name, text in STRIP_OR_MEET.items()},
+    "strip, or meets, the end of the Or": STRIP_OR_END,
     **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
     **{f"paths, {name}": text for name, text in PATHS_MEET.items()},
     **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
+    **{f"one Or, {name}": text for name, text in PATHS_ONE_OR.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
     **{f"banks, {name}": text for name, text in BANKS_GOOD.items()},
     **{f"bank terminal, {name}": text for name, text in BANK_TERMINAL_GOOD.items()},
@@ -613,6 +617,27 @@ MEET_PAST_TERMINALS = {
             "a coil pinned to the place",
         )
     },
+    "paths, an Or and a row": [["LS1:2", "M1:53", "START:2"]],
+    "paths, an Or and a row that joins the place": [["M1:53", "START:2"]],
+    **{
+        f"paths, {name}": [["START2:2", "START:2", "TEST:2"]]
+        for name in ("another row's Or", "another row's Or through a terminal")
+    },
+    # The branches of one Or meet here. They get no warning, but their places still join points.
+    **{
+        f"one Or, {name}": [["M1:53", "START:2"]]
+        for name in (
+            "a terminal",
+            "a bank",
+            "two terminals of a bank",
+            "one terminal of a bank",
+            "banks that a comb joins",
+        )
+    },
+    "one Or, a nested Or": [["LS1:2", "M1:53", "START:2"]],
+    "one Or, an Or inside a branch": [["LS2:2", "M1:53", "START:2"]],
+    "one Or, a core": [["LS1:2", "LS2:2"]],
+    "one Or, branches that start at points": [["LS1:2", "LS2:2"]],
 }
 
 
