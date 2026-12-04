@@ -25,6 +25,7 @@ from importlib.metadata import version
 
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
+from ferrule.data import tolerance as tolerance_of
 from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, Terminals
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
@@ -109,6 +110,8 @@ __all__ = [
     "VA",
     "Amps",
     "HP",
+    # a tolerance from the data files: Load(..., tolerance=tolerance_of("motor"))
+    "tolerance_of",
     # what a device type's check(view) method reads and returns
     "DeviceView",
     "PartView",

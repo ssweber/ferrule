@@ -19,7 +19,7 @@ from test_strips import build_any
 import ferrule
 from ferrule import HP, VA, Amps, Device, Load, Return, Through, Watts
 from ferrule.built import BuiltProject
-from ferrule.quantities import Quantity, Voltage, number, shown, voltage
+from ferrule.quantities import Quantity, Tolerance, Voltage, number, shown, voltage
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 # How a finding shows 10**400, a whole number too large to be a float.
@@ -403,13 +403,9 @@ def test_a_rail_keeps_its_voltage(tmp_path: Path) -> None:
         (
             '"240..100vac"',
             "volts='240..100vac' is not a voltage",
-            'write a voltage above 0, with the low end first, such as "100..240vac"',
+            'write the low end first: "100..240vac"',
         ),
-        (
-            '"0vdc"',
-            "volts='0vdc' is not a voltage",
-            'write a voltage above 0, with the low end first, such as "100..240vac"',
-        ),
+        ('"0vdc"', "volts='0vdc' is not a voltage", "write each voltage above 0"),
         (
             "10**400",
             f"volts={BIG} is not a voltage",
@@ -533,9 +529,16 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         ("PE", None, 26),
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
+    # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
+    coil = [(("coil",), "tolerance", Tolerance(0.15, 0.10))]
+    windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
     assert {tag: shown for tag, shown in listed.items() if shown} == {
         "PWS1": [(("input",), "volts", ac(480)), (("pos", "neg"), "volts", dc(24))],
         "T1": [(("primary",), "volts", ac(480)), (("x1", "x2"), "volts", ac(24))],
+        "C1": coil,
+        "C2": coil,
+        "MTR1": windings,
+        "MTR2": windings,
     }
     data = built.as_dict()
     assert data["rails"][0]["voltage"] == {"low": 480, "high": 480, "ac": True, "dc": False}

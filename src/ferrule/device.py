@@ -73,7 +73,18 @@ from ferrule.project import (
     part_name,
     py_name,
 )
-from ferrule.quantities import KEYWORDS, NUMBERS, Kind, Value, Voltage, accepted, parse, shown
+from ferrule.quantities import (
+    KEYWORDS,
+    NUMBERS,
+    Kind,
+    Value,
+    Voltage,
+    Wrong,
+    accepted,
+    parse,
+    shown,
+)
+from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
     from ferrule.declare import Places
@@ -95,7 +106,7 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
     "feed": (),
     "power": (("Source",), ("Through",)),
 }
-_BASE_FIELDS = ("tag", "description", "part", "fitted", "leads", *KEYWORDS)
+_BASE_FIELDS = ("tag", "description", "part", "fitted", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
 
 
@@ -389,6 +400,10 @@ class Device:
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
     "neg", are a supply's output pair.
+
+    `tolerance=` describes the parts that `volts=` describes. It replaces
+    the tolerance that the type gives those parts. On a type that takes no
+    `volts=`, it is a `rating-keyword` finding.
     """
 
     tag: str
@@ -404,6 +419,7 @@ class Device:
     fla: float | None = None
     amps: float | None = None
     volts: str | None = None
+    tolerance: float | tuple[float, float] | None = None
 
     takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
     terminals: ClassVar[tuple[PinLike, ...]] = ()
@@ -556,19 +572,18 @@ class Device:
         """
         given = self.option(name)
         read = self._read[name] if name in self._read else parse(name, given)
-        if not isinstance(read, Voltage):
-            problem = "is not a voltage"
+        if isinstance(read, Wrong):
+            # The reader's own message, such as for a long form like "480y/277vac".
+            message = read.message
+        elif not isinstance(read, Voltage):
+            message = f"{name}={shown(given)} is not a voltage"
         elif read.ac and not read.dc and read.low == read.high and read.low in taps:
             return taps[read.low]
         else:
-            problem = f"fits no tap of {type(self).__name__}"
+            message = f"{name}={shown(given)} fits no tap of {type(self).__name__}"
         allowed = " or ".join(f'"{volts:g}vac"' for volts in taps)
         raise OptionError(
-            "option-value",
-            where(),
-            f"{name}={shown(given)} {problem}",
-            f"give {name} {allowed}",
-            token=f"{name}=",
+            "option-value", where(), message, f"give {name} {allowed}", token=f"{name}="
         )
 
     # ── rows ────────────────────────────────────────────────────────────
@@ -1119,10 +1134,23 @@ def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]
         read = accepted(device._read[name], at) if name in device._read else None
         if read is not None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
+    # The drawing's tolerance= replaces the type's on the parts that volts= describes.
+    replaced: tuple[str, ...] = ()
+    if device.tolerance is not None:
+        if "volts" not in cls.takes:
+            current().report(
+                "rating-keyword",
+                site(at, f"{cls.__name__} takes no tolerance=", "tolerance="),
+                hint="remove tolerance=",
+            )
+        elif read := accepted(read_tolerance("tolerance", device.tolerance), at):
+            replaced = tuple(cls.takes["volts"][1:])
+            found.append(Value(replaced, "tolerance", read, at.file, at.line, "tolerance"))
     for key, part in parts.items():
         line = part.at or at
         for kind, quantity in part.stated.items():
-            found.append(Value((key,), kind, quantity, line.file, line.line))
+            if not (kind == "tolerance" and key in replaced):
+                found.append(Value((key,), kind, quantity, line.file, line.line))
     return found
 
 

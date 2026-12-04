@@ -76,7 +76,7 @@ from collections import Counter, deque
 from collections.abc import Container, Iterator, Mapping, Set
 from dataclasses import dataclass, field, replace
 from itertools import islice
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.chain import Chain, chain
 from ferrule.connect import (
@@ -96,6 +96,9 @@ from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, UnusedDecl
 from ferrule.screws import Screws, UnfedScrew, without_screws
 from ferrule.terminals import Picks, pick
+
+if TYPE_CHECKING:
+    from ferrule.volts import Voltages
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 _DIGITS = "0123456789"
@@ -349,6 +352,8 @@ class Model:
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
     chains that the build made from full screws (chain.py).
+    `voltages` holds the voltages that `volts.voltages()` works out the first
+    time a check or the build asks for them. It is None until then.
     """
 
     project: RecordedProject
@@ -376,6 +381,7 @@ class Model:
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
     chains: list[Chain] = field(default_factory=list)
+    voltages: Voltages | None = None
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

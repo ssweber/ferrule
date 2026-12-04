@@ -1,0 +1,891 @@
+"""The voltage at each point, the voltage across each load, its current, and `volts-mismatch`.
+
+Every voltage and draw in these drawings is made up, except Tumbler's, which its drawing prints.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from test_resolve import reverse
+
+import ferrule
+from ferrule.built import BuiltLoad, BuiltProject
+from ferrule.quantities import (
+    RailVoltage,
+    Tolerance,
+    Voltage,
+    Watts,
+    rail_voltage,
+    tolerance,
+    voltage,
+)
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+RAILS = (
+    'L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))\n'
+    'N = Rail("N", neutral=True)'
+)
+DC = (
+    'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+    'DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")'
+)
+AC = (
+    'T1 = Transformer("T1", primary="480vac", secondary="24vac")\n'
+    'AC_A, AC_B = T1.x1("24vac-A"), T1.x2("24vac-B")'
+)
+
+
+def panel(devices: str, sheet: str, rails: str = RAILS) -> str:
+    """Return a drawing with *rails*, *devices* in Main, and *sheet* in S."""
+    return (
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        'MAIN = Location("Main")\n'
+        f"{rails}\n"
+        "with MAIN:\n"
+        + "".join(f"    {line}\n" for line in devices.splitlines())
+        + 'with Sheet("S"):\n'
+        + "".join(f"    {line}\n" for line in sheet.splitlines())
+    )
+
+
+def build(tmp_path: Path, text: str) -> BuiltProject:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return ferrule.build(ferrule.record(path))
+
+
+def load(built: BuiltProject, device: str) -> BuiltLoad:
+    return next(x for x in built.loads if x.device == device)
+
+
+def seen(built: BuiltProject, device: str) -> tuple[Voltage | None, tuple[str, ...], float | None]:
+    """Return the voltage across *device*'s load, where it comes from, and its amps."""
+    found = load(built, device)
+    return found.volts, found.supplies, found.amps
+
+
+def mismatches(built: BuiltProject) -> list[tuple[int, str, str]]:
+    """Return each `volts-mismatch` as (line, message, hint)."""
+    return [(f.where.line, f.message, f.hint) for f in built.findings if f.code == "volts-mismatch"]
+
+
+def ac(volts: float) -> Voltage:
+    return Voltage(volts, volts, ac=True, dc=False)
+
+
+def dc(volts: float) -> Voltage:
+    return Voltage(volts, volts, ac=False, dc=True)
+
+
+# ── The voltage across a load, and its current ──────────────────────────
+
+
+def test_a_dc_load_between_plus_and_minus_has_the_supply_voltage(tmp_path: Path) -> None:
+    devices = f'{DC}\nSV1 = GasValve("SV1", watts=12, volts="24vdc")'
+    built = build(tmp_path, panel(devices, "with power(DC_24V, ret=DC_0V): load(SV1)"))
+    assert load(built, "SV1") == BuiltLoad(
+        "SV1", "coil", {"1": "PWS1:+", "2": "PWS1:-"}, dc(24), ("PWS1",), Watts(12), 0.5
+    )
+    # The minus side traces to the supply too.
+    assert {p.name: (p.volts, p.supplies) for p in built.points if p.name in ("24vdc", "0vdc")} == {
+        "24vdc": (dc(24), ("PWS1",)),
+        "0vdc": (dc(24), ("PWS1",)),
+    }
+    assert mismatches(built) == []
+
+
+def test_an_ac_load_between_two_phases_has_the_line_to_line_voltage(tmp_path: Path) -> None:
+    devices = 'SV1 = GasValve("SV1", va=48, volts="480vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)"))
+    found = load(built, "SV1")
+    assert (found.volts, found.supplies) == (ac(480), ("L1", "L2"))
+    assert found.amps == pytest.approx(0.1)
+    assert mismatches(built) == []
+
+
+def test_a_three_phase_load_has_the_line_to_line_voltage(tmp_path: Path) -> None:
+    devices = 'MTR1 = Motor("MTR1", fla=7.6, volts="480vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(MTR1)"))
+    assert seen(built, "MTR1") == (ac(480), ("L1", "L2", "L3"), 7.6)
+
+
+def test_a_coil_across_two_reversing_motor_leads_is_single_phase(tmp_path: Path) -> None:
+    # C1 runs the motor forward and C2 in reverse, so lead U carries L1 or L3.
+    devices = (
+        'C1 = Contactor("C1").unused("coil")\n'
+        'C2 = Contactor("C2").unused("coil")\n'
+        'MTR1 = Motor("MTR1", fla=7.6, volts="480vac")\n'
+        'BK1 = ControlRelay("BK1", va=48, volts="480vac").unused("contact")'
+    )
+    sheet = (
+        "with power(L1, L2, L3):\n"
+        "    with wire(C1) as (U, V, W): load(MTR1)\n"
+        "with power(L3, L2, L1):\n"
+        "    with wire(C2): load(MTR1)\n"
+        "with power(U, ret=V): load(BK1)"
+    )
+    built = build(tmp_path, panel(devices, sheet))
+    found = load(built, "BK1")
+    assert found.volts == ac(480)
+    assert found.amps == pytest.approx(48 / 480)
+    assert seen(built, "MTR1") == (ac(480), ("L1", "L2", "L3"), 7.6)
+    assert mismatches(built) == []
+
+
+THREE_PIN = (
+    "from dataclasses import dataclass\n"
+    "@dataclass(kw_only=True)\n"
+    "class Heater(Device):\n"
+    '    takes = {"va": ("draw", "elements"), "volts": ("volts", "elements")}\n'
+    '    elements = Load("1", "2", "3")\n'
+)
+
+
+def test_a_three_phase_load_draws_va_over_v_times_root_3(tmp_path: Path) -> None:
+    devices = 'HTR1 = Heater("HTR1", va=4800, volts="480vac")'
+    text = panel(devices, "with power(L1, L2, L3): load(HTR1)", f"{THREE_PIN}{RAILS}")
+    found = load(build(tmp_path, text), "HTR1")
+    assert (found.volts, found.supplies) == (ac(480), ("L1", "L2", "L3"))
+    assert found.amps == pytest.approx(4800 / (480 * 3**0.5))
+
+
+@pytest.mark.parametrize(
+    ("lines", "line", "volts", "across"),
+    [
+        # The long form states the voltage to neutral, even with three lines.
+        (("L1", "L2", "L3"), "480y/277vac", "277vac", ac(277)),
+        # One short-form line gives the voltage as written (decisions #117).
+        (("L1",), "120vac", "120vac", ac(120)),
+    ],
+)
+def test_a_load_between_a_phase_and_the_neutral_has_the_voltage_to_neutral(
+    tmp_path: Path, lines: tuple[str, ...], line: str, volts: str, across: Voltage
+) -> None:
+    rails = "".join(f'{n} = Rail("{n}", volts="{line}")\n' for n in lines)
+    rails += 'N = Rail("N", neutral=True)'
+    devices = f'SV1 = GasValve("SV1", va=12, volts="{volts}")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    assert seen(built, "SV1") == (across, ("L1", "N"), pytest.approx(12 / across.low))
+    assert (built.point("N").volts, built.point("N").supplies) == (None, ("N",))
+    assert mismatches(built) == []
+
+
+def test_two_separate_120v_sources_each_give_their_valve_120v(tmp_path: Path) -> None:
+    # The utility gives L and N. A UPS gives UL and UN. Nothing ties the two together.
+    rails = (
+        'L = Rail("L", volts="120vac")\nN = Rail("N", neutral=True)\n'
+        'UL = Rail("UL", volts="120vac")\nUN = Rail("UN", neutral=True)'
+    )
+    devices = (
+        'SV1 = GasValve("SV1", va=12, volts="120vac")\nSV2 = GasValve("SV2", va=24, volts="120vac")'
+    )
+    sheet = "with power(L, ret=N): load(SV1)\nwith power(UL, ret=UN): load(SV2)"
+    built = build(tmp_path, panel(devices, sheet, rails))
+    assert seen(built, "SV1") == (ac(120), ("L", "N"), pytest.approx(0.1))
+    assert seen(built, "SV2") == (ac(120), ("UL", "UN"), pytest.approx(0.2))
+    assert built.findings == []
+
+
+@pytest.mark.parametrize(
+    ("line", "load", "advice"),
+    [
+        # 347 × √3 is about 600, so the load's own number fits a wye.
+        ("600vac", "347vac", 'if L1 is one phase of a wye, write volts="600y/347vac" on L1; '),
+        ("480vac", "277vac", 'if L1 is one phase of a wye, write volts="480y/277vac" on L1; '),
+        # 120 × 2 is 240, so it fits split phase.
+        ("240vac", "120vac", 'if L1 is split phase, write volts="120/240vac" on L1; '),
+        # A part for AC and DC gets the same advice as a part for AC.
+        ("240vac", "120vac/dc", 'if L1 is split phase, write volts="120/240vac" on L1; '),
+        # 24 V fits neither, so the hint gives no advice on the rail.
+        ("480vac", "24vac", ""),
+    ],
+)
+def test_a_mismatch_from_a_short_form_line_to_neutral_puts_the_rail_advice_first(
+    tmp_path: Path, line: str, load: str, advice: str
+) -> None:
+    # A short form gives its own number from L1 to N.
+    rails = f'L1 = Rail("L1", volts="{line}")\nN = Rail("N", neutral=True)'
+    devices = f'SV1 = GasValve("SV1", volts="{load}")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    otherwise = "otherwise " if advice else ""
+    own, across = voltage("volts", load), voltage("volts", line)
+    assert mismatches(built) == [
+        (
+            7,
+            f"SV1 is built for {own} but is wired across {across} from L1 and N",
+            f'{advice}{otherwise}change volts= to "{line}", or wire SV1 across {own}',
+        )
+    ]
+
+
+def test_a_load_wired_to_the_neutral_with_the_wrong_voltage_is_an_error(tmp_path: Path) -> None:
+    rails = 'L1 = Rail("L1", volts="480y/277vac")\nN = Rail("N", neutral=True)'
+    devices = 'SV1 = GasValve("SV1", volts="480vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    assert [m for _, m, _ in mismatches(built)] == [
+        "SV1 is built for 480 VAC but is wired across 277 VAC from L1 and N"
+    ]
+
+
+def test_a_rail_that_is_not_declared_neutral_gives_no_voltage_to_a_line(tmp_path: Path) -> None:
+    rails = 'L1 = Rail("L1", volts="480y/277vac")\nN = Rail("N")'
+    devices = 'SV1 = GasValve("SV1", va=48, volts="120vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    assert seen(built, "SV1") == (None, (), None)
+    assert mismatches(built) == []
+
+
+@pytest.mark.parametrize(
+    ("rail", "message", "hint"),
+    [
+        (
+            'Rail("N", neutral=True, volts="277vac")',
+            "a neutral rail has no voltage",
+            "remove volts=",
+        ),
+        (
+            'Rail("N", neutral=True, earth=True)',
+            "a rail can't be both earth and neutral",
+            "remove one of them",
+        ),
+    ],
+)
+def test_a_neutral_rail_with_a_voltage_or_earth_is_a_rating_value(
+    tmp_path: Path, rail: str, message: str, hint: str
+) -> None:
+    rails = f'L1 = Rail("L1", volts="480y/277vac")\nN = {rail}'
+    devices = 'SV1 = GasValve("SV1", volts="277vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    assert [(f.message, f.hint) for f in built.findings if f.code == "rating-value"] == [
+        (message, hint)
+    ]
+    assert mismatches(built) == []
+
+
+def test_a_load_beyond_a_contact_and_a_terminal_gets_the_voltage_of_its_source(
+    tmp_path: Path,
+) -> None:
+    devices = (
+        f"{DC}\n"
+        'LS1 = LimitSwitch("LS1")\n'
+        'TB = Strip("TB", [Terminals(2)])\n'
+        'SV1 = GasValve("SV1", watts=6, volts="24vdc")'
+    )
+    sheet = 'with power(DC_24V, ret=DC_0V):\n    with wire(LS1("1"), TB[1]): load(SV1)'
+    built = build(tmp_path, panel(devices, sheet))
+    assert built.point("1").volts == dc(24)
+    assert built.point("1").supplies == ("PWS1",)
+    assert seen(built, "SV1") == (dc(24), ("PWS1",), 0.25)
+
+
+def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
+    devices = (
+        f"{DC}\n"
+        'PRS1 = Prox3W("PRS1", ma=15, volts="10..30vdc").pin(Return, DC_0V)\n'
+        'R9 = ControlRelay("R9").unused("contact")'
+    )
+    sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PRS1): load(R9)"
+    built = build(tmp_path, panel(devices, sheet))
+    assert seen(built, "PRS1") == (dc(24), ("PWS1",), 0.015)
+    # The voltage is measured from BN to BU, which no part of the prox holds.
+    assert load(built, "PRS1").points == {"BN": "PWS1:+", "BK": "PRS1:BK", "BU": "PWS1:-"}
+    assert mismatches(built) == []
+
+
+def test_watts_on_ac_give_no_current(tmp_path: Path) -> None:
+    devices = 'SV1 = GasValve("SV1", watts=48, volts="480vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)"))
+    assert load(built, "SV1").amps is None
+
+
+def test_the_output_of_a_device_that_is_not_a_supply_has_no_voltage(tmp_path: Path) -> None:
+    devices = (
+        f'{AC}\nR3 = IgnitionControl("R3").unused("call")\nSV1 = GasValve("SV1", volts="24vdc")'
+    )
+    built = build(tmp_path, panel(devices, 'with power(R3.valve("8"), ret=AC_B): load(SV1)'))
+    assert built.point("8").volts is None
+    assert load(built, "SV1").volts is None
+    assert mismatches(built) == []
+
+
+# ── volts-mismatch ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("supply", "sheet", "volts", "message", "hint"),
+    [
+        (
+            DC,
+            "with power(DC_24V, ret=DC_0V): load(SV1)",
+            "24vac",
+            "SV1 is built for 24 VAC but is wired across 24 VDC from PWS1",
+            'change volts= to "24vdc", or wire SV1 across 24 VAC',
+        ),
+        (
+            AC,
+            "with power(AC_A, ret=AC_B): load(SV1)",
+            "120vac",
+            "SV1 is built for 120 VAC but is wired across 24 VAC from T1",
+            'change volts= to "24vac", or wire SV1 across 120 VAC',
+        ),
+        (
+            "",
+            "with power(L1, ret=L3): load(SV1)",
+            "100..240vac",
+            "SV1 is built for 100..240 VAC but is wired across 480 VAC from L1 and L3",
+            'change volts= to "480vac", or wire SV1 across 100..240 VAC',
+        ),
+    ],
+    ids=["ac-on-dc", "number", "outside-range"],
+)
+def test_a_load_built_for_another_voltage_is_an_error(
+    tmp_path: Path, supply: str, sheet: str, volts: str, message: str, hint: str
+) -> None:
+    devices = f'{supply}\nSV1 = GasValve("SV1", volts="{volts}")'
+    built = build(tmp_path, panel(devices, sheet))
+    # Main's first line is line 7, and an empty supply leaves an empty line.
+    line = 7 + len(f"{supply}\n".splitlines())
+    assert mismatches(built) == [(line, message, hint)]
+    (found,) = [f for f in built.findings if f.code == "volts-mismatch"]
+    assert found.level == "error"
+
+
+@pytest.mark.parametrize(
+    ("supply", "sheet", "volts"),
+    [
+        (DC, "with power(DC_24V, ret=DC_0V): load(R9)", "20..30vdc"),
+        (DC, "with power(DC_24V, ret=DC_0V): load(R9)", "24vac/dc"),
+        (AC, "with power(AC_A, ret=AC_B): load(R9)", "24vac/dc"),
+    ],
+    ids=["inside-range", "vac/dc-on-dc", "vac/dc-on-ac"],
+)
+def test_a_load_whose_voltage_holds_the_supply_is_not_reported(
+    tmp_path: Path, supply: str, sheet: str, volts: str
+) -> None:
+    devices = f'{supply}\nR9 = ControlRelay("R9", volts="{volts}").unused("contact")'
+    built = build(tmp_path, panel(devices, sheet))
+    assert load(built, "R9").volts is not None
+    assert mismatches(built) == []
+
+
+def test_a_supply_input_is_checked_like_a_load(tmp_path: Path) -> None:
+    devices = 'PWS1 = PowerSupply("PWS1", volts_in="100..240vac").unused("pos", "neg")'
+    built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(PWS1)"))
+    assert mismatches(built) == [
+        (
+            7,
+            "PWS1 is built for 100..240 VAC but is wired across 480 VAC from L1, L2 and L3",
+            'change volts_in= to "480vac", or wire PWS1 across 100..240 VAC',
+        )
+    ]
+
+
+# ── The long form of a rail's voltage ───────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "to_neutral"),
+    [
+        ("480Y/277 VAC", 480, 277),
+        ("208y/120vac", 208, 120),
+        ("120/240vac", 240, 120),
+        # A slash with two numbers √3 apart is a wye, in either order.
+        ("480/277vac", 480, 277),
+        ("277/480vac", 480, 277),
+        ("120/208vac", 208, 120),
+        ("208/120vac", 208, 120),
+    ],
+)
+def test_a_long_form_gives_a_line_voltage_and_a_voltage_to_neutral(
+    text: str, line: float, to_neutral: float
+) -> None:
+    assert rail_voltage("volts", text) == RailVoltage(ac(line), ac(to_neutral))
+
+
+def test_a_short_form_on_a_rail_gives_one_voltage() -> None:
+    assert rail_voltage("volts", "480vac") == RailVoltage(ac(480))
+
+
+def test_a_long_form_line_and_a_short_form_line_have_the_same_voltage() -> None:
+    long, short = rail_voltage("volts", "480y/277vac"), rail_voltage("volts", "480vac")
+    assert isinstance(long, RailVoltage) and isinstance(short, RailVoltage)
+    assert long.line == short.line
+
+
+@pytest.mark.parametrize("other", ["480y/277vac", "480vac"])
+def test_a_long_form_rail_gives_its_line_to_line_voltage(tmp_path: Path, other: str) -> None:
+    rails = f'L1 = Rail("L1", volts="480y/277vac")\nL2 = Rail("L2", volts="{other}")'
+    devices = 'SV1 = GasValve("SV1", volts="240vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)", rails))
+    assert load(built, "SV1").volts == ac(480)
+    assert built.point("L1").volts == ac(480)
+    assert built.rails[0].to_neutral == ac(277)
+    assert [m for _, m, _ in mismatches(built)] == [
+        "SV1 is built for 240 VAC but is wired across 480 VAC from L1 and L2"
+    ]
+
+
+def test_a_split_phase_rail_gives_240_between_lines_and_120_to_neutral(tmp_path: Path) -> None:
+    rails = (
+        'L1, L2 = (Rail(n, volts="120/240vac") for n in ("L1", "L2"))\nN = Rail("N", neutral=True)'
+    )
+    devices = 'SV1 = GasValve("SV1", volts="240vac")\nSV2 = GasValve("SV2", volts="120vac")'
+    sheet = "with power(L1, ret=L2): load(SV1)\nwith power(L1, ret=N): load(SV2)"
+    built = build(tmp_path, panel(devices, sheet, rails))
+    assert seen(built, "SV1") == (ac(240), ("L1", "L2"), None)
+    assert seen(built, "SV2") == (ac(120), ("L1", "N"), None)
+    assert mismatches(built) == []
+
+
+def test_every_screw_of_a_supply_output_has_its_voltage(tmp_path: Path) -> None:
+    types = (
+        "from dataclasses import dataclass\n"
+        "@dataclass(kw_only=True)\n"
+        "class Psp(Device):\n"
+        '    takes = {"volts_out": ("volts", "pos", "neg")}\n'
+        "    volts_out: str | None = None\n"
+        '    pos = Source("+V1")\n'
+        '    pos2 = Source("+V2")\n'
+        '    neg = Source("-V1", minus=True)\n'
+        '    plus = Joins("+V1", "+V2")\n'
+    )
+    devices = 'PS1 = Psp("PS1", volts_out="24vdc")\nSV1 = GasValve("SV1", watts=12, volts="24vdc")'
+    sheet = 'with power(PS1["+V2"], ret=PS1.neg): load(SV1)'
+    built = build(tmp_path, panel(devices, sheet, f"{types}{RAILS}"))
+    assert seen(built, "SV1") == (dc(24), ("PS1",), 0.5)
+
+
+@pytest.mark.parametrize(
+    ("text", "message", "hint"),
+    [
+        # Each hint keeps one written number, so either choice gives a real voltage.
+        (
+            "480y/300vac",
+            "volts='480y/300vac' does not agree: 300 V times √3 is 520 V, not 480 V",
+            'write "480y/277vac" if the lines are 480 V apart, '
+            'or "520y/300vac" if each line is 300 V to neutral',
+        ),
+        (
+            "480/300vac",
+            "volts='480/300vac' is neither a wye nor split phase: 480 V is not 300 V times √3 "
+            "or times 2",
+            'write "480y/277vac" if the lines are 480 V apart, '
+            'or "520y/300vac" if each line is 300 V to neutral',
+        ),
+        (
+            "120/250vac",
+            "volts='120/250vac' is neither a wye nor split phase: 250 V is not 120 V times √3 "
+            "or times 2",
+            'write "250vac" and declare no neutral, '
+            "or write the two voltages that the supply's nameplate gives",
+        ),
+        # Drawings write a high-leg delta this way, so it is not split phase.
+        (
+            "240/120vac",
+            "volts='240/120vac' puts the higher voltage first, "
+            "which is how drawings write a high-leg delta",
+            "a high-leg delta isn't supported yet; "
+            'write "240vac" and declare no neutral, or "120/240vac" only if this is split phase',
+        ),
+        ("0/240vac", "volts='0/240vac' is not a voltage", "write each voltage above 0"),
+        # The numbers agree in the other order, so the hint swaps them.
+        (
+            "277y/480vac",
+            "volts='277y/480vac' does not agree: 480 V times √3 is 831 V, not 277 V",
+            'write "480y/277vac"',
+        ),
+        (
+            "347y/600vac",
+            "volts='347y/600vac' does not agree: 600 V times √3 is 1039 V, not 347 V",
+            'write "600y/347vac"',
+        ),
+        (
+            "2400y/4160vac",
+            "volts='2400y/4160vac' does not agree: 4160 V times √3 is 7205 V, not 2400 V",
+            'write "4160y/2400vac"',
+        ),
+    ],
+)
+def test_a_long_form_that_does_not_agree_is_a_rating_value(
+    tmp_path: Path, text: str, message: str, hint: str
+) -> None:
+    rails = f'L1 = Rail("L1", volts="{text}")'
+    built = build(tmp_path, panel("pass", "pass", rails))
+    (found,) = [f for f in built.findings if f.code == "rating-value"]
+    assert (found.message, found.hint) == (message, hint)
+    assert (built.rails[0].voltage, built.rails[0].to_neutral) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "to_neutral"),
+    [
+        ("480y/277vac", "480", "277"),
+        ("120/240vac", "240", "120"),
+        ("277/480vac", "480", "277"),
+    ],
+)
+def test_a_long_form_on_a_part_is_a_rating_value(
+    tmp_path: Path, text: str, line: str, to_neutral: str
+) -> None:
+    devices = f'SV1 = GasValve("SV1", volts="{text}")'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)"))
+    (found,) = [f for f in built.findings if f.code == "rating-value"]
+    assert found.message == (
+        f"volts='{text}' gives a line and a neutral voltage, and only a rail has both"
+    )
+    assert found.hint == (
+        f'write the one voltage that the part is built for: "{line}vac" between lines, '
+        f'or "{to_neutral}vac" from a line to neutral'
+    )
+
+
+def test_a_long_form_on_a_transformer_tap_stops_the_run_with_the_long_form_message(
+    tmp_path: Path,
+) -> None:
+    devices = 'T1 = Transformer("T1", primary="480y/277vac", secondary="24vac")'
+    path = tmp_path / "panel.py"
+    path.write_text(panel(devices, "pass"), encoding="utf-8")
+    with pytest.raises(ferrule.OptionError) as caught:
+        ferrule.record(path)
+    found = caught.value.finding
+    assert (found.code, found.message) == (
+        "option-value",
+        "primary='480y/277vac' gives a line and a neutral voltage, and only a rail has both",
+    )
+
+
+def test_a_voltage_with_two_units_is_not_a_split_phase_form() -> None:
+    assert voltage("volts", "24vac/dc") == Voltage(24, 24, ac=True, dc=True)
+
+
+# ── Tolerance ───────────────────────────────────────────────────────────
+
+MOTOR_ROW = "with power(L1, L2, L3): load(MTR1)"
+SECONDARY_115 = (
+    'T1 = Transformer("T1", primary="480vac", secondary="115vac")\n'
+    'X1, X2 = T1.x1("115vac-A"), T1.x2("115vac-B")'
+)
+
+
+def three_phase(volts: str) -> str:
+    """Return the rails L1, L2 and L3 at *volts*, such as "208vac"."""
+    return f'L1, L2, L3 = (Rail(n, volts="{volts}") for n in ("L1", "L2", "L3"))'
+
+
+@pytest.mark.parametrize(
+    ("rail", "motor"),
+    [
+        ("480vac", 'volts="460vac"'),
+        ("208vac", 'volts="208..230vac"'),
+        ("480vac", 'volts="460vac", tolerance=(0.05, 0.10)'),
+    ],
+    ids=["460-on-480", "dual-rated-on-208", "drawing-tolerance"],
+)
+def test_a_motor_within_its_tolerance_is_not_reported(
+    tmp_path: Path, rail: str, motor: str
+) -> None:
+    devices = f'MTR1 = Motor("MTR1", {motor})'
+    built = build(tmp_path, panel(devices, MOTOR_ROW, three_phase(rail)))
+    assert load(built, "MTR1").volts == ac(float(rail.removesuffix("vac")))
+    assert mismatches(built) == []
+
+
+@pytest.mark.parametrize(
+    ("rail", "motor", "message"),
+    [
+        (
+            "208vac",
+            'volts="230vac"',
+            "MTR1 is built for 230 VAC ±10% (207..253 V) "
+            "but is wired across 208 VAC ±5% (197.6..218.4 V) from L1, L2 and L3",
+        ),
+        (
+            "480vac",
+            'volts="460vac", tolerance=0',
+            "MTR1 is built for 460 VAC but is wired across 480 VAC from L1, L2 and L3",
+        ),
+        (
+            "480vac",
+            'volts="460vac", tolerance=0.04',
+            "MTR1 is built for 460 VAC ±4% (441.6..478.4 V) "
+            "but is wired across 480 VAC ±5% (456..504 V) from L1, L2 and L3",
+        ),
+    ],
+    ids=["230-on-208", "exact", "narrow"],
+)
+def test_a_motor_outside_its_tolerance_is_an_error(
+    tmp_path: Path, rail: str, motor: str, message: str
+) -> None:
+    devices = f'MTR1 = Motor("MTR1", {motor})'
+    built = build(tmp_path, panel(devices, MOTOR_ROW, three_phase(rail)))
+    assert [found for _, found, _ in mismatches(built)] == [message]
+
+
+def three_phase_load(device: str, rail: str, volts: str, band: str | None) -> str:
+    """Return a drawing with one *device* load between L1 and L2 of a three-phase *rail*."""
+    tag = "MTR1" if device == "Motor" else "SV1"
+    given = "" if band is None else f", tolerance={band}"
+    row = MOTOR_ROW if device == "Motor" else "with power(L1, ret=L2): load(SV1)"
+    return panel(f'{tag} = {device}("{tag}", volts="{volts}"{given})', row, three_phase(rail))
+
+
+def follow(clause: str, rail: str, volts: str, band: str | None) -> tuple[str, str, str | None]:
+    """Return the rail, the load's volts= and its tolerance= after doing what *clause* says."""
+    if found := re.fullmatch(r'change volts= to "(.+?)"(?: and write tolerance=(.+))?', clause):
+        return rail, found[1], found[2] or band
+    if found := re.fullmatch(r"wire \w+ across (.+)", clause):
+        return found[1].replace(" ", "").lower(), volts, band
+    if found := re.fullmatch(r"write tolerance=(\(.+?\)|[\d.]+) (?:if|to) .+", clause):
+        return rail, volts, found[1]
+    raise AssertionError(f"no way to follow {clause!r}")
+
+
+@pytest.mark.parametrize(
+    ("device", "rail", "volts", "band", "hint"),
+    [
+        # The band is too narrow for the ±5% swing, even at the part's own voltage.
+        (
+            "Motor",
+            "480vac",
+            "480vac",
+            "(0, 0.10)",
+            "write tolerance=(0.05, 0.1) if MTR1's datasheet allows it, "
+            "or write tolerance=0 to compare the stated voltages only",
+        ),
+        (
+            "GasValve",
+            "120vac",
+            "120vac",
+            "0.02",
+            "write tolerance=0.05 if SV1's datasheet allows it, "
+            "or write tolerance=0 to compare the stated voltages only",
+        ),
+        # ±4% can't hold 456..504 V at any voltage, so the new voltage needs a tolerance too.
+        (
+            "Motor",
+            "480vac",
+            "460vac",
+            "0.04",
+            'change volts= to "480vac" and write tolerance=0.05, '
+            "or write tolerance=(0.04, 0.1) if MTR1's datasheet allows it",
+        ),
+        (
+            "Motor",
+            "208vac",
+            "230vac",
+            None,
+            'change volts= to "208vac", or wire MTR1 across 230 VAC, '
+            "or write tolerance=(0.15, 0.1) if MTR1's datasheet allows it",
+        ),
+        # The hint offers a wide tolerance, because the datasheet decides.
+        (
+            "GasValve",
+            "600vac",
+            "347vac",
+            "0.02",
+            'change volts= to "600vac" and write tolerance=0.05, '
+            "or write tolerance=(0.02, 0.82) if SV1's datasheet allows it",
+        ),
+        # +2000% is more than tolerance= accepts, so the hint offers no tolerance.
+        (
+            "GasValve",
+            "480vac",
+            "24vac",
+            "0.02",
+            'change volts= to "480vac" and write tolerance=0.05',
+        ),
+    ],
+    ids=["480-narrow-minus", "120-narrow", "460-narrow", "230-on-208", "347-on-600", "24-on-480"],
+)
+def test_each_clause_of_a_tolerance_hint_clears_the_error(
+    tmp_path: Path, device: str, rail: str, volts: str, band: str | None, hint: str
+) -> None:
+    built = build(tmp_path, three_phase_load(device, rail, volts, band))
+    assert [found for _, _, found in mismatches(built)] == [hint]
+    for clause in hint.split(", or "):
+        followed = follow(clause, rail, volts, band)
+        # No clause asks for what the drawing already says.
+        assert followed != (rail, volts, band), clause
+        assert mismatches(build(tmp_path, three_phase_load(device, *followed))) == [], clause
+
+
+@pytest.mark.parametrize(
+    ("band", "advice"),
+    [
+        (
+            "(0.15, 0.10)",
+            'if L1 is one phase of a wye, write volts="600y/347vac" on L1; otherwise ',
+        ),
+        # 347 V ±2% can't take the swing of 347 V, so the rail advice would not clear the error.
+        ("0.02", ""),
+    ],
+)
+def test_the_rail_advice_comes_only_when_the_band_holds_the_load_number(
+    tmp_path: Path, band: str, advice: str
+) -> None:
+    rails = 'L1 = Rail("L1", volts="600vac")\nN = Rail("N", neutral=True)'
+    devices = f'SV1 = GasValve("SV1", volts="347vac", tolerance={band})'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
+    (hint,) = [found for _, _, found in mismatches(built)]
+    assert hint.startswith(f'{advice}change volts= to "600vac"')
+
+
+def test_a_contactor_coil_for_120v_runs_on_a_115v_secondary(tmp_path: Path) -> None:
+    devices = f'{SECONDARY_115}\nC1 = Contactor("C1", volts="120vac").unused("poles")'
+    built = build(tmp_path, panel(devices, "with power(X1, ret=X2): load(C1)"))
+    assert load(built, "C1").volts == ac(115)
+    assert mismatches(built) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "found"),
+    [
+        ("", ["SV1 is built for 120 VAC but is wired across 115 VAC from T1"]),
+        (", tolerance=(0.15, 0.10)", []),
+    ],
+    ids=["exact-by-default", "drawing-tolerance"],
+)
+def test_a_load_whose_type_gives_no_tolerance_is_exact(
+    tmp_path: Path, given: str, found: list[str]
+) -> None:
+    devices = f'{SECONDARY_115}\nSV1 = GasValve("SV1", volts="120vac"{given})'
+    built = build(tmp_path, panel(devices, "with power(X1, ret=X2): load(SV1)"))
+    assert [message for _, message, _ in mismatches(built)] == found
+
+
+@pytest.mark.parametrize(
+    ("volts", "found"),
+    [
+        ("25vdc", []),
+        (
+            "26vdc",
+            ["SV1 is built for 26 VDC ±5% (24.7..27.3 V) but is wired across 24 VDC from PWS1"],
+        ),
+    ],
+)
+def test_a_dc_supply_does_not_swing(tmp_path: Path, volts: str, found: list[str]) -> None:
+    devices = f'{DC}\nSV1 = GasValve("SV1", volts="{volts}", tolerance=0.05)'
+    built = build(tmp_path, panel(devices, "with power(DC_24V, ret=DC_0V): load(SV1)"))
+    assert [message for _, message, _ in mismatches(built)] == found
+
+
+def test_the_drawing_tolerance_replaces_the_type_tolerance(tmp_path: Path) -> None:
+    devices = 'MTR1 = Motor("MTR1", volts="460vac", tolerance=(0.2, 0.05))'
+    built = build(tmp_path, panel(devices, MOTOR_ROW))
+    (device,) = [d for d in built.devices if d.tag == "MTR1"]
+    assert [(v.parts, v.quantity, v.keyword) for v in device.values if v.kind == "tolerance"] == [
+        (("windings",), Tolerance(0.2, 0.05), "tolerance")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("given", "read"),
+    [
+        (0.10, Tolerance(0.10, 0.10)),
+        ((0.15, 0.10), Tolerance(0.15, 0.10)),
+        (0, Tolerance(0, 0)),
+        ((0, 1), Tolerance(0, 1)),
+    ],
+)
+def test_a_tolerance_reads_into_minus_and_plus(given: object, read: Tolerance) -> None:
+    assert tolerance("tolerance", given) == read
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [
+        ("-0.1", "-0.1"),
+        ("1.5", "1.5"),
+        ('"0.1"', "'0.1'"),
+        ("(0.1,)", "(0.1,)"),
+        ("[0.1, 0.1]", "[0.1, 0.1]"),
+        ("True", "True"),
+        ("(0.1, 0.2, 0.3)", "(0.1, 0.2, 0.3)"),
+        ("(0.1, -1)", "(0.1, -1)"),
+    ],
+)
+def test_a_wrong_tolerance_is_a_rating_value(tmp_path: Path, given: str, shown: str) -> None:
+    devices = f'SV1 = GasValve("SV1", volts="24vac", tolerance={given})'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)"))
+    (found,) = [f for f in built.findings if f.code == "rating-value"]
+    assert (found.message, found.hint) == (
+        f"tolerance={shown} is not a tolerance",
+        "write a fraction from 0 to 1, such as tolerance=0.10 for ±10%, "
+        "or tolerance=(0.15, 0.10) for -15% and +10%",
+    )
+    (device,) = built.devices
+    assert [v for v in device.values if v.kind == "tolerance"] == []
+
+
+def test_a_tolerance_on_a_type_that_takes_no_volts_is_a_rating_keyword(tmp_path: Path) -> None:
+    built = build(tmp_path, panel('LS1 = LimitSwitch("LS1", tolerance=0.1).unused()', "pass"))
+    (found,) = [f for f in built.findings if f.code == "rating-keyword"]
+    assert (found.message, found.hint) == ("LimitSwitch takes no tolerance=", "remove tolerance=")
+
+
+# ── Order ───────────────────────────────────────────────────────────────
+
+
+def test_the_order_of_rows_and_declarations_changes_no_voltage(tmp_path: Path) -> None:
+    devices = [
+        DC,
+        AC,
+        'LS1 = LimitSwitch("LS1")',
+        'SV1 = GasValve("SV1", watts=12, volts="24vac")',
+        'R9 = ControlRelay("R9", va=6, volts="24vac").unused("contact")',
+    ]
+    rows = [
+        "with power(DC_24V, ret=DC_0V):\n    with wire(LS1): load(SV1)",
+        "with power(AC_A, ret=AC_B): load(R9)",
+        "with power(L1, L2): load(T1)",
+    ]
+
+    def facts(built: BuiltProject) -> tuple[object, ...]:
+        # A point's id is its first pin in declaration order, so its pins name it here.
+        points = sorted((sorted(p.pins), p.supplies, str(p.volts)) for p in built.points)
+        loads = sorted((x.device, x.part, str(x.volts), x.supplies, x.amps) for x in built.loads)
+        return (
+            points,
+            loads,
+            sorted(f.message for f in built.findings if f.code == "volts-mismatch"),
+        )
+
+    forward = build(tmp_path, panel("\n".join(devices), "\n".join(rows)))
+    backward = build(tmp_path, panel("\n".join([AC, DC, *devices[:1:-1]]), "\n".join(rows[::-1])))
+    path = tmp_path / "panel.py"
+    reversed_rows = ferrule.build(reverse(ferrule.record(path)))
+    assert facts(forward) == facts(backward) == facts(reversed_rows)
+    assert (
+        mismatches(forward)[0][1] == "SV1 is built for 24 VAC but is wired across 24 VDC from PWS1"
+    )
+    assert load(forward, "R9").amps == pytest.approx(0.25)
+
+
+# ── Tumbler ─────────────────────────────────────────────────────────────
+
+
+def test_tumbler_shows_the_voltage_of_each_supply_on_its_points() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    volts = {p.name: (str(p.volts), p.supplies) for p in built.points if p.name}
+    pws1 = ("24 VDC", ("PWS1",))
+    t1 = ("24 VAC", ("T1",))
+    for name in ("24vdc", "0vdc", "20", "1", "2", "3", "4", "5", "6", "9", "10", "11", "12", "16"):
+        assert volts[name] == pws1, name
+    for name in ("24vac-A", "24vac-B", "13", "14", "15", "17", "18", "24", "25", "26", "27"):
+        assert volts[name] == t1, name
+    # MTR2's row swaps L2 and L3, so L8 is on L3 and L9 on L2.
+    for n, line in enumerate(("L1", "L2", "L3", "L1", "L3", "L2", "L1", "L2", "L3"), start=4):
+        assert volts[f"L{n}"] == ("480 VAC", (line,)), n
+    # R3's valve output is not a supply with a stated voltage, nor is the thermocouple.
+    assert volts["8"] == volts["21"] == volts["22"] == volts["PE"] == ("None", ())
+    assert {x.device: str(x.volts) for x in built.loads if x.device in ("C1", "HMI1", "SV1")} == {
+        "C1": "24 VAC",
+        "HMI1": "24 VDC",
+        "SV1": "None",
+    }
+    assert mismatches(built) == []

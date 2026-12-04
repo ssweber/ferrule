@@ -32,6 +32,7 @@ from ferrule import (
     check_interlock,
     finding,
     site,
+    tolerance_of,
 )
 
 __all__ = [
@@ -184,6 +185,9 @@ class Contactor(Device):
     An overload plugs onto the load side, a motor protector links onto the
     line side, and a coil suppressor fits across A1 and A2. A mechanical
     interlock clips into the side socket. That socket has no pins.
+
+    The coil may run 15 % below or 10 % above `volts=`. That number is in
+    the "contactor-coil" row of the tolerances data file, with its source.
     """
 
     contactor = True
@@ -191,7 +195,9 @@ class Contactor(Device):
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
 
-    coil = Load("A1", Return("A2"), symbol="coil", default=True)
+    coil = Load(
+        "A1", Return("A2"), symbol="coil", default=True, tolerance=tolerance_of("contactor-coil")
+    )
     poles = Through(*_THREE_POLES, symbol="power_contact", default=True)
     line = Attach("1L1", "3L2", "5L3", kind="iec-3p-line")
     load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
@@ -282,6 +288,8 @@ class Motor(Device):
     """A three-phase motor, with an optional speed switch (MTR1, MTR2).
 
     `hp=` is the motor's size, and `fla=` is its full-load current in amps.
+    The windings may run 10 % below or above `volts=`. That number is in
+    the "motor" row of the tolerances data file, with its source.
     """
 
     takes = {
@@ -291,7 +299,7 @@ class Motor(Device):
     }
     speed_switch: Literal["NO"] | None = None
 
-    windings = Load("U", "V", "W", symbol="motor", default=True)
+    windings = Load("U", "V", "W", symbol="motor", default=True, tolerance=tolerance_of("motor"))
     earth = Earth("E")
 
     def define(self) -> dict[str, Decl]:
