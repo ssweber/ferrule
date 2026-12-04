@@ -31,7 +31,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
-from ferrule.quantities import Voltage, Wrong, accepted, rail_voltage
+from ferrule.quantities import Voltage, accepted, shown, supply_voltage
 
 
 class Project:
@@ -112,60 +112,137 @@ class Location:
 class Rail:
     """A named point with no location: an incoming line, a neutral or protective earth.
 
-    `earth=True` declares an earth rail: earth pins land on it, and supplies
-    are bonded to it. `neutral=True` declares the neutral of the incoming
-    lines. `volts=` gives the voltage of an incoming line, as in
-    `Rail("L1", volts="480vac")`. The rail keeps the voltage between two
-    lines as `voltage`. It keeps the voltage from a line to the neutral as
-    `to_neutral`. Only a long form, such as "480y/277vac" or "120/240vac",
-    gives that one. These are `rating-value` findings:
+    `Rail("PE", earth=True)` declares an earth rail: earth pins land on it,
+    and supplies are bonded to it. `Rail("L1")` declares a rail with no
+    voltage. `Rail.supply()` declares the lines of one supply and its
+    neutral, with their voltage.
 
-    - a voltage that doesn't parse, or a long form whose numbers don't agree;
-    - a voltage on an earth rail or a neutral rail;
-    - a rail that is both earth and neutral.
+    A line keeps the voltage between two lines of its supply as `voltage`,
+    and the voltage from a line to the neutral as `to_neutral`. Only a long
+    form, such as "480y/277vac" or "120/240vac", sets `to_neutral`. On a
+    supply with one line, the build reads a short form as the voltage to the
+    neutral too (`volts.to_neutral()`). `supply_names` names the rails of
+    the supply, lines first and then the neutral. It is empty on a rail
+    that `Rail.supply()` did not declare.
 
-    After a finding, the rail has no voltage. A rail that is both earth and
-    neutral stays an earth rail.
+    On `Rail()`, `volts=` and `neutral=True` give one `rail-supply`
+    finding, because only `Rail.supply()` states a voltage or a neutral.
+    `earth=` and `neutral=` that are not a bool are `rating-value`
+    findings, and so is a voltage on an earth rail. `_rail_call()` lists
+    these findings, and each hint is fixed text. After a finding, the rail
+    has no voltage and is not a neutral. It is an earth rail only when
+    `earth=True`. A name that is not a non-empty str is a `rail-name`
+    finding (`_declare()`).
     """
 
     def __init__(
-        self, name: str, *, earth: bool = False, neutral: bool = False, volts: str | None = None
+        self, name: str, *, earth: bool = False, neutral: bool = False, volts: object = None
     ) -> None:
-        self.name = name
+        at = where()
+        project = current()
+        for code, token, label, hint in _rail_call(earth, neutral, volts):
+            project.report(code, site(at, label, token), hint=hint)
+        earth = earth is True
+        self._declare(name, "earth" if earth else "rail", at, earth=earth)
+
+    def _declare(
+        self, given: object, role: str, at: Where, *, earth: bool = False, lines: Sequence[str] = ()
+    ) -> None:
+        """Set up the rail named *given* and add it to the project.
+
+        *role* is "rail", "earth", "line" or "neutral", and picks the fixed
+        hint when the name is wrong. A name that is not a non-empty str is a
+        `rail-name` finding, and the rail gets a stand-in name in angle
+        brackets. *lines* are the names of the lines of the neutral's own
+        supply.
+        """
+        project = current()
         self.earth = earth
-        self.neutral = neutral and not earth
-        self.where = where()
+        self.neutral = role == "neutral"
+        self.where = at
         self.voltage: Voltage | None = None
         self.to_neutral: Voltage | None = None
-        if earth and neutral:
-            wrong = Wrong(
-                "a rail can't be both earth and neutral", "remove one of them", "neutral="
-            )
-            accepted(wrong, self.where)
-        if (earth or neutral) and volts is not None:
-            kind = "an earth rail" if earth else "a neutral rail"
-            accepted(Wrong(f"{kind} has no voltage", "remove volts=", "volts="), self.where)
-        elif volts is not None:
-            read = accepted(rail_voltage("volts", volts), self.where)
-            if read is not None:
-                self.voltage, self.to_neutral = read.line, read.neutral
-        project = current()
+        self.supply_names: tuple[str, ...] = ()
+        if isinstance(given, str) and given.strip():
+            self.name = given
+        else:
+            self.name = f"<{shown(given)}>"
+            hints = {
+                "rail": 'give the rail a name in quotes, such as Rail("L1")',
+                "earth": 'give the rail a name in quotes, such as Rail("PE", earth=True)',
+                "line": 'give each line a name in quotes, such as Rail.supply("L1", "L2", '
+                'volts="480vac")',
+                "neutral": 'give the neutral a name in quotes, such as neutral="N"',
+            }
+            token = "neutral=" if role == "neutral" else '""' if given == "" else shown(given)
+            label = f"{shown(given)} is not a rail name"
+            project.report("rail-name", site(at, label, token), hint=hints[role])
+            project.rails.append(self)
+            return
         for other in project.rails:
-            if other.name == name:
+            if other.name == self.name:
+                token = f'"{self.name}"'
+                if role == "neutral" and self.name in lines:
+                    project.report(
+                        "duplicate-tag",
+                        site(at, "the neutral has the name of a line", "neutral="),
+                        hint="give the neutral a name that no line of its supply has",
+                    )
+                    break
                 project.report(
                     "duplicate-tag",
-                    site(self.where, token=f'"{name}"'),
-                    site(other.where, token=f'"{name}"'),
-                    problem=f"The rail {name} is declared twice.",
+                    site(at, token=token),
+                    site(other.where, token=token),
+                    problem=f"The rail {self.name} is declared twice.",
                     hint="declare each rail once, and use the same name everywhere",
                 )
                 break
         project.rails.append(self)
 
+    @classmethod
+    def supply(
+        cls, *lines: str, neutral: str | None = None, volts: object = None
+    ) -> tuple[Rail, ...]:
+        """Declare the rails of one supply, and return them: the lines, then the neutral.
+
+        `L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N",
+        volts="208y/120vac")`. `volts=` is the voltage between two lines,
+        and a long form also gives the voltage from a line to the neutral
+        (`supply_voltage()`). With one line, a short form is the voltage to
+        the neutral too. A load sees a voltage only between rails of one
+        supply. A voltage that doesn't fit the supply is a `rating-value`
+        finding, and the lines then have no voltage. A supply with no lines
+        is a `rail-supply` finding. A name that is not a non-empty str is a
+        `rail-name` finding. A name used twice is a `duplicate-tag` finding.
+        """
+        at = where()
+        rails = []
+        for given in lines:
+            rails.append(cls.__new__(cls))
+            rails[-1]._declare(given, "line", at)
+        if neutral is not None:
+            names = [rail.name for rail in rails]
+            rails.append(cls.__new__(cls))
+            rails[-1]._declare(neutral, "neutral", at, lines=names)
+        names = tuple(rail.name for rail in rails)
+        for rail in rails:
+            rail.supply_names = names
+        if not lines:
+            current().report(
+                "rail-supply",
+                site(at, "a supply with no lines"),
+                hint='name each line before neutral=, as in Rail.supply("L", neutral="N", '
+                'volts="120vac")',
+            )
+            return tuple(rails)
+        read = accepted(supply_voltage(volts, len(lines), neutral is not None), at)
+        if read is not None:
+            for rail in rails[: len(lines)]:
+                rail.voltage, rail.to_neutral = read.line, read.neutral
+        return tuple(rails)
+
     def __repr__(self) -> str:
-        if self.earth:
-            return f"Rail({self.name!r}, earth=True)"
-        return f"Rail({self.name!r}, neutral=True)" if self.neutral else f"Rail({self.name!r})"
+        return f"Rail({self.name!r}, earth=True)" if self.earth else f"Rail({self.name!r})"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)
@@ -174,6 +251,47 @@ class Rail:
     def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
+
+
+SUPPLY_HINT = (
+    "remove volts= and neutral= from Rail(), and state the supply's voltage and neutral "
+    'with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", '
+    'volts="480y/277vac")'
+)
+"""The fixed hint of `rail-supply` on `Rail()`. Its example builds with no finding."""
+
+
+def _rail_call(earth: object, neutral: object, volts: object) -> list[tuple[str, str, str, str]]:
+    """Return a finding for each wrong keyword of `Rail(...)`, as (code, token, label, hint).
+
+    `earth=` and `neutral=` that are not a bool are `rating-value`
+    findings. On an earth rail, `volts=` is a `rating-value` finding and
+    `neutral=True` is a `rail-supply` finding, and each hint says to remove
+    the keyword. On any other rail, `volts=` and `neutral=True` give one
+    `rail-supply` finding with `SUPPLY_HINT`. No hint is built from the
+    values in the call.
+    """
+    found = []
+    if not isinstance(earth, bool):
+        hint = "write earth=True" if earth else "remove earth="
+        found.append(("rating-value", "earth=", f"earth={shown(earth)} is not a bool", hint))
+    if not isinstance(neutral, bool):
+        label = f"neutral={shown(neutral)} is not a bool"
+        found.append(("rating-value", "neutral=", label, "remove neutral="))
+        neutral = False
+    if earth:
+        if volts is not None:
+            found.append(
+                ("rating-value", "volts=", "an earth rail has no voltage", "remove volts=")
+            )
+        if neutral:
+            label = "an earth rail is not a neutral"
+            found.append(("rail-supply", "neutral=", label, "remove neutral="))
+    elif volts is not None or neutral:
+        token = "volts=" if volts is not None else "neutral="
+        label = "only Rail.supply states a voltage or a neutral"
+        found.append(("rail-supply", token, label, SUPPLY_HINT))
+    return found
 
 
 WIRES = 2

@@ -198,7 +198,7 @@ def test_milliamps_are_checked_after_they_become_amps(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("devices", "rails", "message"),
     [
-        ("", f'P = Rail("P", volts={HUGE})', f"volts={HUGE_SHOWN} is not a voltage"),
+        ("", f'(P,) = Rail.supply("P", volts={HUGE})', f"volts={HUGE_SHOWN} is not a voltage"),
         (f'D1 = GasValve("D1", va={HUGE})', "", f"va={HUGE_SHOWN} is too large"),
         (f'D1 = GasValve("D1", volts={HUGE})', "", f"volts={HUGE_SHOWN} is not a voltage"),
         (
@@ -387,10 +387,10 @@ def test_a_voltage_is_parsed_once_from_its_text(text: str, parsed: Voltage) -> N
 
 
 def test_a_rail_keeps_its_voltage(tmp_path: Path) -> None:
-    rails = 'P, N = Rail("P", volts="480vac"), Rail("N")'
+    rails = '(P,) = Rail.supply("P", volts="480vac")\nN = Rail("N")'
     _, built = build_any(tmp_path, drawing("", rails=rails))
     shown = {(r.name, r.voltage, r.line) for r in built.rails}
-    assert shown == {("P", ac(480), 6), ("N", None, 6)}
+    assert shown == {("P", ac(480), 6), ("N", None, 7)}
 
 
 @pytest.mark.parametrize(
@@ -423,7 +423,7 @@ def test_a_rail_keeps_its_voltage(tmp_path: Path) -> None:
 def test_a_wrong_rail_voltage_is_a_finding(
     tmp_path: Path, given: str, message: str, hint: str
 ) -> None:
-    _, built = build_any(tmp_path, drawing("", rails=f'P = Rail("P", volts={given})'))
+    _, built = build_any(tmp_path, drawing("", rails=f'(P,) = Rail.supply("P", volts={given})'))
     (found,) = rating_findings(built)
     assert (found.code, found.message, found.hint) == ("rating-value", message, hint)
     assert caret_text(found) == f"volts={given}"

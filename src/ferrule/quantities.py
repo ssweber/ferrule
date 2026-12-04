@@ -372,6 +372,79 @@ def rail_voltage(name: str, given: object) -> RailVoltage | Wrong:
     )
 
 
+def supply_voltage(given: object, lines: int, neutral: bool) -> RailVoltage | Wrong:
+    """Read the `volts=` of a supply with *lines* lines, or say why it doesn't fit the supply.
+
+    *given* reads as `rail_voltage()` reads it. *neutral* is True when the
+    supply has a neutral. These are errors too:
+
+    - no voltage;
+    - "vac/dc" or a range, such as "100..240vac", because a supply gives
+      one voltage;
+    - a short form, such as "208vac", with a neutral and two or more AC
+      lines, because it doesn't give the voltage from a line to the
+      neutral. The hint works out a wye from the written number, and split
+      phase when there are two lines.
+    - split phase, such as "120/240vac", on three lines or more. Drawings
+      write a high-leg delta that way, and the build doesn't support one yet.
+    """
+    if given is None:
+        return Wrong(
+            "the supply states no voltage",
+            'write the voltage between its lines, such as volts="480vac"',
+            "",
+        )
+    read = rail_voltage("volts", given)
+    if isinstance(read, Wrong):
+        return read
+    line, written = read.line, f"volts={shown(given)}"
+    if line.ac and line.dc:
+        return Wrong(
+            f"{written} gives AC and DC, and a supply gives one of them",
+            f'write "{line.high:g}vac" or "{line.high:g}vdc"',
+            "volts=",
+        )
+    if line.low != line.high:
+        unit = "vac" if line.ac else "vdc"
+        return Wrong(
+            f"{written} is a range, and a supply gives one voltage",
+            f'write the voltage that the supply gives, such as "{line.high:g}{unit}"',
+            "volts=",
+        )
+    volts = line.low
+    if neutral and lines >= 2 and line.ac and read.neutral is None:
+        wye = wye_text(volts)
+        hint = (
+            f'write "{wye}" for a wye, or "{volts / 2:g}/{volts:g}vac" for split phase'
+            if lines == 2
+            else f'write "{wye}"'
+        )
+        message = f"{written} doesn't give the voltage from a line to the neutral"
+        return Wrong(message, hint, "volts=")
+    split = read.neutral is not None and abs(read.neutral.low * 2 - volts) <= 0.01 * volts
+    if split and lines >= 3:
+        return Wrong(
+            f"{written} is split phase, which has two lines, not {lines}",
+            f'a high-leg delta isn\'t supported yet; write "{volts:g}vac" and declare no neutral',
+            "volts=",
+        )
+    return read
+
+
+def wye_text(line: float) -> str:
+    """Return the wye form for *line* volts between lines, such as "208y/120vac".
+
+    The voltage to neutral has as few decimals as `rail_voltage()` needs to
+    accept it: 24 V between lines gives "24y/13.9vac".
+    """
+    to_neutral = line / math.sqrt(3)
+    for places in range(6):
+        rounded = round(to_neutral, places)
+        if abs(rounded * math.sqrt(3) - line) <= 0.01 * line:
+            return f"{line:g}y/{rounded:g}vac"
+    return f"{line:g}y/{to_neutral:g}vac"
+
+
 def _ac(volts: float) -> Voltage:
     """Return one AC voltage of *volts*."""
     return Voltage(volts, volts, ac=True, dc=False)

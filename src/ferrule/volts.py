@@ -2,8 +2,11 @@
 
 A point gets its voltage from the rails and supply outputs that feed it:
 
-- A rail's `volts=` is the voltage between any two lines (decisions #117).
-- A rail declared with `neutral=True` is the neutral of the lines.
+- The `volts=` of a `Rail.supply()` is the voltage between any two of its
+  lines (decisions #117, #119).
+- The rail that `neutral=` names is the neutral of that supply's lines.
+- Rails of two supplies have no voltage between them, even when the
+  supplies state the same voltage.
 - The two outputs of a supply, such as PWS1's + and -, have the voltage that
   the supply's options state between them.
 - A point that has no rail or supply output of its own gets them from each
@@ -38,7 +41,9 @@ class Feed:
     another line, or the voltage between a supply's two outputs. It is None
     only on a neutral. `to_neutral` is the line's voltage to the neutral when
     the rail states one. The two outputs of one supply have the same `pair`,
-    and `high` is True on the + output. A rail has no pair.
+    and `high` is True on the + output. A rail has no pair. `supply` names
+    the rails that one `Rail.supply()` declares, and is empty on a supply
+    output.
     """
 
     name: str
@@ -48,6 +53,7 @@ class Feed:
     high: bool = True
     neutral: bool = False
     to_neutral: Voltage | None = None
+    supply: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -125,9 +131,15 @@ def feeds(model: Model) -> dict[int, frozenset[Feed]]:
         for node in point.sources:
             rail = col.nodes[node].rail
             if rail is not None and (rail.voltage is not None or rail.neutral):
-                neutral, to_neutral = rail.neutral, rail.to_neutral
                 found.add(
-                    Feed(rail.name, node, rail.voltage, neutral=neutral, to_neutral=to_neutral)
+                    Feed(
+                        rail.name,
+                        node,
+                        rail.voltage,
+                        neutral=rail.neutral,
+                        to_neutral=rail.to_neutral,
+                        supply=rail.supply_names,
+                    )
                 )
             elif model.joined.get(node, node) in outputs:
                 found.add(outputs[model.joined.get(node, node)])
@@ -174,19 +186,20 @@ def between(a: Feed, b: Feed) -> Voltage | None:
     """Return the voltage between *a* and *b*, or None when the build can't tell it.
 
     - The two outputs of one supply have the supply's voltage between them.
-    - Two AC lines that state the same voltage have it between them.
-    - An AC line and the neutral have the line's voltage to neutral between them.
+    - Two AC lines of one `Rail.supply()` have its voltage between them.
+    - An AC line and the neutral of its own supply have the line's voltage
+      to neutral between them.
     """
     if a.pair is not None and a.pair == b.pair and a.high != b.high:
         return a.voltage
     if a.pair is not None or b.pair is not None or a.node == b.node:
         return None
+    if not a.supply or a.supply != b.supply:
+        return None
     line, other = (b, a) if a.neutral else (a, b)
     if line.voltage is None or not line.voltage.ac or line.voltage.dc:
         return None
-    if other.neutral:
-        return to_neutral(line)
-    return line.voltage if other.voltage == line.voltage else None
+    return to_neutral(line) if other.neutral else line.voltage
 
 
 def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:

@@ -427,7 +427,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 - **Voltages are text.** Every voltage is written the same way: a number or a range, then `vac`, `vdc` or `vac/dc`. Case and spaces don't matter.
 
   ```python
-  L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))
+  L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
   PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc")
   T1   = Transformer("T1", primary="480vac", secondary="24vac")
   SV1  = GasValve("SV1", va=12, volts="24vac")
@@ -436,14 +436,38 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
   - The recorder reads each one once, into a `Voltage` with a low end, a high end, and whether it is AC, DC or both.
   - Text that doesn't read is `rating-value`, and so is a bare number. The hint builds on what you wrote: for `"24v"` or `24` it is `write "24vac" or "24vdc"`.
-  - Only incoming rails need a voltage. An earth rail with one is `rating-value`.
-  - `N = Rail("N", neutral=True)` declares the neutral. A neutral has no voltage of its own, so giving it `volts=` is `rating-value`. So is a rail with both `earth=True` and `neutral=True`.
-  - A rail's voltage is line to line: `volts="480vac"` on L1, L2 and L3 means 480 V between any two of them (#117).
-  - With the short form, the same number is also the voltage from a line to the neutral, so `"120vac"` on L1 gives 120 V from L1 to N.
-  - A drawing doesn't say which rails belong to one supply. So the build treats any two AC lines with the same number as one supply, and gives that number between them. This is a known limit (#117). A later step, `Rail.supply`, will let a drawing say which rails go together.
+  - Only incoming rails need a voltage, and `Rail.supply()` is the only way to state one (#119). You declare the lines of one supply and its neutral in one call:
+
+    ```python
+    L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208y/120vac")  # wye
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")                       # delta, no neutral
+    L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")             # split phase
+    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")                         # one line, 120 V to UN
+    ```
+
+    - `Rail.supply()` returns the rails in the order that it names them: the lines, then the neutral. A supply with one line and no neutral returns one rail, so write `(L1,) = Rail.supply("L1", volts="480vac")`.
+    - `volts=` is the voltage between two lines of the supply: `"480vac"` means 480 V between any two of L1, L2 and L3 (#117).
+    - A load sees a voltage only between two rails of one supply. Rails of two supplies have no voltage between them, even when both supplies state the same number. If the utility gives L and N and a UPS gives UL and UN, a load from L to UL or to UN gets no voltage and no `volts-mismatch`.
+    - With one line, the short form is also the voltage from the line to the neutral: `"120vac"` gives 120 V from UL to UN.
+    - With a neutral and two or more lines, a short form is `rating-value`, because it doesn't give the voltage from a line to the neutral. The hint works out the long forms from the number you wrote. For two lines at `"208vac"`, it is `write "208y/120vac" for a wye, or "104/208vac" for split phase`. For three lines, it gives the wye alone. The voltage to neutral keeps a decimal when a whole number would not agree within 1%, as in `"24y/13.9vac"`.
+    - Split phase has two lines. `"120/240vac"` on three lines is `rating-value`, because drawings write a high-leg delta that way, and the build doesn't support one yet. The hint: `a high-leg delta isn't supported yet; write "240vac" and declare no neutral`.
+    - A supply gives one voltage. A range, such as `"100..240vac"`, and `"24vac/dc"` are `rating-value`. So is a supply with no `volts=`. After any of these findings, the supply's lines have no voltage.
+    - A supply with no lines is `rail-supply`. A name used twice, in one supply or in two, is `duplicate-tag`. A neutral with the name of one of its supply's lines is `duplicate-tag` too, and its hint is `give the neutral a name that no line of its supply has`.
+    - Every rail name must be text that isn't empty. A name such as `True`, `1`, `""`, another rail, or `neutral=True` is a `rail-name` error. The rail then gets a stand-in name in angle brackets, such as `<True>`, so the build still runs. The hint is fixed for each kind of rail:
+      - a line of `Rail.supply()`: `give each line a name in quotes, such as Rail.supply("L1", "L2", volts="480vac")`;
+      - a neutral: `give the neutral a name in quotes, such as neutral="N"`;
+      - an earth rail: `give the rail a name in quotes, such as Rail("PE", earth=True)`;
+      - any other `Rail()`: `give the rail a name in quotes, such as Rail("L1")`.
+    - `Rail.supply()` accepts a DC voltage, such as `"24vdc"`. Each point on a line of the supply shows that voltage. A load between two rails of a DC supply gets no voltage, because the build works out the voltage between AC lines only. For a DC supply in the panel, declare the supply as a device and state its voltage with its options, such as `volts_out="24vdc"`.
+  - `Rail("L1")` declares a rail with no voltage, and `Rail("PE", earth=True)` declares the earth rail. The hints on `Rail()` are fixed text, and none is built from the values in the call:
+    - `earth=` and `neutral=` take `True` or `False`. Any other value, a string included, is `rating-value`. The hint for `earth=` is `write earth=True` when the value is true, and `remove earth=` otherwise. The hint for `neutral=` is `remove neutral=`. The rail is an earth rail only when `earth=True`, but any true value picks the earth rail's hints for the other keywords, so they agree with `write earth=True`.
+    - On a rail that is not an earth rail, `volts=` or `neutral=True` gives one `rail-supply` error, even when the call has both. The hint is `remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")`. The example builds with no finding.
+    - So `Rail("L1", neutral="N", volts="120vac")` gets two findings: `rating-value` on `neutral=` and `rail-supply` on `volts=`. Both hints say to remove the keywords.
+    - An earth rail gets one finding for each wrong keyword: `volts=` is `rating-value` with the hint `remove volts=`, and `neutral=True` is `rail-supply` with the hint `remove neutral=`.
+    - After any of these findings, the rail has no voltage and is not a neutral.
   - When a load from a short-form line to N gets a `volts-mismatch`, the hint starts with advice for the rail. The advice uses the load's own number:
-    - A 347 V lamp on a 600 V line fits a wye, because 347 × √3 is about 600: `if L1 is one phase of a wye, write volts="600y/347vac" on L1`.
-    - A 120 V lamp on a 240 V line fits split phase, because 120 × 2 is 240: `if L1 is split phase, write volts="120/240vac" on L1`.
+    - A 347 V lamp on a 600 V line fits a wye, because 347 × √3 is about 600: `if L1 is one phase of a wye, write volts="600y/347vac" in the Rail.supply() line that declares L1`.
+    - A 120 V lamp on a 240 V line fits split phase, because 120 × 2 is 240: `if L1 is split phase, write volts="120/240vac" in the Rail.supply() line that declares L1`.
     - A load for AC and DC, such as `"120vac/dc"`, gets the same advice as a load for AC.
     - A load that fits neither, such as a 24 V valve on a 480 V line, gets only the usual hint.
   - Long forms give a lower voltage to the neutral. Only a rail takes them; on a part they are `rating-value`, and the hint gives both numbers to choose from.
@@ -562,7 +586,7 @@ Fourteen primitives, in four groups. A new device type is a combination of them,
 
 | Primitive | What it is | Lives on |
 | --- | --- | --- |
-| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail("L1", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, and a load's `volts=` (§4) | Points (rails), Transform outputs |
+| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail.supply("L1", "L2", "L3", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, and a load's `volts=` (§4) | Points (rails), Transform outputs |
 | Draw | What a load consumes: watts, VA or amps, plus inrush. Built so far: `draw=Watts(...)`, `VA(...)`, `Amps(...)` or `HP(...)`, and keywords such as `va=` (§4) | Load parts |
 | Rating | What something can carry: amps, volts, AWG range, SCCR. Built so far: `rating=Amps(...)` or `HP(...)`, and `amps=` (§4) | Through parts, groups, terminals, wire |
 
@@ -779,7 +803,7 @@ with power(DC_24V, ret=DC_0V):
     with wire(LS1("1"), TB[1]):  load(SV1)    # point 1 is 24 VDC from PWS1
 ```
 
-- A rail gives its own `volts=`. A supply or transformer gives the voltage of its output pair, such as PWS1's `volts_out="24vdc"`. A neutral rail gives no voltage, but the build still traces it.
+- A line gives the `volts=` of its `Rail.supply()`. A supply or transformer gives the voltage of its output pair, such as PWS1's `volts_out="24vdc"`. A neutral rail gives no voltage, but the build still traces it.
 - The voltage passes through wires, terminals and jumpers. It also passes through the poles of every Through part: contacts, fuses, breakers, overload heaters, PLC outputs and sensor paths. A contact passes it whether it is open or closed, so the build does not guess which contacts are closed.
 - It does not pass through a load, a transformer or a supply. A point fed by the output of any other device, such as R3's valve output on Tumbler, has no voltage.
 - A point with no voltage is not a finding.
@@ -788,9 +812,9 @@ with power(DC_24V, ret=DC_0V):
 **The voltage across a load.** A load sits between points, and its voltage is the voltage between them:
 
 - Between the two outputs of one supply, it is that supply's voltage: 24 VDC between 24vdc and 0vdc.
-- Between two AC lines that give the same line-to-line voltage, it is that voltage (#117). A motor across L1, L2 and L3 sees 480 VAC. L1 at `"480y/277vac"` and L2 at `"480vac"` also give 480 VAC.
-- Between an AC line and the neutral, it is the line's voltage to neutral (§4, #117). `"480y/277vac"` gives 277 VAC, `"120/240vac"` gives 120 VAC, and `"120vac"` gives 120 VAC.
-- Anything else gives no voltage. That includes a line and a rail that is not declared neutral.
+- Between two AC lines of one `Rail.supply()`, it is the supply's line-to-line voltage (#117, #119). A motor across L1, L2 and L3 sees 480 VAC.
+- Between an AC line and the neutral of its own supply, it is the line's voltage to neutral (§4, #117). `"480y/277vac"` gives 277 VAC, `"120/240vac"` gives 120 VAC, and `"120vac"` on a supply with one line gives 120 VAC.
+- Anything else gives no voltage. That includes rails of two supplies, even when both supplies state the same number, and a line and a rail that is not a supply's neutral.
 - When a part has no Return pin, such as a prox's path, the build also uses the device's Return pins that no other part has. So a prox sees the voltage between BN and BU.
 
 `BuiltProject.loads` lists every Load part, and every other part that has its own voltage or draw. Each entry has:
@@ -976,7 +1000,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Two sources on one point | Error | +24 VDC and 0 VDC joined through a terminal: a short. Minus outputs of supplies may share a point (next row) |
 | Supplies that share a minus | Info | `PWS2.pin("-", DC_0V)`, where DC_0V is PWS1's minus. A device type marks a minus output with `Source("-", minus=True)`. The code is `shared-minus` |
 | One supply on both sides of a load | Error, or a warning if a pin reaches a terminal | `with power(DC_24V, ret=DC_24V): load(R1)`: "R1 has 24vdc on both sides". Every pin that the Load or Transform part needs reaches the same supply point, through any contacts, fuses and other loads, and reaches no other. It is a warning if a pin reaches a terminal, a bank or a core before it reaches the supply, because that place may lead off the drawing. A terminal on the supply itself leaves it an error. The check skips a part that has only one pin, and a load on the earth rail. It also skips a part if one of its pins reaches a cable port, a part with one pin, an unresolved pin, an unconnected pin that has a finding, or an end of a left-out row. The code is `same-supply` |
-| Load built for another voltage | Error | `GasValve("SV1", volts="24vac")` between 24vdc and 0vdc: "SV1 is built for 24 VAC but is wired across 24 VDC from PWS1". Hint: change volts= to "24vdc", or wire SV1 across 24 VAC. A wrong number is the same error, and so is a voltage outside a range. The check reads the voltage across the part (§7). When the build can't tell that voltage, there is no finding. For a load from a short-form line to N, the hint starts with advice for the rail when the load's number fits a wye or split phase, as in `if L1 is one phase of a wye, write volts="480y/277vac" on L1` (§4). When the part has a tolerance, the message gives the range that the part takes. On AC, it also gives the range that the supply gives: "MTR1 is built for 230 VAC ±10% (207..253 V) but is wired across 208 VAC ±5% (197.6..218.4 V) from L1, L2 and L3". A DC supply does not swing, so the message gives its voltage alone: "SV1 is built for 26 VDC ±5% (24.7..27.3 V) but is wired across 24 VDC from PWS1". With a tolerance, the hint offers only changes that clear the error (§7). The code is `volts-mismatch` |
+| Load built for another voltage | Error | `GasValve("SV1", volts="24vac")` between 24vdc and 0vdc: "SV1 is built for 24 VAC but is wired across 24 VDC from PWS1". Hint: change volts= to "24vdc", or wire SV1 across 24 VAC. A wrong number is the same error, and so is a voltage outside a range. The check reads the voltage across the part (§7). When the build can't tell that voltage, there is no finding. For a load from a short-form line to N, the hint starts with advice for the rail when the load's number fits a wye or split phase, as in `if L1 is one phase of a wye, write volts="480y/277vac" in the Rail.supply() line that declares L1` (§4). When the part has a tolerance, the message gives the range that the part takes. On AC, it also gives the range that the supply gives: "MTR1 is built for 230 VAC ±10% (207..253 V) but is wired across 208 VAC ±5% (197.6..218.4 V) from L1, L2 and L3". A DC supply does not swing, so the message gives its voltage alone: "SV1 is built for 26 VDC ±5% (24.7..27.3 V) but is wired across 24 VDC from PWS1". With a tolerance, the hint offers only changes that clear the error (§7). The code is `volts-mismatch` |
 | Two circuits on one terminal, bank or core | Error | Two supplies feed one bank, or two circuits use `TB4[3]`. The build leaves out the rows and reports `rows-joined`. The next row is about switch paths from one wire |
 | Paths from one wire that meet at a terminal, bank or core | Warning | `2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux`. The build keeps the rows. The message lists the switch contacts and the terminals on each path. That list can show you a wrong terminal number, or a path that skips the stop button. There is one warning for each place. For each contact that feeds the place, it lists at most four paths. The hint says that an `Or` can state one circuit in one row. There is no warning when every row that reaches the place comes from one `Or`. Another row's `Or` that names a point on the place counts as a row that reaches it. A jumper row between two terminals of the place does not count as a row that reaches it. A comb does not either. The code is `paths-meet` (§2, decisions #99, #109) |
 | A terminal, bank or core that no row feeds | Error | `power(TB4[3])`, `ret=TB2.N` or `.pin(Return, TB2.N)`, and no row lands on it. Terminals that only feed each other are also this error. A ring through two or more parts in `wire` headers is not reported. There is no finding when a `power()`, `ret=` or `.pin()` names a terminal of that place that `.unused()` marks (§2). The code is `not-fed` |
@@ -988,7 +1012,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. `tolerance=` on a type that takes no `volts=` gets the hint `remove tolerance=`. The code is `rating-keyword` (§4) |
-| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. `earth=` or `neutral=` on `Rail()` that is not a bool, such as `neutral="N"`. A supply voltage that does not fit the supply: a range, `"24vac/dc"`, no `volts=`, a short form with a neutral and two or more lines, or split phase on three lines (§4). A tolerance that is not a number from 0 to 1, or a tuple of two of them, such as `tolerance=1.5` or `tolerance=[0.1, 0.1]`. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
@@ -1011,6 +1035,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Supply bonded to earth | Info | `PWS1.pin("-", PE)`: "0vdc is bonded to PE". Every wire keeps its name |
 | Earth pin off the earth rail | Error | `HMI1.pin(Earth, DC_0V)`: "earth pin on 0vdc". Hint: pin it to PE |
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
+| A voltage or a neutral outside `Rail.supply` | Error | `Rail("L1", volts="480vac")` or `Rail("N", neutral=True)`. A call gets one finding, even with both keywords. The hint is fixed text: `remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")`. A supply with no lines, such as `Rail.supply(neutral="N", volts="120vac")`, is the same error. The code is `rail-supply` (§4) |
+| A rail name that is not text | Error | `Rail(True)`, `Rail("")`, `Rail.supply("L1", 2, volts="480vac")` or `Rail.supply("L1", neutral=True, volts="120vac")`. The hint is fixed for each kind of rail, such as `Rail("L1")`, `Rail("PE", earth=True)` or `neutral="N"`. The code is `rail-name` (§4) |
 | Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |

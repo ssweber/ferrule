@@ -150,7 +150,16 @@ def built_project(model: Model) -> BuiltProject:
             )
         )
     rails = [
-        BuiltRail(r.name, r.earth, r.voltage, r.where.file, r.where.line, r.neutral, r.to_neutral)
+        BuiltRail(
+            r.name,
+            r.earth,
+            r.voltage,
+            r.where.file,
+            r.where.line,
+            r.neutral,
+            r.to_neutral,
+            r.supply_names,
+        )
         for r in project.rails
     ]
     terminals = [
