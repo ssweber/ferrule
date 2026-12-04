@@ -235,7 +235,7 @@ class Point:
         misused_point(self.name or "this point", "named point", None)
         return self
 
-    def __call__(self, labels: object) -> Point:
+    def __call__(self, *labels: object) -> Point:
         misused_point(self.name or "this point", "named point", labels)
         return self
 

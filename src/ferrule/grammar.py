@@ -29,6 +29,7 @@ from ferrule.device import (
     RefList,
     ScrewRef,
     family_members,
+    family_text,
     is_point,
     to_element,
 )
@@ -854,24 +855,16 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
 
 def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
     """Report a family of parts written without an index, such as `M1.aux` for two aux contacts."""
-    name = py_name(item.device.tag)
     keys = family_members(item.device, item.name)
-    members = [f"{name}.{key}" for key in keys]
     # The row names no part, so the family's pins are left to this finding.
     rec = item.device._rec
     for key in keys:
         owner, part = rec.names.get(key, (rec, key))
         project.covered += [(owner, pin) for pin in owner.parts[part].pin_names]
-    if len(members) > 4:
-        listed = f"{members[0]} to {members[-1]}"
-    else:
-        listed = " or ".join(
-            [", ".join(members[:-1]), members[-1]] if len(members) > 1 else members
-        )
     project.report(
         "bare-family",
-        site(at, f"{name}.{item.name} names {len(members)} parts"),
-        hint=f"name one of them: {listed}",
+        site(at, f"{py_name(item.device.tag)}.{item.name} names {len(keys)} parts"),
+        hint=f"name one of them: {family_text(item.device, item.name)}",
     )
 
 

@@ -139,7 +139,7 @@ class Rail:
         misused_point(self.name, "rail", None)
         return self
 
-    def __call__(self, labels: object) -> Rail:
+    def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
 
@@ -219,7 +219,7 @@ class TerminalRef(Ref):
     __slots__ = ()
     kind: ClassVar[str] = "terminal"
 
-    def __call__(self, labels: object) -> Ref:
+    def __call__(self, *labels: object) -> Ref:
         misused_point(self.text, self.kind, labels)
         return self
 
@@ -368,7 +368,7 @@ class Places:
     def _use(self, each: str = "") -> str:
         raise NotImplementedError
 
-    def __call__(self, labels: object) -> Self:
+    def __call__(self, *labels: object) -> Self:
         misused_point(py_name(self.tag), self._ref.kind, labels)
         return self
 

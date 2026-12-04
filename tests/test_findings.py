@@ -15,7 +15,7 @@ import pytest
 from test_build import caret_text
 
 import ferrule
-from ferrule import Finding
+from ferrule import Finding, UnknownName
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -89,6 +89,9 @@ TUMBLER_EDITS = [
     ("bad-item", 147, 147, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
     ("part-type", 147, 147, "load(SV1)", "Load(SV1)", "in a row, write load(SV1)"),
     ("label-empty", 92, 92, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
+    ("label-empty", 92, 92, 'OL1("L4,L5,L6")', "OL1()", "separated by commas"),
+    ("label-args", 92, 92, 'OL1("L4,L5,L6")', 'OL1("L4", "L5", "L6")', 'write "L4,L5,L6"'),
+    ("label-args", 116, 116, 'PLC1.y[1]("9")', 'PLC1.y[1]("9", 10)', 'write "9,10"'),
     ("duplicate-tag", 78, 78, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
     ("duplicate-tag", 55, 55, 'Strip("TB4",', 'Strip("TB3",', "its own tag"),
     ("duplicate-tag", 85, 85, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
@@ -124,6 +127,8 @@ TUMBLER_EDITS = [
     ("nc-point", 136, 136, "power(HORN,", "power(~HORN,", "remove the ~ and write HORN"),
     ("nc-point", 91, 91, "power(L1, L2, L3)", "power(~L1, L2, L3)", "write L1"),
     ("label-point", 91, 91, "power(L1, L2, L3)", 'power(L1("X"), L2, L3)', 'LS1("1")'),
+    ("label-point", 91, 91, "power(L1, L2, L3)", 'power(L1("X", "Y"), L2, L3)', 'LS1("1")'),
+    ("label-point", 141, 141, "TB4[1], LS3", 'TB4[1]("5", "6"), LS3', "write TB4[1]"),
     ("endpoint-count", 135, 135, "load(HMI1)", "load(HMI1, AS1)", "one load() for each"),
 ]
 
@@ -157,6 +162,49 @@ def test_tumbler_overload_listed_in_two_contactors() -> None:
     assert finding.message == "OL1 is fitted to C1 and C2, and it has one plug."
     assert finding.hint == "list OL1 in one fitted= only"
     assert [frame.where.line for frame in finding.frames] == [39, 38]
+
+
+@pytest.mark.parametrize(
+    ("line", "old", "new", "caret", "hint"),
+    [
+        (
+            92,
+            'OL1("L4,L5,L6")',
+            'OL1("L4", "L5", "L6")',
+            'OL1("L4", "L5", "L6")',
+            'write "L4,L5,L6"',
+        ),
+        (
+            98,
+            '"L10,L11,L12"',
+            '"L10", "L11", "L12"',
+            'CB1("L10", "L11", "L12")',
+            'write "L10,L11,L12"',
+        ),
+        # A blank argument is left out of the hint and of the numbers.
+        (109, 'LS1("1")', 'LS1("1", "")', 'LS1("1", "")', 'write "1"'),
+    ],
+)
+def test_separate_wire_numbers_leave_one_finding(
+    line: int, old: str, new: str, caret: str, hint: str
+) -> None:
+    # The record goes on, and the build adds nothing to the one finding.
+    built = ferrule.build(ferrule.record(TUMBLER, source=edit(line, old, new)))
+    mistakes = [f for f in built.findings if f.level != "info"]
+    assert [(f.code, f.where.line) for f in mistakes] == [("label-args", line)]
+    assert caret_text(mistakes[0]) == caret
+    assert mistakes[0].hint == hint
+
+
+def test_separate_wire_numbers_label_the_wires_as_one_string() -> None:
+    built = ferrule.build(
+        ferrule.record(TUMBLER, source=edit(92, '"L4,L5,L6"', '"L4", "L5", "L6"'))
+    )
+    finding = found(built.findings, "label-args", TUMBLER, 92)
+    assert finding.message == "wire numbers in 3 arguments"
+    assert finding.hint == 'write "L4,L5,L6"'
+    numbered = {w.number for w in built.wires if "OL1:" in w.start + w.end}
+    assert {"L4", "L5", "L6"} <= numbered
 
 
 # ── short files ────────────────────────────────────────────────────────
@@ -514,3 +562,77 @@ def test_stray_comments_do_not_stop_the_build() -> None:
     built = ferrule.build(ferrule.record(TUMBLER, source=source))
     assert built.errors == []
     assert {"comment-twice", "comment-dangling"} <= {f.code for f in built.findings}
+
+
+# ── a family whose indexes are not whole numbers ─────────────────────────
+
+CARD = """\
+class Card(Device):
+    o = Each()
+
+    def define(self):
+        parts = super().define()
+        for i in (1, 2):
+            parts[f"o[{i}, 1]"] = Contact(no=(f"{i}a", f"{i}b"))
+        return parts
+
+
+with MAIN:
+    D1 = Card("D1")
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "marker"),
+    [
+        (
+            'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.o[1, 1]): load(R1)\n',
+            "wire(",
+        ),
+        ("D1.unused(D1.o[1, 1])\n", "D1.unused("),
+        ("R2.pin(Return, D1.o[1, 1])\n", "R2.pin("),
+    ],
+    ids=["row", "unused", "pin"],
+)
+def test_several_indexes_on_a_family_stop_the_record(
+    tmp_path: Path, body: str, marker: str
+) -> None:
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, CARD + body)
+    finding = caught.value.finding
+    path = tmp_path / "panel.py"
+    assert (finding.code, finding.where.line) == ("unknown-part", line_of(path, marker))
+    assert finding.message == "D1.o takes one index"
+    assert caret_text(finding) == "D1.o[1, 1]"
+    # A row names such a part with its index in quotes.
+    assert finding.hint == 'name one of its parts: D1.o["1, 1"] or D1.o["2, 1"]'
+
+
+def test_an_unknown_index_lists_the_parts_of_the_family(tmp_path: Path) -> None:
+    body = 'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.o[9]): load(R1)\n'
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, CARD + body)
+    assert caught.value.finding.hint == 'use o["1, 1"] or o["2, 1"]'
+
+
+def test_a_family_in_the_list_of_parts_is_written_as_a_row_writes_it(tmp_path: Path) -> None:
+    body = 'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.oo): load(R1)\n'
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, CARD + body)
+    assert caught.value.finding.hint == 'use one of its parts: o["1, 1"], o["2, 1"]'
+
+
+@pytest.mark.parametrize(
+    ("row", "hint"),
+    [
+        ('D1.o["1, 1"]("9")[2]', 'write D1.o["1, 1"]("9")'),
+        ('D1.o("9")["1, 1"]', 'write D1.o["1, 1"]("9")'),
+    ],
+)
+def test_a_hint_writes_a_quoted_index_with_its_wire_number(
+    tmp_path: Path, row: str, hint: str
+) -> None:
+    body = f'with Sheet("S"):\n    with power(DC_24V):\n        with wire({row}): load(R1)\n'
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, CARD + body)
+    assert caught.value.finding.hint == hint
