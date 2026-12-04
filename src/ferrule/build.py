@@ -26,6 +26,7 @@ from ferrule.built import (
     BuiltPart,
     BuiltPoint,
     BuiltProject,
+    BuiltRail,
     BuiltTerminal,
     BuiltWire,
 )
@@ -123,8 +124,12 @@ def built_project(model: Model) -> BuiltProject:
                 points=on,
                 # With no part number, there is no lookup.
                 ratings=ratings(rec.part) if rec.part is not None else (),
+                values=tuple(rec.values),
             )
         )
+    rails = [
+        BuiltRail(r.name, r.earth, r.voltage, r.where.file, r.where.line) for r in project.rails
+    ]
     terminals = [
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
@@ -138,6 +143,7 @@ def built_project(model: Model) -> BuiltProject:
         bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
         devices=devices,
+        rails=rails,
         spares=model.spares,
         terminals=terminals,
     )

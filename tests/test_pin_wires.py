@@ -311,7 +311,7 @@ def test_a_subclass_sets_the_number_of_a_shipped_type(tmp_path: Path) -> None:
 # and a pin to set the number on.
 DEFINED = {
     "Breaker": [("poles=3", "1L1")],
-    "Transformer": [("primary=480, secondary=24", "24v-3")],
+    "Transformer": [('primary="480vac", secondary="24vac"', "24v-3")],
     "RelayModule": [('part="RS4N-DE"', "2")],
     "Click": [('part="C0-10DD2E-D"', "C1"), ('part="C0-04THM"', "Common-1")],
     "Contactor": [('aux="NO"', "A2")],

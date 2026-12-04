@@ -31,6 +31,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
+from ferrule.quantities import Voltage, Wrong, accepted, voltage
 
 
 class Project:
@@ -112,13 +113,21 @@ class Rail:
     """A named point with no location: an incoming line or protective earth.
 
     `earth=True` declares an earth rail: earth pins land on it, and supplies
-    are bonded to it.
+    are bonded to it. `volts=` gives the voltage of an incoming line, as in
+    `Rail("L1", volts="480vac")`. The rail keeps it as `voltage`. A voltage
+    that doesn't parse, and a voltage on an earth rail, are `rating-value`
+    findings. The rail then has no voltage.
     """
 
-    def __init__(self, name: str, *, earth: bool = False) -> None:
+    def __init__(self, name: str, *, earth: bool = False, volts: str | None = None) -> None:
         self.name = name
         self.earth = earth
         self.where = where()
+        self.voltage: Voltage | None = None
+        if earth and volts is not None:
+            accepted(Wrong("an earth rail has no voltage", "remove volts=", "volts="), self.where)
+        elif volts is not None:
+            self.voltage = accepted(voltage("volts", volts), self.where)
         project = current()
         for other in project.rails:
             if other.name == name:

@@ -274,7 +274,7 @@ L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1", fitted=[OL1]{option}).pin(Return, N).unused("A1")
-    T1 = Transformer("T1", primary=240, secondary=24).unused("X1-1", "24v-3")
+    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)
@@ -1572,9 +1572,9 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE, N0 = Rail("PE", earth=True), Rail("N0")
 with MAIN:
     CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)
-    PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).pin(Earth, PE)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
     DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")
-    PWS2 = PowerSupply("PWS2", volts_in=480, volts_out=24).pin(Earth, PE).pin("-", DC_0V)
+    PWS2 = PowerSupply("PWS2", volts_in="480vac", volts_out="24vdc").pin(Earth, PE).pin("-", DC_0V)
     DC_24B = PWS2.pos("24vdc-B")
     R1, R2 = (ControlRelay(tag).unused("contact") for tag in ("R1", "R2"))
 with Sheet("S"):
@@ -1854,7 +1854,7 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
         tmp_path,
         tumbler(
             (31, ".pin(Earth, PE)", '.pin(Earth, PE).pin("-", PE)'),
-            (32, "secondary=24)", 'secondary=24).pin("24v-3", PE)'),
+            (32, '"24vac")', '"24vac").pin("24v-3", PE)'),
         ),
     )
     assert built.errors == [] and built.warnings == []

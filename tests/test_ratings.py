@@ -1,0 +1,550 @@
+"""Draws, ratings and voltages that a drawing states, and the line that states each one.
+
+Every number in these tests is made up. Tumbler gives no ratings, except the 480 VAC of its
+incoming lines, which its drawing prints.
+"""
+
+from __future__ import annotations
+
+import re
+import reprlib
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+from test_build import caret_text
+from test_strips import build_any
+
+import ferrule
+from ferrule import HP, VA, Amps, Device, Load, Return, Through, Watts
+from ferrule.built import BuiltProject
+from ferrule.quantities import Quantity, Voltage, number, shown, voltage
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+# How a finding shows 10**400, a whole number too large to be a float.
+BIG = reprlib.repr(10**400)
+# A whole number too long for Python to turn into text, and how a finding shows it.
+HUGE = "10**5000"
+HUGE_SHOWN = "<int too long to show>"
+
+
+def drawing(devices: str, types: str = "", rails: str = 'P, N = Rail("P"), Rail("N")') -> str:
+    """Return a drawing with *types*, the rails, and *devices* in Main. The first device is on line 8."""
+    return (
+        "from dataclasses import dataclass\n"
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        f"{types}\n"
+        'MAIN = Location("Main")\n'
+        f"{rails}\n"
+        "with MAIN:\n" + "".join(f"    {line}\n" for line in (devices or "pass").splitlines())
+    )
+
+
+def values(built: BuiltProject, tag: str) -> list[tuple[tuple[str, ...], str, Quantity, int]]:
+    """Return each value of device *tag* as (parts, kind, quantity, line)."""
+    device = next(d for d in built.devices if d.tag == tag)
+    return [(v.parts, v.kind, v.quantity, v.line) for v in device.values]
+
+
+def ac(volts: float) -> Voltage:
+    """Return one AC voltage, as the parse of "24vac" gives it."""
+    return Voltage(volts, volts, ac=True, dc=False)
+
+
+def dc(volts: float) -> Voltage:
+    """Return one DC voltage, as the parse of "24vdc" gives it."""
+    return Voltage(volts, volts, ac=False, dc=True)
+
+
+def rating_findings(built: BuiltProject) -> list[ferrule.Finding]:
+    return [f for f in built.findings if f.code.startswith("rating")]
+
+
+def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
+    """Return the finding of the OptionError that stops recording *devices*."""
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(devices), encoding="utf-8")
+    with pytest.raises(ferrule.OptionError) as caught:
+        ferrule.record(path)
+    return caught.value.finding
+
+
+# ── Keywords on the declaration ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("declaration", "parts", "kind", "quantity"),
+    [
+        ('GasValve("D1", watts=12)', ("coil",), "draw", Watts(12)),
+        ('Horn("D1", va=12)', ("horn",), "draw", VA(12)),
+        ('HMI("D1", ma=12)', ("power",), "draw", Amps(0.012)),
+        ('ControlRelay("D1", va=12)', ("coil",), "draw", VA(12)),
+        ('IgnitionControl("D1", va=12)', ("call",), "draw", VA(12)),
+        ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
+        ('Motor("D1", hp=12)', ("windings",), "draw", HP(12)),
+        ('Motor("D1", fla=12)', ("windings",), "draw", Amps(12)),
+        ('PowerSupply("D1", amps=12)', ("pos", "neg"), "rating", Amps(12)),
+        ('Breaker("D1", poles=3, amps=12)', ("poles",), "rating", Amps(12)),
+        ('Fuse("D1", amps=12)', ("path",), "rating", Amps(12)),
+        (
+            'Transformer("D1", primary="480vac", secondary="24vac", va=12)',
+            ("x1", "x2"),
+            "rating",
+            VA(12),
+        ),
+        ('GasValve("D1", volts="24vac")', ("coil",), "volts", ac(24)),
+        ('Horn("D1", volts="24vac")', ("horn",), "volts", ac(24)),
+        ('HMI("D1", volts="24vdc")', ("power",), "volts", dc(24)),
+        ('ControlRelay("D1", volts="24vac/dc")', ("coil",), "volts", Voltage(24, 24, True, True)),
+        ('IgnitionControl("D1", volts="24vac")', ("call",), "volts", ac(24)),
+        ('Prox3W("D1", volts="10..30vdc")', ("path",), "volts", Voltage(10, 30, False, True)),
+        ('Motor("D1", volts="480vac")', ("windings",), "volts", ac(480)),
+        ('Contactor("D1", volts="24vac")', ("coil",), "volts", ac(24)),
+    ],
+)
+def test_a_keyword_is_a_quantity_on_the_part_that_the_type_names(
+    tmp_path: Path, declaration: str, parts: tuple[str, ...], kind: str, quantity: Quantity
+) -> None:
+    _, built = build_any(tmp_path, drawing(f"D1 = {declaration}"))
+    assert rating_findings(built) == []
+    assert (parts, kind, quantity, 8) in values(built, "D1")
+
+
+def test_a_keyword_gives_the_same_quantity_as_the_part_would(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1", va=10)'))
+    (value,) = next(d for d in built.devices if d.tag == "D1").values
+    assert (value.quantity, value.keyword) == (VA(sealed=10), "va")
+    assert isinstance(value.quantity, VA) and isinstance(value.quantity.sealed, float)
+
+
+def test_the_kind_of_a_keyword_comes_from_takes(tmp_path: Path) -> None:
+    types = (
+        "@dataclass(kw_only=True)\nclass Own(Device):\n"
+        '    takes = {"va": ("draw", "out")}\n'
+        '    out = Source("1")\n'
+    )
+    _, built = build_any(tmp_path, drawing('D1 = Own("D1", va=10)', types=types))
+    assert values(built, "D1") == [(("out",), "draw", VA(10), 12)]
+
+
+def test_a_keyword_may_go_with_a_part_number(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1", part="X-1", va=10)'))
+    assert rating_findings(built) == []
+    assert values(built, "D1") == [(("coil",), "draw", VA(10), 8)]
+
+
+def test_a_device_with_no_keyword_lists_no_value(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1")'))
+    assert values(built, "D1") == []
+
+
+def test_a_keyword_that_does_not_fit_lists_the_ones_that_do(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1", va=10, hp=3)'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.level, found.where.line) == ("rating-keyword", "error", 8)
+    assert found.message == "GasValve takes no hp="
+    assert found.hint == "write watts=, va=, ma= or volts="
+    assert caret_text(found) == "hp=3"
+    assert values(built, "D1") == [(("coil",), "draw", VA(10), 8)]
+
+
+def test_a_type_with_no_keyword_says_to_remove_it(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing('D1 = LimitSwitch("D1", amps=2)'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message) == ("rating-keyword", "LimitSwitch takes no amps=")
+    assert found.hint == "remove amps="
+    assert values(built, "D1") == []
+
+
+@pytest.mark.parametrize(
+    ("wrong", "problem"),
+    [
+        ("-5", "-5 is not above 0"),
+        ("0", "0 is not above 0"),
+        ('"10"', "'10' is not a number"),
+        ("True", "True is not a number"),
+        ('float("inf")', "inf is not a finite number"),
+        ('float("nan")', "nan is not a finite number"),
+        ("10**400", f"{BIG} is too large"),
+    ],
+)
+def test_a_wrong_number_is_a_finding(tmp_path: Path, wrong: str, problem: str) -> None:
+    _, built = build_any(tmp_path, drawing(f'D1 = GasValve("D1", va={wrong})'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.level, found.where.line) == ("rating-value", "error", 8)
+    assert found.message == f"va={problem}"
+    assert found.hint == "give va= a number above 0"
+    assert caret_text(found) == f"va={wrong}"
+    assert values(built, "D1") == []
+
+
+@pytest.mark.parametrize("given", [Decimal("2.5"), Fraction(5, 2), 2.5])
+def test_any_real_number_parses_to_a_float(given: object) -> None:
+    parsed = number("watts", given)
+    assert parsed == 2.5 and type(parsed) is float
+
+
+def test_milliamps_are_checked_after_they_become_amps(tmp_path: Path) -> None:
+    # 1e-321 is above 0, but 1e-321 / 1000 is 0.0 as a float.
+    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1", ma=1e-321)'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message) == ("rating-value", "ma=1e-321 is too small")
+    assert found.hint == "give ma= a number above 0"
+    assert values(built, "D1") == []
+
+
+@pytest.mark.parametrize(
+    ("devices", "rails", "message"),
+    [
+        ("", f'P = Rail("P", volts={HUGE})', f"volts={HUGE_SHOWN} is not a voltage"),
+        (f'D1 = GasValve("D1", va={HUGE})', "", f"va={HUGE_SHOWN} is too large"),
+        (f'D1 = GasValve("D1", volts={HUGE})', "", f"volts={HUGE_SHOWN} is not a voltage"),
+        (
+            f'D1 = PowerSupply("D1", volts_out={HUGE})',
+            "",
+            f"volts_out={HUGE_SHOWN} is not a voltage",
+        ),
+    ],
+)
+def test_a_huge_whole_number_is_a_finding(
+    tmp_path: Path, devices: str, rails: str, message: str
+) -> None:
+    _, built = build_any(tmp_path, drawing(devices, rails=rails))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message) == ("rating-value", message)
+
+
+def test_a_huge_whole_number_on_a_tap_or_a_literal_option_stops_the_run(tmp_path: Path) -> None:
+    tap = option_error(tmp_path, f'T1 = Transformer("T1", primary={HUGE}, secondary="24vac")')
+    assert tap.message == f"primary={HUGE_SHOWN} is not a voltage"
+    poles = option_error(tmp_path, f'CB1 = Breaker("CB1", poles={HUGE})')
+    assert poles.message == f"poles={HUGE_SHOWN} is not allowed"
+
+
+def test_shown_never_raises() -> None:
+    class Broken:
+        def __repr__(self) -> str:
+            raise RuntimeError
+
+    assert shown(10**5000) == HUGE_SHOWN
+    assert shown([10**5000]) == f"[{HUGE_SHOWN}]"
+    assert shown(10**400) == BIG
+    assert shown(Broken()) == "<Broken>"
+    assert shown(Fraction(10**5000, 1)) == "<Fraction>"
+
+
+# ── Quantities on the parts of a type ──────────────────────────────────
+
+OWN = """
+@dataclass(kw_only=True)
+class Own(Device):
+    coil = Load("A1", Return("A2"), draw={draw}, default=True)
+    poles = Through("1", "2", rating={rating}, default=True)
+"""
+
+
+def own(draw: str = "None", rating: str = "None") -> str:
+    """Return a drawing that declares the type Own, with its coil on line 7 and its poles on 8."""
+    return drawing('D1 = Own("D1")', types=OWN.format(draw=draw, rating=rating))
+
+
+def test_draw_and_rating_are_listed_with_the_lines_that_write_them(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, own("VA(sealed=7, inrush=70)", "HP(5, volts='480vac')"))
+    assert rating_findings(built) == []
+    assert values(built, "D1") == [
+        (("coil",), "draw", VA(7, inrush=70), 7),
+        (("poles",), "rating", HP(5, volts=ac(480)), 8),
+    ]
+    (_, _, coil, _), _ = values(built, "D1")
+    assert isinstance(coil, VA) and type(coil.sealed) is float
+
+
+@pytest.mark.parametrize(
+    ("draw", "rating", "listed"),
+    [
+        ("Watts(1.5)", "None", [(("coil",), "draw", Watts(1.5))]),
+        ("Amps(0.05)", "None", [(("coil",), "draw", Amps(0.05))]),
+        ("HP(2)", "None", [(("coil",), "draw", HP(2))]),
+        ("None", "Amps(10)", [(("poles",), "rating", Amps(10))]),
+        (
+            "None",
+            "Amps(per_point=0.1, per_common=0.6)",
+            [(("poles",), "rating", Amps(per_point=0.1, per_common=0.6))],
+        ),
+    ],
+)
+def test_each_kind_of_quantity(
+    tmp_path: Path, draw: str, rating: str, listed: list[tuple[tuple[str, ...], str, Quantity]]
+) -> None:
+    _, built = build_any(tmp_path, own(draw, rating))
+    assert [v[:3] for v in values(built, "D1")] == listed
+
+
+@pytest.mark.parametrize(
+    ("draw", "rating", "message"),
+    [
+        ("None", "VA(7)", "rating=VA(sealed=7, inrush=None) is not Amps or HP"),
+        ("7", "None", "draw=7 is not Watts, VA, Amps or HP"),
+        ("VA(sealed=-7)", "None", "sealed=-7 is not above 0"),
+        ("VA(sealed=10**400)", "None", f"sealed={BIG} is too large"),
+        (f"VA({HUGE})", "None", f"sealed={HUGE_SHOWN} is too large"),
+        (HUGE, "None", f"draw={HUGE_SHOWN} is not Watts, VA, Amps or HP"),
+        ("Amps()", "None", "Amps() has no current"),
+        ("None", "HP(5, volts=480)", "volts=480 is not a voltage"),
+    ],
+)
+def test_a_wrong_quantity_in_a_drawing_is_a_finding(
+    tmp_path: Path, draw: str, rating: str, message: str
+) -> None:
+    _, built = build_any(tmp_path, own(draw, rating))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message) == ("rating-value", message)
+    assert values(built, "D1") == []
+
+
+def test_a_wrong_quantity_outside_a_recording_raises() -> None:
+    with pytest.raises(TypeError, match="draw=HP"):
+        Through("1", "2", draw=HP(5))  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="rating=Watts"):
+        Through("1", "2", rating=Watts(5))  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="sealed=-1 is not above 0"):
+        Load("A1", Return("A2"), draw=VA(sealed=-1))
+    with pytest.raises(TypeError, match=r"Amps\(\) has no current"):
+        Through("1", "2", rating=Amps())
+    with pytest.raises(TypeError, match="draw=1.5 is not Watts, VA, Amps or HP"):
+        Load("A1", Return("A2"), draw=1.5)  # ty: ignore[invalid-argument-type]
+
+
+# ── Mistakes in a device type ───────────────────────────────────────────
+
+
+def test_takes_must_name_a_keyword_or_an_option() -> None:
+    with pytest.raises(TypeError, match="Bad.takes: 'vols' is not a keyword or an option"):
+
+        class Bad(Device):
+            takes = {"vols": ("volts", "coil")}  # noqa: RUF012
+
+
+def test_a_subclass_that_changes_an_option_type_is_checked() -> None:
+    from ferrule.hardware.generic import PowerSupply
+
+    with pytest.raises(TypeError, match=f"'volts_in' {NOT_AN_OPTION}"):
+
+        class Odd(PowerSupply):
+            volts_in: int | None = None  # ty: ignore[incompatible-attribute-override]
+
+
+NOT_AN_OPTION = "is not a keyword or an option annotated as str"
+WRITE_A_NUMBER = "write 'va' as ('draw' or 'rating', \"part\", ...)"
+
+
+@pytest.mark.parametrize(
+    ("takes", "message"),
+    [
+        ('{"va": ("draw", "coill")}', "'va' names 'coill', which is not a part of Own"),
+        ('{"part": ("volts", "coil")}', f"'part' {NOT_AN_OPTION}"),
+        ('{"poles": ("volts", "coil")}', f"'poles' {NOT_AN_OPTION}"),
+        ('{"turns": ("volts", "coil")}', f"'turns' {NOT_AN_OPTION}"),
+        ('{"va": "coil"}', WRITE_A_NUMBER),
+        ('{"va": {"coil"}}', WRITE_A_NUMBER),
+        ('{"va": ("draw",)}', WRITE_A_NUMBER),
+        ('{"va": ("volts", "coil")}', WRITE_A_NUMBER),
+        ('{"volts": ("draw", "coil")}', "write 'volts' as ('volts', \"part\", ...)"),
+        ('{"label": ("draw", "coil")}', "write 'label' as ('volts', \"part\", ...)"),
+    ],
+)
+def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) -> None:
+    types = (
+        "from typing import Literal\n"
+        "@dataclass(kw_only=True)\nclass Own(Device):\n"
+        f"    takes = {takes}\n"
+        "    poles: PartOption[Literal[1, 2]] = PartOption(1)\n"
+        "    turns: int = 1\n"
+        "    label: str | None = None\n"
+        '    coil = Load("A1", Return("A2"))\n'
+    )
+    with pytest.raises(TypeError, match=re.escape(f"Own.takes: {message}")):
+        build_any(tmp_path, drawing('D1 = Own("D1")', types=types))
+
+
+# ── Voltages ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [
+        ("24vac", ac(24)),
+        ("24 VAC", ac(24)),
+        ("13.8vdc", dc(13.8)),
+        ("100..240vac", Voltage(100, 240, ac=True, dc=False)),
+        ("24vac/dc", Voltage(24, 24, ac=True, dc=True)),
+    ],
+)
+def test_a_voltage_is_parsed_once_from_its_text(text: str, parsed: Voltage) -> None:
+    assert voltage("volts", text) == parsed
+
+
+def test_a_rail_keeps_its_voltage(tmp_path: Path) -> None:
+    rails = 'P, N = Rail("P", volts="480vac"), Rail("N")'
+    _, built = build_any(tmp_path, drawing("", rails=rails))
+    shown = {(r.name, r.voltage, r.line) for r in built.rails}
+    assert shown == {("P", ac(480), 6), ("N", None, 6)}
+
+
+@pytest.mark.parametrize(
+    ("given", "message", "hint"),
+    [
+        ('"24v"', "volts='24v' is not a voltage", 'write "24vac" or "24vdc"'),
+        ("24", "volts=24 is not a voltage", 'write "24vac" or "24vdc"'),
+        ('"13.8 V"', "volts='13.8 V' is not a voltage", 'write "13.8vac" or "13.8vdc"'),
+        ('"hot"', "volts='hot' is not a voltage", 'write a voltage such as "24vac" or "24vdc"'),
+        (
+            '"240..100vac"',
+            "volts='240..100vac' is not a voltage",
+            'write a voltage above 0, with the low end first, such as "100..240vac"',
+        ),
+        (
+            '"0vdc"',
+            "volts='0vdc' is not a voltage",
+            'write a voltage above 0, with the low end first, such as "100..240vac"',
+        ),
+        (
+            "10**400",
+            f"volts={BIG} is not a voltage",
+            'write a voltage such as "24vac" or "24vdc"',
+        ),
+        # The hint doesn't build on a number with an exponent.
+        (
+            '"1e3vac"',
+            "volts='1e3vac' is not a voltage",
+            'write a voltage such as "24vac" or "24vdc"',
+        ),
+        ("1e308", "volts=1e+308 is not a voltage", 'write a voltage such as "24vac" or "24vdc"'),
+    ],
+)
+def test_a_wrong_rail_voltage_is_a_finding(
+    tmp_path: Path, given: str, message: str, hint: str
+) -> None:
+    _, built = build_any(tmp_path, drawing("", rails=f'P = Rail("P", volts={given})'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message, found.hint) == ("rating-value", message, hint)
+    assert caret_text(found) == f"volts={given}"
+    (rail,) = built.rails
+    assert rail.voltage is None
+
+
+def test_an_earth_rail_has_no_voltage(tmp_path: Path) -> None:
+    _, built = build_any(tmp_path, drawing("", rails='P = Rail("P", earth=True, volts="480vac")'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message, found.hint) == (
+        "rating-value",
+        "an earth rail has no voltage",
+        "remove volts=",
+    )
+    assert built.rails[0].voltage is None
+
+
+def test_a_supply_gives_one_voltage_for_each_output_pair(tmp_path: Path) -> None:
+    devices = (
+        'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc")\n'
+        'T1 = Transformer("T1", primary="480vac", secondary="115vac")'
+    )
+    _, built = build_any(tmp_path, drawing(devices))
+    assert values(built, "PWS1") == [
+        (("input",), "volts", Voltage(100, 240, ac=True, dc=False), 8),
+        (("pos", "neg"), "volts", dc(24), 8),
+    ]
+    assert values(built, "T1") == [
+        (("primary",), "volts", ac(480), 9),
+        (("x1", "x2"), "volts", ac(115), 9),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ('"24"', "volts_out='24' is not a voltage"),
+        ("24", "volts_out=24 is not a voltage"),
+    ],
+)
+def test_a_wrong_supply_voltage_is_one_finding(tmp_path: Path, given: str, message: str) -> None:
+    _, built = build_any(tmp_path, drawing(f'PWS1 = PowerSupply("PWS1", volts_out={given})'))
+    (found,) = rating_findings(built)
+    assert (found.code, found.message) == ("rating-value", message)
+    assert found.hint == 'write "24vac" or "24vdc"'
+    assert values(built, "PWS1") == []
+
+
+def test_a_transformer_tap_may_be_written_any_way_a_voltage_reads(tmp_path: Path) -> None:
+    devices = 'T1 = Transformer("T1", primary="480 VAC", secondary=" 24VAC")'
+    _, built = build_any(tmp_path, drawing(devices))
+    assert rating_findings(built) == []
+    assert values(built, "T1") == [
+        (("primary",), "volts", ac(480), 8),
+        (("x1", "x2"), "volts", ac(24), 8),
+    ]
+
+
+PRIMARY = 'give primary "240vac" or "480vac"'
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message", "hint"),
+    [
+        ('primary="600vac"', "primary='600vac' fits no tap of Transformer", PRIMARY),
+        ('primary="480vdc"', "primary='480vdc' fits no tap of Transformer", PRIMARY),
+        ("primary=480", "primary=480 is not a voltage", PRIMARY),
+        ('primary="hot"', "primary='hot' is not a voltage", PRIMARY),
+        ('secondary="24"', "secondary='24' is not a voltage", 'give secondary "24vac" or "115vac"'),
+    ],
+)
+def test_a_transformer_voltage_that_no_tap_fits_lists_the_taps(
+    tmp_path: Path, wrong: str, message: str, hint: str
+) -> None:
+    right = {"primary": 'primary="480vac"', "secondary": 'secondary="24vac"'}
+    right[wrong.split("=")[0]] = wrong
+    taps = ", ".join(right.values())
+    finding = option_error(tmp_path, f'T1 = Transformer("T1", {taps})')
+    assert (finding.code, finding.where.line) == ("option-value", 8)
+    assert (finding.message, finding.hint) == (message, hint)
+    assert caret_text(finding) == wrong
+
+
+def test_the_record_keeps_only_the_parsed_voltage_of_an_option(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    text = drawing('PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")')
+    path.write_text(text, encoding="utf-8")
+    (rec,) = ferrule.record(path).devices
+    assert rec.options == {}
+    assert [v.keyword for v in rec.values] == ["volts_in", "volts_out"]
+
+
+# ── Tumbler ─────────────────────────────────────────────────────────────
+
+
+def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    assert {(r.name, r.voltage, r.line) for r in built.rails} == {
+        ("L1", ac(480), 25),
+        ("L2", ac(480), 25),
+        ("L3", ac(480), 25),
+        ("PE", None, 26),
+    }
+    listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
+    assert {tag: shown for tag, shown in listed.items() if shown} == {
+        "PWS1": [(("input",), "volts", ac(480)), (("pos", "neg"), "volts", dc(24))],
+        "T1": [(("primary",), "volts", ac(480)), (("x1", "x2"), "volts", ac(24))],
+    }
+    data = built.as_dict()
+    assert data["rails"][0]["voltage"] == {"low": 480, "high": 480, "ac": True, "dc": False}
+    pws1 = next(d for d in data["devices"] if d["tag"] == "PWS1")
+    assert list(pws1["values"])[1] == {
+        "parts": ("pos", "neg"),
+        "kind": "volts",
+        "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
+        "file": str(TUMBLER),
+        "line": 31,
+        "keyword": "volts_out",
+    }

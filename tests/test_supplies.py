@@ -140,7 +140,7 @@ REPORTED = {
     ),
     "supply input": (
         panel(
-            'T1 = Transformer("T1", primary=480, secondary=24).unused("X1-1", "24v-3")',
+            'T1 = Transformer("T1", primary="480vac", secondary="24vac").unused("X1-1", "24v-3")',
             "with power(P, P): load(T1)",
         ),
         "T1 has P on both sides",

@@ -19,6 +19,7 @@ from ferrule.parts import Attach, Jumper, Part, Pin, Terminal
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
     from ferrule.grammar import And, Or
+    from ferrule.quantities import Value
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
 Numbering = Literal["sequential", "sheet-line"]
@@ -78,6 +79,9 @@ class DeviceRec:
     the bottom of its stack. Once the file has run, its `named_on`,
     `named_as` and `shown_on` are empty, and each of those devices keeps
     its names for the block's parts.
+
+    `values` lists each draw, rating and voltage that the declaration
+    or the device type states, with the line that states it.
     """
 
     tag: str
@@ -105,6 +109,7 @@ class DeviceRec:
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)
     shown_on: DeviceRec | None = None
+    values: list[Value] = field(default_factory=list)
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
