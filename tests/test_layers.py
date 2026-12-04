@@ -1,0 +1,159 @@
+"""Keep the layers of ferrule apart.
+
+- Reading a drawing file only records it, so the modules that record import nothing that resolves or checks.
+- The core has no runtime dependencies (AGENTS.md).
+- An output reads only the built project.
+
+An import under `if TYPE_CHECKING:` is skipped. Every other import counts, including one inside a function.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
+
+# The modules that record a drawing file. They hold no electrical logic. A device type in
+# `ferrule.hardware` also defines the check that runs at build time. So it imports the check
+# helpers `check_interlock` and `DeviceView`, and the catalog is not a recording module.
+RECORDER = {
+    "carets",
+    "context",
+    "declare",
+    "device",
+    "findings",
+    "grammar",
+    "names",
+    "parts",
+    "project",
+    "record",
+}
+
+# Each layered module, and the ferrule modules it may import. "__init__" is the package root,
+# which loads build and checks, so no layered module may import it.
+LAYERS = {name: RECORDER for name in RECORDER} | {"wirelist": {"built", "findings"}}
+
+
+def module_name(path: Path, root: Path = SRC) -> str:
+    """Return the dotted name of *path* inside ferrule, such as "checks.pins"."""
+    parts = path.relative_to(root).with_suffix("").parts
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts) or "__init__"
+
+
+def is_type_checking(node: ast.If) -> bool:
+    """Say whether *node* is `if TYPE_CHECKING:`."""
+    test = node.test
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+def runtime_imports(path: Path, root: Path = SRC) -> set[str]:
+    """Return the full name of every module that *path* imports at run time.
+
+    A relative import is resolved against the file's own package. `from ferrule import x`
+    counts as importing the module `ferrule.x` when x is a module. When x is a name that the
+    package root re-exports, it counts as importing the root, `ferrule`.
+    """
+    package = ["ferrule", *path.relative_to(root).parts[:-1]]
+    found: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.If) and is_type_checking(node):
+            for child in node.orelse:
+                visit(child)
+            return
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package[: len(package) - (node.level - 1)]
+                full = ".".join([*base, node.module] if node.module else base)
+            else:
+                full = node.module or ""
+            if full == "ferrule":
+                for alias in node.names:
+                    is_module = (root / f"{alias.name}.py").exists() or (root / alias.name).is_dir()
+                    found.add(f"ferrule.{alias.name}" if is_module else "ferrule")
+            else:
+                found.add(full)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(ast.parse(path.read_text(encoding="utf-8")))
+    return found
+
+
+def ferrule_imports(path: Path, root: Path = SRC) -> set[str]:
+    """Return the ferrule modules that *path* imports at run time, by their top name.
+
+    `ferrule.checks.pins` gives "checks". The package root gives "__init__".
+    """
+    names = set()
+    for name in runtime_imports(path, root):
+        if name == "ferrule":
+            names.add("__init__")
+        elif name.startswith("ferrule."):
+            names.add(name.split(".")[1])
+    return names
+
+
+FILES = sorted(SRC.rglob("*.py"))
+
+
+def test_the_source_is_found() -> None:
+    assert len(FILES) > 20
+
+
+# A renderer or an export may load an optional extra. When one does, add an exception for its
+# module to this test.
+@pytest.mark.parametrize("path", FILES, ids=module_name)
+def test_the_core_has_no_dependencies(path: Path) -> None:
+    outside = {
+        name
+        for name in runtime_imports(path)
+        if name.split(".")[0] not in sys.stdlib_module_names and name.split(".")[0] != "ferrule"
+    }
+    assert not outside, (
+        f"{module_name(path)} imports {sorted(outside)}; the core has no runtime dependencies"
+    )
+
+
+@pytest.mark.parametrize("name", sorted(LAYERS))
+def test_a_layered_module_imports_only_what_its_layer_allows(name: str) -> None:
+    beyond = ferrule_imports(SRC / f"{name}.py") - LAYERS[name]
+    assert not beyond, (
+        f"{name} may import only {sorted(LAYERS[name])}, but imports {sorted(beyond)}"
+    )
+
+
+FORMS = {
+    "import ferrule.resolve": {"resolve"},
+    "import ferrule.checks.pins": {"checks"},
+    "from ferrule.checks import pins": {"checks"},
+    "from ferrule import resolve": {"resolve"},
+    "from ferrule import check_interlock": {"__init__"},
+    "import ferrule": {"__init__"},
+    "from .resolve import resolve": {"resolve"},
+    "from . import resolve": {"resolve"},
+    "from .checks import pins": {"checks"},
+    "def f():\n    from ferrule.view import DeviceView": {"view"},
+    "if TYPE_CHECKING:\n    from ferrule.view import DeviceView": set(),
+    "if TYPE_CHECKING:\n    pass\nelse:\n    from ferrule.view import DeviceView": {"view"},
+}
+
+
+@pytest.mark.parametrize("source", FORMS)
+def test_each_form_of_import_is_found(tmp_path: Path, source: str) -> None:
+    root = tmp_path / "ferrule"
+    (root / "checks").mkdir(parents=True)
+    (root / "resolve.py").write_text("", encoding="utf-8")
+    path = root / "device.py"
+    path.write_text(source + "\n", encoding="utf-8")
+    assert ferrule_imports(path, root) == FORMS[source]
