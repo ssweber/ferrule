@@ -111,10 +111,11 @@ class BuiltLink:
 class BuiltTerminal:
     """A terminal that the build picked for a bare strip, or for one wire on a bank.
 
-    `strip` is the strip's tag. `number` is the terminal's number, or the name
+    `strip` is the strip's tag. `number` is the terminal's number, or the marking
     that the strip's list gives it. `key` is the pick's key in the lock. `origin`
     is `"lock"` when the lock has the pick, and `"derived"` when it is new. A
-    bank terminal with two wires is listed twice.
+    bank terminal with two wires is listed twice, and terminals of one bank may
+    have the same `number`.
     """
 
     strip: str

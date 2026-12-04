@@ -23,11 +23,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
-from ferrule.declare import WIRES
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
-    from ferrule.declare import Strip
+    from ferrule.declare import BankRec, Strip
     from ferrule.resolve import Model, ModelWire
 
 
@@ -52,19 +51,23 @@ class Picks:
     `bare` maps the node of a bare strip to its pick. `banks` maps a wire and
     the bank node that it lands on to the wire's pick. `no_free` lists, for
     each strip, the bare strips that found no free terminal. `no_room` lists,
-    for each bank node, the wires that found no room. `alike` lists the bare
+    for each bank node, the wires that found no room. `no_comb` lists the
+    banks that have no room for the combs beside them. `alike` lists the bare
     strips that the lock could not tell apart. `wrong` lists the lock entries
-    that the build cannot use. `rewired` lists each lock entry whose terminal
-    has other wires, with the key that it should have. `stale` lists the lock
-    entries that match nothing in the drawing.
+    of bare strips that the build cannot use, and `wrong_banks` those of wires
+    on a bank. `rewired` lists each lock entry whose terminal has other wires,
+    with the key that it should have. `stale` lists the lock entries that match
+    nothing in the drawing.
     """
 
     bare: dict[int, Pick] = field(default_factory=dict)
     banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
     no_free: list[tuple[DeviceRec, list[Element]]] = field(default_factory=list)
     no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
+    no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     alike: list[list[Element]] = field(default_factory=list)
     wrong: list[str] = field(default_factory=list)
+    wrong_banks: list[str] = field(default_factory=list)
     rewired: list[tuple[str, str]] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
 
@@ -77,7 +80,7 @@ def pick(model: Model) -> None:
     """Pick the terminals of *model*, and store them in `model.picks`."""
     strips = [strip for strip in model.project.strips if strip._rec.parts]
     starts = [f"{s._rec.tag} " for s in strips]
-    starts += [f"{s._rec.tag}:{bank} " for s in strips for bank, _ in s._banks]
+    starts += [f"{s._rec.tag}:{bank.name} " for s in strips for bank in s._banks]
     entries: dict[str, dict[str, str]] = {start: {} for start in starts}
     for key, number in model.lock.terminals.items():
         # A tag may have a space, so "TB 1" also starts with "TB ".
@@ -179,7 +182,7 @@ def _ends_of(model: Model, node: int) -> tuple[int, ...]:
 def _banks(
     model: Model,
     rec: DeviceRec,
-    listed: list[tuple[str, range]],
+    listed: list[BankRec],
     combs: list[tuple[str, str]],
     entries: dict[str, dict[str, str]],
 ) -> set[str]:
@@ -188,14 +191,26 @@ def _banks(
     A comb takes a place on the two terminals beside it. A wire that joins two
     banks takes a place on each of them. When a bank is full, a wire may go to
     a bank that a comb or a wire joins to it.
+
+    Terminals of one bank may have one marking, so the code counts the wires
+    by place on the strip. An entry in the lock names a marking. It goes to
+    the first terminal with that marking that has room.
     """
     col, picks, lock = model.collected, model.picks, model.lock
-    spots = {col.pin(rec, name): tuple(numbers) for name, numbers in listed}
+    marks = [mark for bank in listed for mark in bank.marks]
+    room: dict[int, float] = {}
+    spots: dict[int, tuple[int, ...]] = {}
+    for bank in listed:
+        places = range(len(room), len(room) + len(bank.marks))
+        spots[col.pin(rec, bank.name)] = tuple(places)
+        room |= dict.fromkeys(places, bank.wires)
     joined = groups([(c.a, c.b) for c in model.galvanic() if c.a in spots and c.b in spots])
-    room = Counter({n: WIRES for numbers in spots.values() for n in numbers})
     for a, b in combs:
         room[spots[col.pin(rec, a)][-1]] -= 1
         room[spots[col.pin(rec, b)][0]] -= 1
+    for bank, places in zip(listed, spots.values(), strict=True):
+        if any(room[place] < 0 for place in places):
+            picks.no_comb.append((rec, bank))
     # Each wire on a bank, by its key, with the terminals that it may land on.
     lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
     joins: list[str] = []
@@ -212,25 +227,24 @@ def _banks(
                 others = []
             lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
     locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
-    numbers = {str(n): n for n in room}
     for key, text in locked:
-        wire, bank, allowed = lands.get(key, (None, 0, ()))
-        number = numbers.get(text, 0)
-        if wire is not None and (number not in allowed or room[number] < 1):
-            picks.wrong.append(key)
-        else:
-            room[number] -= 1
+        wire, bank, allowed = lands.get(key, (None, 0, tuple(room)))
+        place = next((n for n in allowed if str(marks[n]) == text and room[n] > 0), None)
+        if place is not None:
+            room[place] -= 1
             if wire is not None:
-                picks.banks[wire, bank] = Pick(rec, number, key, new=False)
+                picks.banks[wire, bank] = Pick(rec, marks[place], key, new=False)
+        elif wire is not None:
+            picks.wrong_banks.append(key)
     # `joins` goes first, because those wires have only one bank to land on.
     for key in dict.fromkeys([*joins, *lands]):
         wire, bank, allowed = lands[key]
         if key in lock.terminals:
             continue
-        number = next((n for n in allowed if room[n] > 0), None)
-        if number is None:
+        place = next((n for n in allowed if room[n] > 0), None)
+        if place is None:
             picks.no_room.setdefault(bank, []).append(wire)
         else:
-            room[number] -= 1
-            picks.banks[wire, bank] = Pick(rec, number, key, new=True)
+            room[place] -= 1
+            picks.banks[wire, bank] = Pick(rec, marks[place], key, new=True)
     return lands.keys() & lock.terminals.keys()

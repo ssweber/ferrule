@@ -325,7 +325,6 @@ def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
         ("Terminals([' '])", "' ' is not a marking"),
         ("Terminals([])", "[] is not a number of terminals or a list of them"),
         ("Terminals('GND')", "'GND' is not a number of terminals or a list of them"),
-        ("Bank('P', [1])", "[1] is not a number of terminals"),
     ],
 )
 def test_mistake_in_a_list(tmp_path: Path, items: str, label: str) -> None:
@@ -338,7 +337,7 @@ def test_the_hint_for_a_number_taken_twice_says_how_numbers_are_counted(tmp_path
     _, built = build_any(tmp_path, one("Terminals([3, 4]), Terminals(2)"))
     hints = [f.hint for f in built.findings if f.code == "strip-item"]
     assert len(hints) == 2
-    assert "number their terminals by place on the strip" in hints[0]
+    assert "numbered by place on the strip" in hints[0]
 
 
 def test_the_hint_for_a_marking_twice_in_one_list(tmp_path: Path) -> None:

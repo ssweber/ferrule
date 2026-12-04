@@ -49,14 +49,21 @@ def lock_terminals(model: Model) -> list[Finding]:
     seem to have changed. The check then reports only the first kind.
     """
     lock = model.lock
+    strip_fix = (
+        "write the number or name of a terminal that the strip has, with room for the wire and "
+        "named in no row or other entry, or delete the entry to let the build pick"
+    )
+    bank_fix = (
+        "write a marking of the bank that still has room, or delete the entry to let the build pick"
+    )
     found = [
         finding(
             "lock-terminal",
             site(lock.where(key), f"the build cannot use terminal {lock.terminals[key]}", key),
-            hint="write the number or name of a terminal that the strip has, with room for the "
-            "wire and named in no row or other entry, or delete the entry to let the build pick",
+            hint=hint,
         )
-        for key in model.picks.wrong
+        for keys, hint in ((model.picks.wrong, strip_fix), (model.picks.wrong_banks, bank_fix))
+        for key in keys
     ]
     mistakes = [*model.project.findings, *model.collected.findings]
     if model.meets or model.picks.alike or any(f.level == "error" for f in mistakes):
