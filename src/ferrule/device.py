@@ -78,6 +78,7 @@ from ferrule.project import (
 from ferrule.quantities import (
     KEYWORDS,
     NUMBERS,
+    Ambiguous,
     Kind,
     Value,
     Voltage,
@@ -394,10 +395,12 @@ class Device:
     A rule that no flag on a part covers is a `check(view)` static method.
 
     `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
-    rating or a voltage in the declaration. `takes` maps each keyword that
-    fits the type to the kind of value it gives and the parts it describes:
-    `takes = {"hp": ("draw", "windings")}` on a motor. The kind is "draw" or
-    "rating" for a number, and "volts" for `volts=`. Any other keyword is a
+    rating, a size or a voltage in the declaration. `takes` maps each
+    keyword that fits the type to the kind of value it gives and the parts
+    it describes: `takes = {"fla": ("draw", "windings")}` on a motor. The
+    kind is "draw", "rating" or "size" for a number, and "volts" for
+    `volts=`. A "draw" or a "size" describes one part. A motor's `hp=` is
+    a "size", and no total counts it. Any other keyword is a
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
@@ -1109,12 +1112,18 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f"{cls.__name__}.takes: {name!r} is not a keyword or an option annotated "
                 f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
             )
-        kinds = ("draw", "rating") if name in NUMBERS else ("volts",)
+        kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
         shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
         if not shaped or not all(isinstance(part, str) for part in entry[1:]):
             raise TypeError(
                 f"{cls.__name__}.takes: write {name!r} as "
-                f'({" or ".join(map(repr, kinds))}, "part", ...).'
+                f'({_or([repr(k) for k in kinds])}, "part", ...).'
+            )
+        if entry[0] in ("draw", "size") and len(entry) != 2:
+            # A draw summed over several parts can't be split among them (#124).
+            raise TypeError(
+                f"{cls.__name__}.takes: a {entry[0]} describes one part, "
+                f'so write {name!r} as ({entry[0]!r}, "part").'
             )
 
 
@@ -1157,6 +1166,7 @@ def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]
             continue
         if read is not None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
+    found = _one_per_slot(device, found, at)
     for name, (kind, *on) in cls.takes.items():
         # Only a rating of two Source parts is a supply output pair's rating. A rating
         # that didn't parse has its own finding already.
@@ -1200,6 +1210,44 @@ def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]
             if not (kind == "tolerance" and key in replaced):
                 found.append(Value((key,), kind, quantity, line.file, line.line))
     return found
+
+
+def _one_per_slot(device: Device, found: list[Value], at: Where) -> list[Value]:
+    """Return *found*, the values of *device*'s keywords, with one value for each draw and rating.
+
+    Two keywords that state a draw for one part, or a rating for the same
+    parts, are a `rating-value` finding, because the build can't tell which
+    one the drawing means. One `Ambiguous` value takes their place. It is
+    still a stated value, so no reader falls back to the type's draw or to
+    the data row, and `normalize()` gives it no number.
+    """
+    slots: dict[tuple[str, frozenset[str]], list[Value]] = {}
+    for value in found:
+        if value.kind in ("draw", "rating"):
+            slots.setdefault((value.kind, frozenset(value.parts)), []).append(value)
+    merged: dict[int, Value | None] = {}
+    for (kind, _), values in slots.items():
+        if len(values) < 2:
+            continue
+        names = [f"{v.keyword}=" for v in values]
+        count = {2: "two", 3: "three"}.get(len(values), str(len(values)))
+        reason = f"states {count} {kind}s, {_and(names)}"
+        keywords = tuple(v.keyword or "" for v in values)
+        merged[id(values[0])] = replace(values[0], quantity=Ambiguous(keywords, reason))
+        merged |= {id(v): None for v in values[1:]}
+        parts = _and(list(values[0].parts))
+        current().report(
+            "rating-value",
+            site(
+                at,
+                f"{py_name(device.tag)} states the {kind} of {parts} more than once, "
+                f"with {_and(names)}, and the build can't tell which one you mean",
+                names[0],
+            ),
+            hint=f"keep one of {_and(names)}",
+        )
+    kept = (merged.get(id(v), v) for v in found)
+    return [v for v in kept if v is not None]
 
 
 def _literal_values(hint: Any) -> tuple[Any, ...] | None:

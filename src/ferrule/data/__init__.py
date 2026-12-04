@@ -11,7 +11,10 @@ Every other table of the file has `columns` and `rows`. One of the columns is
 of a source in the same file. There is no default source.
 
 A `ratings` table has the columns part, rating, value, unit and source. The
-value is a number, and the unit is a key of UNITS. Each part number has its
+value is a number, and the unit is a key of UNITS. The unit must fit the
+rating's name (`fitting_units`). A `_draw` is in A, mA, W, mW or VA. An
+`_inrush_time` is in s or ms. Any other name with "_max" in it, such as
+`output_max_per_point`, is in A or mA. Each part number has its
 ratings in one file only, and each rating once. An inrush limit is two rows,
 such as `output_inrush_max` and `output_inrush_time`. Neither row may appear
 without the other.
@@ -22,7 +25,8 @@ and plus are fractions from 0 to 1. Each kind is in one row only.
 `problems(data)` lists what breaks these rules in one file. `overlaps(data)`
 lists the part numbers that are in more than one file. `ratings(part)`
 returns the ratings of one part number, whichever file holds them.
-`tolerance(kind)` returns the minus and plus of one kind.
+`draw_row()` and `max_row()` return one row as the quantity that a
+calculation reads. `tolerance(kind)` returns the minus and plus of one kind.
 """
 
 from __future__ import annotations
@@ -36,6 +40,8 @@ from importlib.resources import files
 from types import MappingProxyType
 from typing import Any
 
+from ferrule.quantities import VA, Amps, Watts
+
 # Each unit that a rating may have, with its base unit and how many of it make one base unit.
 UNITS: dict[str, tuple[str, int]] = {
     "A": ("A", 1),
@@ -44,7 +50,12 @@ UNITS: dict[str, tuple[str, int]] = {
     "ms": ("s", 1000),
     "W": ("W", 1),
     "mW": ("W", 1000),
+    "VA": ("VA", 1),
 }
+# The units that a rating may have, by the end of its name or by "_max" in it.
+DRAW_UNITS = ("A", "mA", "W", "mW", "VA")
+MAX_UNITS = ("A", "mA")
+TIME_UNITS = ("s", "ms")
 SOURCE_FIELDS = ("publisher", "title", "page")
 RATING_COLUMNS = ("part", "rating", "value", "unit", "source")
 TOLERANCE_COLUMNS = ("kind", "minus", "plus", "source")
@@ -87,13 +98,33 @@ class Rating:
 
     @property
     def base(self) -> float:
-        """The value in the base unit: amps for A and mA, seconds for s and ms, watts for W and mW."""
+        """The value in the base unit: amps for A and mA, seconds for s and ms, watts for W and mW.
+
+        VA stay VA.
+        """
         return self.value / UNITS[self.unit][1]
 
     @property
     def base_unit(self) -> str:
-        """The unit of `base`, "A", "s" or "W"."""
+        """The unit of `base`, "A", "s", "W" or "VA"."""
         return UNITS[self.unit][0]
+
+
+def fitting_units(name: str) -> tuple[str, ...]:
+    """Return the units that a rating called *name* may have.
+
+    A `_draw` takes a current or a power. An `_inrush_time` takes a time.
+    Any other name with "_max" in it, such as `output_max_per_point` or
+    `output_inrush_max`, takes a current. Any other name may have each unit
+    of UNITS.
+    """
+    if name.endswith("_draw"):
+        return DRAW_UNITS
+    if name.endswith("_inrush_time"):
+        return TIME_UNITS
+    if "_max" in name:
+        return MAX_UNITS
+    return tuple(UNITS)
 
 
 def problems(data: Mapping[str, Any]) -> list[str]:
@@ -187,8 +218,13 @@ def _rating(n: int, values: dict[str, Any], seen: set[tuple[str, str]]) -> list[
     found: list[str] = []
     if not isinstance(value, int | float) or isinstance(value, bool):
         found.append(f"row {n} of ratings: write the value of {rating} as a number")
-    if not isinstance(values["unit"], str) or values["unit"] not in UNITS:
+    unit = values["unit"]
+    if not isinstance(unit, str) or unit not in UNITS:
         found.append(f"row {n} of ratings: the unit of {rating} is not one of {', '.join(UNITS)}")
+    elif unit not in fitting_units(rating):
+        *rest, last = fitting_units(rating)
+        fits = f"{', '.join(rest)} or {last}"
+        found.append(f"row {n} of ratings: write {rating} in {fits}, not {unit}")
     if (part, rating) in seen:
         found.append(f"row {n} of ratings repeats {rating} of {part}")
     seen.add((part, rating))
@@ -287,6 +323,48 @@ def ratings(part: str) -> tuple[Rating, ...]:
     breaks the rules, or when two files hold the same part number.
     """
     return _ratings().get(part, ())
+
+
+@cache
+def _typed() -> tuple[
+    dict[tuple[str, str], Amps | Watts | VA], dict[tuple[str, str], tuple[Amps, Source]]
+]:
+    """Return each `_draw` row as the quantity that it states, and each `_max` row as `Amps`.
+
+    Both map a part number and a rating's name to the row's quantity. A
+    `_max` row keeps its source too. `problems()` has already checked that
+    each row's unit fits its name.
+    """
+    draws: dict[tuple[str, str], Amps | Watts | VA] = {}
+    maxes: dict[tuple[str, str], tuple[Amps, Source]] = {}
+    for part, each in _ratings().items():
+        for row in each:
+            fits = fitting_units(row.name)
+            if fits is DRAW_UNITS:
+                kind = {"A": Amps, "W": Watts, "VA": VA}[row.base_unit]
+                draws[(part, row.name)] = kind(row.base)
+            elif fits is MAX_UNITS:
+                maxes[(part, row.name)] = (Amps(row.base), row.source)
+    return draws, maxes
+
+
+def draw_row(part: str, family: str) -> Amps | Watts | VA | None:
+    """Return the draw that the row `<family>_draw` of part number *part* states.
+
+    Return None when the part number has no such row. A row in A or mA
+    gives `Amps`, a row in W or mW gives `Watts`, and a row in VA gives the
+    sealed `VA`.
+    """
+    return _typed()[0].get((part, f"{family}_draw"))
+
+
+def max_row(part: str, name: str) -> tuple[Amps, Source] | None:
+    """Return the current that the row *name* of part number *part* states, and its source.
+
+    *name* is a rating with "_max" in it, such as `output_max_per_point`.
+    Return None when the part number has no such row.
+    """
+    return _typed()[1].get((part, name))
 
 
 @cache

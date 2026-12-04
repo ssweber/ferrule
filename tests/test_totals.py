@@ -5,14 +5,17 @@ Every draw and rating in these drawings is made up, except the CLICK's, which co
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import pytest
 from test_resolve import reverse
 
 import ferrule
+import ferrule.data
 from ferrule.built import BuiltProject, BuiltSupply
-from ferrule.quantities import Voltage
+from ferrule.data import Rating, Source
+from ferrule.quantities import VA, Unusable, Voltage
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 DC = Voltage(24, 24, ac=False, dc=True)
@@ -93,6 +96,30 @@ def test_a_dc_supply_totals_the_amps_of_its_loads(tmp_path: Path) -> None:
     )
     assert round(found.total, 9) == 0.8
     assert totals(built) == []
+
+
+@pytest.mark.parametrize(
+    ("motor", "counted"),
+    [
+        ("hp=0.1, fla=2", (2.0, ("MTR1.windings",), ())),
+        ("hp=0.1", (0.0, (), ("MTR1.windings: states no draw",))),
+    ],
+    ids=["hp-and-fla", "hp-alone"],
+)
+def test_a_dc_motor_counts_its_fla_and_not_its_hp(
+    tmp_path: Path, motor: str, counted: tuple[float, tuple[str, ...], tuple[str, ...]]
+) -> None:
+    # A two-wire motor takes hp= and fla= as Motor does. hp= is the motor's
+    # size, so it is no second draw beside fla=.
+    devices = (
+        "class DCMotor(Device):\n"
+        '    takes = {"hp": Motor.takes["hp"], "fla": Motor.takes["fla"]}\n'
+        '    windings = Load("A1", Return("A2"))\n'
+        f'MTR1 = DCMotor("MTR1", {motor})'
+    )
+    built = build(tmp_path, devices, "with power(DC_24V, ret=DC_0V): load(MTR1)")
+    assert facts(built, "PWS1") == counted
+    assert [f.message for f in built.findings if f.code == "rating-value"] == []
 
 
 @pytest.mark.parametrize(
@@ -207,6 +234,49 @@ def test_va_on_a_dc_supply_is_listed(tmp_path: Path, volts: str) -> None:
     )
 
 
+def give_x1_a_va_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give part number X-1 a `coil_draw` row of 12 VA. No data file holds a VA row yet.
+
+    The rows go in as a data file gives them, so the build converts the row
+    to `VA` itself.
+    """
+    source = Source("Maker", "Sheet", "1", "2026-12-04", url="https://example.com")
+    rows = {**ferrule.data._ratings(), "X-1": (Rating("coil_draw", 12, "VA", source),)}
+    monkeypatch.setattr(ferrule.data, "_ratings", lambda: rows)
+    # A cache of its own, so that the real cache never holds X-1.
+    monkeypatch.setattr(ferrule.data, "_typed", functools.cache(ferrule.data._typed.__wrapped__))
+
+
+@pytest.mark.parametrize(
+    ("power", "device", "counted", "amps"),
+    [
+        ("AC_A, ret=AC_B", "T1", (12.0, ("SV1.coil",), ()), 0.5),
+        (
+            "DC_24V, ret=DC_0V",
+            "PWS1",
+            (0.0, (), ("SV1.coil: VA on DC give no current, so state watts or amps",)),
+            Unusable("VA on DC give no current, so state watts or amps"),
+        ),
+    ],
+    ids=["ac", "dc"],
+)
+def test_a_data_row_draw_in_va_counts_on_ac_and_is_listed_on_dc(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    power: str,
+    device: str,
+    counted: tuple[float, tuple[str, ...], tuple[str, ...]],
+    amps: float | Unusable,
+) -> None:
+    give_x1_a_va_row(monkeypatch)
+    devices = 'SV1 = GasValve("SV1", part="X-1")'
+    built = build(tmp_path, devices, f"with power({power}): load(SV1)")
+    assert facts(built, device) == counted
+    sv1 = next(x for x in built.loads if x.device == "SV1")
+    assert (sv1.draw, sv1.amps) == (VA(12.0), amps)
+    assert totals(built) == []
+
+
 def test_a_watts_rating_on_dc_counts_as_watts_over_volts(tmp_path: Path) -> None:
     # 12 W at 24 VDC is 0.5 A. The message keeps the unit that the drawing writes.
     devices = f"{WATT_PSU}\n{VALVES}"
@@ -285,6 +355,47 @@ def test_a_rating_that_cant_be_given_in_the_unit_of_the_total_is_a_finding(
     assert (found.rating, found.source) == (None, None)
     wrong = [(f.message, f.hint) for f in built.findings if f.code == "rating-value"]
     assert wrong == [(message, hint)]
+
+
+def test_two_ratings_for_one_supply_pair_are_a_finding(tmp_path: Path) -> None:
+    devices = WATT_PSU.replace("watts=12", "watts=12, amps=1") + '\nSV1 = GasValve("SV1", ma=900)'
+    built = build(tmp_path, devices, "with power(W_24V, ret=W_0V): load(SV1)")
+    wrong = [(f.message, f.hint) for f in built.findings if f.code == "rating-value"]
+    assert wrong == [
+        (
+            "PWS2 states the rating of pos and neg more than once, with amps= and watts=, "
+            "and the build can't tell which one you mean",
+            "keep one of amps= and watts=",
+        )
+    ]
+    # Neither rating is checked, so no supply finding stands on one of them.
+    assert (supply(built, "PWS2").rating, totals(built)) == (None, [])
+
+
+@pytest.mark.parametrize(
+    ("devices", "listed"),
+    [
+        (
+            'SV1 = GasValve("SV1", part="RS4N-DE", va=10, ma=50)',
+            "SV1.coil: states two draws, va= and ma=",
+        ),
+        (
+            "class Typed(Device):\n"
+            '    takes = {"ma": ("draw", "coil"), "watts": ("draw", "coil")}\n'
+            '    coil = Load("1", Return("2"), draw=Amps(0.3))\n'
+            'SV1 = Typed("SV1", ma=50, watts=2)',
+            "SV1.coil: states two draws, ma= and watts=",
+        ),
+    ],
+    ids=["over-a-data-row", "over-the-type-draw"],
+)
+def test_two_draws_for_one_part_fall_back_to_no_other_draw(
+    tmp_path: Path, devices: str, listed: str
+) -> None:
+    # The RS4N-DE has a coil_draw row of 200 mW, and Typed's coil draws 0.3 A.
+    # Neither keyword states those, so the total counts neither.
+    built = build(tmp_path, devices, "with power(DC_24V, ret=DC_0V): load(SV1)")
+    assert facts(built, "PWS1") == (0.0, (), (listed,))
 
 
 def test_a_supply_rating_with_no_voltage_is_a_finding(tmp_path: Path) -> None:

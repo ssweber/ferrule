@@ -83,7 +83,7 @@ def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
         ('ControlRelay("D1", va=12)', ("coil",), "draw", VA(12)),
         ('IgnitionControl("D1", va=12)', ("call",), "draw", VA(12)),
         ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
-        ('Motor("D1", hp=12)', ("windings",), "draw", HP(12)),
+        ('Motor("D1", hp=12)', ("windings",), "size", HP(12)),
         ('Motor("D1", fla=12)', ("windings",), "draw", Amps(12)),
         ('PowerSupply("D1", volts_out="24vdc", amps=12)', ("pos", "neg"), "rating", Amps(12)),
         ('Breaker("D1", poles=3, amps=12)', ("poles",), "rating", Amps(12)),
@@ -332,7 +332,7 @@ def test_a_subclass_that_changes_an_option_type_is_checked() -> None:
 
 
 NOT_AN_OPTION = "is not a keyword or an option annotated as str"
-WRITE_A_NUMBER = "write 'va' as ('draw' or 'rating', \"part\", ...)"
+WRITE_A_NUMBER = "write 'va' as ('draw', 'rating' or 'size', \"part\", ...)"
 
 
 @pytest.mark.parametrize(
@@ -362,6 +362,38 @@ def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) ->
     )
     with pytest.raises(TypeError, match=re.escape(f"Own.takes: {message}")):
         build_any(tmp_path, drawing('D1 = Own("D1")', types=types))
+
+
+@pytest.mark.parametrize(
+    ("takes", "message"),
+    [
+        (
+            '{"ma": ("draw", "a", "b")}',
+            "a draw describes one part, so write 'ma' as ('draw', \"part\").",
+        ),
+        (
+            '{"ma": ("draw", "a"), "va": ("draw", "a", "b")}',
+            "a draw describes one part, so write 'va' as ('draw', \"part\").",
+        ),
+        (
+            '{"hp": ("size", "a", "b")}',
+            "a size describes one part, so write 'hp' as ('size', \"part\").",
+        ),
+    ],
+    ids=["one-draw-on-two-parts", "two-draws-that-overlap", "one-size-on-two-parts"],
+)
+def test_a_draw_or_a_size_on_more_than_one_part_raises(
+    tmp_path: Path, takes: str, message: str
+) -> None:
+    # The build can't split one draw among two parts, so a type can't ask it to.
+    types = (
+        "class Twin(Device):\n"
+        f"    takes = {takes}\n"
+        '    a = Load("1", Return("2"))\n'
+        '    b = Load("3", Return("4"))\n'
+    )
+    with pytest.raises(TypeError, match=re.escape(f"Twin.takes: {message}")):
+        build_any(tmp_path, drawing('T1 = Twin("T1")', types=types))
 
 
 # ── Voltages ────────────────────────────────────────────────────────────

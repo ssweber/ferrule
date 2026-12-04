@@ -14,8 +14,11 @@ from test_resolve import reverse
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
 from ferrule.quantities import (
+    Ambiguous,
+    Amps,
     RailVoltage,
     Tolerance,
+    Unusable,
     Voltage,
     Watts,
     rail_voltage,
@@ -24,6 +27,8 @@ from ferrule.quantities import (
 )
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+# The amps of a load that states VA or watts when the build can't tell its voltage.
+NO_VOLTS = Unusable("the build can't tell the voltage")
 
 RAILS = 'L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")'
 DC = (
@@ -60,7 +65,9 @@ def load(built: BuiltProject, device: str) -> BuiltLoad:
     return next(x for x in built.loads if x.device == device)
 
 
-def seen(built: BuiltProject, device: str) -> tuple[Voltage | None, tuple[str, ...], float | None]:
+def seen(
+    built: BuiltProject, device: str
+) -> tuple[Voltage | None, tuple[str, ...], float | Unusable | None]:
     """Return the voltage across *device*'s load, where it comes from, and its amps."""
     found = load(built, device)
     return found.volts, found.supplies, found.amps
@@ -109,6 +116,20 @@ def test_a_three_phase_load_has_the_line_to_line_voltage(tmp_path: Path) -> None
     devices = 'MTR1 = Motor("MTR1", fla=7.6, volts="480vac")'
     built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(MTR1)"))
     assert seen(built, "MTR1") == (ac(480), ("L1", "L2", "L3"), 7.6)
+
+
+@pytest.mark.parametrize(
+    ("motor", "draw", "amps"),
+    [("hp=5, fla=7.6", Amps(7.6), 7.6), ("hp=5", None, None)],
+    ids=["hp-and-fla", "hp-alone"],
+)
+def test_a_motor_draws_its_fla_and_its_hp_is_no_draw(
+    tmp_path: Path, motor: str, draw: Amps | None, amps: float | None
+) -> None:
+    devices = f'MTR1 = Motor("MTR1", {motor}, volts="480vac")'
+    built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(MTR1)"))
+    assert (load(built, "MTR1").draw, load(built, "MTR1").amps) == (draw, amps)
+    assert [f.message for f in built.findings if f.code == "rating-value"] == []
 
 
 def test_a_coil_across_two_reversing_motor_leads_is_single_phase(tmp_path: Path) -> None:
@@ -202,7 +223,7 @@ def test_rails_of_two_supplies_give_no_voltage_between_them(
     devices = 'SV3 = GasValve("SV3", va=12, volts="240vac")'
     sheet = f"with power({line}, ret={ret}): load(SV3)"
     built = build(tmp_path, panel(devices, sheet, TWO_SOURCES))
-    assert seen(built, "SV3") == (None, (), None)
+    assert seen(built, "SV3") == (None, (), NO_VOLTS)
     assert built.findings == []
 
 
@@ -216,13 +237,13 @@ def test_the_order_of_two_supplies_changes_no_voltage(tmp_path: Path) -> None:
         f"{TWO_SOURCES_SHEET}\nwith power(L, ret=UN): load(SV3)\nwith power(L, ret=UL): load(SV4)"
     )
 
-    def facts(rails: str) -> list[tuple[str, str, tuple[str, ...], float | None]]:
+    def facts(rails: str) -> list[tuple[str, str, tuple[str, ...], float | Unusable | None]]:
         built = build(tmp_path, panel(devices, sheet, rails))
         return sorted((x.device, str(x.volts), x.supplies, x.amps) for x in built.loads)
 
     swapped = "\n".join(TWO_SOURCES.splitlines()[::-1])
     assert facts(TWO_SOURCES) == facts(swapped)
-    assert facts(TWO_SOURCES)[2:] == [("SV3", "None", (), None), ("SV4", "None", (), None)]
+    assert facts(TWO_SOURCES)[2:] == [("SV3", "None", (), NO_VOLTS), ("SV4", "None", (), NO_VOLTS)]
 
 
 @pytest.mark.parametrize(
@@ -271,7 +292,7 @@ def test_a_rail_that_is_not_the_supply_neutral_gives_no_voltage_to_a_line(tmp_pa
     rails = '(L1,) = Rail.supply("L1", volts="480y/277vac")\nN = Rail("N")'
     devices = 'SV1 = GasValve("SV1", va=48, volts="120vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
-    assert seen(built, "SV1") == (None, (), None)
+    assert seen(built, "SV1") == (None, (), NO_VOLTS)
     assert mismatches(built) == []
 
 
@@ -668,10 +689,30 @@ def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     assert mismatches(built) == []
 
 
+@pytest.mark.parametrize("keywords", ["va=10, ma=50", "ma=50, va=10"])
+def test_two_draws_for_one_part_are_a_finding(tmp_path: Path, keywords: str) -> None:
+    devices = f'SV1 = GasValve("SV1", {keywords})'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)"))
+    found = [(f.message, f.hint) for f in built.findings if f.code == "rating-value"]
+    assert found == [
+        (
+            "SV1 states the draw of coil more than once, with va= and ma=, "
+            "and the build can't tell which one you mean",
+            "keep one of va= and ma=",
+        )
+    ]
+    # The part keeps both keywords as one stated draw, which gives no current.
+    reason = "states two draws, va= and ma="
+    assert (load(built, "SV1").draw, load(built, "SV1").amps) == (
+        Ambiguous(("va", "ma"), reason),
+        Unusable(reason),
+    )
+
+
 def test_watts_on_ac_give_no_current(tmp_path: Path) -> None:
     devices = 'SV1 = GasValve("SV1", watts=48, volts="480vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)"))
-    assert load(built, "SV1").amps is None
+    assert load(built, "SV1").amps == Unusable("watts on AC give no current, so state VA or amps")
 
 
 def test_the_output_of_a_device_that_is_not_a_supply_has_no_voltage(tmp_path: Path) -> None:

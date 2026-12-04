@@ -36,10 +36,12 @@ RECORDER = {
 
 # Each layered module, and the ferrule modules it may import. "__init__" is the package root,
 # which loads build and checks, so no layered module may import it. The data files' reader
-# imports nothing from ferrule, so that every layer can read ratings.
+# imports only quantities, for the types that it parses each row into (#124). Quantities
+# imports only recording modules, and they may not import data, so every layer can read
+# ratings.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
-    "data": set(),
+    "data": {"quantities"},
 }
 
 

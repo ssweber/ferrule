@@ -17,7 +17,7 @@ from ferrule.findings import Finding
 if TYPE_CHECKING:
     from ferrule.data import Rating
     from ferrule.project import Numbering
-    from ferrule.quantities import Quantity, Value, Voltage
+    from ferrule.quantities import Quantity, Unusable, Value, Voltage
 
 
 @dataclass(frozen=True)
@@ -233,8 +233,9 @@ class BuiltLoad:
     - the amps that the part or its data row states, such as `ma=` or
       `fla=`. These need no voltage.
 
-    `amps` is None when the part has no draw. It is None too when the
-    draw is in watts or VA and the voltage is not known.
+    `amps` is None only when the part has no draw. When the build can't
+    turn the draw into amps, `amps` is an `Unusable` with the reason, such
+    as "watts on AC give no current, so state VA or amps".
     """
 
     device: str
@@ -243,7 +244,7 @@ class BuiltLoad:
     volts: Voltage | None
     supplies: tuple[str, ...]
     draw: Quantity | None
-    amps: float | None
+    amps: float | Unusable | None
 
 
 @dataclass(frozen=True)
@@ -265,8 +266,10 @@ class BuiltCurrent:
 
     `part` is the output's part name, such as "y[1]". It is None for the
     common. `counted` lists the loads whose current is in `amps`, and
-    `uncounted` the loads that state no current the build can use. A load
-    is written "TAG.part", such as "SV1.coil". After those loads,
+    `uncounted` the loads that state no current the build can use. A
+    counted load is written "TAG.part", such as "SV1.coil". An uncounted
+    load also gives the reason, such as "SV1.coil: states no draw" or
+    "SV2.coil: the build can't tell the voltage". After those loads,
     `uncounted` lists each pole that no row passes on a point that the
     output reaches, such as "FU1.path: no row passes it". The build does
     not cross such a pole, so the loads behind it are missing from `amps`.
@@ -292,7 +295,9 @@ class BuiltGroup:
     group of Input parts.
 
     An output group has its ratings, `per_point` and `per_common`, each
-    None when neither the type nor a data row gives it. `currents` has one
+    None when neither the type nor a data row gives it. A rating is None
+    too when the build can't give it in amps. The build then reports a
+    `rating-value` finding. `currents` has one
     entry for each output, in the order of `parts`, and `common` is the sum
     for the group. Every load counts as on at once. An input group has no
     ratings and no currents.

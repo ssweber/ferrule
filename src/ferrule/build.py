@@ -18,11 +18,13 @@ The result is a BuiltProject: plain data that every output reads.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import assert_never
 
 from ferrule.built import (
     BuiltBond,
     BuiltDevice,
     BuiltGroup,
+    BuiltLimit,
     BuiltLink,
     BuiltLoad,
     BuiltPart,
@@ -41,8 +43,9 @@ from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import RecordedProject
+from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
-from ferrule.totals import supply_totals
+from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
 
 
@@ -188,8 +191,8 @@ def built_project(model: Model) -> BuiltProject:
                 g.group.parts,
                 g.group.common,
                 g.group.output,
-                g.per_point,
-                g.per_common,
+                _limit(g.per_point),
+                _limit(g.per_common),
                 g.currents,
                 g.common,
             )
@@ -204,16 +207,42 @@ def built_project(model: Model) -> BuiltProject:
                 total=t.total,
                 counted=tuple(t.counted),
                 uncounted=t.uncounted,
-                # A rating that can't be given in the unit is a rating-value finding instead.
-                rating=t.limit if isinstance(t.limit, float) else None,
-                source=(
-                    f"{t.rating.file}:{t.rating.line}"
-                    if t.rating is not None and isinstance(t.limit, float)
-                    else None
-                ),
+                rating=_supply_rating(t)[0],
+                source=_supply_rating(t)[1],
             )
             for t in supply_totals(model)
         ],
         spares=model.spares,
         terminals=terminals,
     )
+
+
+def _limit(found: BuiltLimit | Unusable | None) -> BuiltLimit | None:
+    """Return a group's rating as the built project writes it.
+
+    A rating that can't be given in amps is None, and the capacity check
+    reports it as `rating-value`.
+    """
+    match found:
+        case BuiltLimit() | None:
+            return found
+        case Unusable():
+            return None
+        case other:
+            assert_never(other)
+
+
+def _supply_rating(total: SupplyTotal) -> tuple[float | None, str | None]:
+    """Return the rating of *total* in its unit and the file and line that state it.
+
+    Both are None when nothing states a rating. Both are None too when the
+    rating can't be given in the unit, and the capacity check reports it as
+    `rating-value`.
+    """
+    match total.limit:
+        case int() | float() as limit if total.rating is not None:
+            return limit, f"{total.rating.file}:{total.rating.line}"
+        case int() | float() | Unusable() | None:
+            return None, None
+        case other:
+            assert_never(other)

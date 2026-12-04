@@ -9,7 +9,18 @@ from pathlib import Path
 import pytest
 
 import ferrule
-from ferrule.data import Rating, Source, data_files, overlaps, problems, ratings, tolerance
+from ferrule.data import (
+    Rating,
+    Source,
+    data_files,
+    draw_row,
+    max_row,
+    overlaps,
+    problems,
+    ratings,
+    tolerance,
+)
+from ferrule.quantities import Amps, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -79,7 +90,13 @@ BROKEN = [
     (SOURCE + TABLE.replace('"P1"', '""'), "row 1 of ratings needs a part and a rating"),
     (SOURCE + TABLE.replace('"sheet"]]', '"sheet"], ["P1", "output_max_per_point", 0.2, "A", "sheet"]]'), "row 2 of ratings repeats output_max_per_point of P1"),
     (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_max"), "P1 has output_inrush_max and no output_inrush_time"),
-    (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_time"), "P1 has output_inrush_time and no output_inrush_max"),
+    (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_time").replace('"A"', '"ms"'), "P1 has output_inrush_time and no output_inrush_max"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"W", "sheet"'), "write output_max_per_point in A or mA, not W"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"VA", "sheet"'), "write output_max_per_point in A or mA, not VA"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"ms", "sheet"'), "write output_max_per_point in A or mA, not ms"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_draw").replace('"A"', '"s"'), "write coil_draw in A, mA, W, mW or VA, not s"),
+    (SOURCE + TABLE.replace('["P1", "output_max_per_point", 0.1, "A", "sheet"]', '["P1", "output_inrush_max", 150, "ms", "sheet"], ["P1", "output_inrush_time", 10, "ms", "sheet"]'), "write output_inrush_max in A or mA, not ms"),
+    (SOURCE + TABLE.replace('["P1", "output_max_per_point", 0.1, "A", "sheet"]', '["P1", "output_inrush_max", 150, "mA", "sheet"], ["P1", "output_inrush_time", 10, "mA", "sheet"]'), "write output_inrush_time in s or ms, not mA"),
 ]  # fmt: skip
 
 
@@ -157,6 +174,25 @@ def test_a_part_with_no_rows_has_no_ratings() -> None:
 
 
 @pytest.mark.parametrize(
+    ("unit", "unit_fits"),
+    [("A", True), ("mA", True), ("W", True), ("mW", True), ("VA", True), ("s", False)],
+)
+def test_a_draw_row_takes_a_current_or_a_power(unit: str, unit_fits: bool) -> None:
+    table = TABLE.replace("output_max_per_point", "coil_draw").replace('"A"', f'"{unit}"')
+    assert (problems(tomllib.loads(SOURCE + table)) == []) == unit_fits
+
+
+def test_rows_read_as_the_quantity_that_a_calculation_reads() -> None:
+    assert draw_row("RS4N-DE", "coil") == Watts(0.2)
+    assert draw_row("C0-10DD2E-D", "logic") == Amps(0.12)
+    assert draw_row("C0-10DD2E-D", "coil") is None
+    found = max_row("C0-10DD2E-D", "output_max_per_point")
+    assert found is not None
+    assert (found[0], found[1].page) == (Amps(0.1), "tCLP-97")
+    assert max_row("RS4N-DE", "output_max_per_point") is None
+
+
+@pytest.mark.parametrize(
     ("value", "unit", "base", "base_unit"),
     [
         (0.1, "A", 0.1, "A"),
@@ -165,6 +201,7 @@ def test_a_part_with_no_rows_has_no_ratings() -> None:
         (2, "s", 2, "s"),
         (200, "mW", 0.2, "W"),
         (1.5, "W", 1.5, "W"),
+        (7, "VA", 7, "VA"),
     ],
 )
 def test_a_rating_reads_in_its_base_unit(

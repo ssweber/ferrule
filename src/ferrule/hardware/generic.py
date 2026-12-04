@@ -293,7 +293,7 @@ class Motor(Device):
     """
 
     takes = {
-        "hp": ("draw", "windings"),
+        "hp": ("size", "windings"),
         "fla": ("draw", "windings"),
         "volts": ("volts", "windings"),
     }
