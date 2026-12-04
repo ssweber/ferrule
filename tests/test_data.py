@@ -1,0 +1,149 @@
+"""The data files in ferrule.data: every row names its source, and the build reads ratings."""
+
+from __future__ import annotations
+
+import tomllib
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+import ferrule
+from ferrule.data import Rating, Source, data_files, overlaps, problems, ratings
+
+TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+
+
+def parsed(name: str) -> dict:
+    # Read through importlib.resources, as an installed wheel would be.
+    return tomllib.loads(files("ferrule.data").joinpath(f"{name}.toml").read_text(encoding="utf-8"))
+
+
+def test_the_data_files_are_found() -> None:
+    assert "automationdirect" in data_files()
+
+
+@pytest.mark.parametrize("name", data_files())
+def test_each_data_file_follows_the_rules(name: str) -> None:
+    assert problems(parsed(name)) == []
+
+
+def test_no_part_number_is_in_two_data_files() -> None:
+    assert overlaps({name: parsed(name) for name in data_files()}) == []
+
+
+SOURCE = """
+[sources.sheet]
+publisher = "AutomationDirect"
+title = "Spec sheet"
+page = "tCLP-97"
+retrieved = 2026-12-04
+url = "https://example.com/sheet.pdf"
+"""
+
+TABLE = """
+[ratings]
+columns = ["part", "rating", "value", "unit", "source"]
+rows = [["P1", "output_max_per_point", 0.1, "A", "sheet"]]
+"""
+
+URL = 'url = "https://example.com/sheet.pdf"'
+
+# (what the file says, the problem that the check reports)
+BROKEN = [
+    (TABLE, "the file lists no [sources]"),
+    (SOURCE.replace('page = "tCLP-97"\n', "") + TABLE, "source sheet has no page"),
+    (SOURCE.replace('page = "tCLP-97"', 'page = ""') + TABLE, "source sheet has no page"),
+    (SOURCE.replace('"AutomationDirect"', '" "') + TABLE, "source sheet has no publisher"),
+    (SOURCE.replace("2026-12-04", '"2026-12-04"') + TABLE, "write retrieved as a date"),
+    (SOURCE.replace(URL + "\n", "") + TABLE, "has no url"),
+    (SOURCE.replace(URL, 'url = ""') + TABLE, "has no url"),
+    (SOURCE + 'book = true\nedition = "2024"\n' + TABLE, "has both a url and book = true"),
+    (SOURCE.replace(URL, "book = true") + TABLE, "source sheet has no edition"),
+    (SOURCE.replace(URL, 'book = true\nedition = ""') + TABLE, "source sheet has no edition"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"A", "other"'), "row 1 of ratings names no source"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"A", ["sheet"]'), "row 1 of ratings names no source"),
+    (SOURCE + TABLE.replace(', "unit", "source"]', ', "unit"]'), "has no source column"),
+    (SOURCE + TABLE.replace('"unit", ', ""), "has no unit column"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"sheet"'), "row 1 of ratings has 4 values for 5"),
+    (SOURCE + "[ratings]\nrows = []\n", "table ratings needs columns and rows"),
+    ('ratings = "none"\n' + SOURCE, "table ratings needs columns and rows"),
+    (SOURCE + TABLE.replace('rows = [["P1"', 'rows = ["P1"').replace('"sheet"]]', '"sheet"]'), "write each row as a list of values"),
+    (SOURCE + TABLE.replace("rows = [", "rows = 1 #"), "write rows as a list"),
+    (SOURCE + TABLE.replace('columns = ["part", "rating", "value", "unit", "source"]', 'columns = "part, rating, value, unit, source"'), "write columns as a list"),
+    (SOURCE + TABLE.replace("0.1", '"0.1"'), "write the value of output_max_per_point as a number"),
+    (SOURCE + TABLE.replace("0.1", "true"), "write the value of output_max_per_point as a number"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '"amps", "sheet"'), "is not one of A, mA, s, ms"),
+    (SOURCE + TABLE.replace('"A", "sheet"', '["A"], "sheet"'), "is not one of A, mA, s, ms"),
+    (SOURCE + TABLE.replace('"P1"', '""'), "row 1 of ratings needs a part and a rating"),
+    (SOURCE + TABLE.replace('"sheet"]]', '"sheet"], ["P1", "output_max_per_point", 0.2, "A", "sheet"]]'), "row 2 of ratings repeats output_max_per_point of P1"),
+    (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_max"), "P1 has output_inrush_max and no output_inrush_time"),
+    (SOURCE + TABLE.replace("output_max_per_point", "output_inrush_time"), "P1 has output_inrush_time and no output_inrush_max"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("text", "problem"), BROKEN)
+def test_a_broken_data_file_is_reported(text: str, problem: str) -> None:
+    found = problems(tomllib.loads(text))
+    assert len(found) == 1 and problem in found[0], found
+
+
+def test_a_source_that_is_not_a_table_is_reported() -> None:
+    assert problems({"sources": {"sheet": 5}}) == ["source sheet is not a table"]
+
+
+def test_a_book_with_its_edition_follows_the_rules() -> None:
+    book = SOURCE.replace(URL, 'book = true\nedition = "2024"')
+    assert problems(tomllib.loads(book + TABLE)) == []
+
+
+def test_an_inrush_limit_with_its_time_follows_the_rules() -> None:
+    rows = '["P1", "output_inrush_max", 150, "mA", "sheet"], ["P1", "output_inrush_time", 10, "ms", "sheet"]'
+    table = TABLE.replace('["P1", "output_max_per_point", 0.1, "A", "sheet"]', rows)
+    assert problems(tomllib.loads(SOURCE + table)) == []
+
+
+def test_a_part_number_in_two_files_is_reported() -> None:
+    one = tomllib.loads(SOURCE + TABLE)
+    other = tomllib.loads(SOURCE + TABLE.replace("output_max_per_point", "logic_draw"))
+    assert overlaps({"maker": one, "other": other}) == ["part P1 is in maker and other"]
+
+
+def test_a_part_with_no_rows_has_no_ratings() -> None:
+    assert ratings("C0-99XX") == ()
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "base", "base_unit"),
+    [(0.1, "A", 0.1, "A"), (150, "mA", 0.15, "A"), (10, "ms", 0.01, "s"), (2, "s", 2, "s")],
+)
+def test_a_rating_reads_in_its_base_unit(
+    value: float, unit: str, base: float, base_unit: str
+) -> None:
+    rating = Rating("x", value, unit, Source("P", "T", "1", "2026-12-04", url="https://e.com"))
+    assert (rating.base, rating.base_unit) == (base, base_unit)
+
+
+def test_tumbler_shows_each_click_rating_with_its_source() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    shown = {
+        (d.tag, r.name): (r.value, r.unit, r.source.cite) for d in built.devices for r in d.ratings
+    }
+    sheet = "AutomationDirect, CLICK PLCs"
+    assert shown == {
+        ("PLC1", "output_max_per_point"): (0.1, "A", f"{sheet}, tCLP-97"),
+        ("PLC1", "output_max_per_common"): (0.6, "A", f"{sheet}, tCLP-97"),
+        ("PLC1", "output_inrush_max"): (150, "mA", f"{sheet}, tCLP-97"),
+        ("PLC1", "output_inrush_time"): (10, "ms", f"{sheet}, tCLP-97"),
+        ("PLC1", "logic_draw"): (120, "mA", f"{sheet}, tCLP-19"),
+        ("AI2", "logic_draw"): (25, "mA", f"{sheet}, tCLP-20"),
+    }
+    plc1 = next(d for d in built.as_dict()["devices"] if d["tag"] == "PLC1")
+    assert plc1["ratings"][0]["source"] == {
+        "publisher": "AutomationDirect",
+        "title": "CLICK PLCs",
+        "page": "tCLP-97",
+        "retrieved": "2026-12-04",
+        "url": "https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf",
+        "edition": None,
+    }

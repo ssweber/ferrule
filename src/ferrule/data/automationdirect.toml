@@ -1,0 +1,40 @@
+# Ratings of AutomationDirect parts, entered from the maker's spec sheets.
+# Each value and unit is written as the page prints it.
+# Each title is printed on its page, beside the page number.
+
+[sources.click-tclp-97]
+publisher = "AutomationDirect"
+title = "CLICK PLCs"
+page = "tCLP-97"
+retrieved = 2026-12-04
+url = "https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf"
+
+[sources.click-tclp-19]
+publisher = "AutomationDirect"
+title = "CLICK PLCs"
+page = "tCLP-19"
+retrieved = 2026-12-04
+url = "https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf"
+
+[sources.click-tclp-20]
+publisher = "AutomationDirect"
+title = "CLICK PLCs"
+page = "tCLP-20"
+retrieved = 2026-12-04
+url = "https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf"
+
+# The C0-10DD2E-D sheet lists one common for its six outputs. Sam ruled on
+# 2026-12-04 that output_max_per_common covers Y1-Y6 together, although V1
+# feeds Y1-Y4 and V2 feeds Y5-Y6.
+# logic_draw is the current that a part takes from the 24 VDC supply on its
+# logic side. It comes from the power budget tables.
+[ratings]
+columns = ["part", "rating", "value", "unit", "source"]
+rows = [
+    ["C0-10DD2E-D", "output_max_per_point", 0.1, "A", "click-tclp-97"],
+    ["C0-10DD2E-D", "output_max_per_common", 0.6, "A", "click-tclp-97"],
+    ["C0-10DD2E-D", "output_inrush_max", 150, "mA", "click-tclp-97"],
+    ["C0-10DD2E-D", "output_inrush_time", 10, "ms", "click-tclp-97"],
+    ["C0-10DD2E-D", "logic_draw", 120, "mA", "click-tclp-19"],
+    ["C0-04THM", "logic_draw", 25, "mA", "click-tclp-20"],
+]

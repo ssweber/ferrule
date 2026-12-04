@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from ferrule.findings import Finding
 
 if TYPE_CHECKING:
+    from ferrule.data import Rating
     from ferrule.project import Numbering
 
 
@@ -148,6 +149,10 @@ class BuiltDevice:
     hold this one, in the order of their declarations. A device whose
     listings are in error has none. `host` is the tag of the only device
     that holds this one, or None.
+
+    `ratings` lists the ratings of the device's part number, each with the
+    page it was read from. The build looks the part number up in every data
+    file. A device with no part number has no ratings.
     """
 
     tag: str
@@ -159,6 +164,7 @@ class BuiltDevice:
     hosts: tuple[str, ...]
     parts: tuple[BuiltPart, ...]
     points: dict[str, str | None]
+    ratings: tuple[Rating, ...] = ()
 
 
 @dataclass
