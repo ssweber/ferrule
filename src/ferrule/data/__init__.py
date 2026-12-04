@@ -1,0 +1,263 @@
+"""Ratings and standards numbers, read from the TOML files in this folder.
+
+A data file lists its sources under `[sources]`, each under a short key. A
+source has a `publisher`, a `title`, a `page` and the date it was
+`retrieved`. It also has either a `url`, or `book = true` and an `edition`.
+A book source holds numbers that were entered from a printed copy of a code
+book. A source that cites a code also names its `edition`.
+
+Every other table of the file has `columns` and `rows`. One of the columns is
+`source`. Each row has one value for each column, and its source is the key
+of a source in the same file. There is no default source.
+
+A `ratings` table has the columns part, rating, value, unit and source. The
+value is a number, and the unit is a key of UNITS. Each part number has its
+ratings in one file only, and each rating once. An inrush limit is two rows,
+such as `output_inrush_max` and `output_inrush_time`. Neither row may appear
+without the other.
+
+`problems(data)` lists what breaks these rules in one file. `overlaps(data)`
+lists the part numbers that are in more than one file. `ratings(part)`
+returns the ratings of one part number, whichever file holds them.
+"""
+
+from __future__ import annotations
+
+import datetime
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cache
+from importlib.resources import files
+from types import MappingProxyType
+from typing import Any
+
+# Each unit that a rating may have, with its base unit and how many of it make one base unit.
+UNITS: dict[str, tuple[str, int]] = {
+    "A": ("A", 1),
+    "mA": ("A", 1000),
+    "s": ("s", 1),
+    "ms": ("s", 1000),
+}
+SOURCE_FIELDS = ("publisher", "title", "page")
+RATING_COLUMNS = ("part", "rating", "value", "unit", "source")
+INRUSH = ("_inrush_max", "_inrush_time")
+
+
+@dataclass(frozen=True)
+class Source:
+    """The page that a row's numbers were read from.
+
+    `retrieved` is a date such as "2026-12-04". `url` is None for a code book.
+    `edition` is the edition of the code that the source cites, or None.
+    """
+
+    publisher: str
+    title: str
+    page: str
+    retrieved: str
+    url: str | None = None
+    edition: str | None = None
+
+    @property
+    def cite(self) -> str:
+        """The source as one line, such as "AutomationDirect, CLICK PLCs, tCLP-97"."""
+        title = f"{self.title}, {self.edition} edition" if self.edition else self.title
+        return f"{self.publisher}, {title}, {self.page}"
+
+
+@dataclass(frozen=True)
+class Rating:
+    """One rating of a part number, such as the most current that one output point carries.
+
+    `value` and `unit` are as the source prints them, such as 150 and "mA".
+    """
+
+    name: str
+    value: float
+    unit: str
+    source: Source
+
+    @property
+    def base(self) -> float:
+        """The value in the base unit: amps for A and mA, seconds for s and ms."""
+        return self.value / UNITS[self.unit][1]
+
+    @property
+    def base_unit(self) -> str:
+        """The unit of `base`, "A" or "s"."""
+        return UNITS[self.unit][0]
+
+
+def problems(data: Mapping[str, Any]) -> list[str]:
+    """Return what breaks the rules of a data file in *data*, its parsed TOML, one message each."""
+    sources = data.get("sources")
+    if not isinstance(sources, dict) or not sources:
+        return ["the file lists no [sources]"]
+    found = [text for key, source in sources.items() for text in _source(key, source)]
+    for name, table in data.items():
+        if name != "sources":
+            found += _table(name, table, sources)
+    return found
+
+
+def _filled(value: Any) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _source(key: str, source: Any) -> list[str]:
+    if not isinstance(source, dict):
+        return [f"source {key} is not a table"]
+    found = [
+        f"source {key} has no {name}" for name in SOURCE_FIELDS if not _filled(source.get(name))
+    ]
+    retrieved = source.get("retrieved")
+    if not isinstance(retrieved, datetime.date) or isinstance(retrieved, datetime.datetime):
+        found.append(f"source {key}: write retrieved as a date, such as 2026-12-04")
+    book = source.get("book") is True
+    if book and "url" in source:
+        found.append(f"source {key} has both a url and book = true. Keep one.")
+    if not book and not _filled(source.get("url")):
+        found.append(f"source {key} has no url. Add one, or book = true for a code book.")
+    if (book or "edition" in source) and not _filled(source.get("edition")):
+        found.append(f"source {key} has no edition")
+    return found
+
+
+def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
+    if not isinstance(table, dict) or "columns" not in table or "rows" not in table:
+        return [f"table {name} needs columns and rows"]
+    columns, rows = table["columns"], table["rows"]
+    if not isinstance(columns, list) or not all(isinstance(c, str) for c in columns):
+        return [f"table {name}: write columns as a list of names"]
+    if not isinstance(rows, list):
+        return [f"table {name}: write rows as a list of rows"]
+    if not all(isinstance(row, list) for row in rows):
+        return [f"table {name}: write each row as a list of values, in brackets"]
+    needed = RATING_COLUMNS if name == "ratings" else ("source",)
+    missing = [column for column in needed if column not in columns]
+    if missing:
+        return [f"table {name} has no {', '.join(missing)} column"]
+    found: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for n, row in enumerate(rows, 1):
+        if len(row) != len(columns):
+            found.append(f"row {n} of {name} has {len(row)} values for {len(columns)} columns")
+        else:
+            values = dict(zip(columns, row, strict=True))
+            if not isinstance(values["source"], str) or values["source"] not in sources:
+                found.append(f"row {n} of {name} names no source of this file")
+            if name == "ratings":
+                found += _rating(n, values, seen)
+    if name == "ratings":
+        found += _inrush(seen)
+    return found
+
+
+def _rating(n: int, values: dict[str, Any], seen: set[tuple[str, str]]) -> list[str]:
+    part, rating, value = values["part"], values["rating"], values["value"]
+    if not _filled(part) or not _filled(rating):
+        return [f"row {n} of ratings needs a part and a rating"]
+    found: list[str] = []
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        found.append(f"row {n} of ratings: write the value of {rating} as a number")
+    if not isinstance(values["unit"], str) or values["unit"] not in UNITS:
+        found.append(f"row {n} of ratings: the unit of {rating} is not one of {', '.join(UNITS)}")
+    if (part, rating) in seen:
+        found.append(f"row {n} of ratings repeats {rating} of {part}")
+    seen.add((part, rating))
+    return found
+
+
+def _inrush(seen: set[tuple[str, str]]) -> list[str]:
+    found: list[str] = []
+    for part, rating in sorted(seen):
+        for this, other in (INRUSH, INRUSH[::-1]):
+            if rating.endswith(this):
+                pair = rating.removesuffix(this) + other
+                if (part, pair) not in seen:
+                    found.append(f"{part} has {rating} and no {pair}")
+    return found
+
+
+def overlaps(data: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Return a message for each part number that is in the ratings of more than one file.
+
+    *data* maps each file's name to its parsed TOML. A file that breaks the
+    rules is left out, because `problems()` reports it.
+    """
+    where: dict[str, list[str]] = {}
+    for file, parsed in data.items():
+        if "ratings" not in parsed or problems(parsed):
+            continue
+        table = parsed["ratings"]
+        at = table["columns"].index("part")
+        for part in dict.fromkeys(row[at] for row in table["rows"]):
+            where.setdefault(part, []).append(file)
+    return [f"part {part} is in {' and '.join(f)}" for part, f in where.items() if len(f) > 1]
+
+
+def data_files() -> list[str]:
+    """Return the name of each data file in this folder, such as "automationdirect"."""
+    names = (item.name for item in files(__name__).iterdir())
+    return sorted(name.removesuffix(".toml") for name in names if name.endswith(".toml"))
+
+
+@cache
+def _parsed(file: str) -> dict[str, Any]:
+    data = tomllib.loads(files(__name__).joinpath(f"{file}.toml").read_text(encoding="utf-8"))
+    wrong = problems(data)
+    if wrong:
+        raise ValueError(f"{file}.toml: " + "; ".join(wrong))
+    return data
+
+
+@cache
+def rows(file: str, table: str) -> tuple[MappingProxyType[str, Any], ...]:
+    """Return the rows of *table* in data file *file*, such as "automationdirect".
+
+    Each row maps its columns to its values. Its "source" is a Source. Raise
+    ValueError when the file breaks the rules of a data file.
+    """
+    data = _parsed(file)
+    sources = {
+        key: Source(
+            publisher=s["publisher"],
+            title=s["title"],
+            page=s["page"],
+            retrieved=s["retrieved"].isoformat(),
+            url=s.get("url"),
+            edition=s.get("edition"),
+        )
+        for key, s in data["sources"].items()
+    }
+    columns = data[table]["columns"]
+    found = []
+    for row in data[table]["rows"]:
+        values = dict(zip(columns, row, strict=True))
+        values["source"] = sources[values["source"]]
+        found.append(MappingProxyType(values))
+    return tuple(found)
+
+
+@cache
+def _ratings() -> dict[str, tuple[Rating, ...]]:
+    names = [file for file in data_files() if "ratings" in _parsed(file)]
+    wrong = overlaps({file: _parsed(file) for file in names})
+    if wrong:
+        raise ValueError("; ".join(wrong))
+    found: dict[str, list[Rating]] = {}
+    for file in names:
+        for row in rows(file, "ratings"):
+            rating = Rating(row["rating"], row["value"], row["unit"], row["source"])
+            found.setdefault(row["part"], []).append(rating)
+    return {part: tuple(each) for part, each in found.items()}
+
+
+def ratings(part: str) -> tuple[Rating, ...]:
+    """Return the ratings of part number *part*, from whichever data file holds them.
+
+    A part with no rows has no ratings. Raise ValueError when a data file
+    breaks the rules, or when two files hold the same part number.
+    """
+    return _ratings().get(part, ())

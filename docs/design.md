@@ -688,7 +688,7 @@ Every load declares power and voltage type; the library turns that into currents
 
 Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). Sense inputs draw milliamps and are left out of supply sizing.
 
-**PLC limits** (from Sam's notes, confirm against spec sheets): 0.1 A per point on the CPU's built-in sourcing outputs, 0.3 A on 8-point output modules. Over the limit, suggest an interposing relay.
+**PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, suggest an interposing relay.
 
 **Suppression** (Sam ruled this on 2026-12-02; the syntax below is planned, not built). An inductive load, such as a solenoid or a contactor or relay coil, needs suppression when a contact or an output switches it. Any one of three sources is enough:
 - **The load's own type.** The datasheet says the coil is suppressed, and the type declares it on the Load: `Load("A1", Return("A2"), suppressed="diode")`. The values are `"diode"`, `"varistor"` and `"rc"`. Relay modules such as the RS4N have suppression built in.
@@ -699,7 +699,44 @@ The suppressor must suit the coil's supply. A diode suits DC only, and its volta
 
 **Capacity.** Three things must be within their ratings: each output point's draw, each common's sum and each supply's total. Duty cycle is out of scope, so every load counts as on at once. Over a rating is an error. Above 80% of a rating is a warning. The 80% is the same margin as the 1.25 sizing factor above, because a supply sized at 1.25 times its load carries 80% of its rating.
 
-**Ampacity and standard-size tables are data files**, entered from the current NFPA 79 and NEC editions and checked. Not hard-coded, not from memory.
+**Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
+
+```toml
+[sources.click-tclp-97]
+publisher = "AutomationDirect"
+title = "CLICK PLCs"
+page = "tCLP-97"
+retrieved = 2026-12-04
+url = "https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf"
+
+[ratings]
+columns = ["part", "rating", "value", "unit", "source"]
+rows = [
+    ["C0-10DD2E-D", "output_max_per_point", 0.1, "A", "click-tclp-97"],
+    ["C0-10DD2E-D", "output_inrush_max", 150, "mA", "click-tclp-97"],
+    ["C0-10DD2E-D", "output_inrush_time", 10, "ms", "click-tclp-97"],
+    ["C0-10DD2E-D", "logic_draw", 120, "mA", "click-tclp-19"],
+]
+```
+
+- Each row names its source by the source's key. There is no default source.
+- A source has a publisher, a title, a page and the date it was retrieved. It also has a URL, or `book = true` and an `edition`. A book source holds numbers that Sam entered from their own copy of a code book.
+- The numbers come from free tables that makers publish. NFPA 79 and NEC numbers come from Sam's book only where no maker publishes them. A source that cites a code names the code's edition.
+- The title is printed on the page, so a reader can find the page.
+- A value and its unit are written as the page prints them, such as 150 mA. The units are A, mA, s and ms. `Rating.base` returns the value in amps or seconds, so a check does not convert units itself.
+- A rating's name says whether the number is a limit or a draw:
+  - `<side>_max` is the most that the part can carry, such as `output_max`. Add `_per_point` or `_per_common` when the limit applies to each point or each common.
+  - `<side>_draw` is the current that the part takes, such as `logic_draw`.
+  - An inrush limit is two rows, `<side>_inrush_max` and `<side>_inrush_time`. One row needs the other.
+- The build looks up each device's `part=` in the ratings tables of every data file. So a generic type such as `Contactor` gets the ratings of any maker's part. A part number may be in only one file. The build lists the ratings in `BuiltDevice.ratings`, each with its source. With no part number, there is no lookup.
+- A test reads every data file. It fails on any of these:
+  - a row with no source;
+  - a source with a missing or empty field;
+  - a row with the wrong number of values;
+  - a rating whose value is not a number, or whose unit is not in the list;
+  - a part with the same rating twice;
+  - a part number that is in two files.
+- Ampacity and standard sizes will be tables in these files too. None of them is entered yet. Never type a number from memory.
 
 ## 8. Selection
 
@@ -954,7 +991,10 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   3. With no part number, there is no lookup.
   4. The BOM shows which facts came from the part number.
 
-  Open: how a catalog row is stored and read.
+  Ratings are settled. A part's ratings are rows of a data file (§7, #113). The build looks up the device's part number in every data file. These parts are still open:
+  - how a row stores a variant, such as a contactor's built-in aux;
+  - how the build fills in the variant from that row;
+  - which finding reports a drawing that disagrees with the row.
 - `Joins` groups that share a pin, such as `Joins("A2", "M")` and `Joins("M", "B2")`. The build judges each group once and alone. Four things follow:
   - A `.pin()` or a row on B2 places B2 and M. It does not place A2, which the first group ties to M. `ret=` on A2 adds no wire. If it names the same point, the chain is on that point. If it names another rail, the build reports `pin-two-points`. If the `.pin()` names an `as` point, the build reports A2 as `unconnected-pin`, and `.pin(Return, point)` on A2 fixes the drawing.
   - `ret=` on A2 puts all of the chain on its point when nothing else connects it. A `.pin()` on A2 puts only A2 and M there.

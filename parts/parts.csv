@@ -9,6 +9,6 @@ KN-4J12,AutomationDirect,jumper,poles=4; amps=24; volts=750,,For KN-T12; never c
 KN-10J12,AutomationDirect,jumper,poles=10; amps=24; volts=750,,Default jumper; never cut
 KN-2JCC12,AutomationDirect,comb_jumper,poles=2,,Joins two bars under the clamp; uses one landing point on each terminal
 KN-T12SP4,AutomationDirect,terminal,awg=26-12; amps=20; common_points=4,,Not used yet; can replace a short jumpered bank
-C0-10DD2E-D,AutomationDirect,plc_cpu,inputs=8; outputs=6; out_amps_per_point=0.1,,Out limit from Sam's notes; confirm
+C0-10DD2E-D,AutomationDirect,plc_cpu,inputs=8; outputs=6; out_amps_per_point=0.1,,Out limit from src/ferrule/data/automationdirect.toml (spec sheet page tCLP-97)
 C0-04THM,AutomationDirect,plc_analog,channels=4; signal=thermocouple,,
 RS4N-DE,,relay_module,channels=4; coil_volts=24,,

@@ -34,8 +34,12 @@ RECORDER = {
 }
 
 # Each layered module, and the ferrule modules it may import. "__init__" is the package root,
-# which loads build and checks, so no layered module may import it.
-LAYERS = {name: RECORDER for name in RECORDER} | {"wirelist": {"built", "findings"}}
+# which loads build and checks, so no layered module may import it. The data files' reader
+# imports nothing from ferrule, so that every layer can read ratings.
+LAYERS = {name: RECORDER for name in RECORDER} | {
+    "wirelist": {"built", "findings"},
+    "data": set(),
+}
 
 
 def module_name(path: Path, root: Path = SRC) -> str:
@@ -127,7 +131,10 @@ def test_the_core_has_no_dependencies(path: Path) -> None:
 
 @pytest.mark.parametrize("name", sorted(LAYERS))
 def test_a_layered_module_imports_only_what_its_layer_allows(name: str) -> None:
-    beyond = ferrule_imports(SRC / f"{name}.py") - LAYERS[name]
+    path = SRC / f"{name}.py"
+    if not path.exists():
+        path = SRC / name / "__init__.py"
+    beyond = ferrule_imports(path) - LAYERS[name]
     assert not beyond, (
         f"{name} may import only {sorted(LAYERS[name])}, but imports {sorted(beyond)}"
     )

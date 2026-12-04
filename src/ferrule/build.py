@@ -33,6 +33,7 @@ from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.checks._common import name_order
 from ferrule.connect import collect
+from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import RecordedProject
 from ferrule.resolve import Model, resolve
@@ -120,6 +121,8 @@ def built_project(model: Model) -> BuiltProject:
                 hosts=hosts,
                 parts=parts,
                 points=on,
+                # With no part number, there is no lookup.
+                ratings=ratings(rec.part) if rec.part is not None else (),
             )
         )
     terminals = [
