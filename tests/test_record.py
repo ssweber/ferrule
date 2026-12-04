@@ -196,6 +196,64 @@ def test_unknown_part_raises() -> None:
     assert caret_text(finding) == "coill"
 
 
+@pytest.mark.parametrize(
+    ("line", "old", "new", "label", "hint"),
+    [
+        (116, 'PLC1.y[1]("9")', 'PLC1.y[1][2]("9")', "PLC1.y[1] takes no index", "write PLC1.y[1]"),
+        (141, "TB4[1], LS3", "TB4[1][2], LS3", "TB4[1] takes no index", "write TB4[1]"),
+        (126, "load(C1)", "load(C1.coil[1])", "C1.coil takes no index", "write C1.coil"),
+        # The hint keeps the wire numbers and the ~ that the row wrote.
+        (
+            116,
+            'PLC1.y[1]("9")',
+            'PLC1.y[1]("9")[2]',
+            "PLC1.y[1] takes no index",
+            'write PLC1.y[1]("9")',
+        ),
+        (141, 'LS3("24")', 'LS3("24")[1]', "LS3 takes no index", 'write LS3("24")'),
+        (143, '~TS1("26")', '(~TS1("26"))[1]', "~TS1 takes no index", 'write ~TS1("26")'),
+    ],
+)
+def test_an_index_on_a_part_with_none_raises(
+    line: int, old: str, new: str, label: str, hint: str
+) -> None:
+    with pytest.raises(UnknownName) as caught:
+        ferrule.record(TUMBLER, source=edit(line, old, new))
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("unknown-part", line)
+    assert (finding.message, finding.hint) == (label, hint)
+
+
+@pytest.mark.parametrize("index", ["1, 2", "1:3", "[1, 2]", "range(1, 3)"])
+def test_several_indexes_on_a_family_raise(index: str) -> None:
+    with pytest.raises(UnknownName) as caught:
+        ferrule.record(TUMBLER, source=edit(116, "PLC1.y[1]", f"PLC1.y[{index}]"))
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("unknown-part", 116)
+    assert finding.message == "PLC1.y takes one index"
+    assert finding.hint == "name one of its parts: PLC1.y[1] to PLC1.y[6]"
+    assert caret_text(finding) == f"PLC1.y[{index}]"
+
+
+@pytest.mark.parametrize(
+    ("row", "label", "hint"),
+    [
+        ('PLC1.y("9")[1]', "wire number on PLC1.y", 'write PLC1.y[1]("9")'),
+        ('PLC1.y("9", "10")[1]', "wire number on PLC1.y", 'write PLC1.y[1]("9,10")'),
+        ("(~PLC1.y)[1]", "~ on PLC1.y", "write ~PLC1.y[1]"),
+        ('(~PLC1.y)("9")[1]', "~ and wire number on PLC1.y", 'write ~PLC1.y[1]("9")'),
+    ],
+)
+def test_a_wire_number_or_a_tilde_on_a_family_raises(row: str, label: str, hint: str) -> None:
+    # Each one belongs on one part. Without the finding, the index would drop it.
+    with pytest.raises(UnknownName) as caught:
+        ferrule.record(TUMBLER, source=edit(116, 'PLC1.y[1]("9")', row))
+    finding = caught.value.finding
+    assert (finding.code, finding.where.line) == ("unknown-part", 116)
+    assert finding.message == f"{label}, which is a family and not one part"
+    assert finding.hint == hint
+
+
 def test_unknown_pin_raises() -> None:
     with pytest.raises(UnknownName) as caught:
         ferrule.record(TUMBLER, source=edit(50, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)'))

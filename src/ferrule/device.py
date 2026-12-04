@@ -30,7 +30,17 @@ import weakref
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, Self, TypeVar, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Generic,
+    Literal,
+    NoReturn,
+    Self,
+    TypeVar,
+    overload,
+)
 
 from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, RecordError, UnknownName, Where, site
@@ -95,6 +105,42 @@ def _labels(value: object) -> tuple[str, ...]:
     return tuple(s.strip() for s in str(value).split(","))
 
 
+def _called(args: tuple[object, ...]) -> tuple[str, ...]:
+    """Return the wire numbers that a call such as `C1("L4,L5,L6")` writes, split at commas.
+
+    A call with nothing in the brackets writes one empty number, the same as
+    `C1("")`. A call with several arguments is reported, and its numbers are
+    read as if the call joined them in one string.
+    """
+    if len(args) > 1:
+        current().report(
+            "label-args",
+            site(where(), f"wire numbers in {len(args)} arguments"),
+            hint=f"write {json.dumps(_joined(args), ensure_ascii=False)}",
+        )
+    return _read(args)
+
+
+def _read(args: tuple[object, ...]) -> tuple[str, ...]:
+    """Return the wire numbers in the arguments of a call, split at commas. Report nothing.
+
+    A call with nothing in the brackets writes one empty number, the same as `C1("")`.
+    """
+    if len(args) == 1:
+        return _labels(args[0])
+    return _labels(_joined(args)) if args else ("",)
+
+
+def _joined(args: tuple[object, ...]) -> str:
+    """Return *args* as one string of wire numbers, and leave out the blank ones: `"90,91"`."""
+    return ",".join(text for text in (str(arg).strip() for arg in args) if text)
+
+
+def _labels_code(labels: tuple[str, ...]) -> str:
+    """Return the call that writes *labels*, as a drawing file writes it: `("9,10")`."""
+    return f"({json.dumps(','.join(labels), ensure_ascii=False)})" if labels else ""
+
+
 class Ref:
     """A device, or one of its parts, as written in a row: `C1`, `~OL1.trip("17")`.
 
@@ -118,19 +164,39 @@ class Ref:
         self.nc = nc
         self.where = at or where()
 
-    def __call__(self, labels: str | int) -> Ref:
+    def __call__(self, *labels: str | int) -> Ref:
         """Label the wire that leaves this part, or name a supply output: `C1("L4,L5,L6")`."""
-        return Ref(self.device, self.part, _labels(labels), self.nc, where())
+        return Ref(self.device, self.part, _called(labels), self.nc, where())
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""
         return Ref(self.device, self.part, self.labels, not self.nc, where())
 
+    def __getitem__(self, index: object) -> NoReturn:
+        """Raise UnknownName, because a part has no index: `C1.poles[1]`."""
+        raise UnknownName(
+            "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
+        )
+
+    # Without this, Python would iterate a part through `__getitem__`.
+    __iter__ = None
+
     @property
     def text(self) -> str:
         tag = self.device.tag
-        name = py_name(tag) if self.part is None else part_name(tag, self.part)
+        if self.part is None:
+            name = py_name(tag)
+        elif "[" in self.part and not self.part.startswith("["):
+            # A part of a family, such as `aux[2]` or `o["1, 1"]`.
+            name = f"{py_name(tag)}.{_member(_family(self.part), self.part)}"
+        else:
+            name = part_name(tag, self.part)
         return ("~" if self.nc else "") + name
+
+    @property
+    def code(self) -> str:
+        """The reference as a drawing file writes it, with its `~` and wire numbers: `~LS3("24")`."""
+        return self.text + _labels_code(self.labels)
 
     @property
     def terminal(self) -> str | None:
@@ -138,8 +204,7 @@ class Ref:
         return None
 
     def __repr__(self) -> str:
-        labels = f"({','.join(self.labels)!r})" if self.labels else ""
-        return f"<{self.text}{labels}>"
+        return f"<{self.code}>"
 
 
 class ScrewRef(Ref):
@@ -156,7 +221,7 @@ class ScrewRef(Ref):
         self.rec = rec
         self.pin = pin
 
-    def __call__(self, labels: object) -> Ref:
+    def __call__(self, *labels: object) -> Ref:
         misused_point(self.text, "device screw", labels)
         return self
 
@@ -171,13 +236,29 @@ class ScrewRef(Ref):
 
 
 class RefList:
-    """A family of indexed parts before the index: `PLC1.x` in `PLC1.x[1]`."""
+    """A family of indexed parts before the index: `PLC1.x` in `PLC1.x[1]`.
 
-    def __init__(self, device: Device, name: str) -> None:
+    `labels` and `nc` hold the wire numbers and the `~` that a row wrote on
+    the family itself, such as `PLC1.x("9")`. They belong on one part, so an
+    index after them stops the run.
+    """
+
+    def __init__(
+        self, device: Device, name: str, labels: tuple[str, ...] = (), nc: bool = False
+    ) -> None:
         self.device = device
         self.name = name
+        self.labels = labels
+        self.nc = nc
 
     def __getitem__(self, index: int) -> Ref:
+        if isinstance(index, tuple | list | range | slice):
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"{py_name(self.device.tag)}.{self.name} takes one index",
+                f"name one of its parts: {family_text(self.device, self.name)}",
+            )
         key = f"{self.name}[{index}]"
         if key not in self.device._parts:
             raise UnknownName(
@@ -186,18 +267,32 @@ class RefList:
                 f"{self.device.tag} has no part {key}",
                 f"use {_family_range(self.device, self.name)}",
             )
-        return Ref(self.device, key)
+        part = Ref(self.device, key, self.labels, self.nc)
+        if self.labels or self.nc:
+            marks = (["~"] if self.nc else []) + (["wire number"] if self.labels else [])
+            raise UnknownName(
+                "unknown-part",
+                where(),
+                f"{' and '.join(marks)} on {self.text}, which is a family and not one part",
+                f"write {part.code}",
+            )
+        return part
 
-    def __call__(self, labels: str | int) -> RefList:
-        """Return the family again. A row must name one of its parts, and a finding says so."""
-        return self
+    def __call__(self, *labels: str | int) -> RefList:
+        """Return the family with *labels*. A row must name one of its parts, and a finding says so."""
+        return RefList(self.device, self.name, _read(labels), self.nc)
 
     def __invert__(self) -> RefList:
-        """Return the family again. A row must name one of its parts, and a finding says so."""
-        return self
+        """Return the family with `~`. A row must name one of its parts, and a finding says so."""
+        return RefList(self.device, self.name, self.labels, not self.nc)
+
+    @property
+    def text(self) -> str:
+        """The family as a row names it: `PLC1.x`."""
+        return f"{py_name(self.device.tag)}.{self.name}"
 
     def __repr__(self) -> str:
-        return f"<{py_name(self.device.tag)}.{self.name}>"
+        return f"<{'~' if self.nc else ''}{self.text}{_labels_code(self.labels)}>"
 
 
 class Each:
@@ -462,9 +557,9 @@ class Device:
         # part can mean the family: `M1.aux` once a block adds `M1.aux[2]`.
         return self._lookup(name)
 
-    def __call__(self, labels: str | int) -> Ref:
+    def __call__(self, *labels: str | int) -> Ref:
         """Label the wire that leaves the device's default part: `CB1("L10,L11,L12")`."""
-        return Ref(self, None, _labels(labels))
+        return Ref(self, None, _called(labels))
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of the device's contact."""
@@ -698,16 +793,22 @@ def _part_list(device: Device) -> str:
     names: dict[str, None] = {}
     for key in device._parts:
         family = key.split("[")[0]
-        names[family + (f"[{_family_range(device, family, bare=True)}]" if "[" in key else "")] = (
-            None
-        )
+        names[_family_range(device, family, bare=True) if "[" in key else family] = None
     return ", ".join(names) or "none"
 
 
 def _family_range(device: Device, family: str, bare: bool = False) -> str:
-    idx = [int(k[len(family) + 1 : -1]) for k in device._parts if k.startswith(family + "[")]
-    span = f"{min(idx)}..{max(idx)}"
-    return span if bare else f"{family}[{min(idx)}] to {family}[{max(idx)}]"
+    """Return the parts of *family* without the device's name: `coil[1] to coil[4]`.
+
+    With *bare*, return `coil[1..4]` when the indexes count up by one, and
+    otherwise the parts separated by commas. Without *bare*, a family that
+    does not count up by one lists each part, joined with "or".
+    """
+    written, counted_up = _written_members(device, family)
+    if not counted_up:
+        return ", ".join(written) if bare else _or(written)
+    first, last = (part[len(family) + 1 : -1] for part in (written[0], written[-1]))
+    return f"{family}[{first}..{last}]" if bare else f"{family}[{first}] to {family}[{last}]"
 
 
 def _key_text(key: Any) -> str:
@@ -1287,6 +1388,52 @@ def family_members(device: Device, family: str) -> list[str]:
     """Return the names of the parts of *device* in *family*, by index: `["aux[1]", "aux[2]"]`."""
     keys = [key for key in device._parts if key.startswith(family + "[")]
     return sorted(keys, key=_index)
+
+
+def _written_members(device: Device, family: str) -> tuple[list[str], bool]:
+    """Return how a row writes each part of *family* after the device's name, by index.
+
+    A part with a whole-number index is `coil[2]`. Any other index is written
+    in quotes, as in `o["1, 1"]`, because only then does the row name that
+    part. The flag says whether the indexes are whole numbers that count up
+    by one.
+    """
+    keys = family_members(device, family)
+    inside = [key[len(family) + 1 : -1] for key in keys]
+    if all(index.isdecimal() for index in inside):
+        numbers = [int(index) for index in inside]
+        return keys, numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    return [_member(family, key) for key in keys], False
+
+
+def _member(family: str, key: str) -> str:
+    """Return how a row writes the part *key* of *family* after the device's name.
+
+    A whole-number index stays as it is: `coil[2]`. Any other index is in
+    quotes, as in `o["1, 1"]`, because only then does the row name that part.
+    """
+    index = key[len(family) + 1 : -1]
+    return key if index.isdecimal() else f"{family}[{json.dumps(index, ensure_ascii=False)}]"
+
+
+def family_text(device: Device, family: str) -> str:
+    """Return the parts of *family* as a hint names them: `M1.aux[1], M1.aux[2] or M1.aux[3]`.
+
+    More than four parts whose numbers count up by one show only the first
+    and the last: `R5.coil[1] to R5.coil[8]`.
+    """
+    written, counted_up = _written_members(device, family)
+    members = [f"{py_name(device.tag)}.{part}" for part in written]
+    if len(members) > 4 and counted_up:
+        return f"{members[0]} to {members[-1]}"
+    return _or(members)
+
+
+def _or(items: Sequence[str]) -> str:
+    """Return *items* joined as a choice in a sentence: "A", "A or B", "A, B or C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} or {items[-1]}"
 
 
 def _and(items: Sequence[str]) -> str:

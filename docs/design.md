@@ -792,6 +792,11 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Fitted device away from its hosts | Error | `fitted-location`: OL1 declared in another Location block than C1 ("fitted to C1, which is in Main"), or MI1 fitted to C1 and C2 in two locations ("MI1 is fitted to C1 in Main and C2 in Field, and it can be in one place only.") |
 | Two parts on one host print the same label | Error | `label-clash`: two aux blocks on M1 that both print 53 and 54. Hint: choose a part whose labels differ, or fit it to another host |
 | Bare family name | Error | `bare-family`: `M1.aux` when blocks add aux parts to M1. Hint: name one of them: M1.aux[1], M1.aux[2] or M1.aux[3] |
+| Unknown part | Stops the run | `C1.coill`, or `PLC1.y[9]` on a PLC with six outputs. The hint lists the parts. If an index is not a whole number, the hint puts it in quotes: `D1.o[9]` gets the hint `use o["1, 1"] or o["2, 1"]`. The code is `unknown-part` |
+| Several indexes on a family | Stops the run | `PLC1.y[1, 2]`, `PLC1.y[1:3]` or `PLC1.y[[1, 2]]`: "PLC1.y takes one index". Hint: name one of its parts: PLC1.y[1] to PLC1.y[6]. The code is `unknown-part` |
+| Index on a part that has none | Stops the run | `C1.coil[1]` or `TB4[1][2]`: "C1.coil takes no index". Hint: write C1.coil. The hint keeps the `~` and the wire numbers that the row wrote: `PLC1.y[1]("9")[2]` gets `write PLC1.y[1]("9")`. The code is `unknown-part` |
+| Wire number or `~` on a family | Stops the run | `PLC1.y("9")[1]`, `PLC1.y("9", "10")[1]` or `(~PLC1.y)[1]`. The wire number and the `~` belong on one part. Hint: write PLC1.y[1]("9,10"), or write ~PLC1.y[1]. The code is `unknown-part` |
+| Wire numbers as separate arguments | Error | `DRV1.phases("90", "91", "92", "93")`. Hint: write "90,91,92,93". The hint leaves out blank arguments, so `LS1("1", "")` gets `write "1"`. The recorder reads the numbers as if the row wrote the string in the hint. If the count does not match the lines, `label-count` reports that too. The code is `label-args`. `C1.coil()` with nothing in the brackets is an empty wire number, the same as `C1.coil("")`. Its code is `label-empty` |
 | Part named on its block | Error | `unknown-part`: `AUX1` or `AUX1.aux` for a block fitted to M1, or `B2.block[2]` for a block fitted into B2 when B2 is fitted to PB1. Hint: write M1.aux[2] |
 
 ## 10. Build, lock and outputs
