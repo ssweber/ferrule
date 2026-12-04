@@ -15,6 +15,7 @@ import ferrule
 from ferrule import Group
 from ferrule.built import BuiltCurrent, BuiltGroup, BuiltLimit, BuiltProject
 from ferrule.connect import collect
+from ferrule.quantities import Amps, Quantity, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 TCLP_97 = "AutomationDirect, CLICK PLCs, tCLP-97"
@@ -696,15 +697,50 @@ def test_a_line_that_runs_on_through_a_jumper_records_each_pole_it_passes(tmp_pa
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
-def test_tumbler_outputs_feed_relay_coils_that_state_no_current() -> None:
+RELAYS = """
+class Relays(RelayModule):
+    takes = {"ma": ("draw", "coil[1]")}
+"""
+
+
+@pytest.mark.parametrize(
+    ("declaration", "draw", "amps"),
+    [
+        ('RelayModule("R5", part="RS4N-DE")', Watts(0.2), 0.2 / 24),
+        ('Relays("R5", part="RS4N-DE", ma=50)', Amps(0.05), 0.05),
+    ],
+    ids=["data-row", "drawing"],
+)
+def test_a_relay_module_coil_draws_its_data_row_unless_the_drawing_states_a_draw(
+    tmp_path: Path, declaration: str, draw: Quantity, amps: float
+) -> None:
+    devices = f'{RELAYS}\n{PLC}\nR5 = {declaration}.pin("1", DC_0V)'
+    built = build(
+        tmp_path,
+        devices,
+        "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(R5.coil[1])",
+    )
+    coil = next(x for x in built.loads if x.device == "R5" and x.part == "coil[1]")
+    assert (coil.draw, round(coil.amps or 0.0, 9)) == (draw, round(amps, 9))
+    assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
+        "y[1]", round(amps, 9), ("R5.coil[1]",), ()
+    )
+
+
+def test_tumbler_outputs_carry_the_relay_coils_of_the_data_row() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     outputs = group(built, "PLC1", "outputs")
-    assert [(c.part, c.amps, c.uncounted) for c in outputs.currents] == [
-        ("y[1]", 0.0, ("R5-8.coil[1]",)),
-        ("y[2]", 0.0, ("R5-8.coil[2]",)),
-        ("y[3]", 0.0, ("R5-8.coil[3]",)),
-        ("y[4]", 0.0, ("R5-8.coil[4]",)),
-        ("y[5]", 0.0, ()),
-        ("y[6]", 0.0, ()),
+    # 200 mW at 24 VDC is 0.00833 A per coil.
+    coil = round(0.2 / 24, 9)
+    assert [rounded(c) for c in outputs.currents] == [
+        BuiltCurrent("y[1]", coil, ("R5-8.coil[1]",), ()),
+        BuiltCurrent("y[2]", coil, ("R5-8.coil[2]",), ()),
+        BuiltCurrent("y[3]", coil, ("R5-8.coil[3]",), ()),
+        BuiltCurrent("y[4]", coil, ("R5-8.coil[4]",), ()),
+        BuiltCurrent("y[5]", 0.0, (), ()),
+        BuiltCurrent("y[6]", 0.0, (), ()),
     ]
+    assert rounded(outputs.common) == BuiltCurrent(
+        None, round(4 * 0.2 / 24, 9), tuple(f"R5-8.coil[{n}]" for n in range(1, 5)), ()
+    )
     assert capacity(built) == []

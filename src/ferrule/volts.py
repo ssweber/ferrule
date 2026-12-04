@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from ferrule.data import ratings
 from ferrule.parts import Load
 from ferrule.project import DeviceRec
 from ferrule.quantities import VA, Amps, Quantity, Voltage, Watts
@@ -78,7 +79,8 @@ class LoadVolts:
 
     `pins` are the pins that the voltage is measured on. `across` is None
     when the build can't tell the voltage. `draw` is the part's first stated
-    draw. `amps` is None when the part states no draw. It is None too when
+    draw, or else the draw that its part number's data row gives. `amps` is
+    None when the part has no draw. It is None too when
     the draw is in watts or VA and the build can't tell the voltage.
     """
 
@@ -271,17 +273,41 @@ def current(draw: Quantity, volts: Across | None) -> float | None:
     return None
 
 
+def data_draw(rec: DeviceRec, name: str) -> Quantity | None:
+    """Return the draw of part *name* of *rec* that a data row gives, or None.
+
+    The row is `<family>_draw` of the device's part number, such as
+    `coil_draw` for `coil[2]` of an RS4N-DE. A row in W or mW gives `Watts`,
+    and a row in A or mA gives `Amps`.
+    """
+    if rec.part is None:
+        return None
+    family = name.split("[", 1)[0]
+    row = next((r for r in ratings(rec.part) if r.name == f"{family}_draw"), None)
+    if row is not None and row.base_unit == "W":
+        return Watts(row.base)
+    if row is not None and row.base_unit == "A":
+        return Amps(row.base)
+    return None
+
+
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
-    """Return each Load part, and each other part with its own voltage or draw, in declaration order."""
+    """Return each Load part, and each other part with a voltage or draw, in declaration order.
+
+    A draw that the drawing or the device type states comes first. Otherwise
+    the part has the draw of its part number's data row (`data_draw`).
+    """
     found = []
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             own = [v for v in rec.values if v.parts == (name,) and v.kind in ("volts", "draw")]
-            if not isinstance(part, Load) and not own:
+            draw = next((v.quantity for v in own if v.kind == "draw"), None)
+            if draw is None:
+                draw = data_draw(rec, name)
+            if not isinstance(part, Load) and not own and draw is None:
                 continue
             pins = pins_of(rec, name)
             volts = across(model, fed, rec, pins)
-            draw = next((v.quantity for v in own if v.kind == "draw"), None)
             amps = None if draw is None else current(draw, volts)
             found.append(LoadVolts(rec, name, pins, volts, draw, amps))
     return found

@@ -841,8 +841,10 @@ with power(DC_24V, ret=DC_0V):
 
 - the point of each pin that the voltage is measured on;
 - the voltage across the part, and where it comes from;
-- the part's first stated draw, such as `VA(sealed=12)`;
+- the part's draw, such as `VA(sealed=12)`;
 - the current that the draw gives.
+
+The draw is the first one that the drawing or the device type states. When they state none, the build reads the data row `<family>_draw` of the device's part number. The family is the part's name without its index, such as `coil` for `coil[2]`. So each coil of an RS4N-DE, such as `coil[2]`, draws the 200 mW of the row `coil_draw`, as `Watts(0.2)`. A row in W or mW gives watts, and a row in A or mA gives amps. A draw that the drawing writes, such as `ma=`, replaces the row.
 
 The current is worked out like this:
 
@@ -922,7 +924,7 @@ with power(DC_24V, ret=DC_0V):
 - An output over its rating per point is `point-current`. A common over its rating per common is `common-current`. Each is an error over the rating, and a warning above 80 % of it, up to the rating. A current within one part in a billion of a bound counts as on that bound. So six outputs of 0.1 A on a 0.6 A common get a warning, not an error.
 - An output with no rating per point, or a common with no rating per common, is not checked. The ratings come from the group's `per_point=` and `per_common=` (§5), or else from the data rows. Inrush is not checked yet.
 
-On Tumbler, Y1–Y4 each feed one coil of R5-8. The type of R5-8 states no coil draw, so each output carries 0 A, with its coil listed as not counted.
+On Tumbler, Y1–Y4 each feed one coil of R5-8, an RS4N-DE. Each coil draws 200 mW from its data row, across 24 VDC, so each output carries 0.2 W ÷ 24 V = 0.0083 A. The common carries 0.033 A. Every coil is counted, and the build reports no capacity finding.
 
 **Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
 
@@ -948,10 +950,10 @@ rows = [
 - A source has a publisher, a title, a page and the date it was retrieved. It also has a URL, or `book = true` and an `edition`. A book source holds numbers that Sam entered from their own copy of a code book.
 - The numbers come from free tables that makers publish. NFPA 79 and NEC numbers come from Sam's book only where no maker publishes them. A source that cites a code names the code's edition.
 - The title is printed on the page, so a reader can find the page.
-- A value and its unit are written as the page prints them, such as 150 mA. The units are A, mA, s and ms. `Rating.base` returns the value in amps or seconds, so a check does not convert units itself.
+- A value and its unit are written as the page prints them, such as 150 mA. The units are A, mA, s, ms, W and mW. `Rating.base` returns the value in amps, seconds or watts, so a check does not convert units itself.
 - A rating's name says whether the number is a limit or a draw:
   - `<side>_max` is the most that the part can carry, such as `output_max`. Add `_per_point` or `_per_common` when the limit applies to each point or each common.
-  - `<side>_draw` is the current that the part takes, such as `logic_draw`.
+  - `<side>_draw` is the current or the power that the part takes, such as `logic_draw`. A `<side>` can also be a part of the device's type, or a family such as `coil`. The build then reads the row as that part's draw (§7, under `BuiltProject.loads`).
   - An inrush limit is two rows, `<side>_inrush_max` and `<side>_inrush_time`. One row needs the other.
 - The build looks up each device's `part=` in the ratings tables of every data file. So a generic type such as `Contactor` gets the ratings of any maker's part. A part number may be in only one file. The build lists the ratings in `BuiltDevice.ratings`, each with its source. With no part number, there is no lookup.
 - A test reads every data file. It fails on any of these:
@@ -1217,7 +1219,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A motor protector above a single-phase starter. The overload's jumper always lands on `host:5L3`. With a motor protector above the contactor in a single-phase starter, the protector's pole 3 is left out of the loop, and the build reports it as `unconnected-pin`. Should the jumper follow the line to the top of the stack?
 - A row that names a part through a block fitted to another block (`B2.block[2]`, with B2 fitted to PB1) is always an error, but its hint depends on whether the row comes before or after PB1's declaration, and a bare `B2.block` is `bare-family` before and `unknown-part` after. The recorder checks the name when the row runs. Should these checks move to the build, so the code and hint never depend on order? A bare-family row also leaves the owning devices reported as unused. The same holds for a row that names `NC1.block` when NC1 is listed in two hosts: before both declarations the build reports only `fitted-twice`, and after either one the run stops with an `UnknownName` that names that host.
 - Draws, ratings and voltages (§4, #114). These parts are not built or are open:
-  - The RS4N-DE relay module has no `Group`, and its coils state no draw. So Tumbler's outputs Y1–Y4 carry 0 A, with each coil listed as not counted. A spec sheet for the module's coil current would fill this in.
+  - The RS4N-DE relay module has no `Group`. The RS4N-DE section of its spec sheet gives no coil figure. Sam ruled on 2026-12-04 that each coil draws the 200 mW that the RB105-DE section gives, because that section names the RB105-DE as the module's replacement relay. The figure leaves out the current of the module's indicator LED, which no row gives yet. The 200 mW is rated at 24 VDC, but the build divides it by whatever DC voltage is across the coil, and nothing yet checks that voltage against the coil's 24 V. So a coil drawn on 12 or 48 VDC gets a wrong current and no finding.
   - An output wired straight to the other rail, with no load between them, is a short when the output closes. The build reports nothing for it. The capacity walk never enters a rail's point, so the output carries 0 A. Should a check report an output with no load before the other rail?
   - The current of a sinking output is not counted. The walk goes downstream from the output, and the CLICK in the data is sourcing. A load whose Return pin is on the output's point, or on a point downstream of it, is listed as "SV2.coil: only its Return is on this point". A load that sits upstream of the output behind a contact is neither counted nor listed. Should the walk go upstream from a sinking output, and how would its type say that it sinks?
   - Which types take which keywords is a first list, for Sam to check. Sam confirmed that `Contactor` takes only `volts=`. Its coil VA and HP rating come from its part's data row, or from `draw=` and `rating=` in a subclass. The relay module `RS4N-DE` takes no `volts=`, because its part number gives the coil voltage.
