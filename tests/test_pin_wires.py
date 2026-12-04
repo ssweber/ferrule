@@ -42,7 +42,11 @@ def has(screw: str, wires: int, accepts: int = 2) -> str:
 
 
 OWN = 'contact = Contact(no=("1", {pin}), default=True)'
-FROM_OWN = "with power(P):\n    with wire(D1) as X: ...\nwith power(X):\n"
+# The rows name the screw D1:2, so the build keeps all their wires on it and does not chain
+# them (decisions #112). test_chain.py tests the chain.
+FROM_OWN = 'with power(P): feed(D1)\nwith power(D1["2"]):\n'
+# Rows from a named point. A Port pin holds no loose wire, so the build chains none of them.
+FROM_X = "with power(P):\n    with wire(D1) as X: ...\nwith power(X):\n"
 
 
 def own(pin: str, loads: int = 3) -> str:
@@ -139,7 +143,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
             'contact = Contact(no=("1", "2"), default=True)\nother = Pin("3")\n'
             'link = Jumper("2", "3")',
             f'D1 = Own("D1")\n{R1N}\n{R2N}',
-            FROM_OWN + "    load(R1)\n    load(R2)",
+            'with power(P): feed(D1)\nwith power(D1["3"]):\n    load(R1)\n    load(R2)',
         ),
         [has("D1:3", 3)],
     ),
@@ -157,7 +161,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
         typed(
             'eth = Port("2")\ncontact = Contact(no=("1", "2"), default=True)',
             f'D1 = Own("D1")\n{R1N}\n{R2N}\n{R3N}',
-            FROM_OWN + "    load(R1)\n    load(R2)\n    load(R3)",
+            FROM_X + "    load(R1)\n    load(R2)\n    load(R3)",
         ),
         [],
     ),
@@ -166,9 +170,9 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
             'a = Contact(no=("1", "2"))\nb = Contact(no=("3", "4"))',
             f'D1 = Own("D1")\n{R1N}\n{R2N}\n{R3N}\n{R4N}\n'
             + "\n".join(R1N.replace("R1", f"R{n}") for n in (5, 6)),
-            "with power(P):\n    with wire(D1.a) as X: ...\n    with wire(D1.b) as Y: ...\n"
-            "with power(X):\n    load(R1)\n    load(R2)\n    load(R3)\n"
-            "with power(Y):\n    load(R4)\n    load(R5)\n    load(R6)",
+            "with power(P):\n    feed(D1.a)\n    feed(D1.b)\n"
+            'with power(D1["2"]):\n    load(R1)\n    load(R2)\n    load(R3)\n'
+            'with power(D1["4"]):\n    load(R4)\n    load(R5)\n    load(R6)',
         ),
         [has("D1:2", 3), has("D1:4", 3)],
     ),
@@ -203,8 +207,25 @@ def test_the_warning_shows_the_wires_and_says_how_to_fix_it(tmp_path: Path) -> N
         "R3",
     ]
     assert finding.hint == (
-        "move a wire to a terminal, chain the wires from screw to screw, or write "
-        'Pin("2", wires=3) in the type Own if the screw accepts that many'
+        'move a wire to a terminal, start one of the wires at another screw, such as R1["A1"], '
+        'or write Pin("2", wires=3) in the type Own if the screw accepts that many'
+    )
+
+
+def test_the_hint_names_no_screw_when_none_has_room(tmp_path: Path) -> None:
+    # Each relay's coil input accepts one wire, so no wire can start there.
+    text = own('"2"').replace(
+        "MAIN = ",
+        '@dataclass(kw_only=True)\nclass OneWire(ControlRelay):\n    a1 = Pin("A1", wires=1)\n'
+        "MAIN = ",
+        1,
+    )
+    text = text.replace('ControlRelay("R', 'OneWire("R')
+    _, built = build_any(tmp_path, text)
+    (finding,) = built.findings
+    assert finding.hint == (
+        'move a wire to a terminal, or write Pin("2", wires=3) in the type Own if the screw '
+        "accepts that many"
     )
 
 
@@ -259,7 +280,7 @@ MERGED = {
 
 @pytest.mark.parametrize("body", MERGED.values(), ids=MERGED)
 def test_the_number_survives_the_merge_of_a_pin(tmp_path: Path, body: str) -> None:
-    sheet = "with power(P):\n    with wire(D1.{name}) as X: ...\nwith power(X):\n"
+    sheet = 'with power(P): feed(D1.{name})\nwith power(D1["2"]):\n'
     name = "a" if "a = " in body else "contact"
     text = typed(
         body.format(pin='Pin("2", wires=3, confirmed=False)'),

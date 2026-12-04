@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text
+from test_build import build_text, caret_text, steady
 from test_feed import three_lines, wires
 from test_resolve import reverse, shuffle
 from test_ret import panel
@@ -278,6 +278,16 @@ def test_an_interlock_on_another_pair_covers_nothing(tmp_path: Path) -> None:
 ORDERS = {"approved": APPROVED, "mounted": MOUNTED, "bare": BARE, "three": THREE}
 
 
+def unchained(built: BuiltProject) -> list[str]:
+    """Return the start and end of each wire as the rows draw it.
+
+    A chain starts its wires in the order of the rows (decisions #112). In
+    THREE, each pole of OL1 gets a wire from all three contactors, so the
+    build chains them.
+    """
+    return sorted(" ".join(w.drawn or (w.start, w.end)) for w in built.wires)
+
+
 @pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
 def test_the_order_of_the_rows_changes_nothing(tmp_path: Path, text: str) -> None:
     path = tmp_path / "panel.py"
@@ -287,8 +297,10 @@ def test_the_order_of_the_rows_changes_nothing(tmp_path: Path, text: str) -> Non
     forward = ferrule.build(project, lock=lock)
     for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
         built = ferrule.build(other, lock=lock)
-        assert sorted(map(str, built.findings)) == sorted(map(str, forward.findings))
-        assert {(a, b) for _, a, b in wires(built)} == {(a, b) for _, a, b in wires(forward)}
+        assert steady(built) == steady(forward)
+        others = [str(f) for f in built.findings if f.code != "chained"]
+        assert sorted(others) == sorted(str(f) for f in forward.findings if f.code != "chained")
+        assert unchained(built) == unchained(forward)
 
 
 def test_the_order_of_the_declarations_does_not_change_the_message(tmp_path: Path) -> None:

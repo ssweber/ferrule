@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, codes, found
+from test_build import build_text, caret_text, codes, found, steady
 from test_ret import LS1, R1, R2, TS1, ends, panel
 
 import ferrule
@@ -151,20 +151,24 @@ GOOD = {
 }
 
 
-# An Or brings three wires to one screw in these drawings.
+# An Or brings three wires to M1:2 in these drawings. Two of the wires come
+# from terminals, so the build can't chain them (decisions #112).
 FULL_SCREWS = {
-    "or, nested": ["LS1:2", "M1:2"],
+    "or, nested": ["M1:2"],
     "or, nested in an And": ["M1:2"],
-    "or, three ends": ["LS1:2"],
+}
+# Three branches of an Or leave LS1:2 in these drawings, so the build chains them.
+CHAINED = {
+    "or, nested": ["LS1:2 is chained to START:1, LS2:1, M1:1."],
+    "or, three ends": ["LS1:2 is chained to START:1, M1:1, LS2:1."],
 }
 
 
 @pytest.mark.parametrize("name", GOOD)
 def test_builds_without_other_findings(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
-    assert [f.message for f in built.findings] == [
-        f"{screw} has 3 wires, and the screw accepts 2." for screw in FULL_SCREWS.get(name, [])
-    ]
+    full = [f"{screw} has 3 wires, and the screw accepts 2." for screw in FULL_SCREWS.get(name, [])]
+    assert sorted(f.message for f in built.findings) == sorted(full + CHAINED.get(name, []))
 
 
 def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
@@ -237,13 +241,15 @@ SEAL_WIRES = "LS1:2 START:1, START:2 TB:4, LS1:2 TB:3, TB:3 M1:1, TB:4 M1:2, M1:
 OR_WIRES = {
     "seal-in": SEAL_WIRES,
     "seal-in, other order": SEAL_WIRES,
-    "nested": "LS1:2 START:1, START:2 TB:4, LS1:2 LS2:1, LS2:2 TB:2, LS1:2 M1:1, TB:4 M1:2, "
+    # The three branches leave from LS1:2, so the build chains them in branch order.
+    "nested": "LS1:2 START:1, START:2 TB:4, START:1 LS2:1, LS2:2 TB:2, LS2:1 M1:1, TB:4 M1:2, "
     "TB:2 M1:2, M1:2 M1:A1",
     "bank": "LS1:2 START:1, START:2 TB:7, LS1:2 M1:1, TB:7 M1:2, M1:2 M1:A1",
     # The row leaves from TB[4], which accepts three wires.
     "room on one": "LS1:2 START:1, START:2 TB:2, LS1:2 M1:1, M1:2 TB:4, TB:2 TB:4, TB:4 M1:A1",
     # Three terminals meet in a chain, so none has more than three wires.
-    "three ends": "LS1:2 START:1, START:2 TB:4, LS1:2 LS2:1, LS2:2 TB:3, LS1:2 M1:1, M1:2 TB:2, "
+    # The build also chains the three branches that leave from LS1:2.
+    "three ends": "LS1:2 START:1, START:2 TB:4, M1:1 LS2:1, LS2:2 TB:3, START:1 M1:1, M1:2 TB:2, "
     "TB:4 TB:3, TB:3 TB:2, TB:2 M1:A1",
 }
 
@@ -263,6 +269,20 @@ OR_BRANCHES = [
 ]
 
 
+def unchained(built: BuiltProject) -> list[str]:
+    """Return the wires of or_wires, each with the ends that the rows draw.
+
+    A chain starts its wires in the order of the branches (decisions #112).
+    The ends that the rows draw must not depend on that order.
+    """
+    pairs = or_wires(built)
+    return sorted(
+        " ".join(sorted(w.drawn or (w.start, w.end)))
+        for w in built.wires
+        if frozenset((w.start, w.end)) in pairs
+    )
+
+
 @pytest.mark.parametrize("branches", OR_BRANCHES, ids=" ".join)
 def test_the_order_of_the_branches_changes_no_wire(
     tmp_path: Path, branches: tuple[str, ...]
@@ -271,7 +291,7 @@ def test_the_order_of_the_branches_changes_no_wire(
     results = []
     for order in (branches, branches[::-1]):
         _, built = build_text(tmp_path, or_row(*order, more=more), "panel.py")
-        results.append((or_wires(built), [f.message for f in built.findings]))
+        results.append((unchained(built), steady(built)))
     assert results[0] == results[1]
 
 

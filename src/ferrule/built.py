@@ -70,6 +70,10 @@ class BuiltWire:
     single-phase jumper. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
     name. `file` and `line` point at the row, the `ret=` or the declaration.
+    `chain` names the full screw, such as SS1:2, when the build ran this
+    wire as part of a chain from that screw (decisions #112). `drawn` is
+    then the start and the end of the wire as the rows draw it, as a branch
+    from that screw. Both are None for any other wire.
     """
 
     number: str | None
@@ -80,6 +84,8 @@ class BuiltWire:
     file: str
     line: int
     point: str = ""
+    chain: str | None = None
+    drawn: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

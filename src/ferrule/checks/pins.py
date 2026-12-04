@@ -110,10 +110,11 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
 def screw_full(model: Model) -> list[Finding]:
     """Warn about each device screw that has more wires than it accepts.
 
-    It counts the wires of the wire list, so a supplied link is no wire. It
-    does not count a wire that the wire list starts at a supply's name, such
-    as 24vdc, on that supply's screw. A pin of a Port holds no loose wire, so
-    this check skips it.
+    It counts the wires of the wire list, after the build has chained what
+    it can (chain.py). So a supplied link is no wire. It does not count a
+    wire that the wire list starts at a supply's name, such as 24vdc, on
+    that supply's screw. A pin of a Port holds no loose wire, so this check
+    skips it.
     """
     nodes = model.collected.nodes
     on: dict[int, list[Connection]] = {}
@@ -126,12 +127,15 @@ def screw_full(model: Model) -> list[Finding]:
         wires, rec, name = on[node], nodes[node].device, nodes[node].pin
         assert rec is not None and name is not None
         pin = rec.pins[name]
-        ports = {n for part in rec.parts.values() if part.role == "Port" for n in part.pin_names}
-        if len(wires) <= pin.accepts or name in ports:
+        if len(wires) <= pin.accepts or rec.plugged(name):
             continue
         kind, label = pin.function or "Pin", json.dumps(name, ensure_ascii=False)
         # You can't edit a catalog type, so the hint names a subclass of it.
         where = f"a subclass of {rec.type}" if rec.catalog else f"the type {rec.type}"
+        other = _screw_with_room(model, node, on)
+        start = (
+            "" if other is None else f"start one of the wires at another screw, such as {other}, "
+        )
         found.append(
             finding(
                 "screw-full",
@@ -139,12 +143,61 @@ def screw_full(model: Model) -> list[Finding]:
                 *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
                 problem=f"{model.text(node)} has {len(wires)} wires, and the screw accepts "
                 f"{pin.accepts}.",
-                hint="move a wire to a terminal, chain the wires from screw to screw, or write "
+                hint=f"move a wire to a terminal, {start}or write "
                 f"{kind}({label}, wires={len(wires)}) in {where} if the screw accepts that many",
                 level="warning",
             )
         )
     return found
+
+
+def chained(model: Model) -> list[Finding]:
+    """Report each full screw whose wires the build chained, with the screws of the chain in order.
+
+    Together these findings list every chain in the project (decisions
+    #112). Each one points at the row of the first wire that the chain moved.
+    """
+    found = []
+    for chain in model.chains:
+        hub = model.collected.nodes[chain.hub]
+        assert hub.device is not None and hub.pin is not None
+        screw = f"{py_name(hub.device.tag)}[{json.dumps(hub.pin, ensure_ascii=False)}]"
+        path = ", ".join(model.text(node) for node in chain.path)
+        found.append(
+            finding(
+                "chained",
+                connection_at(chain.first.connection),
+                problem=f"{model.text(chain.hub)} is chained to {path}.",
+                hint="if you'd rather not chain these wires, put a terminal or a distribution "
+                "block before these devices, or start each wire at the screw with "
+                f"power({screw}); the screw then gets a screw-full warning",
+                level="info",
+            )
+        )
+    return found
+
+
+def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> str | None:
+    """Return how a row names a screw that a wire from *node* reaches and that has room for one more.
+
+    The screw is written as in `power(R1["A1"])`. Of several screws, the
+    first in the order of the devices counts, so the hint does not depend on
+    the order of the rows.
+    """
+    nodes = model.collected.nodes
+    found = []
+    for c in on[node]:
+        far = nodes[c.b if c.a == node else c.a]
+        rec, name = far.device, far.pin
+        if far.kind != "pin" or rec is None or name is None or rec.plugged(name):
+            continue
+        if len(on[far.index]) + 1 <= rec.pins[name].accepts:
+            found.append(far)
+    if not found:
+        return None
+    far = min(found, key=lambda n: n.key)
+    assert far.device is not None
+    return f"{py_name(far.device.tag)}[{json.dumps(far.pin, ensure_ascii=False)}]"
 
 
 def link_left_out(model: Model) -> list[Finding]:

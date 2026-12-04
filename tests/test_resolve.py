@@ -58,6 +58,7 @@ from test_cables import MISTAKE_DRAWINGS as CABLE_MISTAKES
 from test_cables import RETURNS as CABLE_RETURNS
 from test_cables import WARNED as CABLE_WARNED
 from test_cables import return_text
+from test_chain import GOOD as CHAIN_GOOD
 from test_feed import BACKFED as FEED_BACKFED
 from test_feed import BOTH as FEED_BOTH
 from test_feed import FEED_MISTAKES, FEED_TEXTS, LOOPS, MOUNTED_START, loop_text
@@ -192,7 +193,9 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
     """Return what must not depend on order: points, wires, bonds, devices and finding codes.
 
     Each terminal that the build picked is written as its strip, because new
-    picks follow the order of the rows.
+    picks follow the order of the rows. A wire of a chain is written with
+    the ends that the rows draw, because the chain follows the order of the
+    rows too (decisions #112).
     """
     derived = {p.id for p in built.points if p.origin == "derived"}
     picked = {f"{t.strip}:{t.number}": t.strip for t in built.terminals if t.origin == "derived"}
@@ -208,7 +211,7 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
         ),
         "wires": Counter(
             (
-                frozenset((end(w.start), end(w.end))),
+                frozenset(map(end, w.drawn or (w.start, w.end))),
                 w.kind,
                 w.point,
                 None if w.point in derived else w.number,
@@ -515,6 +518,7 @@ ORDERS = {
     **{f"spare terminal, {name}": text for name, text in SPARE_GOOD.items()},
     **{f"spare terminal, {name} in error": text for name, text in SPARE_WIRED.items()},
     **{f"spare terminal, both ways, {name}": text for name, text in SPARE_BOTH_WAYS.items()},
+    **{f"chain, {name}": text for name, text in CHAIN_GOOD.items()},
 }
 
 

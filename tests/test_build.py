@@ -45,6 +45,18 @@ def build_text(tmp_path: Path, text: str, name: str = "tumbler.py") -> tuple[Pat
     return path, ferrule.build(project)
 
 
+def steady(built: BuiltProject) -> list[str]:
+    """Return the message of each finding, sorted. A chained finding shows only its full screw.
+
+    The rest of a chained finding follows the order of the rows (decisions
+    #112): the screws in the chain and the row it points at.
+    """
+    return sorted(
+        f"chained {f.problem.split(' is chained to ')[0]}" if f.code == "chained" else f.message
+        for f in built.findings
+    )
+
+
 def found(findings: list[Finding], code: str, file: Path, line: int) -> Finding:
     hits = [f for f in findings if f.code == code and f.where.line == line]
     assert hits, f"no {code} at line {line}: {[str(f) for f in findings]}"
@@ -1139,8 +1151,9 @@ JUMPERED_RETURNS = {
     [
         ("as point", ["TS1:2"], []),
         ("rail", ["N1"], []),
-        # Each .pin() adds a wire to TS1:2, and R1 adds the third.
-        ("both ends", ["TS1:2"], ["TS1:2 has 3 wires, and the screw accepts 2."]),
+        # Each .pin() adds a wire to TS1:2, and R1 adds the third. K's jumper joins K:3 and
+        # K:A2, so the build chains the wires through R1 and the jumper (decisions #112).
+        ("both ends", ["TS1:2"], ["TS1:2 is chained to R1:A1, K:3, K:A2."]),
         ("same source", [], []),
     ],
 )
@@ -1149,7 +1162,9 @@ def test_a_pin_places_the_point_that_a_jumper_ties(
 ) -> None:
     _, built = build_text(tmp_path, JUMPERED_RETURNS[case], "panel.py")
     assert [f.message for f in built.findings] == findings
-    assert [w.start for w in built.wires if w.kind == "wire" and w.end == "K:3"] == end
+    # A chained wire counts by the ends that the rows draw.
+    drawn = [w.drawn or (w.start, w.end) for w in built.wires if w.kind == "wire"]
+    assert [start for start, stop in drawn if stop == "K:3"] == end
 
 
 def test_two_pins_on_the_ends_of_a_jumper(tmp_path: Path) -> None:

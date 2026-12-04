@@ -69,7 +69,7 @@ with power(TB1[1], ret=N):
 L2.pin("X2", L1["X2"])                              # L1:X2 to L2:X2
 ```
 
-Without `power(L1["X1"])`, the wire to L2:X1 starts at the switch, PB1. The points, the wire numbers and the findings are the same both ways. Only the start of the wire differs. There are four exceptions:
+Without `power(L1["X1"])`, the wire to L2:X1 starts at the switch, PB1. The switch's screw accepts two wires, so both wires stay on it. If a third load were in the block, the screw would be full, and the build would run the wires from device to device instead (below). The points, the wire numbers and the findings are the same both ways. Only the start of the wire differs. There are four exceptions:
 
 - The checks that count the wires on a terminal or a screw see the real wires. So `terminal-full`, `strip-too-small` and `screw-full` can differ.
 - With `ret=`, you can pin a return to a point that `as` names. You cannot pin it to a screw on that point (§4).
@@ -85,6 +85,29 @@ The rules:
 - **The screw stays on the point that it is on.** A wire from the screw puts the wire's other end on that same point. The build finds what brings the circuit to the screw, and checks the wire as if it started there.
 - **A fed loop of screws is allowed,** as a fed loop of terminals is. The wire that closes the loop is in the wire list.
 - **The order of the rows and declarations does not matter.** A row may start from a screw before the row that feeds it, and a `.pin()` may name a screw that is declared later.
+
+**When a screw is full, the build chains its wires** (decisions #112):
+
+```python
+with power(P, ret=N):
+    with wire(SS1):
+        load(R1)                                    # SS1:2 to R1:A1
+        load(R2)                                    # R1:A1 to R2:A1
+        load(R3)                                    # R2:A1 to R3:A1
+```
+
+The rows ask for three wires on SS1:2, and the screw accepts two. So the build starts each wire after the first at the device before it, in the order of the rows. The chain may go between screws of one device, such as a controller's power input and the commons of its relays.
+
+- **One chain passes every wire that may move.** A wire may move if it runs from the full screw to another device screw and its row names no screw.
+- **A wire whose row names a screw stays there.** The build does not move a wire from `power(R1["A1"])`, `ret=R1["A2"]` or `.pin("X2", L1["X2"])`.
+- **The chain uses a wire that a row already draws.** Say a row runs a wire from R1:A1 to R2:A1, and both relays also get a wire from the full screw. The chain reaches R1 first, because R1 comes first by name. It goes on to R2 through the row's wire. It draws no second wire beside that one, so R2's own wire stays on the full screw. If R2:A1 has no room for the next link, the chain reaches R2 first instead and leaves from R1. In general, the build tries the devices in name order and takes the first one whose last screw has room. If none has room, it takes the first by name.
+- **The chain starts at the full screw if it can.** If that chain doesn't fit, the build tries to start it at the far end of a wire whose row names the full screw, as `power(SS1["2"])` does. It tries the last such wire in the order of the rows first. It skips a wire whose far screw a row already joins to a device on the chain.
+- **Only device screws are in a chain.** The build never moves a wire to or from a terminal, a cable core, a rail or a supply name. Terminals have their own picks (§6), and a rail has no screws.
+- **A screw with no room for one more wire is the last link.** A screw with `wires=1` can't pass the chain on, so the build puts it last.
+- **The build tries a short, fixed list of chains.** It makes one chain for each start, in the order above. For each chain, it counts the wires on every screw that the chain touches. It keeps the first chain that leaves every screw within its limit. If none does, the wires stay as the rows draw them, and the build warns `screw-full` (§9). The build tries no other chain, so it may miss one that would fit. Then you can write the links with `power(R1["A1"])`, as the `screw-full` hint says. Two screws with no room on one chain is a case where no chain fits. The wires also stay when the chains of two full screws would pass through one screw. The build never chains only some of the wires.
+- **Only the end at the full screw changes.** The points, the wire numbers and the lock are the same as without the chain. The findings are the same too, except for the `chained` finding below. The built project marks each wire of the chain with the full screw, in `BuiltWire.chain`, and `BuiltWire.drawn` gives the wire as the rows draw it. Your rows still draw those wires as branches from the full screw.
+- **The chain follows the order of the rows.** If you reverse the rows, the chain runs the other way. Whether the screw gets a chain does not depend on the order.
+- **Every chain is listed.** Each screw that the build chains gets one `chained` finding, at the level info (§9). It reads `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` The findings make a list of every chain in the drawing. With that list you can decide where to put a terminal or a distribution block instead. `--concise` shows one chain per line.
 
 ```python
 # Nested: a breaker feeding a supply, with a transformer across two of the lines
@@ -548,7 +571,7 @@ A device type says how it fits, what is joined inside it, and what rules apply t
   ```
 
   - `wires=` works on `Pin`, `Return`, `Supply`, `Earth` and `Shield`. The number is an int above 0.
-  - A screw with more wires gets a `screw-full` warning. The warning changes no wire.
+  - If the rows put more wires on a screw than it accepts, the build chains them from device to device when it can (§2, decisions #112). A screw that is still full gets a `screw-full` warning. The warning changes no wire.
   - The build counts the wires in the wire list that end on the screw. A jumper that the type declares is in the list, so it counts. A supplied link is not in the list, so it does not count.
   - The wire list starts some wires at a supply's name, such as `24vdc`, and not at its screw. Those wires do not count on the screw.
   - The check skips the pins of a `Port`, because a plug fills a port.
@@ -763,7 +786,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | A screw in the wrong place | Error | `L1["X1"]` in a `wire` header, `load()`, `sense()` or `feed()`. The code is `bad-item`. `~L1["X1"]` is `nc-point` and `L1["X1"]("5")` is `label-point`, as with a named point. `L1.pin("X2", L1["X2"])` is `pin-target` |
 | Unknown screw | Stops the run | `L1["Z9"]`, or a part name or a range in the brackets: the message lists the device's pins. Also a printed label that two pins of the device have. The code is `unknown-pin` |
 | Too many wires on a terminal | Error | Three wires on `TB4[3]`, or on one bare `TB4`, when its `Terminals` accept two. Also three wires on `TB7["1.1"]` when its bank accepts two. If rows name a marking that several terminals of the bank share, the message counts them together. A comb takes the place of a wire. The code is `terminal-full` |
-| Too many wires on a device screw | Warning | Three wires on `R1:A2`, which accepts two unless the device type says otherwise. There is one warning for each screw. The hint says to move a wire to a terminal, to chain the wires from screw to screw, or to write `wires=` in the type. For a catalog type, it says to write it in a subclass. The code is `screw-full` (§5) |
+| Too many wires on a device screw | Warning | Three wires on `R1:A2`, which accepts two unless the device type says otherwise. The build first tries to chain the wires from device to device (§2). The warning comes when no wire on the screw may move, or when none of the chains that §2 lists fits. For example, the rows name the screw for every wire, as in `ret=R1["A2"]`, or two devices on the chain have no room for one more wire. There is one warning for each screw. The hint says to move a wire to a terminal or to write `wires=` in the type. If a device that the screw reaches has room for one more wire, the hint names its screw, such as `R2["A2"]`, and says to start one of the wires there. For a catalog type, the hint says to write `wires=` in a subclass. The code is `screw-full` (§5) |
+| Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
@@ -819,7 +843,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks, the device that each wire of a chain starts at (#112) and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
 
 **Commands.**
 

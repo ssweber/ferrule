@@ -25,6 +25,7 @@ from ferrule.checks.names import (
     two_names,
 )
 from ferrule.checks.pins import (
+    chained,
     contact_twice,
     device_unused,
     fitted_location,
@@ -78,6 +79,7 @@ CHECKS: tuple[Check, ...] = (
     spare_wired,
     terminal_full,
     screw_full,
+    chained,
     strips_alike,
     strip_too_small,
     lock_terminals,

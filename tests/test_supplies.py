@@ -280,8 +280,9 @@ SILENT: dict[str, tuple[str, list[str]]] = {
             "with power(X):\n    with wire(PRS1) as Y: ...\n"
             "with power(Y, ret=X): load(R2)",
         ),
-        # R1, the sensor and R2's return are all on the fuse's screw.
-        ["screw-full"],
+        # The wires to R1, the sensor and R2's return all start at the fuse's screw. The
+        # build chains them from device to device, so the screw is not full (decisions #112).
+        ["chained"],
     ),
     "NPN sensor, ret=": (NPN, []),
     "NPN sensor, .pin()": (
