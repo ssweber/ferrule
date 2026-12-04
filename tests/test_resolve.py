@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from test_banks import GOOD as BANKS_GOOD
 from test_build import (
     AI2,
     AUX,
@@ -486,6 +487,7 @@ ORDERS = {
     **{f"paths, {name}": text for name, text in PATHS_MEET.items()},
     **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
+    **{f"banks, {name}": text for name, text in BANKS_GOOD.items()},
     **{f"cable, {name}": text for name, text in CABLE_GOOD.items()},
     **{f"cable, {name} in error": text for name, text in CABLE_MISTAKES.items()},
     **{f"cable, joined, {name} in error": text for name, text in CABLE_JOINS.items()},

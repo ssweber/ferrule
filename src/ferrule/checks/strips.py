@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups
-from ferrule.declare import WIRES
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.resolve import Model
 
@@ -137,17 +136,40 @@ def strip_too_small(model: Model) -> list[Finding]:
                 level="warning",
             )
         )
+    for rec, bank in model.picks.no_comb:
+        found.append(
+            finding(
+                "strip-too-small",
+                rec.where,
+                problem=f"{rec.tag}:{bank.name} has no room for the combs beside it.",
+                hint=f"{_larger(bank.wires)}, and each comb takes the place of a wire",
+                level="warning",
+            )
+        )
+    accepts = {
+        model.collected.pin(strip._rec, bank.name): bank.wires
+        for strip in model.project.strips
+        for bank in strip._banks
+    }
     for bank, wires in model.picks.no_room.items():
         found.append(
             finding(
                 "strip-too-small",
                 *dict.fromkeys(connection_at(w.connection) for w in wires),
                 problem=f"{model.text(bank)} has no room for {count(len(wires), 'wire')}.",
-                hint=f"make the bank larger; each of its terminals accepts {WIRES} wires",
+                hint=_larger(accepts[bank]),
                 level="warning",
             )
         )
     return found
+
+
+def _larger(wires: float) -> str:
+    """Return the hint for a bank that is too small and whose terminals each accept *wires*."""
+    return (
+        "make the bank larger, or write a larger wires= if the part accepts more; "
+        f"each of its terminals accepts {count(int(wires), 'wire')}"
+    )
 
 
 def strips_alike(model: Model) -> list[Finding]:
