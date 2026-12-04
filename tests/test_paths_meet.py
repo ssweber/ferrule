@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from test_build import build_text, caret_text
+from test_cables import drawing as with_cables
 from test_ret import panel
 from test_strips import FORM_C, wires
 
@@ -74,8 +75,36 @@ def two(devices: str = "", more: str = "", load: str = R1) -> str:
     )
 
 
+def or_starter(*branches: str, rows: str = "", more: str = "") -> str:
+    """Return a starter whose Or has *branches*, after STOP, with *rows* and the devices in *more*.
+
+    Each line of *rows* that starts with eight spaces is a row from STOP.
+    """
+    return text(
+        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP):\n"
+        f"        with wire(Or({', '.join(branches)})): load(M1)\n{rows}",
+        more,
+    )
+
+
+def lamp_test(branch: str) -> str:
+    """Return a starter whose Or makes RUN on TB1[4], and a horn row with `Or(branch, RUN)`.
+
+    Both rows start from S2 on TB1[2], so that no screw gets three wires.
+    """
+    return panel(
+        f'{TB1}\nM1 = Contactor("M1").unused("poles")\nSTOP = TempSwitch("STOP")\n'
+        'START, START2, TEST = LimitSwitch("START"), LimitSwitch("START2"), LimitSwitch("TEST")\n'
+        'H1 = Horn("H1")',
+        "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP, TB1[2]) as S2:\n"
+        "        with wire(Or(And(START, TB1[4]), And(START2, TB1[4]))) as RUN: load(M1)\n"
+        f"with power(S2, ret=N1):\n    with wire(Or({branch}, RUN)): load(H1)",
+    )
+
+
 FEED_R1 = "with power(TB1[4]): load(R1)\n"
 HOLD = "TB1[3], M1.aux"
+START_4, HOLD_4 = "And(START, TB1[4])", "And(TB1[3], M1.aux, TB1[4])"
 EXAMPLE = text(stopped("START", HOLD) + LOAD)
 NAMED = text(
     LOAD + "with power(P):\n    with wire(TB1[1], ~STOP) as W3: ...\n"
@@ -208,6 +237,28 @@ MEET |= {
     "a coil pinned to the place": (
         two(load=R1.replace(".unused", '.pin("A1", TB1[4]).unused')),
         [TO_R1],
+    ),
+    # A row of its own meets the branches of an Or, so the warning stays.
+    "an Or and a row": (
+        or_starter(
+            START_4, HOLD_4, rows="        with wire(TB1[3], LS1): feed(TB1[4])\n", more=LS1
+        ),
+        ["3 paths from STOP:2 lead to TB1:4: START / TB1:3, LS1 / TB1:3, M1.aux"],
+    ),
+    "an Or and a row that joins the place": (
+        or_starter(
+            START_4, "And(TB1[3], M1.aux, TB1[5])", rows="with power(TB1[4]): feed(TB1[5])\n"
+        ),
+        ["2 paths from STOP:2 lead to TB1:4 and TB1:5: START / TB1:3, M1.aux"],
+    ),
+    # The Or of another row names RUN, a point on TB1[4], so that Or is a path of its own.
+    "another row's Or": (
+        lamp_test("TEST"),
+        ["3 paths from S2 lead to TB1:4: TB1:2, START / TB1:2, START2 / TB1:2, TEST"],
+    ),
+    "another row's Or through a terminal": (
+        lamp_test("And(TEST, TB1[5])"),
+        ["3 paths from S2 lead to TB1:4: TB1:2, START / TB1:2, START2 / TB1:2, TEST, TB1:5"],
     ),
 }
 MEET_TEXTS = {name: case[0] for name, case in MEET.items()}
@@ -344,6 +395,16 @@ JOINED = {
         "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
         f'OL1 = Overload("OL1")\n{LS1}',
     ),
+    # The branches of one Or. They get the same errors as separate rows.
+    "a fuse in a branch of an Or": panel(
+        f'{TB1}\n{R1}\nFU1 = Fuse("FU1")\n{LS1}',
+        "with power(P):\n    with wire(Or(And(FU1, TB1[4]), And(LS1, TB1[4]))): load(R1)",
+    ),
+    "branches of an Or from two rails": panel(
+        f"{TB1}\n{R1}\n{LS1}\n{LS2}",
+        "with power(P):\n    with wire(LS1) as X: ...\nwith power(N2):\n    with wire(LS2) as Y: ...\n"
+        "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
+    ),
 }
 
 
@@ -451,3 +512,57 @@ def test_the_places_in_the_message_do_not_follow_the_declarations(tmp_path: Path
         built = ferrule.build(ferrule.record(path))
         problems += [f.problem for f in built.findings if f.code == "paths-meet"]
     assert problems == ["2 paths from P lead to TA:9 and TB:10: LS1 / LS2"] * 2
+
+
+# ── branches of one Or ──────────────────────────────────────────────────
+
+# The branches of each Or meet on one place, and no other row lands there. TB1[9] and TB1[10]
+# are terminals of the bank A, and a comb joins the banks A and B.
+ONE_OR_BRANCHES = {
+    "a terminal": ((START_4, HOLD_4), ""),
+    "a bank": (("And(START, TB1.A)", "And(TB1[3], M1.aux, TB1.A)"), ""),
+    "two terminals of a bank": (("And(START, TB1[9])", "And(TB1[3], M1.aux, TB1[10])"), ""),
+    "one terminal of a bank": (("And(START, TB1[9])", "And(TB1[3], M1.aux, TB1[9])"), ""),
+    "banks that a comb joins": (("And(START, TB1.A)", "And(TB1[3], M1.aux, TB1.B)"), ""),
+    "a nested Or": (("Or(And(START, TB1[4]), And(LS1, TB1[4]))", HOLD_4), LS1),
+    "an Or inside a branch": (
+        ("And(LS1, Or(And(START, TB1[4]), And(LS2, TB1[4])))", HOLD_4),
+        f"{LS1}\n{LS2}",
+    ),
+}
+ONE_OR = {
+    **{
+        name: or_starter(*branches, more=more) for name, (branches, more) in ONE_OR_BRANCHES.items()
+    },
+    "a core": with_cables(
+        f"{LS1}\n{LS2}\n{R1}",
+        "with power(P):\n    with wire(Or(And(LS1, CBL1[1]), And(LS2, CBL1[1]))): load(R1)",
+    ),
+    "branches that start at points": panel(
+        f"{TB1}\n{R1}\n{LS1}\n{LS2}",
+        "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
+        "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
+    ),
+}
+
+
+# In the nested Or, three branches start at STOP:2, so that screw has three wires.
+SCREW_FULL = {"a nested Or": ["STOP:2 has 3 wires, and the screw accepts 2."]}
+
+
+@pytest.mark.parametrize("name", ONE_OR)
+def test_the_branches_of_one_or_get_no_warning(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, ONE_OR[name], "panel.py")
+    assert [f.problem for f in built.findings] == SCREW_FULL.get(name, [])
+
+
+@pytest.mark.parametrize("name", ONE_OR_BRANCHES)
+def test_the_order_of_the_branches_changes_nothing(tmp_path: Path, name: str) -> None:
+    # Only the derived wire numbers may change, so the wires are compared by their ends.
+    branches, more = ONE_OR_BRANCHES[name]
+    results = []
+    for order in (branches, branches[::-1]):
+        _, built = build_text(tmp_path, or_starter(*order, more=more), "panel.py")
+        results.append(({w[:2] for w in wires(built)}, [f.problem for f in built.findings]))
+    assert results[0] == results[1]
+    assert results[0][1] == SCREW_FULL.get(name, [])

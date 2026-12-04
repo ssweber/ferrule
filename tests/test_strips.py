@@ -353,22 +353,29 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
         assert f"STOP{n}, M{n}.contact" in paths
 
 
-# Two points on one terminal, through a single row's Ors. They come from LS1 by two paths.
+# Two branches of one Or end on one terminal or bank. They come from LS1 by two paths.
 OR_MEET = {
     "two branches on one terminal": or_row(
         "And(START, TB[4])", "And(M1.contact, TB[4])", items=THREE_WIRES
     ),
     "two branches on one bank": or_row("And(START, TB.B)", "And(M1.contact, TB.B)"),
-    "the end of the Or": or_row(START_4, SEAL_3, after="with power(X): feed(TB[4])"),
 }
+# A row of its own goes from the end of the Or back to TB[4], where a branch ends.
+OR_END = or_row(START_4, SEAL_3, after="with power(X): feed(TB[4])")
 
 
 @pytest.mark.parametrize("text", OR_MEET.values(), ids=OR_MEET)
 def test_two_branches_of_an_or_that_meet_at_a_terminal(tmp_path: Path, text: str) -> None:
+    # The Or already says that the branches are one circuit, so there is no warning.
     _, built = build_text(tmp_path, text, "panel.py")
+    assert built.findings == []
+
+
+def test_a_row_from_the_end_of_an_or_back_to_a_branch(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, OR_END, "panel.py")
     (meet,) = built.findings
     assert meet.code == "paths-meet"
-    assert meet.message.startswith("2 paths from LS1:2 lead to TB:")
+    assert meet.problem == "2 paths from LS1:2 lead to TB:4: START / TB:3, M1.contact"
 
 
 # The terminal would join both sides of a contact in the row.

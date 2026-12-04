@@ -16,7 +16,8 @@ the wires back on their screws. The steps:
    no circuit of its own. Terminals that a comb or a row joins are judged as
    one place, and the one circuit that reaches the place goes on from it.
    Rows that reach a place from one wire, by different paths of switch
-   contacts, also stand. The model lists them in `paths_meet`.
+   contacts, also stand. The model lists them in `paths_meet`, unless every
+   row on the place is a branch of one `Or`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -611,7 +612,9 @@ class _Resolver:
         the paths are traced again at the end. If they then fail, that place
         is barred from passing on its paths, and everything is judged again.
         All places are judged before any of them is joined, so their order
-        changes nothing.
+        changes nothing. A place that passes on its paths goes into
+        `paths_meet`, unless every row that reaches the place comes from one
+        `Or` (`one_or`).
 
         A wire of an `Or` that touches a terminal joins two circuits only
         after the rows of that terminal's place have passed. Otherwise the
@@ -642,6 +645,21 @@ class _Resolver:
             join(joined, {at}, left - {at})
             return self._paths(landed[at], first, joined, ways)
 
+        def one_or(at: int) -> bool:
+            """Say whether every row that reaches the place comes from one `Or`.
+
+            A row reaches the place when it lands on the place or joins its
+            terminals. A wire that joins the branches of an `Or` reaches the
+            place when one of its ends is on the place.
+            """
+            rows = [
+                *landed[at],
+                *(c for c in links if c.kind == "row" and place.find(c.a) == at),
+                *(c for c in ors if at in (place.find(c.a), place.find(c.b))),
+            ]
+            tops = {c.row_or for c in rows}
+            return len(tops) == 1 and None not in tops
+
         barred: set[int] = set()
         while True:
             circuit, left = first.copy(), set(landed)
@@ -661,7 +679,10 @@ class _Resolver:
             if not wrong:
                 break
             barred |= wrong
-        self.paths_meet = [meet for meet in found.values() if meet is not None]
+        # The branches of one `Or` already say that they are one circuit, so they get no warning.
+        self.paths_meet = [
+            meet for at, meet in found.items() if meet is not None and not one_or(at)
+        ]
         for at in sorted(left):
             rows = landed[at]
             self.meets.append(Meet(tuple(rows), tuple(circuit.find(c.a) for c in rows), ()))

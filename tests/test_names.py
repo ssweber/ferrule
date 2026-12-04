@@ -16,7 +16,17 @@ from test_paths_meet import MEET_TEXTS
 from test_resolve import both_orders, shuffled
 from test_ret import LS1, R1, panel
 from test_strips import GOOD as STRIP_GOOD
-from test_strips import LS2, MISTAKE_TEXTS, OR_MEET, R1N, R2N, TWO_CIRCUIT_TEXTS, build_any, wires
+from test_strips import (
+    LS2,
+    MISTAKE_TEXTS,
+    OR_END,
+    OR_MEET,
+    R1N,
+    R2N,
+    TWO_CIRCUIT_TEXTS,
+    build_any,
+    wires,
+)
 from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
@@ -78,6 +88,7 @@ TWINS = {
         **{f"mistake, {n}": t for n, t in MISTAKE_TEXTS.items()},
         **{f"two circuits, {n}": t for n, t in TWO_CIRCUIT_TEXTS.items()},
         **{f"or, {n}": t for n, t in OR_MEET.items()},
+        "or, the end of the Or": OR_END,
         **{f"meet, {n}": t for n, t in MEET_TEXTS.items()},
     }.items()
     # One strip has a device tag, so its tag is not the name that the rows use.
