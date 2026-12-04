@@ -104,6 +104,8 @@ from test_interlock import (
     THREE_HOSTS,
     TWO_PLACES,
 )
+from test_joined_supply import GOOD as JOINED_SUPPLY_GOOD
+from test_joined_supply import MISTAKE_TEXTS as JOINED_SUPPLY_MISTAKES
 from test_paths_meet import JOINED as PATHS_JOINED
 from test_paths_meet import MEET_TEXTS as PATHS_MEET
 from test_paths_meet import ONE_OR as PATHS_ONE_OR
@@ -508,6 +510,8 @@ ORDERS = {
     **{f"cable, {name}": return_text(name) for name in CABLE_RETURNS},
     **{f"screw, {name}": text for name, text in SCREW_GOOD.items()},
     **{f"screw, {name} in error": text for name, text in SCREW_MISTAKES.items()},
+    **{f"joined supply, {name}": text for name, text in JOINED_SUPPLY_GOOD.items()},
+    **{f"joined supply, {name} in error": text for name, text in JOINED_SUPPLY_MISTAKES.items()},
     **{f"spare terminal, {name}": text for name, text in SPARE_GOOD.items()},
     **{f"spare terminal, {name} in error": text for name, text in SPARE_WIRED.items()},
     **{f"spare terminal, both ways, {name}": text for name, text in SPARE_BOTH_WAYS.items()},

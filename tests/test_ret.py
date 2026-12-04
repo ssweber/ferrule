@@ -813,7 +813,7 @@ def test_two_rets_on_joined_returns_that_each_hold_an_accessory(tmp_path: Path) 
 REACHED = typed(
     f'K = JoinedSource("K")\n{R1}', "with power(P): load(K)\nwith power(P, ret=K.out): load(R1)"
 )
-# Two outputs that the device joins are on two points once ret= names each of them.
+# The device joins its two outputs, so they are one point. Each ret= gives that point a name.
 TWO_OUTS = typed(
     f'K = TwoOuts("K")\n{R1}\n{R2}',
     'with power(P, ret=K.v("v")): load(R1)\nwith power(P, ret=K.w("w")): load(R2)',
@@ -827,15 +827,27 @@ def test_a_ret_wire_reaches_a_group_of_joined_pins(tmp_path: Path) -> None:
     assert point_of(built, "K:A2") == point_of(built, "K:V")
 
 
-def test_ret_wires_join_no_two_sources_that_a_device_joins(tmp_path: Path) -> None:
+def test_two_outputs_that_a_device_joins_are_one_point(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, TWO_OUTS, "panel.py")
-    # It is the finding that two .pin()s get.
+    # Two .pin()s get the same finding.
     pinned = TWO_OUTS.replace(', ret=K.v("v")', "").replace(', ret=K.w("w")', "")
     pinned += 'R1.pin(Return, K.v("v"))\nR2.pin(Return, K.w("w"))\n'
     _, other = build_text(tmp_path, pinned, "panel.py")
     assert messages(built) == messages(other)
-    assert [f.code for f in built.findings] == ["linked-apart"]
-    assert point_of(built, "K:V") != point_of(built, "K:W")
+    assert [f.code for f in built.findings] == ["two-numbers"]
+    assert point_of(built, "K:V") == point_of(built, "K:W")
+
+
+def test_ret_on_each_of_two_joined_outputs_lands_once(tmp_path: Path) -> None:
+    # The two ret= name one point, so they agree.
+    text = typed(
+        f'K = TwoOuts("K")\n{R1}',
+        "with power(P, ret=K.v): load(R1)\nwith power(P, ret=K.w): load(R1)",
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert messages(built) == []
+    assert lands(built, "R1:A2") == ["K:V"]
+    assert point_of(built, "K:W") == point_of(built, "R1:A2")
 
 
 # The Return pin of the coil is also a Source pin.

@@ -520,6 +520,24 @@ A device type says how it fits, what is joined inside it, and what rules apply t
 
   An accessory works the same way. A suppressor's plug has two pins, and they join the coil's A1 and A2 (§4). An aux block's plug has a kind and no pins. It fits mechanically, and fitting joins no pins. Its type declares `parts_on_host = True`, so rows name its parts on the host (§4, Accessory parts on the host).
 - **Internal joins.** Pins that are connected inside the device are declared with `Joins`, one group each. The three Common terminals of a C0-04THM are `Joins("Common-1", "Common-2", "Common-3")`. A type writes a `Joins` as a class attribute, or returns it from `define()` when it depends on the options, as Click does. Once a wire or a `.pin()` connects one pin of the group, the whole group is on that point, so no wire between them is needed. A pin of the group that has no wire is a spare. You may name it in `.unused()`, and you don't have to. Two of them on different points is the "Linked pins on different points" error (§9).
+- **Two screws for one output.** Many DIN-rail supplies have two + screws and two - screws, and the supply joins each pair inside. Write each screw as a `Source`, and join the pairs (decisions #111):
+
+  ```python
+  class Psp(Device):
+      inp = Transform("L", "N", default=True)
+      pos = Source("+V1")
+      pos2 = Source("+V2")
+      neg = Source("-V1", minus=True)
+      neg2 = Source("-V2", minus=True)
+      plus = Joins("+V1", "+V2")
+      minus = Joins("-V1", "-V2")
+  ```
+
+  - Source pins in one `Joins` are one source, and they are on one point.
+  - A row may start from either screw, as in `power(PS1["+V2"])`. The wire leaves the screw that the row names.
+  - The build reports no "Linked pins on different points", "Two sources on one point" or "Supplies that share a minus" for the joined screws. If you write the same number on both, the build reports no `number-two-points`.
+  - A plus pin and a minus pin are never one source, even when one `Joins` lists both.
+  - A wire from a + screw to a - screw, or to the screw of another supply, is still an error. The build reports it as it would for a supply with one + screw: "Two sources on one point", or "Pin put on two points" when a row already puts the other supply's screws on a point (§9).
 - **Option jumpers.** A jumper that a host's option adds is declared on the type that owns the pattern. The overload type declares `Jumper("4T2", "host:5L3", when="single_phase")`. The jumper is added only when the overload is fitted to a host that sets `single_phase=True`; otherwise it does nothing. An overload type whose single-phase wiring differs, such as one that mounts beside its contactor on its own base, declares its own jumper pins.
 - **What a jumper places.** A type's `Jumper` ties its two pins into one point. It places that point nowhere, so a `.pin()` on either pin places it (decisions #86). Two kinds of jumper do place their pins: a jumper to a Source pin, and a jumper that a row's line runs through, such as the single-phase jumper.
 - **Wires on a screw.** A screw of a device accepts two wires. If it accepts more or fewer, the type says so (decisions #108):
@@ -931,5 +949,5 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - Two contactors that meet only past another part do not warn. An example is C1 with OL1 and C2 with OL2, when both end on MTR1. Another is a pair where only one contactor has an overload. The check compares only the points on the contactors' own load sides. A later check that follows series and parallel paths could catch these too.
 - A finding about an `And` or `Or` that several rows use points at the line where it is written. Should it point at the rows that use it?
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
-- Two outputs that a device joins, `Joins("V", "W")`, with `ret=K.v` in one block and `ret=K.w` in another for the same part. If nothing else connects either output, the build reports a false `ret-two-points`. The same happens when a coil is in one block and its mounted suppressor is in the other. Should `ret=` compare its points after the joins are settled?
+- A coil in one block and its mounted suppressor in another, each block with its own `ret=`. If nothing else connects either Return pin, the build reports a false `ret-two-points`. Should `ret=` compare its points after the joins are settled? Two Source pins that a device joins do not have this problem, because they are one point (#111).
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
