@@ -13,10 +13,11 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from keyword import iskeyword
+from types import MethodType
 from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
 
 from ferrule.context import current, where
-from ferrule.device import Device, Ref, to_element
+from ferrule.device import Device, Ref, _arg_places, to_element
 from ferrule.findings import RecordError, UnknownName, Where, site
 from ferrule.parts import Core, Pin, Terminal
 from ferrule.project import (
@@ -190,6 +191,26 @@ class BankRec:
 @dataclass(frozen=True)
 class Comb:
     """A comb that joins the bank before it to the bank after it. It has no terminal number."""
+
+
+@dataclass(frozen=True)
+class Spare:
+    """A terminal that `.unused()` marks, because one of its sides is empty on purpose.
+
+    `part` is the part of a separate terminal, such as "[6]". For a terminal
+    of a bank, it is the bank's name. `terminal` is how the wire list prints a
+    terminal of a bank, such as "TB:6.3". It is None for a separate terminal.
+    A row element names the terminal when its part and its terminal are these
+    two. `text` is how a row names the terminal, such as `TB[6]`. `where` is
+    the place of the marking in the `.unused()` call. `token` is how the call
+    writes it.
+    """
+
+    part: str
+    terminal: str | None
+    text: str
+    where: Where
+    token: str
 
 
 class TerminalRef(Ref):
@@ -444,6 +465,8 @@ class Strip(Places):
         self._spots: dict[str, tuple[str, str]] = {}
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
+        # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
+        self._spares: dict[tuple[str, str | None], Spare] = {}
         parts = self._read(project, items)
         self._rec = DeviceRec(
             tag=tag,
@@ -541,11 +564,11 @@ class Strip(Places):
                 wrong(f"two banks called {item.name}", "give each bank its own name")
             elif not _bank_name(item.name) or hasattr(self, item.name):
                 # `TB2.P` could not name the bank, so the rows would fail too.
+                hint = 'use a short Python name for the bank, such as Bank("P", 6)'
+                if item.name == "unused":
+                    hint = "give the bank another name, because .unused() already uses that name"
                 raise RecordError(
-                    "strip-item",
-                    self.where,
-                    f"a bank can't be called {item.name!r}",
-                    'use a short Python name for the bank, such as Bank("P", 6)',
+                    "strip-item", self.where, f"a bank can't be called {item.name!r}", hint
                 )
             elif self._add(item.name, item.name, wrong, clash):
                 parts[item.name] = Terminal(item.name, bank=True)
@@ -630,6 +653,117 @@ class Strip(Places):
             )
         super()._wrong_name(name)
 
+    def unused(self, *markings: int | str) -> Self:
+        """Mark terminals that have one side empty on purpose: `TB.unused(6, "6.3")`.
+
+        Each marking names a separate terminal or one terminal of a bank, as
+        the strip's list writes it. A row may start from a marked terminal
+        that no row feeds, and end on one that no row starts from. The build
+        never picks a marked terminal for a row. A mistake in a marking is a
+        finding, and the call goes on to the next marking.
+        """
+        project = current()
+        at = where()
+        if not markings:
+            listed = self._spare_marks()
+            example = _token(listed[0]) if listed else "6"
+            project.report(
+                "pin-what",
+                site(at, "names no terminal"),
+                hint="write the marking of each terminal that has one side empty, such as "
+                f"{py_name(self.tag)}.unused({example})",
+            )
+        places = _arg_places(project, "unused", len(markings))
+        for marking, place in zip(markings, places, strict=True):
+            spare = self._spare(project, marking, place or at)
+            if spare is not None:
+                self._spares.setdefault((spare.part, spare.terminal), spare)
+        return self
+
+    def _spare(self, project: RecordedProject, marking: object, at: Where) -> Spare | None:
+        """Return the terminal that `.unused()` names with *marking*, or None after a finding."""
+        token = marking.text if isinstance(marking, TerminalRef) else _token(marking)
+
+        def wrong(code: str, label: str, hint: str) -> None:
+            project.report(code, site(at, label, token), hint=hint)
+
+        # `TB.unused(TB[2])` names the terminal itself, and the fix is its marking.
+        if isinstance(marking, TerminalRef) and marking.device is self:
+            if isinstance(marking, BankTerminalRef):
+                listed = [m for m in self._spare_marks() if str(m) == marking.mark]
+            else:
+                listed = [m for m, key in self._keys.items() if key == marking.part]
+                listed = listed if marking.part in self._rec.separate else []
+            if listed:
+                wrong("pin-what", "a terminal, not its marking", f"write {_token(listed[0])}")
+                return None
+        if (
+            isinstance(marking, bool)
+            or not isinstance(marking, int | str)
+            or not str(marking).strip()
+        ):
+            hint = 'write the marking as a number or a string, such as 6 or "GND"'
+            if isinstance(marking, float):
+                hint = 'write a marking that has a dot in quotes, such as "6.3"'
+            wrong("pin-what", "can't name a terminal", hint)
+            return None
+        parts = self._rec.parts
+        key = self._keys.get(marking)
+        if key is not None and key in self._rec.separate:
+            return Spare(key, None, part_name(self.tag, key), at, token)
+        if marking in self._marks:
+            key = self._marks[marking]
+            name, text = self._spots[key]
+            bank = next(b for b in self._banks if b.name == name)
+            if bank.marks.count(marking) == 1:
+                return Spare(name, f"{self.tag}:{text}", part_name(self.tag, key), at, token)
+            wrong(
+                "pin-what",
+                f"{bank.marks.count(marking)} terminals of {part_name(self.tag, name)} are marked {text}",
+                "give the terminal that has one side empty a marking of its own",
+            )
+            return None
+        if key is not None and key in parts:
+            bank = next((b for b in self._banks if b.name == key), None)
+            own = [m for m in bank.marks if bank.marks.count(m) == 1] if bank else []
+            hint = "give one terminal of the bank a marking of its own"
+            if own:
+                hint = f"mark one terminal of the bank: {_runs(own)}"
+            wrong(
+                "pin-what",
+                f"{part_name(self.tag, key)} is a bank, and .unused() marks one terminal",
+                hint,
+            )
+            return None
+        listed = self._spare_marks()
+        # A marking may be written in the wrong way, such as "6" for 6.
+        alike = [m for m in listed if str(m) == str(marking)]
+        if alike:
+            hint = f"write {_token(alike[0])}"
+        elif listed:
+            hint = f"mark one of its terminals: {_runs(listed)}"
+        else:
+            hint = self._use()
+        wrong("unknown-part", f"{self.tag} has no terminal marked {token}", hint)
+        return None
+
+    def _spare_marks(self) -> list[int | str]:
+        """Return the markings that `.unused()` accepts: the separate terminals, then the banks.
+
+        A marking that several terminals of a bank share is not one of them.
+        """
+        found = [m for m, key in self._keys.items() if key in self._rec.separate]
+        for bank in self._banks:
+            found += [m for m in bank.marks if m in self._marks and bank.marks.count(m) == 1]
+        return found
+
+    def _method_hint(self) -> str:
+        """Return the hint for `TB.unused`, the method, where a terminal goes."""
+        key = self._key_of("unused")
+        if self._find(key) is not None:
+            return f"write {part_name(self.tag, key)}"
+        return self._use()
+
     def _use(self, each: str = "") -> str:
         """Return what to write in place of a name that the strip does not have."""
         name = py_name(self.tag)
@@ -649,8 +783,51 @@ class Strip(Places):
         return f"Strip({self.tag!r})"
 
 
+def strip_method(item: object) -> tuple[str, str] | None:
+    """Return the label and the hint for a method of a strip, such as `TB.unused`, in place of a terminal.
+
+    It is None when *item* is not such a method.
+    """
+    if isinstance(item, MethodType) and isinstance(item.__self__, Strip):
+        strip = item.__self__
+        return f"{py_name(strip.tag)}.{item.__name__} is not a terminal", strip._method_hint()
+    return None
+
+
 def _bank_name(name: object) -> bool:
     return isinstance(name, str) and name.isidentifier() and not name.startswith("_")
+
+
+def _token(marking: object) -> str:
+    """Return how a drawing file writes *marking*: 6, or "6.3" with its quotes."""
+    if isinstance(marking, int | str) and not isinstance(marking, bool):
+        return json.dumps(marking, ensure_ascii=False)
+    return repr(marking)
+
+
+def _runs(markings: Sequence[int | str]) -> str:
+    """Return *markings* as a hint lists them, with "1 to 4" for three or more numbers in a row."""
+    out: list[str] = []
+    run: list[int] = []
+
+    def close() -> None:
+        if len(run) > 2:
+            out.append(f"{run[0]} to {run[-1]}")
+        else:
+            out.extend(map(str, run))
+        run.clear()
+
+    for marking in markings:
+        if type(marking) is int and run and marking == run[-1] + 1:
+            run.append(marking)
+            continue
+        close()
+        if type(marking) is int:
+            run.append(marking)
+        else:
+            out.append(_token(marking))
+    close()
+    return ", ".join(out)
 
 
 class Cable(Places):

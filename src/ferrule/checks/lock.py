@@ -56,14 +56,19 @@ def lock_terminals(model: Model) -> list[Finding]:
     bank_fix = (
         "write a marking of the bank that still has room, or delete the entry to let the build pick"
     )
+    hints = {key: strip_fix for key in model.picks.wrong}
+    hints |= {key: bank_fix for key in model.picks.wrong_banks}
+    hints |= {
+        key: f".unused() marks {terminal}, so delete the entry to let the build pick"
+        for key, terminal in model.picks.marked.items()
+    }
     found = [
         finding(
             "lock-terminal",
             site(lock.where(key), f"the build cannot use terminal {lock.terminals[key]}", key),
             hint=hint,
         )
-        for keys, hint in ((model.picks.wrong, strip_fix), (model.picks.wrong_banks, bank_fix))
-        for key in keys
+        for key, hint in hints.items()
     ]
     mistakes = [*model.project.findings, *model.collected.findings]
     if model.meets or model.picks.alike or any(f.level == "error" for f in mistakes):

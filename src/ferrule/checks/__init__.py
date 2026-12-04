@@ -50,6 +50,7 @@ from ferrule.checks.points import (
 )
 from ferrule.checks.strips import (
     screw_not_fed,
+    spare_wired,
     strip_tag,
     strip_too_small,
     strips_alike,
@@ -74,6 +75,7 @@ CHECKS: tuple[Check, ...] = (
     terminal_not_fed,
     screw_not_fed,
     terminal_not_started,
+    spare_wired,
     terminal_full,
     screw_full,
     strips_alike,

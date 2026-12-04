@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
+from ferrule.declare import Spare
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.parts import Through
-from ferrule.project import part_name
+from ferrule.project import Element, part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
 from ferrule.terminals import Full
@@ -48,6 +49,9 @@ def terminal_not_fed(model: Model) -> list[Finding]:
 
     Terminals that a comb or a row joins are one place, and a place has one
     finding. It points at a terminal that no row lands on, when there is one.
+    A place also counts as fed when a `power()`, `ret=` or `.pin()` names a
+    terminal of the place that `.unused()` marks. A wire that the drawing
+    does not show feeds that terminal.
     """
     col = model.collected
     links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
@@ -55,6 +59,8 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     comb = groups([(c.a, c.b) for c in links if c.kind == "comb"])
     fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
     fed |= {place(n) for n in col.unresolved & col.terminals}
+    marked = _marked(model)
+    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
     landed = {comb(node) for _, node, _ in col.lands}
     found: dict[int, Finding] = {}
     taps = sorted(col.taps, key=lambda tap: (comb(tap[1]) in landed, _spot(tap[0].where)))
@@ -118,12 +124,16 @@ def terminal_not_started(model: Model) -> list[Finding]:
     """Warn about each terminal or bank that a `feed()` ends on and that nothing starts from.
 
     A `wire()` header that names the terminal starts from it too. A comb
-    makes two banks one.
+    makes two banks one. A `feed()` that ends on a terminal that `.unused()`
+    marks counts as a start too. A wire that the drawing does not show
+    leaves that terminal.
     """
     col = model.collected
     comb = groups([(c.a, c.b) for c in col.connections if c.kind == "comb"])
     started = {comb(node) for _, node in col.taps}
     started |= {comb(node) for _, node, verb in col.lands if verb == "wire"}
+    marked = _marked(model)
+    started |= {comb(node) for el, node, _ in col.lands if _is_marked(marked, el)}
     found: dict[int, Finding] = {}
     for el, node, _ in sorted(col.lands, key=lambda land: _spot(land[0].where)):
         if comb(node) in started or comb(node) in found:
@@ -135,6 +145,53 @@ def terminal_not_started(model: Model) -> list[Finding]:
             level="warning",
         )
     return list(found.values())
+
+
+def spare_wired(model: Model) -> list[Finding]:
+    """Report each terminal that `.unused()` marks and that the rows wire on both sides.
+
+    The check reads what the rows say, not which way the wires run, so the
+    order of the rows cannot change it. The check counts a `wire()` header
+    that names the terminal as wiring both of its sides. It counts a `feed()`
+    that ends on it, with a `power()`, `ret=` or `.pin()` that starts from it,
+    the same way.
+    """
+    col = model.collected
+    found = []
+    for strip in model.project.strips:
+        for (part, terminal), spare in strip._spares.items():
+            key = (id(strip._rec), part, terminal)
+            lands = [(el, verb) for el, _, verb in col.lands if _names(el) == key]
+            taps = [el for el, _ in col.taps if _names(el) == key]
+            passes = any(verb == "wire" for _, verb in lands)
+            if not passes and not (lands and taps):
+                continue
+            rows = sorted({el.where for el in [*(el for el, _ in lands), *taps]}, key=_spot)
+            found.append(
+                finding(
+                    "unused-connected",
+                    site(spare.where, token=spare.token),
+                    *rows,
+                    problem=f"The rows wire {spare.text} on both sides, so its .unused() mark is wrong.",
+                    hint=f"remove {spare.token} from .unused(), or remove the wire on one side",
+                )
+            )
+    return found
+
+
+def _names(el: Element) -> tuple[int, str | None, str | None]:
+    """Return the strip and the terminal that the row element *el* names."""
+    return (id(el.device), el.part, el.terminal)
+
+
+def _marked(model: Model) -> dict[int, dict[tuple[str, str | None], Spare]]:
+    """Return the terminals that `.unused()` marks, for each strip by the id of its record."""
+    return {id(strip._rec): strip._spares for strip in model.project.strips}
+
+
+def _is_marked(marked: dict[int, dict[tuple[str, str | None], Spare]], el: Element) -> bool:
+    """Say whether the row element *el* names a terminal that `.unused()` marks."""
+    return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
 
 
 def terminal_full(model: Model) -> list[Finding]:
