@@ -798,7 +798,7 @@ def _written(item: Any) -> str:
 
 
 def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
-    from ferrule.declare import Cable, Rail
+    from ferrule.declare import Cable, Rail, strip_method
     from ferrule.grammar import point_texts
     from ferrule.project import Point
 
@@ -823,6 +823,8 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
         label = "parentheses or brackets, and .pin() accepts one point"
         if points := point_texts(target, arg):
             hint = f"write {' or '.join(points)}"
+    elif method := strip_method(target):
+        label, hint = method
     project.report("pin-target", site(at, label), hint=hint)
     return None
 

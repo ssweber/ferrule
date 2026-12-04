@@ -21,7 +21,7 @@ from dataclasses import replace
 from typing import Any, Literal, Self
 
 from ferrule.context import _active, current, user_frame, where
-from ferrule.declare import Cable, Rail, Strip, TerminalRef
+from ferrule.declare import Cable, Rail, Strip, TerminalRef, strip_method
 from ferrule.device import (
     ROLES,
     Device,
@@ -607,8 +607,8 @@ def _lines(
         elif isinstance(item, RefList | Cable):
             _bad_item(project, verb, item, place)
         else:
-            hint = f"name {_PLACES} for this line"
-            project.report("bad-item", site(place, f"not {_PLACES}"), hint=hint)
+            label, hint = strip_method(item) or (f"not {_PLACES}", f"name {_PLACES} for this line")
+            project.report("bad-item", site(place, label), hint=hint)
     return made
 
 
@@ -749,7 +749,8 @@ def _ret(
             )
         else:
             hint = item._bare("ret", _RET_FIX) if isinstance(item, Cable) else _RET_FIX
-            project.report("bad-item", site(place, "not a point"), hint=hint)
+            label, hint = strip_method(item) or ("not a point", hint)
+            project.report("bad-item", site(place, label), hint=hint)
         return None
     element = to_element(item, "power", at=place, written=arg.text)
     role = element.device.parts[element.part].role if element.part is not None else None
@@ -838,6 +839,8 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
     label = "not a device or one of its parts"
+    if method := strip_method(item):
+        label, hint = method
     if isinstance(item, list) and _all_places(item):
         label = "a list, and a row writes places in parentheses"
         text = _places_text(_leaves(item, Written()))

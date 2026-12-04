@@ -119,6 +119,9 @@ from test_ret import TWO_LINE_RET, TWO_RETS
 from test_ret import TWO_LINES as RET_LINES
 from test_screws import GOOD as SCREW_GOOD
 from test_screws import MISTAKE_TEXTS as SCREW_MISTAKES
+from test_spare_terminal import BOTH_WAYS_TEXTS as SPARE_BOTH_WAYS
+from test_spare_terminal import GOOD as SPARE_GOOD
+from test_spare_terminal import WIRED as SPARE_WIRED
 from test_strips import GOOD as STRIP_GOOD
 from test_strips import MISTAKE_TEXTS as STRIP_MISTAKES
 from test_strips import OR_END as STRIP_OR_END
@@ -505,6 +508,9 @@ ORDERS = {
     **{f"cable, {name}": return_text(name) for name in CABLE_RETURNS},
     **{f"screw, {name}": text for name, text in SCREW_GOOD.items()},
     **{f"screw, {name} in error": text for name, text in SCREW_MISTAKES.items()},
+    **{f"spare terminal, {name}": text for name, text in SPARE_GOOD.items()},
+    **{f"spare terminal, {name} in error": text for name, text in SPARE_WIRED.items()},
+    **{f"spare terminal, both ways, {name}": text for name, text in SPARE_BOTH_WAYS.items()},
 }
 
 
@@ -557,6 +563,8 @@ MEET_PAST_TERMINALS = {
     "strip, or of two points": [["TS1:2", "TS2:2"]],
     "strip, or wire counts": [["LS1:2", "LS3:2"]],
     "strip, number on a terminal in an Or in error": [["LS1:2", "LS2:2"]],
+    "spare terminal, Or branch on a bank terminal in error": [["LS1:2", "LS2:2"]],
+    "spare terminal, Or branch in error": [["LS1:2", "LS2:2"]],
     **{
         f"strip, or, {name}": [["M1:2", "START:2"]]
         for name in (
