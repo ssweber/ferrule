@@ -5,7 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule import Decl, Device, Each, Earth, Group, Input, Joins, Pin, Port, Through
+from ferrule import (
+    Decl,
+    Device,
+    Each,
+    Earth,
+    Group,
+    Input,
+    Joins,
+    Load,
+    Pin,
+    Port,
+    Return,
+    Through,
+)
 
 __all__ = ["Click"]
 
@@ -23,6 +36,9 @@ def _c0_10dd2e_d() -> dict[str, Decl]:
     # The spec sheet lists one common for Y1-Y6. Sam ruled on 2026-12-04 that its
     # 0.6 A covers all six outputs, although V1 feeds Y1-Y4 and V2 feeds Y5-Y6.
     parts["outputs"] = Group("y", common=("V1", "V2"))
+    # The CPU takes its own power from 24vdc and 0V, as the wiring diagram shows.
+    # Its draw is the data row logic_draw.
+    parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power")
     parts["grd"] = Earth("GRD")
     parts["ethernet"] = Port("ETH", confirmed=False)
     return parts

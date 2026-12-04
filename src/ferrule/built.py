@@ -309,6 +309,47 @@ class BuiltGroup:
     common: BuiltCurrent | None = None
 
 
+@dataclass(frozen=True)
+class BuiltSupply:
+    """The total load on one supply output pair, such as PWS1's + and -, and its rating.
+
+    `device` is the supply's tag, and `parts` the two parts of the pair,
+    such as ("pos", "neg") or ("x1", "x2"). `volts` is the voltage between
+    them. `unit` is "A" on DC and "VA" on AC. Every load counts as on at
+    once.
+
+    `total` is in `unit`. It counts each load whose voltage comes from this
+    pair alone. On DC, a load adds its current, and watts give W ÷ V. On
+    AC, a load that states VA adds its sealed VA, and a load in amps adds
+    its amps times `volts`. `counted` lists those loads, written
+    "TAG.part", such as "PLC1.logic".
+
+    `uncounted` lists the loads that are not in `total`, each with the
+    reason, such as "HMI1.power: states no draw". It holds each load that
+    the pair gives its voltage to and that adds nothing to `total`. It also
+    holds each load on a point that the pair feeds when the build can't
+    tell its source: a load that two sources feed at once, or a load whose
+    voltage the build can't tell. A `<family>_draw` data row whose device
+    type has no such part is on the list of every pair.
+
+    `rating` is the most that the pair supplies, in `unit`, from a keyword
+    such as `amps=` or `va=`. `source` is the file and line that state it.
+    Both are None when nothing states a rating. Both are None too when the
+    stated rating can't be given in `unit`, such as watts on AC. The build
+    then reports a `rating-value` finding.
+    """
+
+    device: str
+    parts: tuple[str, str]
+    volts: Voltage
+    unit: Literal["A", "VA"]
+    total: float
+    counted: tuple[str, ...]
+    uncounted: tuple[str, ...]
+    rating: float | None = None
+    source: str | None = None
+
+
 @dataclass
 class BuiltProject:
     """Everything the build derived from a recorded project and the lock."""
@@ -324,6 +365,7 @@ class BuiltProject:
     rails: list[BuiltRail] = field(default_factory=list)
     loads: list[BuiltLoad] = field(default_factory=list)
     groups: list[BuiltGroup] = field(default_factory=list)
+    supplies: list[BuiltSupply] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)

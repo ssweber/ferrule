@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Literal
 
 from ferrule.data import ratings
 from ferrule.parts import Load
@@ -42,7 +43,8 @@ class Feed:
     another line, or the voltage between a supply's two outputs. It is None
     only on a neutral. `to_neutral` is the line's voltage to the neutral when
     the rail states one. The two outputs of one supply have the same `pair`,
-    and `high` is True on the + output. A rail has no pair. `supply` names
+    and `high` is True on the output that the type's voltage keyword lists
+    first, which is the + output when the type writes ("pos", "neg"). A rail has no pair. `supply` names
     the rails that one `Rail.supply()` declares, and is empty on a supply
     output.
     """
@@ -65,12 +67,31 @@ class Across:
     `short_line` names the line when the voltage runs from a short-form line,
     such as "480vac", to a neutral. The build then takes the written voltage
     as the voltage to neutral (decisions #117).
+
+    `pairs` holds the key of each supply output pair that gives the voltage,
+    as `Feed.pair` writes it. `rails` holds each `Rail.supply()` that gives
+    it, written as the names of its rails.
     """
 
     voltage: Voltage
     sources: tuple[str, ...]
     three_phase: bool = False
     short_line: str | None = None
+    pairs: frozenset[tuple[int, int]] = frozenset()
+    rails: frozenset[tuple[str, ...]] = frozenset()
+
+
+@dataclass(frozen=True)
+class Pair:
+    """A supply output pair: the two parts of a device that its stated voltage is between.
+
+    `parts` are in the order that the type's voltage keyword lists them, such
+    as ("pos", "neg").
+    """
+
+    rec: DeviceRec
+    parts: tuple[str, str]
+    voltage: Voltage
 
 
 @dataclass(frozen=True)
@@ -94,39 +115,50 @@ class LoadVolts:
 
 @dataclass(frozen=True)
 class Voltages:
-    """The feeds of each point, by the point's index, and the loads in declaration order."""
+    """The feeds of each point, by the point's index, and the loads in declaration order.
+
+    `pairs` maps the key of each supply output pair, as `Feed.pair` writes
+    it, to the pair, in declaration order.
+    """
 
     feeds: dict[int, frozenset[Feed]]
     loads: list[LoadVolts]
+    pairs: dict[tuple[int, int], Pair]
 
 
 def voltages(model: Model) -> Voltages:
     """Return the voltages of *model*. The first call works them out and keeps them on the model."""
     if model.voltages is None:
-        fed = feeds(model)
-        model.voltages = Voltages(fed, loads(model, fed))
+        stated = supply_pairs(model)
+        fed = feeds(model, stated)
+        model.voltages = Voltages(fed, loads(model, fed), stated)
     return model.voltages
 
 
-def feeds(model: Model) -> dict[int, frozenset[Feed]]:
-    """Return the rails and supply outputs that feed each point, by the point's index.
+def supply_pairs(model: Model) -> dict[tuple[int, int], Pair]:
+    """Return each supply output pair with a stated voltage, keyed by its device's and value's index."""
+    stated: dict[tuple[int, int], Pair] = {}
+    for index, rec in enumerate(model.project.devices):
+        for number, value in enumerate(rec.values):
+            if value.kind == "volts" and len(value.parts) == 2:
+                if isinstance(value.quantity, Voltage):
+                    parts = (value.parts[0], value.parts[1])
+                    stated[(index, number)] = Pair(rec, parts, value.quantity)
+    return stated
+
+
+def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozenset[Feed]]:
+    """Return the rails and the supply output pairs in *stated* that feed each point, by its index.
 
     A point that traces to no stated voltage and no neutral is left out.
     """
     col = model.collected
     outputs: dict[int, Feed] = {}
-    for index, rec in enumerate(model.project.devices):
-        for number, value in enumerate(rec.values):
-            if value.kind != "volts" or len(value.parts) != 2:
-                continue
-            if not isinstance(value.quantity, Voltage):
-                continue
-            for name in value.parts:
-                nodes = [col.pin(rec, pin) for pin in rec.parts[name].pin_names]
-                feed = Feed(
-                    rec.tag, nodes[0], value.quantity, (index, number), name == value.parts[0]
-                )
-                outputs |= {model.joined.get(n, n): feed for n in nodes}
+    for key, pair in stated.items():
+        for name in pair.parts:
+            nodes = [col.pin(pair.rec, pin) for pin in pair.rec.parts[name].pin_names]
+            feed = Feed(pair.rec.tag, nodes[0], pair.voltage, key, name == pair.parts[0])
+            outputs |= {model.joined.get(n, n): feed for n in nodes}
     fed: dict[int, frozenset[Feed]] = {}
     for point in model.points:
         found = set()
@@ -232,6 +264,8 @@ def across(
     points = sorted({model.point_of[n] for n in nodes if n in model.point_of})
     found: dict[Voltage, set[str]] = {}
     short: set[str] = set()
+    pairs: set[tuple[int, int]] = set()
+    rails: set[tuple[str, ...]] = set()
     for i, a in enumerate(points):
         for b in points[i + 1 :]:
             for fa in fed.get(a, ()):
@@ -240,6 +274,11 @@ def across(
                     if volts is None:
                         continue
                     found.setdefault(volts, set()).update((fa.name, fb.name))
+                    # between() gives a voltage only within one pair or one Rail.supply().
+                    if fa.pair is not None:
+                        pairs.add(fa.pair)
+                    else:
+                        rails.add(fa.supply)
                     # A short-form line to a neutral: the written voltage stands in for it.
                     for x, y in ((fa, fb), (fb, fa)):
                         if y.neutral and x.to_neutral is None:
@@ -248,7 +287,14 @@ def across(
         return None
     ((volts, names),) = found.items()
     lined = [p for p in points if any(f.pair is None and not f.neutral for f in fed.get(p, ()))]
-    return Across(volts, tuple(sorted(names)), len(lined) >= 3, min(short) if short else None)
+    return Across(
+        volts,
+        tuple(sorted(names)),
+        len(lined) >= 3,
+        min(short) if short else None,
+        frozenset(pairs),
+        frozenset(rails),
+    )
 
 
 def current(draw: Quantity, volts: Across | None) -> float | None:
@@ -259,18 +305,51 @@ def current(draw: Quantity, volts: Across | None) -> float | None:
     already, so they need no voltage. *volts* is None when the build can't
     tell the voltage.
     """
-    if isinstance(draw, Amps):
-        return draw.amps
+    v = None if volts is None else volts.voltage
+    found = normalize(draw, "A", v, volts is not None and volts.three_phase)
+    return found if isinstance(found, float) else None
+
+
+def normalize(
+    stated: Quantity, unit: Literal["A", "VA"], volts: Voltage | None, three_phase: bool = False
+) -> float | str:
+    """Return *stated*, a draw or a rating, in *unit* at *volts*, or the reason it can't be.
+
+    This is the one place where a draw or a rating changes unit. Amps stay
+    amps, and VA stay their sealed VA. Otherwise:
+
+    - watts give amps on DC: I = W ÷ V;
+    - VA give amps on AC: I = VA ÷ V, or VA ÷ (V × √3) when *three_phase*;
+    - amps give VA: VA = A × V;
+    - watts give VA on DC, where a watt is a volt-amp.
+
+    Watts on AC give no current and no VA, because the power factor is not
+    known. VA on DC give neither. Each conversion needs one voltage, so a range
+    gives a reason too. *volts* is None when the build can't tell the
+    voltage. A reason names *unit*: "current" for amps, and "VA" for VA.
+    """
+    what = "current" if unit == "A" else "VA"
+    if unit == "VA" and isinstance(stated, VA):
+        return float(stated.sealed)
+    if isinstance(stated, Amps) and stated.amps is not None:
+        if unit == "A":
+            return float(stated.amps)
+    elif not isinstance(stated, Watts | VA):
+        return f"{type(stated).__name__} gives no {what}"
     if volts is None:
-        return None
-    v = volts.voltage
-    if v.low != v.high:
-        return None
-    if isinstance(draw, Watts) and v.dc:
-        return draw.watts / v.low
-    if isinstance(draw, VA) and v.ac:
-        return draw.sealed / (v.low * (math.sqrt(3) if volts.three_phase else 1))
-    return None
+        return "the build can't tell the voltage"
+    if isinstance(stated, Watts) and not volts.dc:
+        return f"watts on AC give no {what}, so state VA or amps"
+    if isinstance(stated, VA) and not volts.ac:
+        return f"VA on DC give no {what}, so state watts or amps"
+    if volts.low != volts.high:
+        return f"the voltage is a range, {volts}, so the build can't convert it"
+    v = volts.low
+    if isinstance(stated, Watts):
+        return stated.watts / v if unit == "A" else float(stated.watts)
+    if isinstance(stated, VA):
+        return stated.sealed / (v * (math.sqrt(3) if three_phase else 1))
+    return (stated.amps or 0.0) * v
 
 
 def data_draw(rec: DeviceRec, name: str) -> Quantity | None:

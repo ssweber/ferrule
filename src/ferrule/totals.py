@@ -1,0 +1,142 @@
+"""Work out the total load on each supply output pair, such as PWS1's + and - or T1's X1 and X2.
+
+A supply output pair is the two parts of a device that its stated voltage
+is between (`volts.supply_pairs()`). A load counts on a pair when the voltage
+across the load comes from that pair alone (`Across.pairs`). Every load
+counts as on at once (design §7, "Capacity").
+
+- On DC, the total is in amps.
+- On AC, the total is in volt-amps.
+
+`volts.normalize()` turns each draw and each rating into that unit, or
+gives the reason it can't. Each load that a pair gives its voltage to is
+either counted or listed as not counted, with the reason. A load with no
+draw is listed. A load that two sources feed at once, or whose voltage the
+build can't tell, is listed on each pair that feeds one of its points. A
+`<family>_draw` data row of a part number whose type has no such part is
+listed on every pair, because the build can't tell which supply feeds it.
+Nothing here reports a finding. The capacity check (checks/capacity.py)
+reads the result.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from ferrule.capacity import load_text
+from ferrule.data import ratings
+from ferrule.quantities import Value
+from ferrule.resolve import Model
+from ferrule.volts import LoadVolts, Pair, normalize, voltages
+
+
+@dataclass(frozen=True)
+class SupplyTotal:
+    """One supply output pair, its rating, and the total of the loads that it feeds.
+
+    `unit` is "A" on DC and "VA" on AC. `rating` is the value that states
+    the pair's rating, or None when nothing states one. `limit` is the
+    rating in `unit`. It is the reason instead when the rating can't be
+    given in `unit`, and None when nothing states a rating. `counted` maps
+    each counted load, written as `load_text()` writes it, to the load.
+    `uncounted` lists the loads that are not counted, each with its reason,
+    in sorted order.
+    """
+
+    pair: Pair
+    unit: Literal["A", "VA"]
+    rating: Value | None
+    limit: float | str | None
+    total: float
+    counted: dict[str, LoadVolts]
+    uncounted: tuple[str, ...]
+
+
+def supply_totals(model: Model) -> list[SupplyTotal]:
+    """Return every supply output pair, in declaration order, with its total.
+
+    The first call works them out and keeps them on the model.
+    """
+    if model.totals is None:
+        model.totals = _supply_totals(model)
+    return model.totals
+
+
+def _supply_totals(model: Model) -> list[SupplyTotal]:
+    worked = voltages(model)
+    found = worked.pairs
+    texts = {
+        key: pair.rec.tag
+        if sum(k[0] == key[0] for k in found) == 1
+        else f"{pair.rec.tag} {pair.parts[0]}/{pair.parts[1]}"
+        for key, pair in found.items()
+    }
+    unit: dict[tuple[int, int], Literal["A", "VA"]] = {
+        key: "VA" if pair.voltage.ac and not pair.voltage.dc else "A" for key, pair in found.items()
+    }
+    counted: dict[tuple[int, int], list[tuple[LoadVolts, float]]] = {k: [] for k in found}
+    listed: dict[tuple[int, int], set[str]] = {k: set() for k in found}
+    for load in worked.loads:
+        across = load.across
+        if across is not None and len(across.pairs) == 1 and not across.rails:
+            # Only this pair gives the voltage. A pair that shares a point, such as
+            # a second supply on the same 0 V, carries none of the load's current.
+            (key,) = across.pairs
+            share = (
+                "states no draw"
+                if load.draw is None
+                else normalize(load.draw, unit[key], found[key].voltage)
+            )
+            if isinstance(share, float):
+                counted[key].append((load, share))
+            else:
+                listed[key].add(f"{load_text(load)}: {share}")
+            continue
+        nodes = [model.collected.pin(load.rec, pin) for pin in load.pins]
+        points = {model.point_of[n] for n in nodes if n in model.point_of}
+        near = {f.pair for p in points for f in worked.feeds.get(p, ()) if f.pair is not None}
+        if across is None:
+            why = "the build can't tell the voltage across it"
+        else:
+            near |= across.pairs
+            givers = [texts[p] for p in across.pairs]
+            givers += ["rails " + "/".join(rails) for rails in across.rails]
+            givers.sort()
+            if len(givers) == 1:
+                why = f"its voltage comes from {givers[0]}"
+            else:
+                why = f"{', '.join(givers[:-1])} and {givers[-1]} feed it at once"
+        for key in near:
+            listed[key].add(f"{load_text(load)}: {why}")
+    for rec in model.project.devices:
+        families = {name.split("[", 1)[0] for name in rec.parts}
+        for row in ratings(rec.part) if rec.part is not None else ():
+            family = row.name.removesuffix("_draw")
+            if row.name.endswith("_draw") and family not in families:
+                text = (
+                    f"{rec.tag}.{family}: no part of {rec.tag} takes this draw, "
+                    "so the build can't tell which supply feeds it"
+                )
+                for key in found:
+                    listed[key].add(text)
+    totals = []
+    for key, pair in found.items():
+        rating = next(
+            (v for v in pair.rec.values if v.kind == "rating" and set(v.parts) == set(pair.parts)),
+            None,
+        )
+        limit = None if rating is None else normalize(rating.quantity, unit[key], pair.voltage)
+        loads = sorted(counted[key], key=lambda x: load_text(x[0]))
+        totals.append(
+            SupplyTotal(
+                pair=pair,
+                unit=unit[key],
+                rating=rating,
+                limit=limit,
+                total=sum((share for _, share in loads), 0.0),
+                counted={load_text(load): load for load, _ in loads},
+                uncounted=tuple(sorted(listed[key])),
+            )
+        )
+    return totals
