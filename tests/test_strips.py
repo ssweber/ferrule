@@ -39,7 +39,7 @@ def wires(built: BuiltProject) -> set[tuple[str, str, str | None]]:
 
 # The wires on a bank have the name of the supply output that feeds it.
 SUPPLY = panel(
-    f'T1 = Transformer("T1", primary=480, secondary=115)\n{BANKS}\n{LS1}\n{LS2}\n'
+    f'T1 = Transformer("T1", primary="480vac", secondary="115vac")\n{BANKS}\n{LS1}\n{LS2}\n'
     f"{R1.replace('.unused', '.pin(Return, TB.N).unused')}\n{R2}\nHOT = TB.P",
     "with power(P, N1): load(T1)\n"
     'with power(T1.x1("hot")): feed(HOT)\n'

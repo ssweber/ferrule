@@ -55,6 +55,7 @@ from ferrule.parts import Source as Source
 from ferrule.parts import Through as Through
 from ferrule.parts import Transform as Transform
 from ferrule.project import RecordedProject as RecordedProject
+from ferrule.quantities import HP, VA, Amps, Watts
 from ferrule.record import record as record
 from ferrule.rules import check_interlock as check_interlock
 from ferrule.view import DeviceView as DeviceView
@@ -103,6 +104,11 @@ __all__ = [
     "Attach",
     "Joins",
     "Jumper",
+    # what a part draws or carries: draw=VA(sealed=7, inrush=70), rating=HP(5, volts="480vac")
+    "Watts",
+    "VA",
+    "Amps",
+    "HP",
     # what a device type's check(view) method reads and returns
     "DeviceView",
     "PartView",

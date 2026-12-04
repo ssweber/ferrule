@@ -59,10 +59,16 @@ _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 _TAPS = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
 
 
+def _load_keywords(part: str) -> dict[str, tuple[Literal["draw", "volts"], str]]:
+    """Return the `takes` of a plain load: what *part* draws, and its voltage."""
+    return {k: ("draw", part) for k in ("watts", "va", "ma")} | {"volts": ("volts", part)}
+
+
 @dataclass(kw_only=True)
 class Breaker(Device):
     """A circuit breaker. The PDF shows the three-pole labels (CB1)."""
 
+    takes = {"amps": ("rating", "poles")}
     poles: PartOption[Literal[1, 2, 3]] = PartOption()
 
     def define(self) -> dict[str, Decl]:
@@ -77,6 +83,7 @@ class Breaker(Device):
 class Fuse(Device):
     """A fuse in its holder (FU1)."""
 
+    takes = {"amps": ("rating", "path")}
     path = Through("1L1", "2T1", symbol="fuse")
 
 
@@ -86,11 +93,20 @@ class PowerSupply(Device):
 
     The PDF draws no earth terminal. tumbler.py pins Earth to PE, so the type
     has one, with an unconfirmed label.
+
+    `volts_in` is the input voltage, such as "480vac". `volts_out` is the
+    voltage between + and -, such as "24vdc". `amps=` is the most current
+    that the outputs supply.
     """
 
     drawn_as = "block"
-    volts_in: float | None = None
-    volts_out: float | None = None
+    takes = {
+        "amps": ("rating", "pos", "neg"),
+        "volts_in": ("volts", "input"),
+        "volts_out": ("volts", "pos", "neg"),
+    }
+    volts_in: str | None = None
+    volts_out: str | None = None
 
     input = Transform("L1", "L2", "L3", symbol="power_supply", default=True)
     pos = Source("+")
@@ -106,23 +122,33 @@ class Transformer(Device):
     and H1, and 24 V across X1-1 and 24v-3. The 240 V and 115 V taps are read
     from the tap labels, and no drawing shows them in use. Taps that the
     declared voltages don't use are spare.
+
+    `primary` and `secondary` are voltages, such as "480vac". A value that
+    is not a voltage, or a voltage that no tap fits, is an `option-value`
+    error. `secondary` is the voltage between x1 and x2. `va=` is how many
+    volt-amps the transformer can give, so it is a rating of x1 and x2.
     """
 
     terminals = _TAPS
-    primary: Literal[240, 480]
-    secondary: Literal[24, 115]
+    takes = {
+        "va": ("rating", "x1", "x2"),
+        "primary": ("volts", "primary"),
+        "secondary": ("volts", "x1", "x2"),
+    }
+    primary: str
+    secondary: str
 
     def define(self) -> dict[str, Decl]:
-        high = "480v-3" if self.primary == 480 else "240v-7"
-        low = "24v-3" if self.secondary == 24 else "115v-4"
+        high = self.option_tap("primary", {240: "240v-7", 480: "480v-3"})
+        low = self.option_tap("secondary", {24: "24v-3", 115: "115v-4"})
         used = {"H1", "X1-1", high, low}
         parts = super().define()
         parts |= {t: Pin(t, spare=True) for t in _TAPS if t not in used}
         parts["primary"] = Transform(
-            high, "H1", symbol="transformer", default=True, confirmed=self.primary == 480
+            high, "H1", symbol="transformer", default=True, confirmed=high == "480v-3"
         )
         parts["x1"] = Source("X1-1")
-        parts["x2"] = Source(low, confirmed=self.secondary == 24)
+        parts["x2"] = Source(low, confirmed=low == "24v-3")
         return parts
 
 
@@ -161,6 +187,7 @@ class Contactor(Device):
     """
 
     contactor = True
+    takes = {"volts": ("volts", "coil")}
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
 
@@ -226,6 +253,7 @@ class MechInterlock(Device):
 class ControlRelay(Device):
     """A relay with one NO contact (R4). The PDF shows the coil and the contact."""
 
+    takes = _load_keywords("coil")
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
     contact = Contact(no=("1", "2"), default=True)
 
@@ -244,14 +272,23 @@ class IgnitionControl(Device):
 
     # On a device with a Transform part, the build reads a label on an output as
     # the name of a supply rail. The label here is a wire number, so call is a Load.
+    takes = _load_keywords("call")
     call = Load("A1", Return("A2"), symbol="coil")
     valve = Source("2")
 
 
 @dataclass(kw_only=True)
 class Motor(Device):
-    """A three-phase motor, with an optional speed switch (MTR1, MTR2)."""
+    """A three-phase motor, with an optional speed switch (MTR1, MTR2).
 
+    `hp=` is the motor's size, and `fla=` is its full-load current in amps.
+    """
+
+    takes = {
+        "hp": ("draw", "windings"),
+        "fla": ("draw", "windings"),
+        "volts": ("volts", "windings"),
+    }
     speed_switch: Literal["NO"] | None = None
 
     windings = Load("U", "V", "W", symbol="motor", default=True)
@@ -276,8 +313,10 @@ class Prox3W(Device):
     """A 3-wire DC proximity sensor. Lead colours from design.md section 4.
 
     The PDF draws LS4 as a two-wire switch on 1 and 2, which is wrong.
+    `ma=` is the current that the sensor draws for its own power.
     """
 
+    takes = {"ma": ("draw", "path"), "volts": ("volts", "path")}
     path = Through(Supply("BN"), "BK", symbol="prox")
     ret = Return("BU")
 
@@ -293,6 +332,7 @@ class TempSwitch(Device):
 class GasValve(Device):
     """A gas solenoid valve (SV1)."""
 
+    takes = _load_keywords("coil")
     coil = Load("1", Return("2"), symbol="valve")
 
 
@@ -315,6 +355,7 @@ class HMI(Device):
     The PDF doesn't draw the Ethernet port, so its pin label is unconfirmed.
     """
 
+    takes = _load_keywords("power")
     power = Load("1", Return("2"), symbol="hmi", default=True)
     earth = Earth("3")
     ethernet = Port("ETH", confirmed=False)
@@ -324,6 +365,7 @@ class HMI(Device):
 class Horn(Device):
     """An alarm horn (AS1)."""
 
+    takes = _load_keywords("horn")
     horn = Load("A1", Return("A2"), symbol="horn")
 
 

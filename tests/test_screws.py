@@ -253,7 +253,7 @@ CASES: dict[str, Case] = {
         {("D1:3", "R1:A2")},
     ),
     "supply output": (
-        f'T1 = Transformer("T1", primary=480, secondary=24)\n{R1}\n{R2}',
+        f'T1 = Transformer("T1", primary="480vac", secondary="24vac")\n{R1}\n{R2}',
         "with power(P, N1): load(T1)\n"
         'with power(T1["X1-1"], ret=T1["24v-3"]): load(R1)\n'
         'with power(R1["A1"], ret=R1["A2"]): load(R2)',

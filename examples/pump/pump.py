@@ -22,7 +22,7 @@ PE = Rail("PE", earth=True)
 with PANEL:
     PUMP_BREAKER   = Breaker("CB1", "Pump", poles=3)
     SUPPLY_BREAKER = Breaker("CB2", "24V supply", poles=3)
-    POWER_SUPPLY   = PowerSupply("PS1", volts_in=480, volts_out=24).pin(Earth, PE)
+    POWER_SUPPLY   = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
     DC_24V, DC_0V  = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
 
     PUMP_OVERLOAD  = Overload("OL1", "Pump overload")

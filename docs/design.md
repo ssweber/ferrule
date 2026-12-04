@@ -368,16 +368,18 @@ A device type is a class whose attributes are its parts, so an editor knows the 
 ```python
 class Contactor(Device):
     coil  = Load("A1", ret=Pin("A2", Return), draw=VA(sealed=7, inrush=70), default=True)  # load(M1)
-    poles = Through("1L1-2T1", "3L2-4T2", "5L3-6T3", rating=HP(5, volts=480), default=True)  # wire(M1)
+    poles = Through("1L1-2T1", "3L2-4T2", "5L3-6T3", rating=HP(5, volts="480vac"), default=True)  # wire(M1)
     aux   = Through("13", "14", kind="NO")                                               # always M1.aux
 
 class Prox3W(Device):
+    takes = {"ma": ("draw", "path"), "volts": ("volts", "path")}  # each keyword that fits: its kind and its part
     path = Through(Pin("BN", Supply), "BK")     # in, out
     ret  = Pin("BU", Return)                    # must be pinned in the declaration
 
-M1   = Contactor("M1", hp=5, volts=480).pin(Return, T1.x2)
-PRS4 = Prox3W("PRS4", ma=15).pin(Return, DC_0V)
-SOL1 = Solenoid("SOL1", watts=1.5, volts=24, fitted=[Suppressor("SUP1")]).pin(Return, DC_0V)
+M1   = Contactor("M1", volts="24vac").pin(Return, T1.x2)
+MTR1 = Motor("MTR1", hp=5, volts="480vac")
+PRS4 = Prox3W("PRS4", ma=15, volts="10..30vdc").pin(Return, DC_0V)
+SOL1 = Solenoid("SOL1", watts=1.5, volts="24vdc", fitted=[Suppressor("SUP1")]).pin(Return, DC_0V)
 PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"): DC_24V, Earth: PE})
 ```
 
@@ -396,6 +398,49 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 
   The connections are the same as a contact drawn after the coil, and the renderer draws it there because it knows K1_RET is K1's return. The `.pin()` sits in the sheet, after the block, because the point only exists once the block has run. If K1's row is in a block with `ret=`, K1's return stays on K1_RET. A `.pin()` to a point that `as` names is part of the row, and `ret=` does not replace it. A `.pin()` to a screw or a terminal on that point is not part of the row. With `ret=`, it is a `pin-two-points` error.
 - **Supply names are declared, never invented.** A rail fed by a supply is named by labelling the supply's output, the same call that puts a wire number on any part: `DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")`. Every wire on that point carries the rail's name, as SkyCAD does: a branch off 24vac-A *is* 24vac-A, so it gets no number of its own.
+- **Draws and ratings.** A device type says what a part draws with `draw=` on a Load part, and what a part carries with `rating=` on a Through part, as the `Contactor` above does. There are four quantities:
+
+  | Quantity | Example | Used for |
+  | --- | --- | --- |
+  | `Watts` | `Watts(1.5)` | A draw |
+  | `VA` | `VA(sealed=7, inrush=70)` | A draw of an AC load |
+  | `Amps` | `Amps(0.05)`, `Amps(per_point=0.1, per_common=0.6)` | A draw or a rating |
+  | `HP` | `HP(5, volts="480vac")` | A motor's draw, or a rating |
+
+  A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on one part: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating or volts) and its part:
+
+  | Types in `ferrule.hardware.generic` | Keywords |
+  | --- | --- |
+  | `GasValve`, `Horn`, `HMI`, `ControlRelay`, `IgnitionControl` | `watts=`, `va=` or `ma=`, for what the load draws, and `volts=` |
+  | `Prox3W` | `ma=`, for what the sensor draws for its own power, and `volts=` |
+  | `Motor` | `hp=`, `fla=` for the full-load amps, and `volts=` |
+  | `Contactor` | `volts=`, for the coil |
+  | `PowerSupply`, `Breaker`, `Fuse` | `amps=`, for what it can carry or give |
+  | `Transformer` | `va=`, for how many volt-amps x1 and x2 can give |
+
+  - The type decides whether a number is a draw or a rating, and the recorder does not. `Transformer` writes `"va": ("rating", "x1", "x2")`, because its `va=` is how much it can give, not what it takes.
+  - A keyword that the type does not take is the error `rating-keyword`. `GasValve("SV1", hp=3)` gets the hint `write watts=, va=, ma= or volts=`.
+  - Every number must be above 0. `va=-5`, `va="10"` and `VA(sealed=0)` are the error `rating-value`, and the build leaves the value out. `ma=` becomes amps before the check, so `ma=1e-321` is an error too: it is 0 A as a float.
+  - `draw=` takes `Watts`, `VA`, `Amps` or `HP`, and `rating=` takes `Amps` or `HP`. Anything else is `rating-value` too. A Through part takes `draw=` as well, for what a sensor draws for its own power. The part reads the numbers in the quantity that you write, and keeps a new quantity made from them.
+  - The build lists each value in `BuiltDevice.values`: the parts it describes, its kind (draw, rating or volts), the quantity, and the file and line that wrote it. A number from a data file is in `BuiltDevice.ratings` instead, with its source (§7).
+  - The build only lists the values. No check compares them yet (§7).
+- **Voltages are text.** Every voltage is written the same way: a number or a range, then `vac`, `vdc` or `vac/dc`. Case and spaces don't matter.
+
+  ```python
+  L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))
+  PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc")
+  T1   = Transformer("T1", primary="480vac", secondary="24vac")
+  SV1  = GasValve("SV1", va=12, volts="24vac")
+  R9   = ControlRelay("R9", volts="24vac/dc")
+  ```
+
+  - The recorder reads each one once, into a `Voltage` with a low end, a high end, and whether it is AC, DC or both.
+  - Text that doesn't read is `rating-value`, and so is a bare number. The hint builds on what you wrote: for `"24v"` or `24` it is `write "24vac" or "24vdc"`.
+  - Only incoming rails need a voltage. An earth rail with one is `rating-value`.
+  - A supply says what it puts out with its own options. The type's `takes` names the parts that each option describes: `"volts_out": ("volts", "pos", "neg")` on `PowerSupply`. A pair of parts means the voltage is between them. `takes` accepts only an option that the type declares as `str`.
+  - The voltage in `HP(5, volts="480vac")` reads the same way.
+  - A transformer's `primary=` and `secondary=` read the same way too, so `primary="480 VAC"` is fine. A voltage that no tap fits, such as `"600vac"`, is the error `option-value`. So is a value that is not a voltage, such as `primary=480`, and its message says so. Both hints list the taps: `give primary "240vac" or "480vac"`. A shop's own type picks its taps the same way, with `self.option_tap()` in `define()`.
+  - The build lists each rail in `BuiltProject.rails`, and each other voltage in `BuiltDevice.values`. It does not yet work out the voltage at each point (#114, #115).
 - **Bonding to earth.** Earth pins land on PE ground terminals, and 0 V is never bonded through a device's earth pin. The earth rail is declared: `PE = Rail("PE", earth=True)`. An earth pin may land only on the earth rail's point; anywhere else, such as on 0vdc, a 0 V rail or L1, it is an error with the hint "pin it to PE", and a project that declares no earth rail gets an error that says to declare one. Shield pins may land on the earth rail too. A supply output is bonded to earth with its own pin, as on a grounded 0 V system: `PWS1.pin("-", PE)` or `T1.pin("24v-3", PE)`. The build reports an info at the line that makes each bond: "0vdc is bonded to PE". A bond connects two points without making them one, so no wire changes its name: earth wires stay PE, 0vdc wires stay 0vdc, and the bonding wire is PE. Bonding 0vdc and 24vac-B to PE therefore joins neither to the other. Any other pin on the earth rail puts a circuit on earth, which is an `earth-rail-circuit` error: a row that starts from PE into a load, or a Return pin pinned to PE (#74, #76). A coil pin that one row lands on PE and another on 0vdc joins PE to 0vdc. That is a `two-sources` error (#75).
 - **Tag, then description.** The second positional argument is always the description, as on the drawing (`LimitSwitch("LS3", "Sail")`); the catalog part is the keyword `part=`, which also decides the pins of types that cover a family (`Click("PLC1", "PLC", part="C0-10DD2E-D")`).
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
@@ -403,7 +448,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 - **The project.** `Project("Tumbler", numbering="sequential")` names the drawing package and sets its options. It is a plain call under the import, not a block. `numbering` is the wire-number format (#67): `"sequential"` or `"sheet-line"`. Without a `Project`, the name is the file's stem and numbering is sequential. A second `Project` is an error, and so is a format that does not exist. Settings that describe the package live here, and run options such as `--strict` stay on the command line (#73).
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load`, `sense` or `feed` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. Rails and named points have no location, and cables sit outside because their `ends=` span two. Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
 - **Doors** are sub-locations: `with MAIN.door:`. The rows decide how wires cross the hinge. If a row names a strip on the door, its wire goes through that strip. If it names none, the wire goes straight to the device on the door, and there is no finding (#87). A strip on a door is declared in the door's block, like any other strip.
-- **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts=230)`, `Transformer("T1", part="SP50PR", primary=240, secondary=24)`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
+- **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts="230vac")`, `Transformer("T1", part="SP50PR", primary="240vac", secondary="24vac")`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
 - **Single phase on a three-pole starter.** Declare `Contactor("C3", "Pump", fitted=[OL3], single_phase=True)` when a single-phase motor runs through a three-pole contactor and overload. The overload type declares the jumper that this adds: from the overload's second output (4T2) to the contactor's third input (5L3). Line 2 then passes through pole 2 and pole 3 in series. All three overload heaters carry current, so the overload trips correctly. You give the starter two lines: `with power(L1, N): with wire(C3, OL3("L13,L14")): load(MTR3)`. The jumper is a wire like any other, so the build draws it and numbers it. Lines land on the poles in the order the type lists them, so a row never says which screw a line uses.
 - **Jumpers supplied with a device.** Relay modules and similar devices ship with removable links between adjacent commons. Their contacts are symmetric (RS4N-DE: NO across 9–13, 10–14, ...; no terminal marked COM), so the declaration says which side is the common and which pins are linked: `.pin(("15", "14", "13"), AC_24V_A, jumpered=True)`. The feed wire lands on the pin written first: 15 here, as on the Tumbler drawing. The links carry it to 14 and 13. A link between adjacent pins on different points is left out, and the build reports an info that names the pins ("15 and 16 are not jumpered together"). Linked pins on different points are an error.
 - **Safety channels.** A device used for a dual-channel safety function declares which of its parts form the pair: `EStop("ES-1", blocks=("NC", "NC", "NO"), safety=(1, 2))`. Devices that are dual-channel by nature (light curtains, coded gate switches, two-hand controls) get it from their type. Which controller inputs and test outputs the pair uses is derived from the rows. The resulting checks are consistency warnings only: ferrule does not validate safety functions; performance levels (ISO 13849) stay with the safety engineer.
@@ -458,7 +503,7 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2"): DC_0V, ("V1", "V2"):
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way; three or more positions use `SW1.pos("HAND")`.
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it. On a strip, `.unused()` takes the markings of terminals instead (§2, Terminal strips).
 - **Spare contacts.** When a row uses one side of a contact set, the other side is a spare without saying so: OL1's NO 97–98 when its NC 95–96 is wired. A contact set no row uses still needs `.unused()`.
-- **Spare taps.** A terminal that the device's configuration doesn't use is a spare without saying so, such as the 240 V and 115 V taps of a transformer declared with `primary=480, secondary=24`.
+- **Spare taps.** A terminal that the device's configuration doesn't use is a spare without saying so, such as the 240 V and 115 V taps of a transformer declared with `primary="480vac", secondary="24vac"`.
 - **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise the build derives them, continuing after the highest inline number in source order, and records them in the lock. The format is a project setting: plain sequential (Tumbler: 1, 2, 3) or sheet-line with a letter for a second point on the same line (the washer: 20-1, 17-1A).
 - **A number belongs to the circuit point, not a wire.** New wires on a locked point inherit its number; a new point gets the next free one. A point on a rail is named by the rail; a number written on it is a warning.
 
@@ -481,9 +526,9 @@ Fourteen primitives, in four groups. A new device type is a combination of them,
 
 | Primitive | What it is | Lives on |
 | --- | --- | --- |
-| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V | Points (rails), Transform outputs |
-| Draw | What a load consumes: watts, VA or amps, plus inrush | Load parts |
-| Rating | What something can carry: amps, volts, AWG range, SCCR | Through parts, groups, terminals, wire |
+| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail("L1", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, and a load's `volts=` (§4) | Points (rails), Transform outputs |
+| Draw | What a load consumes: watts, VA or amps, plus inrush. Built so far: `draw=Watts(...)`, `VA(...)`, `Amps(...)` or `HP(...)`, and keywords such as `va=` (§4) | Load parts |
+| Rating | What something can carry: amps, volts, AWG range, SCCR. Built so far: `rating=Amps(...)` or `HP(...)`, and `amps=` (§4) | Through parts, groups, terminals, wire |
 
 Most checks are one comparison: is the total Draw on something within its Rating, at that Supply? For signals: does the Supply's signal type match what the input accepts?
 
@@ -599,8 +644,9 @@ from ferrule.hardware.generic import Contactor, Overload, PowerSupply
 
 `from ferrule import *` imports the language and the primitives for writing a device type. The primitives are:
 
-- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors.
+- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors. Its `takes` maps each keyword of §4 that fits, such as `hp=`, to the kind of value that the keyword gives and the part that it describes: `{"hp": ("draw", "windings")}`.
 - The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform` and `Port`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
+- The quantities `Watts`, `VA`, `Amps` and `HP`, for `draw=` and `rating=` (§4).
 - `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
 - `DeviceView`, `Finding`, `finding` and `site`, for a `check(view)` method.
 
@@ -687,6 +733,8 @@ Every load declares power and voltage type; the library turns that into currents
 | Overload | Range contains motor FLA; 125% (SF ≥ 1.15) or 115% (NEC 430.32, verify) | |
 
 Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). Sense inputs draw milliamps and are left out of supply sizing.
+
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. None of the calculations in the table is built yet.
 
 **PLC limits** come from the data files. Each sourcing output of the C0-10DD2E-D is rated for 0.1 A at most, and each common for 0.6 A (spec sheet page tCLP-97). The sheet lists one common for all six outputs. Sam ruled on 2026-12-04 that the 0.6 A covers Y1–Y6 together, although V1 feeds Y1–Y4 and V2 feeds Y5–Y6: "yes I'd do A, since .1 * 6 is .6". Sam's notes give 0.3 A per point for 8-point output modules. No spec sheet in the data files confirms that number yet. Over the limit, suggest an interposing relay.
 
@@ -826,6 +874,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Too many wires on a device screw | Warning | Three wires on `R1:A2`, which accepts two unless the device type says otherwise. The build first tries to chain the wires from device to device (§2). The warning comes when no wire on the screw may move, or when none of the chains that §2 lists fits. For example, the rows name the screw for every wire, as in `ret=R1["A2"]`, or two devices on the chain have no room for one more wire. There is one warning for each screw. The hint says to move a wire to a terminal or to write `wires=` in the type. If a device that the screw reaches has room for one more wire, the hint names its screw, such as `R2["A2"]`, and says to start one of the wires there. For a catalog type, the hint says to write `wires=` in a subclass. The code is `screw-full` (§5) |
 | Wires chained from a full screw | Info | `SS1:2 is chained to R1:A1, R2:A1, R3:A1.` Each screw that the build chains (§2) gets one finding. It lists the screws of the chain in order. It points at the row of the first wire that moved. The hint says to put a terminal or a distribution block before these devices, or to start each wire at the screw with `power(SS1["2"])`. Then the screw gets a `screw-full` warning instead. The code is `chained` |
 | Wrong `wires=` on a pin | Error | `Pin("1", wires=0)`, or anything but an int above 0, such as `2.0` or `True`. Outside a recording it raises `TypeError`. The code is `pin-wires` |
+| A rating keyword that the type does not take | Error | `GasValve("SV1", hp=3)`: "GasValve takes no hp=". The hint lists the keywords that fit, `write watts=, va=, ma= or volts=`. On a type that takes none, it is `remove hp=`. The code is `rating-keyword` (§4) |
+| A wrong draw, rating or voltage | Error | A number that is not above 0, such as `va=-5`, `va="10"`, `VA(sealed=0)` or `va=10**400`. `Amps()` with no current. A quantity of the wrong kind, such as `rating=Watts(5)`. A voltage that doesn't read, such as `volts="24v"` or `volts=24`: the hint is `write "24vac" or "24vdc"`. A voltage on an earth rail. The build leaves the value out. The message shows a whole number too long for Python to print, such as `10**5000`, as `<int too long to show>`. Outside a recording, a part with a wrong quantity raises `TypeError`. The code is `rating-value` (§4) |
 | Unknown terminal or bank | Stops the run | `TB4[15]` on a strip of 10, `TB2.Q`, `TB2["P"]` (write `TB2.P`), or `TB7["3"]` (write `TB7[3]`). Also `TB7.U_V` when the markings U/V and U-V both have that dot name: the hint writes each one in brackets. The code is `unknown-part` |
 | A strip that needs a terminal named | Error | `power(TB4)`, `feed(TB4)`, or a `wire` header that names a strip with no separate terminal. Two rows through the bare strips `TB3, TB4, TB5` are this error for `TB4`, and so are two rows from one bank through the same two bare strips. The code is `bare-strip` |
 | A terminal in the lock that the build cannot use | Error | The strip has no such terminal, a row names it, `.unused()` marks it, two entries have it, or a bank's terminal is full. Wires that rows name on a bank's terminal fill it first. When several terminals of a bank have one marking, all of them must be full. The code is `lock-terminal` |
@@ -985,6 +1035,10 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Adopt UEP-0001's fields for terminal strips, locations and cables.
 - A motor protector above a single-phase starter. The overload's jumper always lands on `host:5L3`. With a motor protector above the contactor in a single-phase starter, the protector's pole 3 is left out of the loop, and the build reports it as `unconnected-pin`. Should the jumper follow the line to the top of the stack?
 - A row that names a part through a block fitted to another block (`B2.block[2]`, with B2 fitted to PB1) is always an error, but its hint depends on whether the row comes before or after PB1's declaration, and a bare `B2.block` is `bare-family` before and `unknown-part` after. The recorder checks the name when the row runs. Should these checks move to the build, so the code and hint never depend on order? A bare-family row also leaves the owning devices reported as unused. The same holds for a row that names `NC1.block` when NC1 is listed in two hosts: before both declarations the build reports only `fitted-twice`, and after either one the run stops with an `UnknownName` that names that host.
+- Draws, ratings and voltages (§4, #114). These parts are not built or are open:
+  - `Group` is not built (§5). So `rating=Amps(per_point=0.1)` has no group to go on yet. A Through part accepts it.
+  - Which types take which keywords is a first list, for Sam to check. Sam confirmed that `Contactor` takes only `volts=`. Its coil VA and HP rating come from its part's data row, or from `draw=` and `rating=` in a subclass. The relay module `RS4N-DE` takes no `volts=`, because its part number gives the coil voltage.
+  - R3's valve output has no voltage. Its type would need to say that the output carries the voltage of its call input.
 - A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
   1. The part number fills in only what its catalog row states, and the row is entered from the datasheet.
   2. The drawing may still write the option. A disagreement between the two is a finding.

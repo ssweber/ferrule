@@ -550,7 +550,7 @@ def test_a_supply_output_feeds_a_part(tmp_path: Path, source: str) -> None:
 
 def test_a_transformer_output_feeds_a_part(tmp_path: Path) -> None:
     text = panel(
-        f'T1 = Transformer("T1", primary=240, secondary=24)\n{FU1}\n{R1}',
+        f'T1 = Transformer("T1", primary="240vac", secondary="24vac")\n{FU1}\n{R1}',
         'with power(T1.x1("24vac")): feed(FU1)\nwith power(FU1): load(R1)',
     )
     _, built = build_text(tmp_path, text, "panel.py")
@@ -567,7 +567,7 @@ SINGLE_PHASE = three_lines(
     panel(
         'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
         'C1 = Contactor("C1", fitted=[OL1], single_phase=True).unused("A1", "A2")\n'
-        'T1 = Transformer("T1", primary=240, secondary=24).unused("X1-1", "24v-3")',
+        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")',
         "with power(L1, L2): feed(C1.poles)\nwith power(C1.poles):\n    with wire(OL1): load(T1)",
     )
 )
@@ -1151,7 +1151,7 @@ def starter(sheet: str, option: str = "", lines: str = "L1, L2, L3") -> str:
 
 
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
-XFMR = 'T1 = Transformer("T1", primary=240, secondary=24).unused("X1-1", "24v-3")'
+XFMR = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")'
 STRAY = "with power(L1, L2, L3): load(MTR1)"
 STRAY2 = "with power(L1, L2): load(T1)"
 C1_HINT = (

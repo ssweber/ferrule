@@ -201,7 +201,7 @@ class Card(Device):
 MAIN = Location("Main")
 DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).unused().pin(Earth, PE)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused().pin(Earth, PE)
     DC_0V = PWS1.neg("0vdc")
     LS1 = LimitSwitch("LS1")
     H1 = Lamp("H1")
@@ -934,7 +934,7 @@ def test_a_nested_power_of_several_lines_does_not_inherit_ret(tmp_path: Path) ->
 # The list has one wire when ret= and a .pin() put a pin on one point.
 PIN_BY_SOURCE = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, PWS1.neg)',
     "with power(P, ret=DC_0V): load(R1)",
 )
@@ -946,14 +946,14 @@ NAMED_AND_BARE = PIN_BY_SOURCE.replace(".pin(Return, PWS1.neg)", "").replace(
 # R1's ret= names the output, and a .pin() keeps R1 elsewhere. R2 returns to the bare output.
 NAME_THAT_DOES_NOT_LAND = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, N1)\n{R2}',
     "with power(P, ret=DC_0V): load(R1)\nwith power(P, ret=PWS1.neg): load(R2)",
 )
 # R1's return is switched, so nothing connects the output that ret= names.
 NAME_WITH_NO_WIRE = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{TS1}\n{R1}',
     "with power(N1):\n    with wire(~TS1) as RET: ...\nwith power(P, ret=DC_0V): load(R1)",
     "R1.pin(Return, RET)\n",

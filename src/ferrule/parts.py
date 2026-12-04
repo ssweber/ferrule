@@ -15,8 +15,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
+from ferrule.quantities import HP, VA, Amps, Kind, Quantity, Watts, accepted, quantity, written_at
+
 if TYPE_CHECKING:
     from ferrule.device import Ref
+    from ferrule.findings import Where
     from ferrule.project import DeviceRec
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Terminal"]
@@ -189,6 +192,10 @@ class Part:
     a part of the same device, or `"host:X"` for one of the device that this
     one is fitted to. On an overload's trip contact, `guards="host:coil"`
     names the coil of the overload's host.
+
+    `stated` maps "draw" or "rating" to the quantity that the type writes on
+    the part. `at` is the line that writes it. A Load takes `draw=`, and a
+    Through part takes `rating=` and `draw=`.
     """
 
     role: ClassVar[Role]
@@ -201,6 +208,15 @@ class Part:
         self.default = default
         self.guards = guards
         self.attr: str | None = None
+        self.stated: dict[Kind, Quantity] = {}
+        self.at: Where | None = None
+
+    def _state(self, keyword: Kind, given: object, kinds: tuple[type[Quantity], ...]) -> None:
+        """Parse *given* as one of *kinds* and keep it as the part's *keyword*. Otherwise report it."""
+        read = None if given is None else accepted(quantity(keyword, given, kinds))
+        if read is not None:
+            self.stated[keyword] = read
+            self.at = written_at()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
@@ -249,6 +265,10 @@ class Through(Part):
 
     `symmetric=True` means neither screw of a pole is marked as the common, so
     the declaration decides which side is fed (a relay module channel).
+
+    `rating=` is what the part carries: `Amps(10)`, or `HP(5, volts="480vac")` on
+    a contactor's poles. `draw=` is what the part draws for its own power,
+    such as a 3-wire sensor's `Amps(0.015)`.
     """
 
     role = "Through"
@@ -262,6 +282,8 @@ class Through(Part):
         symmetric: bool = False,
         confirmed: bool = True,
         guards: str | None = None,
+        rating: Amps | HP | None = None,
+        draw: Watts | VA | Amps | None = None,
     ) -> None:
         if not _check_pins(self, poles, poles=True):
             poles = ()
@@ -269,6 +291,8 @@ class Through(Part):
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric
         super().__init__(_unique(self.poles), symbol=symbol, default=default, guards=guards)
+        self._state("rating", rating, (Amps, HP))
+        self._state("draw", draw, (Watts, VA, Amps))
 
 
 class Contact(Through):
@@ -291,6 +315,7 @@ class Contact(Through):
         symmetric: bool = False,
         confirmed: bool = True,
         guards: str | None = None,
+        rating: Amps | HP | None = None,
     ) -> None:
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
@@ -304,6 +329,7 @@ class Contact(Through):
         Part.__init__(
             self, _unique(self.poles + self.nc), symbol=symbol, default=default, guards=guards
         )
+        self._state("rating", rating, (Amps, HP))
 
 
 def _side(value: Any) -> Sequence[Any]:
@@ -353,10 +379,24 @@ class Load(_Ends):
     A row lands on the pins without a function. Pins with the Return function
     are the always-connected side: `Load("A1", Return("A2"))`. The row's power
     block connects them with `ret=`, or you connect them with `.pin()`.
+
+    `draw=` is what the load draws: `Watts(1.5)`, `VA(sealed=7, inrush=70)`,
+    `Amps(0.05)`, or `HP(5)` for a motor.
     """
 
     role = "Load"
     default_symbol = "coil"
+
+    def __init__(
+        self,
+        *pins: PinLike,
+        symbol: str | None = None,
+        default: bool = False,
+        confirmed: bool = True,
+        draw: Watts | VA | Amps | HP | None = None,
+    ) -> None:
+        super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
+        self._state("draw", draw, (Watts, VA, Amps, HP))
 
     @property
     def ins(self) -> tuple[str, ...]:

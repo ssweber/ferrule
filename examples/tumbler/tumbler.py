@@ -22,14 +22,14 @@ HMIP = Location("HMIPanel")
 MACH = Location("Tumbler")          # the machine: field devices and sheet 8's dashed box
 
 # ── Incoming supply ────────────────────────────────────────────────────
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")      # 480 VAC, lands on TB1
+L1, L2, L3 = (Rail(n, volts="480vac") for n in ("L1", "L2", "L3"))   # lands on TB1
 PE = Rail("PE", earth=True)                          # protective earth
 
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
     CB1  = Breaker("CB1", poles=3)
-    PWS1 = PowerSupply("PWS1", volts_in=480, volts_out=24).pin(Earth, PE)
-    T1   = Transformer("T1", primary=480, secondary=24)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
+    T1   = Transformer("T1", primary="480vac", secondary="24vac")
     DC_24V,   DC_0V    = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
     AC_24V_A, AC_24V_B = T1.x1("24vac-A"),  T1.x2("24vac-B")
 

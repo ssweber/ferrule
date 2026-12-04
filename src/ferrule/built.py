@@ -17,6 +17,7 @@ from ferrule.findings import Finding
 if TYPE_CHECKING:
     from ferrule.data import Rating
     from ferrule.project import Numbering
+    from ferrule.quantities import Value, Voltage
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,10 @@ class BuiltDevice:
     `ratings` lists the ratings of the device's part number, each with the
     page it was read from. The build looks the part number up in every data
     file. A device with no part number has no ratings.
+
+    `values` lists each draw, rating and voltage that the drawing or
+    the device type states, each with the file and line that states it.
+    Every number in them is a float above 0.
     """
 
     tag: str
@@ -165,6 +170,21 @@ class BuiltDevice:
     parts: tuple[BuiltPart, ...]
     points: dict[str, str | None]
     ratings: tuple[Rating, ...] = ()
+    values: tuple[Value, ...] = ()
+
+
+@dataclass(frozen=True)
+class BuiltRail:
+    """One rail, the voltage that its declaration gives, and the line that declares it.
+
+    `voltage` is None when the declaration gives none.
+    """
+
+    name: str
+    earth: bool
+    voltage: Voltage | None
+    file: str
+    line: int
 
 
 @dataclass
@@ -179,6 +199,7 @@ class BuiltProject:
     bonds: list[BuiltBond] = field(default_factory=list)
     links: list[BuiltLink] = field(default_factory=list)
     devices: list[BuiltDevice] = field(default_factory=list)
+    rails: list[BuiltRail] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)

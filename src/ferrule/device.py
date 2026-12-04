@@ -22,12 +22,13 @@ is decided by the build.
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import re
 import types
 import typing
 import weakref
-from collections import Counter
+from collections import ChainMap, Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields, replace
 from typing import (
@@ -72,6 +73,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
+from ferrule.quantities import KEYWORDS, NUMBERS, Kind, Value, Voltage, accepted, parse, shown
 
 if TYPE_CHECKING:
     from ferrule.declare import Places
@@ -93,7 +95,7 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
     "feed": (),
     "power": (("Source",), ("Through",)),
 }
-_BASE_FIELDS = ("tag", "description", "part", "fitted", "leads")
+_BASE_FIELDS = ("tag", "description", "part", "fitted", "leads", *KEYWORDS)
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
 
 
@@ -377,6 +379,16 @@ class Device:
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A rule that no flag on a part covers is a `check(view)` static method.
+
+    `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
+    rating or a voltage in the declaration. `takes` maps each keyword that
+    fits the type to the kind of value it gives and the parts it describes:
+    `takes = {"hp": ("draw", "windings")}` on a motor. The kind is "draw" or
+    "rating" for a number, and "volts" for `volts=`. Any other keyword is a
+    `rating-keyword` finding. `takes` may also map an option that the type
+    annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
+    recorder reads that option as a voltage. Two parts, such as "pos" and
+    "neg", are a supply's output pair.
     """
 
     tag: str
@@ -385,7 +397,15 @@ class Device:
     part: str | None = None
     fitted: Sequence[Device] = ()
     leads: Mapping[str, str] | None = None
+    watts: float | None = None
+    va: float | None = None
+    ma: float | None = None
+    hp: float | None = None
+    fla: float | None = None
+    amps: float | None = None
+    volts: str | None = None
 
+    takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[str | None] = None
@@ -407,6 +427,8 @@ class Device:
                 f"{cls.__name__}.check: declare it with @staticmethod. A rule reads only the "
                 "view that the build passes to it."
             )
+        # Check the inherited entries too: a subclass may change an option's annotation.
+        _check_takes(cls, cls.takes)
         cls._class_defs = defs
 
     def __post_init__(self) -> None:
@@ -421,7 +443,18 @@ class Device:
                 "declared outside a Location block, so nothing says where it is mounted",
                 f'declare it inside one: with MAIN: {py_name(self.tag)} = {cls.__name__}("{self.tag}", ...)',
             )
-        options = {f.name: self.option(f.name) for f in fields(self) if f.name not in _BASE_FIELDS}
+        # Each keyword and option in `takes` is parsed here, once, before define() reads one.
+        # The record keeps the parsed values only, so it leaves these options out.
+        self._read = {
+            name: parse(name, given)
+            for name in cls.takes
+            if (given := self.option(name)) is not None
+        }
+        options = {
+            f.name: self.option(f.name)
+            for f in fields(self)
+            if f.name not in _BASE_FIELDS and f.name not in cls.takes
+        }
         _check_literals(self, options, at)
         parts, pins, attach, jumpers, joins = _assemble(cls, self.define(), tuple(self.terminals))
         self._parts = parts
@@ -449,6 +482,7 @@ class Device:
             parts_on_host=cls.parts_on_host,
             contactor=cls.contactor,
             catalog=cls.__module__.startswith("ferrule.hardware"),
+            values=_values(self, parts, at),
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -511,6 +545,31 @@ class Device:
         """
         options = self.__dict__.get("_options", {})
         return options[name] if name in options else getattr(self, name)
+
+    def option_tap(self, name: str, taps: Mapping[float, V]) -> V:
+        """Return the tap that option *name* picks, such as a transformer's primary.
+
+        *taps* maps each AC voltage that has a tap to that tap. The option is
+        read as a voltage first, so "480 VAC" picks the 480 tap. If the
+        option is not a voltage, or no tap fits it, the run stops with
+        `option-value`. The hint lists the taps.
+        """
+        given = self.option(name)
+        read = self._read[name] if name in self._read else parse(name, given)
+        if not isinstance(read, Voltage):
+            problem = "is not a voltage"
+        elif read.ac and not read.dc and read.low == read.high and read.low in taps:
+            return taps[read.low]
+        else:
+            problem = f"fits no tap of {type(self).__name__}"
+        allowed = " or ".join(f'"{volts:g}vac"' for volts in taps)
+        raise OptionError(
+            "option-value",
+            where(),
+            f"{name}={shown(given)} {problem}",
+            f"give {name} {allowed}",
+            token=f"{name}=",
+        )
 
     # ── rows ────────────────────────────────────────────────────────────
 
@@ -1003,14 +1062,68 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
     for name, values in allowed.items():
         value = options[name] if name in options else getattr(device, name)
         if not any(value == v and type(value) is type(v) for v in values):
-            shown = ", ".join(repr(v) for v in values)
+            listed = ", ".join(repr(v) for v in values)
             raise OptionError(
                 "option-value",
                 at,
-                f"{name}={value!r} is not allowed",
-                f"give {name} one of {shown}",
+                f"{name}={shown(value)} is not allowed",
+                f"give {name} one of {listed}",
                 token=f"{name}=",
             )
+
+
+# How a type may annotate an option that `takes` reads as a voltage.
+_TEXT = (str, str | None, "str", "str | None")
+
+
+def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
+    """Raise TypeError unless *takes* maps each keyword or text option to `(kind, part, ...)`.
+
+    @dataclass makes the fields after this runs, so the check reads the
+    annotations. define() can add parts, so _assemble() checks the part names.
+    """
+    hints = ChainMap(*(inspect.get_annotations(c) for c in cls.__mro__))
+    for name, entry in takes.items():
+        if name not in KEYWORDS and (name in _BASE_FIELDS or hints.get(name) not in _TEXT):
+            raise TypeError(
+                f"{cls.__name__}.takes: {name!r} is not a keyword or an option annotated "
+                f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
+            )
+        kinds = ("draw", "rating") if name in NUMBERS else ("volts",)
+        shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
+        if not shaped or not all(isinstance(part, str) for part in entry[1:]):
+            raise TypeError(
+                f"{cls.__name__}.takes: write {name!r} as "
+                f'({" or ".join(map(repr, kinds))}, "part", ...).'
+            )
+
+
+def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]:
+    """Return each draw, rating and voltage that *device* and its type state.
+
+    A value of a keyword or an option that didn't parse is a finding, and
+    the list leaves it out. A keyword that the type does not take is a
+    finding too.
+    """
+    cls = type(device)
+    found: list[Value] = []
+    for name in KEYWORDS:
+        if getattr(device, name) is not None and name not in cls.takes:
+            fits = [f"{k}=" for k in cls.takes if k in KEYWORDS]
+            current().report(
+                "rating-keyword",
+                site(at, f"{cls.__name__} takes no {name}=", f"{name}="),
+                hint=f"write {_or(fits)}" if fits else f"remove {name}=",
+            )
+    for name, (kind, *on) in cls.takes.items():
+        read = accepted(device._read[name], at) if name in device._read else None
+        if read is not None:
+            found.append(Value(tuple(on), kind, read, at.file, at.line, name))
+    for key, part in parts.items():
+        line = part.at or at
+        for kind, quantity in part.stated.items():
+            found.append(Value((key,), kind, quantity, line.file, line.line))
+    return found
 
 
 def _literal_values(hint: Any) -> tuple[Any, ...] | None:
@@ -1131,6 +1244,13 @@ def _assemble(
                     f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
                 )
     own = {f.name for f in fields(cls)}
+    for keyword, (_, *on) in cls.takes.items():
+        for name in on:
+            if name not in parts:
+                raise TypeError(
+                    f"{cls.__name__}.takes: {keyword!r} names {name!r}, "
+                    f"which is not a part of {cls.__name__}."
+                )
     for name, jumper in jumpers.items():
         for end in jumper.ends:
             if end.startswith(HOST):

@@ -200,7 +200,7 @@ def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> N
 
 def test_tumbler_spares(built: BuiltProject) -> None:
     assert built.spares[:7] == [
-        "T1:240v-7",  # taps that primary=480, secondary=24 don't use
+        "T1:240v-7",  # taps that primary="480vac", secondary="24vac" don't use
         "T1:2",
         "T1:115v-4",
         "OL1:97",  # the NO side of a trip contact whose NC side is wired

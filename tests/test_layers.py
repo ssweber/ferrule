@@ -30,6 +30,7 @@ RECORDER = {
     "names",
     "parts",
     "project",
+    "quantities",
     "record",
 }
 
