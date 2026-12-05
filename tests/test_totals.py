@@ -916,12 +916,12 @@ def test_tumbler_supplies_carry_the_plc_and_the_relay_coils() -> None:
         ("AS1.horn: states no draw", "HMI1.power: states no draw"),
     )
     assert round(supply(built, "PWS1").total, 4) == 0.1783
+    assert (supply(built, "PWS1").rating, supply(built, "T1").rating) == (5.0, 50.0)
+    # 7.5 VA sealed for each contactor coil.
     assert facts(built, "T1") == (
-        0.0,
-        (),
+        15.0,
+        ("C1.coil", "C2.coil"),
         (
-            "C1.coil: states no draw",
-            "C2.coil: states no draw",
             "R3.call: states no draw",
             "R4.coil: states no draw",
             "SV1.coil: the build can't tell the voltage across it",
