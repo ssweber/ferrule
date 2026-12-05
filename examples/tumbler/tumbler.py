@@ -39,8 +39,8 @@ with MAIN:
     C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2])   # coil drawn as "R2"
 
     PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
-            .pin({("C1", "C2", "0V"):          DC_0V,
-                  ("V1", "V2", "C0", "24vdc"): DC_24V,
+            .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.
+                  ("V1", "V2", "24vdc"):       DC_24V,
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .unused("X7", "X8", "Y5", "Y6"))
     AI2  = Click("AI2", "Therm card", part="C0-04THM").unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)

@@ -154,7 +154,7 @@ CHECKS = [
     (
         "pin-two-points",
         42,
-        [(42, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')],
+        [(42, '("C1", "C2", "C0", "0V")', '("C1", "C2", "C0", "0V", "V1")')],
         "remove V1 from the .pin(), or change the connection to 24vdc",
     ),
     ("number-two-points", 110, [(110, 'LS2("2")', 'LS2("1")')], "its own number"),
@@ -166,6 +166,16 @@ CHECKS = [
         "pin it to PE",
     ),
     ("number-no-wire", 92, [(92, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "remove the number"),
+    # README: the PDF puts PLC1's C0 on 24vdc, the supply of V1 and V2.
+    (
+        "reference-supply",
+        43,
+        [
+            (42, '("C1", "C2", "C0", "0V")', '("C1", "C2", "0V")'),
+            (43, '("V1", "V2", "24vdc")', '("V1", "V2", "C0", "24vdc")'),
+        ],
+        "connect PLC1:C0 to the other side of PWS1, the supply that PLC1:V1 and PLC1:V2 are on",
+    ),
     ("unused-connected", 45, [(45, '.unused("X7",', '.unused("X1", "X7",')], "remove X1"),
     # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
     ("unconnected-pin", 69, [(69, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
@@ -1534,7 +1544,7 @@ def test_joined_pins_on_two_points(tmp_path: Path) -> None:
 
 
 def test_pin_two_points_names_the_one_pin_of_a_tuple(tmp_path: Path) -> None:
-    edit = (42, '("C1", "C2", "0V")', '("C1", "C2", "0V", "V1")')
+    edit = (42, '("C1", "C2", "C0", "0V")', '("C1", "C2", "C0", "0V", "V1")')
     path, built = build_text(tmp_path, tumbler(edit))
     finding = found(built.findings, "pin-two-points", path, 42)
     assert finding.message == "PLC1:V1 is already on 24vdc"

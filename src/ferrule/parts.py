@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from ferrule.findings import Where
     from ferrule.project import DeviceRec
 
-Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Terminal"]
+Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
 
 SCREW_WIRES = 2
 """How many wires a device screw accepts when its type does not say (decisions #108)."""
@@ -471,6 +471,37 @@ class Port(_Ends):
 
     role = "Port"
     default_symbol = "port"
+
+
+class Reference(_Ends):
+    """A pin that must be on the other side of the supply that another pin of the device is on.
+
+    `Reference("V1", "C0")` says that C0 must be on the other side of the
+    supply that V1 is on, as on a CLICK's outputs. The first pin is the one
+    that the supply reaches, and the second is the reference pin. The part
+    says nothing about which side is +, so a sourcing and a sinking module
+    use it the same way. It draws no current by design, so no total and no
+    output current counts or lists it. No row names it. The device's
+    declaration connects both pins with `.pin()`. The `reference-supply`
+    check reports the reference pin when the build can't tell a voltage
+    between the two pins.
+    """
+
+    role = "Reference"
+    default_symbol = "reference"
+
+    def __init__(self, pin: PinLike, ref: PinLike, *, confirmed: bool = True) -> None:
+        super().__init__(pin, ref, confirmed=confirmed)
+
+    @property
+    def pin(self) -> str:
+        """The pin that the supply reaches."""
+        return self.pins[0].name
+
+    @property
+    def ref(self) -> str:
+        """The pin that must be on the other side of that supply."""
+        return self.pins[1].name
 
 
 class Terminal(Part):

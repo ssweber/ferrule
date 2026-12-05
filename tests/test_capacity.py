@@ -34,8 +34,8 @@ class Card(Device):
     outs = Group("a", "b", "c", common="V", per_point=Amps(0.5), per_common=Amps(1.0))
 """
 PLC = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "0V"): DC_0V, '
-    '("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})'
+    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+    '("V1", "V2", "24vdc"): DC_24V, Earth: PE})'
 )
 
 
@@ -422,8 +422,8 @@ def test_another_output_in_parallel_adds_no_load_from_its_common(
 def test_a_path_back_to_the_outputs_own_common_adds_no_load(tmp_path: Path, feeder: str) -> None:
     # The common sits on SV2's point, and LS1 feeds SV1 from there too.
     devices = (
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "0V"): DC_0V, '
-        '("V2", "C0", "24vdc"): DC_24V, Earth: PE})\n'
+        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+        '("V2", "24vdc"): DC_24V, Earth: PE})\n'
         f'{LOADS}\n{feeder}\nLS1 = LimitSwitch("LS1")'
     )
     sheet = (
@@ -442,8 +442,8 @@ def test_an_output_that_feeds_another_common_of_its_group_carries_its_loads(
 ) -> None:
     # y[1] feeds V2, so it carries what y[5] feeds as well as SV1.
     devices = (
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "0V"): DC_0V, '
-        '("V1", "C0", "24vdc"): DC_24V, Earth: PE})\n'
+        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+        '("V1", "24vdc"): DC_24V, Earth: PE})\n'
         'SV1 = GasValve("SV1", ma=60)\nSV2 = GasValve("SV2", ma=60)'
     )
     sheet = (

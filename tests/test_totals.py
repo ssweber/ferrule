@@ -539,8 +539,8 @@ def test_a_second_supply_on_the_same_0v_carries_none_of_the_load(tmp_path: Path)
 
 
 CLICK = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "0V"): DC_0V, '
-    '("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})'
+    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+    '("V1", "V2", "24vdc"): DC_24V, Earth: PE})'
 )
 
 

@@ -53,6 +53,7 @@ from ferrule.parts import Jumper as Jumper
 from ferrule.parts import Load as Load
 from ferrule.parts import Pin as Pin
 from ferrule.parts import Port as Port
+from ferrule.parts import Reference as Reference
 from ferrule.parts import Source as Source
 from ferrule.parts import Through as Through
 from ferrule.parts import Transform as Transform
@@ -103,6 +104,7 @@ __all__ = [
     "Input",
     "Transform",
     "Port",
+    "Reference",
     "Attach",
     "Joins",
     "Jumper",

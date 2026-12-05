@@ -875,6 +875,7 @@ _PART_TYPE_FIX = {
     "Source": "in a row, write power({x})",
     "Through": "in a row, write wire({x})",
     "Port": 'join its port to another with a Cable: Cable("eth1", ends=({x}, ...))',
+    "Reference": "connect the pins of a Reference part with .pin() in the device's declaration",
     "Pin": "in a row, write wire({x}), load({x}) or sense({x}), by what {x} does",
 }
 
@@ -921,6 +922,7 @@ _ROLE_FIX = {
     "Source": "start from it with power({x})",
     "Terminal": "end the row on it with feed({x})",
     "Port": 'join it to another port with a Cable: Cable("eth1", ends=({x}, ...))',
+    "Reference": "no row names it; connect its pins with .pin() in the device's declaration",
 }
 _VERB_TAKES = {
     "wire": "a wire() header takes only parts that current passes through",
