@@ -805,17 +805,59 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). The default style follows SkyCAD, which drew Tumbler, with simple symbols:
 
 - **Zone grid.** The border carries rows A–K and columns 1–14. Every reference is sheet-row-column, `(8-E-2)`.
-- **Off-page arrows** show the point's Python name, its number and where it continues: `CALL_HEAT 15 ▸ (8-E-2)`, and at the other end `15 ◂ (6-F-11)`.
+- **Off-page arrows** show the point's Python name, its number and where it continues: `CALL_HEAT 15 ▸ (8-E-2)`, and at the other end `15 ◂ (6-F-11)`. A point with no `as` name gets an arrow too, with its number and where it continues.
 - **Coil cross-references** sit under each coil: a contact symbol and the zone of each contact it operates, `⊣⊢ (4-D-6)`. On a device with several coils (a relay module) the state table says which coil moves which contacts.
 - **Returns.** A rail block whose loads share a return ends on a right-hand rail labelled with its terminal and rail, `TB3 / 24vac-B` (the rail name alone if the row lands on no terminal). A row whose return differs ends at its own terminal symbol with the rail name, so the odd one stands out. Rows are never reordered to tidy the rails. A 3-wire sensor sits in its row (BN in, BK out) and its BU drops to its own return terminal the same way.
 - **Modules are blocks.** PLC cards, relay modules, supplies and HMIs are drawn as one block showing every terminal, with supplied jumpers drawn between the commons.
 - **Terminals inline.** Where a wire passes through a strip, the terminal is drawn on the wire (`TB4-2`), and each strip gets a table: inside device, terminal, outside device.
-- **Field wiring.** Factory lead colours are printed on field wires, and each location other than the main panel gets a dashed box.
+- **Field wiring.** Factory lead colours are printed on field wires. Each run of one location other than the main panel along a row gets a dashed box, because one row can pass from one location to another and back (#128).
 - **Symbols belong to parts.** Each part kind maps to one symbol: NO/NC contact, coil, lamp, solenoid, motor, fuse, breaker, overload, transformer, ground, thermocouple, horn. About 15 cover most packages. A symbol set (ANSI first) is a folder of SVGs keyed by part kind.
 - **Some devices are blocks** (`drawn_as="block"`): PLC cards, relay modules, VFDs, power supplies, HMIs.
 - **Rows name their terminals** (section 3, Terminal strips). The renderer draws each terminal on its wire.
 - **Three ways to cross a boundary:** through a terminal on a strip that the row names (`strip`), on a cable core that the row names (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). Unassigned crossings get Options at build (a spare core in a cable between the two locations, or a new cable); the pick is recorded in the lock. Shop default: motor leads are `direct`.
 - **Cross-references** are computed from sheet and zone, so they can't go stale.
+
+#### Milestone 6 plan
+
+Sam adopted an outside review of what a typical user needs from the drawings (#128). A typical user is a small UL 508A shop, an integrator or a maintenance engineer, and trusts a complete, plain package more than a clever style system.
+
+Defaults:
+- References are sheet-row-column (#60). Wire numbers are sequential (#67).
+- Conductor colours follow §6. Gauge shows in the wire list and on the rail, not on every wire.
+- The sheet is ANSI B (11×17), landscape. The reviewer named this size without a source, as common North American practice.
+- The title block holds the customer, project and job number, the drawing number, the sheet title, sheet n of N, drawn by and date, checked or approved by, and the current revision. #73 puts this data in `Project(...)`. The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
+
+The package is built in this order. After step 5 a user has a package to build a panel from.
+
+1. **Data for the renderer.** The build adds to the built project:
+   - a list of sheets with their numbers and the power blocks on each;
+   - the sheet that each device drawn as a block is on;
+   - each part's `symbol=`;
+   - each device's `drawn_as` and `leads=`;
+   - the cables.
+
+   A `.pin()` on a device drawn as a block is drawn with the block, even when it names an `as` point. A `.pin()` on any other device, to a point that `as` names, is drawn in that point's row (§4). Where the rest are drawn waits on a ruling (§12).
+2. **One ladder sheet as SVG and PDF.** It goes on the border with the zone grid. It shows rails, rows, feeders, symbols, tags, wire numbers and inline terminals. It also shows the pin labels and the ratings of fuses, breakers and overloads. Inspectors check those ratings.
+3. **Cross-references.**
+   - Off-page arrows on every point that continues on another sheet, named with `as` or not.
+   - Under each coil, the zones of its contacts. On a device with several coils, this waits on the state table (#41).
+   - At each contact, the zone of its coil.
+4. **Blocks.** Every device drawn as a block, with every terminal and jumper (§5, "Some devices are blocks").
+5. **The package.** It is one multi-page PDF with text that stays searchable. It holds:
+   - a cover sheet with the drawing index and the panel ratings: supply voltage, phases, full-load amps and SCCR;
+   - a title block on every sheet, with a revision table that `ferrule issue` fills (#59);
+   - a BOM with maker, description and the tags that use each part;
+   - the wire list with colour and gauge, the terminal list, the field connection list and the I/O list. The field connection list holds the terminals that leave the panel, with the far-end device;
+   - the marker print files (§10).
+
+   Step 5 needs data that nothing builds yet:
+   - the panel's full-load amps (§7 totals them only per supply);
+   - the panel's SCCR, which no section designs yet;
+   - a maker and a description for each part, where the data files hold ratings only (§12);
+   - conductor colours (§6) and gauge (§7);
+   - the title-block keywords of `Project` (#73).
+6. A dashed box for each run of one location along a row, a legend sheet, a tag for each channel of a module, a general-notes sheet, and conductor colours on the drawing as a note on each rail. Channel tags need a naming rule first (§12).
+7. Sheet-line numbering (#67), then terminals with several levels, which wait on §12 Terminal strips (#87).
 
 ## 6. Terminal strips: sizes, parts and jumpers
 
@@ -1351,33 +1393,29 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
 - A coil in one block and its mounted suppressor in another, each block with its own `ret=`. If nothing else connects either Return pin, the build reports a false `ret-two-points`. Should `ret=` compare its points after the joins are settled? Two Source pins that a device joins do not have this problem, because they are one point (#111).
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
-- Drawing gaps (milestone 6). The Tumbler PDF and four other published packages show things that ferrule does not draw yet. Sam looked at the four packages, and they are not in the repo. The items are sorted by the data that each one needs, so the cost shows. Each has a proposed call, and Sam marks each one build or punt (#126).
-  - **The recorder has the data, and the built project must carry it.** No new syntax. Today the built project drops each part's `symbol=`, a device's `leads=` and the cables, and it has no sheet list.
-    - A sheet list in the built project, with sheet numbers and the blocks on each, so that cross-references and off-page arrows can point at a block. Today only `BuiltWire.sheet` holds a sheet title.
-    - An off-page arrow on a point that continues on another sheet and has no `as` name. The arrow shows the point's number and the sheet where it continues. The §5 bullet on off-page arrows covers named points only.
-    - BOM usage: the tags that use each part. The built project already has these, in each `BuiltDevice`'s `tag` and `part`.
-    - A legend of the symbols and potentials that the drawing uses, and the factory lead colours (`leads=`).
-    - Ratings and pin labels printed at a symbol, chosen by the part's `symbol=` in the symbol set.
-    - A cable list, from the cables and their `ends=` (#101).
-    - A dashed box for each run of one location along a row. This amends #60's "dashed box per location" and the §5 field wiring bullet, because one row can pass from one location to another and back.
-  - **Needs another planned feature first.**
-    - Every contact of a relay or contactor listed at its coil, with spares. A device with several coils needs the state table (#41) to know which coil moves which contacts. The same table gives a selector's position chart.
-    - Conductor colours by potential (§6) and wire gauge (§7), and then the option for how they show: as text on the wire, as line colour, or not at all.
-    - The side of a strip that each wire lands on, for the strip table in §5. A rail has no location, and a distribution bank in the main panel has both ends in one location, so the locations alone don't pick a side.
-    - Sheet-line wire numbers, which `Project(..., numbering="sheet-line")` already names (#67, #73) and §10 says are not built.
-  - **Decide later. Each needs syntax or a ruling from Sam.**
-    - Title-block fields: company, project number, drawn and approved by. #73 puts title-block data in the drawing file's `Project(...)`. Only the company fields, which a public repo may not want, might move to a file outside it, and that would amend #73. Revisions come from `ferrule issue "Rev B"` (#59).
-    - BOM maker and description from a catalog row. The data files hold ratings only, and §12 already asks how the parts list shows a part with no catalog entry.
-    - Numbered notes that point at a device or row, and a list of general notes.
-    - The sheet of each `.pin()`. The recorder keeps `.pin()` calls outside any sheet, so this needs a ruling on whether a `.pin()` written inside a `with Sheet` block belongs to that sheet.
-    - A tag for each channel of a module, such as R5 to R8 on the four relays of one RS4N-DE, and a label on one contact of a device. Each needs a naming rule.
-    - Future or by-others devices, drawn but not supplied, and left off the BOM.
-    - The name of the location that each sheet shows, in the title block, and cable length.
-    - Terminals with several levels (1.1, 1.2, 1.3), and terminal diagrams with cable bars. They wait on §12 Terminal strips (#87).
-    - Other reference formats, such as line numbers down the margin or the sheet alone. #60 chose sheet-row-column and rejected line numbers, so an option for either would amend #60.
-    - Two tags for one device, such as one in the schematic and one on the layout.
-    - Where row descriptions sit, right of the row (Tumbler) or left.
-  - **Out.** Panel layouts and DIN-rail pictorials are out of scope (§1). These are out unless a real drawing needs them:
-    - connector face views;
-    - DIP switch charts;
-    - horizontal (IEC) rails and point-to-point drawings.
+- Drawing, after the milestone 6 plan (§5, #128). The calls are the outside reviewer's, except where an item says otherwise.
+  - **Should build.**
+    - Every contact listed at its coil, spares included. On a device with several coils this needs the state table (#41).
+    - A selector's position chart, from the same table.
+    - Ratings at a symbol other than those of fuses, breakers and overloads.
+    - Future or by-others devices, drawn but not supplied and left off the BOM.
+    - A cable list, for jobs with many field cables.
+    - A nameplate and legend-plate engraving list. The reviewer marked this one as a guess.
+  - **Needs a ruling.** Each item touches a decision or needs a rule before it is built.
+    - How the build chooses the sheet that a device drawn as a block is on. Declarations sit outside every `with Sheet`. The reviewer's call: must, as a rule with no new syntax.
+    - Where a `.pin()` is drawn when its device is not a block and its point has no `as` name, such as `MTR1.pin(Earth, PE)` or a pin on a rail. §5 covers only a 3-wire sensor's return.
+    - Moving the company fields of the title block out of the drawing file. The reviewer's call: a user-level file outside the public repo. It would amend #73.
+    - A naming rule for a tag on each channel of a module, such as R5 to R8 on one RS4N-DE (step 6), and for a label on one contact. The reviewer's call: should.
+  - **Punt.**
+    - Other reference formats, such as line numbers down the margin or the sheet alone. At most one alternative may come later, and it would amend #60.
+    - Numbered note flags on a device or row. The general-notes sheet is step 6.
+    - The side of a strip that each wire lands on, because the strip table carries the same facts.
+    - Terminal diagrams with cable bars, and cable length.
+    - The location in the title block.
+    - Two tags for one device.
+    - Row descriptions stay right of the row.
+    - More than one display mode for wire colour, and a wire-number template language beyond the two formats of #67.
+    - Splitting one block across sheets, and per-sheet revision and author data.
+  - **Out.**
+    - Panel layouts and DIN-rail pictorials (§1). A layout tool would read the BOM and the terminal list.
+    - Connector face views, DIP switch charts, and horizontal (IEC) or point-to-point drawings.
