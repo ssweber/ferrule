@@ -352,7 +352,7 @@ class BuiltSheet:
     If the first sheet has no `number=`, it is sheet 2, because sheet 1 is
     the drawing index (decisions #131).
     `title` is None when the title is not text. A finding reports that.
-    `show` lists the tags of the strips and cables that `show=` places on
+    `show` lists the tags of the strips, cables and blocks that `show=` places on
     the sheet.
     """
 
@@ -471,10 +471,10 @@ class BuiltDevice:
 
     `drawn_as` is "block" when the type draws the device as one block with
     every terminal, and None otherwise. `sheet` is the number of the sheet
-    that draws a block. It is the first sheet, in source order, whose rows
-    name one of the device's parts or pins (design §5, Milestone 6 plan).
-    It is None for a device that is not a block, and for a block that no
-    row names.
+    that draws a block: the first sheet whose `show=` lists it, else the
+    first sheet, in source order, whose rows name one of the device's parts
+    or pins (design §5, Milestone 6 plan; decisions #134). It is None for a
+    device that is not a block, and for a block that neither places.
 
     `leads` maps each pin name to the colour of its factory lead, from
     `leads=`. The colour is None when `leads=` gives one that is not text.

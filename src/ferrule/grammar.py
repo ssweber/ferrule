@@ -133,14 +133,19 @@ class Sheet(_Block):
     """`with Sheet("PLC"):` groups power blocks onto one drawing sheet.
 
     A sheet is layout only and never changes a connection. `show=` places
-    generated drawings of strips and cables. `number=` overrides the number
-    the build gives the sheet.
+    generated drawings of strips and cables, and places a device drawn as a
+    block on this sheet (decisions #134). `number=` overrides the number the
+    build gives the sheet.
     """
 
     kind = "Sheet"
 
     def __init__(
-        self, title: str, *, show: Sequence[Strip | Cable] = (), number: int | None = None
+        self,
+        title: str,
+        *,
+        show: Sequence[Strip | Cable | Device] = (),
+        number: int | None = None,
     ) -> None:
         super().__init__()
         self.title = title
@@ -163,15 +168,18 @@ class Sheet(_Block):
                 site(self.where, "inside another block"),
                 hint="close the enclosing block before you open the Sheet",
             )
-        show: list[Strip | Cable] = []
+        show: list[Strip | Cable | DeviceRec] = []
         for item in self.show:
             if isinstance(item, Strip | Cable):
                 show.append(item)
+            elif isinstance(item, Device) and item._rec.drawn_as == "block":
+                if _show_block(project, show, item._rec, self.where, _text(item)):
+                    show.append(item._rec)
             else:
                 project.report(
                     "show-item",
-                    site(self.where, "not a strip or a cable", _text(item)),
-                    hint="list only strips and cables in show=",
+                    site(self.where, "not a strip, a cable or a block", _text(item)),
+                    hint="list only strips, cables and devices drawn as blocks in show=",
                 )
         self._block = SheetBlock(
             project.text(self.title, self.where, example='Sheet("PLC")'),
@@ -189,6 +197,42 @@ class Sheet(_Block):
         project._stack.pop()
         if exc_type is None:
             _dangling(project, self._block)
+
+
+def _show_block(
+    project: RecordedProject,
+    show: list[Strip | Cable | DeviceRec],
+    rec: DeviceRec,
+    at: Where,
+    token: str,
+) -> bool:
+    """Say whether this sheet's `show=` places *rec*, reporting it when not.
+
+    A block is drawn on one sheet, the first whose `show=` lists it. A later
+    listing, on this sheet or another, is a finding and places nothing.
+    """
+    if any(item is rec for item in show):
+        project.report(
+            "show-item",
+            site(at, f"{rec.tag} is listed twice", token),
+            hint=f"list {py_name(rec.tag)} once",
+        )
+        return False
+    for other in project.sheets:
+        if any(item is rec for item in other.show):
+            project.report(
+                "show-item",
+                site(at, f"{rec.tag} is shown twice", token),
+                site(
+                    other.where,
+                    "this sheet shows it first"
+                    if other.title is None
+                    else f"{other.title!r} shows it first",
+                ),
+                hint=f"list {py_name(rec.tag)} in the show= of one sheet",
+            )
+            return False
+    return True
 
 
 def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | None:

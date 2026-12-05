@@ -1,10 +1,40 @@
-"""The check for a sheet whose derived number another sheet has too."""
+"""The checks on sheets: a derived number that clashes, and a block on no sheet."""
 
 from __future__ import annotations
 
 from ferrule.findings import Finding, finding, site
+from ferrule.project import py_name
 from ferrule.resolve import Model
-from ferrule.sheets import sheet_numbers
+from ferrule.sheets import Drawing, sheet_numbers
+
+
+def block_sheet(model: Model) -> list[Finding]:
+    """Report each block that is used, or partly spare, and that no sheet places.
+
+    A block goes on the first sheet whose `show=` lists it, else on the first
+    sheet whose rows name it (decisions #130, #134). A block reached only by
+    `.pin()` entries has neither, so a renderer would leave it out. A device
+    that nothing uses has `device-unused` instead, and so does one that a
+    bare `.unused()` declares fitted and not wired. A block with only some
+    pins in `.unused()`, such as a spare card, is fitted and drawn, so it is
+    reported here.
+    """
+    drawing = Drawing(model)
+    return [
+        finding(
+            "block-sheet",
+            site(rec.where, f"no row names {rec.tag} and no show= lists it"),
+            hint=f"list {py_name(rec.tag)} in the show= of the sheet where it should be drawn",
+            level="warning",
+        )
+        for rec in model.project.devices
+        if rec.drawn_as == "block"
+        and (
+            id(rec) in model.collected.used
+            or any(d.device is rec and d.what for d in model.project.unused_decls)
+        )
+        and drawing.block_sheet(rec) is None
+    ]
 
 
 def sheet_clash(model: Model) -> list[Finding]:

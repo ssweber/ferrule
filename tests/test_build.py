@@ -1768,7 +1768,7 @@ with MAIN:
     PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
     R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
     HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: DC_0V}).unused("ETH")
-with Sheet("S"):
+with Sheet("S", show=[PWS1]):
     with power(DC_24V): load(R1)
     with power(DC_24V): load(HMI1)
 """

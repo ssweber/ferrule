@@ -598,6 +598,9 @@ ALLOWED = {
         ),
         ("screw-full",),
     ),
+    # A relay module that only a .pin() uses is on no sheet (#134).
+    ".pin() of two pins on one screw": ("screw-full", "block-sheet"),
+    "a jumpered run in a loop": ("screw-full", "block-sheet"),
     "reversing contactors": ("interlock-not-in-series",),
     "two phases swapped at the screws": ("interlock-not-in-series",),
     "a terminal among the screws": ("interlock-not-in-series",),

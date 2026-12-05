@@ -806,8 +806,174 @@ with Sheet("S"):
 """,
         "panel.py",
     )
-    # A .pin() is a declaration, not a row, so it does not place the block on a sheet.
+    # A .pin() places no block, so PWS1 is on no sheet, and the build says so.
     assert device(built, "PWS1").sheet is None
+    (finding,) = [f for f in built.findings if f.code == "block-sheet"]
+    assert (finding.level, finding.where.line, finding.message) == (
+        "warning",
+        10,
+        "no row names PWS1 and no show= lists it",
+    )
+    assert finding.hint == "list PWS1 in the show= of the sheet where it should be drawn"
+
+
+def test_show_places_a_block_that_only_pin_reaches(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "-")
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("A"):
+    with power(L1, ret=N):
+        with wire(LS1): load(C1)
+with Sheet("B"):
+    with power(L1):
+        with wire(LS2) as OUT: ...
+with Sheet("C", show=[PWS1]):
+    with power(OUT, ret=N): load(R1)
+PWS1.pin("+", OUT)
+""",
+        "panel.py",
+    )
+    # B makes OUT, which PWS1 is pinned to, but only show= places a block that no row names.
+    assert device(built, "PWS1").sheet == 4
+    assert "block-sheet" not in {f.code for f in built.findings}
+
+
+def test_a_block_with_some_pins_unused_and_no_sheet_is_reported(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+", "-")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1, LS2): load(C1)
+""",
+        "panel.py",
+    )
+    assert [(f.code, f.where.line) for f in built.findings if f.code == "block-sheet"] == [
+        ("block-sheet", 10)
+    ]
+
+
+def test_a_block_that_only_show_names_keeps_its_sheet(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """    PWS1 = PowerSupply("PWS1")
+with Sheet("S", show=[PWS1]):
+    with power(L1, ret=N):
+        with wire(LS1, LS2): load(C1)
+""",
+        "panel.py",
+    )
+    assert device(built, "PWS1").sheet == 2
+    found = [(f.code, f.where.line) for f in built.findings]
+    assert ("device-unused", 10) in found
+    assert "block-sheet" not in {code for code, _ in found}
+
+
+def test_a_block_that_nothing_uses_gets_device_unused_only(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    PWS1 = PowerSupply("PWS1")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1, LS2): load(C1)
+""",
+        "panel.py",
+    )
+    codes = {f.code for f in built.findings}
+    assert "device-unused" in codes
+    assert "block-sheet" not in codes
+
+
+def test_a_block_that_a_row_names_stays_on_that_sheet(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+L2, L3 = Rail("L2"), Rail("L3")
+with Sheet("A"):
+    with power(N):
+        with wire(LS1) as EARTHY: ...
+with Sheet("B"):
+    with power(L1, L2, L3): load(PWS1)
+PWS1.pin(Earth, EARTHY)
+""",
+        "panel.py",
+    )
+    # A row on B names PWS1, and the .pin() to a point on A places nothing.
+    assert device(built, "PWS1").sheet == 3
+
+
+SHOWN = (
+    PANEL
+    + """\
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+L2, L3 = Rail("L2"), Rail("L3")
+with Sheet("A"):
+    with power(L1, L2, L3): load(PWS1)
+with Sheet("B"{b}):
+    with power(L1, ret=N):
+        with wire(LS1): load(C1)
+with Sheet("C"{c}):
+    ...
+"""
+)
+
+
+def test_show_places_a_block_on_its_sheet_over_first_use(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, SHOWN.format(b="", c=", show=[PWS1]"), "panel.py")
+    # A row on A names PWS1, but C's show= decides.
+    assert device(built, "PWS1").sheet == 4
+    assert built.sheets[2].show == ("PWS1",)
+
+
+def test_a_block_shown_on_two_sheets_is_reported_and_the_first_places_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHOWN.format(b=", show=[PWS1]", c=", show=[PWS1]"), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert finding.code == "show-item"
+    assert [(f.where.line, f.label) for f in finding.frames] == [
+        (17, "PWS1 is shown twice"),
+        (14, "'B' shows it first"),
+    ]
+    assert finding.hint == "list PWS1 in the show= of one sheet"
+    built = ferrule.build(project)
+    assert device(built, "PWS1").sheet == 3
+    assert [sheet.show for sheet in built.sheets] == [(), ("PWS1",), ()]
+
+
+def test_a_block_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHOWN.format(b="", c=", show=[PWS1, PWS1]"), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert (finding.code, finding.message, finding.hint) == (
+        "show-item",
+        "PWS1 is listed twice",
+        "list PWS1 once",
+    )
+    assert ferrule.build(project).sheets[2].show == ("PWS1",)
+
+
+def test_show_rejects_a_device_that_is_not_a_block(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHOWN.format(b="", c=", show=[C1]"), encoding="utf-8")
+    (finding,) = ferrule.record(path).findings
+    assert (finding.code, finding.where.line, finding.frames[0].label) == (
+        "show-item",
+        17,
+        "not a strip, a cable or a block",
+    )
 
 
 # ── strips ──────────────────────────────────────────────────────────────

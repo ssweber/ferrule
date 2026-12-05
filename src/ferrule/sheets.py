@@ -102,12 +102,16 @@ class Drawing:
             )
             for key, node in ends:
                 self.on_bank[key].append((wire, node))
-        # The number of the first sheet whose rows name each device, by the device's id.
+        # The number of the sheet of each device, by the device's id: the first sheet
+        # whose show= lists it, else the first sheet whose rows name it (#130, #134).
         self.first: dict[int, int] = {}
         for sheet in project.sheets:
             for block in sheet.body:
                 for el in _elements(block):
                     self.first.setdefault(id(el.device), self.numbers[id(sheet)])
+        for sheet in reversed(project.sheets):
+            for item in sheet.show:
+                self.first[id(item)] = self.numbers[id(sheet)]
 
     def number(self, sheet: SheetBlock | None) -> int | None:
         """Return the number of *sheet*, or None for no sheet."""
@@ -116,9 +120,11 @@ class Drawing:
     def block_sheet(self, rec: DeviceRec) -> int | None:
         """Return the number of the sheet that draws *rec* as a block.
 
-        It is the first sheet, in source order, whose rows name one of the
-        device's parts or pins (design §5, Milestone 6 plan). It is None for
-        a device that is not a block, and for a block that no row names.
+        A sheet whose `show=` lists the block places it (decisions #134).
+        Otherwise it is the first sheet, in source order, whose rows name one
+        of the device's parts or pins (design §5, Milestone 6 plan). It is
+        None for a device that is not a block, and for a block that neither
+        places; `block_sheet` in checks/sheets.py reports that block.
         """
         return self.first.get(id(rec)) if rec.drawn_as == "block" else None
 
