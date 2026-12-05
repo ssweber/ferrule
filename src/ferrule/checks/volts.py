@@ -7,9 +7,9 @@ import math
 from ferrule.checks._common import joined
 from ferrule.data import tolerance
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.quantities import Tolerance, Voltage
+from ferrule.quantities import Tolerance, Value, Voltage
 from ferrule.resolve import Model
-from ferrule.volts import voltages
+from ferrule.volts import data_volts, voltages
 
 
 def volts_mismatch(model: Model) -> list[Finding]:
@@ -18,36 +18,88 @@ def volts_mismatch(model: Model) -> list[Finding]:
     A range holds any voltage inside it, and "vac/dc" holds AC and DC. A
     part with a tolerance must hold the whole swing of its supply (`holds()`).
     A part whose voltage the build can't tell is not reported.
+
+    The part's own voltage is each voltage that the drawing or the device
+    type states for it, such as one `volts=` for all four coils of a relay
+    module. When neither states one, it is the voltage of the data row
+    `<family>_volts` of the device's part number (`data_volts()`), and the
+    finding points at the declaration. When the declaration writes a
+    voltage keyword for the part that does not parse, the row is not read,
+    because that keyword has a finding of its own.
     """
     found = []
     for load in voltages(model).loads:
         if load.across is None:
             continue
         volts = load.across.voltage
-        mine = [v for v in load.rec.values if v.parts == (load.part,)]
+        rec = load.rec
+        mine = [v for v in rec.values if describes(v, load.part)]
         band = next((v.quantity for v in mine if isinstance(v.quantity, Tolerance)), None)
         if band == Tolerance(0, 0):
             band = None
-        for value in mine:
-            own = value.quantity
-            if value.kind != "volts" or not isinstance(own, Voltage) or holds(own, volts, band):
+        stated = [
+            (v.quantity, f"{v.keyword or 'volts'}=", Where(v.file, v.line))
+            for v in mine
+            if v.kind == "volts" and isinstance(v.quantity, Voltage)
+        ]
+        keyword = rec.volts_keywords.get(load.part)
+        unread = keyword is not None and keyword in rec.unread
+        row = None if stated or unread else data_volts(rec, load.part)
+        if row is not None:
+            stated = [(row, "part=", rec.where)]
+        for own, written_as, where in stated:
+            if holds(own, volts, band):
                 continue
             text = load.text
             sources = joined(list(load.across.sources))
-            keyword = f"{value.keyword or 'volts'}="
             built, across = f"{own}", f"{volts}"
             if band is not None:
                 built += f" {band} ({volts_range(*widened(own, band))})"
                 if volts.ac:
                     swung = Tolerance(*tolerance("ac-supply"))
                     across += f" {swung} ({volts_range(*swing(volts))})"
-            label = f"{text} is built for {built} but is wired across {across} from {sources}"
-            hint = ", or ".join(fixes(text, keyword, own, volts, band))
+            if row is None:
+                label = f"{text} is built for {built} but is wired across {across} from {sources}"
+                hint = ", or ".join(fixes(text, written_as, own, volts, band))
+            else:
+                family = load.part.split("[", 1)[0]
+                label = (
+                    f"the {family}_volts row of {rec.part} says that {text} is built for "
+                    f"{built}, but {text} is wired across {across} from {sources}"
+                )
+                hint = ", or ".join(row_fixes(text, keyword, own, band, volts))
             rail = rail_hint(load.across.short_line, own, volts, band)
             if rail is not None:
                 hint = f"{rail}; otherwise {hint}"
-            at = site(Where(value.file, value.line), label, keyword)
+            at = site(where, label, written_as)
             found.append(finding("volts-mismatch", at, hint=hint))
+    return found
+
+
+def describes(value: Value, part: str) -> bool:
+    """Say whether *value* is a voltage or a tolerance that the check reads for *part*.
+
+    A value describes each part that it names, such as one `volts=` for
+    four coils. A voltage on two parts is a supply's output pair, as
+    `supply_pairs()` reads it, and so is a tolerance on two parts. The
+    check reads neither of them.
+    """
+    return value.kind in ("volts", "tolerance") and part in value.parts and len(value.parts) != 2
+
+
+def row_fixes(
+    text: str, keyword: str | None, own: Voltage, band: Tolerance | None, volts: Voltage
+) -> list[str]:
+    """Return each change that lets part *text*, built for *own* by a data row, hold *volts*.
+
+    *keyword* is the type's keyword that states the part's voltage, or
+    None when the type has none. The list is never empty.
+    """
+    found = [f"wire {text} across {own}"] if holds(own, own, band) else []
+    if keyword is not None:
+        found.append(f"state the voltage that {text} is built for with {keyword}=")
+    else:
+        found.append(f"use a part that is built for {volts}")
     return found
 
 

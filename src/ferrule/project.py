@@ -100,6 +100,12 @@ class DeviceRec:
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it.
 
+    `volts_keywords` maps each part that a voltage keyword of the type
+    describes to that keyword, such as "coil[1]" to "volts" on a relay
+    module. `unread` holds each such keyword that the declaration wrote and
+    that did not parse. Its value has a finding of its own, and `values`
+    leaves it out.
+
     `bus` maps the name of each `Bus` in the type to the power that the
     device takes through its host's bus, such as "logic" on an expansion
     module.
@@ -132,6 +138,8 @@ class DeviceRec:
     named_as: dict[str, str] = field(default_factory=dict)
     shown_on: DeviceRec | None = None
     values: list[Value] = field(default_factory=list)
+    volts_keywords: dict[str, str] = field(default_factory=dict)
+    unread: frozenset[str] = frozenset()
     bus: dict[str, BusPower] = field(default_factory=dict)
 
     def __repr__(self) -> str:

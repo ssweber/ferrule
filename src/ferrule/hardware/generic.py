@@ -385,9 +385,15 @@ class RelayModule(Device):
     a NO contact between 12+n and 8+n. No terminal is marked as the common, so
     the declaration says which side is fed. The supplied jumpers link
     terminals 1 to 4 and 13 to 16.
+
+    `volts=` is the voltage of all four coils, and `tolerance=` describes
+    the same coils. When the declaration writes no `volts=`, the data row
+    `coil_volts` of the part number gives the coil voltage. The data row
+    `coil_draw` gives each coil's draw.
     """
 
     drawn_as = "block"
+    takes = {"volts": ("volts", "coil[1]", "coil[2]", "coil[3]", "coil[4]")}
     links = (("1", "2", "3", "4"), ("13", "14", "15", "16"))
     terminals = (
         "1",

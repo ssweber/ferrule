@@ -12,7 +12,8 @@ of a source in the same file. There is no default source.
 
 A `ratings` table has the columns part, rating, value, unit and source. The
 value is a number, and the unit is a key of UNITS. The unit must fit the
-rating's name (`fitting_units`). A `_draw` is in A, mA, W, mW or VA. An
+rating's name (`fitting_units`). A `_draw` is in A, mA, W, mW or VA. A
+`_volts` is in VDC or VAC, and above 0. An
 `_inrush_time` is in s or ms. Any other name with "_max" in it, such as
 `output_max_per_point`, is in A or mA. Each part number has its
 ratings in one file only, and each rating once. An inrush limit is two rows,
@@ -25,8 +26,8 @@ and plus are fractions from 0 to 1. Each kind is in one row only.
 `problems(data)` lists what breaks these rules in one file. `overlaps(data)`
 lists the part numbers that are in more than one file. `ratings(part)`
 returns the ratings of one part number, whichever file holds them.
-`draw_row()` and `max_row()` return one row as the quantity that a
-calculation reads. `tolerance(kind)` returns the minus and plus of one kind.
+`draw_row()`, `volts_row()` and `max_row()` return one row as the quantity
+that a calculation reads. `tolerance(kind)` returns the minus and plus of one kind.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from importlib.resources import files
 from types import MappingProxyType
 from typing import Any
 
-from ferrule.quantities import VA, Amps, Watts
+from ferrule.quantities import VA, Amps, Voltage, Watts
 
 # Each unit that a rating may have, with its base unit and how many of it make one base unit.
 UNITS: dict[str, tuple[str, int]] = {
@@ -51,9 +52,12 @@ UNITS: dict[str, tuple[str, int]] = {
     "W": ("W", 1),
     "mW": ("W", 1000),
     "VA": ("VA", 1),
+    "VDC": ("VDC", 1),
+    "VAC": ("VAC", 1),
 }
 # The units that a rating may have, by the end of its name or by "_max" in it.
 DRAW_UNITS = ("A", "mA", "W", "mW", "VA")
+VOLTS_UNITS = ("VDC", "VAC")
 MAX_UNITS = ("A", "mA")
 TIME_UNITS = ("s", "ms")
 SOURCE_FIELDS = ("publisher", "title", "page")
@@ -100,26 +104,29 @@ class Rating:
     def base(self) -> float:
         """The value in the base unit: amps for A and mA, seconds for s and ms, watts for W and mW.
 
-        VA stay VA.
+        VA, VDC and VAC stay as they are.
         """
         return self.value / UNITS[self.unit][1]
 
     @property
     def base_unit(self) -> str:
-        """The unit of `base`, "A", "s", "W" or "VA"."""
+        """The unit of `base`, "A", "s", "W", "VA", "VDC" or "VAC"."""
         return UNITS[self.unit][0]
 
 
 def fitting_units(name: str) -> tuple[str, ...]:
     """Return the units that a rating called *name* may have.
 
-    A `_draw` takes a current or a power. An `_inrush_time` takes a time.
+    A `_draw` takes a current or a power. A `_volts` takes a DC or an AC
+    voltage. An `_inrush_time` takes a time.
     Any other name with "_max" in it, such as `output_max_per_point` or
     `output_inrush_max`, takes a current. Any other name may have each unit
     of UNITS.
     """
     if name.endswith("_draw"):
         return DRAW_UNITS
+    if name.endswith("_volts"):
+        return VOLTS_UNITS
     if name.endswith("_inrush_time"):
         return TIME_UNITS
     if "_max" in name:
@@ -218,6 +225,9 @@ def _rating(n: int, values: dict[str, Any], seen: set[tuple[str, str]]) -> list[
     found: list[str] = []
     if not isinstance(value, int | float) or isinstance(value, bool):
         found.append(f"row {n} of ratings: write the value of {rating} as a number")
+    elif rating.endswith("_volts") and not 0 < value < float("inf"):
+        # A drawing's voltage must be above 0 too (quantities.voltage).
+        found.append(f"row {n} of ratings: write {rating} as a voltage above 0")
     unit = values["unit"]
     if not isinstance(unit, str) or unit not in UNITS:
         found.append(f"row {n} of ratings: the unit of {rating} is not one of {', '.join(UNITS)}")
@@ -325,27 +335,40 @@ def ratings(part: str) -> tuple[Rating, ...]:
     return _ratings().get(part, ())
 
 
-@cache
-def _typed() -> tuple[
-    dict[tuple[str, str], Amps | Watts | VA], dict[tuple[str, str], tuple[Amps, Source]]
-]:
-    """Return each `_draw` row as the quantity that it states, and each `_max` row as `Amps`.
+@dataclass(frozen=True)
+class _Typed:
+    """The rows that a calculation reads, each as its quantity.
 
-    Both map a part number and a rating's name to the row's quantity. A
-    `_max` row keeps its source too. `problems()` has already checked that
-    each row's unit fits its name.
+    Each map is keyed by a part number and a rating's name. `maxes` keeps
+    each row's source too.
     """
-    draws: dict[tuple[str, str], Amps | Watts | VA] = {}
-    maxes: dict[tuple[str, str], tuple[Amps, Source]] = {}
+
+    draws: dict[tuple[str, str], Amps | Watts | VA]
+    volts: dict[tuple[str, str], Voltage]
+    maxes: dict[tuple[str, str], tuple[Amps, Source]]
+
+
+@cache
+def _typed() -> _Typed:
+    """Return each `_draw`, `_volts` and `_max` row as the quantity that a calculation reads.
+
+    A `_draw` row becomes `Amps`, `Watts` or `VA`, a `_volts` row becomes a
+    `Voltage`, and a `_max` row becomes `Amps`. `problems()` has already
+    checked that each row's unit fits its name.
+    """
+    typed = _Typed({}, {}, {})
     for part, each in _ratings().items():
         for row in each:
             fits = fitting_units(row.name)
             if fits is DRAW_UNITS:
                 kind = {"A": Amps, "W": Watts, "VA": VA}[row.base_unit]
-                draws[(part, row.name)] = kind(row.base)
+                typed.draws[(part, row.name)] = kind(row.base)
+            elif fits is VOLTS_UNITS:
+                ac = row.unit == "VAC"
+                typed.volts[(part, row.name)] = Voltage(row.base, row.base, ac=ac, dc=not ac)
             elif fits is MAX_UNITS:
-                maxes[(part, row.name)] = (Amps(row.base), row.source)
-    return draws, maxes
+                typed.maxes[(part, row.name)] = (Amps(row.base), row.source)
+    return typed
 
 
 def draw_row(part: str, family: str) -> Amps | Watts | VA | None:
@@ -355,7 +378,16 @@ def draw_row(part: str, family: str) -> Amps | Watts | VA | None:
     gives `Amps`, a row in W or mW gives `Watts`, and a row in VA gives the
     sealed `VA`.
     """
-    return _typed()[0].get((part, f"{family}_draw"))
+    return _typed().draws.get((part, f"{family}_draw"))
+
+
+def volts_row(part: str, family: str) -> Voltage | None:
+    """Return the voltage that the row `<family>_volts` of part number *part* states.
+
+    Return None when the part number has no such row. A row in VDC gives a
+    DC `Voltage`, and a row in VAC gives an AC one.
+    """
+    return _typed().volts.get((part, f"{family}_volts"))
 
 
 def max_row(part: str, name: str) -> tuple[Amps, Source] | None:
@@ -364,7 +396,7 @@ def max_row(part: str, name: str) -> tuple[Amps, Source] | None:
     *name* is a rating with "_max" in it, such as `output_max_per_point`.
     Return None when the part number has no such row.
     """
-    return _typed()[1].get((part, name))
+    return _typed().maxes.get((part, name))
 
 
 @cache

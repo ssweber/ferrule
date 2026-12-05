@@ -26,7 +26,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from ferrule.data import draw_row
+from ferrule.data import draw_row, volts_row
 from ferrule.parts import Load
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Value, Voltage, Watts
@@ -406,6 +406,17 @@ def data_draw(rec: DeviceRec, name: str) -> Amps | Watts | VA | None:
     if rec.part is None:
         return None
     return draw_row(rec.part, name.split("[", 1)[0])
+
+
+def data_volts(rec: DeviceRec, name: str) -> Voltage | None:
+    """Return the voltage of part *name* of *rec* that a data row gives, or None when no row gives one.
+
+    The row is `<family>_volts` of the device's part number, such as
+    `coil_volts` for `coil[2]` of an RS4N-DE.
+    """
+    if rec.part is None:
+        return None
+    return volts_row(rec.part, name.split("[", 1)[0])
 
 
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
