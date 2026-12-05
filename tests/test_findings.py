@@ -108,7 +108,7 @@ TUMBLER_EDITS = [
         "after the Location blocks",
     ),
     ("cable-ends", 85, 85, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
-    ("show-item", 103, 103, "show=[TB1, TB2, TB3]", "show=[TB1, PLC1]", "strips and cables"),
+    ("show-item", 103, 103, "show=[TB1, TB2, TB3]", "show=[TB1, OL1]", "drawn as blocks"),
     ("fitted-item", 38, 38, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
     ("bus-host", 46, 46, ", cpu=PLC1", "", "write cpu="),
     ("bus-host", 46, 46, "cpu=PLC1", 'cpu="PLC1"', "name the device that AI2 plugs into in cpu="),

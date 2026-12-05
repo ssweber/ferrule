@@ -51,7 +51,7 @@ from ferrule.checks.points import (
     two_sources,
 )
 from ferrule.checks.references import reference_supply
-from ferrule.checks.sheets import sheet_clash
+from ferrule.checks.sheets import block_sheet, sheet_clash
 from ferrule.checks.strips import (
     screw_not_fed,
     spare_wired,
@@ -113,6 +113,7 @@ CHECKS: tuple[Check, ...] = (
     unguarded,
     contactors_both_on,
     device_unused,
+    block_sheet,
     unused_connected,
     contacts_unused,
     unconnected_pins,

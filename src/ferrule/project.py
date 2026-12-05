@@ -359,7 +359,7 @@ class SheetBlock:
 
     title: str | None
     number: int | None
-    show: list[Strip | Cable]
+    show: list[Strip | Cable | DeviceRec]
     where: Where
     seq: int
     body: list[PowerBlock] = field(default_factory=list)
