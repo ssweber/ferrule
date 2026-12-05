@@ -24,9 +24,11 @@ A `tolerances` table has the columns kind, minus, plus and source. Minus
 and plus are fractions from 0 to 1. Each kind is in one row only.
 
 In any table, an `awg` column holds a wire size as text, such as "18" or
-"1/0". `nec.toml` and `nfpa79.toml` hold the standards tables that size a
-wire and its protection. `awg_sizes()`, `protection_max()` and
-`standard_ratings()` read them.
+"1/0", and an `hp` column holds a horsepower as text, as a table prints it,
+such as "1/2" or "7-1/2". `nec.toml` and `nfpa79.toml` hold the standards
+tables that size a wire and its protection. `awg_sizes()`,
+`protection_max()` and `standard_ratings()` read them. `motor_current()`,
+`motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
 
 `problems(data)` lists what breaks these rules in one file. `overlaps(data)`
 lists the part numbers that are in more than one file. `ratings(part)`
@@ -38,9 +40,12 @@ that a calculation reads. `tolerance(kind)` returns the minus and plus of one ki
 from __future__ import annotations
 
 import datetime
+import math
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import cache
 from importlib.resources import files
 from types import MappingProxyType
@@ -203,6 +208,8 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
                 found += _tolerance(n, values, seen)
             if "awg" in values and not _is_awg(values["awg"]):
                 found.append(f'row {n} of {name}: write awg as text, such as "18" or "1/0"')
+            if "hp" in values and hp_value(values["hp"]) is None:
+                found.append(f'row {n} of {name}: write hp as text, such as "1/2" or "7-1/2"')
     if name == "ratings":
         found += _inrush(seen)
     return found
@@ -485,6 +492,70 @@ def minimum_size(circuit: str, run: str) -> tuple[str, str, Source]:
         if row["circuit"] == circuit and row["run"] == run:
             return row["awg"], row["section"], row["source"]
     raise KeyError(f"nfpa79.toml has no minimum_size row for {circuit} wire in {run}")
+
+
+def hp_value(text: object) -> Fraction | None:
+    """Return the horsepower that *text* writes as a table prints it, or None when it writes none.
+
+    "1/2" gives 1/2, "7-1/2" gives 15/2, and "10" gives 10. A value that is
+    not text, or text that is not a horsepower above 0, gives None.
+    """
+    if not isinstance(text, str):
+        return None
+    match = re.fullmatch(r"(?:([1-9]\d*)-)?([1-9]\d*)(?:/([1-9]\d*))?", text)
+    if match is None or (match[1] is not None and match[3] is None):
+        return None
+    whole = int(match[1] or 0)
+    return whole + Fraction(int(match[2]), int(match[3] or 1))
+
+
+@cache
+def motor_current(phases: int, hp: float, volts: int) -> tuple[float, Source] | None:
+    """Return the full-load current of an AC motor of *hp* in the column *volts*, and its source.
+
+    The current is in amps, from NEC Table 430.250 when *phases* is 3 and
+    Table 430.248 when it is 1. *volts* is the voltage of a column, such as
+    460 (`motor_columns()`). Return None when the table has no current for
+    that horsepower in that column.
+    """
+    for row in rows("nec", "motor_current"):
+        if row["phases"] == phases and row["volts"] == volts and _same_hp(row["hp"], hp):
+            return float(row["amps"]), row["source"]
+    return None
+
+
+def _same_hp(text: str, hp: float) -> bool:
+    """Say whether the horsepower that a table prints as *text* is *hp*, such as "1/3" and 1 / 3."""
+    value = hp_value(text)
+    return value is not None and math.isclose(float(value), hp)
+
+
+@cache
+def motor_columns(phases: int) -> tuple[tuple[int, float, float, Source], ...]:
+    """Return each voltage column of the full-load current table of *phases*, from the lowest.
+
+    Each is the column's voltage, the lowest and the highest rated motor
+    voltage that it covers, and its source. The 460 V column of Table
+    430.250 covers 440 V to 480 V.
+    """
+    found = [
+        (row["volts"], float(row["from"]), float(row["up_to"]), row["source"])
+        for row in rows("nec", "motor_columns")
+        if row["phases"] == phases
+    ]
+    return tuple(sorted(found, key=lambda r: r[0]))
+
+
+@cache
+def overload_max() -> tuple[tuple[str, float, Source], ...]:
+    """Return each row of NEC 430.32(A)(1): the motor as the section words it, the percent, and the source.
+
+    The percent is the most that a separate overload device may trip at, or
+    be rated at, as a percent of the motor's nameplate full-load current.
+    """
+    return tuple(
+        (row["motor"], float(row["percent"]), row["source"]) for row in rows("nec", "overload_max")
+    )
 
 
 @cache

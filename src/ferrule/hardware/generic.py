@@ -166,8 +166,13 @@ class Overload(Device):
     When the host sets `single_phase=True`, a jumper runs from 4T2 to the
     host's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so
     all three heaters carry current (design.md section 4).
+
+    Write `amps=` for the currents that the overload can be set to trip at:
+    a tuple of the lowest and the highest, such as `amps=(2.5, 4)`, or one
+    number for an overload with one setting.
     """
 
+    takes = {"amps": ("setting", "poles")}
     terminals = ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "95", "96", "97", "98")
     poles = Through(*_THREE_POLES, symbol="overload", default=True)
     trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="host:coil")
@@ -191,10 +196,12 @@ class Contactor(Device):
     Write `va=`, `watts=` or `ma=` for the power that the coil draws. The
     coil may run 15 % below or 10 % above `volts=`. That number is in the
     "contactor-coil" row of the tolerances data file, with its source.
+    Write `hp=` for the horsepower that the poles are rated to switch at the
+    voltage of the motor that they switch.
     """
 
     contactor = True
-    takes = _load_keywords("coil")
+    takes = _load_keywords("coil") | {"hp": ("rating", "poles")}
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
 

@@ -733,6 +733,45 @@ class BuiltProtection:
     gauge: str | Unusable | None
 
 
+@dataclass(frozen=True)
+class BuiltMotor:
+    """A motor, its full-load currents, and the contactors and overloads on it.
+
+    A motor is a part that the device type's `hp=` describes as a size,
+    such as the windings of `Motor`. `device` is the tag and `part` the
+    part's name. `hp` is the horsepower that `hp=` states, or None. `volts`
+    is the voltage that the drawing, the type or a data row states for the
+    part. When none states one, `volts` is the voltage across the motor, or
+    None. `phases` is 3 when lines feed three or more of the
+    motor's points and 1 otherwise. It is None when the build can't tell
+    the voltage across the motor.
+
+    `flc` is the full-load current in amps from NEC Table 430.250 for three
+    phases, or Table 430.248 for one, by `hp` and the column that `volts`
+    falls in. `source` cites the table's page. `flc` is None when the motor
+    states no `hp=`. It is an `Unusable` with the reason when the tables
+    don't cover the motor, such as "NEC Table 430.250 has no column for 400
+    VAC". `source` is then None.
+
+    `fla` is the nameplate full-load current in amps, from the motor's draw
+    in amps, such as `fla=`, or None. `contactors` lists the tag of each
+    contactor whose main poles feed the motor, and `overloads` the tag of
+    each device whose `amps=` range protects it, both sorted with the
+    numbers in order: C2 before C10.
+    """
+
+    device: str
+    part: str
+    hp: float | None
+    volts: Voltage | None
+    phases: Literal[1, 3] | None
+    flc: float | Unusable | None
+    source: str | None
+    fla: float | None
+    contactors: tuple[str, ...]
+    overloads: tuple[str, ...]
+
+
 @dataclass
 class BuiltProject:
     """Everything the build derived from a recorded project and the lock."""
@@ -750,6 +789,7 @@ class BuiltProject:
     groups: list[BuiltGroup] = field(default_factory=list)
     supplies: list[BuiltSupply] = field(default_factory=list)
     protections: list[BuiltProtection] = field(default_factory=list)
+    motors: list[BuiltMotor] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)

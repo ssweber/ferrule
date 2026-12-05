@@ -27,6 +27,7 @@ from ferrule.built import (
     BuiltLimit,
     BuiltLink,
     BuiltLoad,
+    BuiltMotor,
     BuiltPart,
     BuiltPoint,
     BuiltProject,
@@ -43,6 +44,7 @@ from ferrule.checks._common import name_order
 from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
+from ferrule.motors import motors
 from ferrule.project import BusPower, DeviceRec, RecordedProject
 from ferrule.protection import (
     Protection,
@@ -247,6 +249,21 @@ def built_project(model: Model) -> BuiltProject:
             for t in supply_totals(model)
         ],
         protections=[_protection(model, g) for g in guarded],
+        motors=[
+            BuiltMotor(
+                device=m.rec.tag,
+                part=m.part,
+                hp=m.horsepower,
+                volts=m.volts,
+                phases=m.phases,
+                flc=m.flc,
+                source=None if m.source is None else m.source.cite,
+                fla=m.fla,
+                contactors=tuple(r.tag for r in m.contactors),
+                overloads=tuple(r.tag for r in m.overloads),
+            )
+            for m in motors(model)
+        ],
         spares=model.spares,
         terminals=terminals,
         sheets=drawing.sheets(),

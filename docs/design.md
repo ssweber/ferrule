@@ -408,11 +408,13 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, (
   | `Amps` | `Amps(0.05)` | One current: a draw or a rating |
   | `HP` | `HP(5, volts="480vac")` | A motor's draw, or a rating |
 
-  A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on the part or parts that the type names: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating, size or volts) and its part:
+  A declaration can write the number itself, as `MTR1` and `PRS4` above do. Each keyword is short for a quantity on the part or parts that the type names: `va=10` on a `GasValve` is `draw=VA(10)` on its coil, and `ma=15` is `Amps(0.015)`. You can write a keyword and `part=` on one device. No check compares the two yet. The type's `takes` maps each keyword that fits to its kind (draw, rating, size, setting or volts) and its part:
 
   | Types in `ferrule.hardware.generic` | Keywords |
   | --- | --- |
-  | `GasValve`, `Horn`, `HMI`, `ControlRelay`, `IgnitionControl`, `Contactor` | `watts=`, `va=` or `ma=`, for what the load draws, and `volts=` |
+  | `GasValve`, `Horn`, `HMI`, `ControlRelay`, `IgnitionControl` | `watts=`, `va=` or `ma=`, for what the load draws, and `volts=` |
+  | `Contactor` | `watts=`, `va=` or `ma=`, for what the coil draws, `volts=`, and `hp=`, for the horsepower that its main poles can switch at the motor's voltage |
+  | `Overload` | `amps=`, for the currents that it can be set to: one current, such as `amps=4`, or the lowest and the highest, such as `amps=(2.5, 4)` |
   | `Prox3W` | `ma=`, for what the sensor draws for its own power, and `volts=` |
   | `Motor` | `fla=`, for the full-load amps that the motor draws, `hp=`, for its size, and `volts=`. A motor may state both `hp=` and `fla=`. |
 | `RelayModule` | `volts=` and `tolerance=`, for all four coils |
@@ -423,8 +425,9 @@ PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, (
   - A keyword that the type does not take is the error `rating-keyword`. `GasValve("SV1", hp=3)` gets the hint `write watts=, va=, ma= or volts=`.
   - Every number must be above 0. `va=-5`, `va="10"` and `VA(sealed=0)` are the error `rating-value`, and the build leaves the value out. `ma=` becomes amps before the check, so `ma=1e-321` is an error too: it is 0 A as a float.
   - `draw=` takes `Watts`, `VA`, `Amps` or `HP`, and `rating=` takes `Amps` or `HP`. Anything else is `rating-value` too. A Through part takes `draw=` as well, for what a sensor draws for its own power. The part reads the numbers in the quantity that you write, and keeps a new quantity made from them.
-  - The build lists each value in `BuiltDevice.values`: the parts it describes, its kind (draw, rating or volts), the quantity, and the file and line that wrote it. A number from a data file is in `BuiltDevice.ratings` instead, with its source (§7).
-  - The build only lists the values. No check compares them yet (§7).
+  - The build lists each value in `BuiltDevice.values`: the parts it describes, its kind (draw, rating, size, setting, volts or tolerance), the quantity, and the file and line that wrote it. A number from a data file is in `BuiltDevice.ratings` instead, with its source (§7).
+  - The checks of §7 read the values.
+  - A setting is the range of currents that a device can be set to. Only `amps=` on a type's own `takes` can state one, and it describes one Through part. An `Overload` maps it to its poles. `amps=(4, 2.5)` is a `rating-value` error, with the hint `write the lower current first: amps=(2.5, 4)`. So are a tuple of three numbers, a list, and text such as `"2.5..4"`. A range on a type whose `amps=` is a rating, such as `Breaker("CB1", amps=(2, 4))`, is a `rating-value` error too.
 - **Voltages are text.** Every voltage is written the same way: a number or a range, then `vac`, `vdc` or `vac/dc`. Case and spaces don't matter.
 
   ```python
@@ -768,7 +771,7 @@ from ferrule.hardware.generic import Contactor, Overload, PowerSupply
 
 `from ferrule import *` imports the language and the primitives for writing a device type. The primitives are:
 
-- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors. Its `takes` maps each keyword of §4 that fits, such as `fla=`, to the kind of value that the keyword gives and the part that it describes: `{"fla": ("draw", "windings")}`. The kind is `"draw"`, `"rating"`, `"size"` or `"volts"`. A motor's `hp=` is a `"size"`: no total counts it, and it is never a second draw beside `fla=`. A draw or a size describes exactly one part, because the build can't split one number among several parts. A type whose `takes` gives a draw or a size two parts, such as `{"ma": ("draw", "a", "b")}`, raises `TypeError` when Python defines the class.
+- `Device`, `PartOption` and `Each`, for the class and its options. A type sets the class attribute `parts_on_host = True` when rows name the parts of its devices on their host. It sets `contactor = True` when its devices are contactors. Its `takes` maps each keyword of §4 that fits, such as `fla=`, to the kind of value that the keyword gives and the part that it describes: `{"fla": ("draw", "windings")}`. The kind is `"draw"`, `"rating"`, `"size"` or `"setting"` for a number, and `"volts"` for `volts=`. A motor's `hp=` is a `"size"`: no total counts it, and it is never a second draw beside `fla=`. When `takes` maps `hp=` to a `"size"` of a part, the build treats that part as a motor (§7, Motors). A `"setting"` is the range of currents that a part can be set to, such as an overload's `{"amps": ("setting", "poles")}`. Only `amps=` can be a setting. A setting describes a Through part, because the motor checks walk from the load side of its poles. A setting of any other part raises `TypeError` when you declare a device of the type. A draw, a size or a setting describes exactly one part, because the build can't split one number among several parts. A type whose `takes` gives a draw, a size or a setting two parts, such as `{"ma": ("draw", "a", "b")}`, raises `TypeError` when Python defines the class.
 - The parts `Pin`, `Load`, `Through`, `Contact`, `Source`, `Input`, `Transform`, `Port` and `Reference`, the pin functions, and `Decl`, the type of the values in the dict that `define()` returns.
 - The quantities `Watts`, `VA`, `Amps` and `HP`, for `draw=` and `rating=` (§4).
 - `Attach`, `Joins` and `Jumper`, for how the device fits and what is joined inside it.
@@ -905,12 +908,12 @@ Every load declares power and voltage type; the library turns that into currents
 | Wire gauge | Smallest copper gauge, from 18 AWG, whose NEC 240.4(D) limit covers the rating of its protection | 18 AWG |
 | Terminal | Accepts the gauge, carries the current | KN-T12 |
 | PLC outputs | Load ≤ per-point limit; sum ≤ per-common limit | From card definition |
-| Contactor | HP rating at motor voltage ≥ motor HP | |
-| Overload | Range contains motor FLA; 125% (SF ≥ 1.15) or 115% (NEC 430.32, verify) | |
+| Contactor | HP rating at motor voltage ≥ the sum of the HP of the motors that it switches | |
+| Overload | Range reaches the motor's nameplate FLA, and can be set at or below 115 % of it; up to 125 % is a warning (NEC 430.32(A)(1)) | |
 
-Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). A sense input counts on its supply like any other load when it states a draw, such as a prox's `ma=` (#122). The build counts no current for a PLC input that states no draw.
+Motor branch circuits follow motor rules, not the 1.25 rule. The full-load current of a motor's table (FLC) comes from NEC Table 430.250 for three phases and Table 430.248 for one (Motors, below). The branch-circuit rule for a motor, 430.52, is not built. A sense input counts on its supply like any other load when it states a draw, such as a prox's `ma=` (#122). The build counts no current for a PLC input that states no draw.
 
-**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load, the PLC outputs, the power supply, the transformer, the control breaker's load and the wire gauge under its protection are built (below).
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load, the PLC outputs, the power supply, the transformer, the control breaker's load, the wire gauge under its protection, the contactor and the overload are built (below).
 
 **The voltage at each point.** The build traces each point back to the rails and supply outputs that feed it:
 
@@ -952,7 +955,7 @@ The current is worked out like this:
 - `watts=` and `va=` need the voltage. When the build can't tell it, they give no current.
 - `watts=` on AC gives no current. On AC, the current depends on the power factor, and watts don't give it, so write `va=` or `ma=` instead (#117).
 - Anything else, such as `draw=HP(5)` on a part, gives no current yet.
-- A motor's `hp=` is its size, not a draw, so the totals never read it. A motor that states only `hp=` states no draw, and a total lists it as "MTR1.windings: states no draw". Write `fla=` for the current that the totals count. Later checks, such as sizing from the NEC tables, will read `hp=`.
+- A motor's `hp=` is its size, not a draw, so the totals never read it. A motor that states only `hp=` states no draw, and a total lists it as "MTR1.windings: states no draw". Write `fla=` for the current that the totals count. The motor checks read `hp=` (Motors, below).
 
 A load's current is None only when the load states no draw. When the build can't turn a stated draw into amps, `BuiltLoad.amps` is an `Unusable` with the reason, such as "watts on AC give no current, so state VA or amps".
 
@@ -1091,7 +1094,7 @@ with power(DC_24V, ret=DC_0V):
   - `gauge` is the thinnest copper wire, from 18 AWG up, that NEC 240.4(D) allows under the rating. 240.4(D) covers 18 AWG to 10 AWG. Above its largest limit, `gauge` is an `Unusable` with the reason.
 - A part whose load is above 80 % of its rating is `protection-current`. It is an error over the rating, and a warning up to the rating, as for a supply. So the rating must be at least 1.25 times the load. The hint gives that number: "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1". The caret marks `amps=`.
 - A part with no stated rating is not checked. A rating that the build can't give in amps, such as `rating=HP(1)` on a type's protective part, is a `rating-value` error.
-- The motor rules (Contactor, Overload and 430.52) are not built. A breaker that feeds a motor is checked by the 1.25 rule, like any other part.
+- The motor rule for a breaker or a fuse, 430.52, is not built. A breaker that feeds a motor is checked by the 1.25 rule, like any other part. The contactor and overload rules are built (Motors, below).
 
 On Tumbler, CB1 protects L10, L11 and L12, and FU1 protects 20, 1 and 2. Neither states a rating, so the build reports no finding for them.
 
@@ -1111,6 +1114,45 @@ On Tumbler, CB1 protects L10, L11 and L12, and FU1 protects 20, 1 and 2. Neither
 - A gauge thicker than 10 AWG, on a point that a part with a rating protects, is a `gauge-unchecked` note at its entry: "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection only from 18 AWG to 10 AWG copper, under NEC 240.4(D), so it did not check this wire." Its hint asks you to check the wire by hand.
 - A point that no part with a rating protects is not checked against its protection.
 - The build writes no gauge to the lock. A point with no entry has no gauge, and nothing checks its wire.
+
+**Motors.** A motor is a part that its type's `hp=` describes as a size, such as the windings of `Motor` (§5). The contactor and the overload of a starter are checked against it:
+
+```python
+OL1 = Overload("OL1", amps=(2.5, 4))
+C1 = Contactor("C1", fitted=[OL1], hp=3)
+MTR1 = Motor("MTR1", hp=2, fla=3.4, volts="460vac")
+
+with power(L1, L2, L3):
+    with wire(C1, OL1): load(MTR1)
+```
+
+- `BuiltProject.motors` lists each motor in declaration order. Each entry has its device and part, its `hp`, its voltage, its number of phases, its table current `flc` and the `source` of that current, its nameplate current `fla`, and the tags of its `contactors` and `overloads`, sorted with the numbers in order.
+- The motor is three-phase when lines feed three or more of its points. Otherwise it is single-phase. When the build can't tell the voltage across the motor, `phases` is None. The current of a load in VA counts the points in the same way (above).
+- `flc` comes from NEC Table 430.250 for three phases and Table 430.248 for one. The build looks it up by `hp=` and the column that the motor's voltage falls in. The voltage is the motor's `volts=`, or else its type's or its data row's. When none of them states a voltage, the build uses the voltage across the motor, so a motor on a 480 VAC supply reads the 460 V column. The 460 V column covers 440 V to 480 V, as the table's heading says, so `volts="480vac"` reads that column too. A range such as `"440..480vac"` must fall in one column.
+- `flc` is None when the motor states no `hp=`. When the tables don't cover the motor, `flc` is an `Unusable` with the reason, and `source` is None. These are the reasons:
+  - "the build can't tell the motor's voltage, so it can't pick a column of the NEC table";
+  - "the motor runs on 90 VDC, and the build reads the tables of AC motors only";
+  - "the build can't tell the voltage across the motor, so it can't tell its phases";
+  - "NEC Table 430.250 has no column for 400 VAC";
+  - "NEC Table 430.250 gives no current for 4 hp at 460 V", for a cell that the table leaves blank or a size that it does not list.
+- `fla` is the motor's draw in amps, such as `fla=`.
+- A contactor switches a motor when the walk downstream from the load side of its main poles reaches the motor. This is the walk that protection reads (above). An overload protects a motor when the walk from the load side of the poles that its `amps=` describes reaches the motor.
+- `contactor-hp` is an error when a contactor's HP rating is below the sum of the `hp=` of the motors that it switches: "C1 is rated 3 hp, and it switches MTR1, which is 5 hp." The hint is `use a C1 rated 5 hp or more`. One caret marks the contactor's `hp=`, and another each motor's.
+  - The rating is a value of horsepower on the contactor's main poles, such as `hp=`. A rating with no voltage is the rating at the motor's voltage. A rating at a voltage, such as `rating=HP(5, volts="480vac")` in a type, counts only when its voltage falls in the motor's column of the NEC table. When a contactor states several ratings, the check reads the first that applies to every motor that it switches.
+  - The motors in the message and the carets are in name order, so the order of the declarations does not change them.
+- `contactor-unchecked` is a note on a contactor that states a rating, when the build can't check the rating:
+  - A motor that it switches states no `hp=`: "MTR1 states no hp=, so the build did not check the rating of C1". The hint is `write the horsepower on MTR1's nameplate with hp=`.
+  - No rating applies at the voltage of a motor that it switches: "C1 states no rating at 460 V, the column of MTR1 in NEC Table 430.250, so the build did not check the rating of C1". The hint is `write hp= with the rating of C1 at 460 V`.
+  - The build can't tell a motor's column. The hint asks you to check the contactor by hand.
+  - The caret marks the contactor's first rating.
+- `overload-range` compares an overload's range with the motor's `fla=`. NEC 430.32(A)(1) bases the setting on the nameplate current:
+  - A range whose top is below the FLA is an error: "OL1 can be set to 2.5 A at most, below MTR1's nameplate current of 3.4 A". The hint is `use an overload whose range holds 3.4 A`.
+  - A range whose bottom is above 115 % of the FLA is a warning up to 125 %, and an error above 125 %: "OL1 can't be set below 4.5 A. That is 132% of MTR1's nameplate current of 3.4 A, and NEC 430.32(A)(1) allows 125% at most." 430.32(A)(1) allows 125 % on a motor with a service factor of 1.15 or more, or a temperature rise of 40 °C or less, and 115 % on any other motor. The build can't tell which motor it is, so the warning's hint names both.
+  - 430.32(A)(1) covers motors over 1 hp. A motor whose `hp=` is 1 or less gets only the first check. A motor with no `hp=` gets both.
+  - When the motor states no `fla=`, the overload gets the note `overload-unchecked`: "MTR1 states no nameplate current, so the build did not check the range of OL1".
+  - An overload that states no range, or that protects more than one motor, is not checked.
+- The caret of each overload finding marks `amps=`.
+- On Tumbler, MTR1 and MTR2 state no `hp=` and no `fla=`, and C1, C2, OL1 and OL2 state no rating. `BuiltProject.motors` lists both motors, each with its contactor, and the build reports no motor finding.
 
 **Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
 
@@ -1154,9 +1196,9 @@ rows = [
   - a part with the same rating twice;
   - a part number that is in two files;
   - an `awg` cell that is not a size as text, such as 18 instead of "18".
-- `nec.toml` holds tables of the NEC, 2026 edition: ampacity (Table 310.16), the ambient correction (Table 310.15(B)(1)(1)), the adjustment for more than three conductors (Table 310.15(C)(1)), the protection of small conductors (240.4(D)), the standard ratings (Table 240.6(A)), the protection of motor control conductors (Table 430.72(B)(2)) and the protection of transformers (Table 450.5(B)).
+- `nec.toml` holds tables of the NEC, 2026 edition: ampacity (Table 310.16), the ambient correction (Table 310.15(B)(1)(1)), the adjustment for more than three conductors (Table 310.15(C)(1)), the protection of small conductors (240.4(D)), the standard ratings (Table 240.6(A)), the protection of motor control conductors (Table 430.72(B)(2)), the protection of transformers (Table 450.5(B)), the full-load current of motors (Tables 430.247, 430.248 and 430.250, with the voltages that each column of 430.248 and 430.250 covers) and the overload settings of 430.32(A)(1). An `hp` cell is text as the table prints it, such as "1/2" or "1-1/2". A number in an `hp` cell is a problem of the file.
 - `nfpa79.toml` holds tables of NFPA 79, 2024 edition: ampacity (Table 12.5.1), its corrections (Tables 12.5.5(a) and (b)), the smallest sizes (12.6) and the small power conductors (12.6.1.1 and 12.6.1.2).
-- Each of their rows names its source, with the page in NFPA's free-access copy. A cell that a table leaves blank, or that refers to another table, has no row. The protection checks read 240.4(D), 240.6(A), and two rows of NFPA 79 12.6: control wire and electronic I/O in an enclosure. No calculation reads the other tables yet.
+- Each of their rows names its source, with the page in NFPA's free-access copy. A cell that a table leaves blank, or that refers to another table, has no row. The protection checks read 240.4(D), 240.6(A), and two rows of NFPA 79 12.6: control wire and electronic I/O in an enclosure. The motor checks read Tables 430.248 and 430.250 and 430.32(A)(1). No calculation reads the other tables yet, such as Table 430.247 for DC motors.
 - Sam ruled that his panels are for internal use and are not UL 508A listed. So no UL table is entered, and no check reads one. He also ruled that NFPA 79 §12.6 sets the smallest wire, and that his control wire is 18 or 16 AWG. Wiring to and from a PLC I/O point, such as an output that drives a relay coil, is electronic I/O under 12.6.4. The checks assume copper (Sam, 2026-12-05).
 - Never type a number from memory.
 
@@ -1297,6 +1339,10 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wire thinner than 18 AWG | Warning | The lock sets `"SV1:1" = "22 AWG"`: "22 AWG is thinner than 18 AWG". Hint: change the entry to "SV1:1" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an enclosure), or keep 22 AWG only on electronic I/O, which 12.6.4.2 allows down to 26 AWG. It fires whatever protects the point. The caret marks the lock entry. The code is `thin-gauge` |
 | Wire the build can't check against its protection | Info | The lock sets `"SV2:1" = "8 AWG"`, and FU1 protects that point at 10 A: "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection only from 18 AWG to 10 AWG copper, under NEC 240.4(D), so it did not check this wire." Hint: check by hand that 8 AWG wire may be protected at 10 A. The code is `gauge-unchecked` |
 | Two gauges on one point | Error | `"SV1:1" = "16 AWG"` and `"FU1:2T1" = "14 AWG"` in the lock, on one point. Hint: keep one entry for the point: delete "FU1:2T1" or "SV1:1". The code is `two-gauges` |
+| Contactor rated below its motors | Error | `Contactor("C1", hp=3)` switches MTR1, which states `hp=5`: "C1 is rated 3 hp, and it switches MTR1, which is 5 hp." Hint: use a C1 rated 5 hp or more. The contactor's horsepower must reach the sum of the motors that it switches. A rating at a voltage counts only in the motor's column of NEC Table 430.250 or 430.248 (§7, Motors). The carets mark the contactor's `hp=` and each motor's, in name order. The code is `contactor-hp` |
+| Contactor rating the build can't check | Info | `Contactor("C1", hp=3)` switches MTR1, which states no `hp=`: "MTR1 states no hp=, so the build did not check the rating of C1". Hint: write the horsepower on MTR1's nameplate with hp=. A contactor whose ratings are all at another column's voltage gets the note too: "C1 states no rating at 460 V, the column of MTR1 in NEC Table 430.250, so the build did not check the rating of C1". The caret marks the contactor's first rating. The code is `contactor-unchecked` |
+| Overload range that does not suit its motor | Error, or a warning from 115 % to 125 % | `Overload("OL1", amps=(1.6, 2.5))` on MTR1 with `fla=3.4`: "OL1 can be set to 2.5 A at most, below MTR1's nameplate current of 3.4 A". Hint: use an overload whose range holds 3.4 A. A range whose bottom is above 115 % of the FLA is a warning up to 125 % and an error above, under NEC 430.32(A)(1): "OL1 can't be set below 4.5 A. That is 132% of MTR1's nameplate current of 3.4 A, and NEC 430.32(A)(1) allows 125% at most." The warning's hint says that 125 % needs a service factor of 1.15 or more, or a temperature rise of 40 °C or less. A motor whose `hp=` is 1 or less gets only the first check. The caret marks `amps=`. The code is `overload-range` |
+| Overload on a motor with no nameplate current | Info | OL1 states `amps=`, and MTR1 states no `fla=`: "MTR1 states no nameplate current, so the build did not check the range of OL1". Hint: write the full-load current on MTR1's nameplate with fla=. The code is `overload-unchecked` |
 | Output over its rating per point | Error, or a warning above 80% of the rating | A 0.15 A solenoid on a 0.1 A output: "PLC1.y[1] carries 0.15 A to SV1, over its rating of 0.1 A per point". Hint: drive SV1 through an interposing relay. A 0.09 A solenoid is a warning: "90% of its rating". The current counts every load that the output feeds, through contacts open or closed (§7). The caret marks the first row that names the output. The code is `point-current` |
 | Common over its rating | Error, or a warning above 80% of the rating | "PLC1's outputs carry 0.7 A together, over their rating of 0.6 A per common". `outputs` is the group's name in the device type. Hint: move a load to an output on another common, or drive loads through interposing relays. The finding points at the device's declaration. The code is `common-current` |
 | Supply over its rating | Error, or a warning above 80% of the rating | "PWS1 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". Hint: use a PWS1 with a larger rating, or move loads off PWS1. The caret marks `amps=`. The total counts every load whose voltage comes from the supply alone (§7). The code is `supply-current` |
@@ -1322,7 +1368,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks, the device that each wire of a chain starts at (#112) and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks, the device that each wire of a chain starts at (#112) and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. It also lists what the calculations of §7 work out: the loads, the groups, the supplies, the protections and the motors. The text of the lock is not part of it.
 
 For the renderer, it also lists these:
 
@@ -1445,7 +1491,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - The RS4N-DE relay module has no `Group`. The RS4N-DE section of its spec sheet gives no coil figure. Sam ruled on 2026-12-04 that each coil draws the 200 mW that the RB105-DE section gives, because that section names the RB105-DE as the module's replacement relay. The figure leaves out the current of the module's indicator LED, which no row gives yet. Sam ruled on 2026-12-04 that each coil is a 24 VDC coil, from the same section. A coil drawn on any other voltage is `volts-mismatch` (#129). The drawing can state the coil voltage with `volts=`, which describes all four coils. The data row `coil_volts` only saves typing it.
   - An output wired straight to the other rail, with no load between them, is a short when the output closes. The build reports nothing for it. The capacity walk never enters a rail's point, so the output carries 0 A. Should a check report an output with no load before the other rail?
   - The current of a sinking output is not counted. The walk goes downstream from the output, and the CLICK in the data is sourcing. A load whose Return pin is on the output's point, or on a point downstream of it, is listed as "SV2.coil: only its Return is on this point". A load that sits upstream of the output behind a contact is neither counted nor listed. Should the walk go upstream from a sinking output, and how would its type say that it sinks?
-  - Which types take which keywords is a first list, for Sam to check. `Contactor` takes `watts=`, `va=` or `ma=` for its coil, and `volts=` (#137). Its HP rating comes from its part's data row, or from `rating=` in a subclass. `RelayModule` takes `volts=` and `tolerance=` for its four coils. When the declaration writes no `volts=`, the data row `coil_volts` of its part number gives the coil voltage.
+  - Which types take which keywords is a first list, for Sam to check. `Contactor` takes `watts=`, `va=` or `ma=` for its coil, and `volts=` (#137). It takes `hp=` for the rating of its main poles, and `Overload` takes `amps=` for its range (#138). A rating can also come from `rating=` in a subclass. No data row gives a horsepower rating, and the motor checks read no data row. `RelayModule` takes `volts=` and `tolerance=` for its four coils. When the declaration writes no `volts=`, the data row `coil_volts` of its part number gives the coil voltage.
   - A coil's inrush can't be written with `va=`, which takes one number. Only `draw=VA(sealed=..., inrush=...)` in a type gives it, and the transformer check reads only the sealed draw. If C1 and C2 are WEG CWB18 or CWB25 contactors, as Tumbler's stand-in assumes, each coil pulls in at 75 VA on the 50 VA T1. Sam says Tumbler turns on only one contactor at a time, so an inrush check would count the loads that can pull in together, not every load. Whether to check inrush, and how a drawing states it, is open.
   - R3's valve output has no voltage. Its type would need to say that the output carries the voltage of its call input. Until then, T1's total lists SV1 as not counted.
   - The `reference-supply` check (#125) does not judge polarity. A sourcing module has V1 on + and C0 on 0 V. A sinking module has V1 on 0 V and C0 on +, and that is correct for it. So the build does not report a sourcing CLICK wired the other way round. Later, a type may state which pin of a `Reference` part is +. The check could then report a sourcing module wired backwards, and leave a sinking one alone. This is not built.
@@ -1467,6 +1513,18 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - The checks assume copper wire. The aluminum and copper-clad aluminum rows stay in `nec.toml` as data, and no check reads them.
   - A locked gauge thinner than 18 AWG is a `thin-gauge` warning, whatever protects the point. The build can't tell an electronic I/O circuit, whose wire may be thinner.
   - A locked gauge that the build can't check against its protection for another reason, such as one thicker than 10 AWG, is a `gauge-unchecked` note that names the wire.
+- Motors (§7, #138). Sam ruled on 2026-12-05 that an overload's range is a tuple, `amps=(2.5, 4)`. The orchestrator of the build that added the motor checks chose these defaults. Sam has not ruled on them, and he may change any of them:
+  - `hp=` on a `Contactor` states no voltage, and the check reads it at the motor's voltage. A drawing can't state a rating at a voltage, or several ratings, except through `rating=HP(..., volts=...)` in a subclass.
+  - The build reads a motor's phases from the wiring: three lines on three of its points make it three-phase. No type states it. A single-phase motor on a three-pole starter with `single_phase=True` is fed on two points, so the wiring reads it as single-phase.
+  - When a motor states no voltage, the FLC column comes from the voltage across the motor.
+  - `Motor` takes no keyword for the service factor or the temperature rise. A setting from 115 % to 125 % is a warning.
+  - A motor that states no `hp=` gets the percent check of 430.32(A)(1) as if it were over 1 hp.
+  - A contactor that switches several motors is checked against the sum of their `hp=`.
+  - An overload that protects more than one motor is not checked.
+  - Table 430.247, for DC motors, is entered, and no check reads it. A DC motor's `flc` is an `Unusable`.
+- Motors, still open:
+  - A horsepower rating states no number of phases. A contactor rated 5 hp at 230 V on three phases may be rated less on one phase. The check reads the rating as if it applied to either, so a three-phase rating passes a single-phase motor in the same column. Should `HP` state its phases, or should a drawing state several ratings?
+  - 430.32(C), for an overload that is not enough to start the motor, is not entered.
 - A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
   1. The part number fills in only what its catalog row states, and the row is entered from the datasheet.
   2. The drawing may still write the option. A disagreement between the two is a finding.

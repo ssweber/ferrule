@@ -110,6 +110,9 @@ class DeviceRec:
     `bus` maps the name of each `Bus` in the type to the power that the
     device takes through its host's bus, such as "logic" on an expansion
     module.
+
+    `motors` lists the part that the type's `hp=` describes as a size, such
+    as "windings" on a motor. The build treats that part as a motor.
     """
 
     tag: str
@@ -142,6 +145,7 @@ class DeviceRec:
     volts_keywords: dict[str, str] = field(default_factory=dict)
     unread: frozenset[str] = frozenset()
     bus: dict[str, BusPower] = field(default_factory=dict)
+    motors: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"

@@ -65,6 +65,38 @@ page = "Table 430.72(B)(2), viewer page 403, printed page 70-400"
 retrieved = 2026-12-04
 url = "https://link.nfpa.org/free-access"
 
+[sources.nec-430-250]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 430.250, viewer page 415, printed page 70-412"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-430-248]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 430.248, viewer page 414, printed page 70-411"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-430-247]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 430.247, viewer page 413, printed page 70-410"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-430-32]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "430.32(A)(1), viewer page 396, printed page 70-393"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
 # Table 310.16: the ampacity of insulated conductors, in amperes, at an ambient
 # temperature of 30 °C. `temperature` is the conductor's temperature rating in
 # °C, the column of the table. The 2026 edition gives 16 AWG copper a row, and
@@ -325,4 +357,248 @@ rows = [
     ["primary and secondary", "primary", 0, inf, 250, "nec-450-5-b"],
     ["primary and secondary", "secondary", 9, inf, 125, "nec-450-5-b"],
     ["primary and secondary", "secondary", 0, 9, 167, "nec-450-5-b"],
+]
+
+# Tables 430.250 and 430.248: the full-load current of an AC motor, in amperes,
+# by its horsepower and its rated voltage. `phases` is 3 for Table 430.250
+# (induction motors, squirrel cage and wound rotor) and 1 for Table 430.248.
+# `hp` is written as the table prints it, such as "1/2" or "7-1/2". `volts` is
+# the voltage of the table's column. Both tables were first read from the 2023
+# edition, and every cell matches 2026. A cell that the table leaves blank has
+# no row. Table 430.250 goes on to 500 hp and has a 2300 V column and rows for
+# synchronous motors. None of those are entered.
+[motor_current]
+columns = ["phases", "hp", "volts", "amps", "source"]
+rows = [
+    [3, "1/2", 115, 4.4, "nec-430-250"],
+    [3, "1/2", 200, 2.5, "nec-430-250"],
+    [3, "1/2", 208, 2.4, "nec-430-250"],
+    [3, "1/2", 230, 2.2, "nec-430-250"],
+    [3, "1/2", 460, 1.1, "nec-430-250"],
+    [3, "1/2", 575, 0.9, "nec-430-250"],
+    [3, "3/4", 115, 6.4, "nec-430-250"],
+    [3, "3/4", 200, 3.7, "nec-430-250"],
+    [3, "3/4", 208, 3.5, "nec-430-250"],
+    [3, "3/4", 230, 3.2, "nec-430-250"],
+    [3, "3/4", 460, 1.6, "nec-430-250"],
+    [3, "3/4", 575, 1.3, "nec-430-250"],
+    [3, "1", 115, 8.4, "nec-430-250"],
+    [3, "1", 200, 4.8, "nec-430-250"],
+    [3, "1", 208, 4.6, "nec-430-250"],
+    [3, "1", 230, 4.2, "nec-430-250"],
+    [3, "1", 460, 2.1, "nec-430-250"],
+    [3, "1", 575, 1.7, "nec-430-250"],
+    [3, "1-1/2", 115, 12.0, "nec-430-250"],
+    [3, "1-1/2", 200, 6.9, "nec-430-250"],
+    [3, "1-1/2", 208, 6.6, "nec-430-250"],
+    [3, "1-1/2", 230, 6.0, "nec-430-250"],
+    [3, "1-1/2", 460, 3.0, "nec-430-250"],
+    [3, "1-1/2", 575, 2.4, "nec-430-250"],
+    [3, "2", 115, 13.6, "nec-430-250"],
+    [3, "2", 200, 7.8, "nec-430-250"],
+    [3, "2", 208, 7.5, "nec-430-250"],
+    [3, "2", 230, 6.8, "nec-430-250"],
+    [3, "2", 460, 3.4, "nec-430-250"],
+    [3, "2", 575, 2.7, "nec-430-250"],
+    [3, "3", 200, 11.0, "nec-430-250"],
+    [3, "3", 208, 10.6, "nec-430-250"],
+    [3, "3", 230, 9.6, "nec-430-250"],
+    [3, "3", 460, 4.8, "nec-430-250"],
+    [3, "3", 575, 3.9, "nec-430-250"],
+    [3, "5", 200, 17.5, "nec-430-250"],
+    [3, "5", 208, 16.7, "nec-430-250"],
+    [3, "5", 230, 15.2, "nec-430-250"],
+    [3, "5", 460, 7.6, "nec-430-250"],
+    [3, "5", 575, 6.1, "nec-430-250"],
+    [3, "7-1/2", 200, 25.3, "nec-430-250"],
+    [3, "7-1/2", 208, 24.2, "nec-430-250"],
+    [3, "7-1/2", 230, 22, "nec-430-250"],
+    [3, "7-1/2", 460, 11, "nec-430-250"],
+    [3, "7-1/2", 575, 9, "nec-430-250"],
+    [3, "10", 200, 32.2, "nec-430-250"],
+    [3, "10", 208, 30.8, "nec-430-250"],
+    [3, "10", 230, 28, "nec-430-250"],
+    [3, "10", 460, 14, "nec-430-250"],
+    [3, "10", 575, 11, "nec-430-250"],
+    [3, "15", 200, 48.3, "nec-430-250"],
+    [3, "15", 208, 46.2, "nec-430-250"],
+    [3, "15", 230, 42, "nec-430-250"],
+    [3, "15", 460, 21, "nec-430-250"],
+    [3, "15", 575, 17, "nec-430-250"],
+    [3, "20", 200, 62.1, "nec-430-250"],
+    [3, "20", 208, 59.4, "nec-430-250"],
+    [3, "20", 230, 54, "nec-430-250"],
+    [3, "20", 460, 27, "nec-430-250"],
+    [3, "20", 575, 22, "nec-430-250"],
+    [3, "25", 200, 78.2, "nec-430-250"],
+    [3, "25", 208, 74.8, "nec-430-250"],
+    [3, "25", 230, 68, "nec-430-250"],
+    [3, "25", 460, 34, "nec-430-250"],
+    [3, "25", 575, 27, "nec-430-250"],
+    [3, "30", 200, 92, "nec-430-250"],
+    [3, "30", 208, 88, "nec-430-250"],
+    [3, "30", 230, 80, "nec-430-250"],
+    [3, "30", 460, 40, "nec-430-250"],
+    [3, "30", 575, 32, "nec-430-250"],
+    [3, "40", 200, 120, "nec-430-250"],
+    [3, "40", 208, 114, "nec-430-250"],
+    [3, "40", 230, 104, "nec-430-250"],
+    [3, "40", 460, 52, "nec-430-250"],
+    [3, "40", 575, 41, "nec-430-250"],
+    [3, "50", 200, 150, "nec-430-250"],
+    [3, "50", 208, 143, "nec-430-250"],
+    [3, "50", 230, 130, "nec-430-250"],
+    [3, "50", 460, 65, "nec-430-250"],
+    [3, "50", 575, 52, "nec-430-250"],
+    [1, "1/6", 115, 4.4, "nec-430-248"],
+    [1, "1/6", 200, 2.5, "nec-430-248"],
+    [1, "1/6", 208, 2.4, "nec-430-248"],
+    [1, "1/6", 230, 2.2, "nec-430-248"],
+    [1, "1/4", 115, 5.8, "nec-430-248"],
+    [1, "1/4", 200, 3.3, "nec-430-248"],
+    [1, "1/4", 208, 3.2, "nec-430-248"],
+    [1, "1/4", 230, 2.9, "nec-430-248"],
+    [1, "1/3", 115, 7.2, "nec-430-248"],
+    [1, "1/3", 200, 4.1, "nec-430-248"],
+    [1, "1/3", 208, 4.0, "nec-430-248"],
+    [1, "1/3", 230, 3.6, "nec-430-248"],
+    [1, "1/2", 115, 9.8, "nec-430-248"],
+    [1, "1/2", 200, 5.6, "nec-430-248"],
+    [1, "1/2", 208, 5.4, "nec-430-248"],
+    [1, "1/2", 230, 4.9, "nec-430-248"],
+    [1, "3/4", 115, 13.8, "nec-430-248"],
+    [1, "3/4", 200, 7.9, "nec-430-248"],
+    [1, "3/4", 208, 7.6, "nec-430-248"],
+    [1, "3/4", 230, 6.9, "nec-430-248"],
+    [1, "1", 115, 16, "nec-430-248"],
+    [1, "1", 200, 9.2, "nec-430-248"],
+    [1, "1", 208, 8.8, "nec-430-248"],
+    [1, "1", 230, 8.0, "nec-430-248"],
+    [1, "1-1/2", 115, 20, "nec-430-248"],
+    [1, "1-1/2", 200, 11.5, "nec-430-248"],
+    [1, "1-1/2", 208, 11.0, "nec-430-248"],
+    [1, "1-1/2", 230, 10, "nec-430-248"],
+    [1, "2", 115, 24, "nec-430-248"],
+    [1, "2", 200, 13.8, "nec-430-248"],
+    [1, "2", 208, 13.2, "nec-430-248"],
+    [1, "2", 230, 12, "nec-430-248"],
+    [1, "3", 115, 34, "nec-430-248"],
+    [1, "3", 200, 19.6, "nec-430-248"],
+    [1, "3", 208, 18.7, "nec-430-248"],
+    [1, "3", 230, 17, "nec-430-248"],
+    [1, "5", 115, 56, "nec-430-248"],
+    [1, "5", 200, 32.2, "nec-430-248"],
+    [1, "5", 208, 30.8, "nec-430-248"],
+    [1, "5", 230, 28, "nec-430-248"],
+    [1, "7-1/2", 115, 80, "nec-430-248"],
+    [1, "7-1/2", 200, 46.0, "nec-430-248"],
+    [1, "7-1/2", 208, 44.0, "nec-430-248"],
+    [1, "7-1/2", 230, 40, "nec-430-248"],
+    [1, "10", 115, 100, "nec-430-248"],
+    [1, "10", 200, 57.5, "nec-430-248"],
+    [1, "10", 208, 55.0, "nec-430-248"],
+    [1, "10", 230, 50, "nec-430-248"],
+]
+
+# The rated motor voltages that each column of Tables 430.250 and 430.248
+# covers, as the headings of the tables give them: the 115 V column covers
+# 110 V to 120 V, 230 V covers 220 V to 240 V, and on Table 430.250, 460 V
+# covers 440 V to 480 V and 575 V covers 550 V to 600 V. The 200 V and 208 V
+# columns are columns of their own, so each covers its own voltage only.
+[motor_columns]
+columns = ["phases", "volts", "from", "up_to", "source"]
+rows = [
+    [3, 115, 110, 120, "nec-430-250"],
+    [3, 200, 200, 200, "nec-430-250"],
+    [3, 208, 208, 208, "nec-430-250"],
+    [3, 230, 220, 240, "nec-430-250"],
+    [3, 460, 440, 480, "nec-430-250"],
+    [3, 575, 550, 600, "nec-430-250"],
+    [1, 115, 110, 120, "nec-430-248"],
+    [1, 200, 200, 200, "nec-430-248"],
+    [1, 208, 208, 208, "nec-430-248"],
+    [1, 230, 220, 240, "nec-430-248"],
+]
+
+# Table 430.247: the full-load current of a DC motor, in amperes, by its
+# horsepower and its rated armature voltage. The table says that these are
+# average DC values. It was read from the 2026 edition only, and no other copy
+# was checked. It goes on to 200 hp at 240 V, 500 V and 550 V, and those rows
+# are not entered. No calculation reads this table yet.
+[dc_motor_current]
+columns = ["hp", "volts", "amps", "source"]
+rows = [
+    ["1/4", 90, 4.0, "nec-430-247"],
+    ["1/4", 120, 3.1, "nec-430-247"],
+    ["1/4", 180, 2.0, "nec-430-247"],
+    ["1/4", 240, 1.6, "nec-430-247"],
+    ["1/3", 90, 5.2, "nec-430-247"],
+    ["1/3", 120, 4.1, "nec-430-247"],
+    ["1/3", 180, 2.6, "nec-430-247"],
+    ["1/3", 240, 2.0, "nec-430-247"],
+    ["1/2", 90, 6.8, "nec-430-247"],
+    ["1/2", 120, 5.4, "nec-430-247"],
+    ["1/2", 180, 3.4, "nec-430-247"],
+    ["1/2", 240, 2.7, "nec-430-247"],
+    ["3/4", 90, 9.6, "nec-430-247"],
+    ["3/4", 120, 7.6, "nec-430-247"],
+    ["3/4", 180, 4.8, "nec-430-247"],
+    ["3/4", 240, 3.8, "nec-430-247"],
+    ["1", 90, 12.2, "nec-430-247"],
+    ["1", 120, 9.5, "nec-430-247"],
+    ["1", 180, 6.1, "nec-430-247"],
+    ["1", 240, 4.7, "nec-430-247"],
+    ["1-1/2", 120, 13.2, "nec-430-247"],
+    ["1-1/2", 180, 8.3, "nec-430-247"],
+    ["1-1/2", 240, 6.6, "nec-430-247"],
+    ["2", 120, 17, "nec-430-247"],
+    ["2", 180, 10.8, "nec-430-247"],
+    ["2", 240, 8.5, "nec-430-247"],
+    ["3", 120, 25, "nec-430-247"],
+    ["3", 180, 16, "nec-430-247"],
+    ["3", 240, 12.2, "nec-430-247"],
+    ["5", 120, 40, "nec-430-247"],
+    ["5", 180, 27, "nec-430-247"],
+    ["5", 240, 20, "nec-430-247"],
+    ["7-1/2", 120, 58, "nec-430-247"],
+    ["7-1/2", 240, 29, "nec-430-247"],
+    ["7-1/2", 500, 13.6, "nec-430-247"],
+    ["7-1/2", 550, 12.2, "nec-430-247"],
+    ["10", 120, 76, "nec-430-247"],
+    ["10", 240, 38, "nec-430-247"],
+    ["10", 500, 18, "nec-430-247"],
+    ["10", 550, 16, "nec-430-247"],
+    ["15", 240, 55, "nec-430-247"],
+    ["15", 500, 27, "nec-430-247"],
+    ["15", 550, 24, "nec-430-247"],
+    ["20", 240, 72, "nec-430-247"],
+    ["20", 500, 34, "nec-430-247"],
+    ["20", 550, 31, "nec-430-247"],
+    ["25", 240, 89, "nec-430-247"],
+    ["25", 500, 43, "nec-430-247"],
+    ["25", 550, 38, "nec-430-247"],
+    ["30", 240, 106, "nec-430-247"],
+    ["30", 500, 51, "nec-430-247"],
+    ["30", 550, 46, "nec-430-247"],
+    ["40", 240, 140, "nec-430-247"],
+    ["40", 500, 67, "nec-430-247"],
+    ["40", 550, 61, "nec-430-247"],
+    ["50", 240, 173, "nec-430-247"],
+    ["50", 500, 83, "nec-430-247"],
+    ["50", 550, 75, "nec-430-247"],
+]
+
+# 430.32(A)(1): the most that a separate overload device of a continuous-duty
+# motor over 1 hp may trip at, or be rated at, as a percent of the motor's
+# nameplate full-load current. `motor` names the row as the section words it.
+# The 2023 and 2026 editions give the same numbers. Where the overload device
+# does not carry the motor's full current, as in wye-delta starting, the
+# percent applies to the current that it does carry. 430.32(C) allows a higher
+# setting when these do not let the motor start. It is not entered.
+[overload_max]
+columns = ["motor", "percent", "source"]
+rows = [
+    ["service factor 1.15 or more", 125, "nec-430-32"],
+    ["temperature rise 40 °C or less", 125, "nec-430-32"],
+    ["all others", 115, "nec-430-32"],
 ]

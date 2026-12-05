@@ -429,7 +429,10 @@ class Device:
     it describes: `takes = {"fla": ("draw", "windings")}` on a motor. The
     kind is "draw", "rating" or "size" for a number, and "volts" for
     `volts=`. A "draw" or a "size" describes one part. A motor's `hp=` is
-    a "size", and no total counts it. Any other keyword is a
+    a "size", and no total counts it. The build treats each part that
+    `hp=` describes as a motor. `amps=` may also be a "setting" of one
+    part: the currents that an overload relay can be set to, as one
+    number or a tuple of two, such as `amps=(2.5, 4)`. Any other keyword is a
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
@@ -456,7 +459,7 @@ class Device:
     ma: float | None = None
     hp: float | None = None
     fla: float | None = None
-    amps: float | None = None
+    amps: float | tuple[float, float] | None = None
     volts: str | None = None
     tolerance: float | tuple[float, float] | None = None
 
@@ -508,7 +511,7 @@ class Device:
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
         self._read = {
-            name: parse(name, given)
+            name: parse(name, given, cls.takes[name][0])
             for name in cls.takes
             if (given := self.option(name)) is not None
         }
@@ -564,6 +567,12 @@ class Device:
                 if kind == "volts" and isinstance(self._read.get(name), Wrong)
             ),
             bus=_bus_power(self, buses, hosts, at),
+            motors=tuple(
+                part
+                for name, (kind, *on) in cls.takes.items()
+                if name == "hp" and kind == "size"
+                for part in on
+            ),
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -1236,13 +1245,16 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
             )
         kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
+        if name == "amps":
+            # An overload relay's amps= is the range of currents that it can be set to.
+            kinds += ("setting",)
         shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
         if not shaped or not all(isinstance(part, str) for part in entry[1:]):
             raise TypeError(
                 f"{cls.__name__}.takes: write {name!r} as "
                 f'({_or([repr(k) for k in kinds])}, "part", ...).'
             )
-        if entry[0] in ("draw", "size") and len(entry) != 2:
+        if entry[0] in ("draw", "size", "setting") and len(entry) != 2:
             # A draw summed over several parts can't be split among them (#124).
             raise TypeError(
                 f"{cls.__name__}.takes: a {entry[0]} describes one part, "
@@ -1512,12 +1524,18 @@ def _assemble(
                     f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
                 )
     own = {f.name for f in fields(cls)}
-    for keyword, (_, *on) in cls.takes.items():
+    for keyword, (kind, *on) in cls.takes.items():
         for name in on:
             if name not in parts:
                 raise TypeError(
                     f"{cls.__name__}.takes: {keyword!r} names {name!r}, "
                     f"which is not a part of {cls.__name__}."
+                )
+            if kind == "setting" and not isinstance(parts[name], Through):
+                # The motor checks walk from the load side of a setting's poles (motors.py).
+                raise TypeError(
+                    f"{cls.__name__}.takes: {keyword!r} is a setting of {name!r}, "
+                    "and a setting describes a Through part, such as an overload's poles."
                 )
     for name, jumper in jumpers.items():
         for end in jumper.ends:
