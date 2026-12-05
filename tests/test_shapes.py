@@ -2,10 +2,15 @@
 
 The generator combines a block's source, an item of a row, the item's
 place in the row's body and the number of lines. The named shapes below it
-are drawings that reviews of the layout found wrong. The layout itself
-raises `Short` when it would draw a short. A drawing with an error finding
-must still lay out with no short, so that the user sees the findings on
-the sheet.
+are drawings that reviews of the layout found wrong. After them come
+drawings that `random_shapes.py` composes from a seed. The layout itself
+raises `Short` when it would draw a short. `oracle.py` compares each sheet
+with the points that the built project has the pins on. A drawing with an
+error finding must still lay out with no short and no false join, so that
+the user sees the findings on the sheet.
+
+The layout still draws some named shapes and seeds wrong. `CANNOT` and
+`CANNOT_SEEDS` list them, each as a strict xfail with its cause.
 """
 
 from __future__ import annotations
@@ -14,10 +19,13 @@ import itertools
 import re
 from pathlib import Path
 
+import oracle
 import pytest
 import test_ladder as ladder
+from random_shapes import random_drawing
 
 import ferrule
+from ferrule.board import Short
 from ferrule.layout import layout
 
 RAILS = """\
@@ -484,40 +492,183 @@ SHAPES = {
         "        with wire(Or(CB2, And(T3, Or(CB5, CB6))), CB7): load(MTR1)\n"
         "        load(MTR2)\n"
     ),
+    "an or of a name and a three-pole part, on one line": (
+        NAMES["X2"] + "    with power(P, ret=N1):\n        with wire(Or(X2, CB2)): load(R1)\n"
+    ),
+    "an or of a name and a three-pole part, on three lines": (
+        NAMES["X2"] + "    with power(L1, L2, L3):\n"
+        "        with wire(Or(X2, CB2)): load(MTR1)\n"
+        "        load(MTR2)\n"
+    ),
+    "an or of a name and a three-pole part, on three lines, named": (
+        NAMES["X2"] + "    with power(L1, L2, L3):\n"
+        "        with wire(Or(X2, CB2)) as Z: ...\n"
+        "    with power(Z):\n"
+        "        load(MTR1)\n"
+    ),
+    "an or of a name of three points and a one-line part": (
+        NAMES["T4"] + "    with power(L1, L2, L3):\n"
+        "        with wire(Or(T4, LS4)): load(MTR1)\n"
+        "        load(MTR2)\n"
+    ),
+    "an or of a name of three points and an and of one-line parts": (
+        NAMES["T4"] + "    with power(L1, L2, L3):\n"
+        "        with wire(Or(T4, And(LS4, LS5))): load(MTR1)\n"
+    ),
+    "an or of a name of one point and a three-pole part, from a name of three points": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as Z: ...\n"
+        "    with power(L1, L2, L3):\n"
+        "        with wire(CB2) as Z2: ...\n"
+        "    with power(Z2):\n"
+        "        with wire(Or(Z, CB3)) as Z3: ...\n"
+        "    with power(Z3):\n"
+        "        load(MTR1)\n"
+        "    with power(Z, ret=N1):\n"
+        "        load(R1)\n"
+    ),
+    "an or of names after a terminal": (
+        NAMES["X2"]
+        + NAMES["X3"]
+        + "    with power(P, ret=N1):\n        with wire(TB[1], Or(X2, X3)): load(R1)\n"
+    ),
+    "an or of an and of names and a name, after a terminal": (
+        NAMES["X2"]
+        + NAMES["X3"]
+        + "    with power(P, ret=N1):\n        with wire(LS7) as X7: load(R7)\n"
+        + "    with power(P, ret=N1):\n"
+        "        with wire(TB[1], Or(And(X2, Or(X3, LS3)), X7)) as Z1: ...\n"
+        "    with power(Z1, ret=N1): load(R1)\n"
+    ),
 }
 
-# The shapes that the layout cannot draw yet. Design §5 lists them among the limits.
-CANNOT: set[str] = set()
+
+class Pieces(AssertionError):
+    """A wire of the build is drawn as runs that do not touch."""
+
+
+# Why the layout draws a drawing wrong, with the error that the test sees. Design §5 lists
+# these causes among the known issues.
+CAUSES: dict[str, tuple[str, type[BaseException]]] = {
+    "join": (
+        "_or starts the join of each line at the track of the first branch that it draws. When"
+        " that branch ends on another point, the join and the line that leaves it touch the"
+        " branch's out pin.",
+        Short,
+    ),
+    "names after a part": (
+        "Every branch of the or starts at a name, and a part comes before the or. The first"
+        " branch starts on the part's pin.",
+        Short,
+    ),
+    "name in a header": (
+        "A line that starts at a name inside a header has no room of its own. The layout puts"
+        " it where a line of another point is.",
+        Short,
+    ),
+    "columns": (
+        "The layout cannot order its columns. _Xs calls itself until Python raises"
+        " RecursionError. The drawing has names inside headers.",
+        RecursionError,
+    ),
+    "name twice": (
+        "A name appears more than once in one header. The layout puts one wire of the build on"
+        " two runs that do not touch. The cause in the layout is not yet known.",
+        Pieces,
+    ),
+}
+
+# The shapes that the layout draws wrong, by cause. Those in the first group have an error finding.
+CANNOT = {
+    "an or of a name and a three-pole part, on one line": "join",
+    "an or of a name and a three-pole part, on three lines": "join",
+    "an or of a name and a three-pole part, on three lines, named": "join",
+    "an or of a name of three points and an and of one-line parts": "join",
+    "an or of a name of one point and a three-pole part, from a name of three points": "join",
+} | {
+    # These have no error finding.
+    "an or of names after a terminal": "names after a part",
+    "an or of an and of names and a name, after a terminal": "names after a part",
+}
+
+# How many seeded drawings the test lays out. `devtools/fuzz_layout.py` runs more.
+SEEDS = 150
+
+# The seeded drawings that the layout draws wrong, by cause. The test lays out each of them,
+# beyond `SEEDS` too. Those in the first group have an error finding.
+CANNOT_SEEDS = {
+    11: "columns",
+    13: "name in a header",
+    61: "name in a header",
+    81: "name in a header",
+    112: "columns",
+    144: "join",
+} | {
+    # These have no error finding.
+    180: "names after a part",
+    352: "names after a part",
+    640: "names after a part",
+    274: "name twice",
+    349: "name twice",
+    361: "name twice",
+    529: "name twice",
+    716: "name twice",
+    865: "name twice",
+    905: "name twice",
+}
+
+
+def _cannot(cause: str | None) -> list[pytest.MarkDecorator]:
+    """Return the strict xfail mark for *cause*, or no mark when *cause* is None."""
+    if cause is None:
+        return []
+    reason, error = CAUSES[cause]
+    return [pytest.mark.xfail(strict=True, raises=error, reason=reason)]
 
 
 def _cases() -> list[object]:
     cases: list[object] = []
     for name, text in {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}}.items():
-        marks = [pytest.mark.xfail(strict=True)] if name in CANNOT else []
-        cases.append(pytest.param(text, id=name, marks=marks))
+        cases.append(pytest.param(text, id=name, marks=_cannot(CANNOT.get(name))))
+    for seed in sorted({*range(SEEDS), *CANNOT_SEEDS}):
+        marks = _cannot(CANNOT_SEEDS.get(seed))
+        cases.append(pytest.param(random_drawing(seed), id=f"seed {seed}", marks=marks))
     return cases
 
 
-@pytest.mark.parametrize("text", _cases())
-def test_the_shape_lays_out_with_no_short_and_no_loose_end(tmp_path: Path, text: str) -> None:
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
+def check(path: Path) -> None:
+    """Lay out the drawing file at *path* and assert everything that must hold of its sheets."""
     built = ferrule.build(ferrule.record(path))
     # A drawing with an error finding must still lay out with no short, so that the user sees
     # the findings on the sheet. Its lines may end in the air where the build left a pin open.
     placements = layout(built)
     probe = (built, placements)
     ladder.test_the_sheet_never_draws_a_short(probe)
-    if any(f.level == "error" for f in built.findings):
+    clean = not any(f.level == "error" for f in built.findings)
+    for plan in placements.sheets:
+        # With an error finding, the build leaves some pins open, and no line reaches them.
+        found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
+        assert found == [], plan.number
+    ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
+    if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)
     ladder.test_no_line_crosses_a_text(probe)
     ladder.test_no_text_covers_another_text_or_another_part(probe)
     ladder.test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(probe)
-    ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
     ladder.test_a_level_line_hops_over_each_upright_line_that_it_crosses(probe)
     for wire, lines in ladder.pieces(built).items():
-        assert ladder.one_piece(lines), f"{wire} is drawn in more than one piece"
+        if not ladder.one_piece(lines):
+            raise Pieces(f"{wire} is drawn in more than one piece")
+
+
+@pytest.mark.parametrize("text", _cases())
+def test_the_shape_lays_out_with_no_short_no_false_join_and_no_loose_end(
+    tmp_path: Path, text: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    check(path)
 
 
 def test_the_generator_makes_a_few_hundred_drawings() -> None:
