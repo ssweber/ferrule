@@ -770,7 +770,7 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 
 ### Drawing
 
-Layout is derived from the rows, never from coordinates in the code. The look follows SkyCAD, which drew Tumbler, with simple symbols:
+Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). The default style follows SkyCAD, which drew Tumbler, with simple symbols:
 
 - **Zone grid.** The border carries rows A–K and columns 1–14. Every reference is sheet-row-column, `(8-E-2)`.
 - **Off-page arrows** show the point's Python name, its number and where it continues: `CALL_HEAT 15 ▸ (8-E-2)`, and at the other end `15 ◂ (6-F-11)`.
@@ -1315,3 +1315,33 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A pin that is both a Return and a Source, when only a pin tied to it is under `ret=`. The build can report a false `ret-two-points`. No catalog type has such a pin.
 - A coil in one block and its mounted suppressor in another, each block with its own `ret=`. If nothing else connects either Return pin, the build reports a false `ret-two-points`. Should `ret=` compare its points after the joins are settled? Two Source pins that a device joins do not have this problem, because they are one point (#111).
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
+- Drawing gaps (milestone 6). The Tumbler PDF and four other published packages show things that ferrule does not draw yet. Sam looked at the four packages, and they are not in the repo. The items are sorted by the data that each one needs, so the cost shows. Each has a proposed call, and Sam marks each one build or punt (#126).
+  - **The recorder has the data, and the built project must carry it.** No new syntax. Today the built project drops each part's `symbol=`, a device's `leads=` and the cables, and it has no sheet list.
+    - A sheet list in the built project, with sheet numbers and the blocks on each, so that cross-references and off-page arrows can point at a block. Today only `BuiltWire.sheet` holds a sheet title.
+    - An off-page arrow on a point that continues on another sheet and has no `as` name. The arrow shows the point's number and the sheet where it continues. The §5 bullet on off-page arrows covers named points only.
+    - BOM usage: the tags that use each part. The built project already has these, in each `BuiltDevice`'s `tag` and `part`.
+    - A legend of the symbols and potentials that the drawing uses, and the factory lead colours (`leads=`).
+    - Ratings and pin labels printed at a symbol, chosen by the part's `symbol=` in the symbol set.
+    - A cable list, from the cables and their `ends=` (#101).
+    - A dashed box for each run of one location along a row. This amends #60's "dashed box per location" and the §5 field wiring bullet, because one row can pass from one location to another and back.
+  - **Needs another planned feature first.**
+    - Every contact of a relay or contactor listed at its coil, with spares. A device with several coils needs the state table (#41) to know which coil moves which contacts. The same table gives a selector's position chart.
+    - Conductor colours by potential (§6) and wire gauge (§7), and then the option for how they show: as text on the wire, as line colour, or not at all.
+    - The side of a strip that each wire lands on, for the strip table in §5. A rail has no location, and a distribution bank in the main panel has both ends in one location, so the locations alone don't pick a side.
+    - Sheet-line wire numbers, which `Project(..., numbering="sheet-line")` already names (#67, #73) and §10 says are not built.
+  - **Decide later. Each needs syntax or a ruling from Sam.**
+    - Title-block fields: company, project number, drawn and approved by. #73 puts title-block data in the drawing file's `Project(...)`. Only the company fields, which a public repo may not want, might move to a file outside it, and that would amend #73. Revisions come from `ferrule issue "Rev B"` (#59).
+    - BOM maker and description from a catalog row. The data files hold ratings only, and §12 already asks how the parts list shows a part with no catalog entry.
+    - Numbered notes that point at a device or row, and a list of general notes.
+    - The sheet of each `.pin()`. The recorder keeps `.pin()` calls outside any sheet, so this needs a ruling on whether a `.pin()` written inside a `with Sheet` block belongs to that sheet.
+    - A tag for each channel of a module, such as R5 to R8 on the four relays of one RS4N-DE, and a label on one contact of a device. Each needs a naming rule.
+    - Future or by-others devices, drawn but not supplied, and left off the BOM.
+    - The name of the location that each sheet shows, in the title block, and cable length.
+    - Terminals with several levels (1.1, 1.2, 1.3), and terminal diagrams with cable bars. They wait on §12 Terminal strips (#87).
+    - Other reference formats, such as line numbers down the margin or the sheet alone. #60 chose sheet-row-column and rejected line numbers, so an option for either would amend #60.
+    - Two tags for one device, such as one in the schematic and one on the layout.
+    - Where row descriptions sit, right of the row (Tumbler) or left.
+  - **Out.** Panel layouts and DIN-rail pictorials are out of scope (§1). These are out unless a real drawing needs them:
+    - connector face views;
+    - DIP switch charts;
+    - horizontal (IEC) rails and point-to-point drawings.
