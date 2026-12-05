@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import math
 from typing import assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
 from ferrule.capacity import GroupCurrents, group_currents
-from ferrule.checks._common import joined
-from ferrule.findings import Finding, Frame, Level, Where, finding, site
+from ferrule.checks._common import amps_text, joined, load_level, rating_at, share_text
+from ferrule.findings import Finding, Level, finding, site
 from ferrule.project import Element, part_name, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
 from ferrule.resolve import Model
 from ferrule.totals import SupplyTotal, supply_totals
-
-MARGIN = 0.8
-"""Above this share of a rating is a warning. A part sized at 1.25 times its load carries 80 %."""
 
 
 def capacity(model: Model) -> list[Finding]:
@@ -39,7 +35,7 @@ def capacity(model: Model) -> list[Finding]:
         match group.per_point:
             case BuiltLimit() as per_point:
                 for current in group.currents:
-                    level = _level(current.amps, per_point.amps)
+                    level = load_level(current.amps, per_point.amps)
                     if level is not None:
                         found.append(_point(group, current, per_point, level, rows))
             case Unusable(reason=reason):
@@ -51,7 +47,7 @@ def capacity(model: Model) -> list[Finding]:
         match group.per_common:
             case BuiltLimit() as per_common:
                 if group.common is not None:
-                    level = _level(group.common.amps, per_common.amps)
+                    level = load_level(group.common.amps, per_common.amps)
                     if level is not None:
                         found.append(_common(group, group.common, per_common, level))
             case Unusable(reason=reason):
@@ -65,7 +61,7 @@ def capacity(model: Model) -> list[Finding]:
             continue
         match total.limit:
             case int() | float() as limit:
-                level = _level(total.total, limit)
+                level = load_level(total.total, limit)
                 if level is not None:
                     found.append(_supply(total, total.rating, limit, level))
             case Unusable() if isinstance(total.rating.quantity, Ambiguous):
@@ -78,27 +74,6 @@ def capacity(model: Model) -> list[Finding]:
             case other:
                 assert_never(other)
     return found
-
-
-def _level(amps: float, rating: float) -> Level | None:
-    """Return "error" over *rating*, "warning" above 80 % of it, and None otherwise.
-
-    A sum such as 6 × 0.1 A may differ from 0.6 A in its last bit, so a
-    current that is close to a bound counts as on it.
-    """
-    if amps > rating and not math.isclose(amps, rating):
-        return "error"
-    if amps > MARGIN * rating and not math.isclose(amps, MARGIN * rating):
-        return "warning"
-    return None
-
-
-def _amps(amps: float, unit: str = "A") -> str:
-    return f"{round(amps, 4):g} {unit}"
-
-
-def _share(amps: float, rating: float) -> str:
-    return f"{round(100 * amps / rating):g}%"
 
 
 def _loads(group: GroupCurrents, current: BuiltCurrent) -> str:
@@ -120,13 +95,13 @@ def _point(
     text = part_name(rec.tag, part)
     used = next((el for el in rows if el.device is rec and el.part == part), None)
     loads = _loads(group, current)
-    carries = f"{text} carries {_amps(current.amps)} to {loads}"
-    per = f"{_amps(rating.amps)} per point"
+    carries = f"{text} carries {amps_text(current.amps)} to {loads}"
+    per = f"{amps_text(rating.amps)} per point"
     if level == "error":
         label = f"{carries}, over its rating of {per}"
         hint = f"drive {loads} through an interposing relay"
     else:
-        label = f"{carries}, {_share(current.amps, rating.amps)} of its rating of {per}"
+        label = f"{carries}, {share_text(current.amps, rating.amps)} of its rating of {per}"
         hint = f"drive {loads} through an interposing relay to stay under 80% of the rating"
     if used is None:
         at = site(rec.where, label)
@@ -140,12 +115,12 @@ def _common(
 ) -> Finding:
     """Return the finding for the common of *group*, at the device's declaration."""
     rec = group.rec
-    carries = f"{py_name(rec.tag)}'s {group.name} carry {_amps(current.amps)} together"
-    per = f"{_amps(rating.amps)} per common"
+    carries = f"{py_name(rec.tag)}'s {group.name} carry {amps_text(current.amps)} together"
+    per = f"{amps_text(rating.amps)} per common"
     if level == "error":
         label = f"{carries}, over their rating of {per}"
     else:
-        label = f"{carries}, {_share(current.amps, rating.amps)} of their rating of {per}"
+        label = f"{carries}, {share_text(current.amps, rating.amps)} of their rating of {per}"
     hint = "move a load to an output on another common, or drive loads through interposing relays"
     return finding("common-current", site(rec.where, label), hint=hint, level=level)
 
@@ -180,17 +155,17 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     written, unit = _written(rating)
     scale = written / limit
     loads = joined([x.text for x in total.counted.values()])
-    carries = f"{tag} supplies {_amps(total.total * scale, unit)} to {loads}"
-    of = f"its rating of {_amps(written, unit)}"
+    carries = f"{tag} supplies {amps_text(total.total * scale, unit)} to {loads}"
+    of = f"its rating of {amps_text(written, unit)}"
     if level == "error":
         label = f"{carries}, over {of}"
     else:
-        label = f"{carries}, {_share(total.total, limit)} of {of}"
+        label = f"{carries}, {share_text(total.total, limit)} of {of}"
     hint = f"use a {tag} with a larger rating, or move loads off {tag}"
     if level == "warning":
         hint += " to stay under 80% of the rating"
     code = f"supply-{'va' if total.unit == 'VA' else 'current'}"
-    return finding(code, _at(rating, label), hint=hint, level=level)
+    return finding(code, rating_at(rating, label), hint=hint, level=level)
 
 
 def _unchecked(total: SupplyTotal, rating: Value, reason: str) -> Finding:
@@ -201,7 +176,7 @@ def _unchecked(total: SupplyTotal, rating: Value, reason: str) -> Finding:
         hint = f"give {tag} one voltage"
     else:
         hint = f"state {tag}'s rating in {'VA or amps' if total.unit == 'VA' else 'amps or watts'}"
-    return finding("rating-value", _at(rating, label), hint=hint)
+    return finding("rating-value", rating_at(rating, label), hint=hint)
 
 
 def _unusable_limit(group: GroupCurrents, each: str, reason: str) -> Finding:
@@ -210,8 +185,3 @@ def _unusable_limit(group: GroupCurrents, each: str, reason: str) -> Finding:
     label = f"the build can't check {tag}'s {group.name} per {each}: {reason}"
     hint = f"state the rating per {each} in amps, such as per_{each}=Amps(0.5)"
     return finding("rating-value", site(group.rec.where, label), hint=hint)
-
-
-def _at(rating: Value, label: str) -> Frame:
-    token = f"{rating.keyword}=" if rating.keyword is not None else ""
-    return site(Where(rating.file, rating.line), label, token)

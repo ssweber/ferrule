@@ -50,6 +50,7 @@ from ferrule.checks.points import (
     shared_minus,
     two_sources,
 )
+from ferrule.checks.protection import protection_current, wire_gauge
 from ferrule.checks.references import reference_supply
 from ferrule.checks.sheets import block_sheet, sheet_clash
 from ferrule.checks.strips import (
@@ -110,6 +111,8 @@ CHECKS: tuple[Check, ...] = (
     reference_supply,
     volts_mismatch,
     capacity,
+    protection_current,
+    wire_gauge,
     unguarded,
     contactors_both_on,
     device_unused,

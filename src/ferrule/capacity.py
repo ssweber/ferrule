@@ -207,16 +207,63 @@ def group_currents(model: Model) -> list[GroupCurrents]:
     return model.currents
 
 
-def _group_currents(model: Model) -> list[GroupCurrents]:
+@dataclass(frozen=True)
+class Reach:
+    """What a walk downstream reads: the poles' direction, the source points and the loads.
+
+    `sources` holds the index of each point that a rail or a supply output
+    is on. `on` maps a point's index to the loads that draw current from it.
+    `drawn` lists each load with a known current or draw, the points that
+    its draw flows through, and why it is listed when the walk reaches one
+    of those points but does not count it.
+    """
+
+    flow: _Flow
+    sources: set[int]
+    on: dict[int, list[LoadVolts]]
+    drawn: list[tuple[LoadVolts, set[int], str]]
+
+    def walk(self, starts: set[int], blocked: set[tuple[int, int]] | None = None) -> set[int]:
+        """Return the points that the walk reaches from *starts*, *starts* included.
+
+        The walk never crosses from a point to the next one when *blocked*
+        holds the pair.
+        """
+        queue = sorted(starts - self.sources)
+        seen = set(queue)
+        for at in queue:
+            for nxt in sorted(self.flow.after.get(at, ())):
+                if nxt not in seen and nxt not in self.sources and (at, nxt) not in (blocked or ()):
+                    seen.add(nxt)
+                    queue.append(nxt)
+        return seen
+
+    def fed(self, seen: set[int]) -> tuple[list[LoadVolts], list[str]]:
+        """Return the loads that draw current from the points in *seen*, and what is not counted.
+
+        What is not counted is each pole that no row passes on one of the
+        points, and each load with a known draw that the walk reaches and
+        does not count.
+        """
+        fed = list({id(x): x for p in sorted(seen) for x in self.on.get(p, ())}.values())
+        # Every load with a known draw that the walk reaches is counted or listed.
+        skipped = {
+            why
+            for load, points, why in self.drawn
+            if points & seen and all(load is not x for x in fed)
+        }
+        poles = {t for p in seen for t in self.flow.unpassed.get(p, ())}
+        return fed, sorted(poles | skipped)
+
+
+def reach(model: Model) -> Reach:
+    """Return what a walk downstream in *model* reads."""
     col = model.collected
-    flow = _flow(model)
     # A rail or a supply output feeds its own loads, so the walk never enters its point.
     sources = {p.index for p in model.points if p.sources}
     # The loads that draw current from each point, by the point's index.
     on: dict[int, list[LoadVolts]] = {}
-    # Each load with a known current or draw, the points that its draw flows through,
-    # and why it is listed when the walk reaches one of those points but does not count it.
-    # Its draw flows through its current pins and its Return pins, or else all its pins.
+    # Each load's draw flows through its current pins and its Return pins, or else all its pins.
     drawn: list[tuple[LoadVolts, set[int], str]] = []
     for load in voltages(model).loads:
         if load.carrier is None:
@@ -237,6 +284,12 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
         points = {model.point_of[n] for n in nodes if n in model.point_of}
         why = "only its Return is on this point" if pins else "no pin to count its draw through"
         drawn.append((load, points, f"{load_text(load)}: {why}"))
+    return Reach(_flow(model), sources, on, drawn)
+
+
+def _group_currents(model: Model) -> list[GroupCurrents]:
+    col = model.collected
+    downstream = reach(model)
     found = []
     for rec in model.project.devices:
         for name, group in rec.groups.items():
@@ -249,22 +302,7 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
             for part in group.parts:
                 nodes = [col.pin(rec, p) for p in current_pins(rec, part)]
                 starts = {model.point_of[n] for n in nodes if n in model.point_of}
-                queue = sorted(starts - sources)
-                seen = set(queue)
-                for at in queue:
-                    for nxt in sorted(flow.after.get(at, ())):
-                        if nxt not in seen and nxt not in sources:
-                            seen.add(nxt)
-                            queue.append(nxt)
-                fed = list({id(x): x for p in sorted(seen) for x in on.get(p, ())}.values())
-                # Every load with a known draw that the walk reaches is counted or listed.
-                skipped = {
-                    why
-                    for load, points, why in drawn
-                    if points & seen and all(load is not x for x in fed)
-                }
-                poles = {t for p in seen for t in flow.unpassed.get(p, ())}
-                unseen = sorted(poles | skipped)
+                fed, unseen = downstream.fed(downstream.walk(starts))
                 currents.append(carried(part, fed, unseen))
                 every += [x for x in fed if all(x is not y for y in every)]
                 missed.update(unseen)

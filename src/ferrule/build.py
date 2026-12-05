@@ -30,6 +30,7 @@ from ferrule.built import (
     BuiltPart,
     BuiltPoint,
     BuiltProject,
+    BuiltProtection,
     BuiltRail,
     BuiltSupply,
     BuiltTerminal,
@@ -43,6 +44,14 @@ from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.project import BusPower, DeviceRec, RecordedProject
+from ferrule.protection import (
+    Protection,
+    needed_gauge,
+    point_gauges,
+    protections,
+    rating_amps,
+    standard_rating,
+)
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
 from ferrule.sheets import Drawing, built_cables
@@ -96,6 +105,8 @@ def built_project(model: Model) -> BuiltProject:
     nodes = col.nodes
     worked = voltages(model)
     fed = worked.feeds
+    guarded = protections(model)
+    gauges, _ = point_gauges(model)
     points = [
         BuiltPoint(
             id=p.id,
@@ -108,6 +119,8 @@ def built_project(model: Model) -> BuiltProject:
             as_names=p.as_names,
             supplies=tuple(sorted({f.name for f in fed.get(p.index, ())})),
             volts=point_voltage(fed.get(p.index, frozenset())),
+            protection=tuple(sorted({g.rec.tag for g in guarded if p.index in g.points})),
+            gauge=_gauge(gauges.get(p.index, [])),
         )
         for p in model.points
     ]
@@ -233,11 +246,38 @@ def built_project(model: Model) -> BuiltProject:
             )
             for t in supply_totals(model)
         ],
+        protections=[_protection(model, g) for g in guarded],
         spares=model.spares,
         terminals=terminals,
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         strips=drawing.strips(),
+    )
+
+
+def _gauge(entries: list[tuple[str, str]]) -> str | None:
+    """Return the size that the lock entries of one point set, or None when they set none or differ."""
+    sizes = {size for _, size in entries}
+    return sizes.pop() if len(sizes) == 1 else None
+
+
+def _protection(model: Model, found: Protection) -> BuiltProtection:
+    """Return *found* as the built project writes it."""
+    amps = rating_amps(found)
+    minimum = found.minimum
+    return BuiltProtection(
+        device=found.rec.tag,
+        part=found.part,
+        rating=amps,
+        source=None
+        if amps is None or found.rating is None
+        else f"{found.rating.file}:{found.rating.line}",
+        poles=found.poles,
+        points=tuple(p.id for p in model.points if p.index in found.points),
+        minimum=minimum,
+        fuse_rating=None if minimum is None else standard_rating(minimum, fuse=True),
+        breaker_rating=None if minimum is None else standard_rating(minimum, fuse=False),
+        gauge=None if amps is None else needed_gauge(amps),
     )
 
 

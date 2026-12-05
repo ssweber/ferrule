@@ -23,6 +23,11 @@ without the other.
 A `tolerances` table has the columns kind, minus, plus and source. Minus
 and plus are fractions from 0 to 1. Each kind is in one row only.
 
+In any table, an `awg` column holds a wire size as text, such as "18" or
+"1/0". `nec.toml` and `nfpa79.toml` hold the standards tables that size a
+wire and its protection. `awg_sizes()`, `protection_max()` and
+`standard_ratings()` read them.
+
 `problems(data)` lists what breaks these rules in one file. `overlaps(data)`
 lists the part numbers that are in more than one file. `ratings(part)`
 returns the ratings of one part number, whichever file holds them.
@@ -196,6 +201,8 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
                 found += _rating(n, values, seen)
             if name == "tolerances":
                 found += _tolerance(n, values, seen)
+            if "awg" in values and not _is_awg(values["awg"]):
+                found.append(f'row {n} of {name}: write awg as text, such as "18" or "1/0"')
     if name == "ratings":
         found += _inrush(seen)
     return found
@@ -418,3 +425,77 @@ def tolerance(kind: str) -> tuple[float, float]:
     if len(found) > 1:
         raise ValueError(f"tolerance {kind} is in more than one data file")
     return found[0]
+
+
+def _is_awg(size: object) -> bool:
+    """Say whether *size* is a wire size as a data file writes it: "18", or "1/0" to "4/0"."""
+    if not isinstance(size, str):
+        return False
+    if size.endswith("/0"):
+        return size[:-2] in ("1", "2", "3", "4")
+    return size.isdigit() and not size.startswith("0")
+
+
+def awg_order(size: str) -> int:
+    """Return a key that sorts wire sizes from the thinnest wire to the thickest.
+
+    "30" comes first and "4/0" last. *size* is a size as `_is_awg()` accepts it.
+    """
+    if size.endswith("/0"):
+        return 1 - int(size[:-2])
+    return int(size)
+
+
+@cache
+def awg_sizes() -> tuple[str, ...]:
+    """Return each wire size that an ampacity table lists, from the thinnest wire to the thickest."""
+    found = {
+        row["awg"]
+        for file in data_files()
+        for table in ("ampacity", "ampacity_mi_mtw")
+        if table in _parsed(file)
+        for row in rows(file, table)
+    }
+    return tuple(sorted(found, key=awg_order, reverse=True))
+
+
+@cache
+def protection_max(awg: str) -> tuple[float, Source] | None:
+    """Return the most that the protection of a copper wire of size *awg* may be rated at.
+
+    The number is in amps, from NEC 240.4(D), with its source. Return None
+    when the table has no copper row for *awg*. It covers 18 AWG to 10 AWG.
+    """
+    for row in rows("nec", "conductor_protection"):
+        if row["awg"] == awg and row["metal"] == "copper":
+            return float(row["amps"]), row["source"]
+    return None
+
+
+@cache
+def minimum_size(circuit: str, run: str) -> tuple[str, str, Source]:
+    """Return the smallest wire size for a kind of circuit and run, from NFPA 79 §12.6.
+
+    The result is the size in AWG, the section that sets it, and its source.
+    *circuit* and *run* are a row of the table, such as "control" and
+    "enclosure". A pair that the table lacks raises KeyError, because the
+    caller names a row that the data file must have.
+    """
+    for row in rows("nfpa79", "minimum_size"):
+        if row["circuit"] == circuit and row["run"] == run:
+            return row["awg"], row["section"], row["source"]
+    raise KeyError(f"nfpa79.toml has no minimum_size row for {circuit} wire in {run}")
+
+
+@cache
+def standard_ratings() -> tuple[tuple[float, bool, Source], ...]:
+    """Return each standard rating of a fuse or a breaker, from the smallest up.
+
+    Each is the rating in amps, whether it is for fuses only, and its source,
+    from NEC Table 240.6(A).
+    """
+    found = [
+        (float(row["amps"]), row["fuse_only"], row["source"])
+        for row in rows("nec", "standard_ratings")
+    ]
+    return tuple(sorted(found, key=lambda r: r[0]))

@@ -287,10 +287,15 @@ class Through(Part):
     `rating=` is what the part carries: `Amps(10)`, or `HP(5, volts="480vac")` on
     a contactor's poles. `draw=` is what the part draws for its own power,
     such as a 3-wire sensor's `Amps(0.015)`.
+
+    `protects=True` marks a part that protects the wires after it, such as
+    a fuse or the poles of a breaker. Its `rating=`, or the keyword that the
+    device type maps to it, is what it trips at (design §7, "Protection").
     """
 
     role = "Through"
     contact: ClassVar[bool] = False
+    protects: bool = False
 
     def __init__(
         self,
@@ -302,12 +307,14 @@ class Through(Part):
         guards: str | None = None,
         rating: Amps | HP | None = None,
         draw: Watts | VA | Amps | None = None,
+        protects: bool = False,
     ) -> None:
         if not _check_pins(self, poles, poles=True):
             poles = ()
         self.poles = _make_poles(_poles(poles, "Through"), confirmed)
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric
+        self.protects = protects
         super().__init__(_unique(self.poles), symbol=symbol, default=default, guards=guards)
         self._state("rating", rating, (Amps, HP))
         self._state("draw", draw, (Watts, VA, Amps))

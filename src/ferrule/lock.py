@@ -12,6 +12,12 @@ on a bank is keyed by the bank and the other end of the wire:
     "TB4 LS1:2 PLC1:X1" = "1"
     "TB2:P LS1:1" = "3"
 
+A person can also set the gauge of the wires on a point. Each gauge is keyed
+by one pin on its point, as a number is. The build writes no gauge:
+
+    [gauges]
+    "FU1:2T1" = "16 AWG"
+
 The build reads the file with `tomllib`. `write_lock()` writes it by hand,
 because the standard library has no TOML writer. When it adds entries to a
 lock that exists, it inserts the new lines at the end of their
@@ -29,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from ferrule.built import BuiltProject
+from ferrule.data import awg_sizes
 from ferrule.findings import Finding, Level, Where, finding, site
 
 LOCK_NAME = "ferrule.lock"
@@ -42,7 +49,7 @@ _HEADER = """\
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
-TABLES = ("numbers", "terminals")
+TABLES = ("numbers", "terminals", "gauges")
 _TABLE_LINE = {
     name: re.compile(rf"""\s*\[\s*(?:"{name}"|'{name}'|{name})\s*\]\s*(?:#.*)?$""")
     for name in TABLES
@@ -56,9 +63,12 @@ class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
     `numbers` are the wire numbers, and `terminals` the terminals, as
-    the strips mark them.
-    `tables` holds the line of each of the two tables.
-    `ok` is False when the file exists and the build could not read all of it.
+    the strips mark them. `gauges` maps a pin to the size of the wires on
+    its point in AWG, such as "16" for an entry "16 AWG".
+    `lines` holds the line of each number and terminal, and `gauge_lines`
+    the line of each gauge. `tables` holds the line of each table.
+    `ok` is False when the file exists and the build could not read all of
+    it, apart from `[gauges]`. Then the build adds no entry to it.
     `text` is the file's text, or "" when there is no file.
     """
 
@@ -66,19 +76,26 @@ class Lock:
     text: str = ""
     numbers: dict[str, str] = field(default_factory=dict)
     terminals: dict[str, str] = field(default_factory=dict)
+    gauges: dict[str, str] = field(default_factory=dict)
     lines: dict[str, int] = field(default_factory=dict)
+    gauge_lines: dict[str, int] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
 
     def where(self, key: str) -> Where:
-        """Return the file and line of the entry for *key*."""
+        """Return the file and line of the number or the terminal for *key*."""
         table = "terminals" if key in self.terminals else "numbers"
         return Where(_file(self), self.line(key, table))
 
+    def gauge_where(self, key: str) -> Where:
+        """Return the file and line of the gauge for *key*."""
+        return Where(_file(self), self.line(key, "gauges"))
+
     def line(self, key: str, table: str) -> int:
         """Return the line of the entry for *key*, or of its *table* when the entry has no line."""
-        return self.lines.get(key, self.tables.get(table, 0))
+        lines = self.gauge_lines if table == "gauges" else self.lines
+        return lines.get(key, self.tables.get(table, 0))
 
 
 def lock_path(drawing: str | Path) -> Path:
@@ -118,7 +135,7 @@ def read_lock(path: str | Path | None) -> Lock:
             )
         )
         return lock
-    lock.lines, top, lock.tables = _entry_lines(text)
+    lock.lines, lock.gauge_lines, top, lock.tables = _entry_lines(text)
     for key, value in _table(lock, data, "numbers", _NUMBERS_FIX).items():
         if ":" not in key:
             hint = 'key each number by a pin on its point, such as "LS1:2" = "1"'
@@ -140,8 +157,20 @@ def read_lock(path: str | Path | None) -> Lock:
         else:
             lock.terminals[key] = str(value)
     if any(f.code == "lock-value" for f in lock.findings):
-        # Adding to the file could repeat a key that the build skipped.
+        # Adding to the file could repeat a key that the build skipped. The build
+        # writes no gauge, so a mistake in [gauges] can't cause that.
         lock.ok = False
+    for key, value in _table(lock, data, "gauges", _GAUGES_FIX).items():
+        size = _gauge(value)
+        if ":" not in key:
+            hint = 'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"'
+            _not_a(lock, "gauges", key, "not a pin", hint)
+        elif size is None:
+            label = f"{value!r} is not a wire size"
+            hint = f'write the size as text in AWG, such as "{key}" = "16 AWG"'
+            _not_a(lock, "gauges", key, label, hint)
+        else:
+            lock.gauges[key] = size
     for key, value in data.items():
         hint = "remove it, or update ferrule"
         if key == "numbering":
@@ -163,6 +192,17 @@ def read_lock(path: str | Path | None) -> Lock:
 
 _NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:2" = "1"'
 _TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB4 LS1:2" = "1"'
+_GAUGES_FIX = 'write the gauges as a table: [gauges], then "LS1:2" = "16 AWG"'
+_AWG = re.compile(r"(\d+|\d/0) AWG")
+
+
+def _gauge(value: object) -> str | None:
+    """Return the size that a gauge entry such as "16 AWG" gives, or None when it gives none.
+
+    The size must be one that an ampacity table in the data files lists.
+    """
+    found = _AWG.fullmatch(value) if isinstance(value, str) else None
+    return found[1] if found and found[1] in awg_sizes() else None
 
 
 def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, Any]:
@@ -272,9 +312,17 @@ def _insert(text: str, new: dict[str, dict[str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _entry_lines(text: str) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
-    """Return the line of each key in the two tables, of each top-level key, and of each table."""
+def _entry_lines(
+    text: str,
+) -> tuple[dict[str, int], dict[str, int], dict[str, int], dict[str, int]]:
+    """Return the line of each key of the lock's tables, of each top-level key, and of each table.
+
+    The keys of numbers and terminals come first, then the keys of gauges.
+    A gauge is keyed by a pin, as a number is, so its keys have a map of
+    their own.
+    """
     keys: dict[str, int] = {}
+    gauges: dict[str, int] = {}
     top: dict[str, int] = {}
     tables: dict[str, int] = {}
     table = ""
@@ -298,11 +346,13 @@ def _entry_lines(text: str) -> tuple[dict[str, int], dict[str, int], dict[str, i
         if not found:
             continue
         key = _key_text(found)
-        if table in TABLES:
+        if table == "gauges":
+            gauges.setdefault(key, n)
+        elif table in TABLES:
             keys.setdefault(key, n)
         elif table == "":
             top.setdefault(key, n)
-    return keys, top, tables
+    return keys, gauges, top, tables
 
 
 def _key_text(found: re.Match[str]) -> str:

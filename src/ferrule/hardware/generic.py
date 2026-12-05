@@ -76,7 +76,9 @@ class Breaker(Device):
         parts = super().define()
         poles: int = self.option("poles")
         # Labels for one or two poles follow the three-pole pattern. No drawing shows them.
-        parts["poles"] = Through(*_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3)
+        parts["poles"] = Through(
+            *_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3, protects=True
+        )
         return parts
 
 
@@ -85,7 +87,7 @@ class Fuse(Device):
     """A fuse in its holder (FU1)."""
 
     takes = {"amps": ("rating", "path")}
-    path = Through("1L1", "2T1", symbol="fuse")
+    path = Through("1L1", "2T1", symbol="fuse", protects=True)
 
 
 @dataclass(kw_only=True)

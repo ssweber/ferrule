@@ -1,0 +1,166 @@
+# Tables of NFPA 79, Electrical Standard for Industrial Machinery, 2024
+# edition, entered from NFPA's free-access copy. Only the numbers are here. The
+# comments say in plain words what a table or a section says about them.
+# A size is in AWG, written as the table prints it, such as "18". Every
+# conductor here is copper.
+
+[sources.nfpa79-p45]
+publisher = "NFPA"
+title = "NFPA 79, Electrical Standard for Industrial Machinery"
+edition = "2024"
+page = "Table 12.5.1, Tables 12.5.5(a) and 12.5.5(b), 12.6.1 and 12.6.1.1, viewer page 45, printed page 79-42"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nfpa79-p46]
+publisher = "NFPA"
+title = "NFPA 79, Electrical Standard for Industrial Machinery"
+edition = "2024"
+page = "12.6.1.2 to 12.6.5, viewer page 46, printed page 79-43"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+# Table 12.5.1: the ampacity of copper conductors, in amperes, at an ambient
+# temperature of 30 °C. `temperature` is the conductor's temperature rating in
+# °C. 12.5.1 says that a conductor may not carry more than this after the
+# corrections of 12.5.5. A cell that the table leaves blank has no row. The
+# table goes on past 8 AWG, and those sizes are not entered.
+[ampacity]
+columns = ["awg", "temperature", "amps", "source"]
+rows = [
+    ["30", 75, 0.5, "nfpa79-p45"],
+    ["30", 90, 0.5, "nfpa79-p45"],
+    ["28", 75, 0.8, "nfpa79-p45"],
+    ["28", 90, 0.8, "nfpa79-p45"],
+    ["26", 75, 1, "nfpa79-p45"],
+    ["26", 90, 1, "nfpa79-p45"],
+    ["24", 60, 2, "nfpa79-p45"],
+    ["24", 75, 2, "nfpa79-p45"],
+    ["24", 90, 2, "nfpa79-p45"],
+    ["22", 60, 3, "nfpa79-p45"],
+    ["22", 75, 3, "nfpa79-p45"],
+    ["22", 90, 3, "nfpa79-p45"],
+    ["20", 60, 5, "nfpa79-p45"],
+    ["20", 75, 5, "nfpa79-p45"],
+    ["20", 90, 5, "nfpa79-p45"],
+    ["18", 60, 7, "nfpa79-p45"],
+    ["18", 75, 7, "nfpa79-p45"],
+    ["18", 90, 14, "nfpa79-p45"],
+    ["16", 60, 10, "nfpa79-p45"],
+    ["16", 75, 10, "nfpa79-p45"],
+    ["16", 90, 18, "nfpa79-p45"],
+    ["14", 60, 15, "nfpa79-p45"],
+    ["14", 75, 20, "nfpa79-p45"],
+    ["14", 90, 25, "nfpa79-p45"],
+    ["12", 60, 20, "nfpa79-p45"],
+    ["12", 75, 25, "nfpa79-p45"],
+    ["12", 90, 30, "nfpa79-p45"],
+    ["10", 60, 30, "nfpa79-p45"],
+    ["10", 75, 35, "nfpa79-p45"],
+    ["10", 90, 40, "nfpa79-p45"],
+    ["8", 60, 40, "nfpa79-p45"],
+    ["8", 75, 50, "nfpa79-p45"],
+    ["8", 90, 55, "nfpa79-p45"],
+]
+
+# Table 12.5.5(a): the factor that corrects a Table 12.5.1 ampacity for an
+# ambient temperature other than 30 °C. A band holds the ambient temperatures
+# from `from` to `up_to`, in whole °C, as the table prints it. The table has
+# no band below 21 °C. `temperature` is the conductor's rating in °C. A cell
+# that the table leaves blank has no row.
+[ambient_correction]
+columns = ["from", "up_to", "temperature", "factor", "source"]
+rows = [
+    [21, 25, 60, 1.08, "nfpa79-p45"],
+    [21, 25, 75, 1.05, "nfpa79-p45"],
+    [21, 25, 90, 1.04, "nfpa79-p45"],
+    [26, 30, 60, 1.00, "nfpa79-p45"],
+    [26, 30, 75, 1.00, "nfpa79-p45"],
+    [26, 30, 90, 1.00, "nfpa79-p45"],
+    [31, 35, 60, 0.91, "nfpa79-p45"],
+    [31, 35, 75, 0.94, "nfpa79-p45"],
+    [31, 35, 90, 0.96, "nfpa79-p45"],
+    [36, 40, 60, 0.82, "nfpa79-p45"],
+    [36, 40, 75, 0.88, "nfpa79-p45"],
+    [36, 40, 90, 0.91, "nfpa79-p45"],
+    [41, 45, 60, 0.71, "nfpa79-p45"],
+    [41, 45, 75, 0.82, "nfpa79-p45"],
+    [41, 45, 90, 0.87, "nfpa79-p45"],
+    [46, 50, 60, 0.58, "nfpa79-p45"],
+    [46, 50, 75, 0.75, "nfpa79-p45"],
+    [46, 50, 90, 0.82, "nfpa79-p45"],
+    [51, 55, 60, 0.41, "nfpa79-p45"],
+    [51, 55, 75, 0.67, "nfpa79-p45"],
+    [51, 55, 90, 0.76, "nfpa79-p45"],
+    [56, 60, 75, 0.58, "nfpa79-p45"],
+    [56, 60, 90, 0.71, "nfpa79-p45"],
+    [61, 70, 75, 0.33, "nfpa79-p45"],
+    [61, 70, 90, 0.58, "nfpa79-p45"],
+    [71, 80, 90, 0.41, "nfpa79-p45"],
+]
+
+# Table 12.5.5(b): the percent of the corrected ampacity that a conductor
+# keeps when a raceway or cable holds more than three current-carrying
+# conductors. A band holds the counts from `from` to `up_to`, as the table
+# prints it. The last band, 41 and above, ends at inf. 12.5.5 applies these to
+# Class 1 control conductors only when their continuous load is over 10
+# percent of their ampacity.
+[conductor_adjustment]
+columns = ["from", "up_to", "percent", "source"]
+rows = [
+    [4, 6, 80, "nfpa79-p45"],
+    [7, 9, 70, "nfpa79-p45"],
+    [10, 20, 50, "nfpa79-p45"],
+    [21, 30, 45, "nfpa79-p45"],
+    [31, 40, 40, "nfpa79-p45"],
+    [41, inf, 35, "nfpa79-p45"],
+]
+
+# 12.6.1 to 12.6.5: the smallest copper conductor for each kind of circuit and
+# where it runs. `circuit` is "power", "control" (lighting and control
+# circuits), "electronic" (electronic control I/O and control devices) or
+# "shielded". `run` says where the conductor runs:
+#   - "any": anywhere, unless a later row allows a smaller size;
+#   - "machine": on the machine and in raceways;
+#   - "raceway": in raceways;
+#   - "enclosure": inside control enclosures or operator stations;
+#   - "jumper": a jumper or special wiring inside a control enclosure;
+#   - "jacketed cable": part of a jacketed multiconductor cable or cord;
+#   - "subassembly": a single conductor in a subassembly;
+#   - "other": anywhere else.
+# Power conductors of 16 and 18 AWG are allowed inside an enclosure or in a
+# jacketed multiconductor cable, at the currents of [small_power].
+[minimum_size]
+columns = ["circuit", "run", "awg", "section", "source"]
+rows = [
+    ["power", "any", "14", "12.6.1", "nfpa79-p45"],
+    ["control", "machine", "16", "12.6.2", "nfpa79-p46"],
+    ["control", "jacketed cable", "18", "12.6.2", "nfpa79-p46"],
+    ["control", "enclosure", "18", "12.6.3", "nfpa79-p46"],
+    ["electronic", "raceway", "24", "12.6.4.1", "nfpa79-p46"],
+    ["electronic", "jacketed cable", "30", "12.6.4.1", "nfpa79-p46"],
+    ["electronic", "enclosure", "26", "12.6.4.2", "nfpa79-p46"],
+    ["electronic", "jumper", "30", "12.6.4.2", "nfpa79-p46"],
+    ["electronic", "jacketed cable", "30", "12.6.4.3", "nfpa79-p46"],
+    ["shielded", "subassembly", "25", "12.6.5", "nfpa79-p46"],
+    ["shielded", "other", "22", "12.6.5", "nfpa79-p46"],
+]
+
+# 12.6.1.1 and 12.6.1.2: the most current that a 16 AWG or an 18 AWG power
+# conductor may serve, in amperes. `limit` is "load" (the load of a circuit
+# that is not a motor's), "protection" (the rating of that circuit's
+# protection), "class 10 fla" or "class 20 fla" (the full-load current of a
+# motor with an overload of that class). Each also needs protection of one of
+# the kinds that the section lists.
+[small_power]
+columns = ["awg", "limit", "amps", "section", "source"]
+rows = [
+    ["16", "load", 8, "12.6.1.1", "nfpa79-p45"],
+    ["16", "protection", 10, "12.6.1.1", "nfpa79-p45"],
+    ["16", "class 10 fla", 8, "12.6.1.1", "nfpa79-p45"],
+    ["16", "class 20 fla", 5.5, "12.6.1.1", "nfpa79-p45"],
+    ["18", "load", 5.6, "12.6.1.2", "nfpa79-p46"],
+    ["18", "protection", 7, "12.6.1.2", "nfpa79-p46"],
+    ["18", "class 10 fla", 5, "12.6.1.2", "nfpa79-p46"],
+    ["18", "class 20 fla", 3.5, "12.6.1.2", "nfpa79-p46"],
+]
