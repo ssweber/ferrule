@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
+from ferrule.quantities import shown
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
@@ -119,9 +120,9 @@ class DeviceRec:
     options: dict[str, Any]
     pins: dict[str, Pin]
     parts: dict[str, Part]
-    leads: dict[str, str]
+    leads: dict[str, str | None]
     links: tuple[tuple[str, ...], ...]
-    drawn_as: str | None
+    drawn_as: Literal["block"] | None
     where: Where
     fitted: list[DeviceRec] = field(default_factory=list)
     hosts: list[DeviceRec] = field(default_factory=list)
@@ -348,11 +349,14 @@ class PowerBlock:
 class SheetBlock:
     """`with Sheet(...)`: a drawing sheet and the power blocks on it.
 
-    `number` is the number the file gave with `number=`, or None. The build
+    `title` is None when the title is not text. A `text-value` finding
+    reports that. `number` is the number the file gave with `number=`. It
+    is None without `number=`. It is None too when the value is not a whole
+    number from 1 up. A `sheet-number` finding reports that. The build
     numbers the other sheets in the order they ran.
     """
 
-    title: str
+    title: str | None
     number: int | None
     show: list[Strip | Cable]
     where: Where
@@ -463,6 +467,40 @@ class RecordedProject:
     ) -> None:
         """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
+
+    def text(self, value: object, at: Where, *, example: str, token: str = "") -> str | None:
+        """Return *value* when it is text, or None when it is None or not text.
+
+        A value that is not text is a `text-value` finding at *at*, with the
+        caret under *token*. *example* is the hint's example of the value
+        written as text, such as `Sheet("PLC")`.
+        """
+        if value is None or isinstance(value, str):
+            return value
+        self.report(
+            "text-value",
+            site(at, f"{shown(value)} is not text", token),
+            hint=f"write the text in quotes, such as {example}",
+        )
+        return None
+
+    def stated_name(self, value: object, at: Where, *, example: str) -> str:
+        """Return *value* when it is a name in text, or a stand-in in angle brackets.
+
+        A name that is not text is a `text-value` finding at *at*. The
+        stand-in is the value as a message shows it, such as `<5>`, as a rail
+        with a wrong name gets (`rail-name`). The build goes on with it, so
+        every name in the built project is text. *example* is the hint's
+        example, such as `Location("Main")`.
+        """
+        if isinstance(value, str):
+            return value
+        self.report(
+            "text-value",
+            site(at, f"{shown(value)} is not a name"),
+            hint=f"write the name in quotes, such as {example}",
+        )
+        return f"<{shown(value)}>"
 
     def next_seq(self) -> int:
         self._seq += 1

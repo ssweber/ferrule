@@ -131,15 +131,39 @@ def _called(args: tuple[object, ...]) -> tuple[str, ...]:
 
     A call with nothing in the brackets writes one empty number, the same as
     `C1("")`. A call with several arguments is reported, and its numbers are
-    read as if the call joined them in one string.
+    read as if the call joined them in one string. An argument that is
+    neither text nor a whole number is reported and left out. A call with
+    only such arguments writes no wire number.
     """
+    texts = tuple(arg for arg in args if _label_text(arg))
     if len(args) > 1:
+        joined = json.dumps(_joined(texts), ensure_ascii=False)
         current().report(
             "label-args",
             site(where(), f"wire numbers in {len(args)} arguments"),
-            hint=f"write {json.dumps(_joined(args), ensure_ascii=False)}",
+            hint=f"write {joined}"
+            if texts
+            else 'write the wire numbers in one string, such as "90,91"',
         )
-    return _read(args)
+    if args and not texts:
+        return ()
+    return _read(texts)
+
+
+def _label_text(arg: object) -> bool:
+    """Return whether *arg* is text or a whole number, and report it with `text-value` if not.
+
+    A wire number written as a whole number, such as `C1(13)`, is read as
+    its digits.
+    """
+    if isinstance(arg, str) or type(arg) is int:
+        return True
+    current().report(
+        "text-value",
+        site(where(), f"{shown(arg)} is not a wire number"),
+        hint='write the wire number in quotes, such as C1("17")',
+    )
+    return False
 
 
 def _read(args: tuple[object, ...]) -> tuple[str, ...]:
@@ -439,7 +463,7 @@ class Device:
     takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
-    drawn_as: ClassVar[str | None] = None
+    drawn_as: ClassVar[Literal["block"] | None] = None
     parts_on_host: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
     _class_defs: ClassVar[dict[str, Decl]] = {}
@@ -458,6 +482,11 @@ class Device:
                 f"{cls.__name__}.check: declare it with @staticmethod. A rule reads only the "
                 "view that the build passes to it."
             )
+        if cls.drawn_as not in (None, "block"):
+            raise TypeError(
+                f"{cls.__name__}.drawn_as: {cls.drawn_as!r} is not a way to draw a device. "
+                'Write drawn_as = "block", or leave it out.'
+            )
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
         cls._class_defs = defs
@@ -466,6 +495,8 @@ class Device:
         project = current()
         at = where()
         cls = type(self)
+        self.tag = project.stated_name(self.tag, at, example=f'{cls.__name__}("R1")')
+        self.part = project.text(self.part, at, example=f'{cls.__name__}("R1", part="X-1")')
         _use_identity(cls)
         if not project._locations:
             raise RecordError(
@@ -500,7 +531,9 @@ class Device:
         rec = DeviceRec(
             tag=self.tag,
             type=cls.__name__,
-            description=self.description,
+            description=project.text(
+                self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
+            ),
             part=self.part,
             location=project._locations[-1],
             options=options,
@@ -534,7 +567,13 @@ class Device:
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
-            rec.leads[self._lead_pin(key, at)] = colour
+            if not isinstance(key, str):
+                # A key that is not text names no pin, so the colour is left out.
+                project.stated_name(key, at, example='leads={"1": "WHT/BRN"}')
+                continue
+            rec.leads[self._lead_pin(key, at)] = project.text(
+                colour, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
+            )
         for item in self.fitted:
             if not isinstance(item, Device):
                 project.report(

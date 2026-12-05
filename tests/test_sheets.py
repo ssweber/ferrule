@@ -1,0 +1,1248 @@
+"""The data that a renderer reads: sheets, rows, symbols, blocks, leads, `.pin()` entries and cables.
+
+The Tumbler cases compare the built project with what tumbler.py writes.
+The other cases build short drawing files.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_build import TUMBLER, build_text
+
+import ferrule
+from ferrule.built import (
+    BuiltBranches,
+    BuiltDevice,
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPinAt,
+    BuiltPointRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRailRef,
+    BuiltRow,
+)
+
+
+def text(item: BuiltItem) -> str:
+    """Return *item* written much as a row writes it, with its wire numbers or supply names."""
+    match item:
+        case BuiltRailRef():
+            return item.name
+        case BuiltPointRef():
+            return str(item.name)
+        case BuiltPartRef():
+            return item.text + (f'("{",".join(item.labels)}")' if item.labels else "")
+        case BuiltLines():
+            return f"({', '.join(text(p) for p in item.places)})"
+        case BuiltBranches():
+            return f"{item.kind.title()}({', '.join(text(i) for i in item.items)})"
+
+
+def shape(block: BuiltPower | BuiltRow | BuiltEnd) -> Any:
+    """Return *block* and its body as nested lists of text."""
+    match block:
+        case BuiltPower():
+            ret = "" if block.ret is None else f", ret={text(block.ret)}"
+            head = f"power({', '.join(text(s) for s in block.sources)}{ret})"
+            return [head, [shape(b) for b in block.body]]
+        case BuiltRow():
+            names = ", ".join(str(p.name) for p in block.points)
+            head = f"wire({', '.join(text(i) for i in block.items)})"
+            head += f" as {names}" if block.points else ""
+            return [head, [shape(b) for b in block.body]]
+        case BuiltEnd():
+            return f"{block.kind}({text(block.item)})"
+
+
+def sheets(built: BuiltProject) -> list[Any]:
+    return [[s.number, s.title, list(s.show), [shape(b) for b in s.blocks]] for s in built.sheets]
+
+
+# What tumbler.py writes on each sheet. A supply name is written on the supply's output, as
+# PWS1.pos("24vdc"), because a row names the part and the label.
+TUMBLER_SHEETS = [
+    [
+        2,
+        "AC Power",
+        [],
+        [
+            ["power(L1, L2, L3)", [['wire(C1, OL1("L4,L5,L6"))', ["load(MTR1)"]]]],
+            ["power(L1, L3, L2)", [['wire(C2, OL2("L7,L8,L9"))', ["load(MTR2)"]]]],
+            [
+                "power(L1, L2, L3)",
+                [
+                    [
+                        'wire(CB1("L10,L11,L12")) as L10, L11, L12',
+                        ["load(PWS1)", ["power(L10, L11)", ["load(T1)"]]],
+                    ]
+                ],
+            ],
+        ],
+    ],
+    [3, "DC & TB Blocks", ["TB1", "TB2", "TB3"], []],
+    [
+        4,
+        "PLC",
+        [],
+        [
+            [
+                'power(PWS1.pos("24vdc"))',
+                [
+                    [
+                        'wire(FU1("20"))',
+                        [
+                            ['wire(LS1("1"))', ["sense(PLC1.x[1])"]],
+                            ['wire(LS2("2"))', ["sense(PLC1.x[2])"]],
+                        ],
+                    ],
+                    ['wire(R4.contact("3"))', ["sense(PLC1.x[3])"]],
+                    ['wire(LS4("4"))', ["sense(PLC1.x[4])"]],
+                    ['wire(C1.aux("5"))', ["sense(PLC1.x[5])"]],
+                    ['wire(C2.aux("6"))', ["sense(PLC1.x[6])"]],
+                    ['wire(PLC1.y[1]("9"))', ["load(R5_8.coil[1])"]],
+                    ['wire(PLC1.y[2]("10"))', ["load(R5_8.coil[2])"]],
+                    ['wire(PLC1.y[3]("11"))', ["load(R5_8.coil[3])"]],
+                    ['wire(PLC1.y[4]("12"))', ["load(R5_8.coil[4])"]],
+                ],
+            ]
+        ],
+    ],
+    [5, "PLC - Therm Card", [], [['power(TH1("22,21"))', ["sense(AI2.tc[1])"]]]],
+    [
+        6,
+        "Control",
+        [],
+        [
+            [
+                'power(T1.x1("24vac-A"), ret=T1.x2("24vac-B"))',
+                [
+                    ['wire(R5_8.ch[1]("13"), ~OL1.trip("17"))', ["load(C1)"]],
+                    ['wire(R5_8.ch[2]("14"), ~OL2.trip("18"))', ["load(C2)"]],
+                    ['wire(R5_8.ch[3]("15")) as CALL_HEAT', []],
+                ],
+            ],
+            ['power(PWS1.pos("24vdc"))', [['wire(R5_8.ch[4]("16")) as HORN', []]]],
+        ],
+    ],
+    [
+        7,
+        "HMI",
+        [],
+        [
+            ['power(PWS1.pos("24vdc"), ret=PWS1.neg("0vdc"))', [["wire(TB5[1])", ["load(HMI1)"]]]],
+            ['power(HORN, ret=PWS1.neg("0vdc"))', [["wire(TB5[4])", ["load(AS1)"]]]],
+        ],
+    ],
+    [
+        8,
+        "Burner Loop",
+        [],
+        [
+            [
+                'power(CALL_HEAT, ret=T1.x2("24vac-B"))',
+                [
+                    [
+                        'wire(TB4[1], LS3("24"), TB4[2])',
+                        [
+                            "load(R4.coil)",
+                            [
+                                'wire(MTR2.speed("25"), TB4[3], ~TS1("26"), TB4[4], ~TS2)',
+                                ["load(R3.call)"],
+                            ],
+                        ],
+                    ]
+                ],
+            ],
+            ['power(R3.valve("8"), ret=T1.x2("24vac-B"))', ["load(SV1)"]],
+        ],
+    ],
+    [9, "Cables", ["cbl1", "cbl2"], []],
+]
+
+
+@pytest.fixture(scope="module")
+def built() -> BuiltProject:
+    return ferrule.build(ferrule.record(TUMBLER))
+
+
+def device(built: BuiltProject, tag: str) -> BuiltDevice:
+    return next(d for d in built.devices if d.tag == tag)
+
+
+# ── Tumbler ─────────────────────────────────────────────────────────────
+
+
+def test_tumbler_lists_its_sheets_in_order_with_their_rows(built: BuiltProject) -> None:
+    assert sheets(built) == TUMBLER_SHEETS
+    # Sheet 1 is the drawing index, and no `number=` states a number.
+    assert {s.origin for s in built.sheets} == {"derived"}
+
+
+def test_each_block_points_at_the_line_that_writes_it(built: BuiltProject) -> None:
+    (control,) = [s for s in built.sheets if s.title == "Control"]
+    assert control.line == 124
+    assert [b.line for b in control.blocks] == [125, 130]
+    first = control.blocks[0]
+    assert [b.line for b in first.body] == [126, 127, 128]
+    row = first.body[0]
+    assert isinstance(row, BuiltRow)
+    assert [b.line for b in row.body] == [126]
+    assert Path(control.file).resolve() == TUMBLER.resolve()
+
+
+def test_each_as_name_lists_the_points_that_it_names(built: BuiltProject) -> None:
+    names = {p.id: p.as_names for p in built.points}
+
+    def ends(block: BuiltPower | BuiltRow | BuiltEnd) -> list[tuple[str | None, tuple[str, ...]]]:
+        if isinstance(block, BuiltEnd):
+            return []
+        own = [(p.name, p.points) for p in block.points] if isinstance(block, BuiltRow) else []
+        return own + [e for b in block.body for e in ends(b)]
+
+    found = [e for s in built.sheets for b in s.blocks for e in ends(b)]
+    assert [name for name, _ in found] == ["L10", "L11", "L12", "CALL_HEAT", "HORN"]
+    for name, points in found:
+        assert len(points) == 1
+        assert name in names[points[0]]
+
+
+def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> None:
+    symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
+    assert {
+        key: symbols[key]
+        for key in [
+            ("C1", "coil"),
+            ("C1", "poles"),
+            ("OL1", "trip"),
+            ("PLC1", "x[1]"),
+            ("PLC1", "y[1]"),
+            ("R5-8", "coil[1]"),
+            ("TH1", "junction"),
+            ("SV1", "coil"),
+            ("FU1", "path"),
+            ("CB1", "poles"),
+        ]
+    } == {
+        ("C1", "coil"): "coil",
+        ("C1", "poles"): "power_contact",
+        ("OL1", "trip"): "overload_contact",
+        ("PLC1", "x[1]"): "plc_input",
+        ("PLC1", "y[1]"): "plc_output",
+        ("R5-8", "coil[1]"): "relay_coil",
+        ("TH1", "junction"): "thermocouple",
+        ("SV1", "coil"): "valve",
+        ("FU1", "path"): "fuse",
+        ("CB1", "poles"): "breaker",
+    }
+    # A part whose type writes no symbol= has the default of its role.
+    assert symbols[("C1", "aux")] == "contact"
+    assert symbols[("PWS1", "pos")] == "source"
+
+
+def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProject) -> None:
+    # Sam's ruling on 2026-12-04: "First use (Recommended)".
+    assert {d.tag: d.sheet for d in built.devices if d.drawn_as == "block"} == {
+        "PWS1": 2,  # load(PWS1) on AC Power
+        "PLC1": 4,  # sense(PLC1.x[1]) on PLC
+        "AI2": 5,  # sense(AI2.tc[1]) on PLC - Therm Card
+        "R5-8": 4,  # load(R5_8.coil[1]) on PLC, before its contacts on Control
+    }
+    # A device that is not a block has no sheet of its own.
+    assert {d.sheet for d in built.devices if d.drawn_as is None} == {None}
+
+
+def test_lead_colours_are_listed_by_pin(built: BuiltProject) -> None:
+    assert {d.tag: d.leads for d in built.devices if d.leads} == {
+        "MTR2": {"1": "WHT/BRN", "2": "BRN/WHT"},
+        "R3": {"2": "White/Purple"},
+        "LS3": {"1": "ORG/BRN", "2": "WHT/ORG"},
+        "TS1": {"1": "VLT", "2": "VLT"},
+        "TS2": {"2": "Purple"},
+    }
+
+
+def test_pin_entries_are_listed_with_their_targets(built: BuiltProject) -> None:
+    def pins(tag: str) -> list[tuple[str, tuple[str, ...], str, bool, int]]:
+        return [
+            (p.what, p.pins, "" if p.target is None else text(p.target), p.jumpered, p.line)
+            for p in device(built, tag).pinned
+        ]
+
+    assert pins("PLC1") == [
+        ('("C1", "C2", "C0", "0V")', ("C1", "C2", "C0", "0V"), 'PWS1.neg("0vdc")', False, 42),
+        ('("V1", "V2", "24vdc")', ("V1", "V2", "24vdc"), 'PWS1.pos("24vdc")', False, 42),
+        ("Earth", ("GRD",), "PE", False, 42),
+    ]
+    assert pins("R5-8") == [
+        ('"1..4"', ("1", "2", "3", "4"), 'PWS1.neg("0vdc")', True, 48),
+        ('("15", "14", "13")', ("15", "14", "13"), 'T1.x1("24vac-A")', True, 49),
+    ]
+    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 69)]
+    assert pins("LS1") == []
+
+
+def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> None:
+    assert [(c.tag, c.description, c.link, c.ends, c.cores, c.shield) for c in built.cables] == [
+        ("cbl1", None, False, ("MainPanel", "Tumbler"), tuple("123456789"), None),
+        ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
+        ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
+    ]
+    assert [c.line for c in built.cables] == [84, 85, 86]
+
+
+def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
+    data = built.as_dict()
+    back = json.loads(json.dumps(data))
+    assert back == json.loads(json.dumps(back))
+    assert [s["title"] for s in back["sheets"]][:2] == ["AC Power", "DC & TB Blocks"]
+    first = back["sheets"][0]["blocks"][0]
+    assert first["kind"] == "power"
+    assert first["sources"][0] == {"name": "L1", "kind": "rail"}
+    assert first["body"][0]["kind"] == "wire"
+    assert first["body"][0]["body"][0]["kind"] == "load"
+    plc1 = next(d for d in back["devices"] if d["tag"] == "PLC1")
+    assert plc1["drawn_as"] == "block"
+    assert plc1["pinned"][2]["target"] == {"name": "PE", "kind": "rail"}
+    assert back["cables"][2]["ends"] == ["PLC1.ethernet", "HMI1.ethernet"]
+
+
+def render_data(built: BuiltProject) -> dict[str, Any]:
+    """Return the data that a renderer reads, without file names and the lines of declarations.
+
+    Devices, cables and strips are keyed by their tags, and the `.pin()`
+    entries of a device are sorted, because these lists follow the order of
+    the declarations.
+    """
+    data = built.as_dict()
+
+    def plain(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: plain(v) for k, v in value.items() if k != "file"}
+        if isinstance(value, list | tuple):
+            return [plain(v) for v in value]
+        return value
+
+    return {
+        "sheets": plain(data["sheets"]),
+        "devices": {
+            d["tag"]: plain(
+                [
+                    d["parts"],
+                    d["drawn_as"],
+                    d["sheet"],
+                    d["leads"],
+                    sorted(
+                        json.dumps(plain({**p, "line": 0}), sort_keys=True) for p in d["pinned"]
+                    ),
+                ]
+            )
+            for d in data["devices"]
+        },
+        "cables": {c["tag"]: plain({**c, "line": 0}) for c in data["cables"]},
+        "strips": {s["tag"]: plain({**s, "line": 0}) for s in data["strips"]},
+    }
+
+
+def test_reordering_declarations_gives_the_same_result(tmp_path: Path, built: BuiltProject) -> None:
+    lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert lines[56] == "with MACH:\n"
+    assert lines[75] == "with HMIP:\n"
+    # Declare the HMI panel before the machine. The two blocks swap places, so the rows
+    # keep their lines.
+    swapped = "".join(lines[:56] + lines[75:80] + lines[56:75] + lines[80:])
+    path = tmp_path / "tumbler.py"
+    path.write_text(swapped, encoding="utf-8")
+    project = ferrule.record(path)
+    assert project.findings == []
+    project.pin_decls.reverse()
+    project.unused_decls.reverse()
+    project.cables.reverse()
+    mixed = ferrule.build(project, lock=TUMBLER.parent / "ferrule.lock")
+    assert [d.tag for d in mixed.devices][-3:] != [d.tag for d in built.devices][-3:]
+    assert render_data(built) == render_data(mixed)
+
+
+# ── short drawings ──────────────────────────────────────────────────────
+
+PANEL = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1", fitted=[OL1]).unused("1L1", "3L2", "5L3")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+"""
+
+
+def test_a_pin_on_an_as_point_is_listed_in_that_points_row(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+with Sheet("S1"):
+    with power(L1):
+        with wire(LS1, LS2): load(C1)
+with Sheet("S2"):
+    with power(N):
+        with wire(~OL1.trip) as C1_RET: ...
+    C1.pin(Return, C1_RET)
+""",
+        "panel.py",
+    )
+    assert built.findings == []
+    row = built.sheets[1].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    assert row.pinned == ("C1:A2",)
+    (pin,) = device(built, "C1").pinned
+    assert (pin.what, pin.pins, pin.line) == ("Return", ("A2",), 16)
+    assert isinstance(pin.target, BuiltPointRef)
+    assert pin.target == row.points[0]
+    assert pin.target.name == "C1_RET"
+    first = built.sheets[0].blocks[0].body[0]
+    assert isinstance(first, BuiltRow)
+    assert first.pinned == ()
+
+
+def test_or_and_and_lines_keep_their_shape(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    LS3 = LimitSwitch("LS3")
+    TB1 = Strip("TB1", [Terminals(3)])
+with Sheet("S"):
+    with power(L1, ret=N):
+        comment("Run")
+        with wire(Or(LS1, And(LS2, LS3)), ~OL1.trip): load(C1)
+    with power(L1, L1, L1):
+        with wire(TB1[1, 2, 3]): feed(C1.poles)
+""",
+        "panel.py",
+    )
+    blocks = [shape(b) for b in built.sheets[0].blocks]
+    assert blocks == [
+        ["power(L1, ret=N)", [["wire(Or(LS1, And(LS2, LS3)), ~OL1.trip)", ["load(C1)"]]]],
+        ["power(L1, L1, L1)", [["wire((TB1[1], TB1[2], TB1[3]))", ["feed(C1.poles)"]]]],
+    ]
+    row = built.sheets[0].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    assert row.comment == "Run"
+    landing = built.sheets[0].blocks[1].body[0]
+    assert isinstance(landing, BuiltRow)
+    (lines,) = landing.items
+    assert isinstance(lines, BuiltLines)
+    # A strip names each separate terminal by its number in brackets.
+    assert [(p.device, p.part) for p in lines.places] == [
+        ("TB1", "[1]"),
+        ("TB1", "[2]"),
+        ("TB1", "[3]"),
+    ]
+
+
+SHEETS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("A"{a}):
+    with power(L1, ret=N):
+        with wire(LS1): load(R1)
+with Sheet("B"{b}):
+    ...
+with Sheet("C"{c}):
+    ...
+"""
+
+
+@pytest.mark.parametrize(
+    ("numbers", "expected"),
+    [
+        (("", "", ""), [(2, "derived"), (3, "derived"), (4, "derived")]),
+        (("", ", number=3", ""), [(2, "derived"), (3, "stated"), (4, "derived")]),
+        (("", ", number=2", ""), [(3, "derived"), (2, "stated"), (4, "derived")]),
+        (("", ", number=10", ""), [(2, "derived"), (10, "stated"), (3, "derived")]),
+        ((", number=1", "", ""), [(1, "stated"), (2, "derived"), (3, "derived")]),
+    ],
+)
+def test_sheets_without_number_take_the_lowest_free_numbers_from_2(
+    tmp_path: Path, numbers: tuple[str, str, str], expected: list[tuple[int, str]]
+) -> None:
+    a, b, c = numbers
+    _, built = build_text(tmp_path, SHEETS.format(a=a, b=b, c=c), "panel.py")
+    assert [(s.number, s.origin) for s in built.sheets] == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "label"),
+    [
+        ("0", "0 is not a sheet number"),
+        ("-2", "-2 is not a sheet number"),
+        ('"3"', "'3' is not a sheet number"),
+        ("2.0", "2.0 is not a sheet number"),
+        ("True", "True is not a sheet number"),
+    ],
+)
+def test_a_sheet_number_that_is_not_a_whole_number_from_1_is_reported(
+    tmp_path: Path, value: str, label: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHEETS.format(a="", b=f", number={value}", c=""), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert (finding.code, finding.where.line, finding.frames[0].label) == (
+        "sheet-number",
+        11,
+        label,
+    )
+    assert finding.hint == "write a whole number from 1 up, such as number=3, or leave number= out"
+    built = ferrule.build(project)
+    assert [(s.number, s.origin) for s in built.sheets] == [
+        (2, "derived"),
+        (3, "derived"),
+        (4, "derived"),
+    ]
+
+
+def test_a_sheet_number_stated_twice_is_reported_and_kept_on_both(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHEETS.format(a=", number=5", b="", c=", number=5"), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert finding.code == "sheet-number"
+    assert [(f.where.line, f.label) for f in finding.frames] == [
+        (13, "sheet 5 is stated twice"),
+        (8, "'A' states it first"),
+    ]
+    assert finding.hint == "give each sheet its own number, or leave number= out"
+    built = ferrule.build(project)
+    assert [(s.number, s.origin) for s in built.sheets] == [
+        (5, "stated"),
+        (2, "derived"),
+        (5, "stated"),
+    ]
+
+
+CABLE = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN, FIELD = Location("Main"), Location("Field")
+P, N = Rail("P"), Rail("N")
+CBL1 = Cable("CBL1", "Prox", cores=["BN", "BU", "BK"], ends=(MAIN, FIELD), shield={shield})
+with FIELD:
+    PRS1 = Prox3W("PRS1")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(CBL1.BN, PRS1, CBL1.BK): load(R1)
+    with power(N): feed(CBL1.BU)
+PRS1.pin(Return, CBL1.BU)
+"""
+
+
+def test_a_cable_lists_the_location_where_its_shield_is_grounded(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, CABLE.format(shield="MAIN"), "panel.py")
+    (cable,) = built.cables
+    assert (cable.ends, cable.cores, cable.shield) == (
+        ("Main", "Field"),
+        ("BN", "BU", "BK"),
+        "Main",
+    )
+
+
+@pytest.mark.parametrize(
+    ("shield", "label", "hint"),
+    [
+        (
+            '"Main"',
+            "'Main' is not a Location",
+            "name the Location where the drain is grounded, such as shield=MAIN",
+        ),
+        (
+            'Location("Other")',
+            "Other is not at either end of the cable",
+            "ground the drain at Main or at Field, the two ends of the cable",
+        ),
+    ],
+)
+def test_a_wrong_shield_is_reported_and_the_cable_has_none(
+    tmp_path: Path, shield: str, label: str, hint: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(CABLE.format(shield=shield), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert (finding.code, finding.where.line, finding.frames[0].label) == (
+        "cable-shield",
+        5,
+        label,
+    )
+    assert finding.hint == hint
+    (cable,) = ferrule.build(project).cables
+    assert cable.shield is None
+
+
+def test_a_link_takes_a_shield_at_the_location_of_either_port(tmp_path: Path) -> None:
+    text = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import HMI
+MAIN, HMIP = Location("Main"), Location("HMIPanel")
+with MAIN:
+    PLC1 = Click("PLC1", part="C0-10DD2E-D")
+with HMIP:
+    HMI1 = HMI("HMI1")
+eth1 = Cable("eth1", ends=(PLC1.ethernet, HMI1.ethernet), shield=HMIP)
+"""
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    assert [f.code for f in project.findings] == []
+    (cable,) = ferrule.build(project).cables
+    assert cable.shield == "HMIPanel"
+
+
+# ── the pins and points of each part in a row ───────────────────────────
+
+
+def find_row(built: BuiltProject, line: int) -> BuiltRow:
+    """Return the row that *line* writes."""
+
+    def rows(block: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltRow]:
+        if isinstance(block, BuiltEnd):
+            return []
+        own = [block] if isinstance(block, BuiltRow) else []
+        return own + [r for b in block.body for r in rows(b)]
+
+    return next(r for s in built.sheets for b in s.blocks for r in rows(b) if r.line == line)
+
+
+def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd) -> list[Any]:
+    """Return the pins of each line of a part, with the wire number of each pin's point."""
+    item = ref.item if isinstance(ref, BuiltEnd) else ref
+    assert isinstance(item, BuiltPartRef)
+    names = {p.id: p.name for p in built.points}
+    return [[(at.pin, names.get(at.point or "")) for at in line] for line in item.pins]
+
+
+def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
+    # Control: with wire(R5_8.ch[1]("13"), ~OL1.trip("17")): load(C1)
+    row = find_row(built, 126)
+    contact, trip = row.items
+    assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]
+    # The NC side of the trip contact is 95-96 (README). Its NO side, 97-98, is spare.
+    assert pins(built, trip) == [[("OL1:95", "13"), ("OL1:96", "17")]]
+    (coil,) = row.body
+    # A load with one input runs on to its Return pin, which ret= lands on 24vac-B.
+    assert pins(built, coil) == [[("C1:A1", "17"), ("C1:A2", "24vac-B")]]
+    # A supply output lists its one pin.
+    (hmi,) = [s for s in built.sheets if s.title == "HMI"]
+    (source,) = hmi.blocks[0].sources
+    assert pins(built, source) == [[("PWS1:+", "24vdc")]]
+    # A terminal that a row names lists the terminal.
+    terminal = find_row(built, 141).items[0]
+    assert pins(built, terminal) == [[("TB4:1", "15")]]
+    # Each line of a three-pole part lists its own pole.
+    assert pins(built, find_row(built, 92).items[0]) == [
+        [("C1:1L1", "L1"), ("C1:2T1", None)],
+        [("C1:3L2", "L2"), ("C1:4T2", None)],
+        [("C1:5L3", "L3"), ("C1:6T3", None)],
+    ]
+
+
+def test_a_pin_on_a_block_is_left_out_of_the_row_of_its_point(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+L2, L3 = Rail("L2"), Rail("L3")
+with Sheet("S"):
+    with power(L1, L2, L3): load(PWS1)
+    with power(N):
+        with wire(LS1) as EARTHY: ...
+PWS1.pin(Earth, EARTHY)
+""",
+        "panel.py",
+    )
+    row = find_row(built, 15)
+    assert row.points[0].name == "EARTHY"
+    # A renderer draws the pin of a block with the block, so the row does not list it.
+    assert row.pinned == ()
+    (pin,) = device(built, "PWS1").pinned
+    assert (pin.pins, pin.target) == (("PE",), row.points[0])
+
+
+def test_a_block_that_no_row_names_has_no_sheet(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+", "-")
+PE = Rail("PE", earth=True)
+PWS1.pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1, LS2): load(C1)
+""",
+        "panel.py",
+    )
+    # A .pin() is a declaration, not a row, so it does not place the block on a sheet.
+    assert device(built, "PWS1").sheet is None
+
+
+# ── strips ──────────────────────────────────────────────────────────────
+
+
+def test_tumbler_lists_its_strips_with_the_point_of_each_terminal(built: BuiltProject) -> None:
+    names = {p.id: p.name for p in built.points}
+    strips = {
+        s.tag: (
+            s.location,
+            [(t.marking, t.part, t.bank, names.get(t.point or "")) for t in s.terminals],
+        )
+        for s in built.strips
+    }
+    assert strips == {
+        # Sheet 3 shows TB1, TB2 and TB3. Tumbler declares them with no terminals (README).
+        "TB1": ("MainPanel", []),
+        "TB2": ("MainPanel", []),
+        "TB3": ("MainPanel", []),
+        "TB4": (
+            "MainPanel",
+            [
+                ("1", "[1]", None, "15"),
+                ("2", "[2]", None, "24"),
+                ("3", "[3]", None, "25"),
+                ("4", "[4]", None, "26"),
+            ],
+        ),
+        # No row lands on bank N, so nothing connects it.
+        "TB5": (
+            "HMIPanel",
+            [
+                ("1", "[1]", None, "24vdc"),
+                ("2", "N", "N", None),
+                ("3", "N", "N", None),
+                ("4", "[4]", None, "16"),
+            ],
+        ),
+    }
+
+
+def test_a_strip_lists_its_banks_combs_and_picked_terminals(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        PANEL
+        + """\
+    R1 = ControlRelay("R1").unused("contact")
+    TB = Strip("TB", [Bank("P", 2), Comb(), Bank("Q", 2), Terminals(2)])
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(TB.P, LS1, TB): load(R1)
+""",
+        "panel.py",
+    )
+    (strip,) = built.strips
+    names = {p.id: p.name for p in built.points}
+    assert [(t.marking, t.part, t.bank, names.get(t.point or "")) for t in strip.terminals] == [
+        ("1", "P", "P", "L1"),
+        ("2", "P", "P", "L1"),
+        ("3", "Q", "Q", "L1"),
+        ("4", "Q", "Q", "L1"),
+        # The build picks terminal 5 for the bare TB. Terminal 6 is free.
+        ("5", "[5]", None, "1"),
+        ("6", "[6]", None, None),
+    ]
+    assert strip.combs == (("P", "Q"),)
+    # The row names the bare strip. Its part lists the terminal that the build picked.
+    assert pins(built, find_row(built, 14).items[2]) == [[("TB:5", "1")]]
+
+
+def test_a_bank_in_a_row_lists_the_terminals_that_the_build_picked(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    TB1 = Strip("TB1", [Terminals(2), Bank("P", 3)])
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(TB1.P, LS1): load(R1)
+        with wire(TB1.P): load(R2)
+""",
+        "panel.py",
+    )
+    ends = {(w.start, w.end) for w in built.wires}
+    assert {("L1", "TB1:3"), ("TB1:3", "LS1:1"), ("TB1:4", "R2:A1")} <= ends
+    # Each row's bank lists the terminal that the wire list gives its wires.
+    assert pins(built, find_row(built, 12).items[0]) == [[("TB1:3", "L1")]]
+    assert pins(built, find_row(built, 13).items[0]) == [[("TB1:4", "L1")]]
+
+
+def bank_refs(built: BuiltProject, bank: str) -> list[BuiltPartRef]:
+    """Return every part in the sheets and the `.pin()` entries on TB1's *bank*, whole or not."""
+
+    def walk(value: Any) -> Iterator[BuiltPartRef]:
+        if isinstance(value, BuiltPartRef):
+            yield value
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            for f in dataclasses.fields(value):
+                yield from walk(getattr(value, f.name))
+        elif isinstance(value, list | tuple):
+            for each in value:
+                yield from walk(each)
+
+    found = walk([built.sheets, [d.pinned for d in built.devices]])
+    return [r for r in found if (r.device, r.part) == ("TB1", bank)]
+
+
+def wire_ends(built: BuiltProject, bank: str) -> set[str]:
+    """Return how the wire list writes each end of a wire on TB1's *bank*."""
+    (strip,) = [s for s in built.strips if s.tag == "TB1"]
+    names = {f"TB1:{t.marking}" for t in strip.terminals if t.bank == bank} | {f"TB1:{bank}"}
+    return {end for w in built.wires for end in (w.start, w.end) if end in names}
+
+
+BANKS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    TB1 = Strip("TB1", [Terminals(2), Bank("P", 4), Comb(), Bank("Q", 4), Bank("S", 4), Comb(), Bank("T", 4), Bank("U", 4)])
+    K1 = RelayModule("K1", part="RS4N-DE").unused("coil[1]", "coil[2]", "coil[3]", "coil[4]",
+                                                 "ch[1]", "ch[2]", "ch[3]", "ch[4]")
+with Sheet("S"):
+    # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
+    with power(L1, ret=N):
+        with wire(LS3): feed(TB1.Q)
+        with wire(LS4): feed(TB1.T)
+"""
+
+
+@pytest.mark.parametrize(
+    ("case", "banks"),
+    [
+        (
+            # A power() source.
+            """\
+    with power(TB1.P, ret=N):
+        with wire(LS1): load(R1)
+        with wire(LS2): load(R2)
+""",
+            ["P"],
+        ),
+        (
+            # Two sources in parentheses.
+            """\
+    with power((TB1.P, TB1.S)): feed((TB1[1], TB1[2]))
+""",
+            ["P", "S"],
+        ),
+        (
+            # ret=.
+            """\
+    with power(L1, ret=TB1.P):
+        with wire(LS1): load(R1)
+        with wire(LS2): load(R2)
+""",
+            ["P"],
+        ),
+        (
+            # A .pin() target.
+            """\
+R1.pin("A1", TB1.P)
+R1.pin("A2", N)
+""",
+            ["P"],
+        ),
+        (
+            # A jumpered .pin().
+            'K1.pin("1..4", TB1.P, jumpered=True)\n',
+            ["P"],
+        ),
+        (
+            # An Or that joins its branches onto a bank.
+            """\
+    with power(L1, ret=N):
+        with wire(Or(And(LS1, TB1.P), And(LS2, TB1.S))): load(R1)
+""",
+            ["P", "S"],
+        ),
+        (
+            # An Or whose branches end on a named terminal of the bank and on the bank whole.
+            """\
+    with power(L1, ret=N):
+        with wire(Or(And(LS1, TB1[19]), And(LS2, TB1.U)), LS5): load(R1)
+""",
+            ["U"],
+        ),
+        (
+            # The same, with the branches the other way round.
+            """\
+    with power(L1, ret=N):
+        with wire(Or(And(LS2, TB1.U), And(LS1, TB1[19])), LS5): load(R1)
+""",
+            ["U"],
+        ),
+        (
+            # The same, with a load straight after the Or.
+            """\
+    with power(L1, ret=N):
+        with wire(Or(And(LS1, TB1[19]), And(LS2, TB1.U))): load(R1)
+""",
+            ["U"],
+        ),
+    ],
+    ids=[
+        "power",
+        "parentheses",
+        "ret",
+        "pin",
+        "jumpered",
+        "or",
+        "or-spot",
+        "or-spot-last",
+        "or-load",
+    ],
+)
+def test_a_bank_named_whole_lists_the_terminals_of_the_wire_list(
+    tmp_path: Path, case: str, banks: list[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(BANKS + case, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    for bank in banks:
+        refs = bank_refs(built, bank)
+        (ref,) = [r for r in refs if r.terminal is None]
+        whole = {at.pin for line in ref.pins for at in line}
+        # A terminal that a row names, such as TB1[3], lists its own wires.
+        listed = {at.pin for r in refs for line in r.pins for at in line}
+        assert listed == wire_ends(built, bank)
+        # The build picked a terminal for each wire on the bank named whole.
+        assert f"TB1:{bank}" not in whole
+
+
+ONE_BANK = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    TB1 = Strip("TB1", [Terminals(2), Bank("P", SIZE)])
+with Sheet("S"):
+    with power(L1, ret=N):
+"""
+
+
+def test_a_full_bank_lists_the_bank_for_each_wire_that_got_no_terminal(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        ONE_BANK.replace("SIZE", "1")
+        + """\
+        with wire(TB1.P, LS1): load(R1)
+        with wire(TB1.P): load(R2)
+        with wire(TB1.P): load(R3)
+""",
+        encoding="utf-8",
+    )
+    built = ferrule.build(ferrule.record(path))
+    rows = [{at.pin for line in ref.pins for at in line} for ref in bank_refs(built, "P")]
+    # The bank's one terminal takes the first row. The wire list writes the bank for the others.
+    assert rows == [{"TB1:3"}, {"TB1:P"}, {"TB1:P"}]
+    assert wire_ends(built, "P") == {"TB1:3", "TB1:P"}
+
+
+def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        ONE_BANK.replace("SIZE", "4")
+        + """\
+        with wire(TB1.P) as FED: ...
+    with power(FED, ret=N):
+        with wire(LS1): load(R1)
+        with wire(LS2): load(R2)
+""",
+        encoding="utf-8",
+    )
+    built = ferrule.build(ferrule.record(path))
+    (ref,) = bank_refs(built, "P")
+    assert [at.pin for line in ref.pins for at in line] == ["TB1:3", "TB1:4"]
+    assert wire_ends(built, "P") == {"TB1:3", "TB1:4"}
+
+
+PIN_TARGET = (
+    PANEL
+    + """\
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1, LS2): load(C1)
+        with wire(LS1): load(R1)
+R2.pin(Return, N)
+R2.pin("A1", {target})
+"""
+)
+
+
+def test_a_pin_target_on_a_screw_lists_the_screws_pin(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, PIN_TARGET.format(target='R1["A1"]'), "panel.py")
+    entry = next(p for p in device(built, "R2").pinned if p.pins == ("A1",))
+    assert isinstance(entry.target, BuiltPartRef)
+    (line,) = entry.target.pins
+    assert line == (BuiltPinAt("R1:A1", device(built, "R1").points["A1"]),)
+
+
+def test_a_pin_target_that_is_not_a_point_is_reported_and_has_no_pins(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(PIN_TARGET.format(target="R1.coil"), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert "pin-target" in {f.code for f in built.findings}
+    entry = next(p for p in device(built, "R2").pinned if p.pins == ("A1",))
+    assert entry.target is None
+
+
+# ── stated text that is not text ────────────────────────────────────────
+
+TEXTS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN, FIELD = Location("Main"), Location("Field")
+P, N = Rail("P"), Rail("N")
+CBL1 = Cable("CBL1", {cable}, cores=2, ends=(MAIN, FIELD))
+with MAIN:
+    R1 = ControlRelay("R1", {device}, part={part}).unused("contact")
+with FIELD:
+    LS1 = LimitSwitch("LS1", leads={{"in": {lead}}})
+with Sheet({title}):
+    with power(P, ret=N):
+        comment({comment})
+        with wire(CBL1[1], LS1({label}), CBL1[2]): load(R1)
+"""
+GOOD = {
+    "cable": '"Prox"',
+    "device": '"Run"',
+    "part": '"X-1"',
+    "lead": '"RED"',
+    "title": '"S"',
+    "comment": '"Run"',
+    "label": '"7"',
+}
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "line", "label", "hint"),
+    [
+        ("title", "5", 10, "5 is not text", 'write the text in quotes, such as Sheet("PLC")'),
+        ("title", "object()", 10, None, 'write the text in quotes, such as Sheet("PLC")'),
+        (
+            "part",
+            "5",
+            7,
+            "5 is not text",
+            'write the text in quotes, such as ControlRelay("R1", part="X-1")',
+        ),
+        (
+            "comment",
+            "object()",
+            12,
+            None,
+            'write the text in quotes, such as comment("Door open")',
+        ),
+        (
+            "lead",
+            "5",
+            9,
+            "5 is not text",
+            'write the text in quotes, such as leads={"in": "WHT/BRN"}',
+        ),
+        (
+            "cable",
+            "5",
+            5,
+            "5 is not text",
+            'write the text in quotes, such as Cable("CBL1", "Prox", ...)',
+        ),
+        (
+            "device",
+            "5",
+            7,
+            "5 is not text",
+            'write the text in quotes, such as ControlRelay("R1", "Door")',
+        ),
+    ],
+)
+def test_stated_text_that_is_not_text_is_reported_and_left_out(
+    tmp_path: Path, field: str, value: str, line: int, label: str | None, hint: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(TEXTS.format(**{**GOOD, field: value}), encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = project.findings
+    assert (finding.code, finding.where.line, finding.hint) == ("text-value", line, hint)
+    if label is not None:
+        assert finding.frames[0].label == label
+    built = ferrule.build(project)
+    row = built.sheets[0].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    stated = {
+        "title": built.sheets[0].title,
+        "lead": device(built, "LS1").leads,
+        "cable": built.cables[0].description,
+        "device": device(built, "R1").description,
+        "part": device(built, "R1").part,
+        "comment": row.comment,
+    }
+    assert stated == {
+        "title": "S",
+        "lead": {"1": "RED"},
+        "cable": "Prox",
+        "device": "Run",
+        "part": "X-1",
+        "comment": "Run",
+        field: {"1": None} if field == "lead" else None,
+    }
+    json.dumps(built.as_dict())
+
+
+def test_a_wire_number_that_is_not_text_or_a_whole_number_is_one_finding_and_left_out(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(TEXTS.format(**{**GOOD, "label": "object()"}), encoding="utf-8")
+    project = ferrule.record(path)
+    built = ferrule.build(project)
+    wrong = [f for f in built.findings if f.where.line == 13]
+    assert [(f.code, f.hint) for f in wrong] == [
+        ("text-value", 'write the wire number in quotes, such as C1("17")')
+    ]
+    row = built.sheets[0].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    ls1 = row.items[1]
+    assert isinstance(ls1, BuiltPartRef)
+    assert ls1.labels == ()
+
+
+def test_a_wire_number_written_as_a_whole_number_is_read_as_its_digits(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TEXTS.format(**{**GOOD, "label": "7"}), "panel.py")
+    row = built.sheets[0].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    ls1 = row.items[1]
+    assert isinstance(ls1, BuiltPartRef)
+    assert ls1.labels == ("7",)
+
+
+NAMES = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+Project({project})
+MAIN, FIELD = Location({location}), Location("Field")
+P, N = Rail("P"), Rail("N")
+CBL1 = Cable({cable}, cores=2, ends=(MAIN, FIELD))
+with MAIN:
+    R1 = ControlRelay({device}).unused("contact")
+    TB1 = Strip({strip}, [Terminals(2)])
+with FIELD:
+    LS1 = LimitSwitch("LS1", leads={{{lead}: "RED"}})
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(TB1, CBL1[1], LS1, CBL1[2]): load(R1)
+"""
+GOOD_NAMES = {
+    "project": '"Proj"',
+    "location": '"Main"',
+    "cable": '"CBL1"',
+    "device": '"R1"',
+    "strip": '"TB1"',
+    "lead": '"in"',
+}
+
+
+@pytest.mark.parametrize("value", ["5", "object()"])
+@pytest.mark.parametrize(
+    ("field", "line", "example"),
+    [
+        ("project", 3, 'Project("Tumbler")'),
+        ("location", 4, 'Location("Main")'),
+        ("cable", 6, 'Cable("CBL1", ...)'),
+        ("device", 8, 'ControlRelay("R1")'),
+        ("strip", 9, 'Strip("TB1")'),
+        ("lead", 11, 'leads={"1": "WHT/BRN"}'),
+    ],
+)
+def test_a_name_that_is_not_text_is_reported_and_stands_in_as_text(
+    tmp_path: Path, field: str, line: int, example: str, value: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(NAMES.format(**{**GOOD_NAMES, field: value}), encoding="utf-8")
+    project = ferrule.record(path)
+    wrong = [f for f in project.findings if f.code == "text-value"]
+    assert [(f.where.line, f.hint) for f in wrong] == [
+        (line, f"write the name in quotes, such as {example}")
+    ]
+    built = ferrule.build(project)
+    names = {
+        "project": built.project,
+        "location": built.strips[0].location,
+        "cable": built.cables[0].tag,
+        "device": built.devices[0].tag,
+        "strip": built.strips[0].tag,
+    }
+    assert all(isinstance(name, str) for name in names.values())
+    if field in names:
+        assert names[field].startswith("<")
+    else:
+        # A key that is not text names no pin, so the colour is left out.
+        assert device(built, "LS1").leads == {}
+    json.dumps(built.as_dict())
+
+
+def test_a_symbol_that_is_not_text_is_refused() -> None:
+    from ferrule.parts import Load
+
+    with pytest.raises(TypeError, match="a symbol is named in quotes"):
+        Load("A1", "A2", symbol=5)  # ty: ignore[invalid-argument-type]
+
+
+def test_a_type_that_draws_a_device_some_other_way_is_refused() -> None:
+    from ferrule.device import Device
+
+    with pytest.raises(TypeError, match="drawn_as: 'blocks' is not a way to draw a device"):
+
+        class Odd(Device):
+            drawn_as = "blocks"  # ty: ignore[invalid-assignment]

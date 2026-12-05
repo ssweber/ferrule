@@ -323,7 +323,7 @@ def summary(built: BuiltProject) -> tuple[object, ...]:
     """Return the points, the wire numbers by point, and the findings but screw-full and chained."""
     return (
         sorted((p.id, p.name, p.origin, sorted(p.pins), p.anchor) for p in built.points),
-        sorted((w.point, w.number or "", w.kind, w.sheet or "", w.line) for w in built.wires),
+        sorted((w.point, w.number or "", w.kind, w.sheet or 0, w.line) for w in built.wires),
         [(f.code, f.message) for f in built.findings if f.code not in ("screw-full", "chained")],
     )
 

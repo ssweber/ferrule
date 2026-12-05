@@ -52,6 +52,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
+from ferrule.quantities import shown
 
 _Item = Element | Lines | Rail | Point
 
@@ -172,7 +173,13 @@ class Sheet(_Block):
                     site(self.where, "not a strip or a cable", _text(item)),
                     hint="list only strips and cables in show=",
                 )
-        self._block = SheetBlock(self.title, self.number, show, self.where, project.next_seq())
+        self._block = SheetBlock(
+            project.text(self.title, self.where, example='Sheet("PLC")'),
+            _sheet_number(project, self.number, self.where),
+            show,
+            self.where,
+            project.next_seq(),
+        )
         project.sheets.append(self._block)
         project._stack.append(self._block)
         return self
@@ -182,6 +189,39 @@ class Sheet(_Block):
         project._stack.pop()
         if exc_type is None:
             _dangling(project, self._block)
+
+
+def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | None:
+    """Return the sheet number that `number=` states, or None when it states none or a wrong one.
+
+    A value that is not a whole number from 1 up is a `sheet-number` finding.
+    So is a number that an earlier sheet states. Both sheets keep that
+    number, so the result does not depend on which one comes first.
+    """
+    if number is None:
+        return None
+    if type(number) is not int or number < 1:
+        project.report(
+            "sheet-number",
+            site(at, f"{shown(number)} is not a sheet number", "number="),
+            hint="write a whole number from 1 up, such as number=3, or leave number= out",
+        )
+        return None
+    for other in project.sheets:
+        if other.number == number:
+            project.report(
+                "sheet-number",
+                site(at, f"sheet {number} is stated twice", "number="),
+                site(
+                    other.where,
+                    "this sheet states it first"
+                    if other.title is None
+                    else f"{other.title!r} states it first",
+                ),
+                hint="give each sheet its own number, or leave number= out",
+            )
+            break
+    return number
 
 
 class power(_Block):  # noqa: N801 (a word of the drawing language)
@@ -429,7 +469,15 @@ def comment(text: str) -> None:
             level="warning",
         )
         return
-    project._comment = _Comment(str(text), at, parent)
+    if not isinstance(text, str):
+        # A comment that is not text describes no row.
+        project.report(
+            "text-value",
+            site(at, f"{shown(text)} is not text"),
+            hint='write the text in quotes, such as comment("Door open")',
+        )
+        return
+    project._comment = _Comment(text, at, parent)
 
 
 def _in_two_stacks(rec: DeviceRec) -> bool:

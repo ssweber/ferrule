@@ -40,8 +40,8 @@ LS1 = 'LS1 = LimitSwitch("LS1")'
 TS1 = 'TS1 = TempSwitch("TS1")'
 
 
-def ends(built: BuiltProject, pin: str) -> list[tuple[str, str, str | None, int]]:
-    """Return the wires that end on *pin*: their other end, number, sheet and line."""
+def ends(built: BuiltProject, pin: str) -> list[tuple[str, str, int | None, int]]:
+    """Return the wires that end on *pin*: their other end, number, sheet number and line."""
     return [
         (w.start if w.end == pin else w.end, w.number or "", w.sheet, w.line)
         for w in built.wires
@@ -67,9 +67,9 @@ BASIC = panel(
 def test_ret_lands_each_return_pin(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BASIC, "panel.py")
     assert built.findings == []
-    # The wire runs from the rail, on the sheet of the row, from the line that writes ret=.
-    assert ends(built, "R1:A2") == [("N1", "N1", "S", 10)]
-    assert ends(built, "R2:A2") == [("N1", "N1", "S", 10)]
+    # The wire runs from the rail. It is on sheet 2 with its row, and on the line that writes ret=.
+    assert ends(built, "R1:A2") == [("N1", "N1", 2, 10)]
+    assert ends(built, "R2:A2") == [("N1", "N1", 2, 10)]
 
 
 # A nested power() names its own ret=. One without ret= keeps the outer one.

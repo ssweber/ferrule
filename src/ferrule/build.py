@@ -45,6 +45,7 @@ from ferrule.lock import lock_path, read_lock
 from ferrule.project import BusPower, DeviceRec, RecordedProject
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
+from ferrule.sheets import Drawing, built_cables
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
 
@@ -127,13 +128,14 @@ def built_project(model: Model) -> BuiltProject:
         )
         for load in worked.loads
     ]
+    drawing = Drawing(model)
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
             start=model.ends(w)[0],
             end=model.ends(w)[1],
             kind="jumper" if w.connection.kind == "jumper" else "wire",
-            sheet=w.connection.sheet,
+            sheet=drawing.number(w.connection.sheet),
             file=w.connection.where.file,
             line=w.connection.where.line,
             point=model.points[w.point].id,
@@ -150,7 +152,8 @@ def built_project(model: Model) -> BuiltProject:
             for node in (col.pin(rec, name),)
         }
         parts = tuple(
-            BuiltPart(name, part.role, part.pin_names) for name, part in rec.parts.items()
+            BuiltPart(name, part.role, part.pin_names, part.symbol)
+            for name, part in rec.parts.items()
         )
         # A device whose listings are in error has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
@@ -168,6 +171,10 @@ def built_project(model: Model) -> BuiltProject:
                 # With no part number, there is no lookup.
                 ratings=ratings(rec.part) if rec.part is not None else (),
                 values=tuple(rec.values),
+                drawn_as=rec.drawn_as,
+                sheet=drawing.block_sheet(rec),
+                leads=dict(rec.leads),
+                pinned=drawing.pins(rec),
             )
         )
     rails = [
@@ -228,6 +235,9 @@ def built_project(model: Model) -> BuiltProject:
         ],
         spares=model.spares,
         terminals=terminals,
+        sheets=drawing.sheets(),
+        cables=built_cables(project.cables),
+        strips=drawing.strips(),
     )
 
 

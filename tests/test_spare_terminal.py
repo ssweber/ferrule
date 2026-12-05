@@ -124,7 +124,7 @@ def test_without_the_marks_the_dry_contact_has_findings(tmp_path: Path) -> None:
 
 def test_the_wire_from_a_spare_terminal_is_in_the_wire_list(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, GOOD["start, bank"])
-    assert ("1", "TB:6.3", "R1:A1", "S", "panel.py:9") in wire_list(built)
+    assert ("1", "TB:6.3", "R1:A1", "2", "panel.py:9") in wire_list(built)
 
 
 @pytest.mark.parametrize("text", GOOD.values(), ids=GOOD)
