@@ -39,7 +39,7 @@ with Sheet("PLC"):
 
 | Construct | Meaning |
 | --- | --- |
-| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
+| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Sheet 1 is the drawing index. A sheet without `number=` takes the lowest number from 2 up that no sheet has (#130). That rule is interim: §12 asks how stated and derived numbers mix. Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, a named point, or a screw of a device such as `L1["X1"]` (below). Three names = three-phase. |
 | `with power(a, ret=r):` | Also names the block's return rail, `r`. When a row in the block ends on a part, and nothing else places the part's Return pin, that pin lands on `r` (§3). |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
@@ -830,14 +830,20 @@ Defaults:
 
 The package is built in this order. After step 5 a user has a package to build a panel from.
 
-1. **Data for the renderer.** The build adds to the built project:
-   - a list of sheets with their numbers and the power blocks on each;
+1. **Data for the renderer.** This step is built. The build adds to the built project:
+   - a list of sheets with their numbers and the power blocks on each, with their rows (§10);
+   - for each part in a row, the pins of each line in the order current flows, with the point of each pin;
    - the sheet that each device drawn as a block is on;
    - each part's `symbol=`;
    - each device's `drawn_as` and `leads=`;
-   - the cables.
+   - each device's `.pin()` entries;
+   - the cables;
+   - the strips, with each terminal's marking, bank and point;
+   - the number of the sheet of each wire.
 
-   A `.pin()` on a device drawn as a block is drawn with the block, even when it names an `as` point. A `.pin()` on any other device, to a point that `as` names, is drawn in that point's row (§4). Where the rest are drawn waits on a ruling (§12).
+   Sam ruled on 2026-12-04 for "First use (Recommended)": a device drawn as a block goes on the first sheet, in source order, whose rows use any of its parts or pins. The rule needs no new syntax. A `.pin()` is a declaration, not a row, so it places no block. A block that no row uses has no sheet, and no finding reports it.
+
+   A `.pin()` on a device drawn as a block is drawn with the block, even when it names an `as` point, and the row leaves it out of `pinned`. A `.pin()` on any other device, to a point that `as` names, is drawn in that point's row (§4). The row lists those pins in `pinned`. Where the rest are drawn waits on a ruling (§12).
 2. **One ladder sheet as SVG and PDF.** It goes on the border with the zone grid. It shows rails, rows, feeders, symbols, tags, wire numbers and inline terminals. It also shows the pin labels and the ratings of fuses, breakers and overloads. Inspectors check those ratings.
 3. **Cross-references.**
    - Off-page arrows on every point that continues on another sheet, named with `as` or not.
@@ -1160,7 +1166,11 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
 | Comment that describes no row | Warning | `comment-dangling`: no row follows the `comment()` at its level |
 | Two comments on one row | Warning | `comment-twice`: the build keeps the first one |
+| Wrong sheet number | Error | `Sheet("PLC", number=0)`, `number="3"`, `number=2.0` or `number=True`: the build numbers the sheet as if it had no `number=`. Two sheets with `number=5` both keep 5. The code is `sheet-number` |
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
+| Wrong `shield=` | Error | `shield="MAIN"` or anything else that is not a Location, or a Location at neither end of the cable. A port end is at its device's Location. The cable then has no shield end. The code is `cable-shield` |
+| Stated text that is not text | Error | `Sheet(5)`, `leads={"1": 5}`, `part=5`, `comment(5)`, or a device or `Cable` description that is not a string. The field then holds None, and a comment describes no row. A wire number that is neither text nor a whole number, such as `C1(2.5)`, is left out, and a call with nothing else writes no wire number. The code is `text-value` |
+| Name that is not text | Error | `Location(5)`, `Project(5)`, a device, strip or cable tag, or a `leads=` key that is not a string. The build goes on with a stand-in in angle brackets, such as `<5>`. A rail with a wrong name gets one too (`rail-name`). A `leads=` key that is not text names no pin, and its colour is left out. The code is `text-value` |
 | Load or Source in a wire header | Error | A coil in series, unless allowed |
 | Wrong endpoint verb | Error | `sense(M1.coil)`, `load(PLC1.x[1])`, `feed(M1.coil)` |
 | Part type written in a row | Error | `Load(R1)` where the row means `load(R1)`. Hint: in a row, write load(R1) |
@@ -1257,7 +1267,17 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks, the device that each wire of a chain starts at (#112) and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set, so the order of rows, sheets and declarations changes only the derived numbers, the new terminal picks, the device that each wire of a chain starts at (#112) and the line a finding points at (#75). Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. The text of the lock is not part of it.
+
+For the renderer, it also lists these:
+
+- **Sheets**, in source order. Each has its number, its title, the tags that `show=` lists, and its power blocks. Each power block lists what it starts from, its `ret=`, and its body. A body holds the nested power blocks, the rows (`wire`) and the ends (`load`, `sense`, `feed`), in source order, each with a `kind` and its file and line. A row lists its header and the points that its `as` names, each with the ids of its points. Each item of a header or a `power()` is a rail, a point that `as` names, a part, places in parentheses, or an `Or` or `And` with its items. A part has the device's tag, strip or cable, the part's name in the type, the name that the row uses, such as `~OL1.trip`, and the wire numbers that the row writes on it. It also lists the pins of each line in the order current flows, each with the id of its point: `OL1:95` then `OL1:96` for `~OL1.trip`. A load with one input runs on to its Return pins. A bare strip lists the terminal that the build picked, such as `TB4:9`. A bank that a row, a `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`, lists the terminal that the build picked for each wire that starts or ends at that name. A terminal that two wires share is listed once. A wire that got no terminal is listed as the bank, such as `TB1:P`. These wires include every wire that leaves the bank through the row's `as` point. When one bank ends two branches of an `Or`, the first of those branches lists the wire that leaves the `Or`. The wire list writes the same terminals.
+- **Wires**: each with the number of the sheet of the row that asks for it, or None for a declaration.
+- **Devices**: each part's `symbol=`, the device's `drawn_as`, its lead colours by pin, its `.pin()` entries in the order of their declarations, and, for a block, its sheet. A block is on the first sheet, in source order, whose rows use any of its parts or pins (§5, Milestone 6 plan). Each entry lists the pins that it connects and the rail, point or part that it names. A row lists in `pinned` each pin that a `.pin()` puts on one of its `as` points, such as `K1:A2`, except the pins of a block.
+- **Cables**, in the order of their declarations. Each has its two ends, its cores, and the location of its shield, if any.
+- **Strips**, in the order of their declarations. Each has its location, its combs, and its terminals in strip order. A terminal has its marking, the part it belongs to, its bank if any, and the id of its point.
+
+The order of the sheets and of the rows is the drawing itself. Cables, strips and `.pin()` entries follow their declarations. Point ids follow the first device pin in declaration order. Nothing else depends on the order of declarations. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
 
 **Commands.**
 
@@ -1404,6 +1424,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A coil in one block and its mounted suppressor in another, each block with its own `ret=`. If nothing else connects either Return pin, the build reports a false `ret-two-points`. Should `ret=` compare its points after the joins are settled? Two Source pins that a device joins do not have this problem, because they are one point (#111).
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
 - Drawing, after the milestone 6 plan (§5, #128). The calls are the outside reviewer's, except where an item says otherwise.
+  - **Ruled.** The sheet of a device drawn as a block. Sam ruled on 2026-12-04 for "First use (Recommended)": the block goes on the first sheet, in source order, whose rows use any of its parts or pins, with no new syntax (#130).
   - **Should build.**
     - Every contact listed at its coil, spares included. On a device with several coils this needs the state table (#41).
     - A selector's position chart, from the same table.
@@ -1412,7 +1433,10 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
     - A cable list, for jobs with many field cables.
     - A nameplate and legend-plate engraving list. The reviewer marked this one as a guess.
   - **Needs a ruling.** Each item touches a decision or needs a rule before it is built.
-    - How the build chooses the sheet that a device drawn as a block is on. Declarations sit outside every `with Sheet`. The reviewer's call: must, as a rule with no new syntax.
+    - Whether `number=1` on a sheet is allowed, because sheet 1 is the drawing index (#130). The build accepts it today, with no finding.
+    - How stated and derived sheet numbers mix. The interim rule gives a sheet without `number=` the lowest free number from 2 up (#130). The other choice continues after the last stated number. Ask Sam.
+    - What "sheet n of N" in the title block means when the numbers have gaps. Ask Sam.
+    - Whether a block that no row uses needs a finding. Its `BuiltDevice.sheet` is None, and no finding reports it.
     - Where a `.pin()` is drawn when its device is not a block and its point has no `as` name, such as `MTR1.pin(Earth, PE)` or a pin on a rail. §5 covers only a 3-wire sensor's return.
     - Moving the company fields of the title block out of the drawing file. The reviewer's call: a user-level file outside the public repo. It would amend #73.
     - A naming rule for a tag on each channel of a module, such as R5 to R8 on one RS4N-DE (step 6), and for a label on one contact. The reviewer's call: should.

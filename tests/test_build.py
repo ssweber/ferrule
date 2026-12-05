@@ -299,7 +299,7 @@ def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
     assert len(jumpers) == 1
     jumper = next(w for w in built.wires if w.kind == "jumper")
     # The jumper is listed with the row that uses the starter, and numbered in its order.
-    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", "S", 11)
+    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", 2, 11)
     assert jumper.number == "3"
     wires = {(w.start, w.end): w.number for w in built.wires}
     assert wires[("OL1:2T1", "T1:240v-7")] == "1"

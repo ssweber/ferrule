@@ -197,7 +197,8 @@ def _pin(item: PinLike, confirmed: bool) -> Pin:
 class Part:
     """A group of pins with one role. Subclasses set the role.
 
-    `symbol` names the drawing symbol for the part. `default=True` makes the
+    `symbol` names the drawing symbol for the part. A symbol that is not a
+    str raises TypeError where the type is written. `default=True` makes the
     part the one that the bare device name means for the verb that takes its
     role (a contactor is its coil in `load()` and its poles in `wire()`).
     `guards` names what this part must be in series with: a pin, a label or
@@ -215,6 +216,11 @@ class Part:
     def __init__(
         self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
     ) -> None:
+        if not isinstance(symbol, str):
+            raise TypeError(
+                f"{type(self).__name__}(symbol={symbol!r}): a symbol is named in quotes, "
+                'such as symbol="coil".'
+            )
         self.pins: tuple[Pin, ...] = tuple(pins)
         self.symbol = symbol
         self.default = default

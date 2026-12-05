@@ -10,7 +10,7 @@ refer to a point by its `id`.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ferrule.findings import Finding
 
@@ -81,9 +81,12 @@ class BuiltWire:
     `"jumper"` for a wire that a device's options add, such as the
     single-phase jumper. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
-    name. `file` and `line` point at the row, the `ret=` or the declaration.
-    `chain` names the full screw, such as SS1:2, when the build ran this
-    wire as part of a chain from that screw (decisions #112). `drawn` is
+    name. `sheet` is the number of the sheet that holds the row or the
+    `ret=` that asks for the wire, as `BuiltSheet.number` gives it. It is
+    None for a wire that a declaration asks for. `file` and `line` point at
+    the row, the `ret=` or the declaration. `chain` names the full screw,
+    such as SS1:2, when the build ran this wire as part of a chain from
+    that screw (decisions #112). `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. Both are None for any other wire.
     """
@@ -92,7 +95,7 @@ class BuiltWire:
     start: str
     end: str
     kind: Literal["wire", "jumper"]
-    sheet: str | None
+    sheet: int | None
     file: str
     line: int
     point: str = ""
@@ -144,11 +147,304 @@ class BuiltTerminal:
 
 @dataclass(frozen=True)
 class BuiltPart:
-    """One part of a device: its name in the type, its role, and its pins."""
+    """One part of a device: its name in the type, its role, its pins and its symbol.
+
+    `symbol` is the `symbol=` that the device type writes on the part, such
+    as "coil" or "plc_input". A part whose type writes none has the default
+    of its role, such as "path" for a Through part.
+    """
 
     name: str
     role: str
     pins: tuple[str, ...]
+    symbol: str
+
+
+@dataclass(frozen=True)
+class BuiltRailRef:
+    """A rail that a row or a `.pin()` names, such as `PE`."""
+
+    name: str
+    kind: Literal["rail"] = field(default="rail", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltPointRef:
+    """A point that `with wire(...) as NAME` names.
+
+    `name` is the name that `as` gives it, or None when the target is not a
+    plain name. `points` lists the ids in `BuiltProject.points` of the
+    points that the name stands for. `as NAME` on a wire of three lines
+    stands for three points. The list is empty when the name reaches no
+    point. A finding reports that.
+    """
+
+    name: str | None
+    points: tuple[str, ...]
+    kind: Literal["point"] = field(default="point", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltPinAt:
+    """A pin that a row uses, written `"TAG:PIN"`, and the id of the point that it is on.
+
+    `pin` is written as the wire list writes it, such as `"OL1:95"`. A
+    bare strip is written with the terminal that the build picked, such as
+    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row, a
+    `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`, lists
+    the terminal that the build picked for each wire that starts or ends at
+    that name. A terminal that two wires share is listed once. A wire that
+    got no terminal is listed as the bank, such as `"TB1:P"`. These wires
+    include every wire that leaves the bank through the row's `as` point.
+    When one bank ends two branches of an `Or`, the first of those branches
+    lists the wire that leaves the `Or`.
+    `point` is None when the pin is on no point.
+    """
+
+    pin: str
+    point: str | None
+
+
+@dataclass(frozen=True)
+class BuiltPartRef:
+    """A device, a strip or a cable, or one of its parts, as a row names it.
+
+    - `device` is the tag. It names a device in `BuiltProject.devices`, a
+      strip in `BuiltProject.strips` or a cable in `BuiltProject.cables`.
+    - `part` is the part's name in the device's type, such as "trip". On a
+      strip it is the part of a terminal, such as "[3]", or a bank's name.
+      On a cable it is a core, such as "[2]" or "BN". `part` is None when
+      the row names a screw. It is also None when the row names a bare
+      device that has no default part. A finding reports that.
+    - `text` is the name that the row uses, such as `~OL1.trip`, or
+      `M1.aux[2]` for the part of a block that is fitted to M1.
+    - `written` is the text in the source, such as `DC_24V` for
+      `PWS1.pos("24vdc")`. It is None when the recorder can't read the
+      source.
+    - `nc` is True when the row writes `~`.
+    - `labels` are the wire numbers or supply names that the row writes on
+      the part, one for each line.
+    - `screw` is the pin that the row names in brackets, such as "X1" for
+      `L1["X1"]`, or None.
+    - `terminal` is the terminal of a bank that the row names, such as
+      `X1:1.1`, or None.
+    - `pins` has one entry for each line of the part. Each entry lists the
+      pins that the line uses, in the order that current flows, with their
+      points.
+      - A Through part in a `wire()` header, or one that a `power()` starts
+        from, lists the line pin and then the load pin of each pole that
+        the line runs through. `~OL1.trip` gives
+        `((OL1:95, point), (OL1:96, point))` for its one line.
+      - A load or an input that a row ends on lists the pin of each input.
+        A load with one input lists its Return pins after it, such as
+        `C1:A1` and then `C1:A2`.
+      - A source, a screw, a terminal, a bank or a core lists its one pin
+        on each line.
+      - A part that a `.pin()` names lists its pins as it would at the
+        start of a `power()`. A part that can't start a line, such as a
+        coil, is reported, and the entry's target is None.
+      `pins` is empty when the build could not resolve the part. A finding
+      reports that.
+    """
+
+    device: str
+    part: str | None
+    text: str
+    written: str | None
+    nc: bool
+    labels: tuple[str, ...]
+    screw: str | None = None
+    terminal: str | None = None
+    pins: tuple[tuple[BuiltPinAt, ...], ...] = ()
+    kind: Literal["part"] = field(default="part", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltLines:
+    """Places that a row names in parentheses, one for each line, such as `(TB1[1], TB1[2])`."""
+
+    places: tuple[BuiltPartRef, ...]
+    kind: Literal["lines"] = field(default="lines", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltBranches:
+    """An `Or` or an `And` in a wire header.
+
+    `kind` is "or" for parallel branches and "and" for contacts in series.
+    `items` lists the branches of an `Or`, or the items of an `And`, in the
+    order that the row writes them.
+    """
+
+    kind: Literal["or", "and"]
+    items: tuple[BuiltItem, ...]
+
+
+BuiltItem: TypeAlias = BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltLines | BuiltBranches
+
+
+@dataclass(frozen=True)
+class BuiltEnd:
+    """`load(...)`, `sense(...)` or `feed(...)`: where a row ends.
+
+    `kind` is the verb. `item` is the part or the places that the row ends
+    on. `comment` is the text of the `comment()` that describes the row, or
+    None.
+    """
+
+    kind: Literal["load", "sense", "feed"]
+    item: BuiltPartRef | BuiltLines
+    comment: str | None
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
+class BuiltRow:
+    """`with wire(...)`: the parts that current passes through, in order, and what they feed.
+
+    `items` is the wire header, in the order that the row writes it. `body`
+    lists the blocks and the ends inside the wire, in source order.
+    `points` lists the points that `as` names, one for each name in the
+    target, in order. `pinned` lists each pin that a `.pin()` puts on one
+    of those points, such as `K1:A2`, when the pin's device is not drawn
+    as a block. A renderer draws those pins in this row (design §4,
+    "Switching on the return side"). It draws the pins of a block with the
+    block.
+    """
+
+    items: tuple[BuiltItem, ...]
+    body: tuple[BuiltPower | BuiltRow | BuiltEnd, ...]
+    points: tuple[BuiltPointRef, ...]
+    pinned: tuple[str, ...]
+    comment: str | None
+    file: str
+    line: int
+    kind: Literal["wire"] = field(default="wire", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltPower:
+    """`with power(...)`: where a circuit starts, and what it feeds.
+
+    `sources` lists what the block starts from, in the order that the call
+    writes them. `ret` is what `ret=` names, or None without `ret=`. It is
+    None too when the value is not a point. A finding reports that. `body`
+    lists the blocks and the ends inside the block, in source order.
+    """
+
+    sources: tuple[BuiltItem, ...]
+    ret: BuiltRailRef | BuiltPointRef | BuiltPartRef | None
+    body: tuple[BuiltPower | BuiltRow | BuiltEnd, ...]
+    comment: str | None
+    file: str
+    line: int
+    kind: Literal["power"] = field(default="power", init=False)
+
+
+@dataclass(frozen=True)
+class BuiltSheet:
+    """One `with Sheet(...)` block and the power blocks on it, in source order.
+
+    `number` is the sheet's number. `origin` is "stated" when `number=`
+    gives it. Otherwise it is "derived". The build gives each sheet
+    without `number=` the lowest number from 2 up that no sheet has, in
+    source order, because sheet 1 is the drawing index (decisions #130).
+    `title` is None when the title is not text. A finding reports that.
+    `show` lists the tags of the strips and cables that `show=` places on
+    the sheet.
+    """
+
+    number: int
+    origin: Literal["stated", "derived"]
+    title: str | None
+    show: tuple[str, ...]
+    blocks: tuple[BuiltPower, ...]
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
+class BuiltPin:
+    """One `.pin(what, point)` entry of a device.
+
+    `what` is the first argument as the declaration writes it, such as
+    "Return" or "1..4". `pins` are the device's pins that the entry
+    connects. A screw label that another `.pin()` puts elsewhere is left
+    out. `target` is the point that the entry names. It is None when the
+    entry names something that is not a point. A finding reports that.
+    `jumpered` is True for `jumpered=True`.
+    """
+
+    what: str
+    pins: tuple[str, ...]
+    target: BuiltRailRef | BuiltPointRef | BuiltPartRef | None
+    jumpered: bool
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
+class BuiltCable:
+    """One declared cable.
+
+    `description` is None when the declaration gives none, or gives one
+    that is not text. A finding reports the second case. `link` is False
+    for a cable between two locations, and True for a link between two
+    ports. `ends` holds the names of the two locations, or the two ports
+    written as `TAG.part`, such as `PLC1.ethernet`. It is None when `ends=`
+    names neither. A finding reports that. `cores` lists the markings of
+    the cores in order. A link has no cores. `shield` is the name of the
+    location where the shield's drain is grounded, or None. It is None too
+    when `shield=` is not one of the cable's locations. A finding reports
+    that.
+    """
+
+    tag: str
+    description: str | None
+    link: bool
+    ends: tuple[str, str] | None
+    cores: tuple[str, ...]
+    shield: str | None
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
+class BuiltStripTerminal:
+    """One terminal of a strip.
+
+    `marking` is the text on the terminal, such as "9" or "GND". `part` is
+    how a row's `BuiltPartRef` names the terminal: "[9]" or "GND" for a
+    separate terminal, or the bank's name for a terminal of a bank. `bank`
+    is that bank's name, or None for a separate terminal. `point` is the id
+    of the point that the terminal is on. For a separate terminal that the
+    build picked for a bare strip, it is the point of that wire. It is None
+    when nothing connects the terminal.
+    """
+
+    marking: str
+    part: str
+    bank: str | None
+    point: str | None
+
+
+@dataclass(frozen=True)
+class BuiltStrip:
+    """One declared terminal strip, with its terminals from left to right.
+
+    `location` is the name of the location that the strip is mounted in.
+    `terminals` lists every terminal, separate or in a bank, in the order
+    of the strip's list. A strip declared with no list has none. `combs`
+    lists each pair of banks that a comb joins, by their names.
+    """
+
+    tag: str
+    location: str
+    terminals: tuple[BuiltStripTerminal, ...]
+    combs: tuple[tuple[str, str], ...]
+    file: str
+    line: int
 
 
 @dataclass(frozen=True)
@@ -168,6 +464,21 @@ class BuiltDevice:
     `values` lists each draw, rating and voltage that the drawing or
     the device type states, each with the file and line that states it.
     Every number in them is a float above 0.
+
+    `description` is None when the declaration gives none, or gives one
+    that is not text. A finding reports the second case.
+
+    `drawn_as` is "block" when the type draws the device as one block with
+    every terminal, and None otherwise. `sheet` is the number of the sheet
+    that draws a block. It is the first sheet, in source order, whose rows
+    name one of the device's parts or pins (design §5, Milestone 6 plan).
+    It is None for a device that is not a block, and for a block that no
+    row names.
+
+    `leads` maps each pin name to the colour of its factory lead, from
+    `leads=`. The colour is None when `leads=` gives one that is not text.
+    A finding reports that. `pinned` lists the device's `.pin()` entries,
+    in the order of their declarations.
     """
 
     tag: str
@@ -181,6 +492,10 @@ class BuiltDevice:
     points: dict[str, str | None]
     ratings: tuple[Rating, ...] = ()
     values: tuple[Value, ...] = ()
+    drawn_as: Literal["block"] | None = None
+    sheet: int | None = None
+    leads: dict[str, str | None] = field(default_factory=dict)
+    pinned: tuple[BuiltPin, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -382,6 +697,9 @@ class BuiltProject:
     supplies: list[BuiltSupply] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
+    sheets: list[BuiltSheet] = field(default_factory=list)
+    cables: list[BuiltCable] = field(default_factory=list)
+    strips: list[BuiltStrip] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property

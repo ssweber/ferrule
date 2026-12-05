@@ -199,6 +199,21 @@ def test_separate_wire_numbers_leave_one_finding(
     assert mistakes[0].hint == hint
 
 
+def test_separate_wire_numbers_leave_a_value_that_is_not_text_out_of_the_hint() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER, source=edit(109, 'LS1("1")', 'LS1("1", 2.5)')))
+    mistakes = [f for f in built.findings if f.level != "info"]
+    assert sorted((f.code, f.where.line, f.hint) for f in mistakes) == [
+        ("label-args", 109, 'write "1"'),
+        ("text-value", 109, 'write the wire number in quotes, such as C1("17")'),
+    ]
+
+
+def test_separate_wire_numbers_with_no_text_get_an_example_hint() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER, source=edit(109, 'LS1("1")', "LS1(1.5, 2.5)")))
+    finding = found(built.findings, "label-args", TUMBLER, 109)
+    assert finding.hint == 'write the wire numbers in one string, such as "90,91"'
+
+
 def test_separate_wire_numbers_label_the_wires_as_one_string() -> None:
     built = ferrule.build(
         ferrule.record(TUMBLER, source=edit(92, '"L4,L5,L6"', '"L4", "L5", "L6"'))

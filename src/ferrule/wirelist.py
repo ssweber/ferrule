@@ -17,16 +17,16 @@ def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
     The wires of the rows come first, in source order. The wires that a
     block's `ret=` adds come next, in the order of their rows. The wires
     from declarations come last. A row holds the wire number, its two ends,
-    the sheet of the row that asks for it, and that row's `file:line`. A
-    wire that `ret=` adds has its row's sheet and the line that writes
-    `ret=`. A wire from a declaration has no sheet.
+    the number of the sheet of the row that asks for it, and that row's
+    `file:line`. A wire that `ret=` adds has its row's sheet and the line
+    that writes `ret=`. A wire from a declaration has no sheet.
     """
     return [
         (
             wire.number or "",
             wire.start,
             wire.end,
-            wire.sheet or "",
+            "" if wire.sheet is None else str(wire.sheet),
             f"{Path(wire.file).name}:{wire.line}",
         )
         for wire in built.wires

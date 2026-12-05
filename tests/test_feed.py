@@ -132,7 +132,7 @@ def test_a_feed_text_has_no_findings(tmp_path: Path, text: str) -> None:
 
 def test_feed_lands_on_the_line_side_and_power_starts_from_the_load_side(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BASIC, "panel.py")
-    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1L1")] == [("LS1:2", "S", 12)]
+    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1L1")] == [("LS1:2", 2, 12)]
     assert {end[0] for end in ends(built, "FU1:2T1")} == {"R1:A1", "R2:A1"}
     assert point_of(built, "FU1:1L1") != point_of(built, "FU1:2T1")
 
@@ -162,8 +162,9 @@ def test_three_lines_land_on_the_poles_in_order(tmp_path: Path) -> None:
 
 def test_the_feed_may_be_on_a_later_sheet(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, OTHER_SHEET, "panel.py")
-    assert [(e[0], e[2]) for e in ends(built, "FU1:1L1")] == [("P", "T")]
-    assert [(e[0], e[2]) for e in ends(built, "FU1:2T1")] == [("R1:A1", "S")]
+    # Sheet S is number 2, and sheet T is number 3.
+    assert [(e[0], e[2]) for e in ends(built, "FU1:1L1")] == [("P", 3)]
+    assert [(e[0], e[2]) for e in ends(built, "FU1:2T1")] == [("R1:A1", 2)]
 
 
 def test_power_says_which_side_of_a_changeover_contact(tmp_path: Path) -> None:

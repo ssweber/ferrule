@@ -45,10 +45,10 @@ class Project:
     """
 
     def __init__(self, name: str, /, *, numbering: Numbering = "sequential") -> None:
-        self.name = name
         self.numbering = numbering
         self.where = where()
         project = current()
+        self.name = project.stated_name(name, self.where, example='Project("Tumbler")')
         if project.declared_at is not None:
             project.report(
                 "project-twice",
@@ -59,7 +59,7 @@ class Project:
             )
             return
         project.declared_at = self.where
-        project.name = name
+        project.name = self.name
         if numbering in NUMBERINGS:
             project.numbering = numbering
         else:
@@ -83,9 +83,9 @@ class Location:
     """
 
     def __init__(self, name: str) -> None:
-        self.name = name
         self.where = where()
         project = current()
+        self.name = name = project.stated_name(name, self.where, example='Location("Main")')
         for other in project.locations:
             if other.name == name:
                 project.report(
@@ -581,9 +581,9 @@ class Strip(Places):
     """
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
-        self.tag = tag
         self.where = where()
         project = current()
+        self.tag = tag = project.stated_name(tag, self.where, example='Strip("TB1")')
         if not project._locations:
             raise RecordError(
                 "outside-location",
@@ -989,7 +989,11 @@ class Cable(Places):
     for the tuple `(CBL2[1], CBL2[2], CBL2[3])`.
     `ends` is two Locations (`ends=(MAIN, MACH)`) or two ports
     (`ends=(PLC1.ethernet, HMI1.ethernet)`). `shield` is the Location where
-    a shield's drain is grounded.
+    a shield's drain is grounded. It must be one of the cable's two
+    locations: a Location in `ends`, or the Location of a port's device.
+    Any other value is a `cable-shield` finding, and the cable then has no
+    shield. A `description` that is not text is a `text-value` finding, and
+    the cable then has no description.
     """
 
     _ref = CoreRef
@@ -1004,12 +1008,13 @@ class Cable(Places):
         ends: tuple[Any, ...] = (),
         shield: Location | None = None,
     ) -> None:
-        self.tag = tag
-        self.description = description
         self.cores = cores
-        self.shield = shield
         self.where = where()
         project = current()
+        self.tag = tag = project.stated_name(tag, self.where, example='Cable("CBL1", ...)')
+        self.description = project.text(
+            description, self.where, example=f'Cable("{tag}", "Prox", ...)'
+        )
         if project._locations:
             project.report(
                 "cable-in-location",
@@ -1017,6 +1022,7 @@ class Cable(Places):
                 hint="declare it before or after the Location blocks; its ends= say where it runs",
             )
         self.ends: tuple[Location, Location] | tuple[Element, Element] | None = _ends(self, ends)
+        self.shield = self._shield(project, shield)
         for other in project.cables:
             if other.tag == tag:
                 project.report(
@@ -1033,7 +1039,7 @@ class Cable(Places):
         self._rec = DeviceRec(
             tag=tag,
             type="Cable",
-            description=description,
+            description=self.description,
             part=None,
             location=None,
             options={},
@@ -1044,6 +1050,42 @@ class Cable(Places):
             drawn_as=None,
             where=self.where,
         )
+
+    def _shield(self, project: RecordedProject, shield: object) -> Location | None:
+        """Return the Location that `shield=` names, or None when it names none or a wrong one.
+
+        A value that is not a Location, or a Location that is not one of the
+        cable's two locations, is a `cable-shield` finding. A cable whose
+        `ends=` has a mistake has its own finding, so any Location passes.
+        """
+        if shield is None:
+            return None
+        if not isinstance(shield, Location):
+            project.report(
+                "cable-shield",
+                site(self.where, f"{shown(shield)} is not a Location", "shield="),
+                hint="name the Location where the drain is grounded, such as shield=MAIN",
+            )
+            return None
+        if self.ends is None:
+            return shield
+        places = [end if isinstance(end, Location) else end.device.location for end in self.ends]
+        if any(place is shield for place in places):
+            return shield
+        names = list(dict.fromkeys(place.name for place in places if place is not None))
+        match names:
+            case [first, second]:
+                hint = f"ground the drain at {first} or at {second}, the two ends of the cable"
+            case [only]:
+                hint = f"ground the drain at {only}, where both ends of the cable are"
+            case _:
+                hint = "ground the drain at one end of the cable"
+        project.report(
+            "cable-shield",
+            site(self.where, f"{shield.name} is not at either end of the cable", "shield="),
+            hint=hint,
+        )
+        return None
 
     def _read(self, project: RecordedProject) -> dict[str, Pin]:
         """Return a pin for each core, by how a row names it: "[18]", "BN" or '["24V"]'."""
