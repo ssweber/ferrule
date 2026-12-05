@@ -1,0 +1,182 @@
+"""A drawing as plain data: lines, arcs, circles, polygons and text, in groups.
+
+A renderer, such as the ladder sheet in `ladder.py`, builds a `Scene`. A writer,
+such as `svg.py`, turns the scene into a file. The scene holds no sizes, no
+colours and no fonts. Each shape names its role instead, such as "line" for
+the line of a wire or "tag" for a part's tag. The style in `style.py` gives
+each role its stroke or its text size, so an SVG and a PDF of one scene show
+the same sheet.
+
+Coordinates are in points (1/72 inch), with x to the right and y down, from
+the top left corner of the sheet. An angle is in degrees, clockwise from the
++x direction, as it looks on the sheet.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal, TypeAlias
+
+Anchor: TypeAlias = Literal["start", "middle", "end"]
+
+Stroke: TypeAlias = Literal["line", "symbol", "link", "outline", "grid"]
+"""The role of a drawn line.
+
+- "line": the line of a wire, a rail or a drop between rows, and a dot where lines join.
+- "symbol": the outline of a symbol.
+- "link": the dashed link between the poles of one device.
+- "outline": the outer frame of the sheet and the top of the title band.
+- "grid": the zone grid, the inner frame and the dividers of the title band.
+"""
+
+Font: TypeAlias = Literal[
+    "tag", "description", "pin", "number", "rail", "mark", "note", "zone", "title", "caption"
+]
+"""The role of a text.
+
+- "tag": a part's tag, such as "OL1".
+- "description": a device's description, or a rating under its symbol.
+- "pin": a pin's name beside a symbol, or a terminal's marking.
+- "number": a wire number, or a rail's name on a wire.
+- "rail": the name at the top of a rail, or at the end of a line that leaves the sheet.
+- "mark": a letter inside a symbol, such as the "M" of a motor.
+- "note": a row's comment.
+- "zone": a zone label of the border.
+- "title": the text of the title band.
+- "caption": a caption of the title band, such as "PROJECT".
+"""
+
+
+@dataclass(frozen=True)
+class Line:
+    """A straight line from (x1, y1) to (x2, y2)."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    role: Stroke = "symbol"
+
+
+@dataclass(frozen=True)
+class Polyline:
+    """Straight lines through `points`, in order. The last point does not join the first."""
+
+    points: tuple[tuple[float, float], ...]
+    role: Stroke = "line"
+
+
+@dataclass(frozen=True)
+class Polygon:
+    """A closed shape through `points`. `fill` is True for a solid shape."""
+
+    points: tuple[tuple[float, float], ...]
+    role: Stroke = "symbol"
+    fill: bool = False
+
+
+@dataclass(frozen=True)
+class Arc:
+    """Part of a circle centred on (cx, cy), from angle `start` clockwise to angle `end`.
+
+    `end` is greater than `start`, and the two differ by less than 360.
+    """
+
+    cx: float
+    cy: float
+    r: float
+    start: float
+    end: float
+    role: Stroke = "symbol"
+
+
+@dataclass(frozen=True)
+class Circle:
+    """A circle centred on (cx, cy). `fill` is True for a solid dot."""
+
+    cx: float
+    cy: float
+    r: float
+    role: Stroke = "symbol"
+    fill: bool = False
+
+
+@dataclass(frozen=True)
+class Rect:
+    """A rectangle with its top left corner at (x, y)."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+    role: Stroke = "symbol"
+
+
+@dataclass(frozen=True)
+class Text:
+    """One line of text with its baseline at y.
+
+    `anchor` says whether x is the start, the middle or the end of the
+    text. `angle` turns the text about (x, y), clockwise. An angle of -90
+    reads from the bottom up.
+    """
+
+    x: float
+    y: float
+    text: str
+    role: Font
+    anchor: Anchor = "start"
+    angle: float = 0
+
+
+@dataclass(frozen=True)
+class Box:
+    """A rectangle with its top left corner at (x, y), such as the area that a click on a group lands in."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+
+@dataclass(frozen=True)
+class Group:
+    """Shapes and groups that belong together, such as the symbol and labels of one part.
+
+    `classes` name the kind of thing that the group draws, such as "part",
+    "terminal", "wire" or "point". `data` names what the group draws in the
+    built project, as pairs such as ("part", "OL1.trip") or ("wire",
+    "OL1:96>C1:A1"). A writer writes each pair as an attribute, such as
+    `data-part` in an SVG. One point or one wire can have a group on each of
+    several sheets. `box` is the area that a click on the group lands in,
+    or None. `href` is the target of a link, such as "#sheet-8", or None.
+    """
+
+    classes: tuple[str, ...]
+    items: tuple[Item, ...]
+    data: tuple[tuple[str, str], ...] = ()
+    box: Box | None = None
+    href: str | None = None
+
+
+Shape: TypeAlias = Line | Polyline | Polygon | Arc | Circle | Rect | Text
+Item: TypeAlias = Shape | Group
+
+
+@dataclass(frozen=True)
+class Scene:
+    """One sheet: its size in points and what is drawn on it, in drawing order."""
+
+    width: float
+    height: float
+    items: tuple[Item, ...] = field(default_factory=tuple)
+
+
+def refs(item: Scene | Group) -> list[tuple[str, str]]:
+    """Return the `data` pairs of every group in *item*, in drawing order, groups inside groups included."""
+    found: list[tuple[str, str]] = []
+    for child in item.items:
+        if isinstance(child, Group):
+            found.extend(child.data)
+            found.extend(refs(child))
+    return found

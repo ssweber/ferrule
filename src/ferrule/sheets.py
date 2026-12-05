@@ -37,6 +37,7 @@ from ferrule.parts import Terminal
 from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, WireBlock
 
 if TYPE_CHECKING:
+    from ferrule.connect import Connection
     from ferrule.declare import Cable, Strip
     from ferrule.project import DeviceRec, SheetBlock
     from ferrule.resolve import Model, ModelWire
@@ -112,6 +113,24 @@ class Drawing:
         for sheet in reversed(project.sheets):
             for item in sheet.show:
                 self.first[id(item)] = self.numbers[id(sheet)]
+        self.wire_ids = wire_ids(model)
+        self.askers = askers(model)
+        # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
+        # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
+        # the wire that joins that end. `named` maps a labelled supply output's node and
+        # its name to the wire between them. Each value is an index in `model.wires`.
+        self.lands: dict[tuple[int, int], int] = {}
+        self.joins: dict[tuple[int, int], int] = {}
+        self.named: dict[tuple[int, str], int] = {}
+        for c, index in model.wire_of:
+            if c.kind in ("row", "ret") and c.element is not None:
+                self.lands.setdefault((id(c.element), c.b), index)
+            elif c.kind == "or" and c.joins is not None:
+                self.joins.setdefault((id(c.joins), c.a), index)
+            elif c.kind == "supply":
+                self.named.setdefault((c.a, col.nodes[c.b].text), index)
+        # The ids of the `Or`s around the item that `item()` reads, outermost first.
+        self.ors: list[int] = []
 
     def number(self, sheet: SheetBlock | None) -> int | None:
         """Return the number of *sheet*, or None for no sheet."""
@@ -200,7 +219,11 @@ class Drawing:
             case Lines():
                 return self.lines(item)
             case Or():
-                return BuiltBranches("or", tuple(self.item(branch) for branch in item.branches))
+                self.ors.append(id(item))
+                branches = tuple(self.item(branch) for branch in item.branches)
+                joins, leaves = self.or_wires(item)
+                self.ors.pop()
+                return BuiltBranches("or", branches, joins, leaves)
             case And():
                 return BuiltBranches("and", tuple(self.item(each) for each in item.items))
             case Rail() | Point() | Element():
@@ -248,13 +271,79 @@ class Drawing:
             terminal=el.terminal,
             pins=tuple(
                 tuple(
-                    BuiltPinAt(text, self.point_id(node))
+                    BuiltPinAt(
+                        text,
+                        self.point_id(node),
+                        self.wire_to(el, node, text, el.labels[i] if i < len(el.labels) else None),
+                    )
                     for node in path
                     for text in self.pin_texts(el, node)
                 )
-                for path in paths
+                for i, path in enumerate(paths)
             ),
         )
+
+    def wire_to(self, el: Element, node: int, text: str, label: str | None) -> str | None:
+        """Return the id of the wire that the row draws to the pin *node* that *el* names.
+
+        *text* is how the wire list writes the pin, and *label* is the name
+        that the row writes on the pin's line, or None. On a bank that *el*
+        names whole, only the terminal that the wire lands on has it.
+        """
+        model = self.model
+        index = self.lands.get((id(el), node))
+        if index is not None:
+            wire = model.wires[index]
+            if id(el) not in self.on_bank or model.end(wire, node) == text:
+                return self.wire_ids[index]
+            return None
+        if label is not None:
+            index = self.named.get((node, label))
+            if index is not None:
+                return self.wire_ids[index]
+        return None
+
+    def or_wires(
+        self, item: Or
+    ) -> tuple[tuple[tuple[str | None, ...], ...], tuple[int | None, ...]]:
+        """Return `BuiltBranches.joins` and `BuiltBranches.leaves` for *item*.
+
+        `item()` has pushed *item* onto `ors`. The wire that joins a
+        branch's end can belong to an `Or` around *item*, when *item*'s ends
+        on a line are separate terminals, or when *item* ends a branch of
+        the `Or` around it.
+        """
+        col = self.model.collected
+        ends = [col.branch_ends.get((id(item), k), []) for k in range(len(item.branches))]
+        leaving = col.leaving.get(id(item), set())
+        joins: list[tuple[str | None, ...]] = []
+        leaves: list[int | None] = []
+        for i in range(max((len(at) for at in ends), default=0)):
+            seen: set[int] = set()
+            wires: list[str | None] = []
+            leave: int | None = None
+            for k, branch in enumerate(ends):
+                at = branch[i] if i < len(branch) else []
+                node = at[0] if len(at) == 1 else None
+                wire = None
+                # A branch that ends on a node that an earlier branch ends on draws no wire.
+                if node is not None and node not in seen:
+                    seen.add(node)
+                    wire = self.join_wire(node)
+                    if wire is None and node in leaving and leave is None:
+                        leave = k
+                wires.append(wire)
+            joins.append(tuple(wires))
+            leaves.append(leave)
+        return tuple(joins), tuple(leaves)
+
+    def join_wire(self, node: int) -> str | None:
+        """Return the id of the wire that joins *node*, at the end of a branch, to an `Or` around it."""
+        for key in reversed(self.ors):
+            index = self.joins.get((key, node))
+            if index is not None:
+                return self.wire_ids[index]
+        return None
 
     def pin_texts(self, el: Element, node: int) -> list[str]:
         """Return how the wire list writes the pin *node* that *el* names.
@@ -326,6 +415,87 @@ class Drawing:
             file=strip.where.file,
             line=strip.where.line,
         )
+
+
+def _fits(node: int, at: str | None, other: int, other_at: str | None) -> bool:
+    """Say whether one end of a connection can be the same end as another's.
+
+    An end that names a bank whole, with no terminal, fits any terminal of the bank.
+    """
+    return node == other and (at is None or other_at is None or at == other_at)
+
+
+def askers(model: Model) -> list[Connection]:
+    """Return the connection that asks for each wire of *model*, the first in the file.
+
+    The list is in the order of `model.wires`. Several rows, `ret=` points
+    and declarations can ask for one wire. When a row or a `ret=` asks for
+    it, the list holds the one of those with the smallest file and line.
+    Otherwise it holds the declaration with the smallest file and line.
+    The order of the rows does not change the result. When no connection in
+    `model.wire_of` asks for a wire, the list holds the wire's own
+    connection.
+    """
+
+    def key(c: Connection) -> tuple[bool, str, int]:
+        # A connection with a sheet comes from a row or a `ret=`.
+        return (c.sheet is None, c.where.file, c.where.line)
+
+    first: dict[int, Connection] = {}
+    for c, index in model.wire_of:
+        held = first.get(index)
+        if held is None or key(c) < key(held):
+            first[index] = c
+    return [first.get(index, wire.connection) for index, wire in enumerate(model.wires)]
+
+
+def wire_ids(model: Model) -> list[str]:
+    """Return the id of each wire of *model*, in the order of `model.wires`.
+
+    `BuiltWire.id` says how the id is made. A wire's own connection is the
+    first one that asks for it, so it depends on the order of the rows. The
+    id reads it only where every connection that asks for the wire agrees.
+    """
+    # The directions in which the connections that ask for each wire draw it, and the
+    # places in the file that ask for it.
+    directions: dict[int, set[bool]] = defaultdict(set)
+    places: dict[int, list[tuple[str, int]]] = defaultdict(list)
+    for c, index in model.wire_of:
+        wire = model.wires[index]
+        drawn = wire.drawn or wire.connection
+        forward = _fits(c.a, c.a_at, drawn.a, drawn.a_at) and _fits(
+            c.b, c.b_at, drawn.b, drawn.b_at
+        )
+        backward = _fits(c.a, c.a_at, drawn.b, drawn.b_at) and _fits(
+            c.b, c.b_at, drawn.a, drawn.a_at
+        )
+        if forward != backward:
+            directions[index].add(forward)
+        places[index].append((c.where.file, c.where.line))
+    texts = []
+    for index, wire in enumerate(model.wires):
+        drawn = wire.drawn
+        a, b = model.ends(wire) if drawn is None else (model.text(drawn.a), model.text(drawn.b))
+        if False in directions[index]:
+            # Two connections ask for the wire in opposite directions.
+            a, b = sorted((a, b))
+        texts.append(f"{a}>{b}")
+    same: dict[str, list[int]] = defaultdict(list)
+    for index, text in enumerate(texts):
+        same[text].append(index)
+
+    def order(index: int) -> tuple[bool, list[tuple[str, int]], int]:
+        # The index decides only between two wires that agree on all the rest.
+        wire = model.wires[index]
+        where = wire.connection.where
+        asked = sorted(places[index]) or [(where.file, where.line)]
+        return (wire.connection.kind == "jumper", asked, index)
+
+    ids = list(texts)
+    for text, indexes in same.items():
+        for n, index in enumerate(sorted(indexes, key=order)[1:], start=2):
+            ids[index] = f"{text}#{n}"
+    return ids
 
 
 def _elements(item: PowerBlock | WireBlock | Endpoint) -> Iterator[Element]:

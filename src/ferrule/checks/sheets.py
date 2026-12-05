@@ -1,11 +1,37 @@
-"""The checks on sheets: a derived number that clashes, and a block on no sheet."""
+"""The checks on sheets: a derived number that clashes, a block on no sheet, and an unknown symbol."""
 
 from __future__ import annotations
 
-from ferrule.findings import Finding, finding, site
+from ferrule.findings import Finding, Where, finding, site
 from ferrule.project import py_name
 from ferrule.resolve import Model
 from ferrule.sheets import Drawing, sheet_numbers
+from ferrule.symbols import NAMES
+
+
+def symbol_unknown(model: Model) -> list[Finding]:
+    """Report each `symbol=` that the symbol set does not have, once for each device type.
+
+    The finding points at the line of the type that makes the part. The
+    ladder sheet draws such a part as a box (decisions #139).
+    """
+    first: dict[tuple[str, str], Where] = {}
+    for rec in model.project.devices:
+        for part in rec.parts.values():
+            if part.symbol not in NAMES:
+                first.setdefault((rec.type, part.symbol), part.declared)
+    return [
+        finding(
+            "symbol-unknown",
+            site(
+                where, f'the type {kind} has symbol="{symbol}", which the symbol set does not have'
+            ),
+            hint='use a symbol= from ferrule.symbols.NAMES, such as "contact" or "coil". '
+            "Until then, the sheet draws the part as a box",
+            level="warning",
+        )
+        for (kind, symbol), where in sorted(first.items())
+    ]
 
 
 def block_sheet(model: Model) -> list[Finding]:

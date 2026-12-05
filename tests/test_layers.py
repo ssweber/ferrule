@@ -38,10 +38,20 @@ RECORDER = {
 # which loads build and checks, so no layered module may import it. The data files' reader
 # imports only quantities, for the types that it parses each row into (#124). Quantities
 # imports only recording modules, and they may not import data, so every layer can read
-# ratings.
+# ratings. The layout reads the built project and places each sheet. The ladder sheet
+# draws the placements as a scene. The scene imports nothing. The style reads only the
+# scene's role names, and the SVG writer reads only the scene and the style. The fonts
+# module measures text from a data file, for the layout and the ladder sheet.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
+    "scene": set(),
+    "style": {"scene"},
+    "svg": {"scene", "style"},
+    "fonts": {"data", "scene", "style"},
+    "symbols": {"scene", "style"},
+    "layout": {"built", "fonts", "scene", "style", "symbols"},
+    "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols"},
 }
 
 
