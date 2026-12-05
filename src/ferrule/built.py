@@ -348,8 +348,9 @@ class BuiltSheet:
 
     `number` is the sheet's number. `origin` is "stated" when `number=`
     gives it. Otherwise it is "derived". The build gives each sheet
-    without `number=` the lowest number from 2 up that no sheet has, in
-    source order, because sheet 1 is the drawing index (decisions #130).
+    without `number=` one more than the sheet before it, in source order.
+    If the first sheet has no `number=`, it is sheet 2, because sheet 1 is
+    the drawing index (decisions #131).
     `title` is None when the title is not text. A finding reports that.
     `show` lists the tags of the strips and cables that `show=` places on
     the sheet.

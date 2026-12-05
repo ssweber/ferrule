@@ -39,7 +39,7 @@ with Sheet("PLC"):
 
 | Construct | Meaning |
 | --- | --- |
-| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Sheet 1 is the drawing index. A sheet without `number=` takes the lowest number from 2 up that no sheet has (#130). That rule is interim: §12 asks how stated and derived numbers mix. Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
+| `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Sheet 1 is the drawing index. A sheet without `number=` takes one more than the sheet before it, so a stated number is an anchor: the sheets after `number=10` are 11, 12 and so on. If the first sheet has no `number=`, it is sheet 2, because sheet 1 is the drawing index (#131). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, a named point, or a screw of a device such as `L1["X1"]` (below). Three names = three-phase. |
 | `with power(a, ret=r):` | Also names the block's return rail, `r`. When a row in the block ends on a part, and nothing else places the part's Return pin, that pin lands on `r` (§3). |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
@@ -826,7 +826,7 @@ Defaults:
 - References are sheet-row-column (#60). Wire numbers are sequential (#67).
 - Conductor colours follow §6. Gauge shows in the wire list and on the rail, not on every wire.
 - The sheet is ANSI B (11×17), landscape. The reviewer named this size without a source, as common North American practice.
-- The title block holds the customer, project and job number, the drawing number, the sheet title, sheet n of N, drawn by and date, checked or approved by, and the current revision. #73 puts this data in `Project(...)`. The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
+- The title block holds the customer, project and job number, the drawing number, the sheet title, the sheet number as "Sheet n" with no "of N" (#132), drawn by and date, checked or approved by, and the current revision. #73 puts this data in `Project(...)`. The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
 
 The package is built in this order. After step 5 a user has a package to build a panel from.
 
@@ -1166,7 +1166,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Open wire | Error | `...` body without a name, or a named point no `power()` or `.pin()` uses |
 | Comment that describes no row | Warning | `comment-dangling`: no row follows the `comment()` at its level |
 | Two comments on one row | Warning | `comment-twice`: the build keeps the first one |
-| Wrong sheet number | Error | `Sheet("PLC", number=0)`, `number="3"`, `number=2.0` or `number=True`: the build numbers the sheet as if it had no `number=`. Two sheets with `number=5` both keep 5. The code is `sheet-number` |
+| Wrong sheet number | Error | `Sheet("PLC", number=0)`, `number="3"`, `number=2.0` or `number=True`: the build numbers the sheet as if it had no `number=`. Two sheets with `number=5` both keep 5. A sheet without `number=` that gets a number another sheet has is reported too, such as the third of three such sheets before `number=4` (#131). The code is `sheet-number` |
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Wrong `shield=` | Error | `shield="MAIN"` or anything else that is not a Location, or a Location at neither end of the cable. A port end is at its device's Location. The cable then has no shield end. The code is `cable-shield` |
 | Stated text that is not text | Error | `Sheet(5)`, `leads={"1": 5}`, `part=5`, `comment(5)`, or a device or `Cable` description that is not a string. The field then holds None, and a comment describes no row. A wire number that is neither text nor a whole number, such as `C1(2.5)`, is left out, and a call with nothing else writes no wire number. The code is `text-value` |
@@ -1434,8 +1434,6 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
     - A nameplate and legend-plate engraving list. The reviewer marked this one as a guess.
   - **Needs a ruling.** Each item touches a decision or needs a rule before it is built.
     - Whether `number=1` on a sheet is allowed, because sheet 1 is the drawing index (#130). The build accepts it today, with no finding.
-    - How stated and derived sheet numbers mix. The interim rule gives a sheet without `number=` the lowest free number from 2 up (#130). The other choice continues after the last stated number. Ask Sam.
-    - What "sheet n of N" in the title block means when the numbers have gaps. Ask Sam.
     - Whether a block that no row uses needs a finding. Its `BuiltDevice.sheet` is None, and no finding reports it.
     - Where a `.pin()` is drawn when its device is not a block and its point has no `as` name, such as `MTR1.pin(Earth, PE)` or a pin on a rail. §5 covers only a 3-wire sensor's return.
     - Moving the company fields of the title block out of the drawing file. The reviewer's call: a user-level file outside the public repo. It would amend #73.

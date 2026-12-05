@@ -10,7 +10,6 @@ from the built project and never needs the recorder (design §10).
 
 from __future__ import annotations
 
-import itertools
 from collections import defaultdict
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Literal, assert_never
@@ -48,14 +47,22 @@ def sheet_numbers(
 ) -> list[tuple[int, Literal["stated", "derived"]]]:
     """Return the number of each of *sheets*, and whether `number=` states it.
 
-    Each sheet without `number=` takes the lowest number from 2 up that no
-    sheet has, in source order. Sheet 1 is the drawing index.
+    A stated number is an anchor. Each sheet without `number=` takes one more
+    than the sheet before it, in source order, so the sheets after
+    `number=10` are 11, 12 and so on. If the first sheet has no
+    `number=`, it is sheet 2, because sheet 1 is the drawing index. A derived number that
+    another sheet has too is a `sheet-number` finding (`sheet_clash`).
     """
-    taken = {s.number for s in sheets if s.number is not None}
-    free = (n for n in itertools.count(2) if n not in taken)
-    return [
-        (s.number, "stated") if s.number is not None else (next(free), "derived") for s in sheets
-    ]
+    numbered: list[tuple[int, Literal["stated", "derived"]]] = []
+    previous = 1
+    for sheet in sheets:
+        if sheet.number is not None:
+            previous = sheet.number
+            numbered.append((previous, "stated"))
+        else:
+            previous += 1
+            numbered.append((previous, "derived"))
+    return numbered
 
 
 class Drawing:
