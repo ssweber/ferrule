@@ -219,16 +219,21 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
     # Its draw flows through its current pins and its Return pins, or else all its pins.
     drawn: list[tuple[LoadVolts, set[int], str]] = []
     for load in voltages(model).loads:
-        pins = current_pins(load.rec, load.part)
+        if load.carrier is None:
+            continue
+        # A draw through a host's bus flows through the pins of the host's part.
+        rec, part = load.carrier
+        pins = current_pins(rec, part)
         for pin in pins:
-            point = model.point_of.get(col.pin(load.rec, pin))
+            point = model.point_of.get(col.pin(rec, pin))
             if point is not None and all(load is not x for x in on.get(point, [])):
                 on.setdefault(point, []).append(load)
         if load.draw is None:
             continue
-        returns = [p for p in load.pins if load.rec.pins[p].function == "Return"]
-        flows = (*pins, *returns) if pins else load.pins
-        nodes = [col.pin(load.rec, p) for p in flows]
+        measured = pins_of(rec, part)
+        returns = [p for p in measured if rec.pins[p].function == "Return"]
+        flows = (*pins, *returns) if pins else measured
+        nodes = [col.pin(rec, p) for p in flows]
         points = {model.point_of[n] for n in nodes if n in model.point_of}
         why = "only its Return is on this point" if pins else "no pin to count its draw through"
         drawn.append((load, points, f"{load_text(load)}: {why}"))

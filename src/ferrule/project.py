@@ -19,7 +19,7 @@ from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
     from ferrule.grammar import And, Or
-    from ferrule.quantities import Value
+    from ferrule.quantities import Unusable, Value
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
 Numbering = Literal["sequential", "sheet-line"]
@@ -46,6 +46,21 @@ def lines_text(names: Sequence[str]) -> str:
     if len(names) > 1 and len(owners) == 1 and None not in owners:
         return f"{names[0].split('[')[0]}[{', '.join(m[2] for m in numbered if m)}]"
     return names[0] if len(names) == 1 else f"({', '.join(names)})"
+
+
+@dataclass(frozen=True, eq=False)
+class BusPower:
+    """The power that one draw of a device takes through another device's bus.
+
+    `host` is the device that the declaration names as the host. It is an
+    `Unusable` with the reason when the declaration names no host, or names
+    one that can't give the power. The recorder reports each of those.
+    `part` is the Load part of the host that carries the power, as the
+    device type names it.
+    """
+
+    host: DeviceRec | Unusable
+    part: str
 
 
 @dataclass(eq=False)
@@ -84,6 +99,10 @@ class DeviceRec:
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it.
+
+    `bus` maps the name of each `Bus` in the type to the power that the
+    device takes through its host's bus, such as "logic" on an expansion
+    module.
     """
 
     tag: str
@@ -113,6 +132,7 @@ class DeviceRec:
     named_as: dict[str, str] = field(default_factory=dict)
     shown_on: DeviceRec | None = None
     values: list[Value] = field(default_factory=list)
+    bus: dict[str, BusPower] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"

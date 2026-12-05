@@ -6,6 +6,7 @@ Every draw and rating in these drawings is made up, except the CLICK's, which co
 from __future__ import annotations
 
 import functools
+import re
 from pathlib import Path
 
 import pytest
@@ -551,12 +552,327 @@ def test_a_click_cpu_draws_its_logic_power_from_its_supply(tmp_path: Path) -> No
     assert [(code, level) for code, level, *_ in totals(built)] == [("supply-current", "error")]
 
 
-def test_a_module_logic_draw_with_no_pins_is_listed_on_every_supply(tmp_path: Path) -> None:
-    devices = (
-        'AI2 = Click("AI2", part="C0-04THM")'
-        '.unused("tc[1]", "tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
+# ── A module's draw through its CPU's bus ───────────────────────────────
+
+SPARE = '.unused("tc[1]", "tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
+PWS2 = (
+    'PWS2 = PowerSupply("PWS2", volts_out="24vdc")\n'
+    'DC2_24V, DC2_0V = PWS2.pos("24vdc-2"), PWS2.neg("0vdc-2")'
+)
+CLICK2 = (
+    'PLC2 = Click("PLC2", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC2_0V, '
+    '("V1", "V2", "24vdc"): DC2_24V, Earth: PE})'
+)
+
+
+def module(tag: str, cpu: str | None) -> str:
+    """Return the declaration of a C0-04THM with *cpu* as its `cpu=`, or with no `cpu=`."""
+    keyword = "" if cpu is None else f", cpu={cpu}"
+    return f'{tag} = Click("{tag}", part="C0-04THM"{keyword}){SPARE}'
+
+
+def bus_findings(built: BuiltProject) -> list[tuple[str, str, int]]:
+    """Return each `bus-host` finding as (message, hint, line)."""
+    return [(f.message, f.hint, f.where.line) for f in built.findings if f.code == "bus-host"]
+
+
+def line_of(tmp_path: Path, text: str) -> int:
+    """Return the number of the first line of the drawing in *tmp_path* that holds *text*."""
+    lines = (tmp_path / "panel.py").read_text(encoding="utf-8").splitlines()
+    return next(n for n, line in enumerate(lines, 1) if text in line)
+
+
+def test_a_module_counts_its_logic_draw_on_its_cpus_supply(tmp_path: Path) -> None:
+    # The data rows give the C0-10DD2E-D 120 mA (tCLP-19) and the C0-04THM 25 mA (tCLP-20).
+    built = build(tmp_path, f"{CLICK}\n{module('AI2', 'PLC1')}", "pass")
+    assert facts(built, "PWS1") == (0.145, ("AI2.logic", "PLC1.logic"), ())
+    assert facts(built, "T1") == (0.0, (), ())
+    ai2 = next(x for x in built.loads if x.device == "AI2")
+    assert (ai2.part, ai2.points, ai2.volts, ai2.amps, ai2.bus) == (
+        "logic",
+        {},
+        DC,
+        0.025,
+        "PLC1.logic",
     )
+    assert bus_findings(built) == []
+
+
+TWO_CPUS = [CLICK, PWS2, CLICK2, module("AI2", "PLC1"), module("AI3", "PLC2")]
+
+
+def test_each_module_counts_on_the_supply_of_its_own_cpu(tmp_path: Path) -> None:
+    built = build(tmp_path, "\n".join(TWO_CPUS), "pass")
+    assert facts(built, "PWS1") == (0.145, ("AI2.logic", "PLC1.logic"), ())
+    assert facts(built, "PWS2") == (0.145, ("AI3.logic", "PLC2.logic"), ())
+    assert bus_findings(built) == []
+
+
+def test_the_order_of_cpus_and_modules_changes_no_total(tmp_path: Path) -> None:
+    def seen(built: BuiltProject) -> tuple[object, ...]:
+        return (
+            sorted(built.supplies, key=lambda s: s.device),
+            sorted((x.device, x.part, x.bus, x.amps) for x in built.loads),
+        )
+
+    forward = build(tmp_path, "\n".join(TWO_CPUS), "pass")
+    # Python needs each CPU declared before the module that names it.
+    order = [PWS2, CLICK2, module("AI3", "PLC2"), CLICK, module("AI2", "PLC1")]
+    backward = build(tmp_path, "\n".join(order), "pass")
+    reversed_rows = ferrule.build(reverse(ferrule.record(tmp_path / "panel.py")))
+    assert seen(forward) == seen(backward) == seen(reversed_rows)
+
+
+def test_a_module_with_no_cpu_is_an_error_and_its_draw_is_listed(tmp_path: Path) -> None:
+    built = build(tmp_path, f"{CLICK}\n{module('AI2', None)}", "pass")
+    line = line_of(tmp_path, 'AI2 = Click("AI2"')
+    assert bus_findings(built) == [
+        (
+            "AI2 takes its logic power through another device's bus, and no cpu= names that device",
+            "write cpu= with the device that AI2 plugs into",
+            line,
+        )
+    ]
+    ai2 = next(x for x in built.loads if x.device == "AI2")
+    assert ai2.bus == Unusable("no cpu= names the device whose bus powers it")
+    why = "AI2.logic: no cpu= names the device whose bus powers it"
+    assert facts(built, "PWS1") == (0.12, ("PLC1.logic",), (why,))
+    assert facts(built, "T1") == (0.0, (), (why,))
+
+
+@pytest.mark.parametrize(
+    ("devices", "message", "hint", "reason"),
+    [
+        (
+            module("AI2", '"PLC1"'),
+            "cpu= names no declared device",
+            "name the device that AI2 plugs into in cpu=",
+            "cpu= names no declared device",
+        ),
+        (
+            module("AI2", "DC_24V"),
+            "cpu= names no declared device",
+            "name the device that AI2 plugs into in cpu=",
+            "cpu= names no declared device",
+        ),
+        (
+            module("AI2", "PWS1"),
+            "PWS1 has no logic load to power AI2",
+            "name the device that AI2 plugs into in cpu=",
+            "PWS1 has no logic load",
+        ),
+        (
+            f"{module('AI3', 'PLC1')}\n{module('AI2', 'AI3')}",
+            "AI3 has no logic load to power AI2",
+            "name the device that AI2 plugs into in cpu=",
+            "AI3 has no logic load",
+        ),
+    ],
+    ids=["text", "point", "supply", "module"],
+)
+def test_a_wrong_cpu_is_an_error_and_its_draw_is_listed(
+    tmp_path: Path, devices: str, message: str, hint: str, reason: str
+) -> None:
+    built = build(tmp_path, f"{CLICK}\n{devices}", "pass")
+    line = line_of(tmp_path, 'AI2 = Click("AI2"')
+    assert bus_findings(built) == [(message, hint, line)]
+    ai2 = next(x for x in built.loads if x.device == "AI2")
+    assert ai2.bus == Unusable(reason)
+    why = f"AI2.logic: {reason}"
+    assert why in supply(built, "PWS1").uncounted
+    assert why in supply(built, "T1").uncounted
+    assert "AI2.logic" not in supply(built, "PWS1").counted
+
+
+def test_a_cpu_that_names_a_cpu_is_an_error(tmp_path: Path) -> None:
+    devices = f'{CLICK}\nPLC2 = Click("PLC2", part="C0-10DD2E-D", cpu=PLC1).unused()'
     built = build(tmp_path, devices, "pass")
+    line = line_of(tmp_path, 'PLC2 = Click("PLC2"')
+    assert bus_findings(built) == [
+        ("PLC2 takes no power through another device's bus", "remove cpu=", line)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cpu", "listed"),
+    [
+        (
+            'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0"): DC_0V, '
+            '"0V": AC_B, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})',
+            ("PWS1", "T1"),
+        ),
+        ('PLC1 = Click("PLC1", part="C0-10DD2E-D")', ("PWS1", "T1")),
+    ],
+    ids=["two-supplies", "unconnected"],
+)
+def test_a_module_on_a_cpu_whose_supply_the_build_cant_tell_is_listed(
+    tmp_path: Path, cpu: str, listed: tuple[str, ...]
+) -> None:
+    built = build(tmp_path, f"{cpu}\n{module('AI2', 'PLC1')}", "pass")
+    why = "AI2.logic: the build can't tell the voltage across PLC1.logic, which powers it"
+    for device in listed:
+        found = supply(built, device)
+        assert why in found.uncounted
+        assert found.counted == ()
+    assert bus_findings(built) == []
+
+
+def test_a_type_of_your_own_takes_power_through_a_bus(tmp_path: Path) -> None:
+    devices = (
+        "@dataclass(kw_only=True)\n"
+        "class Rack(Device):\n"
+        '    supply = Load("V+", Return("V-"))\n'
+        "@dataclass(kw_only=True)\n"
+        "class Card(Device):\n"
+        "    rack: Device | None = Host()\n"
+        '    power = Bus("rack", "supply", draw=Amps(0.05))\n'
+        'R1 = Rack("R1").pin({"V+": DC_24V, "V-": DC_0V})\n'
+        'C1 = Card("C1", rack=R1)\n'
+        'C2 = Card("C2", rack=R1)'
+    )
+    built = build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
+    assert facts(built, "PWS1") == (0.1, ("C1.power", "C2.power"), ("R1.supply: states no draw",))
+    assert bus_findings(built) == []
+
+
+@pytest.mark.parametrize("hint", ["str | None", "Device | None"])
+def test_a_bus_that_reads_an_option_not_declared_with_host_raises(
+    tmp_path: Path, hint: str
+) -> None:
+    # An annotation alone never makes an option a host.
+    devices = (
+        "@dataclass(kw_only=True)\n"
+        "class Card(Device):\n"
+        f"    rack: {hint} = None\n"
+        '    power = Bus("rack", "supply")\n'
+        'C1 = Card("C1")'
+    )
+    with pytest.raises(TypeError, match=re.escape("no option rack declared with Host()")):
+        build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
+
+
+@pytest.mark.parametrize(
+    ("amps", "level", "message"),
+    [
+        ("0.17", "warning", "PWS1 supplies 0.145 A to AI2.logic and PLC1.logic, 85% of its rating"),
+        ("0.13", "error", "PWS1 supplies 0.145 A to AI2.logic and PLC1.logic, over its rating"),
+    ],
+)
+def test_a_rated_supply_names_a_module_draw_that_it_counts(
+    tmp_path: Path, amps: str, level: str, message: str
+) -> None:
+    built = build(tmp_path, f"{CLICK}\n{module('AI2', 'PLC1')}", "pass", supply=f"amps={amps}")
+    ((code, found, text, _),) = totals(built)
+    assert (code, found) == ("supply-current", level)
+    assert text.startswith(message)
+
+
+def test_an_output_that_feeds_a_cpu_counts_the_draw_of_its_module(tmp_path: Path) -> None:
+    # PLC1's Y1 feeds PLC2's logic, and AI3 draws through PLC2's bus. The 0.1 A per point
+    # is the row output_max_per_point (tCLP-97).
+    devices = (
+        f"{CLICK}\n"
+        'PLC2 = Click("PLC2", part="C0-10DD2E-D").pin({("C1", "C2", "C0"): DC_0V, Earth: PE})\n'
+        f"{module('AI3', 'PLC2')}"
+    )
+    sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(PLC2.logic)"
+    built = build(tmp_path, devices, sheet)
+    outputs = next(g for g in built.groups if g.device == "PLC1" and g.output)
+    y1 = next(c for c in outputs.currents if c.part == "y[1]")
+    assert (round(y1.amps, 9), y1.counted) == (0.145, ("AI3.logic", "PLC2.logic"))
+    found = [(f.level, f.message, f.hint) for f in built.findings if f.code == "point-current"]
+    assert found == [
+        (
+            "error",
+            "PLC1.y[1] carries 0.145 A to AI3.logic and PLC2.logic, over its rating of 0.1 A "
+            "per point",
+            "drive AI3.logic and PLC2.logic through an interposing relay",
+        )
+    ]
+
+
+RACK = (
+    "@dataclass(kw_only=True)\n"
+    "class Rack(Device):\n"
+    '    supply = Load("V+", Return("V-"))\n'
+    "@dataclass(kw_only=True)\n"
+    "class Card(Device):\n"
+    "    rack: Device | None = Host()\n"
+    '    power = Bus("rack", "supply", draw=Amps(0.05))\n'
+)
+
+
+def test_a_module_on_a_host_that_rails_feed_is_on_no_supply(tmp_path: Path) -> None:
+    # A load that only rails feed counts on no supply output pair, and so does its module.
+    devices = 'R1 = Rack("R1").pin({"V+": L1, "V-": N})\nC1 = Card("C1", rack=R1)'
+    text = drawing(devices, "pass").replace(
+        'PE = Rail("PE", earth=True)\n',
+        'PE = Rail("PE", earth=True)\nL1, N = Rail.supply("L1", neutral="N", volts="24vac")\n'
+        f"from dataclasses import dataclass\n{RACK}",
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert facts(built, "PWS1") == (0.0, (), ())
+    assert facts(built, "T1") == (0.0, (), ())
+    card = next(x for x in built.loads if x.device == "C1")
+    assert (card.bus, card.volts, card.supplies) == ("R1.supply", AC, ("L1", "N"))
+
+
+def test_an_option_annotated_as_a_device_is_not_a_host(tmp_path: Path) -> None:
+    # Only Host() makes a host. Another option that names a device stays an option.
+    devices = (
+        "@dataclass(kw_only=True)\n"
+        "class Lamp2(Device):\n"
+        "    partner: Device | None = None\n"
+        '    lamp = Load("1", Return("2"))\n'
+        'L1 = Lamp2("L1").pin({"1": DC_24V, "2": DC_0V})\n'
+        'L2 = Lamp2("L2", partner=L1).pin({"1": DC_24V, "2": DC_0V})'
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(drawing("from dataclasses import dataclass\n" + devices, "pass"), "utf-8")
+    recorded = ferrule.record(path)
+    built = ferrule.build(recorded)
+    assert bus_findings(built) == []
+    l2 = next(rec for rec in recorded.devices if rec.tag == "L2")
+    assert l2.bus == {}
+    assert "partner" in l2.options
+
+
+def test_a_host_option_needs_no_other_annotation_to_evaluate(tmp_path: Path) -> None:
+    # Decimal is imported only for the type checker, so the annotation of gain doesn't
+    # evaluate. The build never reads it.
+    devices = RACK.replace(
+        "    rack: Device | None = Host()\n",
+        "    rack: Device | None = Host()\n    gain: Decimal | None = None\n",
+    )
+    head = (
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from decimal import Decimal\n"
+    )
+    devices += 'R1 = Rack("R1").pin({"V+": DC_24V, "V-": DC_0V})\nC1 = Card("C1", rack=R1)'
+    path = tmp_path / "panel.py"
+    path.write_text(head + drawing(devices, "pass"), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert facts(built, "PWS1") == (0.05, ("C1.power",), ("R1.supply: states no draw",))
+    assert bus_findings(built) == []
+
+
+def test_a_draw_row_that_no_part_or_bus_takes_is_listed_on_every_pair(tmp_path: Path) -> None:
+    # The type drops the Bus that takes the C0-04THM's logic_draw row.
+    devices = (
+        "@dataclass(kw_only=True)\n"
+        "class BareCard(Click):\n"
+        "    def define(self):\n"
+        "        parts = super().define()\n"
+        '        parts.pop("logic", None)\n'
+        "        return parts\n"
+        f'AI2 = BareCard("AI2", part="C0-04THM"){SPARE}'
+    )
+    built = build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
     why = "AI2.logic: no part of AI2 takes this draw, so the build can't tell which supply feeds it"
     assert facts(built, "PWS1") == (0.0, (), (why,))
     assert facts(built, "T1") == (0.0, (), (why,))
@@ -592,20 +908,18 @@ def test_the_order_of_rows_and_devices_changes_no_total(tmp_path: Path) -> None:
 
 def test_tumbler_supplies_carry_the_plc_and_the_relay_coils() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
-    module = (
-        "AI2.logic: no part of AI2 takes this draw, so the build can't tell which supply feeds it"
-    )
-    # 120 mA for the CPU and 200 mW at 24 VDC for each relay coil.
+    # 120 mA for the CPU, 25 mA for AI2 through PLC1's bus, and 200 mW at 24 VDC
+    # for each relay coil.
     assert facts(built, "PWS1") == (
-        round(0.12 + 4 * 0.2 / 24, 9),
-        ("PLC1.logic", *(f"R5-8.coil[{n}]" for n in range(1, 5))),
-        (module, "AS1.horn: states no draw", "HMI1.power: states no draw"),
+        round(0.12 + 0.025 + 4 * 0.2 / 24, 9),
+        ("AI2.logic", "PLC1.logic", *(f"R5-8.coil[{n}]" for n in range(1, 5))),
+        ("AS1.horn: states no draw", "HMI1.power: states no draw"),
     )
+    assert round(supply(built, "PWS1").total, 4) == 0.1783
     assert facts(built, "T1") == (
         0.0,
         (),
         (
-            module,
             "C1.coil: states no draw",
             "C2.coil: states no draw",
             "R3.call: states no draw",

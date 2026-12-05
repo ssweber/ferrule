@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
 from ferrule.data import draw_row
 from ferrule.parts import Load
-from ferrule.project import DeviceRec
-from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Voltage, Watts
+from ferrule.project import BusPower, DeviceRec, py_name
+from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Value, Voltage, Watts
 from ferrule.resolve import Model
 from ferrule.view import Circuit
 
@@ -104,6 +104,10 @@ class LoadVolts:
     None only when the part states no draw. When the build can't turn the
     draw into amps, such as watts on AC, `amps` is an `Unusable` with the
     reason.
+
+    `bus` is set when *part* names a `Bus`, the power that the device takes
+    through its host's bus. `pins` is then empty, and `across` is the
+    voltage across the host's part.
     """
 
     rec: DeviceRec
@@ -112,6 +116,41 @@ class LoadVolts:
     across: Across | None
     draw: Quantity | None
     amps: float | Unusable | None
+    bus: BusPower | None = None
+
+    @property
+    def carrier(self) -> tuple[DeviceRec, str] | None:
+        """The device and part whose pins carry this draw, or None when no device does.
+
+        It is the part itself, or the host's part for a draw through a bus.
+        A draw through a bus has none when the declaration names no host that
+        fits.
+        """
+        return (self.rec, self.part) if self.bus is None else hosted(self.bus)
+
+    @property
+    def text(self) -> str:
+        """How a finding names this load, as a row would name the part.
+
+        A device's only part, or its default part, is the bare tag, such as
+        "SV1". Any other part is "R5_8.coil[1]". A draw through a host's bus
+        is never a bare tag, so it reads "AI2.logic".
+        """
+        rec = self.rec
+        if self.bus is None and (len(rec.parts) == 1 or rec.parts[self.part].default):
+            return py_name(rec.tag)
+        return rec.part_text(self.part)
+
+
+def hosted(bus: BusPower) -> tuple[DeviceRec, str] | None:
+    """Return the host and the host's part that carry *bus*, or None when no host fits."""
+    match bus.host:
+        case DeviceRec() as host:
+            return host, bus.part
+        case Unusable():
+            return None
+        case other:
+            assert_never(other)
 
 
 @dataclass(frozen=True)
@@ -370,22 +409,33 @@ def data_draw(rec: DeviceRec, name: str) -> Amps | Watts | VA | None:
 
 
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
-    """Return each Load part, and each other part with a voltage or draw, in declaration order.
+    """Return each Load part, each other part with a voltage or draw, and each `Bus`.
 
-    A draw that the drawing or the device type states comes first. Otherwise
-    the part has the draw of its part number's data row (`data_draw`).
+    They come in declaration order. A device's Bus draws come after its
+    parts. A draw that the drawing or the device type states comes first. Otherwise
+    the part has the draw of its part number's data row (`data_draw`). The
+    voltage across a Bus draw is the voltage across its host's part.
     """
+
+    def stated(rec: DeviceRec, name: str) -> tuple[list[Value], Quantity | None]:
+        own = [v for v in rec.values if v.parts == (name,) and v.kind in ("volts", "draw")]
+        draw = next((v.quantity for v in own if v.kind == "draw"), None)
+        return own, data_draw(rec, name) if draw is None else draw
+
     found = []
     for rec in model.project.devices:
         for name, part in rec.parts.items():
-            own = [v for v in rec.values if v.parts == (name,) and v.kind in ("volts", "draw")]
-            draw = next((v.quantity for v in own if v.kind == "draw"), None)
-            if draw is None:
-                draw = data_draw(rec, name)
+            own, draw = stated(rec, name)
             if not isinstance(part, Load) and not own and draw is None:
                 continue
             pins = pins_of(rec, name)
             volts = across(model, fed, rec, pins)
             amps = None if draw is None else current(draw, volts)
             found.append(LoadVolts(rec, name, pins, volts, draw, amps))
+        for name, bus in rec.bus.items():
+            _, draw = stated(rec, name)
+            carrier = hosted(bus)
+            volts = None if carrier is None else across(model, fed, carrier[0], pins_of(*carrier))
+            amps = None if draw is None else current(draw, volts)
+            found.append(LoadVolts(rec, name, (), volts, draw, amps, bus))
     return found

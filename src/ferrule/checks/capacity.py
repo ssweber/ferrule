@@ -8,7 +8,6 @@ from typing import assert_never
 from ferrule.built import BuiltCurrent, BuiltLimit
 from ferrule.capacity import GroupCurrents, group_currents
 from ferrule.checks._common import joined
-from ferrule.checks.volts import part_text
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.project import Element, part_name, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
@@ -105,7 +104,7 @@ def _share(amps: float, rating: float) -> str:
 def _loads(group: GroupCurrents, current: BuiltCurrent) -> str:
     """Return the loads that *current* counts, as rows name them: "SV1 and R5_8.coil[1]"."""
     loads = [group.loads[text] for text in current.counted]
-    return joined([part_text(load.rec, load.part) for load in loads])
+    return joined([load.text for load in loads])
 
 
 def _point(
@@ -180,7 +179,7 @@ def _supply(total: SupplyTotal, rating: Value, limit: float, level: Level) -> Fi
     tag = py_name(rec.tag)
     written, unit = _written(rating)
     scale = written / limit
-    loads = joined([part_text(x.rec, x.part) for x in total.counted.values()])
+    loads = joined([x.text for x in total.counted.values()])
     carries = f"{tag} supplies {_amps(total.total * scale, unit)} to {loads}"
     of = f"its rating of {_amps(written, unit)}"
     if level == "error":

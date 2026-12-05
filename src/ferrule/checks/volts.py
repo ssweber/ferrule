@@ -7,7 +7,6 @@ import math
 from ferrule.checks._common import joined
 from ferrule.data import tolerance
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Tolerance, Voltage
 from ferrule.resolve import Model
 from ferrule.volts import voltages
@@ -33,7 +32,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
             own = value.quantity
             if value.kind != "volts" or not isinstance(own, Voltage) or holds(own, volts, band):
                 continue
-            text = part_text(load.rec, load.part)
+            text = load.text
             sources = joined(list(load.across.sources))
             keyword = f"{value.keyword or 'volts'}="
             built, across = f"{own}", f"{volts}"
@@ -75,13 +74,6 @@ def rail_hint(
     if abs(load * 2 - rail) <= 0.01 * rail:
         return f'if {line} is split phase, write volts="{load:g}/{rail:g}vac" {supply}'
     return None
-
-
-def part_text(rec: DeviceRec, name: str) -> str:
-    """Return how a row names part *name* of *rec*: the bare tag for its only or default part."""
-    if len(rec.parts) == 1 or rec.parts[name].default:
-        return py_name(rec.tag)
-    return rec.part_text(name)
 
 
 def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
