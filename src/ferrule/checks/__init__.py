@@ -15,6 +15,7 @@ from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.lock import lock_layout, lock_terminals
+from ferrule.checks.motors import contactor_hp, overload_range
 from ferrule.checks.names import (
     lock_contradicts,
     lock_renumbered,
@@ -113,6 +114,8 @@ CHECKS: tuple[Check, ...] = (
     capacity,
     protection_current,
     wire_gauge,
+    contactor_hp,
+    overload_range,
     unguarded,
     contactors_both_on,
     device_unused,

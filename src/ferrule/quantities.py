@@ -31,7 +31,7 @@ from typing import Literal, TypeVar
 
 from ferrule.findings import Where, site
 
-Kind = Literal["draw", "rating", "size", "volts", "tolerance"]
+Kind = Literal["draw", "rating", "size", "setting", "volts", "tolerance"]
 T = TypeVar("T")
 
 
@@ -170,6 +170,25 @@ class HP(Quantity):
 
     hp: float
     volts: Voltage | str | None = None
+
+
+@dataclass(frozen=True)
+class AmpRange(Quantity):
+    """The currents that a part can be set to trip at, such as an overload relay's 2.5 to 4 A.
+
+    A part with one setting has `low` equal to `high`. The recorder makes
+    it from `amps=(2.5, 4)` or `amps=4` on a type whose `takes` maps
+    `amps=` to a "setting".
+    """
+
+    low: float
+    high: float
+
+    def __str__(self) -> str:
+        """Return the range as a message writes it: "2.5..4 A", or "4 A" for one setting."""
+        if self.low == self.high:
+            return f"{self.low:g} A"
+        return f"{self.low:g}..{self.high:g} A"
 
 
 @dataclass(frozen=True)
@@ -511,8 +530,41 @@ NUMBERS: dict[str, tuple[Callable[[float], Quantity], float]] = {
 KEYWORDS = (*NUMBERS, "volts")
 
 
-def parse(name: str, given: object) -> Quantity | Wrong:
-    """Read *given* as the quantity of the number keyword *name*, or else as a voltage."""
+def amp_range(name: str, given: object) -> AmpRange | Wrong:
+    """Read *given*, written as `name=`, as the currents that a part can be set to, or say why it isn't one.
+
+    A tuple of two currents in amps, such as `(2.5, 4)`, gives a range, lower
+    current first. One current, such as `4`, gives a part with one setting.
+    """
+    hint = f"write {name}= as one current, such as {name}=4, or two, such as {name}=(2.5, 4)"
+    if isinstance(given, tuple) and len(given) == 2:
+        low, high = number(name, given[0]), number(name, given[1])
+        if isinstance(low, Wrong) or isinstance(high, Wrong):
+            return Wrong(f"{name}={shown(given)} needs two numbers above 0", hint, f"{name}=")
+        if low > high:
+            return Wrong(
+                f"{name}={shown(given)} gives the higher current first",
+                f"write the lower current first: {name}=({high:g}, {low:g})",
+                f"{name}=",
+            )
+        return AmpRange(low, high)
+    if isinstance(given, tuple | list):
+        return Wrong(
+            f"{name}={shown(given)} is not one current or a tuple of two", hint, f"{name}="
+        )
+    one = number(name, given)
+    if isinstance(one, Wrong):
+        return Wrong(one.message, hint, one.token)
+    return AmpRange(one, one)
+
+
+def parse(name: str, given: object, kind: Kind | None = None) -> Quantity | Wrong:
+    """Read *given* as the quantity of the number keyword *name*, or else as a voltage.
+
+    A keyword that the type takes as a "setting" reads as an `AmpRange`.
+    """
+    if kind == "setting":
+        return amp_range(name, given)
     if name not in NUMBERS:
         return voltage(name, given)
     make, scale = NUMBERS[name]
@@ -534,6 +586,8 @@ class Value:
     - "rating", what the part carries or supplies;
     - "size", how big the part is, such as a motor's `hp=`. No total
       counts it;
+    - "setting", the currents that the part can be set to trip at, as an
+      AmpRange, such as an overload relay's `amps=(2.5, 4)`;
     - "volts", the part's voltage, as a Voltage. On an output pair, it is
       the voltage between the two outputs.
     - "tolerance", how far the part may run from its own voltage, as a

@@ -1,0 +1,242 @@
+"""Work out each motor's full-load current from the NEC tables, and the contactors and overloads on it.
+
+A motor is a part that the device type's `hp=` describes as a size, such as
+the windings of `Motor` (design §7, "Motors"):
+
+- Its table current (FLC) comes from NEC Table 430.250 for a three-phase
+  motor and Table 430.248 for a single-phase one, by its `hp=` and the
+  column that its voltage falls in. The column of 460 V covers 440 V to
+  480 V, as the table's heading says. The voltage is the one that the
+  drawing, the type or a data row states. When none states one, it is the
+  voltage across the motor.
+- The motor is three-phase when lines feed three or more of its points.
+  volts.py counts points in the same way for the current of a load in VA.
+  When the build can't tell the voltage across the motor, it can't tell the
+  phases either.
+- Its nameplate current (FLA) is its draw in amps, such as `fla=`.
+- A contactor switches the motor when a walk downstream from the load side
+  of its main poles reaches the motor. An overload protects it when the walk
+  from the load side of the poles that its `amps=` describes reaches it. The
+  walk is the one that protection.py reads.
+
+A motor that the tables don't cover gets the reason in place of a current.
+Nothing here reports a finding. The checks in checks/motors.py read the
+result.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from ferrule.capacity import Reach, reach
+from ferrule.checks._common import name_order
+from ferrule.data import Source, motor_columns, motor_current
+from ferrule.parts import Through
+from ferrule.project import DeviceRec, py_name
+from ferrule.quantities import HP, AmpRange, Amps, Unusable, Value, Voltage
+from ferrule.resolve import Model
+from ferrule.volts import data_volts, voltages
+
+TABLES = {3: "Table 430.250", 1: "Table 430.248"}
+"""The NEC table that gives the full-load current of a motor of each number of phases."""
+
+
+@dataclass(frozen=True)
+class MotorLoad:
+    """A motor, its table and nameplate currents, and the contactors and overloads on it.
+
+    `hp` is the value that states its size, or None. `volts` is the voltage
+    that the drawing, the type or a data row states for the part. When none
+    states one, `volts` is the voltage across the motor, or None. `phases`
+    is 3 or 1, or None when the build can't tell the voltage across the
+    motor.
+
+    `flc` is the full-load current of NEC Table 430.250 or 430.248, in amps,
+    and `source` the table's page. `flc` is None when the motor states no
+    `hp=`, and an `Unusable` with the reason when the tables don't cover it.
+    `fla` is the nameplate current in amps, from its draw in amps, or None.
+
+    `contactors` and `overloads` list the devices that switch the motor and
+    that protect it, sorted by tag with the numbers in order: C2 before C10.
+    """
+
+    rec: DeviceRec
+    part: str
+    hp: Value | None
+    volts: Voltage | None
+    phases: Literal[1, 3] | None
+    flc: float | Unusable | None
+    source: Source | None
+    fla: float | None
+    contactors: tuple[DeviceRec, ...]
+    overloads: tuple[DeviceRec, ...]
+
+    @property
+    def text(self) -> str:
+        """How a finding names the motor: its device's tag, such as "MTR1"."""
+        return py_name(self.rec.tag)
+
+    @property
+    def horsepower(self) -> float | None:
+        """The horsepower that `hp=` states, or None."""
+        return (
+            self.hp.quantity.hp
+            if self.hp is not None and isinstance(self.hp.quantity, HP)
+            else None
+        )
+
+
+def motors(model: Model) -> list[MotorLoad]:
+    """Return every motor of every device, in declaration order.
+
+    The first call works them out and keeps them on the model.
+    """
+    if model.motors is None:
+        model.motors = _motors(model)
+    return model.motors
+
+
+def setting(rec: DeviceRec) -> Value | None:
+    """Return the value that states the currents that *rec* can be set to, such as an overload's `amps=`."""
+    return next(
+        (v for v in rec.values if v.kind == "setting" and isinstance(v.quantity, AmpRange)), None
+    )
+
+
+def _motors(model: Model) -> list[MotorLoad]:
+    downstream = reach(model)
+    loads = {(id(load.rec), load.part): load for load in voltages(model).loads}
+    switched: dict[tuple[int, str], list[DeviceRec]] = {}
+    guarded: dict[tuple[int, str], list[DeviceRec]] = {}
+    for rec in model.project.devices:
+        host = rec.named_on or rec
+        if host.contactor:
+            poles = [n for n, p in rec.parts.items() if isinstance(p, Through) and not p.contact]
+            for key in _reached(model, downstream, rec, poles):
+                if all(host is not other for other in switched.get(key, [])):
+                    switched.setdefault(key, []).append(host)
+        stated = setting(rec)
+        if stated is not None:
+            for key in _reached(model, downstream, rec, list(stated.parts)):
+                guarded.setdefault(key, []).append(rec)
+    found: list[MotorLoad] = []
+    for rec in model.project.devices:
+        for part in rec.motors:
+            load = loads.get((id(rec), part))
+            across = None if load is None else load.across
+            phases: Literal[1, 3] | None = None
+            if across is not None:
+                phases = 3 if across.three_phase else 1
+            size = next((v for v in rec.values if v.kind == "size" and v.parts == (part,)), None)
+            volts = _stated_volts(rec, part)
+            if volts is None and across is not None:
+                volts = across.voltage
+            flc, source = _full_load(size, volts, phases)
+            draw = None if load is None else load.draw
+            fla = draw.amps if isinstance(draw, Amps) else None
+            key = (id(rec), part)
+            found.append(
+                MotorLoad(
+                    rec,
+                    part,
+                    size,
+                    volts,
+                    phases,
+                    flc,
+                    source,
+                    fla,
+                    tuple(sorted(switched.get(key, []), key=lambda r: name_order(r.tag))),
+                    tuple(sorted(guarded.get(key, []), key=lambda r: name_order(r.tag))),
+                )
+            )
+    return found
+
+
+def _stated_volts(rec: DeviceRec, part: str) -> Voltage | None:
+    """Return the voltage that the drawing, the type or a data row states for *part* of *rec*."""
+    stated = next(
+        (
+            v.quantity
+            for v in rec.values
+            if v.kind == "volts" and v.parts == (part,) and isinstance(v.quantity, Voltage)
+        ),
+        None,
+    )
+    return stated if stated is not None else data_volts(rec, part)
+
+
+def _reached(
+    model: Model, downstream: Reach, rec: DeviceRec, names: list[str]
+) -> set[tuple[int, str]]:
+    """Return the motors that a walk reaches from the load side of the poles of *names*.
+
+    Each motor is keyed by its device's id and its part. A pole's load side
+    is the side where a row leaves it. A pole that no row passes has none.
+    """
+    col = model.collected
+    after = downstream.flow.after
+    starts: set[int] = set()
+    for name in names:
+        part = rec.parts.get(name)
+        if not isinstance(part, Through):
+            continue
+        for x, y in part.poles:
+            a = model.point_of.get(col.pin(rec, x.name))
+            b = model.point_of.get(col.pin(rec, y.name))
+            if a is None or b is None:
+                continue
+            if b in after.get(a, ()):
+                starts.add(b)
+            elif a in after.get(b, ()):
+                starts.add(a)
+    if not starts:
+        return set()
+    fed, _ = downstream.fed(downstream.walk(starts))
+    return {(id(load.rec), load.part) for load in fed if load.part in load.rec.motors}
+
+
+def column(phases: Literal[1, 3], volts: Voltage) -> tuple[int, Source] | None:
+    """Return the voltage column of the full-load current table that *volts* falls in, and its source.
+
+    The whole of *volts* must fall in one column, so "208..230vac" falls in
+    none. Return None when no column holds it.
+    """
+    for heading, low, high, source in motor_columns(phases):
+        if low <= volts.low and volts.high <= high:
+            return heading, source
+    return None
+
+
+def _full_load(
+    size: Value | None, volts: Voltage | None, phases: Literal[1, 3] | None
+) -> tuple[float | Unusable | None, Source | None]:
+    """Return the full-load current that the NEC tables give a motor, and its source.
+
+    The current is None when the motor states no size, and an `Unusable`
+    with the reason when the tables don't cover the motor.
+    """
+    if size is None or not isinstance(size.quantity, HP):
+        return None, None
+    hp = size.quantity.hp
+    if volts is None:
+        return Unusable(
+            "the build can't tell the motor's voltage, so it can't pick a column of the NEC table"
+        ), None
+    if volts.dc:
+        return Unusable(
+            f"the motor runs on {volts}, and the build reads the tables of AC motors only"
+        ), None
+    if phases is None:
+        return Unusable(
+            "the build can't tell the voltage across the motor, so it can't tell its phases"
+        ), None
+    table = TABLES[phases]
+    found = column(phases, volts)
+    if found is None:
+        return Unusable(f"NEC {table} has no column for {volts}"), None
+    heading, _ = found
+    row = motor_current(phases, hp, heading)
+    if row is None:
+        return Unusable(f"NEC {table} gives no current for {hp:g} hp at {heading} V"), None
+    return row
