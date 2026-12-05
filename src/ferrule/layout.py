@@ -857,13 +857,6 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs) -> SheetPlan:
     labels: list[LabelPlace] = []
     # How many pieces of each net are drawn so far.
     drawn: dict[int, int] = {}
-    # The point of each pin that a run reaches. A run draws one wire, so the pins at
-    # both its ends are on the run's point.
-    on: dict[RungAnchor, str | None] = {}
-    for run in found.runs:
-        for anchor in (run.start, run.end):
-            if isinstance(anchor, PinOf):
-                on.setdefault(anchor, run.point)
 
     def upright(net: Net, top: float, bottom: float, wire: str | None) -> None:
         x = xs.net(net.id)
@@ -914,7 +907,10 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs) -> SheetPlan:
                 sym = symbols.symbol(glyph.symbol, len(tracks), ref.nc, st)
                 placed = symbols.place(sym, x, y)
                 for p in placed.pins:
-                    board.pin((p.x, p.y), on.get(PinOf(i, p.name, p.line)))
+                    # The pin's point comes from the built project, not from the run that
+                    # reaches it, so the board checks each line against the build.
+                    side = glyph.ins if p.name == "in" else glyph.outs
+                    board.pin((p.x, p.y), side[p.line] if p.line < len(side) else None)
                 if glyph.kind == "part":
                     name = part_id(ref)
                 else:
