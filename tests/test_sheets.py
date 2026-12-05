@@ -769,6 +769,54 @@ def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject)
     ]
 
 
+LATCH = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule import Device, Load
+
+
+@dataclass(kw_only=True)
+class LatchingRelay(Device):
+    coils = Load("A1", "B1", Return("A2"), default=True)
+
+
+P, N = Rail("P"), Rail("N")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    K1 = LatchingRelay("K1").pin(Return, N)
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P):
+        with wire(LS1("1")) as SET: ...
+        with wire(LS2("2")) as RESET: ...
+    with power(SET, RESET): load(K1)
+    with power(P, ret=N):
+        with wire(LS3("3")): load(R1)
+"""
+
+
+def test_each_input_of_a_load_lists_the_return_pin_that_they_share(tmp_path: Path) -> None:
+    # Sam ruled on 2026-12-05 (decisions #135).
+    _, built = build_text(tmp_path, LATCH, "panel.py")
+    assert built.findings == []
+    _, block, _ = built.sheets[0].blocks
+    (latch,) = block.body
+    assert pins(built, latch) == [
+        [("K1:A1", "1"), ("K1:A2", "N")],
+        [("K1:B1", "2"), ("K1:A2", "N")],
+    ]
+    # A load with one input runs on to its Return pin.
+    (coil,) = find_row(built, 25).body
+    assert pins(built, coil) == [[("R1:A1", "3"), ("R1:A2", "N")]]
+    # The wire list has one wire to the shared pin.
+    assert [(w.number, w.start, w.end) for w in built.wires if "K1:A2" in (w.start, w.end)] == [
+        ("N", "N", "K1:A2")
+    ]
+
+
 def test_a_pin_on_a_block_is_left_out_of_the_row_of_its_point(tmp_path: Path) -> None:
     _, built = build_text(
         tmp_path,

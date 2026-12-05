@@ -303,7 +303,8 @@ class Collected:
     uses, in the order that current flows. A line through a pole is the
     pole's line pin and then its load pin, and the same for each further
     pole that a jumper or mounting runs the line through. A line that ends
-    on a load with one input runs on to the load's Return pins. A part that
+    on a load runs on to all the load's Return pins, so when two lines of
+    one load share a Return pin, each line lists it. A part that
     the pass could not resolve has no entry.
     """
 
@@ -1606,8 +1607,10 @@ class _Collector:
             return
         self.out.endpoints.append(el)
         paths: list[tuple[int, ...]] = [(self.out.pin(rec, name),) for name in ins]
-        if isinstance(part, Load) and len(paths) == 1:
-            paths = [paths[0] + tuple(self.out.pin(rec, name) for name in part.returns)]
+        if isinstance(part, Load):
+            # Each input's line lists the Return pins, even a pin that the inputs share (#135).
+            returns = tuple(self.out.pin(rec, name) for name in part.returns)
+            paths = [path + returns for path in paths]
         self.out.paths[id(el)] = paths
         for line, name in zip(lines, ins, strict=False):
             node = self.out.pin(rec, name)

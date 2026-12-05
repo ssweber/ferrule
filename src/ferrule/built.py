@@ -236,8 +236,10 @@ class BuiltPartRef:
         the line runs through. `~OL1.trip` gives
         `((OL1:95, point), (OL1:96, point))` for its one line.
       - A load or an input that a row ends on lists the pin of each input.
-        A load with one input lists its Return pins after it, such as
-        `C1:A1` and then `C1:A2`.
+        On a load, the line of each input then lists all the load's Return
+        pins, such as `C1:A1` and then `C1:A2`. A latching coil with inputs
+        A1 and B1 and a shared Return pin A2 lists A2 on both lines. The
+        wire list still lists each wire to A2 once.
       - A source, a screw, a terminal, a bank or a core lists its one pin
         on each line.
       - A part that a `.pin()` names lists its pins as it would at the
