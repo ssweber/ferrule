@@ -42,7 +42,7 @@ from ferrule.checks._common import name_order
 from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
-from ferrule.project import RecordedProject
+from ferrule.project import BusPower, DeviceRec, RecordedProject
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
 from ferrule.totals import SupplyTotal, supply_totals
@@ -73,6 +73,19 @@ def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProj
     built = built_project(model)
     built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
     return built
+
+
+def _bus_text(bus: BusPower | None) -> str | Unusable | None:
+    """Return the host's part that carries the power of *bus*, as `BuiltLoad.bus` writes it."""
+    if bus is None:
+        return None
+    match bus.host:
+        case DeviceRec() as host:
+            return f"{host.tag}.{bus.part}"
+        case Unusable() as why:
+            return why
+        case other:
+            assert_never(other)
 
 
 def built_project(model: Model) -> BuiltProject:
@@ -110,6 +123,7 @@ def built_project(model: Model) -> BuiltProject:
             supplies=() if load.across is None else load.across.sources,
             draw=load.draw,
             amps=load.amps,
+            bus=_bus_text(load.bus),
         )
         for load in worked.loads
     ]

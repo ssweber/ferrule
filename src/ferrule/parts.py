@@ -756,9 +756,56 @@ class Group:
         return f"Group({', '.join(self.parts)}, common={', '.join(self.common)})"
 
 
-Decl = Part | Pin | Attach | Jumper | Joins | Group
+class Bus:
+    """Power that a device draws through the bus of the device that it plugs into.
+
+    An expansion module that plugs into a PLC's CPU draws its logic power
+    this way. No wire carries that power, so the module has no pin for it.
+    `logic = Bus("cpu", "logic")` says two things. The declaration names
+    the host with the option `cpu`, which the type declares with `Host()`.
+    The host's Load part `logic` carries the power. The attribute's name is
+    the name of the draw. So the data row `logic_draw`
+    of the device's part number gives the draw, unless the type writes
+    `draw=`. The draw counts on the supply output pair that gives the
+    host's part its voltage. No row names a Bus.
+    """
+
+    def __init__(self, option: str, part: str, *, draw: Watts | VA | Amps | None = None) -> None:
+        self.option = str(option)
+        self.part = str(part)
+        self.stated: dict[Kind, Quantity] = {}
+        self.at: Where | None = None
+        read = None if draw is None else accepted(quantity("draw", draw, (Watts, VA, Amps)))
+        if read is not None:
+            self.stated["draw"] = read
+            self.at = written_at()
+        self.attr: str | None = None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.attr = name
+
+    def __repr__(self) -> str:
+        return f"Bus({self.option!r}, {self.part!r})"
+
+
+HOST_OPTION = "ferrule.host"
+"""The key in a dataclass field's metadata that `Host()` sets."""
+
+
+def Host() -> Any:
+    """Declare an option that names the device that this one plugs into.
+
+    Write it as the option's default: `cpu: Device | None = Host()`. The
+    default is then None. A `Bus` reads only an option declared this way.
+    An annotation alone never makes an option a host.
+    """
+    return field(default=None, metadata={HOST_OPTION: True})
+
+
+Decl = Part | Pin | Attach | Jumper | Joins | Group | Bus
 """Anything that a device type declares by name: a part, a lone pin, an attachment point, a
-jumper, a group of joined pins, or a group of parts that share a common."""
+jumper, a group of joined pins, a group of parts that share a common, or power from a host's
+bus."""
 
 
 HOST = "host:"

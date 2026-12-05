@@ -236,6 +236,14 @@ class BuiltLoad:
     `amps` is None only when the part has no draw. When the build can't
     turn the draw into amps, `amps` is an `Unusable` with the reason, such
     as "watts on AC give no current, so state VA or amps".
+
+    The list also holds each draw that a device takes through its host's
+    bus, such as an expansion module's logic power. `part` is then the name
+    of the `Bus`, and `bus` names the host's part that carries the power,
+    such as "PLC1.logic". `points` is empty, and `volts` and `supplies` are
+    those of the host's part. When the declaration names no host that fits,
+    `bus` is an `Unusable` with the reason, such as "cpu= names no declared
+    device". `bus` is None for every other entry.
     """
 
     device: str
@@ -245,6 +253,7 @@ class BuiltLoad:
     supplies: tuple[str, ...]
     draw: Quantity | None
     amps: float | Unusable | None
+    bus: str | Unusable | None = None
 
 
 @dataclass(frozen=True)

@@ -13,8 +13,18 @@ gives the reason it can't. Each load that a pair gives its voltage to is
 either counted or listed as not counted, with the reason. A load with no
 draw is listed. A load that two sources feed at once, or whose voltage the
 build can't tell, is listed on each pair that feeds one of its points. A
-`<family>_draw` data row of a part number whose type has no such part is
-listed on every pair, because the build can't tell which supply feeds it.
+`<family>_draw` data row of a part number whose type has no such part or
+`Bus` is listed on every pair, because the build can't tell which supply
+feeds it.
+
+A draw that a device takes through its host's bus (`Bus`) has the voltage
+across the host's part, so it counts on the pair that the host's part
+counts on. A host's part that only rails feed counts on no pair, and
+neither does the draw. When the build can't tell the voltage across the
+host's part, the draw is listed on each pair that feeds a point of that
+part. When no pair feeds one, or the declaration names no host that fits,
+the draw is listed on every pair.
+
 Nothing here reports a finding. The capacity check (checks/capacity.py)
 reads the result.
 """
@@ -28,7 +38,7 @@ from ferrule.capacity import load_text
 from ferrule.data import ratings
 from ferrule.quantities import Unusable, Value
 from ferrule.resolve import Model
-from ferrule.volts import LoadVolts, Pair, normalize, voltages
+from ferrule.volts import LoadVolts, Pair, normalize, pins_of, voltages
 
 
 @dataclass(frozen=True)
@@ -96,10 +106,22 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 case other:
                     assert_never(other)
             continue
-        nodes = [model.collected.pin(load.rec, pin) for pin in load.pins]
+        carrier = load.carrier
+        nodes = (
+            []
+            if carrier is None
+            else [model.collected.pin(carrier[0], pin) for pin in pins_of(*carrier)]
+        )
         points = {model.point_of[n] for n in nodes if n in model.point_of}
         near = {f.pair for p in points for f in worked.feeds.get(p, ()) if f.pair is not None}
-        if across is None:
+        if carrier is None:
+            # Only a draw through a bus with no host that fits has no carrier.
+            assert load.bus is not None and isinstance(load.bus.host, Unusable)
+            why = load.bus.host.reason
+        elif across is None and load.bus is not None:
+            why = f"the build can't tell the voltage across {carrier[0].tag}.{carrier[1]}"
+            why += ", which powers it"
+        elif across is None:
             why = "the build can't tell the voltage across it"
         else:
             near |= across.pairs
@@ -110,10 +132,14 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 why = f"its voltage comes from {givers[0]}"
             else:
                 why = f"{', '.join(givers[:-1])} and {givers[-1]} feed it at once"
+        if load.bus is not None and not near and (carrier is None or across is None):
+            # No pair feeds a point of the host's part, or no host fits, so the build can't
+            # tell which pair the draw is on. Every pair lists it, so that none drops it.
+            near = set(found)
         for key in near:
             listed[key].add(f"{load_text(load)}: {why}")
     for rec in model.project.devices:
-        families = {name.split("[", 1)[0] for name in rec.parts}
+        families = {name.split("[", 1)[0] for name in (*rec.parts, *rec.bus)}
         for row in ratings(rec.part) if rec.part is not None else ():
             family = row.name.removesuffix("_draw")
             if row.name.endswith("_draw") and family not in families:

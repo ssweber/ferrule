@@ -48,11 +48,14 @@ from ferrule.findings import Finding, RecordError, UnknownName, Where, site
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     HOST,
+    HOST_OPTION,
     Attach,
+    Bus,
     Decl,
     Group,
     Joins,
     Jumper,
+    Load,
     Part,
     Pin,
     PinFunction,
@@ -65,6 +68,7 @@ from ferrule.parts import (
     renamed,
 )
 from ferrule.project import (
+    BusPower,
     DeviceRec,
     Element,
     PinDecl,
@@ -80,6 +84,7 @@ from ferrule.quantities import (
     NUMBERS,
     Ambiguous,
     Kind,
+    Unusable,
     Value,
     Voltage,
     Wrong,
@@ -409,6 +414,11 @@ class Device:
     `tolerance=` describes the parts that `volts=` describes. It replaces
     the tolerance that the type gives those parts. On a type that takes no
     `volts=`, it is a `rating-keyword` finding.
+
+    An option that the type declares with `Host()`, such as `cpu` on a
+    CLICK, names the device that this one plugs into. A `Bus` in the type
+    reads it. The record keeps the host in `bus`, and leaves the
+    option out of `options`.
     """
 
     tag: str
@@ -438,9 +448,9 @@ class Device:
         super().__init_subclass__(**kwargs)
         defs = dict(cls._class_defs)
         for name, value in vars(cls).items():
-            if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins | Group):
+            if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins | Group | Bus):
                 _check_part_name(cls, name)
-            if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group):
+            if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group | Bus):
                 defs[name] = value
         rule = vars(cls).get("check")
         if rule is not None and not isinstance(rule, staticmethod):
@@ -471,13 +481,15 @@ class Device:
             for name in cls.takes
             if (given := self.option(name)) is not None
         }
+        # An option that names a host device is read into `bus`, so the record leaves it out too.
+        hosts = _host_options(cls)
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
-            if f.name not in _BASE_FIELDS and f.name not in cls.takes
+            if f.name not in _BASE_FIELDS and f.name not in cls.takes and f.name not in hosts
         }
         _check_literals(self, options, at)
-        parts, pins, attach, jumpers, joins, groups = _assemble(
+        parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, self.define(), tuple(self.terminals)
         )
         self._parts = parts
@@ -506,7 +518,8 @@ class Device:
             parts_on_host=cls.parts_on_host,
             contactor=cls.contactor,
             catalog=cls.__module__.startswith("ferrule.hardware"),
-            values=_values(self, parts, at),
+            values=_values(self, parts, at, buses),
+            bus=_bus_power(self, buses, hosts, at),
         )
         self._rec = rec
         for key, colour in (self.leads or {}).items():
@@ -1095,6 +1108,66 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
             )
 
 
+def _host_options(cls: type[Device]) -> tuple[str, ...]:
+    """Return the options of *cls* that it declares with `Host()`, in field order.
+
+    Such an option names the device that this one plugs into, and a `Bus`
+    reads it.
+    """
+    return tuple(
+        f.name for f in fields(cls) if f.name not in _BASE_FIELDS and f.metadata.get(HOST_OPTION)
+    )
+
+
+def _bus_power(
+    device: Device, buses: Mapping[str, Bus], hosts: Sequence[str], at: Where
+) -> dict[str, BusPower]:
+    """Return the power that *device* takes through its host's bus, for each Bus in *buses*.
+
+    Read the option that each Bus names into the host's record. Report a
+    missing host, a host that is not a declared device, and a host with no
+    Load part of the name that the Bus gives. The power's host is then an
+    `Unusable` with the reason. Report an option in *hosts* that the
+    declaration gives and that no Bus reads.
+    """
+    project = current()
+    tag = device.tag
+    found: dict[str, BusPower] = {}
+    for name, bus in buses.items():
+        given = device.option(bus.option)
+        keyword = f"{bus.option}="
+        hint = f"name the device that {tag} plugs into in {keyword}"
+        rec = vars(given).get("_rec") if isinstance(given, Device) else None
+        host: DeviceRec | Unusable
+        if given is None:
+            label = f"{tag} takes its {name} power through another device's bus, "
+            label += f"and no {keyword} names that device"
+            project.report(
+                "bus-host",
+                site(at, label, f'"{tag}"'),
+                hint=f"write {keyword} with the device that {tag} plugs into",
+            )
+            host = Unusable(f"no {keyword} names the device whose bus powers it")
+        elif not isinstance(rec, DeviceRec):
+            label = f"{keyword} names no declared device"
+            project.report("bus-host", site(at, label, keyword), hint=hint)
+            host = Unusable(label)
+        elif not isinstance(rec.parts.get(bus.part), Load):
+            label = f"{rec.tag} has no {bus.part} load to power {tag}"
+            project.report("bus-host", site(at, label, keyword), hint=hint)
+            host = Unusable(f"{rec.tag} has no {bus.part} load")
+        else:
+            host = rec
+        found[name] = BusPower(host, bus.part)
+    read = {bus.option for bus in buses.values()}
+    for option in hosts:
+        if option not in read and device.option(option) is not None:
+            keyword = f"{option}="
+            label = f"{tag} takes no power through another device's bus"
+            project.report("bus-host", site(at, label, keyword), hint=f"remove {keyword}")
+    return found
+
+
 # How a type may annotate an option that `takes` reads as a voltage.
 _TEXT = (str, str | None, "str", "str | None")
 
@@ -1132,7 +1205,9 @@ def _number(volts: Voltage) -> str:
     return f"{volts.low:g}" if volts.low == volts.high else f"{volts.low:g}..{volts.high:g}"
 
 
-def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]:
+def _values(
+    device: Device, parts: Mapping[str, Part], at: Where, buses: Mapping[str, Bus]
+) -> list[Value]:
     """Return each draw, rating and voltage that *device* and its type state.
 
     A value of a keyword or an option that didn't parse is a finding, and
@@ -1209,6 +1284,10 @@ def _values(device: Device, parts: Mapping[str, Part], at: Where) -> list[Value]
         for kind, quantity in part.stated.items():
             if not (kind == "tolerance" and key in replaced):
                 found.append(Value((key,), kind, quantity, line.file, line.line))
+    for key, bus in buses.items():
+        line = bus.at or at
+        for kind, quantity in bus.stated.items():
+            found.append(Value((key,), kind, quantity, line.file, line.line))
     return found
 
 
@@ -1277,9 +1356,10 @@ def _assemble(
     dict[str, Jumper],
     tuple[tuple[str, ...], ...],
     dict[str, Group],
+    dict[str, Bus],
 ]:
-    """Return the parts, the pins in drawing order, the attachment points, the jumpers, the joins
-    and the groups.
+    """Return the parts, the pins in drawing order, the attachment points, the jumpers, the joins,
+    the groups and the power that the device takes through a host's bus.
 
     Raise TypeError when the type contradicts itself, such as an attachment
     point on a pin that the type does not have.
@@ -1290,6 +1370,7 @@ def _assemble(
     jumpers: dict[str, Jumper] = {}
     joins: dict[str, Joins] = {}
     shared: dict[str, Group] = {}
+    buses: dict[str, Bus] = {}
 
     def add(pin: Pin) -> None:
         old = pins.get(pin.name)
@@ -1330,10 +1411,18 @@ def _assemble(
             joins[name] = item
         elif isinstance(item, Group):
             shared[name] = item
+        elif isinstance(item, Bus):
+            _check_part_name(cls, name)
+            if item.option not in _host_options(cls):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: Bus reads the option {item.option!r}, and "
+                    f"{cls.__name__} has no option {item.option} declared with Host()."
+                )
+            buses[name] = item
         else:
             raise TypeError(
                 f"{cls.__name__}.define(): {name} is not a Part, a Pin, an Attach, a Jumper, "
-                "a Joins or a Group."
+                "a Joins, a Group or a Bus."
             )
     if terminals:
         order = [t if isinstance(t, Pin) else Pin(str(t)) for t in terminals]
@@ -1397,7 +1486,7 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the host that "
                 f"{cls.__name__} is fitted to."
             )
-    return parts, pins, attach, jumpers, tuple(groups), _groups(cls, shared, parts, pins)
+    return parts, pins, attach, jumpers, tuple(groups), _groups(cls, shared, parts, pins), buses
 
 
 def _groups(

@@ -6,11 +6,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule import (
+    Bus,
     Decl,
     Device,
     Each,
     Earth,
     Group,
+    Host,
     Input,
     Joins,
     Load,
@@ -55,6 +57,9 @@ def _c0_04thm() -> dict[str, Decl]:
     # The wiring diagram shows cable shields landed on the three COM terminals.
     # A thermocouple uses only TCn+ and TCn-.
     return {
+        # The module draws its logic power through the CPU's bus. Its draw is the
+        # data row logic_draw, and it counts on the supply that feeds the CPU's logic.
+        "logic": Bus("cpu", "logic"),
         "com1": Pin("Common-1", label="Common"),
         "com2": Pin("Common-2", label="Common"),
         "com3": Pin("Common-3", label="Common"),
@@ -83,6 +88,10 @@ _CLICK_PARTS = {"C0-10DD2E-D": _c0_10dd2e_d, "C0-04THM": _c0_04thm}
 class Click(Device):
     """An AutomationDirect CLICK CPU or module, chosen by `part=` (PLC1, AI2).
 
+    `cpu=` names the CPU that a module plugs into, as in
+    `Click("AI2", part="C0-04THM", cpu=PLC1)`. A module needs it, and a CPU
+    takes none.
+
     The PDF prints the input and output labels in lower case (x1, y1). The
     type uses X1 and Y1, as tumbler.py writes them.
     """
@@ -90,6 +99,7 @@ class Click(Device):
     drawn_as = "block"
     # Each type that is chosen by part number narrows `part` to the numbers it knows.
     part: Literal["C0-10DD2E-D", "C0-04THM"]  # ty: ignore[incompatible-mutable-override]
+    cpu: Device | None = Host()
 
     x = Each()
     y = Each()
