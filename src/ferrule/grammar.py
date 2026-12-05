@@ -194,8 +194,9 @@ class Sheet(_Block):
 def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | None:
     """Return the sheet number that `number=` states, or None when it states none or a wrong one.
 
-    A value that is not a whole number from 1 up is a `sheet-number` finding.
-    So is a number that an earlier sheet states. Both sheets keep that
+    A value that is not a whole number from 2 up is a `sheet-number` finding,
+    because sheet 1 is the cover (decisions #133). So is a number that an
+    earlier sheet states. Both sheets keep that
     number, so the result does not depend on which one comes first.
     """
     if number is None:
@@ -204,7 +205,14 @@ def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | 
         project.report(
             "sheet-number",
             site(at, f"{shown(number)} is not a sheet number", "number="),
-            hint="write a whole number from 1 up, such as number=3, or leave number= out",
+            hint="write a whole number from 2 up, such as number=3, or leave number= out",
+        )
+        return None
+    if number == 1:
+        project.report(
+            "sheet-number",
+            site(at, "sheet 1 is the cover", "number="),
+            hint="write a whole number from 2 up, such as number=3, or leave number= out",
         )
         return None
     for other in project.sheets:

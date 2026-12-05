@@ -476,7 +476,6 @@ with Sheet("C"{c}):
         (("", ", number=3", ""), [(2, "derived"), (3, "stated"), (4, "derived")]),
         (("", ", number=10", ""), [(2, "derived"), (10, "stated"), (11, "derived")]),
         ((", number=5", "", ""), [(5, "stated"), (6, "derived"), (7, "derived")]),
-        ((", number=1", "", ""), [(1, "stated"), (2, "derived"), (3, "derived")]),
         (("", "", ", number=20"), [(2, "derived"), (3, "derived"), (20, "stated")]),
     ],
 )
@@ -528,17 +527,51 @@ def test_a_derived_sheet_number_that_a_later_sheet_states_is_reported(tmp_path: 
 def test_two_sheets_without_number_that_clash_give_one_finding_on_the_later(
     tmp_path: Path,
 ) -> None:
-    # A takes 2. B states 1, lower than A, so C counts up to 2 as well.
-    _, built = build_text(tmp_path, SHEETS.format(a="", b=", number=1", c=""), "panel.py")
+    # A and B take 2 and 3. C states 2, lower than B, so D counts up to 3 as well.
+    text = SHEETS.format(a="", b="", c=", number=2") + 'with Sheet("D"):\n    ...\n'
+    _, built = build_text(tmp_path, text, "panel.py")
     assert [(s.number, s.origin) for s in built.sheets] == [
         (2, "derived"),
-        (1, "stated"),
-        (2, "derived"),
+        (3, "derived"),
+        (2, "stated"),
+        (3, "derived"),
     ]
-    (finding,) = built.findings
-    assert [(f.where.line, f.label) for f in finding.frames] == [
-        (13, "without number=, this sheet is 2"),
-        (8, "'A' is 2 too"),
+    assert [[(f.where.line, f.label) for f in found.frames] for found in built.findings] == [
+        [(8, "without number=, this sheet is 2"), (13, "'C' is 2 too")],
+        [(15, "without number=, this sheet is 3"), (11, "'B' is 3 too")],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("numbers", "lines"),
+    [
+        ((", number=1", "", ""), [8]),
+        (("", ", number=1", ""), [11]),
+        # The 1 is never kept, so two of them are not "stated twice".
+        (("", ", number=1", ", number=1"), [11, 13]),
+    ],
+)
+def test_sheet_1_is_the_cover_and_cannot_be_stated(
+    tmp_path: Path, numbers: tuple[str, str, str], lines: list[int]
+) -> None:
+    a, b, c = numbers
+    path = tmp_path / "panel.py"
+    path.write_text(SHEETS.format(a=a, b=b, c=c), encoding="utf-8")
+    project = ferrule.record(path)
+    assert [(f.code, f.where.line, f.frames[0].label, f.hint) for f in project.findings] == [
+        (
+            "sheet-number",
+            line,
+            "sheet 1 is the cover",
+            "write a whole number from 2 up, such as number=3, or leave number= out",
+        )
+        for line in lines
+    ]
+    built = ferrule.build(project)
+    assert [(s.number, s.origin) for s in built.sheets] == [
+        (2, "derived"),
+        (3, "derived"),
+        (4, "derived"),
     ]
 
 
@@ -568,7 +601,7 @@ def test_a_wrong_sheet_number_counts_up_and_can_clash(tmp_path: Path) -> None:
         ("True", "True is not a sheet number"),
     ],
 )
-def test_a_sheet_number_that_is_not_a_whole_number_from_1_is_reported(
+def test_a_sheet_number_that_is_not_a_whole_number_from_2_is_reported(
     tmp_path: Path, value: str, label: str
 ) -> None:
     path = tmp_path / "panel.py"
@@ -580,7 +613,7 @@ def test_a_sheet_number_that_is_not_a_whole_number_from_1_is_reported(
         11,
         label,
     )
-    assert finding.hint == "write a whole number from 1 up, such as number=3, or leave number= out"
+    assert finding.hint == "write a whole number from 2 up, such as number=3, or leave number= out"
     built = ferrule.build(project)
     assert [(s.number, s.origin) for s in built.sheets] == [
         (2, "derived"),

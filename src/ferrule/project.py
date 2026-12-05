@@ -352,8 +352,9 @@ class SheetBlock:
     `title` is None when the title is not text. A `text-value` finding
     reports that. `number` is the number the file gave with `number=`. It
     is None without `number=`. It is None too when the value is not a whole
-    number from 1 up. A `sheet-number` finding reports that. The build
-    numbers the other sheets in the order they ran.
+    number from 2 up, because sheet 1 is the cover. A `sheet-number`
+    finding reports that. The build numbers the other sheets in the order
+    they ran.
     """
 
     title: str | None
