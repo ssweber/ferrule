@@ -36,7 +36,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). The design i
 3. **Checks.** The table in design §9, with fix-it messages. Each mistake in `examples/tumbler/README.md`'s table becomes a small test that reproduces it and expects the check to fire.
 4. **Locations, terminals, cables.** Record strips and `feed()` (design §3). Choose which terminal a row lands on. The build never picks a cable core, because a row names it (#101). Sizes, parts and jumpers are in design §6.
 5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
-6. **Rendering.** ANSI symbol set, rows, device blocks, feeders, title blocks, cross-references. Compare visually with the PDF.
+6. **Rendering.** The package in the order of design §5, "Milestone 6 plan": ANSI symbol set, rows and feeders, cross-references, device blocks, title blocks, then the cover, BOM and lists. Compare visually with the PDF.
 7. **Exports.** pyrung TagMap / I/O list, WireViz YAML, uniwire 2.0 JSON.
 
 Work in small vertical steps against Tumbler. Each milestone ends with tests that compare derived output to what the PDF shows.
