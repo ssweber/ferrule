@@ -763,12 +763,61 @@ def level_and_upright(plan: SheetPlan) -> tuple[list, list]:
     return level, upright
 
 
+DEFECT_HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import Breaker, ControlRelay, LimitSwitch, Motor
+
+P, Q, N1, N2 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
+    R1, R2, R3, R4 = (ControlRelay(f"R{n}").unused("contact") for n in (1, 2, 3, 4))
+    CB1 = Breaker("CB1", poles=3)
+    MTR1, MTR2 = Motor("MTR1").pin(Earth, PE), Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+"""
+# Drawings that an earlier layout drew wrong. They are in the probe set, and the test below
+# runs the checks that caught each one.
+DEFECTS = {
+    # N2 has a right rail of its own, left of N1's.
+    "a nested block with a ret= of its own": "    with power(P, ret=N1):\n"
+    "        with wire(LS1) as X:\n"
+    "            load(R1)\n"
+    "            with power(X, ret=N2):\n"
+    "                load(R2)\n"
+    "            with power(X):\n"
+    "                load(R3)\n"
+    "        load(R4)\n",
+    # The line from LS3 stops short of the branches, which start at X and Y.
+    "an or whose branches all start at points": "    with power(P):\n"
+    "        with wire(LS1) as X: load(R2)\n"
+    "    with power(P):\n"
+    "        with wire(LS2) as Y: load(R3)\n"
+    "    with power(Q):\n"
+    "        with wire(LS3, Or(X, Y)): load(R1)\n",
+    # A line runs from LS1 to the lane that drops to R1 and R2.
+    "a row whose first body item is a block": "    with power(P, ret=N1):\n"
+    "        with wire(LS1) as X:\n"
+    "            with power(X):\n"
+    "                load(R1)\n"
+    "            load(R2)\n",
+    # T3 stands for three points, and the block draws a rail for each.
+    "a block that starts from a name of three points": "    with power(L1, L2, L3):\n"
+    "        with wire(CB1) as T3: ...\n"
+    "    with power(T3):\n"
+    "        load(MTR1)\n"
+    "        load(MTR2)\n",
+}
+
+
 def probe_set() -> dict[str, Path | str]:
     """Return the drawings that the layout checks below run over, by name.
 
     They are Tumbler, the pump, every `Or` above, every drawing of the cable,
-    strip, bank terminal and screw tests, the drawings of this file, and
-    blocks that start from a column of parts.
+    strip, bank terminal and screw tests, the drawings of this file, blocks
+    that start from a column of parts, and drawings that an earlier layout
+    drew wrong.
     """
     from test_screws import GOOD as SCREWS
 
@@ -779,6 +828,8 @@ def probe_set() -> dict[str, Path | str]:
         **drawings(),
         **{f"screws, {k}": v for k, v in SCREWS.items()},
         **columns(),
+        **named_rails(),
+        **{f"defect, {k}": DEFECT_HEAD + v for k, v in DEFECTS.items()},
     }
     for name in ("SMALL", "THREE", "POWER", "ODD", "TWO_RETURNS"):
         found[name] = globals()[name]
@@ -793,14 +844,18 @@ def columns() -> dict[str, str]:
     boards = tc.CABLES + tc.BOARD
     motors = 'MTR1 = Motor("MTR1").pin(Earth, PE)\nMTR2 = Motor("MTR2").pin(Earth, PE)'
     breaker = motors + '\nCB1 = Breaker("CB1", poles=3)'
+    fuses = "".join(f'\nFU{n} = Fuse("FU{n}")' for n in (1, 2, 3))
+    two_poles = '\nCB2 = Breaker("CB2", poles=2)'
     relays = tc.R1N + "\n" + tc.R1N.replace("R1", "R2")
     second = '\nMTR2 = Motor("MTR2").pin(Earth, PE)\nOL2 = Overload("OL2").unused("trip")'
     two_rows = "    with wire(OL1.poles): load(MTR1)\n    with wire(OL2.poles): load(MTR2)\n"
+    # A terminal fed straight from a rail is drawn as a rail with the terminal's name. So the
+    # terminals that start these blocks are fed through a fuse or a breaker.
     return {
         "column, terminals, two rows": tc.drawing(
-            motors,
-            "with power(L1, L2, L3): feed(TB[1, 2, 3])\n"
-            "with power(TB[1, 2, 3]):\n"
+            motors + fuses,
+            "".join(f"with power(L{n}):\n    with wire(FU{n}): feed(TB[{n}])\n" for n in (1, 2, 3))
+            + "with power(TB[1, 2, 3]):\n"
             "    with wire(CBL2[1, 2, 3]): load(MTR1)\n"
             "    with wire(CBL1[1, 2, 3]): load(MTR2)",
             boards,
@@ -814,23 +869,29 @@ def columns() -> dict[str, str]:
             boards,
         ),
         "column, a group, two rows": tc.drawing(
-            motors,
-            "with power(L1, L2, L3): feed((TB[1], CBL2[2], TB[3]))\n"
+            breaker,
+            "with power(L1, L2, L3):\n    with wire(CB1): feed((TB[1], CBL2[2], TB[3]))\n"
             "with power((TB[1], CBL2[2], TB[3])):\n    load(MTR1)\n    load(MTR2)",
             boards,
         ),
         "column, a rail between terminals": tc.drawing(
-            motors, "with power(L2): feed(TB[2])\nwith power(L1, TB[2], L3): load(MTR1)", boards
-        ),
-        "column, terminals then a rail": tc.drawing(
-            motors,
-            "with power(L1, L2): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2], L3): load(MTR1)",
+            motors + fuses,
+            "with power(L2):\n    with wire(FU2): feed(TB[2])\n"
+            "with power(L1, TB[2], L3): load(MTR1)",
             boards,
         ),
-        "column, two terminals, two rows": tc.drawing(
-            relays,
-            "with power(P): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2]):\n    load(R1)\n"
-            "    load(R2)",
+        "column, terminals then a rail": tc.drawing(
+            motors + two_poles,
+            "with power(L1, L2):\n    with wire(CB2): feed((TB[1], TB[2]))\n"
+            "with power(TB[1], TB[2], L3): load(MTR1)",
+            boards,
+        ),
+        "column, two terminals, two rows of two lines": tc.drawing(
+            two_poles,
+            "with power(L1, L2):\n    with wire(CB2): feed((TB[1], TB[2]))\n"
+            "with power(TB[1], TB[2]):\n"
+            "    with wire(CBL1[1, 2]): feed(TB[3, 4])\n"
+            "    with wire(CBL1[3, 4]): feed(TB[5, 6])",
             boards,
         ),
         "column, a thermocouple, two rows": tc.drawing(
@@ -857,6 +918,48 @@ def columns() -> dict[str, str]:
             "with power(X2): feed(TB[2])\n"
             'with power((C1["2T1"], TB[2], C1["6T3"])):\n'
             "    with wire(OL1.poles): load(MTR1)\n",
+        ),
+    }
+
+
+def named_rails() -> dict[str, str]:
+    """Return drawings whose blocks start from terminals fed straight from a rail.
+
+    Each such terminal is drawn as a rail with the terminal's name.
+    """
+    import test_cables as tc
+
+    boards = tc.CABLES + tc.BOARD
+    motors = 'MTR1 = Motor("MTR1").pin(Earth, PE)\nMTR2 = Motor("MTR2").pin(Earth, PE)'
+    relays = tc.R1N + "\n" + tc.R1N.replace("R1", "R2")
+    return {
+        "rails, terminals on named rails, two rows": tc.drawing(
+            motors,
+            "with power(L1, L2, L3): feed(TB[1, 2, 3])\n"
+            "with power(TB[1, 2, 3]):\n"
+            "    with wire(CBL2[1, 2, 3]): load(MTR1)\n"
+            "    with wire(CBL1[1, 2, 3]): load(MTR2)",
+            boards,
+        ),
+        "rails, a group on named rails, two rows": tc.drawing(
+            motors,
+            "with power(L1, L2, L3): feed((TB[1], CBL2[2], TB[3]))\n"
+            "with power((TB[1], CBL2[2], TB[3])):\n    load(MTR1)\n    load(MTR2)",
+            boards,
+        ),
+        "rails, a terminal on a named rail between rails": tc.drawing(
+            motors, "with power(L2): feed(TB[2])\nwith power(L1, TB[2], L3): load(MTR1)", boards
+        ),
+        "rails, terminals on named rails then a rail": tc.drawing(
+            motors,
+            "with power(L1, L2): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2], L3): load(MTR1)",
+            boards,
+        ),
+        "rails, two terminals on named rails, two rows": tc.drawing(
+            relays,
+            "with power(P): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2]):\n    load(R1)\n"
+            "    load(R2)",
+            boards,
         ),
     }
 
@@ -967,6 +1070,61 @@ def test_the_sheet_never_draws_a_short(probe: tuple[BuiltProject, Placements]) -
                             min(a[0], b[0]) <= end[0] <= max(a[0], b[0])
                             and min(a[1], b[1]) <= end[1] <= max(a[1], b[1])
                         ), (plan.number, p.point, q.point, end)
+
+
+def on_line(p: tuple[float, float], s: tuple) -> bool:
+    """Say whether the point *p* lies on the straight line *s*."""
+    (a, b) = s
+    return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+
+
+def loose_ends(plan: SheetPlan) -> list[tuple[str | None, tuple[float, float]]]:
+    """Return the point and the place of each end of a line that meets nothing.
+
+    An end meets something when it lies on another line, on a pin of a
+    part, on an arrow or an end terminal, or under the name of a rail. A
+    branch of an `Or` that starts at a rail or a point starts at that name.
+    """
+    pins = set()
+    for part in plan.parts:
+        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+        pins |= {(p.x, p.y) for p in symbols.place(sym, part.x, part.ys[0]).pins}
+    marks = {(m.x, m.y) for m in plan.marks if m.kind != "dot"}
+    rails = {(label.x, label.y + STYLE.label_gap) for label in plan.labels if label.role == "rail"}
+    names = {
+        (label.x - STYLE.text_gap, label.y + STYLE.label_gap)
+        for label in plan.labels
+        if label.role == "number"
+    }
+    found = []
+    for i, piece in enumerate(plan.wires):
+        for end in (piece.points[0], piece.points[-1]):
+            if end in pins | marks | rails | names:
+                continue
+            others = [s for j, q in enumerate(plan.wires) if j != i for s in pairwise(q.points)]
+            if not any(on_line(end, s) for s in others):
+                found.append((piece.point, end))
+    return found
+
+
+def test_no_line_ends_in_the_air(probe: tuple[BuiltProject, Placements]) -> None:
+    for plan in probe[1].sheets:
+        assert loose_ends(plan) == [], plan.number
+
+
+@pytest.mark.parametrize("rows", DEFECTS.values(), ids=DEFECTS)
+def test_the_layout_draws_a_drawing_that_it_once_drew_wrong_right(
+    tmp_path: Path, rows: str
+) -> None:
+    built = build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]
+    probe = (built, layout(built))
+    test_the_sheet_never_draws_a_short(probe)
+    test_each_dot_sits_on_lines_of_its_own_point(probe)
+    test_no_line_ends_in_the_air(probe)
+    drawn = pieces(built)
+    assert {w.id for w in built.wires if w.sheet is not None} <= set(drawn)
+    for lines in drawn.values():
+        assert one_piece(lines)
 
 
 def test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(
