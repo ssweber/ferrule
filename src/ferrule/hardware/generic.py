@@ -188,12 +188,13 @@ class Contactor(Device):
     line side, and a coil suppressor fits across A1 and A2. A mechanical
     interlock clips into the side socket. That socket has no pins.
 
-    The coil may run 15 % below or 10 % above `volts=`. That number is in
-    the "contactor-coil" row of the tolerances data file, with its source.
+    Write `va=`, `watts=` or `ma=` for the power that the coil draws. The
+    coil may run 15 % below or 10 % above `volts=`. That number is in the
+    "contactor-coil" row of the tolerances data file, with its source.
     """
 
     contactor = True
-    takes = {"volts": ("volts", "coil")}
+    takes = _load_keywords("coil")
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
 

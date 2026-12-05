@@ -1864,7 +1864,7 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
         tmp_path,
         tumbler(
             (31, ".pin(Earth, PE)", '.pin(Earth, PE).pin("-", PE)'),
-            (32, '"24vac")', '"24vac").pin("24v-3", PE)'),
+            (32, "va=50)", 'va=50).pin("24v-3", PE)'),
         ),
     )
     assert built.errors == [] and built.warnings == []

@@ -28,15 +28,15 @@ PE = Rail("PE", earth=True)                          # protective earth
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
     CB1  = Breaker("CB1", poles=3)
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
-    T1   = Transformer("T1", primary="480vac", secondary="24vac")
+    PWS1 = PowerSupply("PWS1", part="PSR-24-120-3", volts_in="480vac", volts_out="24vdc", amps=5).pin(Earth, PE)   # AutomationDirect PSR-24-120-3 spec sheet. The 240 V delta version of this machine uses a PSA-24-120, also 5 A.
+    T1   = Transformer("T1", part="PH50MLI", primary="480vac", secondary="24vac", va=50)   # Hammond catalog, PH series
     DC_24V,   DC_0V    = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
     AC_24V_A, AC_24V_B = T1.x1("24vac-A"),  T1.x2("24vac-B")
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1])   # coil drawn as "R1"
-    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2])   # coil drawn as "R2"
+    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1], va=7.5)   # coil drawn as "R1". The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
+    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2], va=7.5)   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
 
     PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.

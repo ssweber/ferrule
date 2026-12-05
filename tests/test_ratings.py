@@ -81,6 +81,7 @@ def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
         ('Horn("D1", va=12)', ("horn",), "draw", VA(12)),
         ('HMI("D1", ma=12)', ("power",), "draw", Amps(0.012)),
         ('ControlRelay("D1", va=12)', ("coil",), "draw", VA(12)),
+        ('Contactor("D1", va=12)', ("coil",), "draw", VA(12)),
         ('IgnitionControl("D1", va=12)', ("call",), "draw", VA(12)),
         ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
         ('Motor("D1", hp=12)', ("windings",), "size", HP(12)),
@@ -557,11 +558,19 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
-    coil = [(("coil",), "tolerance", Tolerance(0.15, 0.10))]
+    coil = [(("coil",), "draw", VA(7.5)), (("coil",), "tolerance", Tolerance(0.15, 0.10))]
     windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
     assert {tag: shown for tag, shown in listed.items() if shown} == {
-        "PWS1": [(("input",), "volts", ac(480)), (("pos", "neg"), "volts", dc(24))],
-        "T1": [(("primary",), "volts", ac(480)), (("x1", "x2"), "volts", ac(24))],
+        "PWS1": [
+            (("pos", "neg"), "rating", Amps(5)),
+            (("input",), "volts", ac(480)),
+            (("pos", "neg"), "volts", dc(24)),
+        ],
+        "T1": [
+            (("x1", "x2"), "rating", VA(50)),
+            (("primary",), "volts", ac(480)),
+            (("x1", "x2"), "volts", ac(24)),
+        ],
         "C1": coil,
         "C2": coil,
         "MTR1": windings,
@@ -570,7 +579,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     data = built.as_dict()
     assert data["rails"][0]["voltage"] == {"low": 480, "high": 480, "ac": True, "dc": False}
     pws1 = next(d for d in data["devices"] if d["tag"] == "PWS1")
-    assert list(pws1["values"])[1] == {
+    assert list(pws1["values"])[2] == {
         "parts": ("pos", "neg"),
         "kind": "volts",
         "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
