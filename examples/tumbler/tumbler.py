@@ -58,7 +58,7 @@ with MACH:
     MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
     MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO",            # closed at running speed
                  leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
-    R3   = IgnitionControl("R3", "IntermittentBurnerControl",
+    R3   = IgnitionControl("R3", "Intermittent Burner Control",
                            leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
                                                           # A1-A2, gas valve output 2
     FU1  = Fuse("FU1")
@@ -69,7 +69,7 @@ with MACH:
     LS4  = Prox3W("LS4", "Rotate").pin(Return, DC_0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
     TS1  = TempSwitch("TS1", "CabinetLimit",         # high limits, closed when cool: ~ in rows
                       leads={"in": "VLT", "out": "VLT"})
-    TS2  = TempSwitch("TS2", "BurnerLoopOverheat", leads={"out": "Purple"})
+    TS2  = TempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})
     SV1  = GasValve("SV1")
     TH1  = Thermocouple("TH1", type="J")
 
