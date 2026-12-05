@@ -51,6 +51,7 @@ from ferrule.checks.points import (
     two_sources,
 )
 from ferrule.checks.references import reference_supply
+from ferrule.checks.sheets import sheet_clash
 from ferrule.checks.strips import (
     screw_not_fed,
     spare_wired,
@@ -69,6 +70,7 @@ from ferrule.resolve import Model
 Check = Callable[[Model], list[Finding]]
 
 CHECKS: tuple[Check, ...] = (
+    sheet_clash,
     fitted_location,
     device_rules,
     contact_twice,
