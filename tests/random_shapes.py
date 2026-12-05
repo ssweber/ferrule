@@ -1,18 +1,25 @@
-"""Make drawings by composing the grammar at random from a seed.
+"""A Hypothesis strategy that composes drawings from the grammar.
 
-`tests/test_shapes.py` lists a fixed product of shapes. This generator
-nests what the product never does: an `Or` in an `Or`, a name inside a
-header, a row in a row, a power block in a row. Many of its drawings have
-error findings. The layout must still draw them with no short and no false
-join.
+`tests/test_shapes.py` lists a fixed product of shapes. `drawings()` nests
+what the product never does: an `Or` in an `Or`, a name inside a header, a
+row in a row, a power block in a row, a part of another line count. Many of
+its drawings have error findings. The layout must still draw them with no
+short and no false join.
 
-The same seed always gives the same drawing.
+Hypothesis makes each choice of the grammar, so it can shrink a drawing
+that fails. Each choice lists the plainest option first: a part before an
+`Or`, a load before a row, one item before three.
 """
 
 from __future__ import annotations
 
 import collections
-import random
+from collections.abc import Sequence
+from typing import TypeVar
+
+from hypothesis import strategies as st
+
+T = TypeVar("T")
 
 HEAD = """\
 from ferrule import *
@@ -31,15 +38,31 @@ DECLARATIONS = {
 }
 
 
-def random_drawing(seed: int) -> str:
-    """Return the text of the drawing file that *seed* gives."""
-    return _Drawing(random.Random(seed)).text()
+class _Drawn:
+    """Makes the choices of a drawing by asking Hypothesis for each."""
+
+    def __init__(self, draw: st.DrawFn) -> None:
+        self.draw = draw
+
+    def random(self) -> float:
+        """Return a number from 0 up to 1, in steps of 0.01."""
+        return self.draw(st.integers(0, 99)) / 100
+
+    def choice(self, options: Sequence[T]) -> T:
+        """Return one of *options*."""
+        return self.draw(st.sampled_from(options))
+
+
+@st.composite
+def drawings(draw: st.DrawFn) -> str:
+    """Return the text of a drawing file that the grammar makes."""
+    return _Drawing(_Drawn(draw)).text()
 
 
 class _Drawing:
     """One drawing in the making: its declarations, and the blocks before and after the main one."""
 
-    def __init__(self, rng: random.Random) -> None:
+    def __init__(self, rng: _Drawn) -> None:
         self.rng = rng
         self.count: dict[str, int] = collections.Counter()
         self.declared: list[str] = []
@@ -88,6 +111,9 @@ class _Drawing:
             return self.strip(n)
         if roll < 0.62:
             return self.name(n)
+        if roll < 0.65:
+            # A part of another line count, which the build reports as `line-count`.
+            return self.new("CB" if n == 1 else "LS")
         count = self.rng.choice((2, 2, 3))
         return "Or(" + ", ".join(self.branch(n, depth - 1) for _ in range(count)) + ")"
 

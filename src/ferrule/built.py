@@ -335,14 +335,25 @@ class BuiltBranches:
       joins that end, so that `joins` already names its wire. It is None
       too when the line has no such end.
 
-    Both are empty on an `And`, and on an `Or` that the build could not
-    resolve.
+    `points` has an entry for each line of an `Or` too. `points[line]` is
+    the id of the point that the line is on where it leaves the `Or`, or
+    None. A renderer draws the join of the line on that point. A branch
+    whose end on the line is on another point is not joined there, and a
+    finding says why. The entry is None when the build joins no end on the
+    line. When this `Or` ends a branch of the `Or` around it, and its ends
+    on the line are separate terminals, the entry is the point where the
+    `Or` around it joins them. It is None when the `Or` around it leaves
+    the branch out, as it does after `bypassed` or `line-count`.
+
+    All three are empty on an `And`, and on an `Or` that the build could
+    not resolve.
     """
 
     kind: Literal["or", "and"]
     items: tuple[BuiltItem, ...]
     joins: tuple[tuple[str | None, ...], ...] = ()
     leaves: tuple[int | None, ...] = ()
+    points: tuple[str | None, ...] = ()
 
 
 BuiltItem: TypeAlias = BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltLines | BuiltBranches

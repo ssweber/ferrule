@@ -1,0 +1,1181 @@
+"""Drawings that the layout once drew wrong, each as the text of its file.
+
+A seeded generator found them. The strategy in `random_shapes.py` has
+taken its place. Each name says why the layout failed, and which seed
+gave the drawing. `test_shapes.py` lays out each of them.
+"""
+
+PINNED = {
+    "rows in rows that end at one place, seed 11": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R8 = ControlRelay("R8").unused("contact")
+    LS10 = LimitSwitch("LS10")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    R11 = ControlRelay("R11").unused("contact")
+    R12 = ControlRelay("R12").unused("contact")
+    R13 = ControlRelay("R13").unused("contact")
+    LS13 = LimitSwitch("LS13")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    R14 = ControlRelay("R14").unused("contact")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    LS19 = LimitSwitch("LS19")
+    R15 = ControlRelay("R15").unused("contact")
+    LS20 = LimitSwitch("LS20")
+    R16 = ControlRelay("R16").unused("contact")
+    LS21 = LimitSwitch("LS21")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    LS24 = LimitSwitch("LS24")
+    LS25 = LimitSwitch("LS25")
+    LS26 = LimitSwitch("LS26")
+    LS27 = LimitSwitch("LS27")
+    LS28 = LimitSwitch("LS28")
+    R17 = ControlRelay("R17").unused("contact")
+    R18 = ControlRelay("R18").unused("contact")
+    R19 = ControlRelay("R19").unused("contact")
+    R20 = ControlRelay("R20").unused("contact")
+    R21 = ControlRelay("R21").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS9) as X2: load(R8)
+    with power(P, ret=N1):
+        with wire(LS16) as X3: load(R14)
+    with power(P, ret=N1):
+        with wire(LS19) as X4: load(R15)
+    with power(P, ret=N1):
+        with wire(LS20) as X5: load(R16)
+    with power(P, ret=N1):
+        with wire(LS28) as X6: load(R17)
+    with power(X1, ret=N1):
+        with wire(LS2):
+            with wire(LS3) as Z1:
+                with wire(X1):
+                    load(R2)
+                    load(R3)
+                    load(R4)
+                load(R5)
+                load(R6)
+            with wire(Or(And(Or(And(X1, LS4), And(LS5, LS6), LS7), Or(LS8, X2)), X2)) as Z2:
+                with wire(LS10):
+                    load(R9)
+            with wire(LS11, X2, LS12) as Z3:
+                with power(Z3):
+                    load(R11)
+        load(R12)
+    with power(X1, ret=N1):
+        load(R13)
+        with wire(TB[1], Or(And(LS13, LS14), LS15), Or(And(X3, LS17), And(Or(LS18, X4, X5), Or(X5, LS21)), And(Or(LS22, LS23), LS24))) as Z4:
+            with wire(Or(Or(LS25, And(LS26, LS27)), X6)) as Z5:
+                load(R18)
+                load(R19)
+    with power(Z1, ret=N1): load(R7)
+    with power(Z2, ret=N1): load(R10)
+    with power(Z5, ret=N1): load(R20)
+    with power(Z4, ret=N1): load(R21)
+""",
+    "rows in rows that end at one place, seed 112": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R3 = ControlRelay("R3").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R4 = ControlRelay("R4").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    R5 = ControlRelay("R5").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R6 = ControlRelay("R6").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    R7 = ControlRelay("R7").unused("contact")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    R8 = ControlRelay("R8").unused("contact")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    LS19 = LimitSwitch("LS19")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+    R11 = ControlRelay("R11").unused("contact")
+    LS20 = LimitSwitch("LS20")
+    R12 = ControlRelay("R12").unused("contact")
+    R13 = ControlRelay("R13").unused("contact")
+    R14 = ControlRelay("R14").unused("contact")
+    R15 = ControlRelay("R15").unused("contact")
+    R16 = ControlRelay("R16").unused("contact")
+    LS21 = LimitSwitch("LS21")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    R17 = ControlRelay("R17").unused("contact")
+    LS24 = LimitSwitch("LS24")
+    LS25 = LimitSwitch("LS25")
+    LS26 = LimitSwitch("LS26")
+    LS27 = LimitSwitch("LS27")
+    LS28 = LimitSwitch("LS28")
+    R18 = ControlRelay("R18").unused("contact")
+    LS29 = LimitSwitch("LS29")
+    R19 = ControlRelay("R19").unused("contact")
+    LS30 = LimitSwitch("LS30")
+    R20 = ControlRelay("R20").unused("contact")
+    LS31 = LimitSwitch("LS31")
+    LS32 = LimitSwitch("LS32")
+    LS33 = LimitSwitch("LS33")
+    LS34 = LimitSwitch("LS34")
+    LS35 = LimitSwitch("LS35")
+    LS36 = LimitSwitch("LS36")
+    R21 = ControlRelay("R21").unused("contact")
+    R22 = ControlRelay("R22").unused("contact")
+    R23 = ControlRelay("R23").unused("contact")
+    R24 = ControlRelay("R24").unused("contact")
+    R25 = ControlRelay("R25").unused("contact")
+    LS37 = LimitSwitch("LS37")
+    LS38 = LimitSwitch("LS38")
+    LS39 = LimitSwitch("LS39")
+    LS40 = LimitSwitch("LS40")
+    LS41 = LimitSwitch("LS41")
+    R26 = ControlRelay("R26").unused("contact")
+    R27 = ControlRelay("R27").unused("contact")
+    R28 = ControlRelay("R28").unused("contact")
+    R29 = ControlRelay("R29").unused("contact")
+    TB = Strip("TB", [Terminals(5, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS5) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(LS8) as X4: load(R5)
+    with power(P, ret=N1):
+        with wire(LS10) as X5: load(R6)
+    with power(P, ret=N1):
+        with wire(LS11) as X6: load(R7)
+    with power(P, ret=N1):
+        with wire(LS13) as X7: load(R8)
+    with power(P, ret=N1):
+        with wire(LS23) as X8: load(R17)
+    with power(P, ret=N1):
+        with wire(LS28) as X9: load(R18)
+    with power(P, ret=N1):
+        with wire(LS29) as X10: load(R19)
+    with power(P, ret=N1):
+        with wire(LS30) as X11: load(R20)
+    with power(P, ret=N1):
+        with wire(LS41) as X12: load(R26)
+    with power(X1):
+        load(R2)
+        with wire(Or(And(TB[1], LS2), LS3), TB[2], LS4) as Z1:
+            with wire(Or(And(X2, LS6), X3, And(X4, Or(LS9, X5, And(X6, LS12))))):
+                with wire(Or(And(X7, TB[3]), LS14), Or(Or(And(LS15, LS16), LS17), LS18), LS19) as Z2:
+                    load(R9)
+                    load(R10)
+                with wire(LS20, TB[4]):
+                    load(R12)
+                    load(R13)
+            load(R14)
+            load(R15)
+        with wire(Or(LS21, LS22), Or(And(X8, Or(And(LS24, LS25), And(LS26, LS27))), X9)):
+            with wire(X10):
+                with wire(Or(Or(And(X11, LS31), And(LS32, LS33), And(LS34, LS35)), X5), Or(TB[5], And(X8, LS36))) as Z3:
+                    load(R21)
+                load(R23)
+            load(R24)
+    with power(X1):
+        load(R25)
+        with wire(Or(LS37, Or(LS38, LS39, LS40)), X12) as Z4:
+            load(R27)
+        load(R29)
+    with power(Z2, ret=N1): load(R11)
+    with power(Z1, ret=N1): load(R16)
+    with power(Z3, ret=N1): load(R22)
+    with power(Z4, ret=N1): load(R28)
+""",
+    "rows in rows that end at one place, seed 412": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R2 = ControlRelay("R2").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    R3 = ControlRelay("R3").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R4 = ControlRelay("R4").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R5 = ControlRelay("R5").unused("contact")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    R6 = ControlRelay("R6").unused("contact")
+    LS14 = LimitSwitch("LS14")
+    R7 = ControlRelay("R7").unused("contact")
+    LS15 = LimitSwitch("LS15")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+    R11 = ControlRelay("R11").unused("contact")
+    LS16 = LimitSwitch("LS16")
+    R12 = ControlRelay("R12").unused("contact")
+    TB = Strip("TB", [Terminals(4, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(LS13) as X4: load(R6)
+    with power(P, ret=N1):
+        with wire(LS14) as X5: load(R7)
+    with power(X1, ret=N1):
+        with wire(LS2):
+            with wire(X1):
+                load(R2)
+                with wire(Or(And(TB[1], TB[2]), X2), Or(LS4, And(X1, Or(And(LS5, LS6), And(X3, LS8))), TB[3]), LS9):
+                    load(R5)
+            with wire(LS10, TB[4], Or(And(LS11, LS12), X2, X4)):
+                with wire(X5, LS15) as Z1:
+                    load(R8)
+                    load(R9)
+                    load(R10)
+                with wire(LS16):
+                    load(R12)
+    with power(Z1, ret=N1): load(R11)
+""",
+    "a name inside a header, seed 13": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    LS14 = LimitSwitch("LS14")
+    R1 = ControlRelay("R1").unused("contact")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    LS17 = LimitSwitch("LS17")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    LS18 = LimitSwitch("LS18")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    LS19 = LimitSwitch("LS19")
+    LS20 = LimitSwitch("LS20")
+    R7 = ControlRelay("R7").unused("contact")
+    LS21 = LimitSwitch("LS21")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    LS24 = LimitSwitch("LS24")
+    LS25 = LimitSwitch("LS25")
+    LS26 = LimitSwitch("LS26")
+    R8 = ControlRelay("R8").unused("contact")
+    LS27 = LimitSwitch("LS27")
+    LS28 = LimitSwitch("LS28")
+    LS29 = LimitSwitch("LS29")
+    LS30 = LimitSwitch("LS30")
+    R9 = ControlRelay("R9").unused("contact")
+    LS31 = LimitSwitch("LS31")
+    LS32 = LimitSwitch("LS32")
+    LS33 = LimitSwitch("LS33")
+    R10 = ControlRelay("R10").unused("contact")
+    R11 = ControlRelay("R11").unused("contact")
+    LS34 = LimitSwitch("LS34")
+    LS35 = LimitSwitch("LS35")
+    R12 = ControlRelay("R12").unused("contact")
+    R13 = ControlRelay("R13").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS14) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS18) as X2: load(R5)
+    with power(P, ret=N1):
+        with wire(LS20) as X3: load(R7)
+    with power(P, ret=N1):
+        with wire(LS26) as X4: load(R8)
+    with power(P, ret=N1):
+        with wire(LS30) as X5: load(R9)
+    with power(P, ret=N1):
+        with wire(LS35) as X6: load(R12)
+    with power(P):
+        with wire(Or(LS1, And(LS2, LS3), And(Or(LS4, LS5, LS6), LS7))):
+            with wire(LS8, LS9):
+                with wire(Or(Or(LS10, LS11), Or(And(LS12, LS13), And(X1, LS15))), LS16, LS17) as Z1:
+                    load(R2)
+                    load(R3)
+                with wire(X2):
+                    load(R6)
+                with wire(LS19, Or(And(X3, Or(LS21, And(LS22, LS23))), LS24), Or(And(Or(LS25, And(X4, LS27), LS28), Or(X1, LS29)), And(X5, Or(LS31, And(LS32, LS33))))):
+                    load(R10)
+                    load(R11)
+            with wire(Or(X4, TB[1]), Or(LS34, X6)):
+                load(R13)
+    with power(Z1, ret=N1): load(R4)
+""",
+    "a name inside a header, seed 61": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R3 = ControlRelay("R3").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R9 = ControlRelay("R9").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    R10 = ControlRelay("R10").unused("contact")
+    LS12 = LimitSwitch("LS12")
+    R11 = ControlRelay("R11").unused("contact")
+    LS13 = LimitSwitch("LS13")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    R12 = ControlRelay("R12").unused("contact")
+    LS19 = LimitSwitch("LS19")
+    LS20 = LimitSwitch("LS20")
+    R13 = ControlRelay("R13").unused("contact")
+    LS21 = LimitSwitch("LS21")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    R14 = ControlRelay("R14").unused("contact")
+    TB = Strip("TB", [Terminals(2, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS2) as X1: load(R3)
+    with power(P, ret=N1):
+        with wire(LS10) as X2: load(R9)
+    with power(P, ret=N1):
+        with wire(LS11) as X3: load(R10)
+    with power(P, ret=N1):
+        with wire(LS18) as X4: load(R12)
+    with power(P, ret=N1):
+        with wire(LS20) as X5: load(R13)
+    with power(P, ret=N1):
+        load(R1)
+        with wire(TB[1]) as Z1:
+            with wire(LS1) as Z2: ...
+            with wire(Or(X1, LS3)):
+                with wire(LS4, LS5) as Z3:
+                    load(R4)
+                with wire(LS6, LS7, LS8) as Z4:
+                    load(R6)
+    with power(P, ret=N1):
+        with wire(LS9, TB[2], Or(And(X2, X2), And(X3, LS12))) as Z5: ...
+        with wire(Or(LS13, Or(And(LS14, LS15), LS16, LS17), And(Or(And(X4, LS19), X2, And(X5, LS21)), LS22)), LS23):
+            load(R14)
+    with power(Z2, ret=N1): load(R2)
+    with power(Z3, ret=N1): load(R5)
+    with power(Z4, ret=N1): load(R7)
+    with power(Z1, ret=N1): load(R8)
+    with power(Z5, ret=N1): load(R11)
+""",
+    "a name inside a header, seed 81": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    CB4 = Breaker("CB4", poles=3)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    CB13 = Breaker("CB13", poles=3)
+    CB14 = Breaker("CB14", poles=3)
+    CB15 = Breaker("CB15", poles=3)
+    CB16 = Breaker("CB16", poles=3)
+    CB17 = Breaker("CB17", poles=3)
+    CB18 = Breaker("CB18", poles=3)
+    CB19 = Breaker("CB19", poles=3)
+    CB20 = Breaker("CB20", poles=3)
+    MTR6 = Motor("MTR6").pin(Earth, PE)
+    CB21 = Breaker("CB21", poles=3)
+    CB22 = Breaker("CB22", poles=3)
+    CB23 = Breaker("CB23", poles=3)
+    CB24 = Breaker("CB24", poles=3)
+    CB25 = Breaker("CB25", poles=3)
+    CB26 = Breaker("CB26", poles=3)
+    CB27 = Breaker("CB27", poles=3)
+    CB28 = Breaker("CB28", poles=3)
+    CB29 = Breaker("CB29", poles=3)
+    CB30 = Breaker("CB30", poles=3)
+    CB31 = Breaker("CB31", poles=3)
+    CB32 = Breaker("CB32", poles=3)
+    MTR7 = Motor("MTR7").pin(Earth, PE)
+    MTR8 = Motor("MTR8").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB5) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB9) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB10) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB16) as T5: ...
+    with power(L1, L2, L3):
+        with wire(CB18) as T6: ...
+    with power(L1, L2, L3):
+        with wire(CB28) as T7: ...
+    with power(T1):
+        with wire(TB[1, 2, 3], CB2, CB3):
+            load(MTR1)
+            load(MTR2)
+            with wire(CB4) as Z1:
+                load(MTR3)
+        with wire(Or(And(T1, Or(And(T2, CB6), CB7)), CB8, And(T3, T4))) as Z2: ...
+    with power(T1):
+        with wire(Or(CB11, T2), Or(And(Or(And(CB12, CB13), CB14), CB15), And(Or(And(T5, CB17), T6, CB19), CB20))) as Z3: ...
+        with wire(Or(Or(CB21, And(CB22, CB23), CB24), Or(CB25, CB26)), CB27, Or(TB[4, 5, 6], T3, T7)):
+            with wire(Or(CB29, And(Or(CB30, And(T5, CB31)), CB32))):
+                load(MTR7)
+                load(MTR8)
+    with power(Z1): load(MTR4)
+    with power(Z2): load(MTR5)
+    with power(Z3): load(MTR6)
+""",
+    "a branch that ends on another point than the join, seed 144": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(TB[1], X1)):
+            load(R2)
+            load(R3)
+""",
+    "an or of names after a part, seed 180": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R2 = ControlRelay("R2").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    R3 = ControlRelay("R3").unused("contact")
+    LS5 = LimitSwitch("LS5")
+    R4 = ControlRelay("R4").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R5 = ControlRelay("R5").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    R6 = ControlRelay("R6").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R7 = ControlRelay("R7").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS4) as X1: load(R3)
+    with power(P, ret=N1):
+        with wire(LS5) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS8) as X4: load(R6)
+    with power(P, ret=N1):
+        load(R1)
+        with wire(LS1, LS2, LS3):
+            load(R2)
+        with wire(TB[1], Or(X1, And(X2, LS6), X3), Or(And(X4, LS9), X2, And(X4, LS10))):
+            load(R7)
+""",
+    "an or of names after a part, seed 352": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    R4 = ControlRelay("R4").unused("contact")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS2) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS4) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        load(R1)
+        with wire(LS1, TB[1], Or(X1, X1)):
+            load(R3)
+            with wire(Or(LS3, X2, X3)):
+                load(R6)
+                with wire(Or(LS6, LS7)):
+                    load(R7)
+                    load(R8)
+            load(R9)
+""",
+    "an or of names after a part, seed 640": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R3 = ControlRelay("R3").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R4)
+    with power(P, ret=N1):
+        load(R1)
+    with power(P, ret=N1):
+        with wire(TB[1], Or(And(X1, Or(X2, And(LS3, LS4))), X3)) as Z1: ...
+    with power(Z1, ret=N1): load(R5)
+""",
+    "a wire that the build names at two places, seed 274": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(X1, And(X1, TB[1]))) as Z1: ...
+    with power(Z1, ret=N1): load(R2)
+""",
+    "a wire that the build names at two places, seed 349": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R3 = ControlRelay("R3").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    TB = Strip("TB", [Terminals(2, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS6) as X1: load(R3)
+    with power(P, ret=N1):
+        with wire(LS1, TB[1]):
+            with wire(LS2, LS3, LS4):
+                with wire(TB[2], LS5):
+                    load(R1)
+                    load(R2)
+                with wire(Or(And(X1, Or(And(LS7, LS8), And(LS9, LS10), X1)), LS11, X1)):
+                    load(R4)
+                    load(R5)
+                    load(R6)
+        load(R7)
+""",
+    "a wire that the build names at two places, seed 361": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB5) as T1: ...
+    with power(L1, L2, L3):
+        load(MTR1)
+        with wire(Or(Or(CB1, CB2, And(CB3, CB4)), T1), CB6, Or(Or(And(CB7, CB8), And(CB9, CB10), T1), T1)):
+            load(MTR2)
+            load(MTR3)
+    with power(L1, L2, L3):
+        load(MTR4)
+""",
+    "a wire that the build names at two places, seed 529": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    CB13 = Breaker("CB13", poles=3)
+    CB14 = Breaker("CB14", poles=3)
+    CB15 = Breaker("CB15", poles=3)
+    CB16 = Breaker("CB16", poles=3)
+    CB17 = Breaker("CB17", poles=3)
+    CB18 = Breaker("CB18", poles=3)
+    CB19 = Breaker("CB19", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB2) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB6) as T4: ...
+    with power(T1):
+        with wire(Or(And(T2, CB3), T3), Or(And(CB5, Or(And(T4, CB7), And(CB8, CB9))), CB10), Or(And(Or(T2, T1, CB11), CB12), CB13)) as Z1:
+            with wire(Or(T1, CB14, Or(T2, CB15)), Or(CB16, Or(And(CB17, CB18), CB19))):
+                load(MTR1)
+                load(MTR2)
+            load(MTR3)
+    with power(Z1): load(MTR4)
+""",
+    "a wire that the build names at two places, seed 716": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    R1 = ControlRelay("R1").unused("contact")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R2 = ControlRelay("R2").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS4) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS7) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(LS11) as X3: load(R3)
+    with power(P, ret=N1):
+        with wire(LS1, LS2, Or(LS3, X1, Or(X1, LS5))):
+            with wire(Or(And(Or(LS6, And(X2, LS8)), LS9), Or(LS10, X3))) as Z1:
+                load(R4)
+                load(R5)
+                load(R6)
+    with power(Z1, ret=N1): load(R7)
+""",
+    "a wire that the build names at two places, seed 865": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    R3 = ControlRelay("R3").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R4 = ControlRelay("R4").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R5 = ControlRelay("R5").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS3) as X1: load(R3)
+    with power(P, ret=N1):
+        with wire(LS5) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS1):
+            with wire(LS2, TB[1]):
+                load(R1)
+            load(R2)
+        with wire(Or(And(X1, LS4), And(X2, TB[2]), And(X1, LS6)), Or(And(X1, TB[3]), X1, And(X3, LS8))):
+            with wire(TB[4], TB[5], LS9) as Z1:
+                with wire(TB[6]) as Z2:
+                    load(R6)
+                    load(R7)
+            load(R10)
+    with power(Z2, ret=N1): load(R8)
+    with power(Z1, ret=N1): load(R9)
+""",
+    "a wire that the build names at two places, seed 905": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    MTR6 = Motor("MTR6").pin(Earth, PE)
+    MTR7 = Motor("MTR7").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB2) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB6) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB9) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB1) as Z1:
+            load(MTR1)
+            with power(Z1):
+                load(MTR2)
+                load(MTR3)
+            with wire(Or(T1, Or(CB3, And(T2, CB5)), And(T3, CB7))):
+                load(MTR4)
+                with wire(TB[1, 2, 3], Or(And(T1, Or(CB8, T4, CB10)), T4)):
+                    load(MTR5)
+        load(MTR6)
+        load(MTR7)
+""",
+    "a row too long for the sheet, seed 169": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R2 = ControlRelay("R2").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R3 = ControlRelay("R3").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R4 = ControlRelay("R4").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    R5 = ControlRelay("R5").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    R6 = ControlRelay("R6").unused("contact")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    LS19 = LimitSwitch("LS19")
+    LS20 = LimitSwitch("LS20")
+    LS21 = LimitSwitch("LS21")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    LS24 = LimitSwitch("LS24")
+    LS25 = LimitSwitch("LS25")
+    LS26 = LimitSwitch("LS26")
+    LS27 = LimitSwitch("LS27")
+    LS28 = LimitSwitch("LS28")
+    LS29 = LimitSwitch("LS29")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    LS30 = LimitSwitch("LS30")
+    R10 = ControlRelay("R10").unused("contact")
+    LS31 = LimitSwitch("LS31")
+    LS32 = LimitSwitch("LS32")
+    R11 = ControlRelay("R11").unused("contact")
+    R12 = ControlRelay("R12").unused("contact")
+    R13 = ControlRelay("R13").unused("contact")
+    LS33 = LimitSwitch("LS33")
+    R14 = ControlRelay("R14").unused("contact")
+    LS34 = LimitSwitch("LS34")
+    LS35 = LimitSwitch("LS35")
+    LS36 = LimitSwitch("LS36")
+    LS37 = LimitSwitch("LS37")
+    LS38 = LimitSwitch("LS38")
+    LS39 = LimitSwitch("LS39")
+    LS40 = LimitSwitch("LS40")
+    LS41 = LimitSwitch("LS41")
+    R15 = ControlRelay("R15").unused("contact")
+    R16 = ControlRelay("R16").unused("contact")
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(LS8) as X4: load(R5)
+    with power(P, ret=N1):
+        with wire(LS13) as X5: load(R6)
+    with power(P, ret=N1):
+        with wire(LS30) as X6: load(R10)
+    with power(P, ret=N1):
+        with wire(LS33) as X7: load(R14)
+    with power(P, ret=N1):
+        with wire(LS41) as X8: load(R15)
+    with power(P, ret=N1):
+        with wire(Or(And(X1, X2), LS3, LS4), LS5):
+            load(R3)
+        with wire(Or(X2, And(Or(LS6, X3), Or(X4, LS9)), LS10), LS11, TB[1]):
+            with wire(LS12, Or(And(X5, Or(And(LS14, LS15), LS16)), And(LS17, Or(And(LS18, LS19), LS20))), LS21):
+                with wire(Or(And(LS22, LS23), TB[2]), Or(And(Or(LS24, And(LS25, LS26), LS27), LS28), And(X3, LS29))):
+                    load(R7)
+                    load(R8)
+                    load(R9)
+                with wire(X6, LS31, LS32):
+                    load(R11)
+                    load(R12)
+                load(R13)
+        with wire(Or(And(X7, LS34), And(X6, LS35), And(LS36, Or(And(LS37, LS38), LS39, LS40))), X8, TB[3]) as Z1: ...
+    with power(Z1, ret=N1): load(R16)
+""",
+    "a row too long for the sheet, seed 470": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R2 = ControlRelay("R2").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    R3 = ControlRelay("R3").unused("contact")
+    LS16 = LimitSwitch("LS16")
+    R4 = ControlRelay("R4").unused("contact")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    R5 = ControlRelay("R5").unused("contact")
+    LS19 = LimitSwitch("LS19")
+    LS20 = LimitSwitch("LS20")
+    LS21 = LimitSwitch("LS21")
+    R6 = ControlRelay("R6").unused("contact")
+    LS22 = LimitSwitch("LS22")
+    LS23 = LimitSwitch("LS23")
+    LS24 = LimitSwitch("LS24")
+    LS25 = LimitSwitch("LS25")
+    R7 = ControlRelay("R7").unused("contact")
+    LS26 = LimitSwitch("LS26")
+    LS27 = LimitSwitch("LS27")
+    LS28 = LimitSwitch("LS28")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS7) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(LS16) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(LS18) as X4: load(R5)
+    with power(P, ret=N1):
+        with wire(LS21) as X5: load(R6)
+    with power(P, ret=N1):
+        with wire(LS25) as X6: load(R7)
+    with power(X1, ret=N1):
+        with wire(Or(And(LS2, LS3), Or(X1, LS4), And(LS5, LS6)), Or(Or(X2, LS8), And(Or(LS9, LS10), X1), And(Or(LS11, LS12), Or(LS13, LS14, X2))), LS15) as Z1:
+            load(R3)
+            with wire(Or(X3, And(X2, LS17), And(X4, Or(X1, And(LS19, LS20)))), Or(X1, And(X5, LS22)), LS23):
+                with wire(LS24, Or(X6, LS26, LS27), LS28):
+                    load(R8)
+            with power(Z1, ret=N1):
+                load(R9)
+                load(R10)
+""",
+    "names that start an or inside a branch of an or, seed 71": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    R5 = ControlRelay("R5").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS2) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS7) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(LS1) as Z1:
+            with wire(Or(And(Or(And(X1, LS3), And(X1, LS4)), LS5), LS6, X2)) as Z2: ...
+        with wire(LS8):
+            load(R5)
+            with wire(LS9, LS10) as Z3: ...
+            load(R7)
+    with power(P, ret=N1):
+        with wire(LS11, LS12) as Z4:
+            load(R8)
+        load(R10)
+    with power(Z2, ret=N1): load(R3)
+    with power(Z1, ret=N1): load(R4)
+    with power(Z3, ret=N1): load(R6)
+    with power(Z4, ret=N1): load(R9)
+""",
+}

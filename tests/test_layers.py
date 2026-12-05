@@ -38,8 +38,10 @@ RECORDER = {
 # which loads build and checks, so no layered module may import it. The data files' reader
 # imports only quantities, for the types that it parses each row into (#124). Quantities
 # imports only recording modules, and they may not import data, so every layer can read
-# ratings. The rungs module reads only the built project, and finds what each sheet
-# connects. The board holds the lines of one sheet and imports nothing. The layout reads
+# ratings. The boxes module reads a wire header of the built project as series-parallel
+# boxes. The rungs module reads only the built project and the boxes, and finds what each sheet
+# connects. The board holds the lines of one sheet and imports nothing. The graph solves the
+# constraints between the xs of a sheet and imports nothing. The layout reads
 # the built project and places each sheet. The ladder sheet
 # draws the placements as a scene. The scene imports nothing. The style reads only the
 # scene's role names, and the SVG writer reads only the scene and the style. The fonts
@@ -52,9 +54,11 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
     "symbols": {"scene", "style"},
-    "rungs": {"built"},
+    "boxes": {"built"},
+    "rungs": {"boxes", "built"},
     "board": set(),
-    "layout": {"board", "built", "fonts", "rungs", "scene", "style", "symbols"},
+    "graph": set(),
+    "layout": {"board", "built", "fonts", "graph", "rungs", "scene", "style", "symbols"},
     "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols"},
 }
 

@@ -315,6 +315,13 @@ class Collected:
     node is None on a line that the pass could not resolve.
     `leaving` maps the id of an `Or` to the nodes that its lines leave from.
     The wires that join the other ends of its branches end there.
+    `meets` maps the id of an `Or` to the node that each of its lines leaves
+    from, or None for a line that no end of a branch reaches. When the ends
+    of a line are separate terminals that the `Or` around it joins, the node
+    is the one where that `Or` joins them. It is None when that `Or` leaves
+    the branch out. `apart` maps the id of an `Or` that ends a branch of
+    another to the lines whose ends it does not join, because they are
+    separate terminals. The `Or` around it joins them.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -350,6 +357,8 @@ class Collected:
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
     branch_ends: dict[tuple[int, int], list[list[int | None]]] = field(default_factory=dict)
     leaving: dict[int, set[int]] = field(default_factory=dict)
+    meets: dict[int, list[int | None]] = field(default_factory=dict)
+    apart: dict[int, set[int]] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     def dropped(self, rec: DeviceRec) -> bool:
@@ -468,6 +477,9 @@ class _Collector:
         # `or_count` is the last number given to an `Or`.
         self.row_or: int | None = None
         self.or_count = 0
+        # `kept` maps the id of an `Or` to the branches whose ends it joins. A branch
+        # that is reported as `bypassed` or dropped after `line-count` is not among them.
+        self.kept: dict[int, list[Any]] = {}
         # `fed` holds the line-side nodes that a feed() lands on. When a feed() has
         # a mistake, it also holds every node that the author may have meant.
         # `unfed` lists the parts that a power() names and no feed() lands on.
@@ -1192,7 +1204,11 @@ class _Collector:
             self.or_count += 1
             self.row_or = self.or_count
         ends = self._branches(item, lines)
-        lines = self._meet(item, ends) if ends else lines
+        if ends:
+            lines = self._meet(item, ends)
+            self.out.meets[id(item)] = [None if line is None else int(line) for line in lines]
+            for i, node in enumerate(self.out.meets[id(item)]):
+                self._tell(item, i, node)
         if outermost:
             self.row_or = None
         return lines
@@ -1206,7 +1222,9 @@ class _Collector:
         """
         out = self.out
         branches: list[_Ends] = []
+        written: list[Any] = []
         bypasses: list[tuple[Element, _Ends, bool]] = []
+        bypassing: list[Any] = []
         for k, branch in enumerate(item.branches):
             start, landed = len(out.connections), len(out.lands)
             passed = len(out.passes)
@@ -1225,11 +1243,13 @@ class _Collector:
                 )
             ):
                 bypasses.append((out.lands[-1][0], ends, len(out.passes) > passed))
+                bypassing.append(branch)
             else:
                 branches.append(ends)
+                written.append(branch)
         if not branches:
             # Every branch is of this kind, so there is no other branch to bypass.
-            return self._gather(item, [ends for _, ends, _ in bypasses])
+            return self._gather(item, [ends for _, ends, _ in bypasses], bypassing)
         for el, _, part in bypasses:
             fix = "add the contact that the branch needs"
             if part:
@@ -1239,15 +1259,20 @@ class _Collector:
                 site(el.where, "this branch bypasses the other branches of the Or"),
                 hint=f"{fix}, or remove the branch",
             )
-        return self._gather(item, branches)
+        return self._gather(item, branches, written)
 
-    def _gather(self, item: Or, branches: list[_Ends]) -> _Ends:
-        """Return the ends of all *branches* on each line."""
+    def _gather(self, item: Or, branches: list[_Ends], written: list[Any]) -> _Ends:
+        """Return the ends of all *branches* on each line.
+
+        *written* lists the branch that the row writes for each of
+        *branches*. `kept` records those whose ends are returned.
+        """
         if not branches:
             return []
         first, *others = branches
         gathered = [list(at) for at in first]
-        for other in others:
+        kept = self.kept[id(item)] = [written[0]]
+        for other, branch in zip(others, written[1:], strict=True):
             if len(other) != len(first) and not _any_dead(*first, *other):
                 self._report(
                     "line-count",
@@ -1255,9 +1280,26 @@ class _Collector:
                     hint="give every branch the same number of lines",
                 )
                 continue
+            kept.append(branch)
             for at, more in zip(gathered, other, strict=False):
                 at += more
         return gathered
+
+    def _tell(self, item: Or, line: int, node: int | None) -> None:
+        """Record *node* as the place where *line* leaves each `Or` that left its ends to *item*.
+
+        An `Or` that ends a branch of *item* leaves the ends of a line to
+        *item* when they are separate terminals (`apart`). *item* joined the
+        ends of the branches that it kept, so only an `Or` in such a branch
+        learns the node. An `Or` in a branch that *item* left out keeps None.
+        """
+        for branch in self.kept.get(id(item), ()):
+            while isinstance(branch, And) and branch.items:
+                branch = branch.items[-1]
+            if isinstance(branch, Or) and line in self.out.apart.get(id(branch), ()):
+                # `apart` holds only lines that the `Or` has an entry for in `meets`.
+                self.out.meets[id(branch)][line] = node
+                self._tell(branch, line, node)
 
     def _ends(self, item: Any, lines: list[_Line]) -> _Ends:
         """Return the ends of one branch of an `Or`.
@@ -1278,7 +1320,16 @@ class _Collector:
             met = iter(
                 self._meet(item, [at for at, kept in zip(ends, apart, strict=True) if not kept])
             )
-            return [at if kept else [next(met)] for at, kept in zip(ends, apart, strict=True)]
+            ends = [at if kept else [next(met)] for at, kept in zip(ends, apart, strict=True)]
+            self.out.meets[id(item)] = [
+                None if kept or at[0] is None else int(at[0])
+                for at, kept in zip(ends, apart, strict=True)
+            ]
+            self.out.apart[id(item)] = {i for i, kept in enumerate(apart) if kept}
+            for i, node in enumerate(self.out.meets[id(item)]):
+                if not apart[i]:
+                    self._tell(item, i, node)
+            return ends
         return [[line] for line in self._series([item], lines)]
 
     def _behind(self, node: _Line, line: _Line, start: int) -> _Line:

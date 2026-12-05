@@ -45,6 +45,7 @@ ferrule = "ferrule.cli:main"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.0",
     "pytest>=8.3.5",
     "ruff>=0.16.0",
     "ty>=1.0",
@@ -134,3 +135,8 @@ import-not-found = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The usual run leaves out the long Hypothesis run. `make test-hypothesis` runs it.
+addopts = "-m 'not hypothesis'"
+markers = [
+    "hypothesis: lays out many composed drawings (slow, run it with `make test-hypothesis`)",
+]

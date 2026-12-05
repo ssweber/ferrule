@@ -19,10 +19,21 @@ A ladder sheet is drawn on a grid of level and upright lines:
 - A channel is an upright strip of the sheet that holds nets side by side,
   each on a lane of its own.
 - A run is a level line on a track, from one anchor to the next: from a
-  glyph's pin or a net's lane to the next glyph or lane.
+  glyph's pin, a net's lane or a name to the next glyph or lane.
+- A name is the place where a line starts at the name of a rail or a
+  point. No line reaches it from the left.
 
 Each run and each piece of a net names the wire that it draws, or None
-when it draws only its point.
+when it draws only its point. The build can name one wire at the joins of
+two branches of an `Or`. The walk draws the wire at the first join. At the
+other join it draws the wire only when the line there touches an end of
+what is drawn. A part that a header names twice, at a pin or at a name,
+is drawn twice.
+
+A run carries a wire number when it is part of a wire, or when it joins
+two places of one point. A run that waits for the wire of the next pin
+carries none when no line goes on from it and it is the only line at its
+join.
 
 The walk follows the rules of design §5 "Drawing". These rules decide what
 connects:
@@ -35,18 +46,23 @@ connects:
 - Each body item of a row after the first, and a block that is the
   first, drops from a lane right of the row's end. A row that starts at a
   rail or a point gets no drop.
-- The join of each line of an `Or` is on the point of the first branch
-  that reaches the line. A branch that ends on another point, which the
-  build reports as `line-count`, stops short of the join.
+- The join of each line of an `Or` is on the point that the build states
+  for it (`BuiltBranches.points`). A branch that ends on another point,
+  or on none, stops short of the join.
 - Each block with `ret=` has a right rail of its own, in the sheet's
   channel of right rails.
+
+The walk reads each row's header as series-parallel boxes
+(`ferrule.boxes`), and connects their ports. It joins two places only when
+the build has both on one point (`_same`). It picks no point itself.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Literal, TypedDict
+from typing import Literal, assert_never
 
+from ferrule.boxes import Box, box, header
 from ferrule.built import (
     BuiltBranches,
     BuiltEnd,
@@ -172,16 +188,40 @@ class LaneOf:
 class Spot:
     """The x of lane `lane` of channel `channel`, where no net is.
 
-    A branch of an `Or` that starts at a rail or a point starts here, at
-    its name, with no line from the split. A line that no wire reaches
-    starts here too. `channel` is None for the left rail of the sheet.
+    A line that no wire reaches starts here. The sheet draws nothing at a
+    spot. `channel` is None for the left rail of the sheet.
     """
 
     channel: int | None
     lane: int
 
 
-Anchor = PinOf | LaneOf | Spot
+@dataclass(frozen=True)
+class NameOf:
+    """The place where a line starts at name `name`, an index into `Rungs.names`."""
+
+    name: int
+
+
+Anchor = PinOf | LaneOf | Spot | NameOf
+
+
+@dataclass(frozen=True)
+class Name:
+    """A place where a line starts at the name of a rail or a point, on track `track`.
+
+    No line reaches the place from the left. A branch of an `Or` that
+    starts at a name starts here, and so does a name inside a header that
+    the build has on another point than the line before it.
+
+    The place has an x of its own. `after` lists the anchors that it stands
+    right of. It stands clear of each pin, lane and name among them. It
+    stands on or right of each spot.
+    """
+
+    id: int
+    track: int
+    after: tuple[Anchor, ...]
 
 
 @dataclass(frozen=True)
@@ -331,6 +371,7 @@ class Rungs:
     nets: tuple[Net, ...]
     runs: tuple[Run, ...]
     labels: tuple[Label, ...]
+    names: tuple[Name, ...]
     steps: tuple[Step, ...]
 
 
@@ -420,29 +461,41 @@ class _Choice:
 class _End:
     """The open end of a line, where the next run starts.
 
-    `pin` is the pin, or the rail's name, at the end, or None. `point` is the
-    id of the point at the end. `pending` lists the runs and pieces, already
-    made from this end, that take the wire of the next pin, such as a
-    branch's stub to the join of an `Or`. `open` is True for a line that no
-    wire reaches.
-    `name` is the id of the label of a rail or a point just right of the
-    anchor, or None.
+    `point` is the id of the built point at the end, or None for a line
+    that no wire reaches. `pending` lists the runs and pieces, already made
+    from this end, that take the wire of the next pin, such as a branch's
+    stub to the join of an `Or`. `name` is the id of the label of a rail or
+    a point just right of the anchor, or None.
 
     A later row drops from an end through a net. `net` is that net, once
     there is one. `drops` is the channel that the net goes in when the end
     is not a lane, and `lane` is the net's lane there.
+
+    `clear` lists the anchors that a name stands clear of when it starts a
+    line at this end, besides `anchor`. When no line reaches the split of an
+    `Or`, the first branch starts on the row's track, and a name there
+    stands clear of the end before the `Or`.
     """
 
     anchor: Anchor
     track: int
-    pin: str | None
     point: str | None
-    open: bool = False
     pending: list[_RunB | _PieceB | _Choice] = field(default_factory=list)
     name: int | None = None
     net: int | None = None
     drops: _Drops | None = None
     lane: int = 0
+    clear: tuple[Anchor, ...] = ()
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    """Say whether the build has two places on one point.
+
+    This is the one rule for joining two places on a sheet. The walk draws
+    a line between them, or lets them share a net, only when it holds. A
+    place that the build left on no point is joined to nothing.
+    """
+    return a is not None and a == b
 
 
 @dataclass
@@ -463,6 +516,11 @@ class _Walk:
         self.built = built
         self.sheet = sheet
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
+        # The id of the point of each rail, by the rail's name.
+        self.rails: dict[str, str] = {}
+        for point in built.points:
+            for name in point.rails:
+                self.rails.setdefault(name, point.id)
         self.symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
         self.cables = {c.tag for c in built.cables}
         self.strips = {s.tag for s in built.strips} | self.cables
@@ -478,6 +536,11 @@ class _Walk:
         self.nets: list[_NetB] = []
         self.runs: list[_RunB] = []
         self.labels: list[Label] = []
+        self.names: list[Name] = []
+        # The wires that the runs made so far draw, each with the anchors where its runs
+        # start and end. The build can name one wire at two places of a sheet. The sheet
+        # draws it at the first, and at a place that goes on from one of those anchors.
+        self.drawn: dict[str, set[Anchor]] = {}
         self.steps: list[Step] = []
         # The (anchor, track) of each line end that a run leaves to the right.
         self.leaving: set[tuple[Anchor, int]] = set()
@@ -552,7 +615,7 @@ class _Walk:
             point = self._item_point(source)
             n = 1
             if isinstance(source, BuiltPartRef) and self._source_label(source, point) is None:
-                if not any(point is not None and f.point == point for f in inherited or ()):
+                if not any(_same(f.point, point) for f in inherited or ()):
                     n = max(len(source.pins), 1)
                     column = lines + n
             lines += n
@@ -565,7 +628,7 @@ class _Walk:
         feeds: list[_End] = []
         for source in sources:
             point = self._item_point(source)
-            match = [f for f in inherited or [] if point is not None and f.point == point]
+            match = [f for f in inherited or [] if _same(f.point, point)]
             if match:
                 feeds.append(match[0])
                 continue
@@ -576,22 +639,17 @@ class _Walk:
                 continue
             net = self._net(point, rails, top, lane=len(feeds))
             self.channels[rails].slots.append(LaneOf(net))
-            pin = None
             match source:
-                case BuiltRailRef():
-                    pin = source.name
                 case BuiltPointRef():
                     self.nets[net].arrow = True
                 case BuiltPartRef():
-                    found = self._supply_output(source)
-                    assert found is not None, source
+                    assert self._supply_output(source) is not None, source
                     # A supply output's own wire is the short line at the top of its rail.
                     self.nets[net].head = source.pins[0][0].wire
                     self.nets[net].supply = True
                     self.steps.append(("net", net))
-                    pin = found.name
             self._label("rail", text if text is not None else "?", point, net=net)
-            feeds.append(_End(LaneOf(net), top, pin, point, net=net))
+            feeds.append(_End(LaneOf(net), top, point, net=net))
         after.after = tuple(f.anchor for f in feeds if isinstance(f.anchor, PinOf))
         if bus and len(set(names)) == len(names):
             self.bus = dict(zip(names, feeds, strict=True))
@@ -644,25 +702,15 @@ class _Walk:
             self._band("column", lines)
             band.append(self.bands[-1].id)
         tracks = self.band_tracks[band[0]][line : line + n]
+        ports = box(ref, self.rails)
         glyph = self._glyph(
-            self._kind(ref), ref, self._symbol(ref), tracks, column, **_pins(ref, n)
+            self._kind(ref), ref, self._symbol(ref), tracks, column, ins=ports.ins, outs=ports.outs
         )
         self.channels[rails].slots.append(PinOf(glyph, "out", 0))
-        ends = []
-        for k, track in enumerate(tracks):
-            pin = ref.pins[k][-1] if k < len(ref.pins) and ref.pins[k] else None
-            point = pin.point if pin else None
-            ends.append(
-                _End(
-                    PinOf(glyph, "out", k),
-                    track,
-                    pin.pin if pin else None,
-                    point,
-                    drops=after,
-                    lane=line + k,
-                )
-            )
-        return ends
+        return [
+            _End(PinOf(glyph, "out", k), track, ports.outs[k], drops=after, lane=line + k)
+            for k, track in enumerate(tracks)
+        ]
 
     def _ret(self, item: BuiltItem, top: int) -> _Ret:
         point = self._item_point(item)
@@ -697,17 +745,17 @@ class _Walk:
         if isinstance(item, BuiltPower):
             self._power(item, feeds, ret, on)
             return
-        tracks = self._band("row", _span(item), on=on)
+        tracks = self._band("row", self._span(item), on=on)
         # A row that starts at a rail or a point, such as an `Or` of names, is not
         # reached from the lines above it, so nothing drops to it.
-        named = isinstance(item, BuiltRow) and bool(item.items) and _named_start(item.items[0])
+        named = isinstance(item, BuiltRow) and not header(item.items, self.rails).fed
         ends = []
         for i, track in enumerate(tracks):
             if i < len(feeds) and not named:
                 ends.append(self._drop(feeds[i], track))
             else:
                 anchor = feeds[-1].anchor if feeds else Spot(None, 0)
-                ends.append(_End(anchor, track, None, None, open=True))
+                ends.append(_End(anchor, track, None))
         self._place(item, ends, ret)
 
     def _place(self, item: BuiltRow | BuiltEnd, ends: list[_End], ret: _Ret | None) -> None:
@@ -719,8 +767,7 @@ class _Walk:
     def _row(self, row: BuiltRow, ends: list[_End], ret: _Ret | None) -> None:
         if row.comment:
             self._label("comment", row.comment, None, track=ends[0].track)
-        for item in row.items:
-            ends = self._item(item, ends)
+        ends = self._box(header(row.items, self.rails), ends)
         if not row.body:
             self._off_page(row, ends)
             return
@@ -733,17 +780,10 @@ class _Walk:
         # line has a lane of its own, so that the drops of a row of several lines do not
         # overlap.
         drops = _Drops(tuple(e.anchor for e in ends))
-        feeds = [
-            _End(e.anchor, e.track, e.pin, e.point, open=e.open, drops=drops, lane=i)
-            for i, e in enumerate(ends)
-        ]
+        feeds = [_End(e.anchor, e.track, e.point, drops=drops, lane=i) for i, e in enumerate(ends)]
         for k, child in enumerate(row.body):
             if k == 0 and not isinstance(child, BuiltPower):
-                first = list(ends)
-                while len(first) < _lines(child):
-                    last = first[-1]
-                    first.append(_End(last.anchor, self._next(last.track), None, None, open=True))
-                self._place(child, first, ret)
+                self._place(child, self._widen(ends, self._lines(child)), ret)
             else:
                 self._child(child, feeds, ret)
 
@@ -765,17 +805,14 @@ class _Walk:
 
     def _end(self, end: BuiltEnd, ends: list[_End], ret: _Ret | None) -> None:
         item = end.item
-        n = min(_width(item), len(ends))
+        ports = box(item, self.rails)
+        n = min(ports.lines, len(ends))
         if end.comment:
             self._label("comment", end.comment, None, track=ends[0].track)
         column = self._column("end")
         if isinstance(item, BuiltLines):
-            for i, place in enumerate(item.places[:n]):
-                first = place.pins[0][0] if place.pins and place.pins[0] else None
-                glyph = self._glyph(
-                    self._kind(place), place, "terminal", [ends[i].track], column, **_pins(place, 1)
-                )
-                self._run_to(ends[i], PinOf(glyph, "in", 0), first)
+            for line, place in zip(ends, ports.boxes, strict=False):
+                self._terminal(place, line, column)
             return
         symbol = self._symbol(item)
         firsts = [
@@ -798,10 +835,10 @@ class _Walk:
             symbol,
             tracks,
             column,
-            ins=tuple(f.point if f else None for f in firsts),
+            ins=ports.ins[:n],
             outs=tuple(pin.point for pin in returns.values())
             if end.kind == "load"
-            else _pins(item, n)["outs"],
+            else ports.outs[:n],
         )
         for i in range(n):
             self._run_to(ends[i], PinOf(glyph, "in", i), firsts[i])
@@ -811,7 +848,7 @@ class _Walk:
     def _return(self, pin: BuiltPinAt, glyph: int, line: int, track: int, ret: _Ret | None) -> None:
         """Make the run from a load's Return pin to the right rail, or to a terminal of its own."""
         start = PinOf(glyph, "out", line)
-        if ret is not None and pin.point is not None and pin.point == ret.point:
+        if ret is not None and _same(pin.point, ret.point):
             if ret.net is None:
                 ret.net = self._net(ret.point, self.returns, ret.top)
                 self.nets[ret.net].head = ret.head
@@ -834,89 +871,84 @@ class _Walk:
         )
         self._label("beside", self._name(pin.point) or "?", pin.point, glyph=end)
 
-    def _item(self, item: BuiltItem, ends: list[_End]) -> list[_End]:
-        """Walk one item of a row's header after *ends*, and return the ends that leave it."""
-        match item:
-            case BuiltPartRef():
-                n = max(len(item.pins), 1)
+    def _box(self, found: Box, ends: list[_End]) -> list[_End]:
+        """Walk one box of a row's header after *ends*, and return the ends that leave it."""
+        item = found.item
+        match found.kind:
+            case "series":
+                for each in found.boxes:
+                    ends = self._box(each, ends)
+                return ends
+            case "parallel":
+                return self._or(found, ends)
+            case "part":
+                assert isinstance(item, BuiltPartRef)
+                n = found.lines
                 ends = self._widen(ends, n)
-                lines = [item.pins[i] if i < len(item.pins) else () for i in range(n)]
-                column = self._column("lead")
                 glyph = self._glyph(
                     self._kind(item),
                     item,
                     self._symbol(item),
                     [e.track for e in ends[:n]],
-                    column,
-                    **_pins(item, n),
+                    self._column("lead"),
+                    ins=found.ins,
+                    outs=found.outs,
                 )
                 out = []
-                for i, pins in enumerate(lines):
-                    first = pins[0] if pins else None
-                    self._run_to(ends[i], PinOf(glyph, "in", i), first)
-                    last = pins[-1] if pins else None
-                    point = last.point if last else None
-                    out.append(
-                        _End(
-                            PinOf(glyph, "out", i), ends[i].track, last.pin if last else None, point
-                        )
-                    )
+                for i, end in enumerate(ends[:n]):
+                    first = item.pins[i][0] if i < len(item.pins) and item.pins[i] else None
+                    self._run_to(end, PinOf(glyph, "in", i), first)
+                    out.append(_End(PinOf(glyph, "out", i), end.track, found.outs[i]))
                 return out + ends[n:]
-            case BuiltLines():
+            case "group":
                 # A group of terminals or cores stands in one column, one on each line.
-                places = item.places[: len(ends)]
                 column = self._column("group")
                 out = list(ends)
-                for i, place in enumerate(places):
-                    end = ends[i]
-                    first = place.pins[0][0] if place.pins and place.pins[0] else None
-                    glyph = self._glyph(
-                        self._kind(place), place, "terminal", [end.track], column, **_pins(place, 1)
-                    )
-                    self._run_to(end, PinOf(glyph, "in", 0), first)
-                    last = place.pins[0][-1] if place.pins and place.pins[0] else None
-                    point = last.point if last else None
-                    out[i] = _End(
-                        PinOf(glyph, "out", 0), end.track, last.pin if last else None, point
-                    )
+                for i, (end, place) in enumerate(zip(ends, found.boxes, strict=False)):
+                    out[i] = self._terminal(place, end, column)
                 return out
-            case BuiltBranches(kind="and"):
-                for child in item.items:
-                    ends = self._item(child, ends)
-                return ends
-            case BuiltBranches():
-                return self._or(item, ends)
-            case BuiltRailRef() | BuiltPointRef():
+            case "name":
                 # A rail or a point named inside a header: the line takes its name from
                 # here. A name of several points names one line for each point.
-                if isinstance(item, BuiltPointRef):
-                    points: list[str | None] = list(item.points) or [None]
-                else:
-                    points = [self._item_point(item)]
-                ends = self._widen(ends, len(points))
-                pin = item.name if isinstance(item, BuiltRailRef) else None
+                assert isinstance(item, BuiltRailRef | BuiltPointRef)
+                ends = self._widen(ends, found.lines)
                 out = list(ends)
-                for i, point in enumerate(points):
+                for i, point in enumerate(found.outs):
                     end = ends[i]
-                    if not isinstance(end.anchor, Spot) and not (
-                        end.point is not None and end.point == point and not end.open
-                    ):
+                    if not _same(end.point, point):
                         # The built project has this line on another point than the name's,
                         # or on none. The name starts a line of its own after the end before
                         # it, and no line joins the two.
-                        self._settle(end, None)
-                        apart = self._channel("split", (end.anchor,))
-                        end = _End(Spot(apart, 0), end.track, None, None)
+                        self._leave(end)
+                        self.names.append(
+                            Name(len(self.names), end.track, (end.anchor, *end.clear))
+                        )
+                        end = _End(NameOf(len(self.names) - 1), end.track, None)
                     label = self._label(
                         "name", item.name or "?", point, track=end.track, at=end.anchor
                     )
-                    out[i] = _End(
-                        end.anchor, end.track, pin, point, pending=end.pending, name=label
-                    )
+                    out[i] = _End(end.anchor, end.track, point, pending=end.pending, name=label)
                 return out
-        return ends
+        assert_never(found.kind)
 
-    def _or(self, item: BuiltBranches, ends: list[_End]) -> list[_End]:
+    def _terminal(self, place: Box, end: _End, column: int) -> _End:
+        """Place one terminal or core of a group on the line of *end*, and return the end that leaves it."""
+        ref = place.item
+        assert isinstance(ref, BuiltPartRef)
+        first = ref.pins[0][0] if ref.pins and ref.pins[0] else None
+        glyph = self._glyph(
+            self._kind(ref),
+            ref,
+            "terminal",
+            [end.track],
+            column,
+            ins=place.ins[:1],
+            outs=place.outs[:1],
+        )
+        self._run_to(end, PinOf(glyph, "in", 0), first)
+        return _End(PinOf(glyph, "out", 0), end.track, place.outs[0])
+
+    def _or(self, found: Box, ends: list[_End]) -> list[_End]:
         """Walk the branches of an `Or` one under another, between a split and a join.
 
         Each line of the `Or` has its own split and its own join, on lanes a
@@ -924,6 +956,11 @@ class _Walk:
         joined to the split, so it goes below the others. It starts at its
         name. When every branch starts at a rail or a point, the first goes
         on the lines of the row and no line reaches it from the row.
+
+        The join of each line is on the point that the build states
+        (`BuiltBranches.points`). A branch whose end is on another point, or
+        on none, stops short of the join. The build keeps the two apart, and
+        a finding says why.
 
         The stub from the end of each branch to the join belongs to the wire
         that the build names for that end (`BuiltBranches.joins`). The stub
@@ -933,36 +970,42 @@ class _Walk:
         on. Any other stub, the splits and the other stretches of the join
         belong to their point only.
         """
-        n = _width(item)
+        item = found.item
+        assert isinstance(item, BuiltBranches)
+        if not found.boxes:
+            return ends
+        n = found.lines
         ends = self._widen(ends, n)
         heads = ends[:n]
         split = self._channel("split", tuple(h.anchor for h in heads))
-        order = sorted(range(len(item.items)), key=lambda k: _named_start(item.items[k]))
-        joined = not _named_start(item.items[order[0]])
+        order = found.stack
+        joined = found.boxes[order[0]].fed
         splits: list[_End] = []
         for i, head in enumerate(heads):
-            self._settle(head, None)
-            if head.open or head.point is None or not joined:
-                splits.append(_End(Spot(split, i), head.track, head.pin, None, open=True))
+            if head.point is None or not joined:
+                # No line reaches the split, so a name that starts the first branch
+                # stands clear of the end before the `Or`.
+                self._leave(head)
+                clear = (head.anchor, *head.clear)
+                splits.append(_End(Spot(split, i), head.track, None, clear=clear))
                 continue
+            self._settle(head, None)
             net = self._net(head.point, split, None, lane=i)
             self._run(head.track, head.anchor, LaneOf(net), None, head.point, number=False)
             self.leaving.add((head.anchor, head.track))
             self._tap(net, head.track)
-            splits.append(_End(LaneOf(net), head.track, head.pin, head.point, net=net))
+            splits.append(_End(LaneOf(net), head.track, head.point, net=net))
         branch_ends: list[list[_End]] = []
         for pos, k in enumerate(order):
-            if pos == 0 and joined:
-                starts = [_End(s.anchor, s.track, s.pin, s.point, open=s.open) for s in splits]
-            elif pos == 0:
-                starts = [_End(Spot(split, i), h.track, None, None) for i, h in enumerate(heads)]
-            elif _named_start(item.items[k]):
+            if pos == 0:
+                starts = [_End(s.anchor, s.track, s.point, clear=s.clear) for s in splits]
+            elif not found.boxes[k].fed:
                 tracks = self._band("branch", n)
-                starts = [_End(Spot(split, i), t, None, None) for i, t in enumerate(tracks)]
+                starts = [_End(Spot(split, i), t, None) for i, t in enumerate(tracks)]
             else:
                 tracks = self._band("branch", n)
                 starts = [self._drop(s, t) for s, t in zip(splits, tracks, strict=True)]
-            branch_ends.append(self._item(item.items[k], starts)[:n])
+            branch_ends.append(self._box(found.boxes[k], starts)[:n])
         join = self._channel("join", tuple(e.anchor for line in branch_ends for e in line))
         out: list[_End] = []
         for i in range(n):
@@ -970,22 +1013,7 @@ class _Walk:
             leaves = item.leaves[i] if i < len(item.leaves) else None
             last = order.index(leaves) if leaves is not None else -1
             first = branch_ends[0][i]
-            # The join is on the point of the end that the build says the line leaves from.
-            # When the build names none, it is on the point of the first branch in the
-            # file that has one. The stub of a branch on another point, or on none,
-            # stops short of the join: the build keeps the two apart and reports it.
-            by_source = sorted(zip(order, branch_ends, strict=True), key=lambda pair: pair[0])
-            if leaves is not None:
-                point = branch_ends[order.index(leaves)][i].point
-            else:
-                point = next(
-                    (
-                        line[i].point
-                        for _, line in by_source
-                        if not line[i].open and line[i].point is not None
-                    ),
-                    None,
-                )
+            point = found.outs[i]
             net = self._net(point, join, None, lane=i)
             pending: list[_RunB | _PieceB | _Choice] = []
             # The stretches of the join from each branch's end up to the first branch.
@@ -994,10 +1022,16 @@ class _Walk:
             above = first.track
             for pos, (k, line) in enumerate(zip(order, branch_ends, strict=True)):
                 e = line[i]
-                if e.open or e.point is None or e.point != point:
+                if not _same(e.point, point):
                     self._settle(e, None)
                     continue
                 wire = joins[k] if k < len(joins) else None
+                met = self.drawn.get(wire) if wire is not None else None
+                if met is not None and e.anchor not in met and LaneOf(net) not in met:
+                    # The build names this wire at a place that the sheet has drawn, such
+                    # as the pin of a terminal that stands between one point and itself.
+                    # The stub touches no end of what is drawn, so it shows only its point.
+                    wire = None
                 run = self._run(e.track, e.anchor, LaneOf(net), wire, point, number=True)
                 self.leaving.add((e.anchor, e.track))
                 if wire is None and k == leaves:
@@ -1014,14 +1048,11 @@ class _Walk:
                     if pos <= last:
                         pending.append(piece)
                     stretches = [*stretches, piece]
-                    wire = joins[k] if k < len(joins) else None
-                    if leaves is None and wire is not None and not e.open:
+                    if leaves is None and wire is not None:
                         choice.options.append((wire, stretches))
             if choice.options:
                 pending.append(choice)
-            out.append(
-                _End(LaneOf(net), first.track, None, point, pending=pending, open=point is None)
-            )
+            out.append(_End(LaneOf(net), first.track, point, pending=pending))
         return out + ends[n:]
 
     # ── Lines, runs and nets ──────────────────────────────────────────
@@ -1033,14 +1064,8 @@ class _Walk:
         the channel after it. A run reaches that net from the feed, unless a
         run already leaves the feed on its track and passes the net's lane.
         """
-        if track == feed.track or feed.open or feed.point is None:
-            return _End(
-                feed.anchor,
-                track,
-                feed.pin,
-                feed.point,
-                open=feed.open or (track != feed.track and feed.point is None),
-            )
+        if track == feed.track or feed.point is None:
+            return _End(feed.anchor, track, feed.point)
         if feed.net is None:
             drops = feed.drops
             assert drops is not None, feed
@@ -1055,7 +1080,7 @@ class _Walk:
             feed.net = net
             feed.anchor = LaneOf(net)
         self._tap(feed.net, track)
-        return _End(feed.anchor, track, feed.pin, feed.point)
+        return _End(feed.anchor, track, feed.point)
 
     def _tap(self, net: int, track: int) -> None:
         """Extend *net* down to *track*, where a level line meets it."""
@@ -1084,13 +1109,16 @@ class _Walk:
         whether a line reaches the in pin of a part, a terminal or a core, and
         whether it reaches an arrow to another sheet.
 
-        Other methods still compare points on their own: `_or` for the split
-        and for each branch's stub to the join, `_item` for a name inside a
-        header, `_return` for a Return pin and the right rail, and `_drop`.
-        A later step is to make them all call one function.
+        `_same` is the rule. The stubs of an `Or`, a name inside a header, a
+        Return pin and the rails that a nested block starts from call it
+        too. A split and a drop leave from one end, and the walk makes them
+        only when that end is on a point.
         """
-        drawn = not end.open and end.point is not None and end.point == point
-        self._settle(end, wire if drawn else None)
+        drawn = _same(end.point, point)
+        if drawn:
+            self._settle(end, wire)
+        else:
+            self._leave(end)
         self._run(
             end.track,
             end.anchor,
@@ -1105,6 +1133,8 @@ class _Walk:
 
     def _settle(self, end: _End, wire: str | None) -> None:
         """Give *end*'s pending runs and pieces the wire *wire*."""
+        if wire is not None and end.pending:
+            self.drawn.setdefault(wire, set()).add(end.anchor)
         for made in end.pending:
             if isinstance(made, _Choice):
                 for option, stretches in made.options:
@@ -1115,12 +1145,27 @@ class _Walk:
             made.wire = wire
         end.pending = []
 
+    def _leave(self, end: _End) -> None:
+        """Leave *end* with no line that goes on from it.
+
+        Call it only when no line goes on from *end*. It counts the runs
+        that end at the lane, not the runs that leave it. A run that waited
+        for the wire of the next pin belongs to no wire. When it is the only
+        line at a join, it ends in the air there, so it carries no wire
+        number.
+        """
+        for made in end.pending:
+            if isinstance(made, _RunB) and isinstance(made.end, LaneOf):
+                if sum(1 for run in self.runs if run.end == made.end) == 1:
+                    made.number = False
+        self._settle(end, None)
+
     def _widen(self, ends: list[_End], n: int) -> list[_End]:
         """Return *ends* with an open end added on each next track, up to *n* ends."""
         ends = list(ends)
         while len(ends) < n:
             last = ends[-1]
-            ends.append(_End(last.anchor, self._next(last.track), None, None, open=True))
+            ends.append(_End(last.anchor, self._next(last.track), None))
         return ends
 
     def _run(
@@ -1134,6 +1179,8 @@ class _Walk:
         open: bool = False,
     ) -> _RunB:
         run = _RunB(track, start, end, wire, point, number, open)
+        if wire is not None:
+            self.drawn.setdefault(wire, set()).update((start, end))
         self.steps.append(("run", len(self.runs)))
         self.runs.append(run)
         return run
@@ -1278,6 +1325,7 @@ class _Walk:
             nets,
             runs,
             tuple(self.labels),
+            tuple(self.names),
             tuple(self.steps),
         )
 
@@ -1296,88 +1344,39 @@ class _Walk:
     def _item_point(self, item: BuiltItem | None) -> str | None:
         match item:
             case BuiltRailRef():
-                for point in self.built.points:
-                    if item.name in point.rails:
-                        return point.id
-                return None
+                return self.rails.get(item.name)
             case BuiltPointRef():
                 return item.points[0] if item.points else None
             case BuiltPartRef():
                 return item.pins[0][0].point if item.pins and item.pins[0] else None
         return None
 
+    def _lines(self, item: BuiltRow | BuiltEnd) -> int:
+        """Return the number of lines that a row brings to its end, or that an end takes."""
+        if isinstance(item, BuiltEnd):
+            return box(item.item, self.rails).lines
+        n = header(item.items, self.rails).lines
+        if item.body and isinstance(item.body[0], BuiltEnd):
+            n = max(n, box(item.body[0].item, self.rails).lines)
+        return n
+
+    def _span(self, item: BuiltRow | BuiltEnd) -> int:
+        """Return the number of tracks that *item* needs: the most lines of any glyph on its lines.
+
+        A row's first body item goes on the row's lines, so the row needs its
+        tracks too. A load needs a track for each of its Return pins.
+        """
+        if isinstance(item, BuiltEnd):
+            n = box(item.item, self.rails).lines
+            if item.kind == "load" and isinstance(item.item, BuiltPartRef):
+                returns = {pin.pin for line in item.item.pins[:n] for pin in line[1:]}
+                n = max(n, len(returns))
+            return n
+        n = self._lines(item)
+        if item.body and not isinstance(item.body[0], BuiltPower):
+            n = max(n, self._span(item.body[0]))
+        return n
+
     def _name(self, point: str | None) -> str | None:
         found = self.points.get(point) if point is not None else None
         return found.name if found is not None else None
-
-
-class _Pins(TypedDict):
-    """The built points of a glyph's pins, as `Glyph.ins` and `Glyph.outs` hold them."""
-
-    ins: tuple[str | None, ...]
-    outs: tuple[str | None, ...]
-
-
-def _pins(ref: BuiltPartRef, n: int) -> _Pins:
-    """Return the built point where each of *n* lines enters *ref* and where it leaves."""
-    lines = [ref.pins[i] if i < len(ref.pins) else () for i in range(n)]
-    return {
-        "ins": tuple(pins[0].point if pins else None for pins in lines),
-        "outs": tuple(pins[-1].point if pins else None for pins in lines),
-    }
-
-
-def _named_start(item: BuiltItem | BuiltLines) -> bool:
-    """Say whether *item* starts at a rail or a point, which the line before it does not reach."""
-    match item:
-        case BuiltRailRef() | BuiltPointRef():
-            return True
-        case BuiltBranches(kind="and"):
-            return bool(item.items) and _named_start(item.items[0])
-        case BuiltBranches():
-            # An `Or` whose every branch starts at a rail or a point.
-            return bool(item.items) and all(_named_start(i) for i in item.items)
-    return False
-
-
-def _width(item: BuiltItem | BuiltLines) -> int:
-    """Return the number of lines that *item* runs on."""
-    match item:
-        case BuiltPartRef():
-            return max(len(item.pins), 1)
-        case BuiltLines():
-            return max(len(item.places), 1)
-        case BuiltPointRef():
-            # A name of several points is as wide as its points wherever it appears.
-            return max(len(item.points), 1)
-        case BuiltBranches():
-            return max((_width(i) for i in item.items), default=1)
-    return 1
-
-
-def _lines(item: BuiltRow | BuiltEnd) -> int:
-    """Return the number of lines that a row brings to its end, or that an end takes."""
-    if isinstance(item, BuiltEnd):
-        return _width(item.item)
-    n = max((_width(i) for i in item.items), default=1)
-    if item.body and isinstance(item.body[0], BuiltEnd):
-        n = max(n, _width(item.body[0].item))
-    return n
-
-
-def _span(item: BuiltRow | BuiltEnd) -> int:
-    """Return the number of tracks that *item* needs: the most lines of any glyph on its lines.
-
-    A row's first body item goes on the row's lines, so the row needs its
-    tracks too. A load needs a track for each of its Return pins.
-    """
-    if isinstance(item, BuiltEnd):
-        n = _width(item.item)
-        if item.kind == "load" and isinstance(item.item, BuiltPartRef):
-            returns = {pin.pin for line in item.item.pins[:n] for pin in line[1:]}
-            n = max(n, len(returns))
-        return n
-    n = _lines(item)
-    if item.body and not isinstance(item.body[0], BuiltPower):
-        n = max(n, _span(item.body[0]))
-    return n

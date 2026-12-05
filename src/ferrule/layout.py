@@ -29,7 +29,9 @@ coordinates in the drawing file (decisions #60).
   stands on a zone line a short way right of that column, set from the
   widest row. A load whose Return pin is on the block's `ret=` point joins
   the right rail. Any other Return pin ends at a terminal labelled with
-  its point's name.
+  its point's name. Nothing moves a row that is too long for the sheet to
+  another sheet. When a line leaves such a row for the right rail, the
+  rail stands right of the row's end, past the frame.
 - A row that `as` names and that has no body ends at an arrow with the
   point's name and number.
 - A line hops over each upright line that it crosses, of any point.
@@ -45,8 +47,9 @@ The layout places a sheet in four steps:
 1. `rungs()` finds what the sheet connects, as tracks, glyphs, nets and
    runs (`ferrule.rungs`).
 2. `_tracks()` gives each track its y.
-3. `_Xs` gives each glyph and each lane of a net its x. `_sheet()` finds
-   the xs twice, because the right rails stand right of the widest row.
+3. `_Xs` gives each glyph, each lane of a net and each name its x. It
+   states each rule as a constraint in a `Graph` (`ferrule.graph`), and
+   the graph is solved once.
 4. `_draw()` adds each line to a `Board` (`ferrule.board`), and the board
    finds the dots and the hops. The board raises `Short` for a line that
    would short to another point. That is a bug in ferrule, so the render
@@ -57,7 +60,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
@@ -69,10 +72,28 @@ from ferrule.built import (
     BuiltProject,
     BuiltSheet,
 )
+from ferrule.graph import Graph
 from ferrule.rungs import Anchor as RungAnchor
-from ferrule.rungs import Channel, Column, Glyph, Label, LaneOf, Net, PinOf, Run, Rungs, Spot, rungs
+from ferrule.rungs import (
+    Channel,
+    Column,
+    Glyph,
+    Label,
+    LaneOf,
+    Name,
+    NameOf,
+    Net,
+    PinOf,
+    Run,
+    Rungs,
+    Spot,
+    rungs,
+)
 from ferrule.scene import Anchor, Box, Font
 from ferrule.style import STYLE, Style
+
+# A variable of a sheet's constraint graph, and how far right of it a place is.
+_Term = tuple[int, float]
 
 
 @dataclass(frozen=True)
@@ -167,12 +188,7 @@ class Placements:
 
 
 def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
-    """Return where each part, wire, mark and label of every sheet of *built* goes.
-
-    Each sheet is laid out twice. The first pass finds how far right its
-    rows reach, and the second sets the right rail and the end column
-    from that.
-    """
+    """Return where each part, wire, mark and label of every sheet of *built* goes."""
     return Placements(tuple(_sheet(built, sheet, style) for sheet in built.sheets))
 
 
@@ -347,34 +363,29 @@ def _grid(x: float, style: Style) -> float:
 
 
 class _Xs:
-    """The x of each glyph and lane of one sheet's rung tree, found left to right.
+    """The x of each glyph, lane and name of one sheet's rung tree, from a constraint graph.
 
-    Each column and each channel finds its x from the anchors left of it,
-    the first time something asks for it. `reach` and `beyond` say how far
-    right the end columns and the texts right of them reach, for the right
-    rail.
+    Each column, each channel, each rail and each name has a variable in a
+    `Graph`. Each rule of the layout is a constraint between them, so the
+    order in which the rules are stated does not matter. `x`, `glyph` and
+    `net` return the solved values.
+
+    These are the rules, each stated once:
+
+    - `_lead`: the room that a lead leaves for its texts.
+    - `_channel`: where the lanes of a split or of a row's drops start.
+    - `_join`: where the lanes of a join start.
+    - `_rails`: where the rails of a block and the parts that start it stand.
+    - `_name`: where a line starts at a name.
+    - `_ends`: where the end columns and the right rails stand.
     """
 
-    def __init__(
-        self,
-        built: BuiltProject,
-        found: Rungs,
-        ys: list[float],
-        style: Style,
-        ret_x: float,
-        end_gap: float,
-    ) -> None:
+    def __init__(self, built: BuiltProject, found: Rungs, ys: list[float], style: Style) -> None:
         st = style
         self.found = found
         self.ys = ys
         self.st = st
         self.names: dict[str, str | None] = {p.id: p.name for p in built.points}
-        self.rail_x = st.margin + st.zone_band + st.rail_inset
-        self.ret_x = ret_x
-        self.end_x = ret_x - end_gap
-        self.reach = 0.0
-        self.beyond = 0.0
-        self.lanes = 1
         # The run into each line of each glyph, and the runs into each net.
         self.into: dict[tuple[int, int], Run] = {}
         self.into_net: dict[int, list[Run]] = {}
@@ -389,24 +400,18 @@ class _Xs:
         for run in found.runs:
             if isinstance(run.start, PinOf):
                 self.out_of.setdefault(run.start.glyph, []).append(run)
-        self.rails_of = {
-            s.glyph: c.id for c in found.channels for s in c.slots if isinstance(s, PinOf)
-        }
+        rails_of = {s.glyph for c in found.channels for s in c.slots if isinstance(s, PinOf)}
         # The drops channel after each part that starts a block, where its lines drop.
         self.drops_of = {
             a.glyph: c.id
             for c in found.channels
             if c.kind == "drops"
             for a in c.after
-            if isinstance(a, PinOf) and a.glyph in self.rails_of
+            if isinstance(a, PinOf) and a.glyph in rails_of
         }
         self.named = {(lb.at, lb.track): lb for lb in found.labels if lb.kind == "name"}
         self.named_at = {lb.at: lb for lb in found.labels if lb.kind == "name"}
         self.rail_text = {lb.net: lb.text for lb in found.labels if lb.kind == "rail"}
-        self.glyph_x: dict[int, float] = {}
-        self.lefts: dict[int, float] = {}
-        self.lane_x: dict[int, float] = {}
-        self.done: set[int] = set()
         # The lanes of drops that a row's line passes, where the later rows drop, by the
         # anchor and the track that the line leaves from.
         self.passes: dict[tuple[RungAnchor, int], list[int]] = {}
@@ -418,6 +423,16 @@ class _Xs:
                 if tap.side == "through":
                     for anchor in channel.after:
                         self.passes.setdefault((anchor, tap.track), []).append(net.id)
+        # A line of a row that brings fewer lines than its block reaches the drop from a
+        # rail. The first body item starts from the same rail on the same track, so it
+        # stands right of the drop too.
+        for run in found.runs:
+            if run.open or not isinstance(run.end, LaneOf):
+                continue
+            if found.channels[found.nets[run.end.net].channel].kind == "drops":
+                passed = self.passes.setdefault((run.start, run.track), [])
+                if run.end.net not in passed:
+                    passed.append(run.end.net)
         # The lanes of drops that each anchor's lines reach or pass.
         self.reached: dict[RungAnchor, set[int]] = {}
         for run in found.runs:
@@ -431,44 +446,63 @@ class _Xs:
                 reached.add(run.end.net)
             if reached:
                 self.reached.setdefault(run.start, set()).update(reached)
+        self.lane = self._return_lanes()
 
-    def sweep(self) -> None:
-        """Find the x of every glyph and every net."""
-        for glyph in self.found.glyphs:
-            self.glyph(glyph.id)
-        for net in self.found.nets:
-            self.net(net.id)
+        # One variable for each x that the sheet has to find.
+        g = self.graph = Graph()
+        grid = st.grid
+        self.left_rail = g.var("the left rail")
+        g.at_least(self.left_rail, st.margin + st.zone_band + st.rail_inset, "the sheet's frame")
+        self.ret = g.var("the right rail")
+        self.column = [
+            g.var(f"{c.kind} column {c.id}", None if c.kind == "sources" else grid)
+            for c in found.columns
+        ]
+        # A channel of rails has a variable only inside another block, where its rails
+        # start right of the lines that the block starts from.
+        self.channel = [
+            g.var(f"{c.kind} channel {c.id}", grid)
+            if c.kind != "returns" and (c.kind != "rails" or c.after)
+            else None
+            for c in found.channels
+        ]
+        self.rail = {
+            n: g.var(f"rail {n}") for c in found.channels if c.kind == "rails" for n in c.nets
+        }
+        self.name = [g.var(f"name {n.id}", grid) for n in found.names]
 
-    # ── Anchors ───────────────────────────────────────────────────────
+        for column in found.columns:
+            self._column(column)
+        for channel in found.channels:
+            match channel.kind:
+                case "drops" | "split":
+                    self._channel(channel)
+                case "join":
+                    self._join(channel)
+                case "rails":
+                    self._rails(channel)
+                case "returns":
+                    pass
+        for name in found.names:
+            self._name(name)
+        self._ends()
+        self.values = g.solve()
+        self.ret_x = self.values[self.ret]
+
+    # ── The solved places ─────────────────────────────────────────────
 
     def x(self, anchor: RungAnchor) -> float:
         """Return the x of *anchor*."""
-        match anchor:
-            case PinOf():
-                x = self.glyph(anchor.glyph)
-                return x if anchor.side == "in" else x + self.width(anchor.glyph)
-            case LaneOf():
-                return self.net(anchor.net)
-            case Spot():
-                left = self.rail_x if anchor.channel is None else self.left(anchor.channel)
-                return left + anchor.lane * self.st.line_gap
-        assert_never(anchor)
+        var, offset = self._term(anchor)
+        return self.values[var] + offset
 
     def net(self, net: int) -> float:
-        found = self.found.nets[net]
-        channel = self.found.channels[found.channel]
-        if channel.kind == "rails":
-            self._rails(channel)
-            return self.lane_x[net]
-        if channel.kind == "returns":
-            self._returns(channel)
-            return self.lane_x[net]
-        return self.left(channel.id) + found.lane * self.st.line_gap
+        """Return the x of the lane of *net*."""
+        return self.x(LaneOf(net))
 
     def glyph(self, glyph: int) -> float:
-        if glyph not in self.glyph_x:
-            self._column(self.found.columns[self.found.glyphs[glyph].column])
-        return self.glyph_x[glyph]
+        """Return the x of the left side of *glyph*."""
+        return self.x(PinOf(glyph, "in", 0))
 
     def width(self, glyph: int) -> float:
         found = self.found.glyphs[glyph]
@@ -478,71 +512,170 @@ class _Xs:
         nc = found.ref.nc if found.ref is not None else False
         return symbols.symbol(found.symbol, len(found.tracks), nc, st).width
 
+    # ── Variables ─────────────────────────────────────────────────────
+
+    def _term(self, anchor: RungAnchor) -> _Term:
+        """Return the variable that places *anchor*, and how far right of it the anchor is."""
+        gap = self.st.line_gap
+        match anchor:
+            case PinOf():
+                glyph = self.found.glyphs[anchor.glyph]
+                column = self.found.columns[glyph.column]
+                # Every part that starts a block ends at the x of its column.
+                offset = -self.width(glyph.id) if column.kind == "sources" else 0.0
+                if anchor.side == "out":
+                    offset += self.width(glyph.id)
+                return self.column[column.id], offset
+            case LaneOf():
+                net = self.found.nets[anchor.net]
+                channel = self.found.channels[net.channel]
+                if channel.kind == "rails":
+                    return self.rail[net.id], 0.0
+                if channel.kind == "returns":
+                    return self.ret, -self.lane[net.id] * gap
+                return self._lane(channel.id, net.lane)
+            case Spot():
+                if anchor.channel is None:
+                    return self.left_rail, anchor.lane * gap
+                return self._lane(anchor.channel, anchor.lane)
+            case NameOf():
+                return self.name[anchor.name], 0.0
+        assert_never(anchor)
+
+    def _lane(self, channel: int, lane: int) -> _Term:
+        var = self.channel[channel]
+        assert var is not None, channel
+        return var, lane * self.st.line_gap
+
+    def _after(self, var: int, term: _Term, gap: float, reason: str) -> None:
+        """Constrain *var* to be at least *gap* right of *term*."""
+        self.graph.after(var, term[0], term[1] + gap, reason)
+
+    def _need(
+        self, var: int, terms: Sequence[_Term], rule: Callable[[list[float]], float], reason: str
+    ) -> None:
+        """Constrain *var* to be at least what *rule* returns for the xs of *terms*."""
+        offsets = [offset for _, offset in terms]
+
+        def shifted(*values: float) -> float:
+            return rule([v + o for v, o in zip(values, offsets, strict=True)])
+
+        self.graph.rule(var, [v for v, _ in terms], shifted, reason)
+
     # ── Columns ───────────────────────────────────────────────────────
 
     def _column(self, column: Column) -> None:
         st = self.st
         glyphs = [self.found.glyphs[g] for g in column.glyphs]
+        var = self.column[column.id]
         match column.kind:
-            case "sources":
-                self._rails(self.found.channels[self.rails_of[glyphs[0].id]])
+            case "sources" | "end":
+                # `_rails` places the parts that start a block, and `_ends` the end columns.
+                pass
             case "lead" | "group":
                 runs, pins = self._into(glyphs)
                 symbol = "terminal" if column.kind == "group" else glyphs[0].symbol
-                x = _grid(self._lead(runs, pins, symbol), st)
-                for g in glyphs:
-                    self.glyph_x[g.id] = x
+                self._lead(var, runs, pins, symbol, "a lead's length past the line before it")
             case "return":
                 (glyph,) = glyphs
                 run = self.into[(glyph.id, 0)]
-                self.glyph_x[glyph.id] = _grid(self.x(run.start) + st.lead / 2, st)
-            case "end":
-                self._end(glyphs)
+                self._after(var, self._term(run.start), st.lead / 2, "half a lead past its pin")
 
-    def _end(self, glyphs: list[Glyph]) -> None:
-        """Place an end column: centred on the end x, unless its row is too long for that x."""
+    def _ends(self) -> None:
+        """Place the end columns and the right rails.
+
+        Each end column stands a lead's length past its row, or further right
+        where the sheet's end x is. Each is centred on that x, unless its row
+        is too long. The right rail stands on the first zone line that leaves
+        the end columns and the texts right of them their room. Nothing moves
+        a row that is too long for the sheet to another sheet. The right rail
+        then stands right of the row's end column, past the frame, so that the
+        line from a Return pin to the rail still runs to the right.
+        """
         st = self.st
-        runs, pins = self._into(glyphs)
+        g = self.graph
+        natural: list[_Term] = []
+        returning: list[_Term] = []
+        beyond = 0.0
+        placed: list[tuple[int, float]] = []
+        for column in self.found.columns:
+            if column.kind != "end":
+                continue
+            glyphs = [self.found.glyphs[i] for i in column.glyphs]
+            runs, pins = self._into(glyphs)
+            first = glyphs[0]
+            if first.kind == "arrow":
+                w = st.symbols.width
+                symbol = None
+                pins = [None] * len(pins)
+            elif first.kind != "part":
+                w = symbols.symbol("terminal", len(runs), style=st).width
+                symbol = "terminal"
+            else:
+                nc = first.ref is not None and first.ref.nc
+                w = symbols.symbol(first.symbol, len(runs), nc, st).width
+                symbol = first.symbol
+            row = g.var(f"the row of end column {column.id}", st.grid)
+            self._lead(row, runs, pins, symbol, "a lead's length past the line before it")
+            natural.append((row, w / 2))
+            if any(self._returns(run) for glyph in glyphs for run in self.out_of.get(glyph.id, [])):
+                returning.append((row, w))
+            placed.append((column.id, w))
+            g.after(self.column[column.id], row, 0.0, "its row is too long for the end x")
+            beyond = max(beyond, self._beyond(glyphs, w))
+        # Each right rail past the first stands a line's gap left of the one before.
+        lanes = max(self.lane.values(), default=0) + 1
+        end_gap = max(st.end_inset, beyond + st.label_gap) + (lanes - 1) * st.line_gap
+        self._need(
+            self.ret,
+            natural,
+            lambda xs: _return_x(max(xs, default=0.0), end_gap, st),
+            "the first zone line right of the widest row",
+        )
+        past = st.branch + (lanes - 1) * st.line_gap
+        self._need(
+            self.ret,
+            returning,
+            lambda xs: _grid(max(xs, default=0.0) + past, st),
+            "right of each end column that a line leaves for the rail",
+        )
+        for column, w in placed:
+            reason = "centred on the end x"
+            g.after(self.column[column], self.ret, -end_gap - w / 2, reason)
+
+    def _returns(self, run: Run) -> bool:
+        """Say whether *run* ends on a right rail."""
+        if not isinstance(run.end, LaneOf):
+            return False
+        return self.found.channels[self.found.nets[run.end.net].channel].kind == "returns"
+
+    def _beyond(self, glyphs: list[Glyph], w: float) -> float:
+        """Return how far right of the middle of an end column the texts right of it reach."""
+        st = self.st
         first = glyphs[0]
+        beyond = 0.0
         if first.kind == "arrow":
-            w = st.symbols.width
-            symbol = None
-            pins = [None] * len(pins)
-        elif first.kind != "part":
-            w = symbols.symbol("terminal", len(runs), style=st).width
-            symbol = "terminal"
-        else:
-            nc = first.ref is not None and first.ref.nc
-            w = symbols.symbol(first.symbol, len(runs), nc, st).width
-            symbol = first.symbol
-        natural = _grid(self._lead(runs, pins, symbol), st)
-        self.reach = max(self.reach, natural + w / 2)
-        x = _grid(max(natural, self.end_x - w / 2), st)
-        for g in glyphs:
-            self.glyph_x[g.id] = x
-        # How far right of the middle of the end column the texts right of it reach.
-        if first.kind == "arrow":
-            for g in glyphs:
+            for glyph in glyphs:
                 for label in self.found.labels:
-                    if label.kind == "beside" and label.glyph == g.id:
+                    if label.kind == "beside" and label.glyph == glyph.id:
                         box = fonts.text_box(0, 0, label.text, "rail", style=st)
-                        right = x + 2 * st.arrow + st.label_gap + box.w
-                        self.beyond = max(self.beyond, right - (x + w / 2))
-            return
+                        beyond = max(beyond, 2 * st.arrow + st.label_gap + box.w - w / 2)
+            return beyond
         if first.kind != "part":
-            return
+            return beyond
         full = self.width(first.id)
-        right = x + full
+        right = full
         for run in self.out_of.get(first.id, []):
             if isinstance(run.end, PinOf):
                 end = self.found.glyphs[run.end.glyph]
-                at = self.glyph(end.id)
+                # The terminal that ends a Return pin stands half a lead past the pin.
+                at = _grid(full + st.lead / 2, st)
                 for label in self.found.labels:
                     if label.kind == "beside" and label.glyph == end.id:
                         box = fonts.text_box(0, 0, label.text, "rail", style=st)
                         term = symbols.symbol("terminal", style=st).width
                         right = max(right, at + term + st.text_gap + box.w)
-        self.beyond = max(self.beyond, right - (x + full / 2))
+        return max(beyond, right - full / 2)
 
     def _into(self, glyphs: list[Glyph]) -> tuple[list[Run], list[BuiltPinAt | None]]:
         """Return the runs into each line of *glyphs*, and the first pin of each of those lines."""
@@ -559,12 +692,14 @@ class _Xs:
 
     def _lead(
         self,
+        var: int,
         runs: list[Run],
         pins: list[BuiltPinAt | None],
         symbol: str | None,
+        reason: str,
         least: float | None = None,
-    ) -> float:
-        """Return the x where the next symbol or join starts, a lead's length past the last of *runs*.
+    ) -> None:
+        """Constrain *var*, where the next symbol or join starts, to a lead's length past *runs*.
 
         This is the one rule for the room that a lead leaves for its texts.
         The lead is at least *least* long, or `lead`. It is long enough for
@@ -575,21 +710,42 @@ class _Xs:
         the lanes where later rows drop has its room past those lanes.
         """
         st = self.st
-        xs = [
-            max([self.x(r.start), *(self.net(n) for n in self.passes.get((r.start, r.track), ()))])
-            for r in runs
-        ]
-        left = max(xs)
-        need = (st.lead if least is None else least) + (st.hop if any(x < left for x in xs) else 0)
-        for run, pin, x in zip(runs, pins, xs, strict=True):
+        if not runs:
+            self.graph.after(var, self.left_rail, 0.0, reason)
+            return
+        terms: list[_Term] = []
+        sizes: list[int] = []
+        rooms: list[float | None] = []
+        for run, pin in zip(runs, pins, strict=True):
+            passed = self.passes.get((run.start, run.track), ())
+            group = [self._term(run.start), *(self._term(LaneOf(n)) for n in passed)]
+            terms += group
+            sizes.append(len(group))
             if run.open:
+                rooms.append(None)
                 continue
             name = self.names.get(pin.point if pin is not None and pin.point else run.point or "")
             number = fonts.text_width(name, "number", st) if name else 0
             near = _near(symbol, pin, st)
-            room = number + 2 * max(near, self.name_width(run.start, run.track)) + 4 * st.text_gap
-            need = max(need, room + (st.hop if x < left else 0))
-        return left + need
+            rooms.append(
+                number + 2 * max(near, self.name_width(run.start, run.track)) + 4 * st.text_gap
+            )
+        base = st.lead if least is None else least
+
+        def rule(xs: list[float]) -> float:
+            starts: list[float] = []
+            k = 0
+            for size in sizes:
+                starts.append(max(xs[k : k + size]))
+                k += size
+            left = max(starts)
+            need = base + (st.hop if any(x < left for x in starts) else 0)
+            for room, x in zip(rooms, starts, strict=True):
+                if room is not None:
+                    need = max(need, room + (st.hop if x < left else 0))
+            return left + need
+
+        self._need(var, terms, rule, reason)
 
     def name_width(self, anchor: RungAnchor, track: int) -> float:
         """Return how far the text printed just right of *anchor* on *track* reaches over the lead."""
@@ -641,54 +797,64 @@ class _Xs:
 
     # ── Channels ──────────────────────────────────────────────────────
 
-    def left(self, channel: int) -> float:
-        """Return the x of lane 0 of a "drops", "split", "join" or "rails" channel.
+    def _passed(self, channel: Channel, anchor: RungAnchor) -> list[_Term]:
+        """Return the lanes of drops, in other channels, that the lines from *anchor* reach or pass.
 
-        This is the one rule for where a channel starts. Each anchor that the
-        channel stands right of has a line that leaves it to the right. The
-        lane stands past the rightmost place where that line is: the anchor
-        itself, or the last lane of drops that the line reaches or passes.
-        Past an anchor, the lane leaves the room that `drop_gap` gives.
-        Past a lane of drops, it leaves `branch`. A join leaves room for the
-        wire numbers of the branches (`_lead`). The rails of a block inside
-        another stand a lead's length past the lines that the block starts
-        from.
+        A channel stands right of them. Two channels of drops can stand
+        after one anchor, when a row and a row inside it end at one place.
+        The walk makes the channel of the row inside first. It stands right
+        of the other, and so does everything in that row, so that the drops
+        of the outer row pass left of it all.
         """
-        if channel in self.lefts:
-            return self.lefts[channel]
-        st = self.st
-        found = self.found.channels[channel]
-        if found.kind == "join":
-            runs = [r for net in found.nets for r in self.into_net.get(net, [])]
-            if runs:
-                x = _grid(self._lead(runs, [None] * len(runs), None, st.lead / 2), st)
-            else:
-                x = _grid(max(self.x(a) for a in found.after) + st.lead / 2, st)
-            self.lefts[channel] = x
-            return x
-        several = len(found.after) > 1
-        x = -math.inf
-        for anchor in found.after:
-            at = self.x(anchor)
-            passed = [
-                self.net(n)
-                for n in self.reached.get(anchor, ())
-                if self.found.nets[n].channel != channel
-            ]
-            if found.kind == "rails":
-                x = max(x, at, *passed)
+        found: list[_Term] = []
+        for n in sorted(self.reached.get(anchor, ())):
+            other = self.found.nets[n].channel
+            if other == channel.id or (channel.kind == "drops" and other < channel.id):
                 continue
+            found.append(self._term(LaneOf(n)))
+        return found
+
+    def _channel(self, channel: Channel) -> None:
+        """Place lane 0 of a "drops" or a "split" channel.
+
+        This is the one rule for where such a channel starts. Each anchor
+        that the channel stands right of has a line that leaves it to the
+        right. The lane stands past the rightmost place where that line is:
+        the anchor itself, or the last lane of drops that the line reaches or
+        passes. Past an anchor, the lane leaves the room that `drop_gap`
+        gives. Past a lane of drops, it leaves `branch`.
+        """
+        st = self.st
+        var = self.channel[channel.id]
+        assert var is not None
+        several = len(channel.after) > 1
+        for anchor in channel.after:
             gap = self.drop_gap(anchor)
             if several:
                 # The lanes of several lines stand apart, so the drop of the first
                 # line does not meet the line below it at its anchor.
                 gap = max(gap, st.branch)
-            x = max(x, at + gap, *(p + st.branch for p in passed))
-        if found.kind == "rails":
-            x += st.lead
-        x = _grid(x, st)
-        self.lefts[channel] = x
-        return x
+            self._after(var, self._term(anchor), gap, "past the end that its lines leave")
+            for term in self._passed(channel, anchor):
+                self._after(var, term, st.branch, "past the drops that its lines pass")
+
+    def _join(self, channel: Channel) -> None:
+        """Place lane 0 of a "join" channel.
+
+        The join leaves room for the wire numbers of the branches that reach
+        it (`_lead`). It stands half a lead right of the end of every branch,
+        so that the join and the line that leaves it are clear of a branch
+        that the build keeps apart from it.
+        """
+        st = self.st
+        var = self.channel[channel.id]
+        assert var is not None
+        runs = [r for net in channel.nets for r in self.into_net.get(net, [])]
+        if runs:
+            reason = "room for the wire numbers of its branches"
+            self._lead(var, runs, [None] * len(runs), None, reason, st.lead / 2)
+        for anchor in channel.after:
+            self._after(var, self._term(anchor), st.lead / 2, "right of the end of every branch")
 
     def _rails(self, channel: Channel) -> None:
         """Place the rails of a block, and the parts that it starts from.
@@ -697,47 +863,61 @@ class _Xs:
         it. A block inside another starts a lead's length right of the lines
         that it starts from. Parts that start the block, such as terminals,
         end at one x, each on the block's lines from its own place among the
-        sources.
+        sources. A rail right of such a part stands clear of the lanes where
+        the part's lines drop.
         """
-        if channel.id in self.done:
-            return
-        self.done.add(channel.id)
         st = self.st
         gap = st.line_gap
-        base = self.left(channel.id) if channel.after else self.rail_x
-        last: float | None = None
-        edge: float | None = None
-        column: float | None = None
+        base: _Term = (self.left_rail, 0.0)
+        var = self.channel[channel.id]
+        if var is not None:
+            base = (var, 0.0)
+            for anchor in channel.after:
+                reason = "a lead's length past the lines that the block starts from"
+                self._after(var, self._term(anchor), st.lead, reason)
+                for term in self._passed(channel, anchor):
+                    self._after(var, term, st.lead, reason)
+        # What the next rail or part stands a line's gap right of.
+        before: list[_Term] = []
+        # The last rail with a label, and half the width of the label.
+        edge: tuple[_Term, float] | None = None
+        column: int | None = None
         for slot in channel.slots:
             if isinstance(slot, PinOf):
                 glyph = self.found.glyphs[slot.glyph]
                 if column is None:
-                    x = base + self._line_of(glyph) * gap
-                    column = x if last is None else max(x, last + gap)
-                    # Every part of the column ends at the column's x.
-                    for other in channel.slots:
-                        if isinstance(other, PinOf):
-                            self.glyph_x[other.glyph] = column - self.width(other.glyph)
-                last = max(last if last is not None else column, column)
+                    column = self.column[glyph.column]
+                    self._after(
+                        column, base, self._line_of(glyph) * gap, "on its line of the block"
+                    )
+                    for term in before:
+                        self._after(column, term, gap, "a line's gap right of the rail before it")
+                before.append((column, 0.0))
                 drops = self.drops_of.get(glyph.id)
                 if drops is not None:
-                    # A rail right of the part stands clear of the lanes where its
-                    # lines drop.
                     lines = self._line_of(glyph) + len(glyph.tracks) - 1
-                    last = max(last, self.left(drops) + lines * gap)
+                    before.append(self._lane(drops, lines))
                 continue
             net = self.found.nets[slot.net]
-            x = base + net.lane * gap
+            rail = self.rail[net.id]
+            self._after(rail, base, net.lane * gap, "on its line of the block")
+            for term in before:
+                self._after(
+                    rail, term, gap, "a line's gap right of the rail or the drops before it"
+                )
             text = self.rail_text.get(slot.net)
             half = fonts.text_width(text, "rail", st) / 2 if text else 0.0
-            if last is not None:
-                x = max(x, last + gap)
             if edge is not None and text:
-                x = max(x, _grid(edge + st.label_gap + half, st))
-            last = x
+                room = edge[1] + st.label_gap + half
+                self._need(
+                    rail,
+                    [edge[0]],
+                    lambda xs, room=room: _grid(xs[0] + room, st),
+                    "clear of the label of the rail before it",
+                )
+            before.append((rail, 0.0))
             if text:
-                edge = x + half
-            self.lane_x[slot.net] = x
+                edge = ((rail, 0.0), half)
 
     def _line_of(self, glyph: Glyph) -> int:
         """Return the line of its block that a part that starts the block stands on first."""
@@ -746,29 +926,47 @@ class _Xs:
                 return band.tracks.index(glyph.tracks[0])
         raise AssertionError(glyph)
 
-    def _returns(self, channel: Channel) -> None:
-        """Place the right rails: one lane, and another left of it for each rail that overlaps.
+    def _name(self, name: Name) -> None:
+        """Place the start of a line at a name.
+
+        No line reaches the name from the left. It stands clear of each end
+        before it, by the room that a drop leaves there and at least
+        `branch`. A spot is a place with nothing on it, so the name may
+        stand on a spot.
+        """
+        st = self.st
+        var = self.name[name.id]
+        for anchor in name.after:
+            if isinstance(anchor, Spot):
+                self._after(var, self._term(anchor), 0.0, "on the lane where its branch starts")
+            else:
+                gap = max(self.drop_gap(anchor), st.branch)
+                self._after(var, self._term(anchor), gap, "clear of the end before it")
+
+    def _return_lanes(self) -> dict[int, int]:
+        """Return the lane of each right rail, by its net: 0, and one more for each rail that overlaps.
 
         A rail that starts lower takes the first lane that no rail placed so
-        far overlaps, so that two blocks one under the other share one rail,
+        far overlaps, so that two blocks one under the other share one lane,
         and a block inside another has a rail of its own left of the outer one.
         """
-        if channel.id in self.done:
-            return
-        self.done.add(channel.id)
-        spans: list[list[tuple[float, float]]] = []
-        nets = [self.found.nets[n] for n in channel.nets]
-        for net in sorted(nets, key=lambda n: (self.ys[n.top or 0], n.id)):
-            top = self.ys[net.top or 0]
-            bottom = max([self.ys[t.track] for t in net.taps] or [top])
-            lane = 0
-            while lane < len(spans) and any(a <= bottom and top <= b for a, b in spans[lane]):
-                lane += 1
-            if lane == len(spans):
-                spans.append([])
-            spans[lane].append((top, bottom))
-            self.lane_x[net.id] = self.ret_x - lane * self.st.line_gap
-        self.lanes = max(1, len(spans))
+        lanes: dict[int, int] = {}
+        for channel in self.found.channels:
+            if channel.kind != "returns":
+                continue
+            spans: list[list[tuple[float, float]]] = []
+            nets = [self.found.nets[n] for n in channel.nets]
+            for net in sorted(nets, key=lambda n: (self.ys[n.top or 0], n.id)):
+                top = self.ys[net.top or 0]
+                bottom = max([self.ys[t.track] for t in net.taps] or [top])
+                lane = 0
+                while lane < len(spans) and any(a <= bottom and top <= b for a, b in spans[lane]):
+                    lane += 1
+                if lane == len(spans):
+                    spans.append([])
+                spans[lane].append((top, bottom))
+                lanes[net.id] = lane
+        return lanes
 
 
 def _first(glyph: Glyph, line: int) -> BuiltPinAt | None:
@@ -812,6 +1010,7 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
     It is the first zone line at least *end_gap* right of the middle of the
     end column, and at least `least_return` of the way across the sheet. It
     is never further right than `right_inset` from the inner frame.
+    `_Xs._ends` moves the rail further right when a row is too long.
     """
     st = style
     most = st.page_width - st.margin - st.zone_band - st.right_inset
@@ -825,23 +1024,10 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
 
 
 def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style) -> SheetPlan:
-    """Lay out one sheet from its rung tree: ys from the tracks, then xs, twice.
-
-    The first pass finds how far right the rows reach, and the second sets
-    the right rail and the end column from that.
-    """
-    st = style
+    """Lay out one sheet from its rung tree: ys from the tracks, then xs from the constraints."""
     found = rungs(built, sheet)
-    ys = _tracks(found, st)
-    most = st.page_width - st.margin - st.zone_band - st.right_inset
-    first = _Xs(built, found, ys, st, most, st.end_inset)
-    first.sweep()
-    # Each right rail past the first stands a line's gap left of the one before.
-    end_gap = max(st.end_inset, first.beyond + st.label_gap) + (first.lanes - 1) * st.line_gap
-    ret_x = _return_x(first.reach, end_gap, st)
-    xs = _Xs(built, found, ys, st, ret_x, end_gap)
-    xs.sweep()
-    return _draw(found, ys, xs)
+    ys = _tracks(found, style)
+    return _draw(found, ys, _Xs(built, found, ys, style))
 
 
 def _draw(found: Rungs, ys: list[float], xs: _Xs) -> SheetPlan:
