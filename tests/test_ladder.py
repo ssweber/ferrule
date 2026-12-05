@@ -1,0 +1,1103 @@
+"""The ladder sheet: its scene, its SVG and its zone references.
+
+The small drawing below has a fuse with a rating, a branch, an `Or`, an NC
+contact, terminals of a strip, and loads that return to the right rail. The
+power drawing has a breaker and an overload with their ratings. The Tumbler
+cases render every sheet of the answer key.
+"""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from dataclasses import replace
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+from test_build import TUMBLER, build_text
+from test_resolve import reverse, shuffle
+
+import ferrule
+from ferrule import symbols
+from ferrule.built import BuiltProject
+from ferrule.fonts import text_box, text_width
+from ferrule.ladder import draw_sheet, ladder_sheet
+from ferrule.layout import Placements, SheetPlan, layout, reference, zone
+from ferrule.scene import (
+    Arc,
+    Box,
+    Circle,
+    Group,
+    Line,
+    Polygon,
+    Polyline,
+    Rect,
+    Scene,
+    Text,
+    refs,
+)
+from ferrule.style import STYLE, Pen, Style, SymbolSizes, Type
+from ferrule.svg import svg
+from ferrule.symbols import NAMES
+from ferrule.wirelist import wire_list
+
+SVG = "{http://www.w3.org/2000/svg}"
+
+SMALL = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, Fuse, Horn, LimitSwitch, TempSwitch
+
+Project("Small")
+L1, N = Rail("L1"), Rail("N")
+MAIN = Location("Main")
+with MAIN:
+    FU1 = Fuse("FU1", amps=2)
+    LS1 = LimitSwitch("LS1", "Door")
+    LS2 = LimitSwitch("LS2")
+    TS1 = TempSwitch("TS1")
+    CR1 = ControlRelay("CR1")
+    AS1 = Horn("AS1")
+    TB1 = Strip("TB1", [Terminals(2)])
+
+with Sheet("Control"):
+    with power(L1, ret=N):
+        with wire(FU1("1")):
+            with wire(TB1[1], Or(LS1("2"), LS2), ~TS1("3")):   load(CR1.coil)
+            with wire(CR1.contact("4"), TB1[2]):               load(AS1)
+"""
+
+PARTS = {
+    "FU1.path",
+    "LS1.contact",
+    "LS2.contact",
+    "TS1.contact",
+    "CR1.coil",
+    "CR1.contact",
+    "AS1.horn",
+}
+TERMINALS = {"TB1:1", "TB1:2"}
+
+# An `Or` of three branches, each with a contact of its own.
+THREE = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+
+Project("Three")
+L1, N = Rail("L1"), Rail("N")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    CR1 = ControlRelay("CR1")
+
+with Sheet("Control"):
+    with power(L1, ret=N):
+        with wire(LS4("1"), Or(LS1, LS2, LS3), CR1.contact("2")):   load(CR1.coil)
+"""
+
+POWER = """\
+from ferrule import *
+from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload
+
+Project("Power")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3, amps=15)
+    OL1 = Overload("OL1", amps=(2.5, 4)).unused("95", "96", "97", "98")
+    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+    MTR1 = Motor("MTR1")
+
+with Sheet("Power"):
+    with power(L1, L2, L3):
+        with wire(CB1, C1, OL1):   load(MTR1)
+"""
+
+
+@pytest.fixture
+def small(tmp_path: Path) -> BuiltProject:
+    return build_text(tmp_path, SMALL, "small.py")[1]
+
+
+def groups(scene: Scene | Group) -> list[Group]:
+    """Return every group in *scene*, groups inside groups included."""
+    found = []
+    for item in scene.items:
+        if isinstance(item, Group):
+            found.append(item)
+            found += groups(item)
+    return found
+
+
+def by_ref(scene: Scene, kind: str) -> dict[str, Group]:
+    """Return each group whose data names a *kind*, such as "part", by that name."""
+    found: dict[str, Group] = {}
+    for group in groups(scene):
+        for key, value in group.data:
+            if key == kind:
+                assert value not in found, value
+                found[value] = group
+    return found
+
+
+def sheet_wires(built: BuiltProject, number: int) -> set[str]:
+    """Return the id of each wire that a row on sheet *number* asks for."""
+    return {w.id for w in built.wires if w.sheet == number}
+
+
+def text_in(group: Group) -> list[str]:
+    return [t.text for t in group.items if isinstance(t, Text)]
+
+
+def all_text(group: Group) -> list[str]:
+    """Return the text in *group* and in the groups inside it."""
+    return text_in(group) + [t for g in groups(group) for t in text_in(g)]
+
+
+def test_each_part_terminal_wire_and_point_of_a_small_sheet_has_one_group(
+    small: BuiltProject,
+) -> None:
+    number = small.sheets[0].number
+    scene = ladder_sheet(small, number)
+    parts = by_ref(scene, "part")
+    assert set(parts) == PARTS
+    assert {g.classes for g in parts.values()} == {("part",)}
+    devices = {dict(g.data)["device"] for g in parts.values()}
+    assert devices == {"FU1", "LS1", "LS2", "TS1", "CR1", "AS1"}
+    terminals = by_ref(scene, "terminal")
+    assert set(terminals) == TERMINALS
+    assert {g.classes for g in terminals.values()} == {("terminal",)}
+    wires = by_ref(scene, "wire")
+    assert set(wires) == sheet_wires(small, number)
+    assert {g.classes for g in wires.values()} == {("wire",)}
+    points = by_ref(scene, "point")
+    assert set(points) >= {w.point for w in small.wires if w.sheet == number}
+    assert {g.classes for g in points.values()} == {("point",)}
+
+
+def test_a_wire_group_sits_inside_the_group_of_its_point(small: BuiltProject) -> None:
+    scene = ladder_sheet(small, small.sheets[0].number)
+    point_of = {w.id: w.point for w in small.wires}
+    for point, group in by_ref(scene, "point").items():
+        for wire in groups(group):
+            assert wire.classes == ("wire",)
+            assert point_of[dict(wire.data)["wire"]] == point
+
+
+def test_a_group_with_no_data_carries_no_kind_class(small: BuiltProject) -> None:
+    scene = ladder_sheet(small, small.sheets[0].number)
+    for group in groups(scene):
+        if not group.data:
+            assert set(group.classes) <= {"border", "notes"}, group.classes
+
+
+def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> None:
+    ids = [w.id for w in small.wires]
+    assert all(ids)
+    assert len(ids) == len(set(ids))
+    fuse = next(w for w in small.wires if w.end == "FU1:1L1")
+    assert fuse.id == "L1>FU1:1L1"
+
+
+def test_wire_ids_and_places_do_not_change_when_the_rows_and_declarations_are_reordered() -> None:
+    wires = ferrule.build(ferrule.record(TUMBLER)).wires
+    forward = {w.id: (w.file, w.line) for w in wires}
+    assert len(forward) == len(wires)
+    for other in (reverse(ferrule.record(TUMBLER)), shuffle(ferrule.record(TUMBLER), 3)):
+        assert {w.id: (w.file, w.line) for w in ferrule.build(other).wires} == forward
+
+
+def test_a_wire_that_a_row_and_a_declaration_ask_for_keeps_the_row_sheet() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    # A `.pin()` earlier in the file asks for each of these wires too.
+    expected = {
+        "PWS1:+>24vdc": 4,
+        "24vdc>PLC1:V1": 4,
+        "T1:X1-1>24vac-A": 6,
+        "24vac-A>R5-8:15": 6,
+        "PWS1:->0vdc": 7,
+    }
+    sheets = {w.id: w.sheet for w in built.wires}
+    assert {wire: sheets[wire] for wire in expected} == expected
+    rows = {f"{row[1]}>{row[2]}": row[3] for row in wire_list(built)}
+    assert {wire: rows[wire] for wire in expected} == {k: str(v) for k, v in expected.items()}
+
+
+def test_each_pin_that_a_row_lands_on_names_its_wire(small: BuiltProject) -> None:
+    named: set[str] = set()
+
+    def walk(item: object) -> None:
+        for name in ("sources", "items", "body", "places"):
+            for child in getattr(item, name, ()):
+                walk(child)
+        for name in ("ret", "item"):
+            if getattr(item, name, None) is not None:
+                walk(getattr(item, name))
+        for line in getattr(item, "pins", ()):
+            named.update(pin.wire for pin in line if pin.wire)
+        for line in getattr(item, "joins", ()):
+            named.update(w for w in line if w)
+
+    for block in small.sheets[0].blocks:
+        walk(block)
+    assert named == {w.id for w in small.wires}
+
+
+def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
+    tmp_path: Path,
+) -> None:
+    built = build_text(tmp_path, THREE, "three.py")[1]
+    scene = ladder_sheet(built, built.sheets[0].number)
+    wires = by_ref(scene, "wire")
+    assert set(wires) == {w.id for w in built.wires}
+    # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
+    # ids name the ends as the row draws them, although the chain moves where the wires start.
+    leaves = next(w for w in built.wires if w.end == "CR1:1")
+    assert leaves.id == "LS1:2>CR1:1"
+    joins = {w.id for w in built.wires if w.id.endswith(">LS1:2")}
+    assert joins == {"LS2:2>LS1:2", "LS3:2>LS1:2"}
+    # The line into CR1.contact ends where its symbol starts, and it is in the wire's group.
+    left = next(s for s in by_ref(scene, "part")["CR1.contact"].items if isinstance(s, Line))
+    ends = {s.points[-1] for s in wires[leaves.id].items if isinstance(s, Polyline)}
+    assert (left.x1, left.y1) in ends
+    for wire in joins:
+        drawn = [s for s in wires[wire].items if isinstance(s, Polyline)]
+        assert drawn, wire
+        # A join stub runs right, from its branch's end to the join, below the first branch.
+        assert all(s.points[0][1] == s.points[-1][1] > left.y1 for s in drawn)
+
+
+OR_HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+
+P, Q, N1 = Rail("P"), Rail("Q"), Rail("N1")
+with Location("Main"):
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    LS3, LS4 = LimitSwitch("LS3"), LimitSwitch("LS4")
+    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
+    R2 = ControlRelay("R2").pin(Return, N1).unused("contact")
+with Sheet("S"):
+"""
+# Each branch of an `Or` can end at a part, a point, a rail, another `Or` or an `And`.
+ORS = {
+    "point last": "    with power(P):\n        with wire(LS1) as X: load(R2)\n"
+    "    with power(P):\n        with wire(Or(LS2, X)): load(R1)\n",
+    "point first": "    with power(P):\n        with wire(LS1) as X: load(R2)\n"
+    "    with power(P):\n        with wire(Or(X, LS2)): load(R1)\n",
+    "rail": "    with power(P):\n        with wire(LS1): load(R2)\n"
+    "    with power(Q):\n        with wire(Or(LS2, P)): load(R1)\n",
+    "nested": "    with power(P):\n        with wire(Or(LS1, And(LS2, Or(LS3, LS4)))): load(R1)\n",
+    "two in series": "    with power(P):\n        with wire(Or(LS1, LS2), Or(LS3, LS4)): load(R1)\n",
+    "rows in the body": "    with power(P):\n        with wire(Or(LS1, LS2)):\n"
+    "            load(R1)\n            load(R2)\n",
+}
+
+
+def pieces(built: BuiltProject) -> dict[str, list[tuple[tuple[float, float], ...]]]:
+    """Return the lines that the layout of every sheet places for each wire, by its id."""
+    found: dict[str, list[tuple[tuple[float, float], ...]]] = {}
+    for plan in layout(built).sheets:
+        for place in plan.wires:
+            if place.wire is not None:
+                found.setdefault(place.wire, []).append(place.points)
+    return found
+
+
+def touches(a: tuple[tuple[float, float], ...], b: tuple[tuple[float, float], ...]) -> bool:
+    """Say whether an end of one line lies on the other line. Every piece is level or upright."""
+
+    def on(p: tuple[float, float], line: tuple[tuple[float, float], ...]) -> bool:
+        return any(
+            min(x1, x2) <= p[0] <= max(x1, x2) and min(y1, y2) <= p[1] <= max(y1, y2)
+            for (x1, y1), (x2, y2) in zip(line, line[1:], strict=False)
+        )
+
+    return any(on(p, b) for p in (a[0], a[-1])) or any(on(p, a) for p in (b[0], b[-1]))
+
+
+def one_piece(lines: list[tuple[tuple[float, float], ...]]) -> bool:
+    """Say whether *lines* join into one piece."""
+    reached, todo = {0}, [0]
+    while todo:
+        i = todo.pop()
+        for j, line in enumerate(lines):
+            if j not in reached and touches(lines[i], line):
+                reached.add(j)
+                todo.append(j)
+    return len(reached) == len(lines)
+
+
+@pytest.mark.parametrize("rows", ORS.values(), ids=ORS)
+def test_each_wire_of_an_or_is_drawn_as_one_piece(tmp_path: Path, rows: str) -> None:
+    built = build_text(tmp_path, OR_HEAD + rows, "panel.py")[1]
+    drawn = pieces(built)
+    # The wires to N1 come from `.pin()`, which no row draws.
+    assert set(drawn) == {w.id for w in built.wires if w.sheet is not None}
+    for wire, lines in drawn.items():
+        assert one_piece(lines), wire
+
+
+def test_the_join_wire_of_a_branch_that_ends_at_a_point_has_its_stub(tmp_path: Path) -> None:
+    built = build_text(tmp_path, OR_HEAD + ORS["point last"], "panel.py")[1]
+    drawn = pieces(built)
+    # X is LS1:2, so the wire from X joins LS2:2, where the line leaves the Or.
+    (join,) = drawn["LS1:2>LS2:2"]
+    (stub, *_) = drawn["LS2:2>R1:A1"]
+    assert join[0][1] > stub[0][1]
+
+
+def test_the_join_wire_of_a_nested_or_runs_to_the_outer_join(tmp_path: Path) -> None:
+    built = build_text(tmp_path, OR_HEAD + ORS["nested"], "panel.py")[1]
+    drawn = pieces(built)
+    # The inner Or ends on LS3:2, and one wire joins it to LS1:2: the inner stub and the outer one.
+    inner, outer = sorted(drawn["LS3:2>LS1:2"])
+    assert inner[-1] == outer[0]
+    assert inner[0][1] == outer[-1][1]
+
+
+def drawings() -> dict[str, str]:
+    from test_bank_terminal import OR_ENDS
+    from test_cables import GOOD as CABLES
+    from test_strips import GOOD as STRIPS
+
+    return {
+        **{f"strips, {k}": v for k, v in STRIPS.items()},
+        **{f"cables, {k}": v for k, v in CABLES.items()},
+        **{f"bank terminal, {k}": v for k, v in OR_ENDS.items()},
+    }
+
+
+@pytest.mark.parametrize("text", drawings().values(), ids=drawings())
+def test_each_wire_that_a_row_asks_for_is_drawn_in_one_piece(tmp_path: Path, text: str) -> None:
+    built = build_text(tmp_path, text, "panel.py")[1]
+    drawn = pieces(built)
+    assert {w.id for w in built.wires if w.sheet is not None} <= set(drawn)
+    for wire, lines in drawn.items():
+        assert one_piece(lines), wire
+
+
+def test_lines_two_and_three_of_an_or_have_pieces_of_their_own(tmp_path: Path) -> None:
+    from test_cables import GOOD
+
+    built = build_text(tmp_path, GOOD["or of three lines"], "panel.py")[1]
+    drawn = pieces(built)
+    for wire in ("L2>C1:3L2", "L3>C1:5L3", "L2>C2:3L2", "L3>C2:5L3"):
+        assert wire in drawn, wire
+        assert one_piece(drawn[wire]), wire
+
+
+def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: BuiltProject) -> None:
+    scene = ladder_sheet(small, small.sheets[0].number)
+    parts = by_ref(scene, "part")
+    assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
+    assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
+    assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
+    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2"]
+
+
+def test_a_box_centres_the_one_pin_name_of_each_line() -> None:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    group = by_ref(ladder_sheet(built, 2), "part")["PWS1.input"]
+    texts = [t for t in group.items if isinstance(t, Text) and t.role == "pin"]
+    assert [(t.text, t.anchor) for t in texts] == [(n, "middle") for n in ("L1", "L2", "L3")]
+    assert len({t.x for t in texts}) == 1
+
+
+def test_a_breaker_and_an_overload_show_their_ratings(tmp_path: Path) -> None:
+    built = build_text(tmp_path, POWER, "power.py")[1]
+    parts = by_ref(ladder_sheet(built, built.sheets[0].number), "part")
+    assert "15 A" in text_in(parts["CB1.poles"])
+    assert "2.5..4 A" in text_in(parts["OL1.poles"])
+
+
+def test_a_wire_shows_its_number_and_a_rail_shows_its_name(small: BuiltProject) -> None:
+    scene = ladder_sheet(small, small.sheets[0].number)
+    numbers = {t for g in by_ref(scene, "wire").values() for t in text_in(g)}
+    # The wire from the L1 rail to the fuse carries the rail's name.
+    assert numbers >= {"L1", "1", "2", "3", "4"}
+    points = by_ref(scene, "point")
+    rails = [p for p in small.points if p.origin == "rail"]
+    assert {p.name for p in rails} == {"L1", "N"}
+    for rail in rails:
+        assert rail.name in all_text(points[rail.id])
+
+
+def test_the_svg_parses_and_carries_each_group_with_its_data(small: BuiltProject) -> None:
+    number = small.sheets[0].number
+    text = svg(ladder_sheet(small, number))
+    root = ET.fromstring(text)
+    found: dict[str, set[str]] = {}
+    for element in root.iter(f"{SVG}g"):
+        assert "id" not in element.attrib
+        for key, value in element.attrib.items():
+            if key.startswith("data-"):
+                found.setdefault(key, set()).add(value)
+    assert found["data-part"] == PARTS
+    assert found["data-terminal"] == TERMINALS
+    assert found["data-wire"] == sheet_wires(small, number)
+    assert (root.attrib["width"], root.attrib["height"]) == ("17in", "11in")
+    assert root.attrib["viewBox"] == "0 0 1224 792"
+
+
+def test_the_same_drawing_gives_the_same_svg(tmp_path: Path) -> None:
+    # Two separate records and builds of one file.
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = build_text(tmp_path / "a", SMALL, "small.py")[1]
+    second = build_text(tmp_path / "b", SMALL, "small.py")[1]
+    number = first.sheets[0].number
+    assert svg(ladder_sheet(first, number)) == svg(ladder_sheet(second, number))
+
+
+def test_a_sheet_that_does_not_exist_raises_key_error(small: BuiltProject) -> None:
+    with pytest.raises(KeyError):
+        ladder_sheet(small, 99)
+
+
+def test_a_reference_names_the_sheet_the_zone_row_and_the_zone_column() -> None:
+    m = STYLE.margin
+    assert reference(8, m + 1, m + 1) == "8-A-1"
+    assert reference(8, STYLE.page_width - m - 1, STYLE.page_height - m - 1) == "8-K-14"
+    col_w = (STYLE.page_width - 2 * m) / 14
+    row_h = (STYLE.page_height - 2 * m) / 11
+    assert zone(m + col_w * 1.5, m + row_h * 4.5) == ("E", 2)
+    # A point outside the frame takes the nearest zone.
+    assert zone(0, 0) == ("A", 1)
+
+
+def test_the_border_labels_every_zone(small: BuiltProject) -> None:
+    scene = ladder_sheet(small, small.sheets[0].number)
+    (border,) = [g for g in groups(scene) if g.classes == ("border",)]
+    labels = text_in(border)
+    for label in [*"ABCDEFGHIJK", *(str(n) for n in range(1, 15))]:
+        assert labels.count(label) == 2, label
+    assert "Sheet 2" in labels
+    assert "Control" in labels
+
+
+def test_the_svg_writer_draws_each_shape() -> None:
+    scene = Scene(
+        100,
+        50,
+        (
+            Group(
+                ("part",),
+                (
+                    Line(0, 0, 10, 0, "link"),
+                    Polyline(((0, 0), (5, 5), (10, 0)), "line"),
+                    Polygon(((0, 0), (5, 5), (10, 0)), "symbol", fill=True),
+                    Arc(10, 10, 5, 180, 360),
+                    Circle(10, 10, 2.5),
+                    Rect(1, 2, 3, 4, "grid"),
+                    Text(5, 5, "R&D <1>", "tag", "middle", angle=-90),
+                ),
+                (("device", "K1"), ("part", "K1.coil")),
+                box=Box(0, 0, 20, 10),
+                href="#sheet-8",
+            ),
+        ),
+    )
+    root = ET.fromstring(svg(scene))
+    (link,) = root.iter(f"{SVG}a")
+    assert link.attrib["href"] == "#sheet-8"
+    (group,) = link
+    assert group.attrib == {"class": "part", "data-device": "K1", "data-part": "K1.coil"}
+    tags = [child.tag.removeprefix(SVG) for child in group]
+    assert tags == ["rect", "line", "polyline", "polygon", "path", "circle", "rect", "text"]
+    box, *shapes, text = list(group)
+    assert (box.attrib["stroke"], box.attrib["pointer-events"]) == ("none", "all")
+    roles = [shape.attrib["class"] for shape in shapes]
+    assert roles == ["link", "line", "symbol fill", "symbol", "symbol", "grid"]
+    assert shapes[3].attrib["d"] == "M 5 10 A 5 5 0 0 1 15 10"
+    assert text.text == "R&D <1>"
+    assert (text.attrib["class"], text.attrib["text-anchor"]) == ("tag", "middle")
+    assert text.attrib["transform"] == "rotate(-90 5 5)"
+    # No shape carries a size of its own: the one style block sizes every role.
+    for element in root.iter():
+        assert not {"stroke-width", "font-size", "stroke-dasharray"} & set(element.attrib)
+
+
+def test_one_style_block_sizes_every_role_from_the_style() -> None:
+    style = Style(
+        pens={**STYLE.pens, "link": Pen(0.25, 3)},
+        types={**STYLE.types, "tag": Type(9, bold=True)},
+    )
+    root = ET.fromstring(svg(Scene(10, 10), style))
+    (block,) = root.iter(f"{SVG}style")
+    rules = (block.text or "").split()
+    assert ".link{stroke-width:0.25;stroke-dasharray:3}" in rules
+    assert "text.tag{font-size:9px;font-weight:bold}" in rules
+    assert ".line{stroke-width:0.8}" in rules
+    assert len([r for r in rules if r.startswith("text.")]) == len(STYLE.types)
+    assert len([r for r in rules if r.startswith(".") and "stroke" in r]) == len(STYLE.pens)
+
+
+@pytest.mark.parametrize("name", sorted(NAMES | {"lmit_switch"}))
+@pytest.mark.parametrize("lines", [1, 3])
+def test_a_symbol_returns_its_ink_and_a_pin_where_each_line_meets_it(name: str, lines: int) -> None:
+    sym = symbols.symbol(name, lines, nc=True)
+    assert sym.shapes
+    ys = [i * STYLE.line_gap for i in range(lines)]
+    assert sym.box.y <= ys[0] and sym.box.y + sym.box.h >= ys[-1]
+    for i, y in enumerate(ys):
+        assert sym.pin("in", i) == symbols.Pin("in", i, 0, y, "left")
+        out = sym.pin("out", i)
+        if name == "motor":
+            assert out is None
+        else:
+            assert out == symbols.Pin("out", i, sym.width, y, "right")
+
+
+@pytest.mark.parametrize("name", sorted(NAMES | {"lmit_switch"}))
+@pytest.mark.parametrize("lines", [1, 2, 3])
+@pytest.mark.parametrize("nc", [False, True])
+def test_every_pin_of_every_symbol_is_on_the_grid(name: str, lines: int, nc: bool) -> None:
+    grid = STYLE.grid
+    for pin in symbols.symbol(name, lines, nc).pins:
+        assert pin.x % grid == 0 and pin.y % grid == 0, pin
+
+
+def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> None:
+    contact = symbols.symbol("contact", 2)
+    (tag,) = [s for s in contact.slots if s.role == "tag"]
+    assert tag.y < contact.box.y
+    (description,) = [s for s in contact.slots if s.role == "description"]
+    assert description.y > contact.box.y + contact.box.h
+    pins = {(s.pin, s.line): s for s in contact.slots if s.role == "pin"}
+    assert set(pins) == {(p.name, p.line) for p in contact.pins}
+    # A pin's name goes outside the symbol, under its line, anchored away from it.
+    assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
+    assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
+    # A box puts each pin's name inside, and has no description.
+    box = symbols.symbol("plc_input")
+    assert {s.role for s in box.slots} == {"tag", "pin"}
+    assert all(0 < s.x < box.width for s in box.slots if s.role == "pin")
+    # Each line of a box also has a slot in the middle, for a line whose pins have one name.
+    middle = [s for s in box.slots if s.role == "pin" and s.pin is None]
+    assert [(s.x, s.anchor) for s in middle] == [(box.width / 2, "middle")]
+    # A transformer on one line is drawn as a box, but it is not a module.
+    transformer = symbols.symbol("transformer")
+    assert "description" in {s.role for s in transformer.slots}
+    assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.role == "pin")
+    # A terminal has one slot, above it, for its marking.
+    (marking,) = symbols.symbol("terminal").slots
+    assert (marking.role, marking.pin) == ("pin", None)
+
+
+@pytest.mark.parametrize("name", sorted(NAMES - {"terminal"}))
+def test_the_tag_and_the_description_are_centred_on_the_width(name: str) -> None:
+    sym = symbols.symbol(name, 2)
+    assert {s.x for s in sym.slots if s.role in ("tag", "description")} == {sym.width / 2}
+
+
+def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
+    sym = symbols.symbol("coil")
+    moved = symbols.place(sym, 50, 100)
+    assert moved.pin("in", 0) == symbols.Pin("in", 0, 50, 100, "left")
+    assert (moved.box.x, moved.box.y) == (sym.box.x + 50, sym.box.y + 100)
+    assert [(s.x, s.y) for s in moved.slots] == [(s.x + 50, s.y + 100) for s in sym.slots]
+    circle = next(s for s in moved.shapes if isinstance(s, Circle))
+    assert (circle.cx, circle.cy) == (sym.width / 2 + 50, 100)
+
+
+def test_only_a_symbol_with_a_normally_closed_form_draws_one() -> None:
+    for name, entry in symbols.SYMBOLS.items():
+        closed = symbols.symbol(name, nc=True)
+        assert (closed != symbols.symbol(name)) == entry.nc, name
+
+
+def test_every_symbol_size_comes_from_the_style() -> None:
+    small = Style(symbols=SymbolSizes(width=12, plate_half_gap=2, plate_half_height=3))
+    sym = symbols.symbol("contact", style=small)
+    assert (sym.box.y, sym.box.h) == (-3, 6)
+    assert sym.pin("out", 0) == symbols.Pin("out", 0, 12, 0, "right")
+
+
+def test_an_actuator_mark_hangs_under_the_contact() -> None:
+    k = STYLE.symbols
+    contact = symbols.symbol("contact")
+    for name in ("limit_switch", "temp_switch"):
+        sym = symbols.symbol(name)
+        assert sym.box.y + sym.box.h > k.hang, name
+    # The temperature mark hangs below the contact's plates, and it is about as tall.
+    temp = symbols.symbol("temp_switch")
+    mark = temp.box.y + temp.box.h - (contact.box.y + contact.box.h) - k.hang
+    assert contact.box.h / 2 <= mark <= contact.box.h
+    assert symbols.symbol("speed_switch") == contact
+
+
+def test_refs_lists_the_data_of_every_group() -> None:
+    inner = Group(("wire",), (), (("wire", "a>b"),))
+    scene = Scene(10, 10, (Group(("point",), (inner,), (("point", "a"),)),))
+    assert refs(scene) == [("point", "a"), ("wire", "a>b")]
+
+
+ODD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Contact
+
+class Odd(Device):
+    contact = Contact(no=("1", "2"), symbol="lmit_switch", default=True)
+
+L1 = Rail("L1")
+with Location("Main"):
+    S1 = Odd("S1").unused("1", "2")
+    S2 = Odd("S2").unused("1", "2")
+"""
+
+
+def test_a_symbol_that_the_set_does_not_have_is_one_warning_at_the_type(tmp_path: Path) -> None:
+    built = build_text(tmp_path, ODD, "odd.py")[1]
+    (found,) = [f for f in built.findings if f.code == "symbol-unknown"]
+    assert found.level == "warning"
+    assert found.where.line == 6
+    assert 'the type Odd has symbol="lmit_switch"' in found.message
+
+
+TWO_RETURNS = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import ControlRelay
+from ferrule.parts import Load
+
+class Heater(Device):
+    element = Load("1", Return("2"), Return("3"), default=True)
+
+P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+with Location("Main"):
+    H1 = Heater("H1").pin("3", N2)
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        load(H1)
+        load(R1)
+"""
+
+
+def test_the_row_after_a_load_with_more_return_pins_than_lines_goes_below_them(
+    tmp_path: Path,
+) -> None:
+    built = build_text(tmp_path, TWO_RETURNS, "panel.py")[1]
+    plan = layout(built).sheets[0]
+    # H1's second Return pin steps down below its line and ends at a terminal named N2.
+    (end,) = [m for m in plan.marks if m.kind == "end"]
+    (relay,) = [p for p in plan.parts if p.ref.device == "R1"]
+    placed = symbols.place(symbols.symbol(relay.symbol, len(relay.ys)), relay.x, relay.ys[0])
+    (tag,) = [s for s in placed.slots if s.role == "tag"]
+    top = text_box(tag.x, tag.y, relay.ref.device, "tag", tag.anchor).y
+    assert top >= end.y + STYLE.symbols.terminal_radius + STYLE.row_clear
+
+
+def test_a_core_of_a_cable_is_drawn_as_a_core(tmp_path: Path) -> None:
+    from test_cables import GOOD
+
+    built = build_text(tmp_path, GOOD["motor"], "panel.py")[1]
+    scene = ladder_sheet(built, built.sheets[0].number)
+    cores = by_ref(scene, "core")
+    assert set(cores) == {"CBL2:1", "CBL2:2", "CBL2:3", "CBL2:GNYE"}
+    assert {g.classes for g in cores.values()} == {("core",)}
+    assert {dict(g.data)["cable"] for g in cores.values()} == {"CBL2"}
+    assert "terminal" not in {key for g in groups(scene) for key, _ in g.data}
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> BuiltProject:
+    return ferrule.build(ferrule.record(TUMBLER))
+
+
+def test_every_tumbler_sheet_renders_and_parses(tumbler: BuiltProject, tmp_path: Path) -> None:
+    for sheet in tumbler.sheets:
+        text = svg(ladder_sheet(tumbler, sheet.number))
+        (tmp_path / f"sheet-{sheet.number}.svg").write_text(text, encoding="utf-8")
+        found = {
+            element.attrib["data-wire"]
+            for element in ET.fromstring(text).iter(f"{SVG}g")
+            if "data-wire" in element.attrib
+        }
+        assert found >= sheet_wires(tumbler, sheet.number), sheet.number
+
+
+def test_text_is_measured_in_helvetica_or_helvetica_bold_by_its_role() -> None:
+    # Adobe's Helvetica: "!" is 278 wide, and 333 in the bold. The tag is bold.
+    style = replace(STYLE, types={**STYLE.types, "tag": Type(10, bold=True), "pin": Type(10)})
+    assert text_width("!!", "pin", style) == pytest.approx(5.56)
+    assert text_width("!!", "tag", style) == pytest.approx(6.66)
+    # A character that the table does not list counts as an em.
+    assert text_width("→", "pin", style) == pytest.approx(10)
+    box = text_box(100, 50, "!!", "pin", "end", style)
+    assert (box.x + box.w, box.y < 50 < box.y + box.h) == (100, True)
+
+
+def owned_texts(items: tuple, owner: tuple[str, str] | None = None) -> list:
+    """Return each upright text in *items* with the part, terminal or core that it belongs to."""
+    found = []
+    for item in items:
+        if isinstance(item, Group):
+            kind = item.classes[0] if item.classes else None
+            own = (kind, dict(item.data)[kind]) if kind in ("part", "terminal", "core") else owner
+            found += owned_texts(item.items, own)
+        elif isinstance(item, Text) and item.angle == 0:
+            found.append((owner, item))
+    return found
+
+
+def overlaps(a: Box, b: Box) -> bool:
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+
+
+def test_tumbler_has_no_unknown_symbol(tumbler: BuiltProject) -> None:
+    assert [f for f in tumbler.findings if f.code == "symbol-unknown"] == []
+
+
+def level_and_upright(plan: SheetPlan) -> tuple[list, list]:
+    """Return the level and the upright straight lines of *plan*'s wires, each with its piece."""
+    level, upright = [], []
+    for piece in plan.wires:
+        for (x1, y1), (x2, y2) in pairwise(piece.points):
+            if y1 == y2 and x1 != x2:
+                level.append((min(x1, x2), max(x1, x2), y1, piece))
+            elif x1 == x2 and y1 != y2:
+                upright.append((x1, min(y1, y2), max(y1, y2), piece))
+    return level, upright
+
+
+def probe_set() -> dict[str, Path | str]:
+    """Return the drawings that the layout checks below run over, by name.
+
+    They are Tumbler, the pump, every `Or` above, every drawing of the cable,
+    strip, bank terminal and screw tests, the drawings of this file, and
+    blocks that start from a column of parts.
+    """
+    from test_screws import GOOD as SCREWS
+
+    found: dict[str, Path | str] = {
+        "tumbler": TUMBLER,
+        "pump": TUMBLER.parent.parent / "pump" / "pump.py",
+        **{f"or, {k}": OR_HEAD + v for k, v in ORS.items()},
+        **drawings(),
+        **{f"screws, {k}": v for k, v in SCREWS.items()},
+        **columns(),
+    }
+    for name in ("SMALL", "THREE", "POWER", "ODD", "TWO_RETURNS"):
+        found[name] = globals()[name]
+    return found
+
+
+def columns() -> dict[str, str]:
+    """Return drawings whose blocks start from parts, such as terminals, screws or a thermocouple."""
+    import test_cables as tc
+    import test_screws as ts
+
+    boards = tc.CABLES + tc.BOARD
+    motors = 'MTR1 = Motor("MTR1").pin(Earth, PE)\nMTR2 = Motor("MTR2").pin(Earth, PE)'
+    breaker = motors + '\nCB1 = Breaker("CB1", poles=3)'
+    relays = tc.R1N + "\n" + tc.R1N.replace("R1", "R2")
+    second = '\nMTR2 = Motor("MTR2").pin(Earth, PE)\nOL2 = Overload("OL2").unused("trip")'
+    two_rows = "    with wire(OL1.poles): load(MTR1)\n    with wire(OL2.poles): load(MTR2)\n"
+    return {
+        "column, terminals, two rows": tc.drawing(
+            motors,
+            "with power(L1, L2, L3): feed(TB[1, 2, 3])\n"
+            "with power(TB[1, 2, 3]):\n"
+            "    with wire(CBL2[1, 2, 3]): load(MTR1)\n"
+            "    with wire(CBL1[1, 2, 3]): load(MTR2)",
+            boards,
+        ),
+        "column, terminals fed through a breaker, two rows": tc.drawing(
+            breaker,
+            "with power(L1, L2, L3):\n    with wire(CB1): feed(TB[1, 2, 3])\n"
+            "with power(TB[1, 2, 3]):\n"
+            "    with wire(CBL2[1, 2, 3]): load(MTR1)\n"
+            "    with wire(CBL1[1, 2, 3]): load(MTR2)",
+            boards,
+        ),
+        "column, a group, two rows": tc.drawing(
+            motors,
+            "with power(L1, L2, L3): feed((TB[1], CBL2[2], TB[3]))\n"
+            "with power((TB[1], CBL2[2], TB[3])):\n    load(MTR1)\n    load(MTR2)",
+            boards,
+        ),
+        "column, a rail between terminals": tc.drawing(
+            motors, "with power(L2): feed(TB[2])\nwith power(L1, TB[2], L3): load(MTR1)", boards
+        ),
+        "column, terminals then a rail": tc.drawing(
+            motors,
+            "with power(L1, L2): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2], L3): load(MTR1)",
+            boards,
+        ),
+        "column, two terminals, two rows": tc.drawing(
+            relays,
+            "with power(P): feed((TB[1], TB[2]))\nwith power(TB[1], TB[2]):\n    load(R1)\n"
+            "    load(R2)",
+            boards,
+        ),
+        "column, a thermocouple, two rows": tc.drawing(
+            relays + '\nTC1 = Thermocouple("TC1")',
+            "with power(P):\n    load(R1)\n    load(R2)\n"
+            "with power(TC1):\n    with wire(CBL1[1, 2]): feed(TB[1, 2])\n"
+            "    with wire(CBL1[3, 4]): feed(TB[3, 4])",
+            boards,
+        ),
+        "column, screws, two rows": ts.panel(
+            ts.CONTACTORS + second,
+            ts.COILS + "with power(X1, X2, X3): feed(C1.poles)\n"
+            'with power(C1["2T1", "4T2", "6T3"]):\n' + two_rows,
+        ),
+        "column, screws and a terminal, two rows": ts.panel(
+            ts.TB + "\n" + ts.CONTACTORS + second,
+            ts.COILS + "with power(X1, X2, X3): feed(C1.poles)\n"
+            "with power(X2): feed(TB[2])\n"
+            'with power((C1["2T1"], TB[2], C1["6T3"])):\n' + two_rows,
+        ),
+        "column, screws and a terminal, one row": ts.panel(
+            ts.TB + "\n" + ts.CONTACTORS,
+            ts.COILS + "with power(X1, X2, X3): feed(C1.poles)\n"
+            "with power(X2): feed(TB[2])\n"
+            'with power((C1["2T1"], TB[2], C1["6T3"])):\n'
+            "    with wire(OL1.poles): load(MTR1)\n",
+        ),
+    }
+
+
+PROBES = probe_set()
+
+
+@pytest.fixture(scope="module", params=sorted(PROBES))
+def probe(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[BuiltProject, Placements]:
+    source = PROBES[request.param]
+    if isinstance(source, Path):
+        built = ferrule.build(ferrule.record(source))
+    else:
+        built = build_text(tmp_path_factory.mktemp("probe"), source, "panel.py")[1]
+    return built, layout(built)
+
+
+def sheet_texts(built: BuiltProject, plan: SheetPlan) -> list:
+    """Return each text that a sheet's rows print, with its owner and the box that it covers."""
+    return [
+        (owner, t, text_box(t.x, t.y, t.text, t.role, t.anchor))
+        for owner, t in owned_texts(draw_sheet(built, plan).items)
+        if t.role not in ("zone", "caption", "title")
+    ]
+
+
+def test_no_text_covers_another_text_or_another_part(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    built, placements = probe
+    for plan in placements.sheets:
+        texts = sheet_texts(built, plan)
+        for i, (_, a, box) in enumerate(texts):
+            for _, b, other in texts[i + 1 :]:
+                assert not overlaps(box, other), (plan.number, a, b)
+        for owner, t, box in texts:
+            for part in plan.parts:
+                if (part.kind, part.name) != owner:
+                    assert not overlaps(box, part.box), (plan.number, t, part.name)
+
+
+def test_no_line_crosses_a_text(probe: tuple[BuiltProject, Placements]) -> None:
+    built, placements = probe
+    for plan in placements.sheets:
+        level, upright = level_and_upright(plan)
+        for _, t, b in sheet_texts(built, plan):
+            for lo, hi, y, _ in level:
+                assert not (b.y < y < b.y + b.h and lo < b.x + b.w and b.x < hi), (plan.number, t)
+            for x, top, bottom, _ in upright:
+                assert not (b.x < x < b.x + b.w and top < b.y + b.h and b.y < bottom), (
+                    plan.number,
+                    t,
+                )
+
+
+def test_a_level_line_hops_over_each_upright_line_that_it_crosses(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    for plan in probe[1].sheets:
+        level, upright = level_and_upright(plan)
+        for lo, hi, y, piece in level:
+            for x, top, bottom, _ in upright:
+                assert not (lo < x < hi and top < y < bottom), (plan.number, piece.wire, x, y)
+
+
+def test_each_dot_sits_on_lines_of_its_own_point(probe: tuple[BuiltProject, Placements]) -> None:
+    for plan in probe[1].sheets:
+        for dot in [m for m in plan.marks if m.kind == "dot"]:
+            on = {
+                piece.point
+                for piece in plan.wires
+                for a, b in pairwise(piece.points)
+                if min(a[0], b[0]) <= dot.x <= max(a[0], b[0])
+                and min(a[1], b[1]) <= dot.y <= max(a[1], b[1])
+            }
+            # A dot on no point sits where the build could not resolve the lines.
+            assert on and on - {None} <= {dot.point}, (plan.number, dot, on)
+            assert dot.point is None or dot.point in on, (plan.number, dot, on)
+
+
+def shared_stretch(s: tuple, t: tuple) -> bool:
+    """Say whether two straight lines lie along each other for some length."""
+    (a, b), (c, d) = s, t
+    for i in (0, 1):
+        j = 1 - i
+        if a[j] == b[j] == c[j] == d[j] and a[i] != b[i] and c[i] != d[i]:
+            lo = max(min(a[i], b[i]), min(c[i], d[i]))
+            hi = min(max(a[i], b[i]), max(c[i], d[i]))
+            return hi - lo > 1e-6
+    return False
+
+
+def test_the_sheet_never_draws_a_short(probe: tuple[BuiltProject, Placements]) -> None:
+    # A line of one point never runs along a line of another, and never ends on one.
+    for plan in probe[1].sheets:
+        lines = [(piece, s) for piece in plan.wires for s in pairwise(piece.points)]
+        for i, (p, s) in enumerate(lines):
+            for q, t in lines[i + 1 :]:
+                if p.point != q.point:
+                    assert not shared_stretch(s, t), (plan.number, p.point, q.point, s, t)
+        for p in plan.wires:
+            for end in (p.points[0], p.points[-1]):
+                for q, (a, b) in lines:
+                    if None not in (p.point, q.point) and p.point != q.point:
+                        assert not (
+                            min(a[0], b[0]) <= end[0] <= max(a[0], b[0])
+                            and min(a[1], b[1]) <= end[1] <= max(a[1], b[1])
+                        ), (plan.number, p.point, q.point, end)
+
+
+def test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    grid = STYLE.grid
+    for plan in probe[1].sheets:
+        for part in plan.parts:
+            sym = symbols.place(
+                symbols.symbol(part.symbol, len(part.ys), part.ref.nc), part.x, part.ys[0]
+            )
+            for pin in sym.pins:
+                assert (pin.x % grid, pin.y % grid) == (0, 0), (plan.number, part.name, pin)
+
+
+def test_the_leads_from_one_rail_hop_over_the_rails_beside_it(tumbler: BuiltProject) -> None:
+    # On the power sheet, the leads from L1 hop over the rails of L2 and L3.
+    hops = [p for p in layout(tumbler).sheet(2).wires if len(p.points) > 2 and p.wire is not None]
+    assert hops
+
+
+def test_a_group_of_cores_stands_in_one_column_past_the_rails(tmp_path: Path) -> None:
+    from test_cables import GOOD
+
+    built = build_text(tmp_path, GOOD["several named cores"], "panel.py")[1]
+    (plan,) = layout(built).sheets
+    cores = [p for p in plan.parts if p.kind == "core"]
+    assert [p.name for p in cores] == ["C:BK", "C:BU/WH", "C:24V"]
+    assert len({p.x for p in cores}) == 1
+    rails = [label.x for label in plan.labels if label.role == "rail"]
+    assert cores[0].x > max(rails) + STYLE.hop
+
+
+def test_the_labels_of_rails_that_start_from_named_points_stand_apart(tmp_path: Path) -> None:
+    from test_cables import GOOD
+
+    built = build_text(tmp_path, GOOD["group with a name of its own"], "panel.py")[1]
+    for plan in layout(built).sheets:
+        boxes = [
+            text_box(label.x, label.y, label.text, label.role, label.anchor)
+            for label in plan.labels
+            if label.role == "rail"
+        ]
+        assert len(boxes) >= 3
+        for i, a in enumerate(boxes):
+            assert not any(overlaps(a, b) for b in boxes[i + 1 :])
+
+
+def test_blocks_that_start_from_the_same_rails_share_one_bus(tumbler: BuiltProject) -> None:
+    plan = layout(tumbler).sheet(2)
+    # Three blocks start from L1, L2 and L3, so each rail is named once, at the top.
+    names = sorted(label.text for label in plan.labels if label.role == "rail")
+    assert names == ["L1", "L2", "L3"]
+    # Each rail runs down without a break, with a dot at each tap but the last.
+    rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
+    dots = {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
+    assert {name: sum(1 for x, _ in dots if x == rails[name]) for name in rails} == {
+        "L1": 2,
+        "L2": 2,
+        "L3": 2,
+    }
+
+
+def test_the_right_rail_is_set_from_the_rows_and_the_loads_stand_in_one_column(
+    tumbler: BuiltProject,
+) -> None:
+    st = STYLE
+    col_w = (st.page_width - 2 * st.margin) / st.zone_columns
+    lines = [st.margin + i * col_w for i in range(1, st.zone_columns)]
+    plan = layout(tumbler).sheet(6)
+    (rail,) = {label.x for label in plan.labels if label.text == "T1 / 24vac-B"}
+    assert rail in lines
+    assert st.page_width / 2 <= rail < st.page_width - st.margin - st.zone_band - st.right_inset
+    ends = [p for p in layout(tumbler).sheet(4).parts if p.ref.device in ("PLC1", "R5-8")]
+    ends = [p for p in ends if p.symbol != "plc_output"]
+    assert len({p.box.x + p.box.w / 2 for p in ends}) == 1
+
+
+def test_a_line_drops_from_a_terminal_with_the_dot_on_the_terminal(
+    tumbler: BuiltProject,
+) -> None:
+    plan = layout(tumbler).sheet(8)
+    (terminal,) = [p for p in plan.parts if p.name == "TB4:2"]
+    right = terminal.x + symbols.symbol("terminal").width
+    assert (right, terminal.ys[0]) in {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
+
+
+def test_a_transformer_on_two_lines_is_about_as_tall_as_a_coil() -> None:
+    assert symbols.symbol("transformer", 2).box.h >= 2 * STYLE.symbols.coil_radius
+
+
+def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject) -> None:
+    scene = ladder_sheet(tumbler, 8)
+    assert set(by_ref(scene, "part")) == {
+        "LS3.contact",
+        "R4.coil",
+        "MTR2.speed",
+        "TS1.contact",
+        "TS2.contact",
+        "R3.call",
+        "R3.valve",
+        "SV1.coil",
+    }
+    assert set(by_ref(scene, "terminal")) == {"TB4:1", "TB4:2", "TB4:3", "TB4:4"}
+    # A part drawn as a box with one pin prints its tag and its pin once.
+    assert text_in(by_ref(scene, "part")["R3.valve"]) == ["R3:2"]
+    assert {"R5-8:11", "R4:A1", "T1:24v-3", "R3:2"} <= set(by_ref(scene, "point"))
+
+
+def test_the_layout_places_every_sheet_and_the_draw_pass_reads_only_its_placements(
+    tumbler: BuiltProject,
+) -> None:
+    placements = layout(tumbler)
+    assert [p.number for p in placements.sheets] == [s.number for s in tumbler.sheets]
+    for plan in placements.sheets:
+        assert svg(draw_sheet(tumbler, plan)) == svg(ladder_sheet(tumbler, plan.number))
+    with pytest.raises(KeyError):
+        placements.sheet(99)
+
+
+def test_the_layout_gives_each_part_its_lines_and_the_box_of_its_ink(
+    tumbler: BuiltProject,
+) -> None:
+    plan = layout(tumbler).sheet(8)
+    parts = {p.name: p for p in plan.parts}
+    coil = parts["R4.coil"]
+    assert (coil.kind, coil.symbol) == ("part", "coil")
+    (y,) = coil.ys
+    r = STYLE.symbols.coil_radius
+    assert (coil.box.y, coil.box.h) == (y - r, 2 * r)
+    assert coil.box.x == coil.x
+    assert {p.kind for p in plan.parts if p.name.startswith("TB4:")} == {"terminal"}
+    # Every wire that a row on the sheet asks for has a placed piece.
+    assert {w.wire for w in plan.wires} >= sheet_wires(tumbler, 8)

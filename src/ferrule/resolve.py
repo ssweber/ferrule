@@ -355,7 +355,9 @@ class Model:
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
-    chains that the build made from full screws (chain.py).
+    chains that the build made from full screws (chain.py). `wire_of` lists
+    each connection that draws a wire, with the wire's index in `wires`. A
+    connection that repeats the ends of a wire draws that wire.
     `voltages` holds the voltages that `volts.voltages()` works out the first
     time a check or the build asks for them. It is None until then.
     `currents` holds the groups and their currents that
@@ -391,6 +393,7 @@ class Model:
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
     chains: list[Chain] = field(default_factory=list)
+    wire_of: list[tuple[Connection, int]] = field(default_factory=list)
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
     totals: list[SupplyTotal] | None = None
@@ -576,7 +579,7 @@ class _Resolver:
         standing = self._keep_names(standing)
         uf = self._united([c for c in standing if not is_bond(col, c)])
         drawn = self._drawn(standing, uf)
-        wires_by_root, wire_list = self._wires(drawn, run_pins, uf)
+        wires_by_root, wire_list, wire_of = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
         wires = [ModelWire(c, point_of[self._wire_node(c)]) for c in wire_list]
@@ -617,6 +620,7 @@ class _Resolver:
         model.paths_meet = self.paths_meet
         model.shared = self.shared
         model.unfed = self.screws.unfed
+        model.wire_of = wire_of
         _name_points(model)
         model.spares = _spares(model)
         pick(model)
@@ -1614,13 +1618,19 @@ class _Resolver:
 
     def _wires(
         self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
-    ) -> tuple[dict[int, int], list[Connection]]:
-        """Return each point root's first wire index and the wires, in source order."""
+    ) -> tuple[dict[int, int], list[Connection], list[tuple[Connection, int]]]:
+        """Return each point root's first wire index, the wires in source order, and `wire_of`.
+
+        `wire_of` lists each connection that draws a wire, with the wire's
+        index. A connection that repeats a wire's ends draws that wire.
+        """
         mounted = {frozenset((c.a, c.b)) for c in standing if c.kind == "mount"}
         repeats = self._repeats(standing, run_pins, uf)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
+        # Each connection that may draw a wire, with its key.
+        keyed: list[tuple[Connection, tuple[bool, _Ends]]] = []
         for c in standing:
             if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
                 continue
@@ -1635,7 +1645,10 @@ class _Resolver:
                 for n, at in ((c.a, c.a_at), (c.b, c.b_at))
             )
             key = (c.kind == "jumper", ends)
-            if key in seen or len(ends) == 1:
+            if len(ends) == 1:
+                continue
+            keyed.append((c, key))
+            if key in seen:
                 continue
             seen.add(key)
             found.append((c, ends))
@@ -1646,13 +1659,26 @@ class _Resolver:
             between.setdefault((c.kind == "jumper", nodes), []).append(ends)
         wires: list[Connection] = []
         first: dict[int, int] = {}
+        by_key: dict[tuple[bool, _Ends], int] = {}
+        by_nodes: dict[tuple[bool, frozenset[int]], int] = {}
         for c, ends in found:
             nodes = frozenset(n for n, _ in ends)
             if _names_less(ends, between[c.kind == "jumper", nodes]):
                 continue
             first.setdefault(uf.find(self._wire_node(c)), len(wires))
+            by_key[c.kind == "jumper", ends] = len(wires)
+            by_nodes.setdefault((c.kind == "jumper", nodes), len(wires))
             wires.append(c)
-        return first, wires
+        # A connection that names its ends less exactly than the wire does, such as a whole
+        # bank against one terminal, draws the first wire between the same nodes.
+        wire_of: list[tuple[Connection, int]] = []
+        for c, key in keyed:
+            index = by_key.get(key)
+            if index is None:
+                index = by_nodes.get((key[0], frozenset(n for n, _ in key[1])))
+            if index is not None:
+                wire_of.append((c, index))
+        return first, wires, wire_of
 
     def _repeats(
         self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind

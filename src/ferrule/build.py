@@ -150,14 +150,15 @@ def built_project(model: Model) -> BuiltProject:
             start=model.ends(w)[0],
             end=model.ends(w)[1],
             kind="jumper" if w.connection.kind == "jumper" else "wire",
-            sheet=drawing.number(w.connection.sheet),
-            file=w.connection.where.file,
-            line=w.connection.where.line,
+            sheet=drawing.number(asker.sheet),
+            file=asker.where.file,
+            line=asker.where.line,
             point=model.points[w.point].id,
             chain=None if w.chain is None else model.text(w.chain),
             drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
+            id=wire_id,
         )
-        for w in model.wires
+        for w, wire_id, asker in zip(model.wires, drawing.wire_ids, drawing.askers, strict=True)
     ]
     devices = []
     for rec in project.devices:

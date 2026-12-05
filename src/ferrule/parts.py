@@ -208,7 +208,8 @@ class Part:
 
     `stated` maps "draw" or "rating" to the quantity that the type writes on
     the part. `at` is the line that writes it. A Load takes `draw=`, and a
-    Through part takes `rating=` and `draw=`.
+    Through part takes `rating=` and `draw=`. `declared` is the line that
+    makes the part, in the device type.
     """
 
     role: ClassVar[Role]
@@ -222,6 +223,7 @@ class Part:
                 'such as symbol="coil".'
             )
         self.pins: tuple[Pin, ...] = tuple(pins)
+        self.declared: Where = written_at()
         self.symbol = symbol
         self.default = default
         self.guards = guards

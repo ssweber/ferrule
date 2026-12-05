@@ -90,14 +90,37 @@ class BuiltWire:
     `"jumper"` for a wire that a device's options add, such as the
     single-phase jumper. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
-    name. `sheet` is the number of the sheet that holds the row or the
-    `ret=` that asks for the wire, as `BuiltSheet.number` gives it. It is
-    None for a wire that a declaration asks for. `file` and `line` point at
-    the row, the `ret=` or the declaration. `chain` names the full screw,
+    name. `file` and `line` point at the row, the `ret=` or the declaration
+    that asks for the wire. When rows or `ret=` points ask for it, they
+    point at the one with the smallest file and line among them. Otherwise
+    they point at the declaration with the smallest file and line. The
+    order of the rows does not change them. `sheet` is the number of the
+    sheet that holds that row or `ret=`, as `BuiltSheet.number` gives it.
+    It is None when only a declaration asks for the wire. `chain` names the full screw,
     such as SS1:2, when the build ran this wire as part of a chain from
     that screw (decisions #112). `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. Both are None for any other wire.
+
+    `id` names the wire in this build. No two wires of a build have the
+    same id. The id is made like this:
+
+    - It is the two ends joined by ">", such as "OL1:96>C1:A1". The ends
+      are `drawn` on a wire of a chain, and `start` and `end` on any other
+      wire.
+    - The ends are in the direction that the rows and declarations draw the
+      wire. When two of them draw it in opposite directions, such as
+      `R1.pin(Return, R2["A2"])` and `R2.pin(Return, R1["A2"])`, the ends
+      are in sorted order instead.
+    - When two wires have the same ends, such as a jumper beside a wire,
+      each one after the first gets "#2", "#3" and so on. Wires come before
+      jumpers. Then a wire comes first when the first line in the file
+      that asks for it comes first.
+
+    Reordering the rows or the declarations does not change an id, with
+    two exceptions. An end that is a new terminal pick can move to another
+    terminal. Two wires with the same ends that the same lines ask for can
+    swap their "#n".
     """
 
     number: str | None
@@ -110,6 +133,7 @@ class BuiltWire:
     point: str = ""
     chain: str | None = None
     drawn: tuple[str, str] | None = None
+    id: str = ""
 
 
 @dataclass(frozen=True)
@@ -208,10 +232,18 @@ class BuiltPinAt:
     When one bank ends two branches of an `Or`, the first of those branches
     lists the wire that leaves the `Or`.
     `point` is None when the pin is on no point.
+
+    `wire` is the id of the wire that the row draws to the pin, from the
+    item before it. On a Return pin of a load, it is the wire that `ret=`
+    asks for. On a supply output that `power()` labels, such as
+    `PWS1.pos("24vdc")`, it is the wire from the output to its name. It is
+    None when the row draws no such wire, such as at a pin that a supplied
+    link already reaches.
     """
 
     pin: str
     point: str | None
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -285,10 +317,32 @@ class BuiltBranches:
     `kind` is "or" for parallel branches and "and" for contacts in series.
     `items` lists the branches of an `Or`, or the items of an `And`, in the
     order that the row writes them.
+
+    On an `Or`, `joins` and `leaves` have an entry for each line. The line
+    leaves the `Or` from the end of one branch. A wire joins the end of
+    each other branch to that end.
+
+    - `joins[line][branch]` is the id of the wire that joins the end of
+      that branch on that line, or None. It is None on the branch that the
+      line leaves from. It is None when the branch ends on a node that an
+      earlier branch ends on too. It is None when the branch is an `Or`
+      whose ends on that line are separate terminals, because a wire joins
+      each of them. That `Or` lists those wires. The wire can belong to the
+      `Or` around this one, when this `Or` ends a branch of it.
+    - `leaves[line]` is the index of the branch that the line leaves from.
+      The wire from that end to the next part is named on the next part's
+      pin (`BuiltPinAt.wire`). It is None when the `Or` around this one
+      joins that end, so that `joins` already names its wire. It is None
+      too when the line has no such end.
+
+    Both are empty on an `And`, and on an `Or` that the build could not
+    resolve.
     """
 
     kind: Literal["or", "and"]
     items: tuple[BuiltItem, ...]
+    joins: tuple[tuple[str | None, ...], ...] = ()
+    leaves: tuple[int | None, ...] = ()
 
 
 BuiltItem: TypeAlias = BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltLines | BuiltBranches

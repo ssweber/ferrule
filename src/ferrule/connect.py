@@ -172,7 +172,8 @@ class Connection:
     name a whole bank at each end, such as `TB1.P`. The build picks a
     terminal of the bank for the wire. The built part for that element
     lists the terminal. They are None at an end that is not a bank named
-    whole.
+    whole. `joins` is the `Or` whose branches an `"or"` connection joins.
+    It is None on every other connection.
     """
 
     kind: Kind
@@ -191,6 +192,7 @@ class Connection:
     row_or: int | None = None
     a_by: Element | None = None
     b_by: Element | None = None
+    joins: Or | None = None
 
 
 @dataclass(frozen=True)
@@ -306,6 +308,13 @@ class Collected:
     on a load runs on to all the load's Return pins, so when two lines of
     one load share a Return pin, each line lists it. A part that
     the pass could not resolve has no entry.
+    `branch_ends` maps the id of an `Or` and the index of one of its
+    branches to the nodes where that branch ends, a list for each line. A
+    line lists more than one node when the branch is an `Or` whose ends on
+    that line are separate terminals, which the `Or` around it joins. A
+    node is None on a line that the pass could not resolve.
+    `leaving` maps the id of an `Or` to the nodes that its lines leave from.
+    The wires that join the other ends of its branches end there.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -339,6 +348,8 @@ class Collected:
     limits: dict[int, float] = field(default_factory=dict)
     loops: list[Connection] = field(default_factory=list)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
+    branch_ends: dict[tuple[int, int], list[list[int | None]]] = field(default_factory=dict)
+    leaving: dict[int, set[int]] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     def dropped(self, rec: DeviceRec) -> bool:
@@ -440,6 +451,8 @@ class _Collector:
         # `jumpered` maps each end of an added jumper to its other ends.
         # `optional` lists the jumpers that each unset option would add.
         self.unlisted: list[AddedJumper] = []
+        # `listed` pairs each added jumper that a row lists with the jumper's connection.
+        self.listed: list[tuple[AddedJumper, Connection]] = []
         self.jumpered: dict[int, list[int]] = {}
         self.optional: dict[tuple[int, str], list[AddedJumper]] = {}
         self.mounted: dict[int, list[int]] = {}
@@ -599,6 +612,7 @@ class _Collector:
         fed: bool = False,
         element: Element | None = None,
         line: bool = False,
+        joins: Or | None = None,
     ) -> None:
         a_at, b_at = _at(a), _at(b)
         loop = a == b and a_at is not None and b_at is not None and a_at != b_at
@@ -623,6 +637,7 @@ class _Collector:
             row_or=self.row_or,
             a_by=_by(a),
             b_by=_by(b),
+            joins=joins,
         )
         # A wire between two terminals of one bank joins no points.
         (self.out.loops if loop else self.out.connections).append(made)
@@ -1192,10 +1207,13 @@ class _Collector:
         out = self.out
         branches: list[_Ends] = []
         bypasses: list[tuple[Element, _Ends, bool]] = []
-        for branch in item.branches:
+        for k, branch in enumerate(item.branches):
             start, landed = len(out.connections), len(out.lands)
             passed = len(out.passes)
             ends = self._ends(branch, lines)
+            out.branch_ends[id(item), k] = [
+                [None if end is None else int(end) for end in at] for at in ends
+            ]
             if (
                 len(out.lands) > landed
                 and not _any_dead(lines)
@@ -1319,6 +1337,8 @@ class _Collector:
                 if self._rank(first)[0] == 2:
                     to = other
             leaves.append(first)
+            if first is not None:
+                self.out.leaving.setdefault(id(item), set()).add(int(first))
             chains.append(chain)
         # The wires to one branch come before the wires to the next one.
         for pairs in zip_longest(*chains):
@@ -1329,7 +1349,7 @@ class _Collector:
                 if a is None or b is None:
                     self._unresolved((a, b))
                 else:
-                    self._connect("or", b, a, item.where)
+                    self._connect("or", b, a, item.where, joins=item)
         return leaves
 
     def _lines(self, group: Lines, lines: list[_Line], *, ends_row: bool = False) -> list[_Line]:
@@ -1561,11 +1581,26 @@ class _Collector:
         return node
 
     def _list_jumpers(self, rec: DeviceRec, part: Part, where: Where) -> None:
-        """List the jumpers on *part*'s pins that are not listed yet, with this row."""
+        """List the jumpers on *part*'s pins with the row at *where*.
+
+        A jumper is listed once. When several rows name its pins, it is
+        listed with the row that comes first in the file, so that its place
+        does not depend on the order of the rows.
+        """
         pins = {self.out.pin(rec, name) for name in part.pin_names}
         for added in [j for j in self.unlisted if j.a in pins or j.b in pins]:
             self.unlisted.remove(added)
+            before = len(self.out.connections)
             self._connect("jumper", added.a, added.b, where)
+            if len(self.out.connections) > before:
+                self.listed.append((added, self.out.connections[-1]))
+        for i, (added, made) in enumerate(self.listed):
+            if added.a not in pins and added.b not in pins:
+                continue
+            if (where.file, where.line) < (made.where.file, made.where.line):
+                moved = replace(made, where=where, sheet=self.sheet)
+                self.out.connections[self.out.connections.index(made)] = moved
+                self.listed[i] = (added, moved)
 
     def _fed_side(self, rec: DeviceRec, pole: tuple[Any, Any]) -> tuple[Any, Any]:
         """Return the pole with its fed side first: the side that a `.pin()` connects."""

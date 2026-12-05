@@ -190,7 +190,9 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
 
 
 def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
-    """Return what must not depend on order: points, wires, bonds, devices and finding codes.
+    """Return what must not depend on order: points, wires, bonds, devices and findings.
+
+    Each wire's id is listed with the file and line that ask for the wire.
 
     Each terminal that the build picked is written as its strip, because new
     picks follow the order of the rows. A wire of a chain is written with
@@ -202,6 +204,15 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
 
     def end(text: str) -> str:
         return picked.get(text, text)
+
+    def wire_id(text: str) -> tuple[object, str]:
+        # An id with a new terminal pick at an end is written with its ends in no order,
+        # because sorted ends can come in another order once the pick moves.
+        ends, _, n = text.partition("#")
+        a, _, b = ends.partition(">")
+        if a in picked or b in picked:
+            return frozenset((end(a), end(b))), n
+        return (a, b), n
 
     return {
         "points": sorted(
@@ -218,6 +229,7 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
             )
             for w in built.wires
         ),
+        "ids": Counter((wire_id(w.id), w.kind, w.point, w.file, w.line) for w in built.wires),
         "bonds": sorted((b.point, b.earth) for b in built.bonds),
         "links": sorted((x.device, x.pins, x.fitted) for x in built.links),
         "devices": [(d.tag, d.points) for d in built.devices],
@@ -533,6 +545,70 @@ def test_the_order_of_rows_and_declarations_changes_nothing(tmp_path: Path, text
 def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str, seed: int) -> None:
     forward, mixed = shuffled(tmp_path, text, seed)
     assert forward == mixed
+
+
+IDS_HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.device import Device
+from ferrule.parts import Contact, Jumper, Load, Return
+
+class Jumpered(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("3", "4"))
+    link = Jumper("A2", "3")
+
+P, N1 = Rail("P"), Rail("N1")
+"""
+
+# Each drawing and the ids of the wires whose ids it tests.
+IDS = {
+    # A row draws K:A2 to K:3 beside the jumper that the type fits there.
+    "jumper beside a wire": (
+        IDS_HEAD
+        + """\
+with Location("Main"):
+    K = Jumpered("K")
+    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1): load(K)
+    with power(K["A2"]):
+        with wire(K.contact): load(R1)
+""",
+        {("K:A2>K:3", "wire"), ("K:A2>K:3#2", "jumper")},
+    ),
+    # Each .pin() draws the wire between the two Return pins from its own relay.
+    "two pins that name each other": (
+        IDS_HEAD
+        + """\
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+R1.pin(Return, R2["A2"])
+R2.pin(Return, R1["A2"])
+with Sheet("S"):
+    with power(P, ret=N1): load(R1)
+    with power(P): load(R2)
+""",
+        {("R1:A2>R2:A2", "wire")},
+    ),
+}
+
+
+@pytest.mark.parametrize(("text", "ids"), IDS.values(), ids=IDS)
+def test_a_wire_id_is_the_same_in_any_order(
+    tmp_path: Path, text: str, ids: set[tuple[str, str]]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    lock = tmp_path / "none" / "ferrule.lock"
+    for project in (
+        ferrule.record(path),
+        reverse(ferrule.record(path)),
+        *(shuffle(ferrule.record(path), seed) for seed in (1, 2, 3)),
+    ):
+        built = ferrule.build(project, lock=lock)
+        assert ids <= {(w.id, w.kind) for w in built.wires}
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
