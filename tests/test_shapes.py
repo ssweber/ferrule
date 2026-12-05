@@ -2,31 +2,36 @@
 
 The generator combines a block's source, an item of a row, the item's
 place in the row's body and the number of lines. The named shapes below it
-are drawings that reviews of the layout found wrong. After them come
-drawings that `random_shapes.py` composes from a seed. The layout itself
-raises `Short` when it would draw a short. `oracle.py` compares each sheet
-with the points that the built project has the pins on. A drawing with an
-error finding must still lay out with no short and no false join, so that
-the user sees the findings on the sheet.
+are drawings that reviews of the layout found wrong. After them come the
+drawings of `pinned_shapes.py`, and drawings that Hypothesis composes from
+the grammar in `random_shapes.py`. The layout itself raises `Short` when it
+would draw a short. `oracle.py` compares each sheet with the points that
+the built project has the pins on. A drawing with an error finding must
+still lay out with no short, no false join and no false line, so that the
+user sees the findings on the sheet.
 
-The layout still draws some named shapes and seeds wrong. `CANNOT` and
-`CANNOT_SEEDS` list them, each as a strict xfail with its cause.
+The usual run lays out a fixed set of composed drawings. `make
+test-hypothesis` lays out many more, and other ones on each run. When it
+finds a drawing that fails, add the drawing to `SHAPES` under a name that
+says what is special about it.
 """
 
 from __future__ import annotations
 
 import itertools
 import re
+import tempfile
 from pathlib import Path
 
 import oracle
 import pytest
 import test_ladder as ladder
-from random_shapes import random_drawing
+from hypothesis import HealthCheck, given, settings
+from pinned_shapes import PINNED
+from random_shapes import drawings
 
 import ferrule
-from ferrule.board import Short
-from ferrule.layout import layout
+from ferrule.layout import SheetPlan, layout
 
 RAILS = """\
 from ferrule import *
@@ -540,6 +545,37 @@ SHAPES = {
         "        with wire(TB[1], Or(And(X2, Or(X3, LS3)), X7)) as Z1: ...\n"
         "    with power(Z1, ret=N1): load(R1)\n"
     ),
+    # The outer `Or` leaves the branch of the inner one out, so no join is on its terminals.
+    "an or of terminals in a bypassing branch": (
+        "    with power(P, ret=N1):\n        with wire(Or(LS1, Or(TB[1], TB[2])), LS3): load(R1)\n"
+    ),
+    "an or of terminal groups in a branch dropped for its line count": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1, Or(LS2, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)\n"
+    ),
+    "an or of terminals in an or of terminals in a bypassing branch": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(Or(LS1, Or(TB[1], Or(TB[2], TB[3]))), LS3): load(R1)\n"
+    ),
+    # Hypothesis found the drawings from here on.
+    # The stub from TB[1] is the only line at its join, and no line goes on from the join.
+    "one stub at a join, then a name on its point and a part of three lines": (
+        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(Or(And(Or(X1, And(LS2, LS3)), TB[1]), CB1), X1, CB2) as Z1: ...\n"
+        "    with power(Z1, ret=N1): load(R2)\n"
+    ),
+    # The row brings one line and its block has three. The other two lines drop from the
+    # rails, and the three terminals of the first body item start on those rails too.
+    "a row of one line in a block of three, then a row of three terminals": (
+        "    with power(L1, L2, L3):\n        with wire(CB1) as T1: ...\n"
+        "    with power(T1):\n        load(MTR1)\n"
+        "    with power(T1):\n"
+        "        with wire(LS1):\n"
+        "            with wire(TB[1, 2, 3]) as Z2: ...\n"
+        "            load(MTR2)\n"
+        "    with power(Z2): load(MTR3)\n"
+    ),
 }
 
 
@@ -547,93 +583,38 @@ class Pieces(AssertionError):
     """A wire of the build is drawn as runs that do not touch."""
 
 
-# Why the layout draws a drawing wrong, with the error that the test sees. Design §5 lists
-# these causes among the known issues.
-CAUSES: dict[str, tuple[str, type[BaseException]]] = {
-    "join": (
-        "_or starts the join of each line at the track of the first branch that it draws. When"
-        " that branch ends on another point, the join and the line that leaves it touch the"
-        " branch's out pin.",
-        Short,
-    ),
-    "names after a part": (
-        "Every branch of the or starts at a name, and a part comes before the or. The first"
-        " branch starts on the part's pin.",
-        Short,
-    ),
-    "name in a header": (
-        "A line that starts at a name inside a header has no room of its own. The layout puts"
-        " it where a line of another point is.",
-        Short,
-    ),
-    "columns": (
-        "The layout cannot order its columns. _Xs calls itself until Python raises"
-        " RecursionError. The drawing has names inside headers.",
-        RecursionError,
-    ),
-    "name twice": (
-        "A name appears more than once in one header. The layout puts one wire of the build on"
-        " two runs that do not touch. The cause in the layout is not yet known.",
-        Pieces,
-    ),
-}
-
-# The shapes that the layout draws wrong, by cause. Those in the first group have an error finding.
-CANNOT = {
-    "an or of a name and a three-pole part, on one line": "join",
-    "an or of a name and a three-pole part, on three lines": "join",
-    "an or of a name and a three-pole part, on three lines, named": "join",
-    "an or of a name of three points and an and of one-line parts": "join",
-    "an or of a name of one point and a three-pole part, from a name of three points": "join",
-} | {
-    # These have no error finding.
-    "an or of names after a terminal": "names after a part",
-    "an or of an and of names and a name, after a terminal": "names after a part",
-}
-
-# How many seeded drawings the test lays out. `devtools/fuzz_layout.py` runs more.
-SEEDS = 150
-
-# The seeded drawings that the layout draws wrong, by cause. The test lays out each of them,
-# beyond `SEEDS` too. Those in the first group have an error finding.
-CANNOT_SEEDS = {
-    11: "columns",
-    13: "name in a header",
-    61: "name in a header",
-    81: "name in a header",
-    112: "columns",
-    144: "join",
-} | {
-    # These have no error finding.
-    180: "names after a part",
-    352: "names after a part",
-    640: "names after a part",
-    274: "name twice",
-    349: "name twice",
-    361: "name twice",
-    529: "name twice",
-    716: "name twice",
-    865: "name twice",
-    905: "name twice",
-}
-
-
-def _cannot(cause: str | None) -> list[pytest.MarkDecorator]:
-    """Return the strict xfail mark for *cause*, or no mark when *cause* is None."""
-    if cause is None:
-        return []
-    reason, error = CAUSES[cause]
-    return [pytest.mark.xfail(strict=True, raises=error, reason=reason)]
+# The shapes that the layout draws wrong: the name of each, with the reason and the error that
+# the test sees. Each is a strict xfail and needs a known-issues entry in design §5.
+CANNOT: dict[str, tuple[str, type[BaseException]]] = {}
 
 
 def _cases() -> list[object]:
     cases: list[object] = []
-    for name, text in {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}}.items():
-        cases.append(pytest.param(text, id=name, marks=_cannot(CANNOT.get(name))))
-    for seed in sorted({*range(SEEDS), *CANNOT_SEEDS}):
-        marks = _cannot(CANNOT_SEEDS.get(seed))
-        cases.append(pytest.param(random_drawing(seed), id=f"seed {seed}", marks=marks))
+    texts = {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}, **PINNED}
+    for name, text in texts.items():
+        marks = []
+        if name in CANNOT:
+            reason, error = CANNOT[name]
+            marks = [pytest.mark.xfail(strict=True, raises=error, reason=reason)]
+        cases.append(pytest.param(text, id=name, marks=marks))
     return cases
+
+
+def false_lines(plan: SheetPlan) -> list[tuple[str | None, tuple[float, float]]]:
+    """Return the point and the loose end of each numbered line of *plan* that no wire makes.
+
+    A line shows a wire number when it is part of a wire, or when it joins
+    two places of one point, such as a name and a join. A numbered line of
+    no wire that ends in the air shows a wire that the build does not have.
+    """
+    loose = set(ladder.loose_ends(plan))
+    return [
+        (piece.point, end)
+        for piece in plan.wires
+        if piece.number and piece.wire is None
+        for end in (piece.points[0], piece.points[-1])
+        if (piece.point, end) in loose
+    ]
 
 
 def check(path: Path) -> None:
@@ -649,7 +630,11 @@ def check(path: Path) -> None:
         # With an error finding, the build leaves some pins open, and no line reaches them.
         found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
         assert found == [], plan.number
+        assert false_lines(plan) == [], plan.number
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
+    for wire, lines in ladder.pieces(built).items():
+        if not ladder.one_piece(lines):
+            raise Pieces(f"{wire} is drawn in more than one piece")
     if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)
@@ -657,9 +642,6 @@ def check(path: Path) -> None:
     ladder.test_no_text_covers_another_text_or_another_part(probe)
     ladder.test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(probe)
     ladder.test_a_level_line_hops_over_each_upright_line_that_it_crosses(probe)
-    for wire, lines in ladder.pieces(built).items():
-        if not ladder.one_piece(lines):
-            raise Pieces(f"{wire} is drawn in more than one piece")
 
 
 @pytest.mark.parametrize("text", _cases())
@@ -669,6 +651,46 @@ def test_the_shape_lays_out_with_no_short_no_false_join_and_no_loose_end(
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     check(path)
+
+
+def check_text(text: str) -> None:
+    """Write *text* as a drawing file in a folder of its own, and check its sheets."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "panel.py"
+        path.write_text(text, encoding="utf-8")
+        check(path)
+
+
+# How many composed drawings the usual run lays out. They are the same on every run.
+BOUNDED = 150
+# How many `make test-hypothesis` lays out.
+MANY = 2000
+# A composed drawing takes long to make, and that is no fault of the strategy.
+SLOW = [HealthCheck.too_slow, HealthCheck.data_too_large]
+
+
+def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_line() -> None:
+    # Hypothesis's pytest plugin puts the `hypothesis` marker on every test that `given`
+    # decorates, and the usual run leaves that marker out. So `given` decorates a function
+    # inside this test.
+    @settings(
+        max_examples=BOUNDED,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=SLOW,
+    )
+    @given(drawings())
+    def run(text: str) -> None:
+        check_text(text)
+
+    run()
+
+
+@settings(max_examples=MANY, deadline=None, suppress_health_check=SLOW)
+@given(drawings())
+def test_every_composed_drawing_lays_out_with_no_short_and_no_false_line(text: str) -> None:
+    check_text(text)
 
 
 def test_the_generator_makes_a_few_hundred_drawings() -> None:

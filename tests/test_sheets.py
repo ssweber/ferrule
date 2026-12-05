@@ -1564,3 +1564,149 @@ def test_a_type_that_draws_a_device_some_other_way_is_refused() -> None:
 
         class Odd(Device):
             drawn_as = "blocks"  # ty: ignore[invalid-assignment]
+
+
+JOINS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
+    CB2 = Breaker("CB2", poles=3)
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    TB = Strip("TB", [Terminals(4, wires=4)])
+with Sheet("S"):
+"""
+
+
+def ors(built: BuiltProject) -> list[BuiltBranches]:
+    """Return every `Or` of the wire headers of *built*, each before the `Or`s inside it."""
+    found: list[BuiltBranches] = []
+
+    def item(each: BuiltItem) -> None:
+        if isinstance(each, BuiltBranches):
+            if each.kind == "or":
+                found.append(each)
+            for inner in each.items:
+                item(inner)
+
+    def body(block: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        if isinstance(block, BuiltRow):
+            for each in block.items:
+                item(each)
+        if not isinstance(block, BuiltEnd):
+            for child in block.body:
+                body(child)
+
+    for sheet in built.sheets:
+        for block in sheet.blocks:
+            body(block)
+    return found
+
+
+def test_an_or_names_the_point_that_each_line_leaves_it_on(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        JOINS
+        + """\
+    with power(P, ret=N1):
+        with wire(Or(LS1, LS2), LS3): load(R1)
+""",
+        "panel.py",
+    )
+    (found,) = ors(built)
+    # The line leaves from the end of the first branch, and LS3's first pin is on that point.
+    assert found.leaves == (0,)
+    assert found.points == ("LS1:2",)
+    row = built.sheets[0].blocks[0].body[0]
+    assert isinstance(row, BuiltRow)
+    after = row.items[1]
+    assert isinstance(after, BuiltPartRef)
+    assert after.pins[0][0].point == "LS1:2"
+
+
+def test_an_or_inside_a_branch_names_the_point_of_the_or_that_joins_its_terminals(
+    tmp_path: Path,
+) -> None:
+    _, built = build_text(
+        tmp_path,
+        JOINS
+        + """\
+    with power(P, ret=N1):
+        with wire(Or(LS1, And(LS2, Or(TB[1], TB[2]))), LS3): load(R1)
+""",
+        "panel.py",
+    )
+    outer, inner = ors(built)
+    # The inner Or ends on separate terminals, so the outer Or joins each of them.
+    assert inner.leaves == (None,)
+    assert inner.joins == (("TB:1>LS1:2", "TB:2>LS1:2"),)
+    assert outer.points == inner.points == ("LS1:2",)
+
+
+def test_an_or_names_no_point_for_a_line_that_only_a_left_out_branch_brings(
+    tmp_path: Path,
+) -> None:
+    _, built = build_text(
+        tmp_path,
+        JOINS
+        + """\
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(Or(X2, CB2)): load(R1)
+""",
+        "panel.py",
+    )
+    assert "line-count" in {f.code for f in built.findings}
+    (found,) = ors(built)
+    # The build leaves the breaker's three lines out of the join. `points` has an entry for
+    # each line of `joins`, and the build joins no end on lines two and three.
+    assert len(found.joins) == 3
+    assert found.points == ("LS2:2", None, None)
+    assert json.dumps(built.as_dict())
+
+
+def test_an_or_inside_a_bypassing_branch_names_no_point(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        JOINS
+        + """\
+    with power(P, ret=N1):
+        with wire(Or(LS1, Or(TB[1], TB[2])), LS3): load(R1)
+""",
+        "panel.py",
+    )
+    assert "bypassed" in {f.code for f in built.findings}
+    outer, inner = ors(built)
+    # The outer Or leaves the branch of terminals out, so no join of the build is on them.
+    assert outer.points == ("LS1:2",)
+    assert inner.points == (None,)
+
+
+def test_an_or_inside_a_branch_dropped_for_its_line_count_names_no_point(tmp_path: Path) -> None:
+    _, built = build_text(
+        tmp_path,
+        """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    CB3 = Breaker("CB3", poles=3)
+    R1 = ControlRelay("R1").unused("contact")
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1, Or(LS2, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)
+""",
+        "panel.py",
+    )
+    assert "line-count" in {f.code for f in built.findings}
+    outer, inner = ors(built)
+    # The outer Or keeps only its branch of one line, so it joins none of the terminals.
+    assert outer.points == ("LS2:2", None, None)
+    assert inner.points == (None, None, None)

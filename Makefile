@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := default
 
-.PHONY: default install lint test upgrade build
+.PHONY: default install lint test test-hypothesis upgrade build
 
 default: install lint test
 
@@ -15,6 +15,10 @@ lint:
 
 test:
 	uv run pytest
+
+# Lay out many drawings that Hypothesis composes. `make test` leaves this run out.
+test-hypothesis:
+	uv run pytest -m hypothesis
 
 upgrade:
 	uv lock --upgrade

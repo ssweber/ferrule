@@ -222,8 +222,9 @@ class Drawing:
                 self.ors.append(id(item))
                 branches = tuple(self.item(branch) for branch in item.branches)
                 joins, leaves = self.or_wires(item)
+                points = tuple(self.join_point(i) for i in range(len(joins)))
                 self.ors.pop()
-                return BuiltBranches("or", branches, joins, leaves)
+                return BuiltBranches("or", branches, joins, leaves, points)
             case And():
                 return BuiltBranches("and", tuple(self.item(each) for each in item.items))
             case Rail() | Point() | Element():
@@ -336,6 +337,16 @@ class Drawing:
             joins.append(tuple(wires))
             leaves.append(leave)
         return tuple(joins), tuple(leaves)
+
+    def join_point(self, line: int) -> str | None:
+        """Return the id of the point that *line* of the innermost `Or` in `ors` joins on, or None.
+
+        The collector states the node (`Collected.meets`). It is None when
+        the build joins no end on the line.
+        """
+        meets = self.model.collected.meets.get(self.ors[-1], [])
+        node = meets[line] if line < len(meets) else None
+        return self.point_id(node) if node is not None else None
 
     def join_wire(self, node: int) -> str | None:
         """Return the id of the wire that joins *node*, at the end of a branch, to an `Or` around it."""

@@ -5,13 +5,18 @@ against those labels. This check reads where the lines are and which point
 the built project has each pin on. It also reads the point of each rail's
 name and of each mark at the end of a line: an arrow to or from another
 sheet, or the terminal that ends a Return pin. It groups the lines that
-touch, and reports four kinds of problem:
+touch, and reports five kinds of problem:
 
 - "join": a group of lines touches pins, rail names or marks of two points;
 - "label": a line's label differs from the point of the pins, rail names
   and marks that its group touches;
 - "open": a line touches a pin that the build left on no point;
-- "loose": no line touches a pin that a row draws a wire to.
+- "loose": no line touches a pin that a row draws a wire to;
+- "false": a line is on no point of the build, or it names a wire that the
+  build does not have or has on another point.
+
+A drawing with an error finding may have a "loose" pin, because the build
+leaves some pins open. It may have none of the other problems.
 """
 
 from __future__ import annotations
@@ -99,6 +104,18 @@ def problems(built: BuiltProject, plan: SheetPlan) -> list[tuple[str, str]]:
     truth: dict[int, set[str]] = {}
     where: dict[int, set[str]] = {}
     found: list[tuple[str, str]] = []
+    points = {p.id for p in built.points}
+    wires = {w.id: w.point for w in built.wires}
+    for line in lines:
+        at = f"from {line.points[0]} to {line.points[-1]}"
+        if line.point not in points:
+            found.append(("false", f"the line {at} is on {line.point}, no point of the build"))
+        if line.wire is not None and line.wire not in wires:
+            found.append(("false", f"the line {at} names {line.wire}, no wire of the build"))
+        elif line.wire is not None and wires[line.wire] != line.point:
+            found.append(
+                ("false", f"the line {at} of {line.wire} is on {line.point}, not on its point")
+            )
     for part in plan.parts:
         sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
         known = pin_points(part.ref, id(part.ref) in ends)
