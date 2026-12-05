@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import tomllib
 from importlib.resources import files
 from pathlib import Path
@@ -19,8 +20,9 @@ from ferrule.data import (
     problems,
     ratings,
     tolerance,
+    volts_row,
 )
-from ferrule.quantities import Amps, Watts
+from ferrule.quantities import Amps, Voltage, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -97,6 +99,12 @@ BROKEN = [
     (SOURCE + TABLE.replace("output_max_per_point", "coil_draw").replace('"A"', '"s"'), "write coil_draw in A, mA, W, mW or VA, not s"),
     (SOURCE + TABLE.replace('["P1", "output_max_per_point", 0.1, "A", "sheet"]', '["P1", "output_inrush_max", 150, "ms", "sheet"], ["P1", "output_inrush_time", 10, "ms", "sheet"]'), "write output_inrush_max in A or mA, not ms"),
     (SOURCE + TABLE.replace('["P1", "output_max_per_point", 0.1, "A", "sheet"]', '["P1", "output_inrush_max", 150, "mA", "sheet"], ["P1", "output_inrush_time", 10, "mA", "sheet"]'), "write output_inrush_time in s or ms, not mA"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_volts"), "write coil_volts in VDC or VAC, not A"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('"A"', '"vdc"'), "the unit of coil_volts is not one of"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_draw").replace('"A"', '"VDC"'), "write coil_draw in A, mA, W, mW or VA, not VDC"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', '0, "VDC"'), "write coil_volts as a voltage above 0"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', '-24, "VDC"'), "write coil_volts as a voltage above 0"),
+    (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', 'inf, "VAC"'), "write coil_volts as a voltage above 0"),
 ]  # fmt: skip
 
 
@@ -182,8 +190,28 @@ def test_a_draw_row_takes_a_current_or_a_power(unit: str, unit_fits: bool) -> No
     assert (problems(tomllib.loads(SOURCE + table)) == []) == unit_fits
 
 
+@pytest.mark.parametrize(
+    ("unit", "unit_fits"), [("VDC", True), ("VAC", True), ("A", False), ("mW", False)]
+)
+def test_a_volts_row_takes_a_dc_or_an_ac_voltage(unit: str, unit_fits: bool) -> None:
+    table = TABLE.replace("output_max_per_point", "coil_volts").replace('"A"', f'"{unit}"')
+    assert (problems(tomllib.loads(SOURCE + table)) == []) == unit_fits
+
+
+def test_a_vac_volts_row_reads_as_an_ac_voltage(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No data file holds a VAC row yet, so part number X-1 gets one here.
+    source = Source("Maker", "Sheet", "1", "2026-12-04", url="https://example.com")
+    rows = {**ferrule.data._ratings(), "X-1": (Rating("coil_volts", 120, "VAC", source),)}
+    monkeypatch.setattr(ferrule.data, "_ratings", lambda: rows)
+    # A cache of its own, so that the real cache never holds X-1.
+    monkeypatch.setattr(ferrule.data, "_typed", functools.cache(ferrule.data._typed.__wrapped__))
+    assert volts_row("X-1", "coil") == Voltage(120, 120, ac=True, dc=False)
+
+
 def test_rows_read_as_the_quantity_that_a_calculation_reads() -> None:
     assert draw_row("RS4N-DE", "coil") == Watts(0.2)
+    assert volts_row("RS4N-DE", "coil") == Voltage(24, 24, ac=False, dc=True)
+    assert volts_row("C0-10DD2E-D", "logic") is None
     assert draw_row("C0-10DD2E-D", "logic") == Amps(0.12)
     assert draw_row("C0-10DD2E-D", "coil") is None
     found = max_row("C0-10DD2E-D", "output_max_per_point")
@@ -202,6 +230,8 @@ def test_rows_read_as_the_quantity_that_a_calculation_reads() -> None:
         (200, "mW", 0.2, "W"),
         (1.5, "W", 1.5, "W"),
         (7, "VA", 7, "VA"),
+        (24, "VDC", 24, "VDC"),
+        (120, "VAC", 120, "VAC"),
     ],
 )
 def test_a_rating_reads_in_its_base_unit(
@@ -211,22 +241,24 @@ def test_a_rating_reads_in_its_base_unit(
     assert (rating.base, rating.base_unit) == (base, base_unit)
 
 
-def test_the_rs4n_de_coil_draw_reads_from_the_rb105_de_section() -> None:
-    (row,) = ratings("RS4N-DE")
-    assert (row.name, row.value, row.unit, row.base, row.base_unit) == (
+def test_the_rs4n_de_coil_rows_read_from_the_rb105_de_section() -> None:
+    draw, volts = ratings("RS4N-DE")
+    assert (draw.name, draw.value, draw.unit, draw.base, draw.base_unit) == (
         "coil_draw",
         200,
         "mW",
         0.2,
         "W",
     )
-    assert row.source == Source(
+    assert (volts.name, volts.value, volts.unit) == ("coil_volts", 24, "VDC")
+    rb105 = Source(
         publisher="AutomationDirect",
         title="Relays and Timers",
         page="PDF page 3, RB105-DE Card Relay Specifications",
         retrieved="2026-12-04",
         url="https://cdn.automationdirect.com/static/specs/emcardrelays.pdf",
     )
+    assert draw.source == volts.source == rb105
 
 
 def test_tumbler_shows_each_rating_with_its_source() -> None:
@@ -235,6 +267,7 @@ def test_tumbler_shows_each_rating_with_its_source() -> None:
         (d.tag, r.name): (r.value, r.unit, r.source.cite) for d in built.devices for r in d.ratings
     }
     sheet = "AutomationDirect, CLICK PLCs"
+    rb105 = "AutomationDirect, Relays and Timers, PDF page 3, RB105-DE Card Relay Specifications"
     assert shown == {
         ("PLC1", "output_max_per_point"): (0.1, "A", f"{sheet}, tCLP-97"),
         ("PLC1", "output_max_per_common"): (0.6, "A", f"{sheet}, tCLP-97"),
@@ -242,11 +275,8 @@ def test_tumbler_shows_each_rating_with_its_source() -> None:
         ("PLC1", "output_inrush_time"): (10, "ms", f"{sheet}, tCLP-97"),
         ("PLC1", "logic_draw"): (120, "mA", f"{sheet}, tCLP-19"),
         ("AI2", "logic_draw"): (25, "mA", f"{sheet}, tCLP-20"),
-        ("R5-8", "coil_draw"): (
-            200,
-            "mW",
-            "AutomationDirect, Relays and Timers, PDF page 3, RB105-DE Card Relay Specifications",
-        ),
+        ("R5-8", "coil_draw"): (200, "mW", rb105),
+        ("R5-8", "coil_volts"): (24, "VDC", rb105),
     }
     plc1 = next(d for d in built.as_dict()["devices"] if d["tag"] == "PLC1")
     assert plc1["ratings"][0]["source"] == {

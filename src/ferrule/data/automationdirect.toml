@@ -41,6 +41,9 @@ url = "https://cdn.automationdirect.com/static/specs/emcardrelays.pdf"
 # the module's replacement relay. Sam ruled on 2026-12-04 that the RS4N-DE
 # coil_draw is the RB105-DE's operating coil power at 24 VDC. It leaves out
 # the current of the module's LED.
+# coil_volts is the voltage that each coil of the part is built for. Sam
+# ruled on 2026-12-04 that the RS4N-DE coil_volts is the RB105-DE's coil
+# voltage, 24 VDC, from the same section.
 [ratings]
 columns = ["part", "rating", "value", "unit", "source"]
 rows = [
@@ -51,4 +54,5 @@ rows = [
     ["C0-10DD2E-D", "logic_draw", 120, "mA", "click-tclp-19"],
     ["C0-04THM", "logic_draw", 25, "mA", "click-tclp-20"],
     ["RS4N-DE", "coil_draw", 200, "mW", "relays-rb105-de"],
+    ["RS4N-DE", "coil_volts", 24, "VDC", "relays-rb105-de"],
 ]

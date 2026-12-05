@@ -519,6 +519,17 @@ class Device:
             contactor=cls.contactor,
             catalog=cls.__module__.startswith("ferrule.hardware"),
             values=_values(self, parts, at, buses),
+            volts_keywords={
+                part: name
+                for name, (kind, *on) in cls.takes.items()
+                if kind == "volts"
+                for part in on
+            },
+            unread=frozenset(
+                name
+                for name, (kind, *_) in cls.takes.items()
+                if kind == "volts" and isinstance(self._read.get(name), Wrong)
+            ),
             bus=_bus_power(self, buses, hosts, at),
         )
         self._rec = rec

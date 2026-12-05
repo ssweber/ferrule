@@ -13,6 +13,7 @@ from test_resolve import reverse
 
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
+from ferrule.findings import Finding
 from ferrule.quantities import (
     Ambiguous,
     Amps,
@@ -1281,6 +1282,154 @@ def test_the_order_of_rows_and_declarations_changes_no_voltage(tmp_path: Path) -
     assert load(forward, "R9").amps == pytest.approx(0.25)
 
 
+# ── A voltage from a data row ───────────────────────────────────────────
+
+# The RS4N-DE's coil_volts row gives 24 VDC. Each coil n lands on terminal 4+n, with its return on n.
+LINE_120 = 'L, N = Rail.supply("L", neutral="N", volts="120vac")'
+# A type whose volts= describes coil[1] only.
+RELAYS = 'class Relays(RelayModule):\n    takes = {"volts": ("volts", "coil[1]")}'
+# A type with no keyword for the coil voltage.
+BARE = "class Bare(RelayModule):\n    takes = {}"
+ROW_SAYS = "the coil_volts row of RS4N-DE says that R5.coil[{n}] is built for 24 VDC, "
+
+
+def coil_mismatches(built: BuiltProject) -> list[tuple[int, str, str]]:
+    """Return each `volts-mismatch` of a coil of R5, as `mismatches()` does."""
+    return [m for m in mismatches(built) if "R5.coil[" in m[1]]
+
+
+def caret(found: Finding) -> tuple[int, str]:
+    """Return the line of *found*'s first site and the text that its caret underlines."""
+    frame = found.frames[0]
+    assert frame.caret is not None
+    row, col, length = frame.caret
+    return frame.where.line, frame.lines[row][col : col + length]
+
+
+def with_type(text: str, cls: str) -> str:
+    """Return the drawing *text* with the class *cls* declared before Main."""
+    return text.replace("with MAIN:", f"{cls}\nwith MAIN:")
+
+
+@pytest.mark.parametrize("volts", ["", ', volts="24vdc"'], ids=["row", "drawing"])
+def test_a_relay_module_coil_on_24vdc_is_clean(tmp_path: Path, volts: str) -> None:
+    # Writing the row's own voltage changes nothing, so the row only saves typing.
+    devices = f'{DC}\nR5 = RelayModule("R5", part="RS4N-DE"{volts})'
+    built = build(tmp_path, panel(devices, "with power(DC_24V, ret=DC_0V): load(R5.coil[1])"))
+    assert next(x for x in built.loads if x.device == "R5" and x.part == "coil[1]").volts == dc(24)
+    assert mismatches(built) == []
+
+
+@pytest.mark.parametrize(
+    ("rails", "supply", "sheet", "across"),
+    [
+        (RAILS, AC, "with power(AC_A, ret=AC_B): load(R5.coil[1])", "24 VAC from T1"),
+        (LINE_120, "", "with power(L, ret=N): load(R5.coil[1])", "120 VAC from L and N"),
+    ],
+    ids=["24vac", "120vac"],
+)
+def test_a_relay_module_coil_on_ac_is_a_volts_mismatch_at_its_part(
+    tmp_path: Path, rails: str, supply: str, sheet: str, across: str
+) -> None:
+    devices = f'{supply}\nR5 = RelayModule("R5", part="RS4N-DE")'
+    built = build(tmp_path, panel(devices, sheet, rails))
+    line = 6 + len(f"{supply}\n".splitlines())
+    assert mismatches(built) == [
+        (
+            line,
+            ROW_SAYS.format(n=1) + f"but R5.coil[1] is wired across {across}",
+            "wire R5.coil[1] across 24 VDC, or state the voltage that R5.coil[1] is built for "
+            "with volts=",
+        )
+    ]
+    (found,) = [f for f in built.findings if f.code == "volts-mismatch"]
+    assert found.level == "error"
+    assert caret(found) == (line, 'part="RS4N-DE"')
+
+
+ON_AC = "with power(AC_A, ret=AC_B):\n    load(R5.coil[1])\n    load(R5.coil[2])"
+
+
+@pytest.mark.parametrize(
+    ("volts", "found"),
+    [
+        # volts= describes all four coils. Its 24 VAC replaces the row's 24 VDC and holds 24 VAC.
+        ("24vac", []),
+        # The drawing's 24 VDC is reported at volts= on line 8, once for each coil, and the row adds nothing.
+        (
+            "24vdc",
+            [
+                (
+                    8,
+                    f"R5.coil[{n}] is built for 24 VDC but is wired across 24 VAC from T1",
+                    f'change volts= to "24vac", or wire R5.coil[{n}] across 24 VDC',
+                )
+                for n in (1, 2)
+            ],
+        ),
+    ],
+)
+def test_a_voltage_that_the_drawing_states_for_all_four_coils_replaces_the_data_row(
+    tmp_path: Path, volts: str, found: list[tuple[int, str, str]]
+) -> None:
+    devices = f'{AC}\nR5 = RelayModule("R5", part="RS4N-DE", volts="{volts}")'
+    built = build(tmp_path, panel(devices, ON_AC))
+    assert coil_mismatches(built) == found
+
+
+def test_one_coil_on_24vac_with_a_24vdc_drawing_voltage_is_one_finding(tmp_path: Path) -> None:
+    devices = f'{AC}\nR5 = RelayModule("R5", part="RS4N-DE", volts="24vdc")'
+    built = build(tmp_path, panel(devices, "with power(AC_A, ret=AC_B): load(R5.coil[1])"))
+    (found,) = [f for f in built.findings if f.code == "volts-mismatch"]
+    assert caret(found) == (8, 'volts="24vdc"')
+
+
+@pytest.mark.parametrize(
+    ("tolerance", "found"),
+    [
+        ("", ["R5.coil[1] is built for 26 VDC but is wired across 24 VDC from PWS1"]),
+        (", tolerance=0.1", []),
+    ],
+    ids=["exact", "within-tolerance"],
+)
+def test_a_tolerance_on_a_relay_module_describes_its_coils(
+    tmp_path: Path, tolerance: str, found: list[str]
+) -> None:
+    devices = f'{DC}\nR5 = RelayModule("R5", part="RS4N-DE", volts="26vdc"{tolerance})'
+    built = build(tmp_path, panel(devices, "with power(DC_24V, ret=DC_0V): load(R5.coil[1])"))
+    assert [m for _, m, _ in coil_mismatches(built)] == found
+
+
+def test_a_volts_that_does_not_parse_leaves_the_data_row_unread(tmp_path: Path) -> None:
+    devices = f'{AC}\nR5 = RelayModule("R5", part="RS4N-DE", volts="24vxc")'
+    built = build(tmp_path, panel(devices, "with power(AC_A, ret=AC_B): load(R5.coil[1])"))
+    assert [f.code for f in built.findings if f.code in ("rating-value", "volts-mismatch")] == [
+        "rating-value"
+    ]
+
+
+def test_the_data_row_still_holds_a_coil_that_the_drawing_states_no_voltage_for(
+    tmp_path: Path,
+) -> None:
+    # volts= describes coil[1] only, so coil[2] keeps the row's 24 VDC.
+    devices = f'{AC}\nR5 = Relays("R5", part="RS4N-DE", volts="24vac")'
+    built = build(tmp_path, with_type(panel(devices, ON_AC), RELAYS))
+    assert [m for _, m, _ in coil_mismatches(built)] == [
+        ROW_SAYS.format(n=2) + "but R5.coil[2] is wired across 24 VAC from T1"
+    ]
+
+
+def test_a_row_mismatch_on_a_type_with_no_voltage_keyword_offers_another_part(
+    tmp_path: Path,
+) -> None:
+    devices = f'{AC}\nR5 = Bare("R5", part="RS4N-DE")'
+    text = panel(devices, "with power(AC_A, ret=AC_B): load(R5.coil[1])")
+    built = build(tmp_path, with_type(text, BARE))
+    assert [h for _, _, h in coil_mismatches(built)] == [
+        "wire R5.coil[1] across 24 VDC, or use a part that is built for 24 VAC"
+    ]
+
+
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
@@ -1303,4 +1452,7 @@ def test_tumbler_shows_the_voltage_of_each_supply_on_its_points() -> None:
         "HMI1": "24 VDC",
         "SV1": "None",
     }
+    # Each relay coil of R5-8 is on the 24 VDC that its coil_volts row gives.
+    relays = [str(x.volts) for x in built.loads if x.device == "R5-8"]
+    assert relays == ["24 VDC"] * 4
     assert mismatches(built) == []
