@@ -99,6 +99,7 @@ from ferrule.terminals import Picks, pick
 
 if TYPE_CHECKING:
     from ferrule.capacity import GroupCurrents
+    from ferrule.protection import Protection
     from ferrule.totals import SupplyTotal
     from ferrule.volts import Voltages
 
@@ -359,6 +360,8 @@ class Model:
     `currents` holds the groups and their currents that
     `capacity.group_currents()` works out, in the same way. `totals` holds
     the supply totals that `totals.supply_totals()` works out, in the same way.
+    `protections` holds the protective parts that `protection.protections()`
+    works out, in the same way.
     """
 
     project: RecordedProject
@@ -389,6 +392,7 @@ class Model:
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
     totals: list[SupplyTotal] | None = None
+    protections: list[Protection] | None = None
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""
@@ -458,6 +462,23 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     return (c.a in collected.earth and supply_pin(c.b)) or (
         c.b in collected.earth and supply_pin(c.a)
     )
+
+
+def lock_pin(project: RecordedProject, key: str) -> tuple[str, str, DeviceRec | None]:
+    """Return the tag and the pin's name in a lock key such as "LS3:C", and the device with that tag.
+
+    The device is None when no device has the tag.
+    """
+    tag, _, name = key.rpartition(":")
+    return tag, name, next((d for d in project.devices if d.tag == tag), None)
+
+
+def lock_node(project: RecordedProject, col: Collected, key: str) -> int | None:
+    """Return the node of the pin that a lock key names, or None when no device declares that pin."""
+    _, name, rec = lock_pin(project, key)
+    if rec is None or name not in rec.pins:
+        return None
+    return col.pin(rec, name)
 
 
 def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
@@ -583,7 +604,7 @@ class _Resolver:
             connected=connected,
             wired=wired,
             unresolved=self.unresolved,
-            lock_nodes={key: self._lock_node(key) for key in self.lock.numbers},
+            lock_nodes={key: lock_node(self.project, self.col, key) for key in self.lock.numbers},
             unused=unused,
         )
         model.joined = self.joined
@@ -1727,7 +1748,7 @@ class _Resolver:
             hits = [
                 (key, number)
                 for key, number in self.lock.numbers.items()
-                if wired and self._lock_node(key) in nodes
+                if wired and lock_node(self.project, self.col, key) in nodes
             ]
             points.append(
                 ModelPoint(
@@ -1795,13 +1816,6 @@ class _Resolver:
                     gone = self.lost.get(id(decl), set()) if decl is not None else set()
                     links.append(ModelLink(rec.tag, (a, b), on, decl, bool({a, b} & gone)))
         return links
-
-    def _lock_node(self, key: str) -> int | None:
-        tag, _, name = key.rpartition(":")
-        rec = next((d for d in self.project.devices if d.tag == tag), None)
-        if rec is None or name not in rec.pins:
-            return None
-        return self.col.pin(rec, name)
 
 
 _Ends = frozenset[tuple[int, str | None]]

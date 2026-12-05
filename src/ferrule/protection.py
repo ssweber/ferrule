@@ -1,0 +1,234 @@
+"""Work out what protects each point, what each protective part carries, and the wire it allows.
+
+A protective part is a Through part that its type marks `protects=True`,
+such as the poles of a `Breaker` or the path of a `Fuse` (design §7,
+"Protection"):
+
+- A pole's load side is the side where a row leaves the pole, as the
+  capacity walk reads it (capacity.py). A pole that no row passes has no
+  load side, so it protects nothing and carries nothing.
+- The part protects the point on the load side of each pole, and each point
+  that the walk reaches from there before it crosses another protective
+  part. The walk follows wires, terminals, jumpers and the poles of Through
+  parts, open or closed. It goes downstream only, and it never enters a
+  point that a rail or a supply output is on. So a breaker that feeds a
+  transformer's primary does not protect the wires of its secondary.
+- Each pole carries the loads that the walk reaches from its load side,
+  past any protective part further down, as an output of a group does.
+  Every load counts as on at once.
+- The rating is the part's stated rating in amps, from the keyword that the
+  type maps to the part, such as `amps=`, or from the part's `rating=`.
+
+The gauge of the wires on a point comes from the lock's `[gauges]` table,
+which a person edits. The build writes no gauge.
+
+Nothing here reports a finding. The checks in checks/protection.py read
+the result.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import assert_never
+
+from ferrule.built import BuiltCurrent
+from ferrule.capacity import carried, load_text, reach
+from ferrule.data import (
+    Source,
+    awg_order,
+    awg_sizes,
+    minimum_size,
+    protection_max,
+    standard_ratings,
+)
+from ferrule.parts import Through
+from ferrule.project import DeviceRec, py_name
+from ferrule.quantities import Unusable, Value
+from ferrule.resolve import Model, lock_node
+from ferrule.volts import LoadVolts, normalize
+
+FACTOR = 1.25
+"""The protection of a circuit is rated at 1.25 times its continuous load or more (design §7)."""
+
+
+def thinnest() -> tuple[str, str, Source]:
+    """Return the thinnest control wire in an enclosure, its section and its source, from NFPA 79 §12.6.
+
+    The size is in AWG, such as "18". The build sizes no wire for
+    protection below it, and a thinner gauge in the lock is a warning.
+    Wiring of electronic I/O may be thinner (`thinnest_electronic()`), but
+    the build can't tell an electronic I/O circuit from a control circuit.
+    """
+    return minimum_size("control", "enclosure")
+
+
+def thinnest_electronic() -> tuple[str, str, Source]:
+    """Return the thinnest wire of electronic I/O in an enclosure, its section and its source."""
+    return minimum_size("electronic", "enclosure")
+
+
+@dataclass(frozen=True)
+class Protection:
+    """A protective part of a device, its rating, what each pole carries, and what it protects.
+
+    `rating` is the value that states the rating, or None when nothing
+    states one. `amps` is the rating in amps. It is None when nothing
+    states a rating, and an `Unusable` with the reason when the rating
+    can't be given in amps. `poles` has the current through each pole, in
+    the order that the type lists them. Its `part` is the pin on the pole's
+    load side, or the pole's second pin when no row passes the pole.
+    `points` holds the index of each point that the part protects. `loads`
+    maps each load that a pole carries, as `load_text()` writes it, to the
+    load.
+    """
+
+    rec: DeviceRec
+    part: str
+    rating: Value | None
+    amps: float | Unusable | None
+    poles: tuple[BuiltCurrent, ...]
+    points: frozenset[int]
+    loads: dict[str, LoadVolts]
+
+    @property
+    def text(self) -> str:
+        """How a finding names the part: its device's tag, such as "FU1"."""
+        return py_name(self.rec.tag)
+
+    @property
+    def most(self) -> float:
+        """The current of the pole that carries the most, in amps, or 0 when no pole carries one."""
+        return max((pole.amps for pole in self.poles), default=0.0)
+
+    @property
+    def minimum(self) -> float | None:
+        """The smallest rating that covers 1.25 times the load, or None when no pole counts a load."""
+        return FACTOR * self.most if self.most > 0 else None
+
+
+def protections(model: Model) -> list[Protection]:
+    """Return every protective part of every device, in declaration order.
+
+    The first call works them out and keeps them on the model.
+    """
+    if model.protections is None:
+        model.protections = _protections(model)
+    return model.protections
+
+
+def _protections(model: Model) -> list[Protection]:
+    col = model.collected
+    downstream = reach(model)
+    after = downstream.flow.after
+    # Each protective pole, its device and part, and the pair of points that it crosses,
+    # from its line side to its load side. A pole that no row passes has no pair.
+    poles: list[tuple[DeviceRec, str, str, tuple[int, int] | None]] = []
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if not (isinstance(part, Through) and part.protects):
+                continue
+            for x, y in part.poles:
+                a = model.point_of.get(col.pin(rec, x.name))
+                b = model.point_of.get(col.pin(rec, y.name))
+                if a is not None and b is not None and b in after.get(a, ()):
+                    poles.append((rec, name, y.name, (a, b)))
+                elif a is not None and b is not None and a in after.get(b, ()):
+                    poles.append((rec, name, x.name, (b, a)))
+                else:
+                    poles.append((rec, name, y.name, None))
+    crossings = {pair for *_, pair in poles if pair is not None}
+    found: list[Protection] = []
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if not (isinstance(part, Through) and part.protects):
+                continue
+            currents: list[BuiltCurrent] = []
+            loads: dict[str, LoadVolts] = {}
+            points: set[int] = set()
+            for _, _, pin, pair in (p for p in poles if p[0] is rec and p[1] == name):
+                if pair is None:
+                    currents.append(
+                        BuiltCurrent(pin, 0.0, (), (f"{rec.tag}.{name}: no row passes it",))
+                    )
+                    continue
+                fed, unseen = downstream.fed(downstream.walk({pair[1]}))
+                currents.append(carried(pin, fed, unseen))
+                loads |= {load_text(x): x for x in fed}
+                points |= downstream.walk({pair[1]}, crossings)
+            rating = next(
+                (v for v in rec.values if v.kind == "rating" and v.parts == (name,)), None
+            )
+            amps = None if rating is None else normalize(rating.quantity, "A", None)
+            found.append(
+                Protection(rec, name, rating, amps, tuple(currents), frozenset(points), loads)
+            )
+    return found
+
+
+def standard_rating(minimum: float, fuse: bool) -> float | None:
+    """Return the smallest standard rating at or above *minimum*, from NEC Table 240.6(A).
+
+    A breaker has no fuse-only rating, so *fuse* is False for a breaker.
+    Return None when *minimum* is above every rating in the table.
+    """
+    for amps, fuse_only, _ in standard_ratings():
+        if (fuse or not fuse_only) and (amps > minimum or math.isclose(amps, minimum)):
+            return amps
+    return None
+
+
+def covered_sizes() -> tuple[str, ...]:
+    """Return each size that NEC 240.4(D) limits the protection of, from the thinnest wire up.
+
+    The sizes are in AWG, from "18" to "10".
+    """
+    return tuple(s for s in awg_sizes() if protection_max(s) is not None)
+
+
+def needed_gauge(amps: float) -> str | Unusable:
+    """Return the thinnest copper wire, from 18 AWG up, that NEC 240.4(D) allows under *amps*.
+
+    The size is in AWG, such as "16". NEC 240.4(D) covers 18 AWG to 10 AWG,
+    so a rating above its largest limit gives an `Unusable`.
+    """
+    largest = 0.0
+    for size in covered_sizes():
+        row = protection_max(size)
+        if awg_order(size) > awg_order(thinnest()[0]) or row is None:
+            continue
+        if row[0] > amps or math.isclose(row[0], amps):
+            return size
+        largest = max(largest, row[0])
+    return Unusable(f"NEC 240.4(D) sizes copper wire for protection up to {largest:g} A only")
+
+
+def point_gauges(model: Model) -> tuple[dict[int, list[tuple[str, str]]], list[str]]:
+    """Return the gauges that the lock sets on each point, and the keys that name no pin.
+
+    The first map is keyed by a point's index, and lists each entry on the
+    point as its key and its size in AWG, in the lock's order. A key whose
+    pin no device declares, or whose pin is on no point, is in the list.
+    """
+    lock = model.lock
+    on: dict[int, list[tuple[str, str]]] = {}
+    stale: list[str] = []
+    for key in sorted(lock.gauges, key=lambda k: lock.line(k, "gauges")):
+        node = lock_node(model.project, model.collected, key)
+        point = None if node is None else model.point_of.get(node)
+        if point is None:
+            stale.append(key)
+        else:
+            on.setdefault(point, []).append((key, lock.gauges[key]))
+    return on, stale
+
+
+def rating_amps(protection: Protection) -> float | None:
+    """Return the rating of *protection* in amps, or None when the build has no rating to use."""
+    match protection.amps:
+        case int() | float() as amps:
+            return amps
+        case Unusable() | None:
+            return None
+        case other:
+            assert_never(other)

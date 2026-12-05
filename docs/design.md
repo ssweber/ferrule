@@ -890,7 +890,7 @@ TB2 = Strip("TB2", [
 - **Amps.** Too many amps for a terminal is an error, once the amp checks exist (section 7).
 - **One wire per clamp** (#37). Pins that are jumpered on the device itself count once. A device screw is different: it accepts two wires, or the number in its type (§5, #108).
 - **ZIPLink:** `PLC1.inputs.via(ZL1)`. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) land on the common banks.
-- **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Gauge comes from the protection calculation (section 7). Both are derived, then kept in the lock.
+- **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals) and per wire in the lock. Colours are derived, then kept in the lock. You set the gauge of the wires on a point by hand in the lock, and the build checks it against the point's protection (section 7). The build derives no gauge. Whether it should is open (§12).
 - **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
 
 ## 7. Electrical calculations
@@ -902,8 +902,8 @@ Every load declares power and voltage type; the library turns that into currents
 | Current per load | I = W / V (DC); VA / V (AC) | |
 | Power supply | Sum of the amps of its loads ≤ `amps=`; warn above 80 % | 1.25 |
 | Transformer | Sum of sealed VA, or amps × secondary volts, ≤ `va=`; warn above 80 %. Inrush is not checked yet | 1.25 |
-| Control breaker | ≥ 1.25 × continuous amps, next standard size, ≤ wire ampacity | Miniature CB |
-| Wire gauge | Smallest gauge whose ampacity covers the protecting breaker | 18 AWG |
+| Control breaker | ≥ 1.25 × continuous amps, next standard size (NEC Table 240.6(A)), ≤ what NEC 240.4(D) allows on the wire's gauge | Miniature CB |
+| Wire gauge | Smallest copper gauge, from 18 AWG, whose NEC 240.4(D) limit covers the rating of its protection | 18 AWG |
 | Terminal | Accepts the gauge, carries the current | KN-T12 |
 | PLC outputs | Load ≤ per-point limit; sum ≤ per-common limit | From card definition |
 | Contactor | HP rating at motor voltage ≥ motor HP | |
@@ -911,7 +911,7 @@ Every load declares power and voltage type; the library turns that into currents
 
 Motor branch circuits follow motor rules, not the 1.25 rule. Motor FLA comes from the NEC three-phase table (430.250). A sense input counts on its supply like any other load when it states a draw, such as a prox's `ma=` (#122). The build counts no current for a PLC input that states no draw.
 
-**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load, the PLC outputs, the power supply and the transformer are built (below).
+**The numbers that the calculations read.** A device's draw or rating comes from one of two places. The drawing or the device type can write it, with `draw=`, `rating=` or a keyword such as `va=` (§4). Or the build finds it in a data file under the device's `part=` (below). The build lists both kinds, each with where it came from. Rails, loads and supply outputs can also have a voltage (§4). The recorder reads every value once, when the file runs. The calculations read only the typed values, such as `VA` and `Voltage`, and never check a number again. Of the calculations in the table, only the current per load, the PLC outputs, the power supply, the transformer, the control breaker's load and the wire gauge under its protection are built (below).
 
 **The voltage at each point.** The build traces each point back to the rails and supply outputs that feed it:
 
@@ -1070,6 +1070,49 @@ T1   = Transformer("T1", primary="480vac", secondary="24vac", va=75)
 
 On Tumbler, PWS1 carries 0.178 A: 0.12 A for PLC1, 0.025 A for AI2 through PLC1's bus, and 0.0083 A for each coil of R5-8. It lists HMI1 and AS1, which state no draw. T1 counts nothing. It lists the coils of C1, C2 and R4, and R3's call input, which state no draw. It also lists SV1, whose voltage the build can't tell, because R3's valve output has none. Neither PWS1 nor T1 states a rating, so the build reports no finding for them.
 
+**Protection.** A protective part protects the wires after it. A part is protective when its type marks it `protects=True`, as `Breaker` does for its poles and `Fuse` for its path. The type maps a keyword to the part, `amps=` on both. The part's rating is the value of that keyword, or of the part's `rating=`. A load counts on the pole that feeds it. A pole that carries only the load's Return pin lists the load with that reason and counts no current for it, though the same current flows through it.
+
+```python
+FU1 = Fuse("FU1", amps=2)
+
+with power(DC_24V, ret=DC_0V):
+    with wire(FU1("5")):
+        load(SV1)                # fla=0.5
+        with wire(R1("6")):
+            load(SV2)            # fla=0.3: FU1 carries 0.8 A, and it protects 5 and 6
+```
+
+- A pole's load side is the side where a row leaves the pole, as the capacity walk reads it (above). A pole that no row passes protects nothing and carries nothing. `BuiltProtection` lists that pole as "FU1.path: no row passes it".
+- The part protects the point on the load side of each pole. It also protects each point that the capacity walk reaches from there before the walk crosses another protective part. The walk never enters a point that a rail or a supply output is on. So a breaker that feeds a transformer's primary does not protect the wires of its secondary.
+- `BuiltPoint.protection` lists the tag of each part that protects the point, sorted by tag. The list is empty for a point that no protective part protects, such as a rail.
+- Each pole carries the loads that the walk reaches from its load side, past any protective part further down. The count is the one for an output of a group: every load counts as on at once, and a load with no current is listed, not counted.
+- `BuiltProject.protections` lists each protective part with its rating, the current through each pole, and the points that it protects. The build picks no part and no rating (§8). For an agent that picks a part, it also lists:
+  - `minimum` is 1.25 times the current of the pole that carries the most.
+  - `fuse_rating` and `breaker_rating` are the smallest ratings in NEC Table 240.6(A) at or above `minimum`. A breaker has no fuse-only rating, such as 3 A.
+  - `gauge` is the thinnest copper wire, from 18 AWG up, that NEC 240.4(D) allows under the rating. 240.4(D) covers 18 AWG to 10 AWG. Above its largest limit, `gauge` is an `Unusable` with the reason.
+- A part whose load is above 80 % of its rating is `protection-current`. It is an error over the rating, and a warning up to the rating, as for a supply. So the rating must be at least 1.25 times the load. The hint gives that number: "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1". The caret marks `amps=`.
+- A part with no stated rating is not checked. A rating that the build can't give in amps, such as `rating=HP(1)` on a type's protective part, is a `rating-value` error.
+- The motor rules (Contactor, Overload and 430.52) are not built. A breaker that feeds a motor is checked by the 1.25 rule, like any other part.
+
+On Tumbler, CB1 protects L10, L11 and L12, and FU1 protects 20, 1 and 2. Neither states a rating, so the build reports no finding for them.
+
+**Wire gauge.** The lock's `[gauges]` table sets the gauge of the wires on a point (§10). An entry is keyed by one pin on the point, as a wire number is. Its value is the size in AWG:
+
+```toml
+[gauges]
+"SV2:1" = "18 AWG"
+```
+
+- The build reads each entry once. A value that is not a size in the data files' ampacity tables, such as "16" or "17 AWG", is a `lock-value` error. So is a key that is not a pin.
+- `BuiltPoint.gauge` is the size, such as "18". Two entries that set different sizes on one point are a `two-gauges` error, and `gauge` is then None. An entry whose pin is on no point is a `lock-stale` warning.
+- A locked gauge whose point a part protects at more than NEC 240.4(D) allows for that size is a `wire-gauge` error: "FU1 protects 18 AWG wire at 10 A, and NEC 240.4(D) allows 7 A at most on 18 AWG copper". The hint offers the gauge that the rating needs. It also offers a smaller rating, when 125 % of the load still fits under the limit: `change the entry to "SV2:1" = "16 AWG", or use a FU1 rated 7 A or less`.
+- The checks assume copper wire (Sam, 2026-12-05). The aluminum and copper-clad aluminum rows of `nec.toml` are data that no check reads.
+- Each part with a rating that protects a point gets one `wire-gauge` error at most for the point, at the first entry whose gauge is too thin. Two entries of one size on a point give one error.
+- A gauge thinner than 18 AWG is a `thin-gauge` warning at its entry, whatever protects the point: "22 AWG is thinner than 18 AWG". NFPA 79 2024 12.6.3 sets 18 AWG as the thinnest control wire in an enclosure. Wiring of electronic I/O may be thinner, down to 26 AWG under 12.6.4.2. The build can't tell an electronic I/O circuit, so the hint offers both: `change the entry to "SV1:1" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an enclosure), or keep 22 AWG only on electronic I/O, which 12.6.4.2 allows down to 26 AWG`. Below 26 AWG, the hint leaves out the second option. The data file `nfpa79.toml` gives both sizes.
+- A gauge thicker than 10 AWG, on a point that a part with a rating protects, is a `gauge-unchecked` note at its entry: "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection only from 18 AWG to 10 AWG copper, under NEC 240.4(D), so it did not check this wire." Its hint asks you to check the wire by hand.
+- A point that no part with a rating protects is not checked against its protection.
+- The build writes no gauge to the lock. A point with no entry has no gauge, and nothing checks its wire.
+
 **Data files.** Ratings and standards numbers are TOML files in `src/ferrule/data/` (#113). Here is part of `automationdirect.toml`:
 
 ```toml
@@ -1110,8 +1153,13 @@ rows = [
   - a rating whose unit does not fit its name, such as a `_draw` in s or an `_max` in W;
   - a `_volts` row whose value is not above 0;
   - a part with the same rating twice;
-  - a part number that is in two files.
-- Ampacity and standard sizes will be tables in these files too. None of them is entered yet. Never type a number from memory.
+  - a part number that is in two files;
+  - an `awg` cell that is not a size as text, such as 18 instead of "18".
+- `nec.toml` holds tables of the NEC, 2026 edition: ampacity (Table 310.16), the ambient correction (Table 310.15(B)(1)(1)), the adjustment for more than three conductors (Table 310.15(C)(1)), the protection of small conductors (240.4(D)), the standard ratings (Table 240.6(A)), the protection of motor control conductors (Table 430.72(B)(2)) and the protection of transformers (Table 450.5(B)).
+- `nfpa79.toml` holds tables of NFPA 79, 2024 edition: ampacity (Table 12.5.1), its corrections (Tables 12.5.5(a) and (b)), the smallest sizes (12.6) and the small power conductors (12.6.1.1 and 12.6.1.2).
+- Each of their rows names its source, with the page in NFPA's free-access copy. A cell that a table leaves blank, or that refers to another table, has no row. The protection checks read 240.4(D), 240.6(A), and two rows of NFPA 79 12.6: control wire and electronic I/O in an enclosure. No calculation reads the other tables yet.
+- Sam ruled that his panels are for internal use and are not UL 508A listed. So no UL table is entered, and no check reads one. He also ruled that NFPA 79 §12.6 sets the smallest wire, and that his control wire is 18 or 16 AWG. Wiring to and from a PLC I/O point, such as an output that drives a relay coil, is electronic I/O under 12.6.4. The checks assume copper (Sam, 2026-12-05).
+- Never type a number from memory.
 
 ## 8. Selection
 
@@ -1244,7 +1292,12 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Configuration doesn't match the supply | Error | Transformer linked for 480 V fed from 240 V; 9-lead motor joined for 460 V on a 230 V drive |
 | Safety pair inconsistent | Warning | Both channels of ES-1 fed from the same test output, or landing on two controllers |
 | Duplicate part number in a catalog | Error | Two entries for `GCX1131` |
-| Part fails a requirement | Error | Breaker above the wire's ampacity |
+| Part fails a requirement | Error | A chosen part below what the calculations need (§8). A breaker above what the wire's gauge allows is `wire-gauge` (below) |
+| Protection under 125% of its load | Error, or a warning above 80% of the rating | "FU1 carries 0.8 A to SV1 and SV2, over its rating of 0.7 A". Hint: use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1. The caret marks `amps=`. The current counts every load after the part, through contacts open or closed (§7). The code is `protection-current` |
+| Wire too thin for its protection | Error | The lock sets `"SV2:1" = "18 AWG"`, and FU1 protects that point at 10 A: "FU1 protects 18 AWG wire at 10 A, and NEC 240.4(D) allows 7 A at most on 18 AWG copper." Hint: change the entry to "SV2:1" = "16 AWG", or use a FU1 rated 7 A or less. One caret marks the lock entry, and the other `amps=`. The code is `wire-gauge` |
+| Wire thinner than 18 AWG | Warning | The lock sets `"SV1:1" = "22 AWG"`: "22 AWG is thinner than 18 AWG". Hint: change the entry to "SV1:1" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an enclosure), or keep 22 AWG only on electronic I/O, which 12.6.4.2 allows down to 26 AWG. It fires whatever protects the point. The caret marks the lock entry. The code is `thin-gauge` |
+| Wire the build can't check against its protection | Info | The lock sets `"SV2:1" = "8 AWG"`, and FU1 protects that point at 10 A: "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection only from 18 AWG to 10 AWG copper, under NEC 240.4(D), so it did not check this wire." Hint: check by hand that 8 AWG wire may be protected at 10 A. The code is `gauge-unchecked` |
+| Two gauges on one point | Error | `"SV1:1" = "16 AWG"` and `"FU1:2T1" = "14 AWG"` in the lock, on one point. Hint: keep one entry for the point: delete "FU1:2T1" or "SV1:1". The code is `two-gauges` |
 | Output over its rating per point | Error, or a warning above 80% of the rating | A 0.15 A solenoid on a 0.1 A output: "PLC1.y[1] carries 0.15 A to SV1, over its rating of 0.1 A per point". Hint: drive SV1 through an interposing relay. A 0.09 A solenoid is a warning: "90% of its rating". The current counts every load that the output feeds, through contacts open or closed (§7). The caret marks the first row that names the output. The code is `point-current` |
 | Common over its rating | Error, or a warning above 80% of the rating | "PLC1's outputs carry 0.7 A together, over their rating of 0.6 A per common". `outputs` is the group's name in the device type. Hint: move a load to an output on another common, or drive loads through interposing relays. The finding points at the device's declaration. The code is `common-current` |
 | Supply over its rating | Error, or a warning above 80% of the rating | "PWS1 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". Hint: use a PWS1 with a larger rating, or move loads off PWS1. The caret marks `amps=`. The total counts every load whose voltage comes from the supply alone (§7). The code is `supply-current` |
@@ -1316,12 +1369,16 @@ The exit code is 0 when there is no error, 1 when there is one, and 2 when the f
 [terminals]
 "TB4 LS1:2 PLC1:X1" = "1"
 "TB2:P LS1:1" = "3"
+
+[gauges]
+"SV2:1" = "18 AWG"
 ```
 
 The wire-number format is not in the lock. It comes from the drawing file's `Project(..., numbering=...)` (#73). Sheet-line numbering is not built yet. With it set, the build reports an error and derives no number. A point that a rail, a row or the lock names keeps its name. `[numbers]` holds the numbers that the build derived and the numbers that you set by hand. A number written in a row stays in the row and has no entry. Each entry is keyed by one pin on its point. For a derived number, that pin is the pin end of the point's first wire in source order.
 
 - **Wire numbers.** A point is named by its rail if it has one, else by the number in its rows that comes first in the files, else by its lock entry. Each point that is still unnamed and has a wire gets the next number after the highest number in the rows and the lock, in source order. The build never fills a gap, so the number of a deleted row stays unused. If you write a number in a row on a point that the lock already numbers, the row's number names the point. The build reports a warning, and the lock's number stays unused. A point that mounting makes, such as C1 to its fitted OL1, has no wire and gets no number (#62).
 - **Terminals.** `[terminals]` lists the terminals that the build picked. The entry of a separate terminal is keyed by the strip and everything the terminal is wired to. Another bare strip is written as its tag. The entry of a wire on a bank is keyed by the bank and the wire's other end. The wire list shows the pick as `TB4:1`. If the strip or the bank lists a marking for the terminal, the entry holds the marking, as in `"TB5 LS1:2 PLC1:X1" = "GND"` and `"TB7:N R1:A2" = "3"`. Several entries may hold a marking that repeats in a bank. The build accepts them until every terminal with that marking is full. The lock does not say which of those terminals each wire is on. A wire on a terminal that a row names has no entry, because the row says where it goes (#107).
+- **Gauges.** `[gauges]` holds the gauges that you set by hand. Each entry is keyed by one pin on its point, as a number is, and it sets the size of every wire on the point. The build checks each one against the protection of its point (§7, "Wire gauge"). It derives no gauge and writes none. So a `lock-value` error in `[gauges]` does not stop the build adding numbers and terminals to the lock.
 - **A locked terminal keeps its number, or a finding says otherwise.** There is one exception. If you leave a `lock-rewired` warning and later draw the old row again, the old row gets the number back. First, each terminal gets the entry with exactly its key. Then the build compares the entries and the terminals that are left. If an entry and a terminal have a device pin in common, and neither has one in common with any other that is left, the terminal keeps the number. The build warns with `lock-rewired`. The warning shows the terminal's number and the entry to write in the lock. Any other entry that is left is `lock-stale`. That warning says that nothing in the drawing matches the entry. Its hint says that a changed row gets another terminal, and how to keep the number. If an error leaves out the wires of a row, the build writes nothing and gives neither warning.
 - **The build only adds.** It never moves an existing entry; new points get new entries. A grown point keeps its number; a split point keeps it on the side with the anchor pin.
 - **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
@@ -1396,6 +1453,20 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - The build keeps each load's current at its nameplate value when the supply's voltage swings. There are no load kinds for this, and none are planned (#123). Sam ruled on 2026-12-04 that the 1.25 margin leaves room for the swing.
   - A supply's rating comes only from a keyword, such as `amps=` or `va=`. No data row gives a supply's rating, because no row name for one has been chosen and no supply part is in the data files.
   - A supply output pair with no stated voltage gets no total, because the build traces loads to a pair through its voltage. A rating on such a pair is a `rating-value` error, so the rating is never dropped silently.
+- Protection and wire gauge (§7). These are built in the narrowest form that the docs support, and they are open for Sam:
+  - A type marks a protective part with `protects=True` on a Through part. Only `Breaker` and `Fuse` do. Should an overload's heaters or a motor protector be protective too, once the motor rules are built?
+  - A part protects the points that the capacity walk reaches before the next protective part. Should a point that two parts reach be checked against each of them, as now, or only against the nearer one?
+  - A part with no stated rating is not checked, and its points need no gauge. Should the build warn about a protected point whose protection states no rating?
+  - The lock's `[gauges]` is the only place that sets a gauge, and the build writes none. Should the build write the gauge that the protection needs, so that a later, larger fuse makes the locked gauge fail?
+  - A gauge is keyed by a pin and applies to every wire on its point. Should a wire be able to have a gauge of its own?
+  - Only 18 AWG to 10 AWG copper are checked against their protection, under 240.4(D). Wire larger than 10 AWG needs the temperature column of Table 310.16, and the build has no rule for choosing it. Wire smaller than 18 AWG on PLC I/O (12.6.4) would be checked against the load's current under Table 12.5.1, and the column is open there too.
+  - The build can't tell a power circuit from a control circuit or from electronic I/O. So the only NFPA 79 §12.6 floor that it checks is 18 AWG, the floor of control wire in an enclosure. It does not check the 14 AWG floor of power wire, or the limits of 12.6.1.1 and 12.6.1.2 on 16 AWG and 18 AWG power wire.
+  - "Next standard size" is Table 240.6(A). Should it be the stocked family of miniature breakers and fuses instead?
+  - Columns B and C of Table 430.72(B)(2), and Table 450.5(B), are entered, and no check reads them yet.
+- Protection and wire gauge, ruled by Sam on 2026-12-05:
+  - The checks assume copper wire. The aluminum and copper-clad aluminum rows stay in `nec.toml` as data, and no check reads them.
+  - A locked gauge thinner than 18 AWG is a `thin-gauge` warning, whatever protects the point. The build can't tell an electronic I/O circuit, whose wire may be thinner.
+  - A locked gauge that the build can't check against its protection for another reason, such as one thicker than 10 AWG, is a `gauge-unchecked` note that names the wire.
 - A part number that sets a type's variant. With it, `Contactor("C1", part="CWB9-11-30D02")` would imply the built-in aux without `aux="NO"`. Nothing is built. When catalogs carry real data (milestone 5), Sam agreed to these rules:
   1. The part number fills in only what its catalog row states, and the row is entered from the datasheet.
   2. The drawing may still write the option. A disagreement between the two is a finding.

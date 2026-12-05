@@ -105,6 +105,10 @@ BROKEN = [
     (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', '0, "VDC"'), "write coil_volts as a voltage above 0"),
     (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', '-24, "VDC"'), "write coil_volts as a voltage above 0"),
     (SOURCE + TABLE.replace("output_max_per_point", "coil_volts").replace('0.1, "A"', 'inf, "VAC"'), "write coil_volts as a voltage above 0"),
+    (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [[18, "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
+    (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["18 AWG", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
+    (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["5/0", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
+    (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["014", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
 ]  # fmt: skip
 
 

@@ -1,0 +1,328 @@
+# Tables of NFPA 70, the National Electrical Code, 2026 edition, entered from
+# NFPA's free-access copy. Every number was checked against the 2026 edition
+# on 2026-12-04. Most were first read from the 2023 edition on the same day.
+# The 16 AWG copper row and the 14 AWG copper-clad aluminum row of Table 310.16
+# are new in 2026, so they were read from the 2026 edition only. Only the
+# numbers are here. The comments say in plain words what a table's notes add.
+# A size is written as the table prints it, such as "18" or "1/0", in AWG.
+# A metal is "copper", "aluminum" or "copper-clad aluminum". The checks read
+# only the copper rows. Of the aluminum rows of Table 310.16, only 14 AWG
+# (copper-clad aluminum), 12 AWG and 10 AWG are entered. 8 AWG to 4/0 are not.
+
+[sources.nec-310-16]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 310.16, viewer page 230, printed page 70-227"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-310-15-b]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 310.15(B)(1)(1), viewer page 227, printed page 70-224"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-310-15-c]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 310.15(C)(1), viewer page 229, printed page 70-226"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-450-5-b]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 450.5(B), viewer page 426, printed page 70-423"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-240-4-d]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "240.4(D)(1) to (8), viewer page 125, printed page 70-122"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-240-6-a]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 240.6(A), viewer page 126, printed page 70-123"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+[sources.nec-430-72-b]
+publisher = "NFPA"
+title = "NFPA 70, National Electrical Code"
+edition = "2026"
+page = "Table 430.72(B)(2), viewer page 403, printed page 70-400"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
+# Table 310.16: the ampacity of insulated conductors, in amperes, at an ambient
+# temperature of 30 °C. `temperature` is the conductor's temperature rating in
+# °C, the column of the table. The 2026 edition gives 16 AWG copper a row, and
+# its footnote 2 allows those three values only as the starting point for the
+# ambient correction and the adjustment for more than three conductors. Its
+# footnote 1 says that 240.4(D) limits the protection of 16 AWG to 10 AWG. The
+# 14 AWG aluminum row is for copper-clad aluminum only (footnote 3). The table
+# goes on past 4/0, and those sizes are not entered.
+[ampacity]
+columns = ["awg", "metal", "temperature", "amps", "source"]
+rows = [
+    ["16", "copper", 60, 10, "nec-310-16"],
+    ["16", "copper", 75, 15, "nec-310-16"],
+    ["16", "copper", 90, 20, "nec-310-16"],
+    ["14", "copper", 60, 15, "nec-310-16"],
+    ["14", "copper", 75, 20, "nec-310-16"],
+    ["14", "copper", 90, 25, "nec-310-16"],
+    ["12", "copper", 60, 20, "nec-310-16"],
+    ["12", "copper", 75, 25, "nec-310-16"],
+    ["12", "copper", 90, 30, "nec-310-16"],
+    ["10", "copper", 60, 30, "nec-310-16"],
+    ["10", "copper", 75, 35, "nec-310-16"],
+    ["10", "copper", 90, 40, "nec-310-16"],
+    ["8", "copper", 60, 40, "nec-310-16"],
+    ["8", "copper", 75, 50, "nec-310-16"],
+    ["8", "copper", 90, 55, "nec-310-16"],
+    ["6", "copper", 60, 55, "nec-310-16"],
+    ["6", "copper", 75, 65, "nec-310-16"],
+    ["6", "copper", 90, 75, "nec-310-16"],
+    ["4", "copper", 60, 70, "nec-310-16"],
+    ["4", "copper", 75, 85, "nec-310-16"],
+    ["4", "copper", 90, 95, "nec-310-16"],
+    ["3", "copper", 60, 85, "nec-310-16"],
+    ["3", "copper", 75, 100, "nec-310-16"],
+    ["3", "copper", 90, 115, "nec-310-16"],
+    ["2", "copper", 60, 95, "nec-310-16"],
+    ["2", "copper", 75, 115, "nec-310-16"],
+    ["2", "copper", 90, 130, "nec-310-16"],
+    ["1", "copper", 60, 110, "nec-310-16"],
+    ["1", "copper", 75, 130, "nec-310-16"],
+    ["1", "copper", 90, 145, "nec-310-16"],
+    ["1/0", "copper", 60, 125, "nec-310-16"],
+    ["1/0", "copper", 75, 150, "nec-310-16"],
+    ["1/0", "copper", 90, 170, "nec-310-16"],
+    ["2/0", "copper", 60, 145, "nec-310-16"],
+    ["2/0", "copper", 75, 175, "nec-310-16"],
+    ["2/0", "copper", 90, 195, "nec-310-16"],
+    ["3/0", "copper", 60, 165, "nec-310-16"],
+    ["3/0", "copper", 75, 200, "nec-310-16"],
+    ["3/0", "copper", 90, 225, "nec-310-16"],
+    ["4/0", "copper", 60, 195, "nec-310-16"],
+    ["4/0", "copper", 75, 230, "nec-310-16"],
+    ["4/0", "copper", 90, 260, "nec-310-16"],
+    ["14", "copper-clad aluminum", 60, 10, "nec-310-16"],
+    ["14", "copper-clad aluminum", 75, 15, "nec-310-16"],
+    ["14", "copper-clad aluminum", 90, 20, "nec-310-16"],
+    ["12", "aluminum", 60, 15, "nec-310-16"],
+    ["12", "aluminum", 75, 20, "nec-310-16"],
+    ["12", "aluminum", 90, 25, "nec-310-16"],
+    ["10", "aluminum", 60, 25, "nec-310-16"],
+    ["10", "aluminum", 75, 30, "nec-310-16"],
+    ["10", "aluminum", 90, 35, "nec-310-16"],
+]
+
+# Notes 4 and 5 under Table 310.16: the ampacity of 18 AWG and 16 AWG copper of
+# Types MI and MTW, at 90 °C.
+[ampacity_mi_mtw]
+columns = ["awg", "metal", "temperature", "amps", "source"]
+rows = [
+    ["18", "copper", 90, 14, "nec-310-16"],
+    ["16", "copper", 90, 18, "nec-310-16"],
+]
+
+# Table 310.15(B)(1)(1): the factor that corrects a Table 310.16 ampacity for
+# an ambient temperature other than 30 °C. A band holds the ambient
+# temperatures from `from` to `up_to`, in whole °C, as the table prints it.
+# The first band, 10 °C or less, starts at -inf. `temperature` is the
+# conductor's rating in °C. A cell that the table leaves blank has no row.
+[ambient_correction]
+columns = ["from", "up_to", "temperature", "factor", "source"]
+rows = [
+    [-inf, 10, 60, 1.29, "nec-310-15-b"],
+    [-inf, 10, 75, 1.20, "nec-310-15-b"],
+    [-inf, 10, 90, 1.15, "nec-310-15-b"],
+    [11, 15, 60, 1.22, "nec-310-15-b"],
+    [11, 15, 75, 1.15, "nec-310-15-b"],
+    [11, 15, 90, 1.12, "nec-310-15-b"],
+    [16, 20, 60, 1.15, "nec-310-15-b"],
+    [16, 20, 75, 1.11, "nec-310-15-b"],
+    [16, 20, 90, 1.08, "nec-310-15-b"],
+    [21, 25, 60, 1.08, "nec-310-15-b"],
+    [21, 25, 75, 1.05, "nec-310-15-b"],
+    [21, 25, 90, 1.04, "nec-310-15-b"],
+    [26, 30, 60, 1.00, "nec-310-15-b"],
+    [26, 30, 75, 1.00, "nec-310-15-b"],
+    [26, 30, 90, 1.00, "nec-310-15-b"],
+    [31, 35, 60, 0.91, "nec-310-15-b"],
+    [31, 35, 75, 0.94, "nec-310-15-b"],
+    [31, 35, 90, 0.96, "nec-310-15-b"],
+    [36, 40, 60, 0.82, "nec-310-15-b"],
+    [36, 40, 75, 0.88, "nec-310-15-b"],
+    [36, 40, 90, 0.91, "nec-310-15-b"],
+    [41, 45, 60, 0.71, "nec-310-15-b"],
+    [41, 45, 75, 0.82, "nec-310-15-b"],
+    [41, 45, 90, 0.87, "nec-310-15-b"],
+    [46, 50, 60, 0.58, "nec-310-15-b"],
+    [46, 50, 75, 0.75, "nec-310-15-b"],
+    [46, 50, 90, 0.82, "nec-310-15-b"],
+    [51, 55, 60, 0.41, "nec-310-15-b"],
+    [51, 55, 75, 0.67, "nec-310-15-b"],
+    [51, 55, 90, 0.76, "nec-310-15-b"],
+    [56, 60, 75, 0.58, "nec-310-15-b"],
+    [56, 60, 90, 0.71, "nec-310-15-b"],
+    [61, 65, 75, 0.47, "nec-310-15-b"],
+    [61, 65, 90, 0.65, "nec-310-15-b"],
+    [66, 70, 75, 0.33, "nec-310-15-b"],
+    [66, 70, 90, 0.58, "nec-310-15-b"],
+    [71, 75, 90, 0.50, "nec-310-15-b"],
+    [76, 80, 90, 0.41, "nec-310-15-b"],
+    [81, 85, 90, 0.29, "nec-310-15-b"],
+]
+
+# Table 310.15(C)(1): the percent of the corrected ampacity that a conductor
+# keeps when a raceway or cable holds more than three current-carrying
+# conductors. A band holds the counts from `from` to `up_to`, as the table
+# prints it. The last band, 41 and above, ends at inf.
+[conductor_adjustment]
+columns = ["from", "up_to", "percent", "source"]
+rows = [
+    [4, 6, 80, "nec-310-15-c"],
+    [7, 9, 70, "nec-310-15-c"],
+    [10, 20, 50, "nec-310-15-c"],
+    [21, 30, 45, "nec-310-15-c"],
+    [31, 40, 40, "nec-310-15-c"],
+    [41, inf, 35, "nec-310-15-c"],
+]
+
+# 240.4(D): the most that the overcurrent device of a small conductor may be
+# rated at, in amperes. The 12 AWG and 10 AWG aluminum rows cover copper-clad
+# aluminum too.
+[conductor_protection]
+columns = ["awg", "metal", "amps", "source"]
+rows = [
+    ["18", "copper", 7, "nec-240-4-d"],
+    ["16", "copper", 10, "nec-240-4-d"],
+    ["14", "copper", 15, "nec-240-4-d"],
+    ["14", "copper-clad aluminum", 10, "nec-240-4-d"],
+    ["12", "copper", 20, "nec-240-4-d"],
+    ["12", "aluminum", 15, "nec-240-4-d"],
+    ["10", "copper", 30, "nec-240-4-d"],
+    ["10", "aluminum", 25, "nec-240-4-d"],
+]
+
+# 240.4(D) also limits the continuous load of three of those sizes, in amperes.
+# Each of them also needs an overcurrent device that is marked for use with
+# that size, or a Class CC, CF, J or T fuse.
+[conductor_load]
+columns = ["awg", "metal", "amps", "source"]
+rows = [
+    ["18", "copper", 5.6, "nec-240-4-d"],
+    ["16", "copper", 8, "nec-240-4-d"],
+    ["14", "copper-clad aluminum", 8, "nec-240-4-d"],
+]
+
+# Table 240.6(A): the standard ampere ratings of fuses and inverse time circuit
+# breakers. `fuse_only` is true for the ratings that the section lists for
+# fuses only. The section allows other ratings too.
+[standard_ratings]
+columns = ["amps", "fuse_only", "source"]
+rows = [
+    [1, true, "nec-240-6-a"],
+    [3, true, "nec-240-6-a"],
+    [6, true, "nec-240-6-a"],
+    [10, false, "nec-240-6-a"],
+    [15, false, "nec-240-6-a"],
+    [20, false, "nec-240-6-a"],
+    [25, false, "nec-240-6-a"],
+    [30, false, "nec-240-6-a"],
+    [35, false, "nec-240-6-a"],
+    [40, false, "nec-240-6-a"],
+    [45, false, "nec-240-6-a"],
+    [50, false, "nec-240-6-a"],
+    [60, false, "nec-240-6-a"],
+    [70, false, "nec-240-6-a"],
+    [80, false, "nec-240-6-a"],
+    [90, false, "nec-240-6-a"],
+    [100, false, "nec-240-6-a"],
+    [110, false, "nec-240-6-a"],
+    [125, false, "nec-240-6-a"],
+    [150, false, "nec-240-6-a"],
+    [175, false, "nec-240-6-a"],
+    [200, false, "nec-240-6-a"],
+    [225, false, "nec-240-6-a"],
+    [250, false, "nec-240-6-a"],
+    [300, false, "nec-240-6-a"],
+    [350, false, "nec-240-6-a"],
+    [400, false, "nec-240-6-a"],
+    [450, false, "nec-240-6-a"],
+    [500, false, "nec-240-6-a"],
+    [600, false, "nec-240-6-a"],
+    [601, true, "nec-240-6-a"],
+    [700, false, "nec-240-6-a"],
+    [800, false, "nec-240-6-a"],
+    [1000, false, "nec-240-6-a"],
+    [1200, false, "nec-240-6-a"],
+    [1600, false, "nec-240-6-a"],
+    [2000, false, "nec-240-6-a"],
+    [2500, false, "nec-240-6-a"],
+    [3000, false, "nec-240-6-a"],
+    [4000, false, "nec-240-6-a"],
+    [5000, false, "nec-240-6-a"],
+    [6000, false, "nec-240-6-a"],
+]
+
+# Table 430.72(B)(2): the most that the protection of a motor control circuit's
+# conductors may be rated at, in amperes. Column "A" is for conductors that
+# have protection of their own (430.72(B)(1)). Columns "B" and "C" are for
+# conductors that only the motor's branch-circuit device protects (430.72(B)(2)):
+# "B" when they stay inside the enclosure, and "C" when they leave it. The
+# cells that refer to other tables are not entered: column A from 14 AWG up,
+# and every column above 10 AWG.
+[control_circuit_protection]
+columns = ["awg", "metal", "column", "amps", "source"]
+rows = [
+    ["18", "copper", "A", 7, "nec-430-72-b"],
+    ["18", "copper", "B", 25, "nec-430-72-b"],
+    ["18", "copper", "C", 7, "nec-430-72-b"],
+    ["16", "copper", "A", 10, "nec-430-72-b"],
+    ["16", "copper", "B", 40, "nec-430-72-b"],
+    ["16", "copper", "C", 10, "nec-430-72-b"],
+    ["14", "copper", "B", 100, "nec-430-72-b"],
+    ["14", "copper", "C", 45, "nec-430-72-b"],
+    ["12", "copper", "B", 120, "nec-430-72-b"],
+    ["12", "copper", "C", 60, "nec-430-72-b"],
+    ["12", "aluminum", "B", 100, "nec-430-72-b"],
+    ["12", "aluminum", "C", 45, "nec-430-72-b"],
+    ["10", "copper", "B", 160, "nec-430-72-b"],
+    ["10", "copper", "C", 90, "nec-430-72-b"],
+    ["10", "aluminum", "B", 140, "nec-430-72-b"],
+    ["10", "aluminum", "C", 75, "nec-430-72-b"],
+]
+
+# Table 450.5(B): the most that the protection of a transformer of 1000 V or
+# less may be rated at, as a percent of the transformer's rated current on
+# that side. `method` is "primary only" or "primary and secondary". A band
+# holds the rated currents from `from_amps` up to, but not including,
+# `below_amps`. The table prints the bands "less than 9 A" and "less than
+# 2 A", so the two primary-only rows below 9 A overlap, and the narrower band
+# is the one that applies. Under primary-only protection the table requires
+# no secondary device, so those cells have no row. Where 125 percent falls
+# between standard ratings, the next higher standard rating is allowed.
+[transformer_protection]
+columns = ["method", "side", "from_amps", "below_amps", "percent", "source"]
+rows = [
+    ["primary only", "primary", 9, inf, 125, "nec-450-5-b"],
+    ["primary only", "primary", 0, 9, 167, "nec-450-5-b"],
+    ["primary only", "primary", 0, 2, 300, "nec-450-5-b"],
+    ["primary and secondary", "primary", 0, inf, 250, "nec-450-5-b"],
+    ["primary and secondary", "secondary", 9, inf, 125, "nec-450-5-b"],
+    ["primary and secondary", "secondary", 0, 9, 167, "nec-450-5-b"],
+]

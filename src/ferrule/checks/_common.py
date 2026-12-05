@@ -1,13 +1,15 @@
-"""What several checks need: where a connection is written, and how to name a point or source."""
+"""What several checks need: where a connection is written, how to name a point or source, and how to judge a load against a rating."""
 
 from __future__ import annotations
 
+import math
 import re
 
 from ferrule.connect import Connection
 from ferrule.declare import Rail
-from ferrule.findings import Where
+from ferrule.findings import Frame, Level, Where, site
 from ferrule.project import Element, PinDecl, Point
+from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
 
 
@@ -84,3 +86,36 @@ def joined(texts: list[str]) -> str:
     if len(texts) < 2:
         return "".join(texts)
     return ", ".join(texts[:-1]) + " and " + texts[-1]
+
+
+MARGIN = 0.8
+"""Above this share of a rating is a warning. A part sized at 1.25 times its load carries 80 %."""
+
+
+def load_level(amps: float, rating: float) -> Level | None:
+    """Return "error" over *rating*, "warning" above 80 % of it, and None otherwise.
+
+    A sum such as 6 × 0.1 A may differ from 0.6 A in its last bit, so a
+    current that is close to a bound counts as on it.
+    """
+    if amps > rating and not math.isclose(amps, rating):
+        return "error"
+    if amps > MARGIN * rating and not math.isclose(amps, MARGIN * rating):
+        return "warning"
+    return None
+
+
+def amps_text(amps: float, unit: str = "A") -> str:
+    """Return *amps* as a message writes it, to four places at most: "0.15 A"."""
+    return f"{round(amps, 4):g} {unit}"
+
+
+def share_text(amps: float, rating: float) -> str:
+    """Return *amps* as a whole percentage of *rating*: "90%"."""
+    return f"{round(100 * amps / rating):g}%"
+
+
+def rating_at(rating: Value, label: str) -> Frame:
+    """Return a frame at *rating*'s keyword, such as `amps=`, labelled *label*."""
+    token = f"{rating.keyword}=" if rating.keyword is not None else ""
+    return site(Where(rating.file, rating.line), label, token)

@@ -56,6 +56,13 @@ class BuiltPoint:
     voltage between a supply's two outputs. So the 0 V side of a 24 V DC
     supply shows 24 VDC too. `volts` is None when the list is empty, or when
     the rails and supplies on it state different voltages.
+
+    `protection` lists the tag of each device whose protective part, such
+    as a fuse, protects the point (§7, "Protection"), sorted by tag. The
+    list is empty when no protective part does. `gauge` is the size in AWG that the
+    lock's `[gauges]` table sets for the wires on the point, such as "16".
+    It is None when the lock sets none, or when two entries set different
+    sizes.
     """
 
     id: str
@@ -68,6 +75,8 @@ class BuiltPoint:
     as_names: tuple[str, ...] = ()
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
+    protection: tuple[str, ...] = ()
+    gauge: str | None = None
 
 
 @dataclass(frozen=True)
@@ -589,10 +598,11 @@ class BuiltLimit:
 
 @dataclass(frozen=True)
 class BuiltCurrent:
-    """The current through one output of a group, or through the group's common.
+    """The current through one output of a group, through the group's common, or through a pole.
 
     `part` is the output's part name, such as "y[1]". It is None for the
-    common. `counted` lists the loads whose current is in `amps`, and
+    common. For a pole of a protective part, it is the pin on the pole's
+    load side, such as "2T1". `counted` lists the loads whose current is in `amps`, and
     `uncounted` the loads that state no current the build can use. A
     counted load is written "TAG.part", such as "SV1.coil". An uncounted
     load also gives the reason, such as "SV1.coil: states no draw" or
@@ -682,6 +692,47 @@ class BuiltSupply:
     source: str | None = None
 
 
+@dataclass(frozen=True)
+class BuiltProtection:
+    """A part that protects the wires after it, such as a fuse, with what it carries and allows.
+
+    `device` is the device's tag, and `part` the part's name, such as
+    "path". `rating` is the part's rating in amps, and `source` the file and
+    line that state it. Both are None when nothing states a rating. Both
+    are None too when the rating can't be given in amps. The build then
+    reports a `rating-value` finding.
+
+    `poles` has the current through each pole, in the order that the type
+    lists them. Every load counts as on at once. A load counts on the pole
+    that feeds it. A pole that carries only the load's Return pin lists the
+    load and counts no current for it. `points` lists the id of
+    each point that the part protects, in the order of
+    `BuiltProject.points`.
+
+    `minimum` is 1.25 times the current of the pole that carries the most.
+    It is None when no pole counts a load. `fuse_rating` and
+    `breaker_rating` are the smallest ratings in NEC Table 240.6(A) at or
+    above `minimum`. A breaker has no fuse-only rating, such as 3 A. Each
+    is None when `minimum` is None or above the table.
+
+    `gauge` is the thinnest copper wire in AWG, from 18 AWG up, that NEC
+    240.4(D) allows under `rating`, such as "16". It is None when `rating`
+    is None, and an `Unusable` with the reason when the rating is above
+    what 240.4(D) covers.
+    """
+
+    device: str
+    part: str
+    rating: float | None
+    source: str | None
+    poles: tuple[BuiltCurrent, ...]
+    points: tuple[str, ...]
+    minimum: float | None
+    fuse_rating: float | None
+    breaker_rating: float | None
+    gauge: str | Unusable | None
+
+
 @dataclass
 class BuiltProject:
     """Everything the build derived from a recorded project and the lock."""
@@ -698,6 +749,7 @@ class BuiltProject:
     loads: list[BuiltLoad] = field(default_factory=list)
     groups: list[BuiltGroup] = field(default_factory=list)
     supplies: list[BuiltSupply] = field(default_factory=list)
+    protections: list[BuiltProtection] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)
