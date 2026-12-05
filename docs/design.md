@@ -866,6 +866,8 @@ The package is built in this order. After step 5 a user has a package to build a
 6. A dashed box for each run of one location along a row, a legend sheet, a tag for each channel of a module, a general-notes sheet, and conductor colours on the drawing as a note on each rail. Channel tags need a naming rule first (§12).
 7. Sheet-line numbering (#67), then terminals with several levels, which wait on §12 Terminal strips (#87).
 
+**The live view** comes after milestone 6 (#136). It shows the package's own SVG, so step 2 gives every drawn part, wire and point a group in the SVG that carries its id from the built project, and a class for its state. A live view then changes a class to open a contact or energise a coil, without redrawing the sheet.
+
 ## 6. Terminal strips: sizes, parts and jumpers
 
 ```python
@@ -1426,6 +1428,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - A derived number is keyed by one pin, the anchor. If you delete that pin from the sheets, the rest of its point gets a new number, because no lock entry names any other pin of the point. Should the build move the number to another pin of the point instead?
 - Drawing, after the milestone 6 plan (§5, #128). The calls are the outside reviewer's, except where an item says otherwise.
   - **Ruled.** The sheet of a device drawn as a block. Sam ruled on 2026-12-04 for "First use (Recommended)": the block goes on the first sheet, in source order, whose rows use any of its parts or pins, with no new syntax (#130). `show=` on a sheet places a block over the rows, and a used block that neither places gets a `block-sheet` warning (#134).
+  - **Ruled.** The live view (#136). Sam agreed on 2026-12-05 to the package's SVG in a browser, served by the standard library on 127.0.0.1. State reaches the page as Server-Sent Events, and clicks go back as POST requests. The view is for clicking: pressing a pushbutton, turning a selector switch, forcing an input. A Python object, the live session, stores each part's state and decides what each click does. The page only draws and sends clicks, so a VS Code webview beside pyrung's debugger, or a Tk view, could use the same session later.
   - **Should build.**
     - Every contact listed at its coil, spares included. On a device with several coils this needs the state table (#41).
     - A selector's position chart, from the same table.
