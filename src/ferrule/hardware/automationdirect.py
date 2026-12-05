@@ -16,6 +16,7 @@ from ferrule import (
     Load,
     Pin,
     Port,
+    Reference,
     Return,
     Through,
 )
@@ -36,6 +37,12 @@ def _c0_10dd2e_d() -> dict[str, Decl]:
     # The spec sheet lists one common for Y1-Y6. Sam ruled on 2026-12-04 that its
     # 0.6 A covers all six outputs, although V1 feeds Y1-Y4 and V2 feeds Y5-Y6.
     parts["outputs"] = Group("y", common=("V1", "V2"))
+    # The wiring diagram puts V1 and V2 on the + of their supplies, and C0 on
+    # the 0 V bus that the loads and the minus of both supplies share. No load
+    # current flows through C0. If C0 is not on the other side of the supply
+    # that V1 or V2 is on, the reference-supply check reports it.
+    parts["outputs_v1"] = Reference("V1", "C0")
+    parts["outputs_v2"] = Reference("V2", "C0")
     # The CPU takes its own power from 24vdc and 0V, as the wiring diagram shows.
     # Its draw is the data row logic_draw.
     parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power")

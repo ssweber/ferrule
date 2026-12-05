@@ -143,6 +143,8 @@ CORRECTED: list[tuple[Wire | None, Wire | None, str]] = [
     (("7", "", "R3:1"), None, "README: wire 7"),
     # README: PLC1's GRD terminal is grounded.
     (None, ("PE", "PE", "PLC1:GRD"), "README: PLC1 GRD"),
+    # README: C0 is the 0 V of PLC1's outputs, as the maker's wiring diagram shows.
+    (("24vdc", "24vdc", "PLC1:C0"), ("0vdc", "0vdc", "PLC1:C0"), "README: PLC1 C0"),
     # tumbler.py pins PWS1's earth to PE. The PDF draws no earth on PWS1.
     (None, ("PE", "PE", "PWS1:PE"), "tumbler.py: PWS1 earth"),
     # The PDF prints no number on this wire. The build derives the next one,

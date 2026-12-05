@@ -21,14 +21,15 @@ def same_supply(model: Model) -> list[Finding]:
     that it reports. It skips a part when a pin may reach something that the
     drawing does not show. The finding is a warning when a pin reaches a
     terminal or core before it reaches the supply, because that place may lead
-    off the drawing.
+    off the drawing. A Reference part carries no current, so the walk does
+    not pass through it.
     """
     col = model.collected
     parts = {
         (id(rec), name): tuple(col.pin(rec, pin) for pin in part.pin_names)
         for rec in model.project.devices
         for name, part in rec.parts.items()
-        if part.role != "Port"
+        if part.role not in ("Port", "Reference")
     }
     on: dict[int, list[Nodes]] = {}
     for nodes in [*parts.values(), *(_loose(model, rec) for rec in model.project.devices)]:
@@ -77,12 +78,13 @@ def _loose(model: Model, rec: DeviceRec) -> Nodes:
     They are the pins that no part connects to another pin, the Supply pins,
     and every pin of a Through part that has a Supply pin. The device connects
     them inside, and its type does not say how. A PLC input reaches the common.
-    The output of an NPN sensor reaches its return.
+    The output of an NPN sensor reaches its return. A Reference part pairs no
+    pins, because it carries no current.
     """
     paired = {
         pin
         for part in rec.parts.values()
-        if len(part.pins) > 1 or part.role in ("Source", "Port")
+        if part.role != "Reference" and (len(part.pins) > 1 or part.role in ("Source", "Port"))
         for pin in part.pin_names
     }
     pins = [p for p in rec.pins.values() if p.function not in ("Earth", "Shield")]

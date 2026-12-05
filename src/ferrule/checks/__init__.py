@@ -50,6 +50,7 @@ from ferrule.checks.points import (
     shared_minus,
     two_sources,
 )
+from ferrule.checks.references import reference_supply
 from ferrule.checks.strips import (
     screw_not_fed,
     spare_wired,
@@ -104,6 +105,7 @@ CHECKS: tuple[Check, ...] = (
     bypassed,
     fed_by_itself,
     same_supply,
+    reference_supply,
     volts_mismatch,
     capacity,
     unguarded,

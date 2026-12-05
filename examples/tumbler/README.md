@@ -37,6 +37,7 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 4 | LS4, a 3-wire prox, is drawn with two wires and no 0V lead | `Prox3W(...).pin(Return, DC_0V)` |
 | Sheet 9 vs 4, 8 | cbl1 has no core for 24 (the sail switch), or for LS4's 0 V and signal (4) | 24 is its own wire, straight to the panel. LS4's 24 V, 0 V and signal are on an M12 cable. The transcription does not model either route yet |
 | Sheet 4 | PLC1's GRD terminal is unconnected | Grounded (`.pin(Earth, PE)`); earth pins can't be declared unused |
+| Sheet 4 | PLC1's C0 terminal is on 24vdc | 0vdc. The CLICK wiring diagram puts C0 on the 0 V of the output supplies. ferrule reports C0 on 24vdc as a `reference-supply` error |
 | Sheet 2 | Motors drawn without a location | On the machine (`MACH`); leads run `direct` to the overloads, the shop default |
 
 ## Terminals

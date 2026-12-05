@@ -25,7 +25,7 @@ MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
 VALVE = 'V1 = Valve("V1")'
 CLICK = (
     'PLC1 = Click("PLC1", part="C0-10DD2E-D")'
-    '.pin({("C1", "C2", "0V"): N1, ("V1", "V2", "C0", "24vdc"): P, Earth: PE})'
+    '.pin({("C1", "C2", "C0", "0V"): N1, ("V1", "V2", "24vdc"): P, Earth: PE})'
 )
 Y_ONLY = CLICK + '.unused("X1..X8", "Y2..Y6", "ETH")'
 X_ONLY = CLICK + '.unused("X2..X8", "Y1..Y6", "ETH")'

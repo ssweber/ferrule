@@ -30,7 +30,7 @@ with PANEL:
     PUMP_RELAY     = ControlRelay("CR1", "Pump run")
 
     PLC            = (Click("PLC1", part="C0-10DD2E-D")
-                      .pin({("C1", "C2", "0V"): DC_0V, ("V1", "V2", "C0", "24vdc"): DC_24V, Earth: PE})
+                      .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
                       .unused("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 
 with FIELD:
