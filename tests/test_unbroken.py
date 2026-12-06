@@ -1,0 +1,89 @@
+"""Each sheet with no page break and no arrow draws the SVG that it drew when the hashes were recorded.
+
+`unbroken_pages.json` holds, for the pump example and each drawing of `tests/test_shapes.py`
+whose sheets all fit on one page and print no arrow and no bracket, the
+first 16 hex digits of the SHA-256 of each page's SVG.
+
+The rail arrows of decisions #157 were first checked against commit
+8128b25, the base of #157, with `Style.arrow` set to 4: the drawings of
+that set drew the same SVG, byte for byte. #157 then fixed the y of each
+page's first row, which moves every sheet. The hashes now come from that
+layout, so the test pins it: 390 entries, the pump and 389 drawings.
+
+A later change that moves anything on these sheets on purpose fails this
+test. Write the file again from the code of that change, and say why in
+the commit:
+
+    uv run python tests/test_unbroken.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import test_shapes as shapes
+
+import ferrule
+from ferrule.ladder import draw_sheet
+from ferrule.layout import layout
+from ferrule.svg import svg
+
+PINNED = Path(__file__).with_name("unbroken_pages.json")
+
+
+def texts() -> dict[str, str]:
+    """Return the text of Tumbler, the pump and each drawing of `tests/test_shapes.py`, by name."""
+    examples = Path(__file__).parent.parent / "examples"
+    found = {
+        name: (examples / name / f"{name}.py").read_text(encoding="utf-8")
+        for name in ("tumbler", "pump")
+    }
+    for case in shapes._cases():
+        found[case.id] = case.values[0]  # ty: ignore[missing-attribute]
+    return found
+
+
+def hashes(text: str, folder: Path) -> tuple[list[str], bool]:
+    """Return the hash of each page of *text*, and whether every sheet is one page with no arrow."""
+    path = folder / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    plans = layout(built).sheets
+    found = [
+        hashlib.sha256(svg(draw_sheet(built, plan)).encode()).hexdigest()[:16] for plan in plans
+    ]
+    plain = all(
+        plan.extra == 0
+        and not plan.brackets
+        and not any(m.kind in ("from", "to", "down") for m in plan.marks)
+        for plan in plans
+    )
+    return found, plain
+
+
+PAGES: dict[str, list[str]] = json.loads(PINNED.read_text(encoding="utf-8"))
+texts_by_id = texts()
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_a_sheet_with_no_break_and_no_arrow_draws_as_before(name: str, tmp_path: Path) -> None:
+    assert hashes(texts_by_id[name], tmp_path)[0] == PAGES[name]
+
+
+if __name__ == "__main__":
+    import tempfile
+
+    out: dict[str, list[str]] = {}
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in texts_by_id.items():
+            found, plain = hashes(text, Path(folder))
+            if plain:
+                out[name] = found
+    with PINNED.open("w", encoding="utf-8", newline="\n") as f:
+        json.dump(out, f, indent=1, sort_keys=True)
+        f.write("\n")
+    print(f"wrote {len(out)} drawings to {PINNED}", file=sys.stderr)

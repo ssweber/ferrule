@@ -1441,4 +1441,349 @@ with Sheet("S"):
                     load(MTR2)
     with power(Z1): load(MTR1)
 """,
+    "an arrow down pairs with a rail under the bracket of a name, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    MTR6 = Motor("MTR6").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(T1) as Z1:
+            with wire(Or(Or(CB2, T1, T1), And(T1, CB3))):
+                with wire(CB4):
+                    load(MTR1)
+                    load(MTR2)
+                load(MTR3)
+            load(MTR4)
+        load(MTR6)
+    with power(Z1): load(MTR5)
+""",
+    "a rail chains past a page that draws it only under names, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    LS1 = LimitSwitch("LS1")
+    CB = [Breaker(f"CB{n}", poles=3) for n in range(1, 34)]
+    CB1, CB2, CB3, CB4, CB5, CB6, CB7, CB8, CB9, CB10, CB11 = CB[:11]
+    CB12, CB13, CB14, CB15, CB16, CB17, CB18, CB19, CB20, CB21, CB22 = CB[11:22]
+    CB23, CB24, CB25, CB26, CB27, CB28, CB29, CB30, CB31, CB32, CB33 = CB[22:]
+    MTR2 = Motor("MTR2", "Rotate").pin(Earth, PE)
+    MTR3 = Motor("MTR3", "Rotate").pin(Earth, PE)
+    MTR4 = Motor("MTR4", "Rotate").pin(Earth, PE)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    MTR6 = Motor("MTR6", "Rotate").pin(Earth, PE)
+    MTR7 = Motor("MTR7").pin(Earth, PE)
+    MTR8 = Motor("MTR8", "Rotate").pin(Earth, PE)
+    MTR9 = Motor("MTR9").pin(Earth, PE)
+    MTR10 = Motor("MTR10").pin(Earth, PE)
+    MTR11 = Motor("MTR11").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB7) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB23) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB25) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB27) as T5: ...
+    with power(L1, L2, L3):
+        with wire(CB29) as T6: ...
+    with power(L1, L2, L3):
+        load(MTR1)
+        with wire(LS1):
+            with wire(Or(T1, Or(CB2, CB3, CB4), TB[1, 2, 3]), CB5) as Z1_LATCHED:
+                with wire(CB6, Or(And(T2, Or(T2, And(CB8, CB9), And(CB10, CB11))), And(CB12, CB13))):
+                    load(MTR2)
+                    load(MTR3)
+                load(MTR4)
+            with wire(Or(CB14, CB15, CB16), CB17, CB18) as Z2_LATCHED:
+                with wire(Or(CB19, And(Or(CB20, And(CB21, CB22)), Or(And(T3, CB24), And(T4, CB26))))):
+                    load(MTR6)
+                load(MTR7)
+                load(MTR8)
+            with wire(Or(Or(T5, And(T1, CB28)), And(T6, CB30), Or(CB31, And(CB32, CB33)))):
+                load(MTR10)
+        load(MTR11)
+    with power(Z1_LATCHED): load(MTR5)
+    with power(Z2_LATCHED): load(MTR9)
+""",
+    "a down arrow toward a page that sets the rest of its block aside, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    MTR1 = Motor("MTR1", "BlowerMotorDrive").pin(Earth, PE)
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    CB13 = Breaker("CB13", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB5) as T2: ...
+    with power(L1, L2, L3):
+        load(MTR1)
+        with wire(Or(And(T1, CB2), Or(CB3, CB4, And(T2, CB6))), Or(CB7, And(Or(And(T2, CB8), CB9, CB10), Or(CB11, CB12))), CB13) as Z1: ...
+    with power(L1, L2, L3):
+        load(MTR3)
+    with power(Z1): load(MTR2)
+""",
+    "a ret= rail that the head of its block never reaches, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    LS2 = LimitSwitch("LS2")
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    R2 = ControlRelay("R2").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R3 = ControlRelay("R3").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R4 = ControlRelay("R4").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(P, ret=N1):
+        with wire(LS5) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS6) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(Or(X1, LS2)):
+            with power(T1): load(MTR1)
+        load(R2)
+        with wire(LS3):
+            with wire(Or(And(LS4, Or(X2, X3, And(R1.contact, LS7))), X2), Or(LS8, Or(LS9, LS10), TB[1])) as Z1: ...
+            load(R6)
+    with power(Z1, ret=N1): load(R5)
+""",
+    "a ret= rail that only a nested block reaches before a break, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    R1 = ControlRelay("R1")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    R2 = ControlRelay("R2").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    R3 = ControlRelay("R3").unused("contact")
+    LS9 = LimitSwitch("LS9")
+    R4 = ControlRelay("R4").unused("contact")
+    LS10 = LimitSwitch("LS10")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    LS11 = LimitSwitch("LS11")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    LS12 = LimitSwitch("LS12")
+    R9 = ControlRelay("R9").unused("contact")
+    LS13 = LimitSwitch("LS13")
+    R10 = ControlRelay("R10").unused("contact")
+    TB = Strip("TB", [Terminals(2, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS7) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS8) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS9) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(LS1) as Z1_LATCHED:
+            with power(Z1_LATCHED, ret=N1):
+                with wire(LS2, LS3, LS4):
+                    load(R1)
+            with wire(LS5, Or(LS6, X1)):
+                with wire(Or(Or(X2, And(X1, R1.contact)), And(X3, LS10), X1)) as Z2:
+                    load(R5)
+                with power(L1, L2, L3): load(MTR1)
+                with wire(Or(TB[1], LS11), TB[2]):
+                    load(R7)
+            load(R8)
+        with wire(LS12) as Z3: ...
+        with wire(LS13):
+            load(R10)
+    with power(Z2, ret=N1): load(R6)
+    with power(Z3, ret=N1): load(R9)
+""",
+    "a numbered line from an Or below a break that ends in the air, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    LS2 = LimitSwitch("LS2")
+    R2 = ControlRelay("R2")
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    R3 = ControlRelay("R3")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    CB3 = Breaker("CB3", poles=3)
+    MTR1 = Motor("MTR1", "BlowerMotorDrive").pin(Earth, PE)
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R9 = ControlRelay("R9").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    R10 = ControlRelay("R10").unused("contact")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R11 = ControlRelay("R11").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    LS12 = LimitSwitch("LS12")
+    LS13 = LimitSwitch("LS13")
+    R12 = ControlRelay("R12").unused("contact")
+    LS14 = LimitSwitch("LS14")
+    LS15 = LimitSwitch("LS15")
+    LS16 = LimitSwitch("LS16")
+    R13 = ControlRelay("R13").unused("contact")
+    LS17 = LimitSwitch("LS17")
+    LS18 = LimitSwitch("LS18")
+    R14 = ControlRelay("R14").unused("contact")
+    LS19 = LimitSwitch("LS19")
+    LS20 = LimitSwitch("LS20")
+    LS21 = LimitSwitch("LS21")
+    R15 = ControlRelay("R15").unused("contact")
+    R16 = ControlRelay("R16").unused("contact")
+    R17 = ControlRelay("R17").unused("contact")
+    TB = Strip("TB", [Terminals(4, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(L1, L2, L3):
+        with wire(CB3) as T1: ...
+    with power(P, ret=N1):
+        with wire(LS6) as X2: load(R9)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R10)
+    with power(P, ret=N1):
+        with wire(LS10) as X4: load(R11)
+    with power(P, ret=N1):
+        with wire(LS13) as X5: load(R12)
+    with power(P, ret=N1):
+        with wire(LS16) as X6: load(R13)
+    with power(P, ret=N1):
+        with wire(LS18) as X7: load(R14)
+    with power(P, ret=N1):
+        with wire(LS21) as X8: load(R15)
+    with power(X1, ret=N1):
+        with wire(LS2) as Z1:
+            load(R2)
+            with wire(R1.contact, CB1, R2.contact) as Z2:
+                with wire(CB2) as Z3:
+                    load(R3)
+        with wire(LS3, LS4, Or(And(LS5, TB[1]), TB[2])):
+            with power(T1): load(MTR1)
+    with power(X1, ret=N1):
+        load(R7)
+        load(R8)
+        with wire(Or(And(Or(X2, X3), R3.contact), TB[3]), Or(Or(And(X1, LS8), LS9, X3), X4), TB[4]):
+            with wire(LS11, Or(LS12, Or(And(X5, LS14), LS15, And(X6, LS17)), X7), Or(And(X4, LS19), LS20, X8)):
+                load(R16)
+            load(R17)
+    with power(Z3, ret=N1): load(R4)
+    with power(Z2, ret=N1): load(R5)
+    with power(Z1, ret=N1): load(R6)
+""",
+    "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R3 = ControlRelay("R3").unused("contact")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS3) as X3: load(R4)
+    with power(P, ret=N1):
+        load(R1)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1)):
+            with wire(Or(X1, And(Or(X2, X1, X3), Or(X2, X1)))) as Z1: ...
+    with power(Z1, ret=N1): load(R5)
+""",
 }

@@ -15,6 +15,7 @@ from test_build import TUMBLER, build_text
 
 import ferrule
 import ferrule.layout as layout_module
+from ferrule import xref
 from ferrule.built import BuiltProject
 from ferrule.ladder import ladder_sheet
 from ferrule.layout import Placements, layout
@@ -66,8 +67,8 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (2, "C2.poles"): [(None, "(6-C-6)")],
         (2, "OL2.poles"): [("nc", "(6-C-3)")],
         # The blower motor's windings move its speed switch on sheet 8.
-        (2, "MTR2.windings"): [("no", "(8-B-3)")],
-        (4, "R4.contact"): [(None, "(8-A-7)")],
+        (2, "MTR2.windings"): [("no", "(8-C-3)")],
+        (4, "R4.contact"): [(None, "(8-B-7)")],
         (4, "C1.aux"): [(None, "(6-B-6)")],
         (4, "C2.aux"): [(None, "(6-C-6)")],
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring, decisions #155).
@@ -78,19 +79,19 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (6, "R5-8.ch[1]"): [(None, "(4-G-7)")],
         (6, "R5-8.ch[2]"): [(None, "(4-H-7)")],
         (6, "R5-8.ch[3]"): [(None, "(4-I-7)")],
-        (6, "R5-8.ch[4]"): [(None, "(4-I-7)")],
+        (6, "R5-8.ch[4]"): [(None, "(4-J-7)")],
         (6, "OL1.trip"): [(None, "(2-B-3)")],
-        (6, "OL2.trip"): [(None, "(2-C-3)")],
+        (6, "OL2.trip"): [(None, "(2-D-3)")],
         # A contactor's coil names its poles on sheet 2 and its aux contact on sheet 4.
         (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-E-2)")],
-        (6, "C2.coil"): [("no", "(2-C-2)"), ("no", "(4-F-2)")],
-        (8, "R4.coil"): [("no", "(4-C-2)")],
-        (8, "MTR2.speed"): [(None, "(2-C-7)")],
+        (6, "C2.coil"): [("no", "(2-D-2)"), ("no", "(4-F-2)")],
+        (8, "R4.coil"): [("no", "(4-D-2)")],
+        (8, "MTR2.speed"): [(None, "(2-D-7)")],
     }
     # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7.
     assert after(placements) == {
         (6, "R5-8:11"): "(8-A-1)",
-        (6, "R5-8:12"): "(7-B-1)",
+        (6, "R5-8:12"): "(7-C-1)",
         (7, "R5-8:12"): "(6-E-6)",
         (8, "R5-8:11"): "(6-D-6)",
     }
@@ -386,3 +387,24 @@ def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Pat
     assert found[2, "R1.coil"] == [(None, NOT_DRAWN)]
     assert found[2, "R2.coil"] == [(None, SPARE)]
     assert oracle.reference_problems(built, placements) == []
+
+
+def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> None:
+    # A rail that two breaks split has an arrow down on 4 and on 4.1, and an arrow on 4.1 and on
+    # 4.2 where it starts again. Each arrow names the other side of its own break (decisions #157).
+    rail = frozenset({"PWS1:+"})
+    down_4 = xref.End("to", rail, xref.Spot("4", 100, 600), "4")
+    top_41 = xref.End("from", rail, xref.Spot("4.1", 100, 62), "4")
+    down_41 = xref.End("to", rail, xref.Spot("4.1", 100, 600), "4.1")
+    top_42 = xref.End("from", rail, xref.Spot("4.2", 100, 62), "4.1")
+    # An arrow to another sheet on the same point names no arrow of a break.
+    sheet = xref.End("to", rail, xref.Spot("6", 100, 300))
+    ends = [down_4, top_41, down_41, top_42, sheet]
+    assert xref.arrow_text(top_41, ends, xref.expected(top_41, ends)) == xref.cite(
+        xref.Spot("4", 100, 600)
+    )
+    assert xref.arrow_text(down_41, ends, xref.expected(down_41, ends)) == xref.cite(
+        xref.Spot("4.2", 100, 62)
+    )
+    assert xref.arrow_text(sheet, ends, xref.expected(sheet, ends)) is None
+    assert not xref.matches(down_4, top_42)

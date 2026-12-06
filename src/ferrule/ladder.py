@@ -264,6 +264,8 @@ class _Draw:
                 ]
             case "to":
                 return [Polygon(((x, y - a), (x + 2 * a, y), (x, y + a)), "line", fill=True)]
+            case "down":
+                return [Polygon(((x - a, y), (x + a, y), (x, y + 2 * a)), "line", fill=True)]
             case "end":
                 return list(symbols.place(symbols.symbol("terminal", style=st), x, y).shapes)
             case "earth":

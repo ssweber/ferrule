@@ -22,10 +22,11 @@ leaves some pins open. It may have none of the other problems.
 from __future__ import annotations
 
 import re
+from dataclasses import fields, is_dataclass
 from itertools import pairwise
 from typing import assert_never
 
-from ferrule import symbols
+from ferrule import symbols, xref
 from ferrule.built import (
     BuiltEnd,
     BuiltItem,
@@ -35,12 +36,13 @@ from ferrule.built import (
     BuiltPointRef,
     BuiltPower,
     BuiltProject,
+    BuiltRailRef,
     BuiltRow,
     BuiltSheet,
 )
 from ferrule.fonts import text_box
 from ferrule.layout import Placements, SheetPlan
-from ferrule.rungs import row_ends
+from ferrule.rungs import row_ends, supply_output
 from ferrule.scene import (
     Arc,
     Circle,
@@ -417,26 +419,53 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 missing([[(s, box)] for s, box, _ in targets], named, what)
             elif texts:
                 found.append(f"{what} moves nothing and is moved by nothing, yet has references")
-        # Each name at an arrow: the arrows on the other side of its points.
+        # Each name at an arrow: the arrows on the other side of its points. These checks read
+        # the layout's own pairs. `break_problems` checks the arrows of a page break against the
+        # order of the pages. The arrow down under a rail prints no name, so its label is the
+        # references alone. A rail under an arrow prints its references on a line under its
+        # name, centred on the rail (decisions #157).
         refs = [label for label in plan.labels if label.role == "xref"]
+        under = STYLE.types["xref"].size + STYLE.text_gap
         for label in plan.labels:
             if label.arrow is None:
                 continue
             side = label.arrow.side
             points = label.arrow.points
+            pairs = label.arrow.pairs
+
+            def other(end: xref.End, side: str = side) -> str:
+                # A rail under an arrow answers both names and arrows down (decisions #157).
+                return "from" if side == "to" else ("down" if end.pair is not None else "to")
+
             # Each name on the other side of a shared point, drawn at the marks of its arrows.
             groups = [
                 [
                     (p.label, (m.x, m.y, 0.0, 0.0))
                     for m in p.marks
-                    if m.kind == ("from" if side == "to" else "to") and m.point in o.arrow.points
+                    if m.kind == other(o.arrow) and m.point in o.arrow.points
                 ]
                 for p in placements.sheets
                 for o in p.labels
-                if o.arrow is not None and o.arrow.side != side and o.arrow.points & points
+                if o.arrow is not None
+                and o.arrow.side != side
+                and o.arrow.points & points
+                and o.arrow.pairs & pairs
             ]
             targets = [group for group in groups if group]
-            after = [r for r in refs if r.y == label.y and r.x > label.x and r.point == label.point]
+            if label.role == "xref":
+                after = [label]
+            elif label.role == "rail" and side == "from":
+                after = [
+                    r
+                    for r in refs
+                    if r.point == label.point
+                    and abs(r.x - label.x) < EPS
+                    and abs(r.y - label.y - under) < EPS
+                ]
+            else:
+                after = [
+                    r for r in refs if r.y == label.y and r.x > label.x and r.point == label.point
+                ]
             if not targets and not after:
                 continue
             what = f"the name {label.text!r} on sheet {plan.label}"
@@ -447,6 +476,275 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 found.append(f"{what} reads (not drawn) with no block set aside")
             missing(targets, cites(after[0].text), what)
     return found
+
+
+# ── Rail arrows at a page break (decisions #157) ──────────────────────
+
+
+def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
+    """Return a line for each rail arrow at a page break that the order of the pages contradicts.
+
+    This check reads only the pages, their order and the build. It does not
+    read which break the layout says that an arrow belongs to. These must
+    hold:
+
+    - An arrow down under a rail stands at the lowest y that the lines of
+      its point reach on its page.
+    - The references under it cite one arrow: an arrow that starts a rail
+      of the same point on the first later page of the sheet that draws one.
+      That page can draw two such arrows, one where a row that a break
+      split goes on and one where the rest of its block goes on. Then the
+      arrow down can cite either one, and no other arrow down cites it.
+    - The references over the arrow that it cites, under the rail's name,
+      cite the arrow down back. When that arrow is the arrow of a row's
+      name, the same references also cite the row's arrows, and
+      `reference_problems` checks those.
+    - Each arrow that starts a rail under its name on a later page of the
+      sheet prints a zone, and each zone that names a page of the sheet
+      names an arrow down that cites it back, or the arrow of a row's name.
+    - A block on the sheet's top level that draws parts on several pages
+      is split by a break. The block's first page holds its first piece.
+      Each later page holds another piece when the page prints, over the
+      block's highest part on it, the name of a rail that the block starts
+      from. A later block on the page can name
+      the same rails lower down, and such a name heads no piece. A
+      rail that the block starts from, or that its `ret=` names, goes on
+      from one piece to the next when the earlier piece draws lines of its
+      point and the later piece prints its name. The `ret=` rail goes on
+      only when a part of the earlier piece has a pin on its point, outside
+      a nested block with a `ret=` of its own: otherwise the earlier piece
+      draws no right rail of its own. It then ends at an arrow
+      down on the earlier piece and starts under an arrow on the later one.
+      Where the break falls inside a row, the rail ends instead at an arrow
+      of #156 on the earlier piece.
+    """
+
+    points = {p.id: p for p in built.points}
+    found: list[str] = []
+    by_sheet: dict[int, list[SheetPlan]] = {}
+    for plan in placements.sheets:
+        by_sheet.setdefault(plan.number, []).append(plan)
+    for number, plans in by_sheet.items():
+        # Each arrow that starts a rail and that an arrow down pairs with, by its page and place.
+        taken: set[tuple[str, float, float]] = set()
+        for k, plan in enumerate(plans):
+            for m in plan.marks:
+                if m.kind != "down":
+                    continue
+                what = f"the arrow down on {m.point} on sheet {plan.label}"
+                low = max(
+                    (y for w in plan.wires if w.point == m.point for _, y in w.points),
+                    default=m.y,
+                )
+                if low > m.y + EPS:
+                    found.append(f"{what} stands above the foot of its rail, at {low}")
+                page = next(
+                    (
+                        p
+                        for p in plans[k + 1 :]
+                        if any(f.kind == "from" and f.point == m.point for f in p.marks)
+                    ),
+                    None,
+                )
+                if page is None:
+                    found.append(f"{what} starts no rail on a later page of its sheet")
+                    continue
+                # A page can start a rail of one point twice: once where a row that a break
+                # split goes on, and once where the rest of its block goes on. Either one
+                # can pair with this arrow, but each pairs with one arrow down only.
+                starts = [
+                    (xref.cite(xref.Spot(page.label, f.x, f.y)), f)
+                    for f in page.marks
+                    if f.kind == "from" and f.point == m.point
+                ]
+                under = _refs_near(plan, m.point, m.x, m.y, m.y + NEAR)
+                back = xref.cite(xref.Spot(plan.label, m.x, m.y))
+                # The arrows that this one's zone names, and that name this one back.
+                pairs = [
+                    f
+                    for cite, f in starts
+                    if under == [cite] and back in _refs_near(page, m.point, f.x, f.y - NEAR, f.y)
+                ]
+                if not pairs:
+                    found.append(
+                        f"{what} prints {under}, and no arrow on sheet {page.label} that starts"
+                        f" its rail prints {back} back, of {[cite for cite, _ in starts]}"
+                    )
+                    continue
+                top = pairs[0]
+                if (page.label, top.x, top.y) in taken:
+                    found.append(f"{what} cites {under[0]}, which another arrow down cites too")
+                taken.add((page.label, top.x, top.y))
+        found += _start_problems(plans)
+        sheet = next(s for s in built.sheets if s.number == number)
+        for block in sheet.blocks:
+            parts = {(ref.device, ref.part) for ref in _part_refs(block)}
+            drawn = [
+                k
+                for k, plan in enumerate(plans)
+                if any((p.ref.device, p.ref.part) in parts for p in plan.parts)
+            ]
+            if len(drawn) < 2:
+                continue
+
+            def lead(item: object) -> str | None:
+                match item:
+                    case BuiltRailRef():
+                        return next((p.id for p in built.points if item.name in p.rails), None)
+                    case BuiltPartRef():
+                        output = supply_output(item, points)
+                        return output.id if output is not None else None
+                return None
+
+            sources = {p for p in map(lead, block.sources) if p is not None}
+            rails = sources | ({p} if (p := lead(block.ret)) is not None else set())
+
+            def named(
+                plan: SheetPlan, parts: set[tuple[str, str | None]] = parts
+            ) -> set[str | None]:
+                # Only the names over the block's highest part on the page head its piece.
+                # A later block on the page can name the same rails lower down.
+                top = min(min(p.ys) for p in plan.parts if (p.ref.device, p.ref.part) in parts)
+                return {lab.point for lab in plan.labels if lab.role == "rail" and lab.y < top}
+
+            own = {(ref.device, ref.part) for ref in _own_part_refs(block)}
+
+            def reaches(
+                plan: SheetPlan, point: str, own: set[tuple[str, str | None]] = own
+            ) -> bool:
+                # Whether a part of the block on the page has a pin on the point. A nested
+                # block with a `ret=` of its own draws its own right rail, so its parts
+                # start none of this block's.
+                devices = {p.ref.device for p in plan.parts if (p.ref.device, p.ref.part) in own}
+                return any(pin.split(":")[0] in devices for pin in points[point].pins)
+
+            pieces = [drawn[0]] + [k for k in drawn[1:] if named(plans[k]) & sources]
+            for a, b in pairwise(pieces):
+                before, after = plans[a], plans[b]
+                for point in sorted(rails):
+                    if point not in named(after):
+                        continue
+                    if not any(w.point == point for w in before.wires):
+                        continue
+                    if point not in sources and not reaches(before, point):
+                        # The `ret=` rail starts at the first Return pin that reaches it. An
+                        # earlier piece whose parts reach none draws no right rail of its own,
+                        # so the later piece starts it as a new rail, under its name.
+                        continue
+                    # A break inside a row ends the row's points at arrows of #156 instead,
+                    # and `reference_problems` pairs those.
+                    if not any(m.kind in ("down", "to") and m.point == point for m in before.marks):
+                        found.append(
+                            f"the rail {point} goes on from sheet {before.label} to sheet"
+                            f" {after.label}, and sheet {before.label} has no arrow down on it"
+                        )
+                    if not any(m.kind == "from" and m.point == point for m in after.marks):
+                        found.append(
+                            f"the rail {point} goes on from sheet {before.label} to sheet"
+                            f" {after.label}, and sheet {after.label} has no arrow over it"
+                        )
+    return found
+
+
+def _start_problems(plans: list[SheetPlan]) -> list[str]:
+    """Return a line for each arrow over a rail on a later page of a sheet that no arrow explains.
+
+    *plans* holds the pages of one sheet, in order. Each arrow that starts
+    a rail under its name on a page after the first prints at least one
+    zone. Each zone that names a page of the same sheet names an arrow on
+    the rail's point there: an arrow down that cites this arrow back, or
+    the arrow of a row's name, which `reference_problems` pairs.
+    """
+    found: list[str] = []
+    by_label = {plan.label: plan for plan in plans}
+    for plan in plans[1:]:
+        for f in plan.marks:
+            # A rail on no point, which a drawing with an error finding can have, pairs with
+            # nothing.
+            if (
+                f.kind != "from"
+                or f.point is None
+                or not any(
+                    lab.role == "rail"
+                    and lab.arrow is not None
+                    and lab.arrow.side == "from"
+                    and lab.point == f.point
+                    and abs(lab.x - f.x) < EPS
+                    and f.y - NEAR < lab.y < f.y
+                    for lab in plan.labels
+                )
+            ):
+                continue
+            what = f"the arrow over the rail {f.point} on sheet {plan.label}"
+            zones = _refs_near(plan, f.point, f.x, f.y - NEAR, f.y)
+            if not zones:
+                found.append(f"{what} prints no zone")
+                continue
+            back = xref.cite(xref.Spot(plan.label, f.x, f.y))
+            for zone in zones:
+                page = by_label.get(zone.strip("()").rsplit("-", 2)[0])
+                if page is None:
+                    continue
+                downs = [
+                    m
+                    for m in page.marks
+                    if m.kind == "down"
+                    and m.point == f.point
+                    and xref.cite(xref.Spot(page.label, m.x, m.y)) == zone
+                    and back in _refs_near(page, m.point, m.x, m.y, m.y + NEAR)
+                ]
+                names = [
+                    m
+                    for m in page.marks
+                    if m.kind == "to"
+                    and m.point == f.point
+                    and xref.cite(xref.Spot(page.label, m.x, m.y)) == zone
+                ]
+                if not downs and not names:
+                    found.append(
+                        f"{what} cites {zone}, and no arrow down there on its point cites it back"
+                    )
+    return found
+
+
+# How far from an arrow the references that belong to it can stand.
+NEAR = 4 * STYLE.arrow + 2 * (STYLE.types["xref"].size + STYLE.text_gap)
+
+
+def _refs_near(plan: SheetPlan, point: str | None, x: float, low: float, high: float) -> list[str]:
+    """Return each reference on *point* centred on *x* that *plan* prints between *low* and *high*."""
+    return [
+        ref
+        for lab in plan.labels
+        if lab.role == "xref" and lab.point == point and abs(lab.x - x) < EPS and low < lab.y < high
+        for ref in re.findall(r"\([^)]*\)", lab.text)
+    ]
+
+
+def _part_refs(item: object) -> list[BuiltPartRef]:
+    """Return every part that *item* names, at any depth of its rows and blocks."""
+    if isinstance(item, BuiltPartRef):
+        return [item]
+    if isinstance(item, tuple | list):
+        return [ref for one in item for ref in _part_refs(one)]
+    if is_dataclass(item) and not isinstance(item, type):
+        return [ref for f in fields(item) for ref in _part_refs(getattr(item, f.name))]
+    return []
+
+
+def _own_part_refs(block: BuiltPower) -> list[BuiltPartRef]:
+    """Return the parts of *block* that end on its `ret=` rail, past nested blocks with their own."""
+
+    def walk(item: object) -> list[BuiltPartRef]:
+        if isinstance(item, BuiltPower) and item.ret is not None:
+            return []
+        if isinstance(item, tuple | list):
+            return [ref for one in item for ref in walk(one)]
+        if is_dataclass(item) and not isinstance(item, type):
+            return [ref for f in fields(item) for ref in walk(getattr(item, f.name))]
+        return _part_refs(item)
+
+    return [ref for f in fields(block) for ref in walk(getattr(block, f.name))]
 
 
 # ── Rows taller than a page (decisions #156) ──────────────────────────
@@ -767,7 +1065,8 @@ def _one_piece(lines: list[tuple[Place, ...]]) -> bool:
 
 def _reaches_arrow(plan: SheetPlan, lines: list[tuple[Place, ...]], point: str | None) -> bool:
     """Say whether *lines* reach an arrow of *point* on *plan*, along lines of that point."""
-    arrows = [((m.x, m.y),) for m in plan.marks if m.kind in ("from", "to") and m.point == point]
+    kinds = ("from", "to", "down")
+    arrows = [((m.x, m.y),) for m in plan.marks if m.kind in kinds and m.point == point]
     if point is None or not arrows:
         return False
     others = [place.points for place in plan.wires if place.point == point]

@@ -173,7 +173,11 @@ class Style:
     right_inset: float = 168
     end_inset: float = 40
     least_return: float = 0.5
-    sheet_top: float = 30
+    # The white space between the inner frame and the top of the tallest thing that can
+    # stand over the rails of a page's first block: an arrow under a rail's name and a line
+    # of references. Every page leaves room for it, so that every page starts its first
+    # row at one y (decisions #157).
+    head_margin: float = 12
     first_row: float = 22
     block_gap: float = 20
     # The space between the lowest thing that a row prints and the highest thing that the
@@ -186,7 +190,8 @@ class Style:
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
-    arrow: float = 5
+    # Half the base of an arrow. The arrow is twice this long (decisions #157).
+    arrow: float = 4
     hop: float = 3
     # An earth mark: three level bars at the end of a stub from an earth pin. The first
     # bar reaches `earth_half` to each side. Each bar after it is `earth_step` lower, and
