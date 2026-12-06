@@ -60,27 +60,37 @@ The layout places a sheet in four steps:
    the graph is solved once.
 4. `_draw()` adds each line to a `Board` (`ferrule.board`), and the board
    finds the dots and the hops. The board raises `Short` for a line that
-   would short to another point. That is a bug in ferrule, so the render
-   stops (decisions #140).
+   would short to another point.
+
+A `Short` from the board, and a `Cycle` or a `NoPlace` from the graph, is a
+bug in ferrule (decisions #140, #143, #151). The layout then sets a block
+of the sheet aside and places the sheet without it (decisions #154). The
+sheet shows a dashed outline with a note in the block's place, and
+`Placements.findings` holds a `block-not-drawn` error for the block.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
-from ferrule.board import Board, Line
+from ferrule.board import Board, Line, Short
 from ferrule.built import (
+    BuiltEnd,
     BuiltPartRef,
     BuiltPinAt,
+    BuiltPower,
     BuiltProject,
+    BuiltRow,
     BuiltSheet,
 )
-from ferrule.graph import Graph
+from ferrule.findings import Finding, Where, finding
+from ferrule.graph import Cycle, Graph, NoPlace
 from ferrule.rungs import Anchor as RungAnchor
 from ferrule.rungs import (
     Channel,
@@ -185,6 +195,25 @@ class LabelPlace:
 
 
 @dataclass(frozen=True)
+class AsidePlace:
+    """The outline that a sheet shows in place of a block that the layout set aside (decisions #154).
+
+    `file` and `line` say where the block's `power(...)` is. `last` is the
+    last line where a block, a row or an end inside the block starts. `box`
+    is the dashed outline, and `labels` are the lines of the note inside
+    it. `why` is the name and the message of the error that the layout
+    raised with the block on the sheet.
+    """
+
+    file: str
+    line: int
+    last: int
+    box: Box
+    labels: tuple[LabelPlace, ...]
+    why: str
+
+
+@dataclass(frozen=True)
 class SheetPlan:
     """The placements of one sheet, each list in drawing order."""
 
@@ -195,13 +224,21 @@ class SheetPlan:
     marks: tuple[MarkPlace, ...]
     labels: tuple[LabelPlace, ...]
     brackets: tuple[BracketPlace, ...] = ()
+    asides: tuple[AsidePlace, ...] = ()
 
 
 @dataclass(frozen=True)
 class Placements:
-    """The placements of every ladder sheet of a built project, in source order."""
+    """The placements of every ladder sheet of a built project, in source order.
+
+    `findings` holds a `block-not-drawn` error for each block that the
+    layout set aside, in the order of the sheets. A frame of such a finding
+    has no source line yet. `carets.place()` fills it in, as the build does
+    for its own findings.
+    """
 
     sheets: tuple[SheetPlan, ...]
+    findings: tuple[Finding, ...] = ()
 
     def sheet(self, number: int) -> SheetPlan:
         """Return the placements of sheet *number*. Raise KeyError when there is no such sheet."""
@@ -211,9 +248,34 @@ class Placements:
         raise KeyError(number)
 
 
+# Where a user reports a block that the layout set aside.
+ISSUES = "https://github.com/ssweber/ferrule/issues"
+
+
 def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
-    """Return where each part, wire, mark and label of every sheet of *built* goes."""
-    return Placements(tuple(_sheet(built, sheet, style) for sheet in built.sheets))
+    """Return where each part, wire, mark and label of every sheet of *built* goes.
+
+    When a bug in the layout stops a sheet, the layout sets one or more of
+    the sheet's blocks aside and places the rest (decisions #154).
+    """
+    sheets = tuple(_sheet(built, sheet, style) for sheet in built.sheets)
+    findings = tuple(
+        finding(
+            "block-not-drawn",
+            Where(aside.file, aside.line),
+            problem=(
+                f"ferrule could not draw this block, so sheet {plan.number} shows a dashed"
+                f" outline in its place ({aside.why})"
+            ),
+            hint=(
+                "nothing in your file is wrong. This is a bug in ferrule."
+                f" Report it at {ISSUES} and attach this file"
+            ),
+        )
+        for plan in sheets
+        for aside in plan.asides
+    )
+    return Placements(sheets, findings)
 
 
 def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
@@ -266,8 +328,21 @@ def _head(style: Style) -> float:
     )
 
 
-def _tracks(found: Rungs, style: Style) -> list[float]:
-    """Return the y of each track of *found*, by its id.
+def _aside_height(style: Style) -> float:
+    """Return the least height of the outline of a block that is set aside: its note of two lines."""
+    return 2 * style.row_clear + 2 * style.types["note"].size + style.text_gap
+
+
+def _tracks(
+    found: Rungs, style: Style, room: Mapping[int, float] | None = None
+) -> tuple[list[float], list[tuple[float, float]]]:
+    """Return the y of each track of *found*, by its id, and the top and bottom of each block.
+
+    The second value has an entry for each block on the sheet's top level,
+    in source order: the y of the highest and of the lowest thing that the
+    block prints. A block that is set aside has an entry too, for its
+    outline. The outline is as tall as *room* says for the block's index,
+    and at least as tall as its note.
 
     The bands go down the sheet in the order that the walk made them. A
     block on the sheet's top level goes `block_gap` below what is placed,
@@ -277,7 +352,8 @@ def _tracks(found: Rungs, style: Style) -> list[float]:
     name under the line, by `row_clear`, as a row's tag does. A band goes where what its row
     prints above its first line, such as a tag, clears the lowest thing
     placed so far by `row_clear`. The first row of a block that starts from
-    parts goes on the parts' lines.
+    parts goes on the parts' lines. The outline of a block that is set
+    aside goes `block_gap` below what is placed.
     """
     st = style
     ys: list[float] = [0.0] * found.tracks
@@ -288,10 +364,24 @@ def _tracks(found: Rungs, style: Style) -> list[float]:
     head = _head(st)
     earthed = _earthed(found, st)
     rail = -fonts.text_box(0, 0, "", "rail", style=st).y + st.label_gap
+    asides = dict(found.asides)
+    # The top of each block on the sheet's top level, and the bottom of each one that
+    # another block follows.
+    tops: list[float] = []
+    bottoms: list[float] = []
     for kind, i in found.steps:
         match kind:
             case "band":
                 band = found.bands[i]
+                if band.kind == "aside":
+                    if tops:
+                        bottoms.append(floor)
+                    top = max(next_y, floor + st.block_gap)
+                    asked = room.get(asides[i], 0.0) if room is not None else 0.0
+                    ys[band.tracks[0]] = top
+                    tops.append(top)
+                    floor = next_y = top + max(asked, _aside_height(st))
+                    continue
                 if band.kind == "block":
                     above = rail + (2 * st.arrow if band.arrow else 0)
                     if band.bracket:
@@ -304,7 +394,10 @@ def _tracks(found: Rungs, style: Style) -> list[float]:
                         under = floor + st.row_clear + above
                         next_y = _grid(max(next_y, line + st.label_gap + above, under), st)
                     else:
+                        if tops:
+                            bottoms.append(floor)
                         next_y = max(next_y, floor + st.block_gap + above)
+                        tops.append(next_y - above)
                     ys[band.tracks[0]] = next_y
                     next_y += st.first_row
                     continue
@@ -326,7 +419,9 @@ def _tracks(found: Rungs, style: Style) -> list[float]:
                     floor = max(floor, ys[net.top] + st.branch)
             case "run" | "piece":
                 pass
-    return ys
+    if tops:
+        bottoms.append(floor)
+    return ys, list(zip(tops, bottoms, strict=True))
 
 
 def _earthed(found: Rungs, style: Style) -> dict[int, Earth]:
@@ -1284,18 +1379,108 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
     return most
 
 
+# The errors that a bug in the layout raises (decisions #140, #143, #151).
+_BUGS = (Short, Cycle, NoPlace)
+
+
 def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style) -> SheetPlan:
-    """Lay out one sheet from its rung tree: ys from the tracks, then xs from the constraints."""
-    found = rungs(built, sheet)
-    ys = _tracks(found, style)
-    return _draw(found, ys, _Xs(built, found, ys, style))
+    """Lay out one sheet, without the blocks that a bug in the layout stops (decisions #154).
+
+    When the whole sheet lays out, that is the result. Otherwise the blocks
+    are added one at a time, in source order. A block is set aside when the
+    sheet up to it does not lay out with the blocks before it that are
+    kept. A block that fails on its own is then the only block set aside.
+    When a block fails only together with a later block, the later block
+    is set aside.
+
+    `_tracks()` raises none of these errors, so it returns the ys of the
+    whole sheet also when the sheet does not lay out. The outline of a
+    block is as tall as the block is at those ys.
+    """
+    try:
+        return _plan(built, sheet, style, {}, {})
+    except _BUGS:
+        pass
+    _, spans = _tracks(rungs(built, sheet), style)
+    room = {k: bottom - top for k, (top, bottom) in enumerate(spans)}
+    why: dict[int, str] = {}
+    plan: SheetPlan | None = None
+    for k in range(len(sheet.blocks)):
+        upto = replace(sheet, blocks=sheet.blocks[: k + 1])
+        try:
+            plan = _plan(built, upto, style, why, room)
+        except _BUGS as error:
+            why[k] = f"{type(error).__name__}: {error}"
+            plan = None
+    # The last sheet of the loop is the whole sheet, unless its last block was set aside.
+    return plan if plan is not None else _plan(built, sheet, style, why, room)
 
 
-def _draw(found: Rungs, ys: list[float], xs: _Xs) -> SheetPlan:
+def _plan(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    style: Style,
+    why: Mapping[int, str],
+    room: Mapping[int, float],
+) -> SheetPlan:
+    """Lay out *sheet* from its rung tree: ys from the tracks, then xs from the constraints.
+
+    *why* holds the error of each block to set aside, by the block's index,
+    and *room* the height of each block's outline.
+    """
+    found = rungs(built, sheet, frozenset(why))
+    ys, spans = _tracks(found, style, room)
+    asides = tuple(
+        _aside(sheet.blocks[k], spans[k], why[k], style) for k in sorted(k for _, k in found.asides)
+    )
+    return _draw(found, ys, _Xs(built, found, ys, style), asides)
+
+
+def _aside(block: BuiltPower, span: tuple[float, float], why: str, style: Style) -> AsidePlace:
+    """Return the outline and the note that stand in the place of *block*, between the ys of *span*.
+
+    The outline runs from the sheet's left rail to the furthest place of a
+    right rail, whatever the rest of the sheet needs.
+    """
+    st = style
+    top, bottom = span
+    left = st.margin + st.zone_band + st.rail_inset
+    right = st.page_width - st.margin - st.zone_band - st.right_inset
+    last = _last_line(block)
+    lines = f"{block.line}" if last == block.line else f"{block.line}-{last}"
+    size = st.types["note"].size
+    texts = (
+        f"ferrule could not draw the block at {Path(block.file).name}:{lines}.",
+        "This is a bug in ferrule. Report it with this file.",
+    )
+    labels = tuple(
+        LabelPlace(
+            text,
+            "note",
+            None,
+            left + st.row_clear,
+            top + st.row_clear + size + i * (size + st.text_gap),
+        )
+        for i, text in enumerate(texts)
+    )
+    return AsidePlace(
+        block.file, block.line, last, Box(left, top, right - left, bottom - top), labels, why
+    )
+
+
+def _last_line(item: BuiltPower | BuiltRow | BuiltEnd) -> int:
+    """Return the last line where *item*, or a block, a row or an end inside it, starts."""
+    if isinstance(item, BuiltEnd):
+        return item.line
+    return max([item.line, *(_last_line(child) for child in item.body)])
+
+
+def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...] = ()) -> SheetPlan:
     """Return the placements of a sheet from its rung tree, its ys and its xs.
 
     The lines go onto a board in the order that the walk made them, so that
-    the sheet's SVG lists them in that order.
+    the sheet's SVG lists them in that order. *asides* are the outlines of
+    the blocks that the layout set aside.
     """
     st = xs.st
     board = Board()
@@ -1446,5 +1631,12 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs) -> SheetPlan:
     marks += [MarkPlace("dot", point, x, y) for point, x, y in board.dots()]
     wires = tuple(WirePlace(n.points, n.wire, n.point, n.number) for n in board.hopped(st.hop))
     return SheetPlan(
-        found.number, found.title, tuple(parts), wires, tuple(marks), tuple(labels), tuple(brackets)
+        found.number,
+        found.title,
+        tuple(parts),
+        wires,
+        tuple(marks),
+        tuple(labels),
+        tuple(brackets),
+        asides,
     )

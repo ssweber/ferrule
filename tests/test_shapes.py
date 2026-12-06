@@ -4,8 +4,10 @@ The generator combines a block's source, an item of a row, the item's
 place in the row's body and the number of lines. The named shapes below it
 are drawings that reviews of the layout found wrong. After them come the
 drawings of `pinned_shapes.py`, and drawings that Hypothesis composes from
-the grammar in `random_shapes.py`. The layout itself raises `Short` when it
-would draw a short. `oracle.py` compares each sheet with the points that
+the grammar in `random_shapes.py`. When the layout would draw a short, it
+sets a block of the sheet aside (decisions #154). `check()` fails on any
+block that is set aside, so that an outline never hides a bug in the layout
+from these tests. `oracle.py` compares each sheet with the points that
 the built project has the pins on. A drawing with an error finding must
 still lay out with no short, no false join and no false line, so that the
 user sees the findings on the sheet.
@@ -583,8 +585,13 @@ class Pieces(AssertionError):
     """A wire of the build is drawn as runs that do not touch."""
 
 
+class SetAside(AssertionError):
+    """The layout set a block aside, which only a bug in the layout makes it do."""
+
+
 # The shapes that the layout draws wrong: the name of each, with the reason and the error that
-# the test sees. Each is a strict xfail and needs a known-issues entry in design §5.
+# `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
+# `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
 CANNOT: dict[str, tuple[str, type[BaseException]]] = {}
 
 
@@ -623,6 +630,9 @@ def check(path: Path) -> None:
     # A drawing with an error finding must still lay out with no short, so that the user sees
     # the findings on the sheet. Its lines may end in the air where the build left a pin open.
     placements = layout(built)
+    if placements.findings:
+        # The message of each finding holds the `Short`, `Cycle` or `NoPlace` of the layout.
+        raise SetAside("\n".join(found.concise() for found in placements.findings))
     probe = (built, placements)
     ladder.test_the_sheet_never_draws_a_short(probe)
     clean = not any(f.level == "error" for f in built.findings)

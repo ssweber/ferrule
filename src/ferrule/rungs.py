@@ -98,6 +98,8 @@ class Band:
     - "column": the lines of the parts that a block starts from, such as
       terminals. They go where a row would.
     - "row" and "branch": the lines of a row or of a branch of an `Or`.
+    - "aside": the one track at the top of the outline that the sheet
+      shows in place of a block that the layout set aside (decisions #154).
 
     `on` is the id of a column band whose tracks the band starts on, or
     None. The first row of a block that starts from parts goes on the
@@ -105,7 +107,7 @@ class Band:
     """
 
     id: int
-    kind: Literal["block", "column", "row", "branch"]
+    kind: Literal["block", "column", "row", "branch", "aside"]
     tracks: tuple[int, ...]
     on: int | None = None
     nested: bool = False
@@ -400,6 +402,10 @@ class Rungs:
 
     `earths` lists the earth pins of each device that has a part on the
     sheet. The layout draws them at the device's symbol.
+
+    `asides` lists the blocks that the walk left out, in source order. Each
+    entry is the id of the block's "aside" band and the index of the block
+    among the blocks of its sheet.
     """
 
     number: int
@@ -416,11 +422,17 @@ class Rungs:
     aligned: tuple[tuple[int, ...], ...]
     earths: tuple[Earth, ...]
     steps: tuple[Step, ...]
+    asides: tuple[tuple[int, int], ...] = ()
 
 
-def rungs(built: BuiltProject, sheet: BuiltSheet) -> Rungs:
-    """Return what *sheet* of *built* connects, in source order."""
-    return _Walk(built, sheet).walk()
+def rungs(built: BuiltProject, sheet: BuiltSheet, aside: frozenset[int] = frozenset()) -> Rungs:
+    """Return what *sheet* of *built* connects, in source order.
+
+    *aside* holds the indexes of the blocks of *sheet* that the layout set
+    aside (decisions #154). The walk leaves each of them out and makes one
+    "aside" band in its place.
+    """
+    return _Walk(built, sheet, aside).walk()
 
 
 # ── The walk ──────────────────────────────────────────────────────────
@@ -557,9 +569,14 @@ class _Ret:
 class _Walk:
     """The state of one sheet while its blocks are walked."""
 
-    def __init__(self, built: BuiltProject, sheet: BuiltSheet) -> None:
+    def __init__(
+        self, built: BuiltProject, sheet: BuiltSheet, aside: frozenset[int] = frozenset()
+    ) -> None:
         self.built = built
         self.sheet = sheet
+        self.aside = aside
+        # The band of each block that the walk leaves out, with the block's index.
+        self.asides: list[tuple[int, int]] = []
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         # The id of the point of each rail, by the rail's name.
         self.rails: dict[str, str] = {}
@@ -599,9 +616,22 @@ class _Walk:
         self.beside: dict[frozenset[int], tuple[list[_End], list[int]]] = {}
 
     def walk(self) -> Rungs:
-        for block in self.sheet.blocks:
-            self._power(block, None, None)
+        for i, block in enumerate(self.sheet.blocks):
+            if i in self.aside:
+                self._aside(i)
+            else:
+                self._power(block, None, None)
         return self._freeze()
+
+    def _aside(self, block: int) -> None:
+        """Make the band of block *block* of the sheet, which the walk leaves out.
+
+        The block after it starts rails of its own, so that no rail runs
+        down through the place of the block that is left out.
+        """
+        self.bus = None
+        self._band("aside", 1)
+        self.asides.append((self.bands[-1].id, block))
 
     # ── Blocks ────────────────────────────────────────────────────────
 
@@ -1311,7 +1341,7 @@ class _Walk:
 
     def _band(
         self,
-        kind: Literal["block", "column", "row", "branch"],
+        kind: Literal["block", "column", "row", "branch", "aside"],
         n: int,
         nested: bool = False,
         arrow: bool = False,
@@ -1434,6 +1464,7 @@ class _Walk:
             tuple(tuple(columns) for _, columns in self.beside.values() if len(columns) > 1),
             self._earths(),
             tuple(self.steps),
+            tuple(self.asides),
         )
 
     def _earths(self) -> tuple[Earth, ...]:

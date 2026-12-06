@@ -42,7 +42,8 @@ RECORDER = {
 # boxes. The rungs module reads only the built project and the boxes, and finds what each sheet
 # connects. The board holds the lines of one sheet and imports nothing. The graph solves the
 # constraints between the xs of a sheet and imports nothing. The layout reads
-# the built project and places each sheet. The ladder sheet
+# the built project and places each sheet. It imports findings for the finding of a block
+# that it sets aside (#154). The ladder sheet
 # draws the placements as a scene. The scene imports nothing. The style reads only the
 # scene's role names, and the SVG writer reads only the scene and the style. The fonts
 # module measures text from a data file, for the layout and the ladder sheet.
@@ -58,7 +59,17 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "rungs": {"boxes", "built"},
     "board": set(),
     "graph": set(),
-    "layout": {"board", "built", "fonts", "graph", "rungs", "scene", "style", "symbols"},
+    "layout": {
+        "board",
+        "built",
+        "findings",
+        "fonts",
+        "graph",
+        "rungs",
+        "scene",
+        "style",
+        "symbols",
+    },
     "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols"},
 }
 
