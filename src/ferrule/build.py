@@ -191,6 +191,7 @@ def built_project(model: Model) -> BuiltProject:
                 sheet=drawing.block_sheet(rec),
                 leads=dict(rec.leads),
                 pinned=drawing.pins(rec),
+                moves=dict(rec.moves),
             )
         )
     rails = [

@@ -406,7 +406,8 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
-    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2"]
+    # Under the coil, the zone of the contact that it moves (decisions #155).
+    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "(2-C-3)"]
 
 
 def test_a_box_centres_the_one_pin_name_of_each_line() -> None:

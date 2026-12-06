@@ -556,6 +556,11 @@ class BuiltDevice:
     `leads=`. The colour is None when `leads=` gives one that is not text.
     A finding reports that. `pinned` lists the device's `.pin()` entries,
     in the order of their declarations.
+
+    `moves` maps each part that moves others, such as "coil", to the parts
+    that it moves, such as ("poles", "aux"), from the type's `moves`. It
+    lists only the parts that the device has. It is empty on a device
+    whose type does not say which part moves which (decisions #155).
     """
 
     tag: str
@@ -573,6 +578,7 @@ class BuiltDevice:
     sheet: int | None = None
     leads: dict[str, str | None] = field(default_factory=dict)
     pinned: tuple[BuiltPin, ...] = ()
+    moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

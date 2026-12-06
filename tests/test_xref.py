@@ -1,0 +1,385 @@
+"""The cross-references that the ladder sheets print (design §5, decisions #155).
+
+`oracle.reference_problems()` reads where each part and each arrow is
+drawn, and checks that each reference names a zone where its target is.
+`test_shapes.check()` runs it on every drawing that it lays out.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import oracle
+import pytest
+from test_build import TUMBLER, build_text
+
+import ferrule
+import ferrule.layout as layout_module
+from ferrule.built import BuiltProject
+from ferrule.ladder import ladder_sheet
+from ferrule.layout import Placements, layout
+from ferrule.rungs import Rungs
+from ferrule.scene import Group, Text
+from ferrule.style import Style
+from ferrule.xref import NOT_DRAWN, SPARE
+
+
+def refs(placements: Placements) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
+    """Return the lines under each part, by its sheet and name, as (contact, text)."""
+    return {
+        (plan.number, place.name): [(r.contact, r.text) for r in place.refs]
+        for plan in placements.sheets
+        for place in plan.parts
+        if place.refs
+    }
+
+
+def after(placements: Placements) -> dict[tuple[int, str | None], str]:
+    """Return the references after each name at an arrow, by its sheet and point."""
+    return {
+        (plan.number, label.point): label.text
+        for plan in placements.sheets
+        for label in plan.labels
+        if label.role == "xref"
+    }
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> tuple[BuiltProject, Placements]:
+    built = ferrule.build(ferrule.record(TUMBLER))
+    return built, layout(built)
+
+
+def test_every_reference_of_tumbler_names_a_zone_where_its_target_is_drawn(
+    tumbler: tuple[BuiltProject, Placements],
+) -> None:
+    built, placements = tumbler
+    assert oracle.reference_problems(built, placements) == []
+
+
+def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements]) -> None:
+    _, placements = tumbler
+    assert refs(placements) == {
+        # Sheet 2: each contactor's poles name its coil, and each overload's poles its trip.
+        (2, "C1.poles"): [(None, "(6-B-6)")],
+        (2, "OL1.poles"): [("nc", "(6-B-3)")],
+        (2, "C2.poles"): [(None, "(6-C-6)")],
+        (2, "OL2.poles"): [("nc", "(6-C-3)")],
+        # The blower motor's windings move its speed switch on sheet 8.
+        (2, "MTR2.windings"): [("no", "(8-B-3)")],
+        (4, "R4.contact"): [(None, "(8-A-7)")],
+        (4, "C1.aux"): [(None, "(6-B-6)")],
+        (4, "C2.aux"): [(None, "(6-C-6)")],
+        # R5-8: coil n moves channel n (the RS4N-DE internal wiring, decisions #155).
+        (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
+        (4, "R5-8.coil[2]"): [("no", "(6-C-2)")],
+        (4, "R5-8.coil[3]"): [("no", "(6-D-2)")],
+        (4, "R5-8.coil[4]"): [("no", "(6-E-2)")],
+        (6, "R5-8.ch[1]"): [(None, "(4-G-7)")],
+        (6, "R5-8.ch[2]"): [(None, "(4-H-7)")],
+        (6, "R5-8.ch[3]"): [(None, "(4-I-7)")],
+        (6, "R5-8.ch[4]"): [(None, "(4-I-7)")],
+        (6, "OL1.trip"): [(None, "(2-B-3)")],
+        (6, "OL2.trip"): [(None, "(2-C-3)")],
+        # A contactor's coil names its poles on sheet 2 and its aux contact on sheet 4.
+        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-E-2)")],
+        (6, "C2.coil"): [("no", "(2-C-2)"), ("no", "(4-F-2)")],
+        (8, "R4.coil"): [("no", "(4-C-2)")],
+        (8, "MTR2.speed"): [(None, "(2-C-7)")],
+    }
+    # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7.
+    assert after(placements) == {
+        (6, "R5-8:11"): "(8-A-1)",
+        (6, "R5-8:12"): "(7-B-1)",
+        (7, "R5-8:12"): "(6-E-6)",
+        (8, "R5-8:11"): "(6-D-6)",
+    }
+
+
+def text_of(group: Group) -> list[str]:
+    return [t.text for t in group.items if isinstance(t, Text)]
+
+
+def test_the_sheet_draws_each_line_under_its_part(
+    tumbler: tuple[BuiltProject, Placements],
+) -> None:
+    built, _ = tumbler
+    scene = ladder_sheet(built, 6)
+    texts = [
+        t.text
+        for item in scene.items
+        if isinstance(item, Group) and ("part", "C1.coil") in item.data
+        for t in item.items
+        if isinstance(t, Text)
+    ]
+    assert texts[-2:] == ["(2-B-2)", "(4-E-2)"]
+
+
+RELAYS = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+
+Project("Relays")
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+
+with Sheet("Coils"):
+    with power(P, ret=N1):
+        with wire(LS1): load(R1)
+    with power(P, ret=N1):
+        with wire(LS2): load(R2)
+
+with Sheet("Contacts"):
+    with power(P, ret=N1):
+        with wire(R1.contact): load(R2)
+"""
+
+
+def test_a_contact_that_no_row_names_reads_spare(tmp_path: Path) -> None:
+    built = build_text(tmp_path, RELAYS, "panel.py")[1]
+    placements = layout(built)
+    found = refs(placements)
+    # The package's first sheet is the cover, so "Coils" is sheet 2 and "Contacts" sheet 3.
+    assert found[2, "R2.coil"] == [(None, SPARE)]
+    assert found[3, "R2.coil"] == [(None, SPARE)]
+    assert oracle.reference_problems(built, placements) == []
+
+
+def stop_part(monkeypatch: pytest.MonkeyPatch, device: str, part: str) -> None:
+    """Make the layout raise `NoPlace` for a sheet that draws *part* of *device*."""
+    from ferrule.graph import NoPlace
+
+    real = layout_module._Xs
+
+    def xs(
+        built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+    ) -> object:
+        for g in found.glyphs:
+            if g.ref is not None and (g.ref.device, g.ref.part) == (device, part):
+                raise NoPlace(f"injected at {device}.{part}")
+        return real(built, found, ys, style, wide)
+
+    monkeypatch.setattr(layout_module, "_Xs", xs)
+
+
+def test_a_part_in_a_block_set_aside_reads_not_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = build_text(tmp_path, RELAYS, "panel.py")[1]
+    stop_part(monkeypatch, "R1", "coil")
+    placements = layout(built)
+    assert placements.sheet(2).asides
+    # The contact keeps its line, and the line says that its coil is not drawn.
+    assert refs(placements)[3, "R1.contact"] == [(None, NOT_DRAWN)]
+    assert oracle.reference_problems(built, placements) == []
+
+
+def test_a_contact_in_a_block_set_aside_reads_not_drawn_under_its_coil(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = build_text(tmp_path, RELAYS, "panel.py")[1]
+    stop_part(monkeypatch, "R1", "contact")
+    placements = layout(built)
+    assert placements.sheet(3).asides
+    assert refs(placements)[2, "R1.coil"] == [("no", NOT_DRAWN)]
+
+
+def test_a_contact_whose_coil_no_row_draws_reads_not_drawn(tmp_path: Path) -> None:
+    text = RELAYS.replace('R1 = ControlRelay("R1")', 'R1 = ControlRelay("R1").unused("A1", "A2")')
+    text = text.replace("    with power(P, ret=N1):\n        with wire(LS1): load(R1)\n", "")
+    text = text.replace('    LS1 = LimitSwitch("LS1")\n', "")
+    built = build_text(tmp_path, text, "panel.py")[1]
+    placements = layout(built)
+    assert refs(placements)[3, "R1.contact"] == [(None, NOT_DRAWN)]
+    assert oracle.reference_problems(built, placements) == []
+
+
+ARROWS = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+
+Project("Arrows")
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+
+with Sheet("One"):
+    with power(P, ret=N1):
+        with wire(LS1) as GO:
+            load(R1)
+
+with Sheet("Two"):
+    with power(GO, ret=N1):
+        with wire(LS2): load(R2)
+"""
+
+
+def test_a_row_with_a_body_whose_point_goes_on_elsewhere_gets_arrows_with_references(
+    tmp_path: Path,
+) -> None:
+    built = build_text(tmp_path, ARROWS, "panel.py")[1]
+    placements = layout(built)
+    (to,) = [m for m in placements.sheet(2).marks if m.kind == "to"]
+    (come,) = [m for m in placements.sheet(3).marks if m.kind == "from"]
+    assert to.point == come.point
+    texts = after(placements)
+    assert texts[2, to.point].startswith("(3-")
+    assert texts[3, come.point].startswith("(2-")
+    assert oracle.reference_problems(built, placements) == []
+
+
+TWIN = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import Horn, LimitSwitch
+from ferrule.parts import Contact, Load
+
+class Twin(Device):
+    one = Load("A1", Return("A2"), symbol="coil")
+    two = Load("B1", Return("B2"), symbol="coil")
+    first = Contact(no=("1", "2"))
+    second = Contact(no=("3", "4"))
+{moves}
+Project("Twin")
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    K1 = Twin("K1")
+    AS1 = Horn("AS1")
+
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1): load(K1.one)
+        with wire(K1.first): load(K1.two)
+        with wire(K1.second): load(AS1)
+"""
+
+
+def test_a_device_with_two_coils_and_no_moves_prints_no_references(tmp_path: Path) -> None:
+    built = build_text(tmp_path, TWIN.replace("{moves}", ""), "panel.py")[1]
+    assert {d.tag: d.moves for d in built.devices}["K1"] == {}
+    assert refs(layout(built)) == {}
+
+
+def test_a_device_with_two_coils_prints_the_pairs_that_its_type_states(tmp_path: Path) -> None:
+    moves = '    moves = {"one": ("first",), "two": ("second",)}\n'
+    built = build_text(tmp_path, TWIN.replace("{moves}", moves), "panel.py")[1]
+    placements = layout(built)
+    found = refs(placements)
+    assert [c for c, _ in found[2, "K1.one"]] == ["no"]
+    assert [c for c, _ in found[2, "K1.two"]] == ["no"]
+    assert [c for c, _ in found[2, "K1.first"]] == [None]
+    assert [c for c, _ in found[2, "K1.second"]] == [None]
+    assert oracle.reference_problems(built, placements) == []
+
+
+def test_moves_that_name_a_part_the_type_lacks_is_a_type_error(tmp_path: Path) -> None:
+    text = TWIN.replace("{moves}", '    moves = {"three": ("first",)}\n')
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(TypeError, match="Twin.moves: the type has no part 'three'"):
+        ferrule.record(path)
+
+
+def test_relay_module_coil_n_moves_channel_n() -> None:
+    from ferrule.hardware.generic import RelayModule
+
+    assert RelayModule.moves == {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
+
+
+def test_two_parts_that_move_one_part_is_a_type_error(tmp_path: Path) -> None:
+    text = TWIN.replace("{moves}", '    moves = {"one": ("first",), "two": ("first",)}\n')
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(TypeError, match="'one' and 'two' both move 'first'"):
+        ferrule.record(path)
+
+
+def test_a_misspelt_moved_part_is_a_type_error(tmp_path: Path) -> None:
+    text = TWIN.replace("{moves}", '    moves = {"one": ("frist",)}\n')
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(TypeError, match="Twin.moves: the type has no part 'frist' for 'one'"):
+        ferrule.record(path)
+
+
+# Every shipped type that sets `moves`, declared with every option that builds a part.
+SHIPPED = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+with Location("Main"):
+    OL1 = Overload("OL1")
+    C1 = Contactor("C1", aux="NO")
+    C2 = Contactor("C2", aux="NC")
+    R1 = ControlRelay("R1")
+    MTR1 = Motor("MTR1", speed_switch="NO")
+    R5 = RelayModule("R5", part="RS4N-DE")
+"""
+
+
+def test_each_part_that_a_shipped_type_moves_exists_with_its_options_on(tmp_path: Path) -> None:
+    import ferrule.hardware.automationdirect as automationdirect
+    import ferrule.hardware.generic as generic
+    from ferrule.device import Device
+
+    path = tmp_path / "panel.py"
+    path.write_text(SHIPPED, encoding="utf-8")
+    project = ferrule.record(path)
+    recorded = {rec.type: rec for rec in project.devices}
+    for module in (generic, automationdirect):
+        for kind in vars(module).values():
+            if isinstance(kind, type) and issubclass(kind, Device) and kind.moves:
+                assert kind.__name__ in recorded, f"declare {kind.__name__} in SHIPPED"
+    for rec in project.devices:
+        kind = getattr(generic, rec.type)
+        assert rec.moves == {mover: tuple(moved) for mover, moved in kind.moves.items()}
+
+
+def test_the_widest_line_of_references_fits_between_two_parts_of_a_row() -> None:
+    # A part in the middle of a row has no room of its own for its references. Its lines
+    # stand in the middle of the symbol, so two neighbours share the pitch between them: the
+    # narrowest symbol of a part and a lead (decisions #155). The widest line names a sheet
+    # of two digits and starts with a small contact.
+    from ferrule import symbols, xref
+    from ferrule.style import STYLE
+
+    narrowest = min(symbols.symbol(name).width for name in symbols.NAMES if name != "terminal")
+    line = xref.line_width(xref.widest(range(1, 100)))
+    assert line + STYLE.text_gap <= STYLE.lead + narrowest
+
+
+PINNED = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+
+Project("Pinned")
+P, N1, Q = Rail("P"), Rail("N1"), Rail("Q")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").pin("1", P).pin("2", Q)
+    R2 = ControlRelay("R2").unused("contact")
+
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1): load(R1)
+    with power(Q, ret=N1): load(R2)
+"""
+
+
+def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Path) -> None:
+    built = build_text(tmp_path, PINNED, "panel.py")[1]
+    assert not [f for f in built.findings if f.level == "error"]
+    placements = layout(built)
+    found = refs(placements)
+    # The contact joins P to Q, so it is not free. Only R2's unused contact is spare.
+    assert found[2, "R1.coil"] == [(None, NOT_DRAWN)]
+    assert found[2, "R2.coil"] == [(None, SPARE)]
+    assert oracle.reference_problems(built, placements) == []

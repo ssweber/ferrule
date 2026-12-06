@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 
-from ferrule import symbols
+from ferrule import fonts, symbols
 from ferrule.built import BuiltDevice, BuiltPartRef, BuiltPoint, BuiltProject
 from ferrule.layout import (
     RATED,
@@ -40,6 +40,7 @@ from ferrule.layout import (
     WirePlace,
     evenly_spaced,
     layout,
+    ref_lines,
 )
 from ferrule.layout import pin_name as _short
 from ferrule.quantities import AmpRange, Amps
@@ -57,6 +58,7 @@ from ferrule.scene import (
     Text,
 )
 from ferrule.style import STYLE, Style
+from ferrule.xref import XRef
 
 # A text slot of a symbol, by its role, its pin and its line (`symbols.Slot`).
 _Key = tuple[str, str | None, int]
@@ -290,7 +292,28 @@ class _Draw:
             for i, text in enumerate(texts.get((slot.role, slot.pin, slot.line), ())):
                 y = slot.y + i * (size + st.text_gap)
                 shapes.append(Text(slot.x, y, text, slot.role, slot.anchor))
+        above = len(texts.get(("description", None, 0), ()))
+        lines = ref_lines(sym, place.earth, above, len(place.refs), st)
+        for ref, (x, y) in zip(place.refs, lines, strict=True):
+            shapes += self._ref(ref, x, y)
         return shapes
+
+    def _ref(self, ref: XRef, x: float, y: float) -> list[Shape]:
+        """Return one line of references under a part, with its middle at x and its baseline at y.
+
+        A line under a coil starts with a small contact, in the middle of
+        the text's height.
+        """
+        st = self.st
+        if ref.contact is None:
+            return [Text(x, y, ref.text, "xref", "middle")]
+        mark = symbols.ref_mark_width(st)
+        left = x - (mark + st.text_gap + fonts.text_width(ref.text, "xref", st)) / 2
+        middle = y - st.types["xref"].size / 3
+        return [
+            *symbols.ref_mark(left, middle, ref.contact == "nc", st),
+            Text(left + mark + st.text_gap, y, ref.text, "xref"),
+        ]
 
     def _texts(self, place: PartPlace, box: bool) -> dict[_Key, tuple[str, ...]]:
         """Return the lines of text for each slot of a part, by the slot's role, pin and line.

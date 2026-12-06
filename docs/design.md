@@ -808,8 +808,8 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). The default style follows SkyCAD, which drew Tumbler, with simple symbols:
 
 - **Zone grid.** The border carries rows A–K and columns 1–14. Every reference is sheet-row-column, `(8-E-2)`.
-- **Off-page arrows** show the point's Python name, its number and where it continues: `CALL_HEAT 15 ▸ (8-E-2)`, and at the other end `15 ◂ (6-F-11)`. A point with no `as` name gets an arrow too, with its number and where it continues.
-- **Coil cross-references** sit under each coil: a contact symbol and the zone of each contact it operates, `⊣⊢ (4-D-6)`. On a device with several coils (a relay module) the state table says which coil moves which contacts.
+- **Off-page arrows** show the point's Python name, its number and where it continues. On sheet 6 of Tumbler the arrow reads `▸ CALL_HEAT 15 (8-A-1)`, and the rail at the other end reads `CALL_HEAT 15 (6-D-6)`. The zone of each arrow at the other end follows the name, on its line. A point with no `as` name gets no arrow yet (step 4).
+- **Coil cross-references** sit under each coil. Each line is a small contact, NO or NC as the row draws it, and the zone of a contact that the coil moves: `⊣⊢ (4-D-6)`. Each contact shows the zone of its coil under it. A device type says which of its parts moves which others in `moves`, such as `moves = {"coil": ("poles", "aux")}` on a contactor (#155). An overload's poles move its trip contact, so the poles list the trip and the trip names the poles. A contact whose every pin `.unused()` marks reads `spare` under its coil. A part that is wired but that no sheet draws reads `(not drawn)`. That happens when the layout sets its block aside, or when only a `.pin()` wires it. A device whose type sets no `moves` prints no references. The state table (#41) will say which coil moves which contacts for such a device.
 - **Returns.** A rail block whose loads share a return ends on a right-hand rail labelled with its terminal and rail, `TB3 / 24vac-B` (the rail name alone if the row lands on no terminal). A row whose return differs ends at its own terminal symbol with the rail name, so the odd one stands out. Rows are never reordered to tidy the rails. A 3-wire sensor sits in its row (BN in, BK out) and its BU drops to its own return terminal the same way.
 - **Modules are blocks.** PLC cards, relay modules, supplies and HMIs are drawn as one block showing every terminal, with supplied jumpers drawn between the commons.
 - **Terminals inline.** Where a wire passes through a strip, the terminal is drawn on the wire (`TB4-2`), and each strip gets a table: inside device, terminal, outside device.
@@ -861,7 +861,7 @@ The package is built in this order. After step 5 a user has a package to build a
    Path("sheet-8.svg").write_text(svg(ladder_sheet(built, 8)), encoding="utf-8")
    ```
 
-   `ladder_sheet(built, number)` returns the sheet as a scene (#139). It works in two passes. `layout(built)` in `layout.py` places every sheet of the package and returns plain placements: each part's lines and box, each piece of wire with its wire and point, and each mark and label. It draws nothing. `draw_sheet(built, plan)` then turns the placements of one sheet into a scene. Cross-references (step 3) are to read the placements to find where a part or a point is.
+   `ladder_sheet(built, number)` returns the sheet as a scene (#139). It works in two passes. `layout(built)` in `layout.py` places every sheet of the package and returns plain placements: each part's lines and box, each piece of wire with its wire and point, and each mark and label. It draws nothing. `draw_sheet(built, plan)` then turns the placements of one sheet into a scene. `ferrule.xref` works out the cross-references (step 3) from the placements of every sheet.
 
    The layout sets the sheet from what it prints:
    - The loads, senses and feeds stand in one column. The right rail stands on the first zone line at least `end_inset` right of that column and clear of the labels beside it, and at least halfway across the sheet. The right side of the sheet stays free for comments. A load with more Return pins than lines reaches down onto a line for each of them.
@@ -918,10 +918,19 @@ The package is built in this order. After step 5 a user has a package to build a
    - A wire that two rows ask for is drawn once on each row.
    - A part that one header names twice, as in `Or(TB[1], TB[1])`, is drawn at both places, and its wire in two pieces. The build gives no finding for it yet.
    - A Return pin that is not on the block's `ret=` point ends at a short stub with a terminal and its point's name. This includes a Return pin that reaches the `ret=` point through jumpers, such as the A2 pins of R5 to R8 on Tumbler sheet 8. Step 4 draws such pins with their blocks.
-3. **Cross-references.**
-   - Off-page arrows on every point that continues on another sheet, named with `as` or not.
-   - Under each coil, the zones of its contacts. On a device with several coils, this waits on the state table (#41).
-   - At each contact, the zone of its coil.
+3. **Cross-references.** Built (#155):
+   - After the name at each off-page arrow, the zone of each arrow at the other end. A row with a body gets arrows below its body when a block outside the row starts from its `as` point.
+   - Under each part that moves others, such as a coil, one line for each place where a part that it moves is drawn.
+   - Under each part that another part moves, such as a contact, the zone of the part that moves it.
+
+   Before the layout places a sheet, it counts from the rows of every sheet how many references each part and each name prints. It makes each part tall enough for its lines. It makes room right of an end column and right of a name at an arrow for the widest reference. After it has placed every sheet, it works out the text of each reference from the places. So no place on a sheet depends on the text of a reference, and the layout runs once. A part in the middle of a row gets no extra width. Its lines stand in the middle of its symbol, and they fit because two neighbours on a row stand at least a lead and the narrowest symbol apart. A test checks that the widest line is narrower than that.
+
+   These are not built yet:
+   - A point with no `as` name that continues on another sheet has no arrow. Step 4 adds it.
+   - A rail's name shows no zone. It will show the zone of the supply's output once step 4 draws the outputs.
+   - The contacts of a fitted auxiliary block carry the block's tag, so the coil of the host does not list them.
+   - A device whose type sets no `moves` prints no references until the state table (#41) exists.
+   - The recorder leaves out a part that `moves` lists and the device does not have, such as `aux` on a contactor with none. It raises TypeError for a name that the type cannot build. A type that builds parts in its own `define()`, as `Motor` builds its speed switch, can build any name, so a misspelt name there is left out with no error. A test builds every shipped type with its options on and checks each name that its `moves` lists.
 4. **Blocks.** Every device drawn as a block, with every terminal and jumper (§5, "Some devices are blocks").
 5. **The package.** It is one multi-page PDF with text that stays searchable. It holds:
    - a cover sheet with the drawing index and the panel ratings: supply voltage, phases, full-load amps and SCCR;

@@ -55,6 +55,7 @@ def _types() -> dict[Font, Type]:
         "zone": Type(6),
         "title": Type(12, bold=True),
         "caption": Type(7),
+        "xref": Type(6.5),
     }
 
 
@@ -71,6 +72,13 @@ class SymbolSizes:
     link_reach: float = 3
     # A box: a module's part, or a symbol with no drawing of its own.
     box_half_height: float = 6
+
+    # The small contact before a cross-reference under a coil: two plates with a short
+    # lead on each side, about as tall as the text, and the slash of a normally closed one.
+    ref_lead: float = 2
+    ref_half_gap: float = 1.25
+    ref_half_height: float = 2.5
+    ref_slash_reach: float = 1.25
 
     # A contact: two plates across the line.
     plate_half_gap: float = 4
