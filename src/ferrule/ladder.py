@@ -227,21 +227,22 @@ class _Draw:
         return groups
 
     def _number(self, piece: WirePlace, point: str | None) -> list[Shape]:
-        """Return the wire number, or the rail's name, over the longest level run of *piece*.
+        """Return the wire number, or the rail's name, over the level line of *piece*.
 
-        Of two runs that are as long, the number goes over the later one.
+        The layout says where the middle of the number is (`WirePlace.at`).
+        A piece whose longest straight level run is shorter than
+        `number_run` shows no number.
         """
         found = self.points.get(point) if point is not None else None
-        if found is None or found.name is None:
+        if found is None or found.name is None or piece.at is None:
             return []
-        runs = [(abs(b[0] - a[0]), i, a, b) for i, (a, b) in enumerate(pairwise(piece.points))]
-        level = [run for run in runs if run[2][1] == run[3][1]]
+        level = [(abs(b[0] - a[0]), a[1]) for a, b in pairwise(piece.points) if a[1] == b[1]]
         if not level:
             return []
-        length, _, (x1, y1), (x2, _) = max(level)
+        length, y = max(level)
         if length < self.st.number_run:
             return []
-        return [Text((x1 + x2) / 2, y1 - self.st.label_gap, found.name, "number", "middle")]
+        return [Text(piece.at, y - self.st.label_gap, found.name, "number", "middle")]
 
     def _mark(self, mark: MarkPlace) -> list[Shape]:
         st = self.st

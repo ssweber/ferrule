@@ -652,6 +652,8 @@ def check(path: Path) -> None:
     ladder.test_no_line_crosses_a_text(probe)
     ladder.test_no_text_covers_another_text_or_another_part(probe)
     ladder.test_every_text_keeps_a_gap_from_each_upright_line_beside_it(probe)
+    ladder.test_every_text_keeps_a_gap_from_each_level_line_that_it_does_not_label(probe)
+    ladder.test_each_wire_number_stands_over_its_own_line(probe)
     ladder.test_no_bracket_and_no_earth_mark_crosses_a_text_a_line_or_a_part(probe)
     ladder.test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(probe)
     ladder.test_a_level_line_hops_over_each_upright_line_that_it_crosses(probe)
