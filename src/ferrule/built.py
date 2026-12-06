@@ -16,7 +16,7 @@ from ferrule.findings import Finding
 
 if TYPE_CHECKING:
     from ferrule.data import Rating
-    from ferrule.project import Numbering
+    from ferrule.project import Numbering, Side
     from ferrule.quantities import Quantity, Unusable, Value, Voltage
 
 
@@ -549,8 +549,14 @@ class BuiltDevice:
     every terminal, and None otherwise. `sheet` is the number of the sheet
     that draws a block: the first sheet whose `show=` lists it, else the
     first sheet, in source order, whose rows name one of the device's parts
-    or pins (design §5, Milestone 6 plan; decisions #134). It is None for a
-    device that is not a block, and for a block that neither places.
+    or pins, else the first sheet whose `show=` lists one of its groups
+    (design §5, Milestone 6 plan; decisions #134, #158). It is None for a
+    device that is not a block, and for a block that none of them places.
+
+    `sides` maps "north", "south", "east" and "west" to the names of the
+    terminals on that face of the block's figure, in their order along the
+    face. It holds only the faces with a terminal, and it is empty for a
+    type that states no side lists (decisions #158).
 
     `leads` maps each pin name to the colour of its factory lead, from
     `leads=`. The colour is None when `leads=` gives one that is not text.
@@ -579,6 +585,7 @@ class BuiltDevice:
     leads: dict[str, str | None] = field(default_factory=dict)
     pinned: tuple[BuiltPin, ...] = ()
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -43,10 +43,13 @@ RECORDER = {
 # connects. The board holds the lines of one sheet and imports nothing. The graph solves the
 # constraints between the xs of a sheet and imports nothing. The pages module breaks a sheet
 # into the pages that fit (#156). It reads the built project and the walk of the rungs
-# module, and the layout tells it whether some blocks fit. The layout reads
-# the built project and places each sheet. It imports findings for the finding of a block
-# that it sets aside (#154). The ladder sheet
-# draws the placements as a scene. The scene imports nothing. The style reads only the
+# module, and the layout tells it whether some blocks fit. The figures module places the
+# figure of each device drawn as a block (#158). It reads the built project. It measures
+# text with the fonts module, it takes the types of a box and of a text role from the scene,
+# its sizes from the style and the form of a reference from the xref module. It puts the
+# stubs and the jumpers of a page's figures on a board. The layout reads the built project
+# and places each sheet. It imports findings for the finding of a block that it sets aside
+# (#154). The ladder sheet draws the placements as a scene. The scene imports nothing. The style reads only the
 # scene's role names, and the SVG writer reads only the scene and the style. The fonts
 # module measures text from a data file, for the layout and the ladder sheet.
 LAYERS = {name: RECORDER for name in RECORDER} | {
@@ -62,9 +65,11 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "pages": {"built", "rungs"},
     "board": set(),
     "graph": set(),
+    "figures": {"board", "built", "fonts", "scene", "style", "xref"},
     "layout": {
         "board",
         "built",
+        "figures",
         "findings",
         "fonts",
         "graph",
@@ -76,7 +81,17 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "xref",
     },
     "xref": {"built", "fonts", "scene", "style", "symbols"},
-    "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols", "xref"},
+    "ladder": {
+        "built",
+        "figures",
+        "fonts",
+        "layout",
+        "quantities",
+        "scene",
+        "style",
+        "symbols",
+        "xref",
+    },
 }
 
 

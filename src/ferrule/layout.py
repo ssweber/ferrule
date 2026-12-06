@@ -37,7 +37,9 @@ coordinates in the drawing file (decisions #60).
   stands on a zone line a short way right of that column, set from the
   widest row. A load whose Return pin is on the block's `ret=` point joins
   the right rail. Any other Return pin ends at a terminal labelled with
-  its point's name. Nothing moves a row that is too long for the sheet to
+  its point's name. The Return pin of a device drawn as a block ends at
+  the name with no terminal, because the device's figure shows the pin
+  (decisions #158). Nothing moves a row that is too long for the sheet to
   another sheet. When a line leaves such a row for the right rail, the
   rail stands right of the row's end, past the frame.
 - A row that `as` names and that has no body ends at an arrow with the
@@ -91,6 +93,19 @@ sheet of its own (decisions #156). A row whose header alone is taller than
 a page is set aside on a page of its own, with a `row-not-drawn` error. A
 block whose sources, with the first load below them, are taller than a
 page is set aside the same way, with a `block-too-tall` error.
+
+Each device drawn as a block has a figure with every terminal, at the top
+of the right edge of a page (`ferrule.figures`, decisions #158). Once the
+pages are known, the layout asks which figures each page holds. It reads
+only which pins the rows of each page draw. The last place where a right
+rail may stand on a page then moves left by the width of the page's
+figures, and by more when the page's widest comment needs it, so that the
+rows and the comments end left of the figures. A row too long for that
+still runs on to the right. `_refer()` fills in the zones between the rows
+and the figures: under each box of the device in a row, at each terminal
+of the figure, and after the name of a rail on a supply output. The boxes
+of one device that stand in one column, on rows that follow each other,
+are one `SlicePlace`, which the sheet draws as one tall box.
 """
 
 from __future__ import annotations
@@ -102,7 +117,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, assert_never
 
-from ferrule import fonts, pages, symbols, xref
+from ferrule import figures, fonts, pages, symbols, xref
 from ferrule.board import Board, Line, Short
 from ferrule.built import (
     BuiltEnd,
@@ -114,6 +129,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
 )
+from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.graph import Cycle, Graph, NoPlace
 from ferrule.rungs import Anchor as RungAnchor
@@ -200,10 +216,12 @@ class MarkPlace:
     - "down": an arrow down below the foot of a rail, for a rail that goes on after a page
       break (decisions #157). The rail ends at (x, y), and the arrow points down from there.
     - "end": a terminal that ends a Return pin on a point other than the right rail's.
+    - "name": the end of the line from a Return pin of a device drawn as a block. The
+      line ends at the point's name, and the mark draws nothing (decisions #158).
     - "earth": an earth mark at the bottom end of the stub from an earth pin.
     """
 
-    kind: Literal["dot", "from", "to", "down", "end", "earth"]
+    kind: Literal["dot", "from", "to", "down", "end", "name", "earth"]
     point: str | None
     x: float
     y: float
@@ -229,6 +247,10 @@ class LabelPlace:
     their own, with the role "xref". The arrow under a rail that goes on
     after a page break prints no name (decisions #157). Its label is the
     references alone, with the role "xref" and `arrow` set.
+
+    `output` is set on the name of a rail that prints the zone of a
+    supply output after its text. It is the pin that the name stands for,
+    such as "PWS1:+" for "PWS1 / 24vdc" (decisions #158).
     """
 
     text: str
@@ -238,6 +260,7 @@ class LabelPlace:
     y: float
     anchor: Anchor = "start"
     arrow: xref.End | None = None
+    output: str | None = None
 
 
 @dataclass(frozen=True)
@@ -269,12 +292,30 @@ class AsidePlace:
 
 
 @dataclass(frozen=True)
+class SlicePlace:
+    """The boxes of one block device that stand in one column on rows that follow each other.
+
+    The sheet draws them as one tall box, `box`, with the device's tag once
+    above it and each pin's name inside it (decisions #158). `names` are the
+    names of the parts, as `PartPlace.name` has them, from the top. `ref`
+    is the line under the box that points to the device's figure.
+    """
+
+    device: str
+    names: tuple[str, ...]
+    box: Box
+    ref: xref.XRef | None = None
+
+
+@dataclass(frozen=True)
 class SheetPlan:
     """The placements of one sheet, each list in drawing order.
 
     `number` is the number of the built sheet. `extra` is 0 for the sheet
     itself, and k for the k-th extra page that its rows go on to, which
-    prints as 4.k (decisions #156).
+    prints as 4.k (decisions #156). `figures` are the figures of the
+    devices drawn as blocks, and `slices` the boxes of such devices that
+    the sheet draws as one (decisions #158).
     """
 
     number: int
@@ -286,6 +327,8 @@ class SheetPlan:
     brackets: tuple[BracketPlace, ...] = ()
     asides: tuple[AsidePlace, ...] = ()
     extra: int = 0
+    figures: tuple[FigurePlace, ...] = ()
+    slices: tuple[SlicePlace, ...] = ()
 
     @property
     def label(self) -> str:
@@ -350,19 +393,44 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
         starts |= made
     package = [page.sheet for page in paged]
     ends: list[xref.End] = []
+    # The pins that the rows of each page draw, and the width of its widest comment.
+    pins: dict[str, list[str]] = {}
+    comment: dict[str, float] = {}
     for page in paged:
         found = rungs(built, page.sheet, package=package, breaks=page.breaks)
         ends += [end for label in found.labels if (end := _end(found, label)) is not None]
+        pins[page.label] = [
+            at.pin
+            for glyph in found.glyphs
+            if glyph.ref is not None
+            for line in glyph.ref.pins
+            for at in line
+        ]
+        comment[page.label] = max(
+            (
+                fonts.text_width(lb.text, "note", style)
+                for lb in found.labels
+                if lb.kind == "comment"
+            ),
+            default=0.0,
+        )
     room = replace(room, ends=ends, wide=xref.widest((page.label for page in paged), style))
+    drawn_figures = figures.place(
+        built, [(page.label, page.sheet.number) for page in paged], pins, room.wide, style
+    )
     # The wires that the earlier pages of each sheet draw, by the sheet's number.
     drawn: dict[int, frozenset[str]] = {}
     placed: list[SheetPlan] = []
     for page in paged:
         before = drawn.get(page.sheet.number, frozenset())
-        plan = _sheet(built, page, style, room, package, before)
+        on_page = drawn_figures.get(page.label, ())
+        # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
+        figures.board(on_page, style)
+        last = _last_return(style, figures.width(on_page, style), comment[page.label])
+        plan = _sheet(built, page, style, room, package, before, last)
         drawn[page.sheet.number] = before | {w.wire for w in plan.wires if w.wire is not None}
-        placed.append(plan)
-    sheets = _refer(tuple(placed), room, style)
+        placed.append(replace(plan, figures=on_page))
+    sheets = _refer(built, tuple(placed), room, style)
     return Placements(
         sheets, tuple(_finding(plan, aside) for plan in sheets for aside in plan.asides)
     )
@@ -472,12 +540,20 @@ class _Room:
     arrow that the rows of the pages make, and `wide` is the width of the
     widest reference to a page. Both are known once the sheets are broken
     into pages. No y depends on them.
+
+    `blocks` holds the tag of each device drawn as a block. A part of one
+    prints a line under its symbol that points to the device's figure.
+    `outputs` holds the id of each supply output of such a device, such as
+    "PWS1:+". The name of a rail that stands for one of them prints the
+    zone of that pin on the figure (decisions #158).
     """
 
     moves: xref.Moves
     named: dict[xref.Key, list[bool]]
     ends: list[xref.End]
     wide: float
+    blocks: frozenset[str] = frozenset()
+    outputs: frozenset[str] = frozenset()
 
 
 def _room(built: BuiltProject, style: Style) -> _Room:
@@ -493,7 +569,15 @@ def _room(built: BuiltProject, style: Style) -> _Room:
             if glyph.kind == "part" and glyph.ref is not None and glyph.ref.part is not None:
                 named.setdefault((glyph.ref.device, glyph.ref.part), []).append(glyph.ref.nc)
     wide = xref.widest((str(sheet.number) for sheet in built.sheets), style)
-    return _Room(xref.Moves(built), named, [], wide)
+    blocks = figures.blocks(built)
+    outputs = frozenset(
+        f"{device.tag}:{pin}"
+        for device in blocks.values()
+        for part in device.parts
+        if part.role == "Source"
+        for pin in part.pins
+    )
+    return _Room(xref.Moves(built), named, [], wide, frozenset(blocks), outputs)
 
 
 def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
@@ -520,31 +604,59 @@ def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End 
 
 
 def _reserve(found: Rungs, room: _Room) -> Rungs:
-    """Return *found* with the number of references that each part and each arrow's name prints."""
+    """Return *found* with the number of references that each part and each arrow's name prints.
+
+    A part of a device drawn as a block prints one line, which points to
+    the device's figure. A part that prints the lines of a coil or of a
+    contact, such as a relay of a relay module, prints those lines alone,
+    so that its row stays as tall as it is without a figure. The name of a
+    rail that names a supply output of a device drawn as a block, such as
+    "PWS1 / 24vdc", prints the zone of that output on the figure (decisions
+    #158).
+    """
+
+    def lines(g: Glyph) -> int:
+        assert g.ref is not None
+        moved = room.moves.lines((g.ref.device, g.ref.part), room.named) if g.ref.part else 0
+        return moved or (1 if g.ref.device in room.blocks else 0)
+
     glyphs = tuple(
-        replace(g, refs=room.moves.lines((g.ref.device, g.ref.part), room.named))
-        if g.kind == "part" and g.ref is not None and g.ref.part is not None
-        else g
+        replace(g, refs=lines(g)) if g.kind == "part" and g.ref is not None else g
         for g in found.glyphs
     )
-    labels = tuple(
-        replace(label, refs=xref.expected(end, room.ends))
-        if (end := _end(found, label)) is not None
-        else label
-        for label in found.labels
-    )
-    return replace(found, glyphs=glyphs, labels=labels)
+
+    def reserve(label: Label) -> Label:
+        end = _end(found, label)
+        if end is not None:
+            return replace(label, refs=xref.expected(end, room.ends))
+        return replace(label, zone=label.kind == "rail" and label.output in room.outputs)
+
+    return replace(found, glyphs=glyphs, labels=tuple(reserve(label) for label in found.labels))
 
 
-def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[SheetPlan, ...]:
+def _refer(
+    built: BuiltProject, sheets: tuple[SheetPlan, ...], room: _Room, style: Style
+) -> tuple[SheetPlan, ...]:
     """Return *sheets* with the cross-references that the places on all of them give.
 
     A part is at the middle of the box of its symbol, and an arrow's name
     at its first arrow. The references after an arrow's name start
     `label_gap` right of the name, on its baseline.
+
+    A pin of a device drawn as a block is at its terminal on the device's
+    figure, and at the middle of each symbol that draws it, on the pin's
+    own line (decisions #158). A terminal of a figure cites the first of
+    those symbols. A part of the device that prints no other reference
+    cites the terminal of the first of its pins that a figure draws. The
+    boxes that the sheet draws as one
+    slice cite it once, under the slice.
     """
     drawn: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
     ends: list[xref.End] = []
+    ids = figures.pin_ids(built)
+    # Where the rows draw each pin of a block, and where a figure draws it.
+    rows: dict[tuple[str, str], list[xref.Spot]] = {}
+    on_figure: dict[tuple[str, str], xref.Spot] = {}
     for plan in sheets:
         for place in plan.parts:
             if place.kind == "part" and place.ref.part is not None:
@@ -553,21 +665,78 @@ def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[Sh
                 drawn.setdefault((place.ref.device, place.ref.part), []).append(
                     (spot, place.ref.nc)
                 )
+            for i, line in enumerate(place.ref.pins):
+                y = place.ys[min(i, len(place.ys) - 1)]
+                for at in line:
+                    if at.pin in ids:
+                        spot = xref.Spot(plan.label, place.box.x + place.box.w / 2, y)
+                        rows.setdefault(ids[at.pin], []).append(spot)
         ends += [label.arrow for label in plan.labels if label.arrow is not None]
+        for figure in plan.figures:
+            for terminal in figure.terminals:
+                on_figure[figure.device, terminal.pin] = figures.spot(plan.label, terminal)
+
+    def cite(key: tuple[str, str]) -> str:
+        return xref.cite(on_figure[key], style) if key in on_figure else xref.NOT_DRAWN
+
+    def refs(place: PartPlace) -> tuple[xref.XRef, ...]:
+        """Return the lines of references under *place*."""
+        ref = place.ref
+        if place.kind != "part":
+            return place.refs
+        found = (
+            room.moves.refs((ref.device, ref.part), drawn, room.named, style) if ref.part else ()
+        )
+        if found or ref.device not in room.blocks:
+            return found
+        first = first_pin(place)
+        text = xref.cite(on_figure[first], style) if first is not None else xref.NOT_DRAWN
+        return (xref.XRef(text, figure=True),)
+
+    def first_pin(place: PartPlace) -> tuple[str, str] | None:
+        """Return the first pin of *place* that a figure draws, or None."""
+        keys = [ids[at.pin] for line in place.ref.pins for at in line if at.pin in ids]
+        return next((key for key in keys if key in on_figure), None)
+
+    def home(place: PartPlace) -> str | None:
+        """Return the page of the figure that the line under *place* names, or None."""
+        first = first_pin(place)
+        return on_figure[first].sheet if first is not None else None
+
+    def referred(figure: FigurePlace) -> FigurePlace:
+        """Return *figure* with the text of each zone and of its note."""
+        terminals = tuple(
+            replace(
+                t,
+                zone=replace(
+                    t.zone,
+                    text=xref.cite(places[0], style)
+                    if (places := rows.get((figure.device, t.pin)))
+                    else xref.NOT_DRAWN,
+                ),
+            )
+            if t.zone is not None
+            else t
+            for t in figure.terminals
+        )
+        note = figure.note
+        if note is not None:
+            runs = [(run, cite((figure.device, run.first))) for run in figure.rest]
+            note = replace(note, text=figures.note_text(runs))
+        return replace(figure, terminals=terminals, note=note)
+
     out: list[SheetPlan] = []
     for plan in sheets:
-        parts = tuple(
-            replace(
-                place,
-                refs=room.moves.refs((place.ref.device, place.ref.part), drawn, room.named, style),
-            )
-            if place.kind == "part" and place.ref.part is not None
-            else place
-            for place in plan.parts
-        )
+        parts = tuple(replace(place, refs=refs(place)) for place in plan.parts)
         # The arrow under a rail that goes on after a page break prints no name. Its label
         # holds the place of its references, and it is dropped when there are none.
         labels = [label for label in plan.labels if not _placeholder(label)]
+        for k, label in enumerate(labels):
+            key = ids.get(label.output) if label.output is not None else None
+            if key in on_figure:
+                # The name of a rail that stands for a supply output is followed by the
+                # zone of the output's terminal.
+                labels[k] = replace(label, text=f"{label.text} {cite(key)}")
         for label in plan.labels:
             if label.arrow is None:
                 continue
@@ -586,8 +755,134 @@ def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[Sh
             w = fonts.text_width(label.text, label.role, style)
             x = label.x + (w / 2 if label.anchor == "middle" else w) + style.label_gap
             labels.append(LabelPlace(text, "xref", label.point, x, label.y))
-        out.append(replace(plan, parts=parts, labels=tuple(labels)))
+        referred_plan = replace(
+            plan,
+            parts=parts,
+            labels=tuple(labels),
+            figures=tuple(referred(figure) for figure in plan.figures),
+        )
+        out.append(_fused(referred_plan, room.blocks, home, style))
     return tuple(out)
+
+
+def _fused(
+    plan: SheetPlan,
+    blocks: frozenset[str],
+    home: Callable[[PartPlace], str | None],
+    style: Style,
+) -> SheetPlan:
+    """Return *plan* with each run of boxes of one block device as one slice (decisions #158).
+
+    The boxes of a run stand in one column, one under the other, and each
+    prints only the line that points to the figure. Nothing else may stand
+    between two of them: no part, wire, mark or text. The slice then prints
+    that line once, under its last box, and the boxes print none.
+
+    *home* gives the page of the figure that the line under a box names. A
+    device can have figures on several pages. The boxes of a run all name
+    one figure, so that the one line under the slice is true for each.
+    """
+    st = style
+
+    def fusible(place: PartPlace) -> bool:
+        return (
+            place.kind == "part"
+            and place.ref.device in blocks
+            and symbols.entry(place.symbol).box
+            and len(place.refs) == 1
+            and place.refs[0].figure
+        )
+
+    obstacles: list[Box] = [place.box for place in plan.parts]
+    for wire in plan.wires:
+        for (x1, y1), (x2, y2) in itertools.pairwise(wire.points):
+            obstacles.append(Box(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1)))
+    obstacles += [Box(mark.x, mark.y, 0.0, 0.0) for mark in plan.marks]
+    obstacles += [fonts.text_box(lb.x, lb.y, lb.text, lb.role, lb.anchor, st) for lb in plan.labels]
+    obstacles += [aside.box for aside in plan.asides]
+    for place in plan.parts:
+        # The texts of every other part. A box prints its own above it and inside it.
+        if not fusible(place):
+            sym = symbols.place(
+                symbols.symbol(place.symbol, len(place.ys), place.ref.nc, st),
+                place.x,
+                place.ys[0],
+            )
+            low = _refs_bottom(sym, place, st)
+            box = place.box
+            obstacles.append(Box(box.x, box.y - _head(st), box.w, low - box.y + _head(st)))
+
+    def clear(upper: PartPlace, lower: PartPlace) -> bool:
+        """Say whether nothing stands between the boxes of *upper* and *lower*."""
+        a, b = upper.box, lower.box
+        top, bottom = a.y + a.h, b.y
+        left, right = min(a.x, b.x), max(a.x + a.w, b.x + b.w)
+        if bottom <= top or not (math.isclose(a.x, b.x) and math.isclose(a.w, b.w)):
+            return False
+        return not any(
+            o.x < right and o.x + o.w > left and o.y < bottom and o.y + o.h > top for o in obstacles
+        )
+
+    columns: dict[float, list[PartPlace]] = {}
+    for place in plan.parts:
+        if fusible(place):
+            columns.setdefault(round(place.x, 3), []).append(place)
+    slices: list[SlicePlace] = []
+    for column in columns.values():
+        column.sort(key=lambda place: place.ys[0])
+        run: list[PartPlace] = []
+        for place in [*column, None]:
+            if (
+                place is not None
+                and run
+                and place.ref.device == run[-1].ref.device
+                and home(place) == home(run[-1])
+                and clear(run[-1], place)
+            ):
+                run.append(place)
+                continue
+            if len(run) > 1:
+                top, low = run[0].box, run[-1].box
+                slices.append(
+                    SlicePlace(
+                        run[0].ref.device,
+                        tuple(member.name for member in run),
+                        Box(top.x, top.y, top.w, low.y + low.h - top.y),
+                        run[0].refs[0],
+                    )
+                )
+            run = [place] if place is not None else []
+    if not slices:
+        return plan
+    parts = tuple(
+        replace(place, refs=()) if slice_of(slices, place) is not None else place
+        for place in plan.parts
+    )
+    return replace(plan, parts=parts, slices=tuple(slices))
+
+
+def slice_of(slices: Sequence[SlicePlace], place: PartPlace) -> SlicePlace | None:
+    """Return the slice of *slices* that draws the box of *place*, or None."""
+    box = place.box
+    x, y = box.x + box.w / 2, box.y + box.h / 2
+    for found in slices:
+        inside = found.box
+        if (
+            place.name in found.names
+            and inside.x <= x <= inside.x + inside.w
+            and inside.y <= y <= inside.y + inside.h
+        ):
+            return found
+    return None
+
+
+def _refs_bottom(sym: symbols.Symbol, place: PartPlace, style: Style) -> float:
+    """Return the bottom of the lowest thing that the placed *sym* of *place* prints under it."""
+    box = place.box
+    low = box.y + box.h
+    # A description and a rating take two lines at most.
+    lines = ref_lines(sym, place.earth, 2, max(len(place.refs), 1), style)
+    return max(low, lines[-1][1] + style.text_gap)
 
 
 def _placeholder(label: LabelPlace) -> bool:
@@ -896,6 +1191,9 @@ def _label_at(
             y = ys[glyph.tracks[0]] + st.types["rail"].size / 3
             if glyph.kind == "arrow":
                 return 2 * st.arrow + st.label_gap, y, "rail", "start"
+            if glyph.bare:
+                # The stub of a block's Return pin ends at the name (decisions #158).
+                return st.text_gap, y, "rail", "start"
             w = symbols.symbol("terminal", style=st).width
             return w + st.text_gap, y, "rail", "start"
         case "comment":
@@ -980,9 +1278,17 @@ class _Xs:
     """
 
     def __init__(
-        self, built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+        self,
+        built: BuiltProject,
+        found: Rungs,
+        ys: list[float],
+        style: Style,
+        wide: float = 0.0,
+        last: float | None = None,
     ) -> None:
         st = style
+        # The last x where a right rail stands when every row fits the sheet.
+        self.last = _last_return(st) if last is None else last
         # The width of the widest cross-reference (`ferrule.xref`).
         self.wide = wide
         self.built = built
@@ -1027,6 +1333,9 @@ class _Xs:
                 continue
             refs = xref.room(lb.refs, self.wide, self.st)
             text = fonts.text_width(lb.text, "rail", self.st) if lb.text else 0.0
+            if lb.zone:
+                # The zone of a supply's output stands after the name, on its line.
+                text += fonts.text_width(" ", "rail", self.st) + xref.room(1, self.wide, self.st)
             half = max(text, refs) / 2
             self.rail_half[lb.net] = max(self.rail_half.get(lb.net, 0.0), half)
         # The lanes of drops that a row's line passes, where the later rows drop, by the
@@ -1322,7 +1631,7 @@ class _Xs:
         self._need(
             self.ret,
             natural,
-            lambda xs: _return_x(max(xs, default=0.0), end_gap, st),
+            lambda xs: _return_x(max(xs, default=0.0), end_gap, st, self.last),
             "the first zone line right of the widest row",
         )
         inner = (lanes - 1) * st.line_gap
@@ -1748,7 +2057,6 @@ class _Xs:
         middle of the widest part that no upright line crosses. Each line of
         the group is long enough for the widest of the numbers.
         """
-        st = self.st
         first = {c: group[0] for group in self.found.aligned for c in group}
         groups: dict[tuple[str, int], list[_Beside]] = {}
         for run in self.found.runs:
@@ -1763,7 +2071,7 @@ class _Xs:
                 if column.kind == "end":
                     key = ("end", 0)
                     w, alone = self.end_rows[column.id]
-                    fits = _last_return(st) - self.end_gap - w / 2
+                    fits = self.last - self.end_gap - w / 2
                     row = self.row[column.id]
                     member = _Beside(run, side, row, -w / 2, side.right + w / 2, (alone, fits))
                 elif column.kind in ("lead", "group"):
@@ -2069,21 +2377,35 @@ def _near(symbol: str | None, pin: BuiltPinAt | None, style: Style) -> float:
     return fonts.text_width(pin_name(pin.pin), "pin", st)
 
 
-def _last_return(style: Style) -> float:
-    """Return the last x where a right rail stands when every row fits the sheet."""
-    return style.page_width - style.margin - style.zone_band - style.right_inset
+def _last_return(style: Style, taken: float = 0.0, comment: float = 0.0) -> float:
+    """Return the last x where a right rail stands when every row fits the sheet.
+
+    *taken* is the width that the figures of the page take at the right
+    edge (`figures.width`), and *comment* the width of the page's widest
+    comment. On a page with figures, the rail stands left of them by the
+    room that a page with none leaves right of its rail, and by more when
+    the widest comment needs it, so that the comment ends left of the
+    figures (decisions #158).
+    """
+    st = style
+    last = st.page_width - st.margin - st.zone_band - st.right_inset
+    if not taken:
+        return last
+    return last - taken - max(0.0, st.comment_inset + comment - st.right_inset)
 
 
-def _return_x(reach: float, end_gap: float, style: Style) -> float:
+def _return_x(reach: float, end_gap: float, style: Style, most: float | None = None) -> float:
     """Return the x of the right rail that rows reaching *reach* need.
 
     It is the first zone line at least *end_gap* right of the middle of the
     end column, and at least `least_return` of the way across the sheet. It
-    is never further right than `right_inset` from the inner frame.
+    is never further right than *most*, which is `right_inset` from the
+    inner frame on a page with no figures (`_last_return`).
     `_Xs._ends` moves the rail further right when a row is too long.
     """
     st = style
-    most = _last_return(st)
+    if most is None:
+        most = _last_return(st)
     least = max(reach + end_gap, st.page_width * st.least_return)
     col_w = (st.page_width - 2 * st.margin) / st.zone_columns
     for i in range(1, st.zone_columns):
@@ -2104,6 +2426,7 @@ def _sheet(
     refs: _Room,
     package: Sequence[BuiltSheet] | None = None,
     before: frozenset[str] = frozenset(),
+    last: float | None = None,
 ) -> SheetPlan:
     """Lay out one page, without the blocks that a bug in the layout stops (decisions #154).
 
@@ -2133,7 +2456,7 @@ def _sheet(
 
     room = heights() if why else {}
     try:
-        return _plan(built, page, style, refs, why, room, package, before)
+        return _plan(built, page, style, refs, why, room, package, before, last)
     except _BUGS:
         pass
     room = room or heights()
@@ -2141,12 +2464,16 @@ def _sheet(
     for k in range(len(sheet.blocks)):
         upto = replace(page, sheet=replace(sheet, blocks=sheet.blocks[: k + 1]))
         try:
-            plan = _plan(built, upto, style, refs, why, room, package, before)
+            plan = _plan(built, upto, style, refs, why, room, package, before, last)
         except _BUGS as error:
             why[k] = f"{type(error).__name__}: {error}"
             plan = None
     # The last sheet of the loop is the whole sheet, unless its last block was set aside.
-    return plan if plan is not None else _plan(built, page, style, refs, why, room, package, before)
+    return (
+        plan
+        if plan is not None
+        else _plan(built, page, style, refs, why, room, package, before, last)
+    )
 
 
 # Why the layout sets aside a block that holds a row taller than a sheet.
@@ -2164,6 +2491,7 @@ def _plan(
     room: Mapping[int, float],
     package: Sequence[BuiltSheet] | None = None,
     before: frozenset[str] = frozenset(),
+    last: float | None = None,
 ) -> SheetPlan:
     """Lay out *page* from its rung tree: ys from the tracks, then xs from the constraints.
 
@@ -2176,10 +2504,10 @@ def _plan(
     found = _reserve(rungs(built, sheet, frozenset(why), package, before, page.breaks), refs)
     ys, spans = _tracks(found, style, room)
     asides = tuple(
-        _aside(sheet.blocks[k], spans[k], why[k], style, tall.get(k))
+        _aside(sheet.blocks[k], spans[k], why[k], style, tall.get(k), last)
         for k in sorted(k for _, k in found.asides)
     )
-    return _draw(found, ys, _Xs(built, found, ys, style, refs.wide), asides, page.extra)
+    return _draw(found, ys, _Xs(built, found, ys, style, refs.wide, last), asides, page.extra)
 
 
 def _aside(
@@ -2188,18 +2516,20 @@ def _aside(
     why: str,
     style: Style,
     tall: BuiltPower | BuiltRow | None = None,
+    limit: float | None = None,
 ) -> AsidePlace:
     """Return the outline and the note that stand in the place of *block*, between the ys of *span*.
 
     The outline runs from the sheet's left rail to the furthest place of a
-    right rail, whatever the rest of the sheet needs. *tall* is the row
-    taller than a sheet that *block* holds, or None for a block that a bug
-    in the layout stops. The note then names that row.
+    right rail, whatever the rest of the sheet needs. That place is
+    *limit*, or the place on a page with no figures when *limit* is None.
+    *tall* is the row taller than a sheet that *block* holds, or None for a
+    block that a bug in the layout stops. The note then names that row.
     """
     st = style
     top, bottom = span
     left = st.margin + st.zone_band + st.rail_inset
-    right = st.page_width - st.margin - st.zone_band - st.right_inset
+    right = _last_return(st) if limit is None else limit
     named = tall if tall is not None else block
     last = _last_line(named)
     lines = f"{named.line}" if last == named.line else f"{named.line}-{last}"
@@ -2332,7 +2662,8 @@ def _draw(
                     marks.append(MarkPlace("to", glyph.point, x, y))
                     continue
                 if glyph.kind == "end":
-                    marks.append(MarkPlace("end", glyph.point, x, y))
+                    kind = "name" if glyph.bare else "end"
+                    marks.append(MarkPlace(kind, glyph.point, x, y))
                     continue
                 ref = glyph.ref
                 assert ref is not None
@@ -2398,7 +2729,16 @@ def _draw(
                             assert net.top is not None
                             marks.append(MarkPlace("from", net.point, x, ys[net.top]))
                         labels.append(
-                            LabelPlace(label.text, role, label.point, x, y, anchor, arrow(label))
+                            LabelPlace(
+                                label.text,
+                                role,
+                                label.point,
+                                x,
+                                y,
+                                anchor,
+                                arrow(label),
+                                label.output if label.zone else None,
+                            )
                         )
                         continue
                     case "down":

@@ -110,6 +110,10 @@ class PowerSupply(Device):
     }
     volts_in: str | None = None
     volts_out: str | None = None
+    # A stand-in. No spec sheet in this repo shows the faces of a supply, so the figure puts
+    # the input on its left and the outputs on its right.
+    west = "L1 L2 L3"
+    east = "+ - PE"
 
     input = Transform("L1", "L2", "L3", symbol="power_supply", default=True)
     pos = Source("+")
@@ -381,8 +385,11 @@ class HMI(Device):
     """An operator panel (HMI1): 24 V on 1, 0 V on 2, earth on 3.
 
     The PDF doesn't draw the Ethernet port, so its pin label is unconfirmed.
+    The type states no faces, so the figure draws every terminal down one
+    face.
     """
 
+    drawn_as = "block"
     takes = _load_keywords("power")
     power = Load("1", Return("2"), symbol="hmi", default=True)
     earth = Earth("3")
@@ -439,6 +446,11 @@ class RelayModule(Device):
         "12",
         "16",
     )
+    # The faces are from AutomationDirect, "RS Series Electromechanical Card Relays", page 2
+    # (tREL-13), the internal wiring of the RS4N-DE: the IN edge holds 1 to 8 and the OUT edge
+    # holds 9 to 16. https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
+    west = "1 2 3 4 5 6 7 8"
+    east = "9 13 10 14 11 15 12 16"
     part: Literal["RS4N-DE"]  # ty: ignore[incompatible-mutable-override]
 
     moves = {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}

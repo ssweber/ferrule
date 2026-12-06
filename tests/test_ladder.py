@@ -1491,9 +1491,18 @@ def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_o
 
 
 def number_xs(built: BuiltProject, number: int) -> dict[str, set[float]]:
-    """Return the x of each wire number that sheet *number* prints, by the text of the number."""
+    """Return the x of each wire number on the rows of sheet *number*, by the text of the number.
+
+    The figure of a block prints the names of its points beside its own
+    terminals, and those are left out.
+    """
     found: dict[str, set[float]] = {}
-    for _, _, t in labelled_texts(ladder_sheet(built, number).items):
+    rows = tuple(
+        item
+        for item in ladder_sheet(built, number).items
+        if not (isinstance(item, Group) and item.classes == ("figure",))
+    )
+    for _, _, t in labelled_texts(rows):
         if t.role == "number" and t.anchor == "middle":
             found.setdefault(t.text, set()).add(t.x)
     return found

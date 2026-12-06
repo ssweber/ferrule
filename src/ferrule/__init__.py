@@ -47,6 +47,7 @@ from ferrule.parts import Bus as Bus
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Decl as Decl
 from ferrule.parts import Earth, Return, Shield, Supply
+from ferrule.parts import Faces as Faces
 from ferrule.parts import Group as Group
 from ferrule.parts import Host as Host
 from ferrule.parts import Input as Input
@@ -111,6 +112,7 @@ __all__ = [
     "Joins",
     "Jumper",
     "Group",
+    "Faces",
     "Bus",
     "Host",
     # what a part draws or carries: draw=VA(sealed=7, inrush=70), rating=HP(5, volts="480vac")

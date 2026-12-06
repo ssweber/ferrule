@@ -188,6 +188,7 @@ def built_project(model: Model) -> BuiltProject:
                 ratings=ratings(rec.part) if rec.part is not None else (),
                 values=tuple(rec.values),
                 drawn_as=rec.drawn_as,
+                sides=dict(rec.sides),
                 sheet=drawing.block_sheet(rec),
                 leads=dict(rec.leads),
                 pinned=drawing.pins(rec),

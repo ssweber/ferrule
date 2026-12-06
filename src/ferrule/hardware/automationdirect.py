@@ -11,6 +11,7 @@ from ferrule import (
     Device,
     Each,
     Earth,
+    Faces,
     Group,
     Host,
     Input,
@@ -82,6 +83,22 @@ _CLICK_TERMINALS = {
     ),
 }  # fmt: skip
 _CLICK_PARTS = {"C0-10DD2E-D": _c0_10dd2e_d, "C0-04THM": _c0_04thm}
+# The terminals on each face of the figure. A part number with no entry draws every terminal
+# down one face. Nobody has read the faces of the C0-04THM from its spec sheet yet.
+_CLICK_FACES = {
+    # The order of the terminals is from the C0-10DD2E-D spec sheet, page 1 (tCLP-97):
+    # https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf. Its front view puts all 20
+    # I/O terminals on one connector down the right edge. The 4-pin 24 VDC connector is on the
+    # bottom of the unit (the same PDF, page 8, tCLP-18). The figure does not follow the unit
+    # for the I/O terminals: it puts the inputs on its left and the outputs on its right. Sam
+    # chose that for the drawing, because people read inputs on the left and outputs on the
+    # right. The Ethernet port goes on the left, after the inputs.
+    "C0-10DD2E-D": Faces(
+        west="C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 ETH",
+        east="V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0",
+        south="24vdc 0V GRD",
+    ),
+}
 
 
 @dataclass(kw_only=True)
@@ -111,3 +128,6 @@ class Click(Device):
         # repeats keeps its place among the terminals.
         terminals: dict[str, Decl] = {t: Pin(t) for t in _CLICK_TERMINALS[self.part]}
         return terminals | super().define() | _CLICK_PARTS[self.part]()
+
+    def sides(self) -> Faces:
+        return _CLICK_FACES.get(self.part, Faces())

@@ -52,6 +52,7 @@ from ferrule.parts import (
     Attach,
     Bus,
     Decl,
+    Faces,
     Group,
     Joins,
     Jumper,
@@ -73,6 +74,7 @@ from ferrule.project import (
     Element,
     PinDecl,
     RecordedProject,
+    Side,
     UnusedDecl,
     Verb,
     misused_point,
@@ -340,6 +342,26 @@ class RefList:
         return f"<{'~' if self.nc else ''}{self.text}{_labels_code(self.labels)}>"
 
 
+class GroupRef:
+    """A `Group` of a device's type, as a sheet's `show=` names it: `PLC1.outputs`.
+
+    A row cannot name a group. It names the group's parts, such as
+    `PLC1.y[1]`.
+    """
+
+    def __init__(self, device: Device, name: str) -> None:
+        self.device = device
+        self.name = name
+
+    @property
+    def text(self) -> str:
+        """The group as the file names it: `PLC1.outputs`."""
+        return f"{py_name(self.device.tag)}.{self.name}"
+
+    def __repr__(self) -> str:
+        return f"<{self.text}>"
+
+
 class Each:
     """Declares a family of indexed parts that `define()` builds as `"x[1]"`, `"x[2]"`, ...
 
@@ -479,6 +501,10 @@ class Device:
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[Literal["block"] | None] = None
+    north: ClassVar[str] = ""
+    south: ClassVar[str] = ""
+    east: ClassVar[str] = ""
+    west: ClassVar[str] = ""
     parts_on_host: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
@@ -541,6 +567,7 @@ class Device:
             cls, self.define(), tuple(self.terminals)
         )
         _check_moved_parts(cls, parts)
+        sides = _sides(cls, self.sides(), pins)
         self._parts = parts
         self._pins = pins
         # The device that owns each pin in `_pins`, and its name there. A
@@ -560,6 +587,7 @@ class Device:
             leads={},
             links=cls.links,
             drawn_as=cls.drawn_as,
+            sides=sides,
             where=at,
             attach=attach,
             jumpers=jumpers,
@@ -641,6 +669,18 @@ class Device:
         """
         return dict(self._class_defs)
 
+    def sides(self) -> Faces:
+        """Return the terminals on each face of the device, for the figure of a block.
+
+        The default returns the class attributes `north`, `south`, `east`
+        and `west`. Each is one string that names the face's terminals in
+        the order printed on the device, with a space between the names:
+        `west = "1 2 3 4"`. Override it when the faces depend on the
+        declaration's options, such as the part number.
+        """
+        cls = type(self)
+        return Faces(north=cls.north, south=cls.south, east=cls.east, west=cls.west)
+
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
         """Return the findings of the rules that belong to this type of device.
@@ -692,7 +732,7 @@ class Device:
             raise AttributeError(name)
         return self._lookup(name)
 
-    def _lookup(self, name: str) -> Ref | RefList:
+    def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
         # The family on this block includes the parts of the blocks fitted to it.
         stack = [rec, *(block._rec for block in _blocks(self))]
@@ -715,6 +755,8 @@ class Device:
             return Ref(self, name)
         if any(key.startswith(name + "[") for key in self._parts):
             return RefList(self, name)
+        if name in rec.groups:
+            return GroupRef(self, name)
         raise UnknownName(
             "unknown-part",
             where(),
@@ -723,7 +765,7 @@ class Device:
             token=name,
         )
 
-    def _ref(self, name: str | None) -> Ref | RefList:
+    def _ref(self, name: str | None) -> Ref | RefList | GroupRef:
         if name is None or "_parts" not in self.__dict__:
             raise AttributeError(name)
         # A fitted block can add a second part to a family, so the name of a
@@ -1469,6 +1511,61 @@ def _literal_values(hint: Any) -> tuple[Any, ...] | None:
                 return None
         return tuple(values)
     return None
+
+
+def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Side, tuple[str, ...]]:
+    """Return the side lists *given* that hold a terminal, in the order north, south, east, west.
+
+    Each face of *given* is one string of terminal names with a space
+    between them. Raise TypeError when *given* is not a `Faces`, when a
+    face is not a string, when the type is not drawn as a block, when a
+    list names a terminal that the device does not have, or when the lists
+    do not hold every terminal exactly once.
+    """
+    if not isinstance(given, Faces):
+        raise TypeError(
+            f"{cls.__name__}: sides() returns {type(given).__name__}. "
+            'Return a Faces, such as Faces(west="1 2 3", east="4 5 6").'
+        )
+    sides: dict[Side, tuple[str, ...]] = {}
+    for side in typing.get_args(Side):
+        face = getattr(given, side)
+        if not isinstance(face, str):
+            raise TypeError(
+                f"{cls.__name__}: {side} is {type(face).__name__}. Write the terminals of a "
+                f'face as one string, with a space between the names, such as {side} = "1 2 3".'
+            )
+        if face.split():
+            sides[side] = tuple(face.split())
+    if not sides:
+        return {}
+    if cls.drawn_as != "block":
+        raise TypeError(
+            f"{cls.__name__}: only a device drawn as a block has side lists. "
+            'Write drawn_as = "block", or remove the lists.'
+        )
+    listed = Counter(name for names in sides.values() for name in names)
+    unknown = [name for name in listed if name not in pins]
+    if unknown:
+        raise TypeError(
+            f"{cls.__name__}: the side lists name {', '.join(unknown)}, and the type has no "
+            f"such terminal. Its terminals are {', '.join(pins)}."
+        )
+    twice = [name for name, n in listed.items() if n > 1]
+    missing = [name for name in pins if name not in listed]
+    if twice or missing:
+        said = [f"{', '.join(twice)} is listed twice"] if twice else []
+        said += [f"{', '.join(missing)} is in no list"] if missing else []
+        # A type whose faces come from sides() ignores the class attributes, so the
+        # hint names the place where the faces are written.
+        fix = (
+            "Put each terminal on one face of the Faces that sides() returns, "
+            'such as Faces(west="1 2 3").'
+            if cls.sides is not Device.sides
+            else "Put each terminal in one of the class attributes north, south, east and west."
+        )
+        raise TypeError(f"{cls.__name__}: {' and '.join(said)}. {fix}")
+    return sides
 
 
 def _assemble(

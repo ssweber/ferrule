@@ -39,6 +39,7 @@ from random_shapes import drawings
 import ferrule
 from ferrule.ladder import draw_sheet
 from ferrule.layout import SheetPlan, layout
+from ferrule.scene import Scene
 
 RAILS = """\
 from ferrule import *
@@ -673,14 +674,19 @@ def check(path: Path) -> None:
     probe = (built, placements)
     ladder.test_the_sheet_never_draws_a_short(probe)
     clean = not any(f.level == "error" for f in built.findings)
+    scenes: dict[str, Scene] = {}
     for plan in placements.sheets:
         # With an error finding, the build leaves some pins open, and no line reaches them.
         found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
         assert found == [], plan.label
         if loose := false_lines(plan):
             raise FalseLine(f"{plan.label}: {loose}")
-        assert oracle.outside_frame(draw_sheet(built, plan)) == [], plan.label
+        scene = scenes[plan.label] = draw_sheet(built, plan)
+        assert oracle.outside_frame(scene) == [], plan.label
+        # No row reaches into the figure of a device drawn as a block (decisions #158).
+        assert oracle.figure_overlaps(scene, plan) == [], plan.label
     assert oracle.reference_problems(built, placements) == []
+    assert oracle.figure_problems(built, placements, scenes=scenes) == []
     # The rail arrows of each page break, checked against the order of the pages (decisions #157).
     assert oracle.break_problems(built, placements) == []
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
