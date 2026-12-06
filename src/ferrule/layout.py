@@ -28,6 +28,9 @@ coordinates in the drawing file (decisions #60).
   a pin (decisions #146).
 - The first symbols of the rows that start from the same lines stand in
   one column (decisions #148).
+- The wire numbers of the lines that end at one place, such as one column
+  of symbols or one join, stand in one column, in the middle of the stretch
+  that those lines share (decisions #152).
 - A row goes as close below the row before it as their texts allow: the
   tag of the new row clears the lowest text of the old one by `row_clear`.
 - Each `load()`, `sense()` and `feed()` ends at one column. The right rail
@@ -55,7 +58,8 @@ The layout places a sheet in four steps:
 1. `rungs()` finds what the sheet connects, as tracks, glyphs, nets and
    runs (`ferrule.rungs`).
 2. `_tracks()` gives each track its y.
-3. `_Xs` gives each glyph, each lane of a net and each name its x. It
+3. `_Xs` gives each glyph, each lane of a net, each name and each wire
+   number its x. It
    states each rule as a constraint in a `Graph` (`ferrule.graph`), and
    the graph is solved once.
 4. `_draw()` adds each line to a `Board` (`ferrule.board`), and the board
@@ -144,13 +148,15 @@ class WirePlace:
     `wire` is the `BuiltWire.id` of the wire, or None for a piece that draws
     no wire of its own, such as a rail or a drop between rows. `point` is
     the id of the point that the piece is on, or None. `number` is True when
-    the wire's number goes above the longest level run.
+    the wire's number goes above the piece's level line. `at` is then the x
+    of the middle of the number.
     """
 
     points: tuple[tuple[float, float], ...]
     wire: str | None
     point: str | None
     number: bool
+    at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -567,8 +573,8 @@ def _grid(x: float, style: Style) -> float:
 class _Xs:
     """The x of each glyph, lane and name of one sheet's rung tree, from a constraint graph.
 
-    Each column, each channel, each rail and each name has a variable in a
-    `Graph`. Each rule of the layout is a constraint between them, so the
+    Each column, each channel, each rail, each name and each wire number
+    has a variable in a `Graph`. Each rule of the layout is a constraint between them, so the
     order in which the rules are stated does not matter. `x`, `glyph` and
     `net` return the solved values.
 
@@ -582,6 +588,7 @@ class _Xs:
     - `_ends`: where the end columns and the right rails stand.
     - `_place`: which lane of a channel each line takes.
     - `_align`: which first symbols of rows stand in one column.
+    - `_numbers`: where each wire number stands, and which stand in one column.
     """
 
     def __init__(self, built: BuiltProject, found: Rungs, ys: list[float], style: Style) -> None:
@@ -591,6 +598,8 @@ class _Xs:
         self.ys = ys
         self.st = st
         self.names: dict[str, str | None] = {p.id: p.name for p in built.points}
+        # The point whose name each wire carries as its number.
+        self.wire_point = {w.id: w.point for w in built.wires}
         # The run into each line of each glyph, and the runs into each net.
         self.into: dict[tuple[int, int], Run] = {}
         self.into_net: dict[int, list[Run]] = {}
@@ -682,6 +691,15 @@ class _Xs:
             n: g.var(f"rail {n}") for c in found.channels if c.kind == "rails" for n in c.nets
         }
         self.name = [g.var(f"name {n.id}", grid) for n in found.names]
+        # The variable where the row of each end column ends, by the column.
+        self.row: dict[int, int] = {}
+        # The width of each end column, and the variable where its row ends without the
+        # room for the wire numbers of the lines beside it.
+        self.end_rows: dict[int, tuple[float, int]] = {}
+        # The room between the middle of an end column and the right rail (`_ends`).
+        self.end_gap = 0.0
+        # The variable of the wire number over each run that carries one, by the run.
+        self.number: dict[int, int] = {}
 
         for column in found.columns:
             self._column(column)
@@ -699,6 +717,7 @@ class _Xs:
             self._name(name)
         self._ends()
         self._align()
+        self._numbers()
         self.values = g.solve()
         self.ret_x = self.values[self.ret]
 
@@ -865,8 +884,13 @@ class _Xs:
                 nc = first.ref is not None and first.ref.nc
                 w = symbols.symbol(first.symbol, len(runs), nc, st).width
                 symbol = first.symbol
-            row = g.var(f"the row of end column {column.id}", st.grid)
-            self._lead(row, runs, pins, symbol, "a lead's length past the line before it")
+            # Where the row ends with the room for its own wire numbers. `_numbers` moves
+            # `row` further right for the numbers of the lines beside it.
+            alone = g.var(f"the row of end column {column.id} alone", st.grid)
+            self._lead(alone, runs, pins, symbol, "a lead's length past the line before it")
+            row = self.row[column.id] = g.var(f"the row of end column {column.id}", st.grid)
+            g.after(row, alone, 0.0, "a lead's length past the line before it")
+            self.end_rows[column.id] = (w, alone)
             natural.append((row, w / 2))
             leaving = [
                 run
@@ -900,6 +924,7 @@ class _Xs:
             lambda xs: _grid(max(xs, default=0.0) + inner, st),
             "right of each end column and its texts, when a row is too long for the sheet",
         )
+        self.end_gap = end_gap
         for column, w, row in placed:
             # The column hangs from the end x, so its snap moves it left, away from the
             # rail. The room of `end_gap` between the column and the rail then holds.
@@ -1288,6 +1313,203 @@ class _Xs:
             for other in others:
                 self.graph.align(self.column[first], self.column[other])
 
+    def _numbers(self) -> None:
+        """Place each wire number, and put the numbers of lines that run side by side in one column.
+
+        This is the one rule for the x of a wire number. Lines run side by
+        side when they end at one place: the lines into one symbol, into the
+        first symbols that `_align` puts in one column, into one join, or
+        into the end columns of the sheet. Any other line is alone. So is a
+        line into an end column whose row is too long for the sheet, or
+        would be with the room for its group (`_number_column`).
+
+        A number stands between the texts at the two ends of its line. The
+        lines of a group share the stretch from the rightmost of their
+        starts to the leftmost of their ends. Every number of the group
+        stands in the middle of that stretch. Where an upright line crosses
+        a line of the group inside the stretch, the numbers stand in the
+        middle of the widest part that no upright line crosses. Each line of
+        the group is long enough for the widest of the numbers.
+        """
+        st = self.st
+        first = {c: group[0] for group in self.found.aligned for c in group}
+        groups: dict[tuple[str, int], list[_Beside]] = {}
+        for run in self.found.runs:
+            if run.open or not run.number:
+                continue
+            key: tuple[str, int] = ("run", run.id)
+            side = self._sides(run)
+            var, offset = side.end
+            member = _Beside(run, side, None, 0.0, side.right - offset, None)
+            if isinstance(run.end, PinOf):
+                column = self.found.columns[self.found.glyphs[run.end.glyph].column]
+                if column.kind == "end":
+                    key = ("end", 0)
+                    w, alone = self.end_rows[column.id]
+                    fits = _last_return(st) - self.end_gap - w / 2
+                    row = self.row[column.id]
+                    member = _Beside(run, side, row, -w / 2, side.right + w / 2, (alone, fits))
+                elif column.kind in ("lead", "group"):
+                    key = ("column", first.get(column.id, column.id))
+                    member = replace(member, end=var)
+            elif isinstance(run.end, LaneOf):
+                net = self.found.nets[run.end.net]
+                if self.found.channels[net.channel].kind == "join":
+                    key = ("join", net.channel)
+                    member = replace(member, end=var)
+            groups.setdefault(key, []).append(member)
+        for members in groups.values():
+            self._number_column(members)
+
+    def _number_column(self, members: list[_Beside]) -> None:
+        """Place the wire numbers of the lines in *members* at one x, and leave room for them.
+
+        The numbers of lines that always stay side by side are one variable
+        (`Graph.align`). The lines into the end columns each have a variable
+        with the same rule, because the solved xs say which lines leave the
+        group. A line into an end column leaves when its row alone is too
+        long for the sheet. The widest number of the lines that are left
+        sets the room for the group. A line leaves too when its row would
+        be too long with that room. A row that leaves keeps the length it
+        has alone, and its line has its number in the middle, as a line
+        that is alone does. So the room for a column of numbers never makes
+        a row too long for the sheet, and it never moves the right rail past
+        the frame.
+        """
+        st = self.st
+        g = self.graph
+        gap = 2 * st.text_gap
+        clear = max(st.hop, st.line_clear)
+        ends = members[0].long is not None and len(members) > 1
+        terms: list[_Term] = []
+        # Where each line's terms start in `terms`, and how many upright lines pass its
+        # track. The terms are the start, the end, where the row ends alone, the hops and
+        # then those upright lines.
+        spans: list[tuple[int, int]] = []
+        for m in members:
+            spans.append((len(terms), len(m.side.cuts)))
+            alone = m.side.end if m.long is None else (m.long[0], 0.0)
+            terms += [m.side.start, m.side.end, alone, *m.side.hops, *m.side.cuts]
+
+        def fits(k: int, alones: Sequence[float]) -> bool:
+            """Say whether the row of line *k* alone fits the sheet. *alones* is empty when all do."""
+            long = members[k].long
+            return long is None or not alones or alones[k] <= long[1] + _TINY
+
+        def room(i: int, start: float, hops: Sequence[float], alones: Sequence[float]) -> float:
+            """Return where line *i* ends at least, with the room for the widest number.
+
+            The widest number is that of the lines whose rows alone fit the
+            sheet, and line *i* is one of them.
+            """
+            m = members[i]
+            kept = [other for k, other in enumerate(members) if fits(k, alones)]
+            width = max(other.side.width for other in kept)
+            # How far the text at the end of another line of the group reaches left of the
+            # place where the lines end. End columns of two widths snap to the grid apart.
+            reach = max(other.reach + (st.grid if other.back != m.back else 0.0) for other in kept)
+            last = max([start, *hops])
+            hop = st.hop if start < last else 0.0
+            return max(start + m.side.left + gap, last + hop + gap) + width + gap + reach + m.back
+
+        def leaves(i: int, start: float, hops: Sequence[float], alones: Sequence[float]) -> bool:
+            """Say whether line *i* leaves the group: its row is too long, alone or with the room."""
+            long = members[i].long
+            if long is None or not alones:
+                return False
+            if not fits(i, alones):
+                return True
+            # The row's end snaps to the grid, so the room is compared on the grid.
+            return _grid(room(i, start, hops, alones), st) > long[1] + _TINY
+
+        def gone(xs: list[float], i: int) -> bool:
+            """Say whether line *i* leaves the group, from the xs of `terms`."""
+            at = spans[i][0]
+            hops = xs[at + 3 : at + 3 + len(members[i].side.hops)]
+            alones = [xs[a + 2] for a, _ in spans] if ends else []
+            return leaves(i, xs[at], hops, alones)
+
+        def middle(xs: list[float], i: int) -> float:
+            """Return the x of the number of line *i*: its group's, or its own when it is gone."""
+            beside = [i] if gone(xs, i) else [k for k in range(len(members)) if not gone(xs, k)]
+            lo: list[float] = []
+            hi: list[float] = []
+            cuts: list[float] = []
+            for k in beside:
+                at, count = spans[k]
+                side = members[k].side
+                first = at + 3 + len(side.hops)
+                lo.append(xs[at] + side.left + gap)
+                hi.append(xs[at + 1] - side.right - gap)
+                cuts += [x for x in xs[first : first + count] if xs[at] < x < xs[at + 1]]
+            return _widest(max(lo), min(hi), cuts, clear)
+
+        reason = "in the middle of the stretch that the lines beside it share"
+        column: int | None = None
+        for i, m in enumerate(members):
+            number = self.number[m.run.id] = g.var(f"the wire number of run {m.run.id}")
+            if m.long is not None or column is None:
+                self._need(number, terms, lambda xs, i=i: middle(xs, i), reason)
+            else:
+                g.align(column, number)
+            if m.long is None and column is None:
+                column = number
+        if len(members) == 1:
+            # `_lead` leaves the room for the number of a line that is alone.
+            return
+        # Where the row of each line into an end column ends alone.
+        rows: list[_Term] = [(m.long[0], 0.0) for m in members if m.long is not None]
+        for i, m in enumerate(members):
+            if m.end is None:
+                continue
+            own = 1 + len(m.side.hops)
+
+            def longer(xs: list[float], i: int = i, own: int = own) -> float:
+                start, hops, alones = xs[0], xs[1:own], xs[own:]
+                # A row that leaves the group ends where it does alone.
+                if leaves(i, start, hops, alones):
+                    return alones[i]
+                return room(i, start, hops, alones)
+
+            self._need(
+                m.end,
+                [m.side.start, *m.side.hops, *rows],
+                longer,
+                "room for the widest wire number of the lines beside it",
+            )
+
+    def _sides(self, run: Run) -> _Sides:
+        """Return what the wire number over *run* stands between."""
+        st = self.st
+        point = self.wire_point.get(run.wire, run.point) if run.wire else run.point
+        text = self.names.get(point) if point is not None else None
+        right = 0.0
+        if isinstance(run.end, PinOf):
+            glyph = self.found.glyphs[run.end.glyph]
+            symbol = glyph.symbol if glyph.kind == "part" else "terminal"
+            right = _near(symbol, _first(glyph, run.end.line), st)
+        y = self.ys[run.track]
+        cuts = [
+            self._term(LaneOf(net.id))
+            for net in self.found.nets
+            if net.pieces
+            and min(self.ys[p.top] for p in net.pieces) < y
+            and y < max(self.ys[p.bottom] for p in net.pieces)
+        ]
+        passed = self.passes.get((run.start, run.track), ())
+        hops = [self._term(LaneOf(n)) for n in passed] + [
+            self._term(rail) for rail in self._crossed([run])
+        ]
+        return _Sides(
+            self._term(run.start),
+            self._term(run.end),
+            self.name_width(run.start, run.track),
+            right,
+            fonts.text_width(text, "number", st) if text else 0.0,
+            tuple(cuts),
+            tuple(hops),
+        )
+
     def _return_lanes(self) -> dict[int, int]:
         """Return the lane of each right rail, by its net: 0, and one more for each rail that overlaps.
 
@@ -1312,6 +1534,76 @@ class _Xs:
                 spans[lane].append((top, bottom))
                 lanes[net.id] = lane
         return lanes
+
+
+@dataclass(frozen=True)
+class _Sides:
+    """What the wire number over one run stands between.
+
+    `start` and `end` are the two ends of the run. `left` is how far the
+    text at the start reaches over the run, and `right` the same for the
+    text at the end. `width` is the width of the number. `cuts` are the
+    upright lines that pass the run's track, each of which crosses the run
+    if it stands between the two ends. `hops` are the upright lines that
+    `_lead` counts as crossed: the lanes of drops that the run passes, and
+    the rails of its block that it hops over.
+    """
+
+    start: _Term
+    end: _Term
+    left: float
+    right: float
+    width: float
+    cuts: tuple[_Term, ...]
+    hops: tuple[_Term, ...]
+
+
+@dataclass(frozen=True)
+class _Beside:
+    """One line of a group of lines that run side by side, for `_Xs._number_column`.
+
+    `end` is the variable that the room for the group's numbers moves, or
+    None for a line that is alone. The lines of a group end at one place.
+    `back` is how far right of that place `end` stands at most, so it is
+    negative when `end` stands left of the place. `reach` is how far left
+    of the place the text at this line's end reaches. `long` is None,
+    except for a line into an end column. It then holds the variable where
+    the line's row ends without the room for the group's numbers, and the
+    last x where a row can end and still fit the sheet.
+    """
+
+    run: Run
+    side: _Sides
+    end: int | None
+    back: float
+    reach: float
+    long: tuple[int, float] | None
+
+
+# What two xs may differ by and still count as one x.
+_TINY = 1e-6
+
+
+def _widest(lo: float, hi: float, cuts: Sequence[float], clear: float) -> float:
+    """Return the middle of the widest stretch from *lo* to *hi* that keeps *clear* from each of *cuts*.
+
+    Of two stretches that are as wide, the middle of the later one is
+    returned. When no stretch has any width, the result is the middle of
+    *lo* and *hi*.
+    """
+    stretches: list[tuple[float, float]] = []
+    left = lo
+    for cut in sorted(cuts):
+        if cut + clear <= left or cut - clear >= hi:
+            continue
+        stretches.append((left, cut - clear))
+        left = cut + clear
+    stretches.append((left, hi))
+    wide = [(round(b - a, 6), a, b) for a, b in stretches if b > a]
+    if not wide:
+        return (lo + hi) / 2
+    _, a, b = max(wide)
+    return (a + b) / 2
 
 
 def _beside(reach: float, style: Style) -> float:
@@ -1360,6 +1652,11 @@ def _near(symbol: str | None, pin: BuiltPinAt | None, style: Style) -> float:
     return fonts.text_width(pin_name(pin.pin), "pin", st)
 
 
+def _last_return(style: Style) -> float:
+    """Return the last x where a right rail stands when every row fits the sheet."""
+    return style.page_width - style.margin - style.zone_band - style.right_inset
+
+
 def _return_x(reach: float, end_gap: float, style: Style) -> float:
     """Return the x of the right rail that rows reaching *reach* need.
 
@@ -1369,7 +1666,7 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
     `_Xs._ends` moves the rail further right when a row is too long.
     """
     st = style
-    most = st.page_width - st.margin - st.zone_band - st.right_inset
+    most = _last_return(st)
     least = max(reach + end_gap, st.page_width * st.least_return)
     col_w = (st.page_width - 2 * st.margin) / st.zone_columns
     for i in range(1, st.zone_columns):
@@ -1490,6 +1787,8 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
     brackets: list[BracketPlace] = []
     # How many pieces of each net are drawn so far.
     drawn: dict[int, int] = {}
+    # The x of the wire number over each line of the board that carries one, by the line.
+    ats: dict[int, float] = {}
 
     def upright(net: Net, top: float, bottom: float, wire: str | None) -> None:
         x = xs.net(net.id)
@@ -1514,6 +1813,9 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
                 if x1 == x2 and run.wire is None:
                     continue
                 board.add(Line(((x1, y), (x2, y)), run.wire, run.point, run.number))
+                number = xs.number.get(run.id)
+                if number is not None:
+                    ats[len(board.lines) - 1] = xs.values[number]
             case "net":
                 head(found.nets[i])
             case "piece":
@@ -1629,7 +1931,10 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
                         )
                 labels.append(LabelPlace(label.text, role, label.point, x + dx, y, anchor))
     marks += [MarkPlace("dot", point, x, y) for point, x, y in board.dots()]
-    wires = tuple(WirePlace(n.points, n.wire, n.point, n.number) for n in board.hopped(st.hop))
+    wires = tuple(
+        WirePlace(n.points, n.wire, n.point, n.number, ats.get(i))
+        for i, n in enumerate(board.hopped(st.hop))
+    )
     return SheetPlan(
         found.number,
         found.title,

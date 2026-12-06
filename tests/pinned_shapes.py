@@ -1290,4 +1290,62 @@ with Sheet("S"):
             load(R3)
     with power(Z1, ret=N1): load(R4)
 """,
+    "a row past the frame that moved the end column of a short row, from a review": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    S = [LimitSwitch(f"LS{n}") for n in range(1, 26)]
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(*S[:24]): load(R1)
+        with wire(S[24]): load(R2)
+""",
+    "a row that fits the sheet made too long for a wide wire number, from a review": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    S = [LimitSwitch(f"LS{n}") for n in range(1, 18)]
+    LS30 = LimitSwitch("LS30")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(*S): load(R1)
+        with wire(LS30("W1234567890123456789")): load(R2)
+""",
+    "a row past the frame whose wide wire number put a row that fits out of its group, from a review": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    S = [LimitSwitch(f"LS{n}") for n in range(1, 66)]
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(*S[:25], S[64]("W1234567890123456789")): load(R1)
+        with wire(*S[25:42]): load(R2)
+        with wire(S[42]): load(R3)
+""",
+    "wire numbers of the lines into one join at two xs, from a review": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
+    LS4, LS5 = LimitSwitch("LS4"), LimitSwitch("LS5")
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1, Or(LS2, And(LS3, LS4), LS5)): load(R1)
+""",
 }

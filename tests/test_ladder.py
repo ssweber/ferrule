@@ -8,12 +8,14 @@ cases render every sheet of the answer key.
 
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from pinned_shapes import PINNED
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
 
@@ -569,6 +571,28 @@ def test_every_pin_of_every_symbol_is_on_the_grid(name: str, lines: int, nc: boo
         assert pin.x % grid == 0 and pin.y % grid == 0, pin
 
 
+@pytest.mark.parametrize("name", sorted(NAMES))
+@pytest.mark.parametrize("lines", [2, 3])
+def test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol(
+    name: str, lines: int
+) -> None:
+    sym = symbols.symbol(name, lines)
+    ys = sorted({pin.y for pin in sym.pins if pin.name != "earth"})
+    for slot in sym.slots:
+        if slot.role != "pin":
+            continue
+        box = text_box(slot.x, slot.y, "8", "pin", slot.anchor)
+        for line, y in enumerate(ys):
+            if line != slot.line:
+                assert max(box.y - y, y - (box.y + box.h)) >= STYLE.line_clear, (slot, y)
+
+
+def test_a_wire_number_keeps_line_clear_from_the_line_above_its_own() -> None:
+    # The number stands `label_gap` over its line, and the next line up is `line_gap` away.
+    box = text_box(0, -STYLE.label_gap, "8", "number", "middle")
+    assert STYLE.line_gap + box.y >= STYLE.line_clear
+
+
 def test_the_grid_is_6_pt_and_the_sizes_that_place_pins_are_whole_steps_of_it() -> None:
     assert STYLE.grid == 6
     for size in (STYLE.line_gap, STYLE.lead, STYLE.branch, STYLE.earth_stub):
@@ -1053,6 +1077,98 @@ def test_every_text_keeps_a_gap_from_each_upright_line_beside_it(
                     assert gap >= STYLE.line_clear - 1e-6, (plan.number, t, piece.wire, gap)
 
 
+def labelled_texts(items: tuple, owner: tuple | None = None, point: str | None = None) -> list:
+    """Return each upright text in *items* with its part, terminal or core and with its point.
+
+    The first is the kind and the name of the part whose group the text is
+    in, or None. The second is the id of the point whose group the text is
+    in, or None.
+    """
+    found = []
+    for item in items:
+        if isinstance(item, Group):
+            kind = item.classes[0] if item.classes else None
+            data = dict(item.data)
+            own = (kind, data[kind]) if kind in ("part", "terminal", "core") else owner
+            found += labelled_texts(item.items, own, data["point"] if kind == "point" else point)
+        elif isinstance(item, Text) and item.angle == 0:
+            found.append((owner, point, item))
+    return found
+
+
+def labels_line(
+    plan: SheetPlan, points: dict, owner: tuple | None, point: str | None, t: Text, piece
+) -> bool:
+    """Say whether the text *t* labels the line *piece*, by the rule of design §5.
+
+    A wire number labels the line that it stands over. A text of a part,
+    such as its tag, a pin's name or its description, labels each line that
+    ends on a pin of the part. Any other text in the group of a point, such
+    as the name of a rail, labels the lines of that point. *points* has the
+    point of each wire, by the wire's id.
+    """
+    ends = (piece.points[0], piece.points[-1])
+    if owner is not None:
+        pins = {
+            (pin.x, pin.y)
+            for place in plan.parts
+            if (place.kind, place.name) == owner
+            for pin in symbols.place(
+                symbols.symbol(place.symbol, len(place.ys), place.ref.nc), place.x, place.ys[0]
+            ).pins
+        }
+        return any(end in pins for end in ends)
+    if point is None:
+        return False
+    over = [
+        p
+        for p in plan.wires
+        if p.number and p.at == t.x and t.role == "number" and t.anchor == "middle"
+        if any(a[1] == b[1] == t.y + STYLE.label_gap for a, b in pairwise(p.points))
+    ]
+    if over:
+        return any(piece is p for p in over)
+    return point in (piece.point, points.get(piece.wire))
+
+
+def test_every_text_keeps_a_gap_from_each_level_line_that_it_does_not_label(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    # A level line a hair above, below or beside a text passes `test_no_line_crosses_a_text`.
+    built, placements = probe
+    points = {w.id: w.point for w in built.wires}
+    for plan in placements.sheets:
+        level, _ = level_and_upright(plan)
+        for owner, point, t in labelled_texts(draw_sheet(built, plan).items):
+            if t.role in ("zone", "caption", "title"):
+                continue
+            b = text_box(t.x, t.y, t.text, t.role, t.anchor)
+            for lo, hi, y, piece in level:
+                beside = max(lo - (b.x + b.w), b.x - hi, 0)
+                above = max(b.y - y, y - (b.y + b.h), 0)
+                gap = math.hypot(beside, above)
+                if gap >= STYLE.line_clear - 1e-6:
+                    continue
+                assert labels_line(plan, points, owner, point, t, piece), (
+                    plan.number,
+                    t,
+                    piece.wire,
+                    gap,
+                )
+
+
+def test_each_wire_number_stands_over_its_own_line(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    for plan in probe[1].sheets:
+        for piece in plan.wires:
+            if piece.at is None:
+                continue
+            assert piece.number, (plan.number, piece.wire)
+            xs = [p[0] for p in piece.points]
+            assert min(xs) < piece.at < max(xs), (plan.number, piece.wire, piece.at)
+
+
 def strokes(plan: SheetPlan) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     """Return the two ends of each straight stroke of *plan*'s brackets and earth marks."""
     found = [pair for bracket in plan.brackets for pair in pairwise(bracket.points)]
@@ -1371,6 +1487,154 @@ def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_o
     # The two rows inside the row of FU1 start with LS1 and LS2.
     assert xs["LS1.contact"] == xs["LS2.contact"]
     assert xs["LS1.contact"] != xs["FU1.path"]
+
+
+def number_xs(built: BuiltProject, number: int) -> dict[str, set[float]]:
+    """Return the x of each wire number that sheet *number* prints, by the text of the number."""
+    found: dict[str, set[float]] = {}
+    for _, _, t in labelled_texts(ladder_sheet(built, number).items):
+        if t.role == "number" and t.anchor == "middle":
+            found.setdefault(t.text, set()).add(t.x)
+    return found
+
+
+def test_the_wire_numbers_of_lines_that_end_in_one_column_stand_in_one_column(
+    tumbler: BuiltProject,
+) -> None:
+    xs = number_xs(tumbler, 4)
+    # Sheet 4 prints "20" on the line into LS1 and on the line into LS2. One line starts at
+    # FU1 and the other at the upright line of the split.
+    assert len(xs["20"]) == 1
+    # Every row ends in the column of the PLC inputs and the relay coils.
+    ends = [xs[str(n)] for n in (1, 2, 3, 4, 5, 6, 9, 10, 11, 12)]
+    assert len(set().union(*ends)) == 1
+    # "24vdc" is on each line from the rail into the first symbol of a row.
+    assert len(xs["24vdc"]) == 1
+    # Sheet 2: the three lines into each motor, the supply and the transformer.
+    xs = number_xs(tumbler, 2)
+    assert len(set().union(*(xs[f"L{n}"] for n in range(4, 13)))) == 1
+
+
+def numbered(plan: SheetPlan) -> dict[tuple[float, float], tuple[float, float]]:
+    """Return the start x and the x of the wire number of each numbered line, by where the line ends."""
+    found: dict[tuple[float, float], tuple[float, float]] = {}
+    for piece in plan.wires:
+        if piece.at is not None:
+            found[piece.points[-1]] = (piece.points[0][0], piece.at)
+    return found
+
+
+def between(start: float, left: str, end: float, right: str) -> float:
+    """Return the middle of a line between the pin names *left* and *right* at its two ends."""
+    gap = 2 * STYLE.text_gap
+    lo = start + (text_width(left, "pin", STYLE) if left else 0.0) + gap
+    hi = end - (text_width(right, "pin", STYLE) if right else 0.0) - gap
+    return (lo + hi) / 2
+
+
+def test_a_wire_number_with_no_line_beside_it_stands_in_the_middle_between_the_texts_at_its_ends(
+    tmp_path: Path,
+) -> None:
+    rows = "    with power(P):\n        with wire(LS1, LS2): load(R1)\n"
+    plan = whole(build_text(tmp_path, OR_HEAD + rows, "panel.py")[1]).sheets[0]
+    box = {p.ref.device: p.box for p in plan.parts}
+    lines = numbered(plan)
+    y = box["LS1"].y + box["LS1"].h / 2
+    # From the rail, which prints nothing beside the line, to pin 1 of LS1.
+    start, at = lines[(box["LS1"].x, y)]
+    assert at == pytest.approx(between(start, "", box["LS1"].x, "1"))
+    # From pin 2 of LS1 to pin 1 of LS2.
+    start, at = lines[(box["LS2"].x, y)]
+    assert at == pytest.approx(between(start, "2", box["LS2"].x, "1"))
+    # From pin 2 of LS2 to pin A1 of R1.
+    start, at = lines[(box["R1"].x, y)]
+    assert at == pytest.approx(between(start, "2", box["R1"].x, "A1"))
+
+
+def test_the_wire_numbers_of_the_lines_into_one_join_stand_in_one_column(tmp_path: Path) -> None:
+    # `wire(LS1, Or(LS2, And(LS3, LS4), LS5))`: the lines from LS2, LS4 and LS5 end at one join.
+    text = PINNED["wire numbers of the lines into one join at two xs, from a review"]
+    plan = whole(build_text(tmp_path, text, "panel.py")[1]).sheets[0]
+    box = {p.ref.device: p.box for p in plan.parts}
+    out = {box[name].x + box[name].w for name in ("LS2", "LS4", "LS5")}
+    into = {
+        end: (start, at)
+        for end, (start, at) in numbered(plan).items()
+        if start in out and max(out) < end[0] < box["R1"].x
+    }
+    assert len(into) == 3
+    (join,) = {end[0] for end in into}
+    # The numbers stand in the middle of the stretch that the three lines share. It starts
+    # past pin 2 of LS4, which is the rightmost start.
+    (at,) = {at for _, at in into.values()}
+    assert at == pytest.approx(between(max(out), "2", join, ""))
+
+
+def test_a_row_too_long_for_the_sheet_moves_no_other_end_column_and_has_its_number_alone(
+    tmp_path: Path,
+) -> None:
+    text = PINNED["a row past the frame that moved the end column of a short row, from a review"]
+    st = STYLE
+    plan = whole(build_text(tmp_path, text, "panel.py")[1]).sheets[0]
+    box = {p.ref.device: p.box for p in plan.parts}
+    (rail,) = {label.x for label in plan.labels if label.text == "N1"}
+    assert rail > st.page_width
+    # R2 hangs from the end x, `end_inset` left of the right rail, on the grid.
+    hangs = rail - st.end_inset - box["R2"].w / 2
+    assert box["R2"].x == hangs // st.grid * st.grid
+    # The row of R1 ends where it does when it is the only row.
+    alone = text.replace("        with wire(S[24]): load(R2)\n", "")
+    assert alone != text
+    only = whole(build_text(tmp_path, alone, "alone.py")[1]).sheets[0]
+    (r1,) = [p.box for p in only.parts if p.ref.device == "R1"]
+    assert box["R1"].x == r1.x > box["R2"].x
+    # Each of the two lines into an end column has its number in the middle of its own line.
+    lines = numbered(plan)
+    for name in ("R1", "R2"):
+        start, at = lines[(box[name].x, box[name].y + box[name].h / 2)]
+        assert at == pytest.approx(between(start, "2", box[name].x, "A1"))
+
+
+def test_the_room_for_a_column_of_wire_numbers_makes_no_row_too_long_for_the_sheet(
+    tmp_path: Path,
+) -> None:
+    text = PINNED["a row that fits the sheet made too long for a wide wire number, from a review"]
+    st = STYLE
+    plan = whole(build_text(tmp_path, text, "panel.py")[1]).sheets[0]
+    box = {p.ref.device: p.box for p in plan.parts}
+    # The right rail is on the last zone line that a rail stands on when every row fits.
+    (rail,) = {label.x for label in plan.labels if label.text == "N1"}
+    assert rail == st.page_width - st.margin - st.zone_band - st.right_inset
+    # Both rows end on the end x. The row of R1 has no room for the wide number of the
+    # line into R2, so its own number stands in the middle of its own line.
+    hangs = rail - st.end_inset - box["R1"].w / 2
+    assert box["R1"].x == box["R2"].x == hangs // st.grid * st.grid == 972
+    lines = numbered(plan)
+    start, at = lines[(box["R1"].x, box["R1"].y + box["R1"].h / 2)]
+    assert at == pytest.approx(between(start, "2", box["R1"].x, "A1"))
+    # The row of R1 ends where it does when it is the only row.
+    alone = text.replace('        with wire(LS30("W1234567890123456789")): load(R2)\n', "")
+    assert alone != text
+    only = whole(build_text(tmp_path, alone, "alone.py")[1]).sheets[0]
+    (r1,) = [p.box for p in only.parts if p.ref.device == "R1"]
+    assert box["R1"].x == r1.x
+
+
+def test_the_wide_number_of_a_row_too_long_for_the_sheet_puts_no_other_line_out_of_its_group(
+    tmp_path: Path,
+) -> None:
+    name = "a row past the frame whose wide wire number put a row that fits out of its group"
+    plan = whole(build_text(tmp_path, PINNED[f"{name}, from a review"], "panel.py")[1]).sheets[0]
+    box = {p.ref.device: p.box for p in plan.parts}
+    # The row of R1 is too long for the sheet, and the rows of R2 and R3 end on the end x.
+    assert box["R1"].x > box["R2"].x == box["R3"].x
+    lines = numbered(plan)
+    into = {n: lines[(box[n].x, box[n].y + box[n].h / 2)] for n in ("R1", "R2", "R3")}
+    # The numbers of the lines into R2 and R3 share the stretch that starts past the
+    # 17 contacts of R2's row.
+    start = max(into["R2"][0], into["R3"][0])
+    assert into["R2"][1] == into["R3"][1] == pytest.approx(between(start, "2", box["R2"].x, "A1"))
+    assert into["R1"][1] == pytest.approx(between(into["R1"][0], "2", box["R1"].x, "A1"))
 
 
 def test_a_nested_block_with_a_ret_of_its_own_has_its_right_rail_in_a_lane_of_its_own(
