@@ -23,6 +23,15 @@ points and wires that have power, and "on" to the parts that are on.
 
 A block that the layout set aside is a group with the classes ("aside",)
 and no data. It holds a dashed outline and a note (decisions #154).
+
+The figure of a device drawn as a block is a group with the classes
+("figure",) and the data `figure`, the device's tag. Inside it, each
+terminal is a group with the classes ("pin",), the data `pin`, such as
+"PLC1:X1", and `point` when the pin is on one. The group holds the
+terminal's circle, its stub and its zone. Each jumper is a group with the
+classes ("jumper",) and the data `point`. The boxes of one device that the
+layout joins into one tall box are a group with the classes ("slice",) and
+the data `device` (decisions #158).
 """
 
 from __future__ import annotations
@@ -31,20 +40,24 @@ from itertools import pairwise
 
 from ferrule import fonts, symbols
 from ferrule.built import BuiltDevice, BuiltPartRef, BuiltPoint, BuiltProject
+from ferrule.figures import FigurePlace, JumperPlace
 from ferrule.layout import (
     RATED,
     LabelPlace,
     MarkPlace,
     PartPlace,
     SheetPlan,
+    SlicePlace,
     WirePlace,
     evenly_spaced,
     layout,
     ref_lines,
+    slice_of,
 )
 from ferrule.layout import pin_name as _short
 from ferrule.quantities import AmpRange, Amps
 from ferrule.scene import (
+    Arc,
     Box,
     Circle,
     Group,
@@ -111,6 +124,8 @@ class _Draw:
             )
             for (kind, device, name), (shapes, box) in parts.items()
         ]
+        items += [self._slice(found) for found in self.plan.slices]
+        items += [self._figure(figure) for figure in self.plan.figures]
         notes = [self._label(label) for label in self.plan.labels if label.role == "note"]
         if notes:
             items.append(Group(("notes",), tuple(notes)))
@@ -268,6 +283,8 @@ class _Draw:
                 return [Polygon(((x - a, y), (x + a, y), (x, y + 2 * a)), "line", fill=True)]
             case "end":
                 return list(symbols.place(symbols.symbol("terminal", style=st), x, y).shapes)
+            case "name":
+                return []
             case "earth":
                 half, step = st.earth_half, st.earth_step
                 return [
@@ -287,6 +304,8 @@ class _Draw:
         sym = symbols.place(symbols.symbol(symbol, len(place.ys), ref.nc, st), place.x, place.ys[0])
         # The symbol spaces its lines evenly, so the layout must place them the same way.
         assert evenly_spaced(place.ys, st), place
+        if slice_of(self.plan.slices, place) is not None:
+            return self._in_slice(place)
         shapes: list[Shape] = list(sym.shapes)
         texts = self._texts(place, symbols.entry(symbol).box)
         size = st.types["description"].size
@@ -306,6 +325,113 @@ class _Draw:
             shapes += self._ref(ref, x, y)
         return shapes
 
+    def _in_slice(self, place: PartPlace) -> list[Shape]:
+        """Return the pin names of a box that a slice draws, inside the slice (decisions #158).
+
+        A line with one pin name has it in the middle. A line with two has
+        the first at the left side and the last at the right side.
+        """
+        st = self.st
+        box = place.box
+        shapes: list[Shape] = []
+        for i, pins in enumerate(place.ref.pins):
+            if not pins:
+                continue
+            y = place.ys[i] + st.types["pin"].size / 3
+            first, last = _short(pins[0].pin), _short(pins[-1].pin)
+            if first == last:
+                shapes.append(Text(box.x + box.w / 2, y, first, "pin", "middle"))
+            else:
+                shapes.append(Text(box.x + st.text_gap, y, first, "pin"))
+                shapes.append(Text(box.x + box.w - st.text_gap, y, last, "pin", "end"))
+        return shapes
+
+    def _slice(self, found: SlicePlace) -> Group:
+        """Return the tall box of a slice, with the device's tag above it and its figure's zone below."""
+        st = self.st
+        box = found.box
+        middle = box.x + box.w / 2
+        shapes: list[Shape] = [
+            Rect(box.x, box.y, box.w, box.h),
+            Text(middle, box.y - st.label_gap, found.device, "tag", "middle"),
+        ]
+        if found.ref is not None:
+            y = box.y + box.h + st.label_gap + st.types["xref"].size
+            shapes += self._ref(found.ref, middle, y)
+        return Group(("slice",), tuple(shapes), (("device", found.device),), box=box)
+
+    # ── Figures ────────────────────────────────────────────────────────
+
+    def _figure(self, figure: FigurePlace) -> Group:
+        """Return the figure of a device drawn as a block (decisions #158)."""
+        st = self.st
+        box = figure.box
+        items: list[Item] = [Rect(box.x, box.y, box.w, box.h)]
+        items += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in figure.texts]
+        r = st.symbols.terminal_radius
+        half = st.figure_pitch / 2
+        for terminal in figure.terminals:
+            dx, dy = {"west": (-1, 0), "east": (1, 0), "north": (0, -1), "south": (0, 1)}[
+                terminal.side
+            ]
+            x, y = terminal.x, terminal.y
+            shapes: list[Shape] = [Circle(x, y, r)]
+            fx, fy = terminal.face(st)
+            if terminal.here:
+                # The second line just inside the face, beside a terminal of this page's rows.
+                ix, iy = fx - dx * st.figure_here, fy - dy * st.figure_here
+                shapes.append(Line(ix - dy * half, iy - dx * half, ix + dy * half, iy + dx * half))
+            if terminal.point is not None:
+                ex, ey = terminal.end(st)
+                shapes.append(Line(x + dx * r, y + dy * r, ex, ey, "line"))
+                if terminal.earth:
+                    for i in range(3):
+                        reach = st.earth_half - i * st.earth_step
+                        bx, by = ex + dx * i * st.earth_step, ey + dy * i * st.earth_step
+                        shapes.append(
+                            Line(bx - dy * reach, by - dx * reach, bx + dy * reach, by + dx * reach)
+                        )
+            zone = terminal.zone
+            if zone is not None and zone.text:
+                shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))
+            data = [("pin", f"{figure.device}:{terminal.pin}")]
+            if terminal.point is not None:
+                data.append(("point", terminal.point))
+            items.append(Group(("pin",), tuple(shapes), tuple(data)))
+        for jumper in figure.jumpers:
+            on = (("point", jumper.point),) if jumper.point is not None else ()
+            items.append(Group(("jumper",), tuple(self._jumper(jumper)), on))
+        note = figure.note
+        if note is not None and note.text:
+            items.append(Text(note.x, note.y, note.text, note.role, note.anchor))
+        ink = figure.ink
+        return Group(
+            ("figure",),
+            tuple(items),
+            (("figure", figure.device),),
+            box=Box(ink.x, ink.y, ink.w, ink.h),
+        )
+
+    def _jumper(self, jumper: JumperPlace) -> list[Shape]:
+        """Return a jumper's link, with a dot at each terminal it joins and a hop over each other stub."""
+        st = self.st
+        (x1, y1), (x2, y2) = jumper.ends
+        upright = x1 == x2
+        shapes: list[Shape] = []
+        x, y = x1, y1
+        for hx, hy in jumper.hops:
+            if upright:
+                shapes.append(Line(x, y, x, hy - st.hop, "line"))
+                shapes.append(Arc(hx, hy, st.hop, 90, 270, "line"))
+                y = hy + st.hop
+            else:
+                shapes.append(Line(x, y, hx - st.hop, y, "line"))
+                shapes.append(Arc(hx, hy, st.hop, 180, 360, "line"))
+                x = hx + st.hop
+        shapes.append(Line(x, y, x2, y2, "line"))
+        shapes += [Circle(dx, dy, st.dot, "line", fill=True) for dx, dy in jumper.dots]
+        return shapes
+
     def _ref(self, ref: XRef, x: float, y: float) -> list[Shape]:
         """Return one line of references under a part, with its middle at x and its baseline at y.
 
@@ -313,11 +439,18 @@ class _Draw:
         the text's height.
         """
         st = self.st
+        middle = y - st.types["xref"].size / 3
+        if ref.figure:
+            mark, tall = st.figure_mark, st.figure_mark_height
+            left = x - (mark + st.text_gap + fonts.text_width(ref.text, "xref", st)) / 2
+            return [
+                Rect(left, middle - tall / 2, mark, tall),
+                Text(left + mark + st.text_gap, y, ref.text, "xref"),
+            ]
         if ref.contact is None:
             return [Text(x, y, ref.text, "xref", "middle")]
         mark = symbols.ref_mark_width(st)
         left = x - (mark + st.text_gap + fonts.text_width(ref.text, "xref", st)) / 2
-        middle = y - st.types["xref"].size / 3
         return [
             *symbols.ref_mark(left, middle, ref.contact == "nc", st),
             Text(left + mark + st.text_gap, y, ref.text, "xref"),

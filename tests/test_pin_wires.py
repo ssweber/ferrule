@@ -373,12 +373,17 @@ def test_a_subclass_pin_that_the_type_lacks_is_not_dropped(tmp_path: Path, kind:
     args, pin = DEFINED[kind][0]
     path = tmp_path / "panel.py"
     path.write_text(subclassed(kind, args, pin).replace(f'"{pin}"', '"ZZ"', 1), encoding="utf-8")
-    # A type that lists its terminals refuses the pin. Any other type gets the pin, and a
-    # drawing that uses the device then reports it as unconnected.
+    # A type that lists its terminals refuses the pin. So does the CLICK CPU, whose faces
+    # from sides() put the pin on none, and its message says where to add it. Any other
+    # type gets the pin, and a drawing that uses the device then reports it as unconnected.
     try:
         _, big = ferrule.record(path).devices
     except TypeError as error:
-        assert "does not list ZZ" in str(error)
+        if kind == "Click":
+            assert "ZZ is in no list" in str(error)
+            assert "sides() returns" in str(error)
+        else:
+            assert "does not list ZZ" in str(error)
     else:
         assert big.pins["ZZ"].wires == 3
 

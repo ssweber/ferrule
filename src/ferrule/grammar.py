@@ -25,6 +25,7 @@ from ferrule.declare import Cable, Rail, Strip, TerminalRef, strip_method
 from ferrule.device import (
     ROLES,
     Device,
+    GroupRef,
     Ref,
     RefList,
     ScrewRef,
@@ -45,6 +46,7 @@ from ferrule.project import (
     PowerBlock,
     RecordedProject,
     SheetBlock,
+    ShownGroup,
     Verb,
     WireBlock,
     _Comment,
@@ -168,18 +170,23 @@ class Sheet(_Block):
                 site(self.where, "inside another block"),
                 hint="close the enclosing block before you open the Sheet",
             )
-        show: list[Strip | Cable | DeviceRec] = []
+        show: list[Strip | Cable | DeviceRec | ShownGroup] = []
         for item in self.show:
             if isinstance(item, Strip | Cable):
                 show.append(item)
             elif isinstance(item, Device) and item._rec.drawn_as == "block":
-                if _show_block(project, show, item._rec, self.where, _text(item)):
+                if _show_block(project, show, item._rec, None, self.where, _text(item)):
                     show.append(item._rec)
+            elif isinstance(item, GroupRef) and item.device._rec.drawn_as == "block":
+                rec = item.device._rec
+                if _show_block(project, show, rec, item.name, self.where, _text(item)):
+                    show.append(ShownGroup(rec, item.name))
             else:
                 project.report(
                     "show-item",
                     site(self.where, "not a strip, a cable or a block", _text(item)),
-                    hint="list only strips, cables and devices drawn as blocks in show=",
+                    hint="list only strips, cables, devices drawn as blocks and their groups "
+                    "in show=",
                 )
         self._block = SheetBlock(
             project.text(self.title, self.where, example='Sheet("PLC")'),
@@ -201,35 +208,46 @@ class Sheet(_Block):
 
 def _show_block(
     project: RecordedProject,
-    show: list[Strip | Cable | DeviceRec],
+    show: list[Strip | Cable | DeviceRec | ShownGroup],
     rec: DeviceRec,
+    group: str | None,
     at: Where,
     token: str,
 ) -> bool:
-    """Say whether this sheet's `show=` places *rec*, reporting it when not.
+    """Say whether this sheet's `show=` places *rec*, or its group *group*, reporting it when not.
 
-    A block is drawn on one sheet, the first whose `show=` lists it. A later
-    listing, on this sheet or another, is a finding and places nothing.
+    A block is drawn on one sheet, the first whose `show=` lists it. A group
+    of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
+    `show=` lists the group (decisions #158). A later listing of the same
+    block or the same group, on this sheet or another, is a finding and
+    places nothing. A block and one of its groups may both be listed.
     """
-    if any(item is rec for item in show):
+    name = rec.tag if group is None else f"{rec.tag}.{group}"
+
+    def same(item: object) -> bool:
+        if group is None:
+            return item is rec
+        return isinstance(item, ShownGroup) and item.rec is rec and item.group == group
+
+    if any(same(item) for item in show):
         project.report(
             "show-item",
-            site(at, f"{rec.tag} is listed twice", token),
-            hint=f"list {py_name(rec.tag)} once",
+            site(at, f"{name} is listed twice", token),
+            hint=f"list {token} once",
         )
         return False
     for other in project.sheets:
-        if any(item is rec for item in other.show):
+        if any(same(item) for item in other.show):
             project.report(
                 "show-item",
-                site(at, f"{rec.tag} is shown twice", token),
+                site(at, f"{name} is shown twice", token),
                 site(
                     other.where,
                     "this sheet shows it first"
                     if other.title is None
                     else f"{other.title!r} shows it first",
                 ),
-                hint=f"list {py_name(rec.tag)} in the show= of one sheet",
+                hint=f"list {token} in the show= of one sheet",
             )
             return False
     return True
@@ -1209,7 +1227,7 @@ def _text(item: Any) -> str:
         return item.written or item.text
     if isinstance(item, Lines):
         return lines_text([_text(el) for el in item.places] or ["()"])
-    if isinstance(item, Ref):
+    if isinstance(item, Ref | GroupRef):
         return item.text
     if isinstance(item, Rail):
         return item.name

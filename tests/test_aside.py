@@ -71,11 +71,16 @@ def stop(monkeypatch: pytest.MonkeyPatch, error: type[BaseException], *tags: str
     real = layout_module._Xs
 
     def xs(
-        built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+        built: BuiltProject,
+        found: Rungs,
+        ys: list[float],
+        style: Style,
+        wide: float = 0.0,
+        last: float | None = None,
     ) -> object:
         if any(g.ref is not None and g.ref.device in tags for g in found.glyphs):
             raise error(f"injected at {tags[0]}")
-        return real(built, found, ys, style, wide)
+        return real(built, found, ys, style, wide, last)
 
     monkeypatch.setattr(layout_module, "_Xs", xs)
 

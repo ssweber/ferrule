@@ -87,6 +87,12 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (6, "C2.coil"): [("no", "(2-D-2)"), ("no", "(4-F-2)")],
         (8, "R4.coil"): [("no", "(4-D-2)")],
         (8, "MTR2.speed"): [(None, "(2-D-7)")],
+        # A box of a device drawn as a block names the first of its terminals on the device's
+        # figure (decisions #158). The PLC1 boxes of sheet 4 are slices, which
+        # tests/test_figures.py reads.
+        (2, "PWS1.input"): [(None, "(2-A-13)")],
+        (5, "AI2.tc[1]"): [(None, "(5-A-13)")],
+        (7, "HMI1.power"): [(None, "(7-A-14)")],
     }
     # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7.
     assert after(placements) == {
@@ -157,12 +163,17 @@ def stop_part(monkeypatch: pytest.MonkeyPatch, device: str, part: str) -> None:
     real = layout_module._Xs
 
     def xs(
-        built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+        built: BuiltProject,
+        found: Rungs,
+        ys: list[float],
+        style: Style,
+        wide: float = 0.0,
+        last: float | None = None,
     ) -> object:
         for g in found.glyphs:
             if g.ref is not None and (g.ref.device, g.ref.part) == (device, part):
                 raise NoPlace(f"injected at {device}.{part}")
-        return real(built, found, ys, style, wide)
+        return real(built, found, ys, style, wide, last)
 
     monkeypatch.setattr(layout_module, "_Xs", xs)
 

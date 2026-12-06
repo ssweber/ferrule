@@ -143,6 +143,11 @@ class Glyph:
     `refs` is how many lines of cross-references the part prints under its
     symbol. The walk leaves it 0, and the layout sets it before it places
     the sheet (decisions #155).
+
+    `bare` is True on the end of a Return pin of a device drawn as a block.
+    The sheet draws no terminal there, because the device's figure shows
+    the pin. The line from the pin ends at the point's name (decisions
+    #158).
     """
 
     id: int
@@ -155,6 +160,7 @@ class Glyph:
     ins: tuple[str | None, ...] = ()
     outs: tuple[str | None, ...] = ()
     refs: int = 0
+    bare: bool = False
 
 
 @dataclass(frozen=True)
@@ -398,6 +404,15 @@ class Label:
     `refs` is how many references to the other ends of its point the name
     at an arrow prints after its text. The walk leaves it 0, and the layout
     sets it before it places the sheet (decisions #155).
+
+    `output` is set on the name of a rail that names a device and its
+    point, such as "PWS1 / 24vdc". It is the pin of that device that the
+    name stands for, such as "PWS1:+". A rail's point can hold the outputs
+    of several supplies, and the name says which one it means.
+
+    `zone` is True on the name of a rail that prints, after its text, the
+    zone of `output` on the figure of its device. The walk leaves it
+    False, and the layout sets it the same way (decisions #158).
     """
 
     id: int
@@ -411,6 +426,8 @@ class Label:
     nets: tuple[int, ...] = ()
     glyphs: tuple[int, ...] = ()
     refs: int = 0
+    zone: bool = False
+    output: str | None = None
 
 
 @dataclass(frozen=True)
@@ -665,7 +682,8 @@ class _Ret:
     """The right rail of a block with `ret=`, made when the first Return pin reaches it.
 
     `pair` names the page break that the rail comes from, when it starts
-    under an arrow (decisions #157), and is None otherwise.
+    under an arrow (decisions #157), and is None otherwise. `output` is
+    the pin that the rail's name stands for (`Label.output`).
     """
 
     top: int
@@ -674,6 +692,7 @@ class _Ret:
     head: str | None
     net: int | None = None
     pair: str | None = None
+    output: str | None = None
 
 
 class _Walk:
@@ -703,6 +722,8 @@ class _Walk:
         # The band of each block that the walk leaves out, with the block's index.
         self.asides: list[tuple[int, int]] = []
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
+        # The tag of each device that is drawn as a block.
+        self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The id of the point of each rail, by the rail's name.
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -924,7 +945,7 @@ class _Walk:
                 found.down_pair = down[found.point]
                 self._label("down", "", found.point, net=net)
         if own is not None and own.net is not None:
-            self._label("rail", own.label, own.point, net=own.net)
+            self._label("rail", own.label, own.point, net=own.net, output=own.output)
 
     def _sources(
         self,
@@ -1020,7 +1041,10 @@ class _Walk:
                 if len(several[id(name)]) == len(self._made(name, inherited)):
                     self._label("bracket", name.name or "?", None, nets=tuple(several[id(name)]))
             else:
-                self._label("rail", text if text is not None else "?", point, net=net)
+                output = source.pins[0][0].pin if isinstance(source, BuiltPartRef) else None
+                self._label(
+                    "rail", text if text is not None else "?", point, net=net, output=output
+                )
             feeds.append(_End(LaneOf(net), top, point, net=net))
         after.after = tuple(f.anchor for f in feeds if isinstance(f.anchor, PinOf))
         if bus and len(set(names)) == len(names):
@@ -1081,6 +1105,7 @@ class _Walk:
     def _ret(self, item: BuiltItem, top: int) -> _Ret:
         point = self._item_point(item)
         head: str | None = None
+        output: str | None = None
         match item:
             case BuiltRailRef():
                 label = item.name
@@ -1091,9 +1116,10 @@ class _Walk:
                 name = self._name(point)
                 label = f"{item.device} / {name}" if name else item.text
                 head = pin.wire if pin is not None else None
+                output = pin.pin if pin is not None and name else None
             case _:
                 label = "?"
-        return _Ret(top, point, label, head)
+        return _Ret(top, point, label, head, output=output)
 
     # ── Rows ──────────────────────────────────────────────────────────
 
@@ -1314,8 +1340,13 @@ class _Walk:
             self._tap(net, track)
             return
         # A Return pin on another point ends at a terminal with the point's name (design §5).
+        # The Return pin of a device drawn as a block ends at the name alone, because the
+        # device's figure shows the pin (decisions #158).
         column = self._column("return")
         end = self._glyph("end", None, "terminal", [track], column, pin.point, ins=(pin.point,))
+        load = self.glyphs[glyph].ref
+        if load is not None and load.device in self.blocks:
+            self.glyphs[end] = replace(self.glyphs[end], bare=True)
         self._run(
             track,
             start,
@@ -1737,8 +1768,11 @@ class _Walk:
         at: Anchor | None = None,
         nets: tuple[int, ...] = (),
         glyphs: tuple[int, ...] = (),
+        output: str | None = None,
     ) -> int:
-        label = Label(len(self.labels), kind, text, point, track, net, glyph, at, nets, glyphs)
+        label = Label(
+            len(self.labels), kind, text, point, track, net, glyph, at, nets, glyphs, output=output
+        )
         self.labels.append(label)
         self.steps.append(("label", label.id))
         return label.id

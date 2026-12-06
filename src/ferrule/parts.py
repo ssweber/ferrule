@@ -707,6 +707,22 @@ class Joins:
         return f"Joins({', '.join(self.pins)})"
 
 
+@dataclass(frozen=True)
+class Faces:
+    """The terminals on each face of the figure of a device drawn as a block (decisions #158).
+
+    Each face is one string that names its terminals in the order printed
+    on the device, with a space between the names: `Faces(west="C1 X1 X2",
+    east="V1 Y1 Y2", south="24vdc 0V GRD")`. A face with no terminal is left
+    out. A type whose faces depend on an option returns one from `sides()`.
+    """
+
+    north: str = ""
+    south: str = ""
+    east: str = ""
+    west: str = ""
+
+
 class Group:
     """Parts that share a common and a current budget, such as a PLC card's outputs.
 
@@ -760,6 +776,12 @@ class Group:
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
+
+    def __get__(self, obj: object | None, owner: type | None = None) -> Any:
+        """Return the group itself on the type, and on a device the name that `show=` takes."""
+        if obj is None:
+            return self
+        return obj._ref(self.attr)  # ty: ignore[missing-attribute]
 
     def resolved(self, parts: Sequence[str], common: Sequence[str], output: bool) -> Group:
         """Return a copy of the group with the part names *parts* and the pin names *common*."""

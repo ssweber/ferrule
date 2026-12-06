@@ -34,7 +34,15 @@ from ferrule.built import (
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
 from ferrule.parts import Terminal
-from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, WireBlock
+from ferrule.project import (
+    Element,
+    Endpoint,
+    Lines,
+    Point,
+    PowerBlock,
+    ShownGroup,
+    WireBlock,
+)
 
 if TYPE_CHECKING:
     from ferrule.connect import Connection
@@ -104,15 +112,21 @@ class Drawing:
             for key, node in ends:
                 self.on_bank[key].append((wire, node))
         # The number of the sheet of each device, by the device's id: the first sheet
-        # whose show= lists it, else the first sheet whose rows name it (#130, #134).
+        # whose show= lists it, else the first sheet whose rows name it (#130, #134), else
+        # the first sheet whose show= lists one of its groups (#158).
         self.first: dict[int, int] = {}
         for sheet in project.sheets:
             for block in sheet.body:
                 for el in _elements(block):
                     self.first.setdefault(id(el.device), self.numbers[id(sheet)])
+        for sheet in project.sheets:
+            for item in sheet.show:
+                if isinstance(item, ShownGroup):
+                    self.first.setdefault(id(item.rec), self.numbers[id(sheet)])
         for sheet in reversed(project.sheets):
             for item in sheet.show:
-                self.first[id(item)] = self.numbers[id(sheet)]
+                if not isinstance(item, ShownGroup):
+                    self.first[id(item)] = self.numbers[id(sheet)]
         self.wire_ids = wire_ids(model)
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`

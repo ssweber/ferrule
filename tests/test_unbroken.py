@@ -7,8 +7,12 @@ first 16 hex digits of the SHA-256 of each page's SVG.
 The rail arrows of decisions #157 were first checked against commit
 8128b25, the base of #157, with `Style.arrow` set to 4: the drawings of
 that set drew the same SVG, byte for byte. #157 then fixed the y of each
-page's first row, which moves every sheet. The hashes now come from that
-layout, so the test pins it: 390 entries, the pump and 389 drawings.
+page's first row, which moves every sheet. The test pins that layout:
+390 entries, the pump and 389 drawings.
+
+Decisions #158 added the figure of each device drawn as a block. The pump
+and the 96 drawings with a supply draw a figure now, so their hashes come
+from the code of #158. The other 293 drawings kept the hashes of #157.
 
 A later change that moves anything on these sheets on purpose fails this
 test. Write the file again from the code of that change, and say why in

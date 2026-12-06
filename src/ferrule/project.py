@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
 Numbering = Literal["sequential", "sheet-line"]
+Side = Literal["north", "south", "east", "west"]
+"""A face of a device that is drawn as a block, as its figure shows it."""
 NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 
 
@@ -113,6 +115,10 @@ class DeviceRec:
     device takes through its host's bus, such as "logic" on an expansion
     module.
 
+    `sides` maps each face of a block that has terminals, of "north",
+    "south", "east" and "west", to its terminals in order. It is empty for
+    a type that states no faces.
+
     `motors` lists the part that the type's `hp=` describes as a size, such
     as "windings" on a motor. The build treats that part as a motor.
     """
@@ -149,6 +155,7 @@ class DeviceRec:
     unread: frozenset[str] = frozenset()
     bus: dict[str, BusPower] = field(default_factory=dict)
     motors: tuple[str, ...] = ()
+    sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
@@ -366,10 +373,26 @@ class SheetBlock:
 
     title: str | None
     number: int | None
-    show: list[Strip | Cable | DeviceRec]
+    show: list[Strip | Cable | DeviceRec | ShownGroup]
     where: Where
     seq: int
     body: list[PowerBlock] = field(default_factory=list)
+
+
+@dataclass(frozen=True, eq=False)
+class ShownGroup:
+    """A terminal group of a block in a sheet's `show=`, such as `PLC1.outputs` (decisions #158).
+
+    `rec` is the device, and `group` is the name of the `Group` in its type.
+    """
+
+    rec: DeviceRec
+    group: str
+
+    @property
+    def tag(self) -> str:
+        """The group as `show=` writes it, with the device's tag: "PLC1.outputs"."""
+        return f"{self.rec.tag}.{self.group}"
 
 
 @dataclass(eq=False)

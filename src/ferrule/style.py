@@ -210,6 +210,28 @@ class Style:
     line_clear: float = 3
     comment_inset: float = 14
 
+    # The figure of a device drawn as a block (decisions #158). The figures of a page stand
+    # in a column `figure_edge` left of the inner frame, the first one `figure_top` below
+    # it, each `figure_gap` under the one before. Terminals are `figure_pitch` apart along
+    # a face. A terminal's circle is `figure_terminal` inside the face, and its name
+    # starts `figure_label` inside it. A stub runs `figure_stub` out from the face. The
+    # body is at least `figure_body` wide. The line that marks the terminals of the page's
+    # own rows runs `figure_here` inside the face. A face on the top or the bottom takes a
+    # band of the body `figure_band` deep. The mark under a row's part that points to the
+    # figure is a box `figure_mark` wide and `figure_mark_height` tall.
+    figure_edge: float = 12
+    figure_top: float = 10
+    figure_gap: float = 22
+    figure_pitch: float = 12
+    figure_terminal: float = 7
+    figure_label: float = 14
+    figure_stub: float = 16
+    figure_body: float = 42
+    figure_here: float = 2
+    figure_band: float = 22
+    figure_mark: float = 6
+    figure_mark_height: float = 4
+
     # The grid that every pin of every symbol falls on, in the symbol's own coordinates.
     # A symbol's width rounds up to it. `line_gap`, `lead` and `branch` are multiples of it.
     grid: float = 6

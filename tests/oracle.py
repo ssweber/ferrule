@@ -22,7 +22,8 @@ leaves some pins open. It may have none of the other problems.
 from __future__ import annotations
 
 import re
-from dataclasses import fields, is_dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, fields, is_dataclass
 from itertools import pairwise
 from typing import assert_never
 
@@ -59,6 +60,7 @@ from ferrule.scene import (
 from ferrule.style import STYLE, Style
 
 Place = tuple[float, float]
+Box4 = tuple[float, float, float, float]
 EPS = 1e-6
 
 
@@ -359,8 +361,6 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                     (plan.label, (b.x, b.y, b.w, b.h), place.ref.nc)
                 )
 
-    Box4 = tuple[float, float, float, float]
-
     def missing(
         targets: list[list[tuple[str, Box4]]], named: list[tuple[str, str, int]], what: str
     ) -> None:
@@ -382,7 +382,9 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 continue
             key = (place.ref.device, place.ref.part)
             what = f"{place.name} on sheet {plan.label}"
-            texts = [r.text for r in place.refs]
+            # `figure_problems` checks the line that points to a figure (decisions #158).
+            lines = [r for r in place.refs if not r.figure]
+            texts = [r.text for r in lines]
             # With no block set aside, a part reads "(not drawn)" only for a wired part that no
             # sheet draws: the part that moves it, or a part that it moves.
             unmoved = key in mover_of and (key[0], mover_of[key]) not in drawn
@@ -399,7 +401,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 targets = [t for part in movers[key] for t in drawn.get((key[0], part), [])]
                 named = [c for t in texts for c in cites(t)]
                 missing([[(s, box)] for s, box, _ in targets], named, what)
-                for ref in place.refs:
+                for ref in lines:
                     for cite in cites(ref.text):
                         if not any(
                             in_zone(cite, s, box) and (ref.contact == "nc") == nc
@@ -1080,3 +1082,477 @@ def _reaches_arrow(plan: SheetPlan, lines: list[tuple[Place, ...]], point: str |
                 reached.append(other)
                 todo.append(other)
     return False
+
+
+# ── The figures of devices drawn as blocks (decisions #158) ───────────
+
+
+def _overlap(a: Box4, b: Box4) -> bool:
+    """Say whether the boxes *a* and *b*, each (x, y, w, h), share more than an edge."""
+    return (
+        a[0] < b[0] + b[2] - EPS
+        and b[0] < a[0] + a[2] - EPS
+        and a[1] < b[1] + b[3] - EPS
+        and b[1] < a[1] + a[3] - EPS
+    )
+
+
+@dataclass(frozen=True)
+class DrawnPin:
+    """One terminal of a figure, read from the shapes that the scene draws for it.
+
+    `pin` is the pin's id, such as "PLC1:X1", and `point` the point that
+    the group names, or None. `at` is the middle of the terminal's circle.
+    `zone` is the text of its reference, or None. `here` is True when the
+    second line inside the face runs beside it. `stubs` are the lines that
+    leave the terminal through the face.
+    """
+
+    pin: str
+    point: str | None
+    at: Place
+    zone: str | None
+    here: bool
+    stubs: tuple[tuple[Place, Place], ...]
+
+
+@dataclass(frozen=True)
+class DrawnJumper:
+    """One jumper of a figure, read from its shapes: its point, its dots and the lines of its link."""
+
+    point: str | None
+    dots: tuple[Place, ...]
+    links: tuple[tuple[Place, Place], ...]
+
+
+@dataclass(frozen=True)
+class DrawnFigure:
+    """One figure, read from its group in the scene.
+
+    `box` holds every shape of the group. `note` is the line that names
+    the terminals on the device's other figures, or None.
+    """
+
+    device: str
+    box: Box4
+    pins: tuple[DrawnPin, ...]
+    jumpers: tuple[DrawnJumper, ...]
+    note: str | None
+
+
+def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
+    """Return each figure that *scene* draws, measured from the shapes of its group."""
+    found: list[DrawnFigure] = []
+    for item in scene.items:
+        if not isinstance(item, Group) or item.classes != ("figure",):
+            continue
+        boxes = [_box(shape, style) for shape in _shapes(item)]
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+        body = next(child for child in item.items if isinstance(child, Rect))
+        pins: list[DrawnPin] = []
+        jumpers: list[DrawnJumper] = []
+        note: str | None = None
+        for child in item.items:
+            if isinstance(child, Text) and child.text.startswith("rest: "):
+                note = child.text
+            if not isinstance(child, Group):
+                continue
+            data = dict(child.data)
+            shapes = _shapes(child)
+            lines = [shape for shape in shapes if isinstance(shape, Line)]
+            circles = [shape for shape in shapes if isinstance(shape, Circle)]
+            if child.classes == ("pin",):
+                (circle,) = circles
+                texts = [shape.text for shape in shapes if isinstance(shape, Text)]
+                # The second line stands inside the body. The lines of an earth mark do not.
+                here = any(
+                    line.role != "line"
+                    and body.x < (line.x1 + line.x2) / 2 < body.x + body.w
+                    and body.y < (line.y1 + line.y2) / 2 < body.y + body.h
+                    for line in lines
+                )
+                stubs = tuple(
+                    ((line.x1, line.y1), (line.x2, line.y2))
+                    for line in lines
+                    if line.role == "line"
+                )
+                pins.append(
+                    DrawnPin(
+                        data["pin"],
+                        data.get("point"),
+                        (circle.cx, circle.cy),
+                        texts[0] if texts else None,
+                        here,
+                        stubs,
+                    )
+                )
+            elif child.classes == ("jumper",):
+                jumpers.append(
+                    DrawnJumper(
+                        data.get("point"),
+                        tuple((circle.cx, circle.cy) for circle in circles),
+                        tuple(((line.x1, line.y1), (line.x2, line.y2)) for line in lines),
+                    )
+                )
+        found.append(
+            DrawnFigure(
+                dict(item.data)["figure"],
+                (x0, y0, x1 - x0, y1 - y0),
+                tuple(pins),
+                tuple(jumpers),
+                note,
+            )
+        )
+    return found
+
+
+def _meet(a: tuple[Place, Place], b: tuple[Place, Place]) -> bool:
+    """Say whether two lines, each level or upright, touch or cross."""
+    (ax1, ay1), (ax2, ay2) = a
+    (bx1, by1), (bx2, by2) = b
+    return (
+        min(ax1, ax2) <= max(bx1, bx2) + EPS
+        and min(bx1, bx2) <= max(ax1, ax2) + EPS
+        and min(ay1, ay2) <= max(by1, by2) + EPS
+        and min(by1, by2) <= max(ay1, ay2) + EPS
+    )
+
+
+def figure_problems(
+    built: BuiltProject,
+    placements: Placements,
+    style: Style = STYLE,
+    scenes: Mapping[str, Scene] | None = None,
+) -> list[str]:
+    """Return what is wrong with the figures of *placements* and with the references to them.
+
+    The check reads which devices are drawn as blocks, the point of each
+    pin, the supply outputs and the fitted links from the built project.
+    It reads where the rows draw each pin from the places of the parts. It
+    reads each figure from the shapes of its group in the drawing: its
+    box, each terminal's place, stub and zone, and each jumper. *scenes*
+    holds the drawing of each page by its label. Without it, the check
+    draws the pages itself. It reports:
+
+    - a figure that reaches past the frame or into the title band, and two
+      figures of one page that overlap;
+    - a block that a row draws or a `show=` lists with a pin on no figure,
+      and a pin on two figures;
+    - a terminal whose stub is not on the point of its pin, and a pin on a
+      point with no stub;
+    - a terminal whose mark for the rows of its own page is wrong;
+    - a terminal whose zone names no place where a row draws its pin, and a
+      terminal with no zone whose pin a row draws;
+    - a jumper with a dot on the stub of a pin of another point, a jumper
+      that joins a pin that no fitted link joins, and a jumper whose link
+      touches the stub of a pin that it does not join;
+    - a note that does not name the first terminal of each run of
+      terminals on the device's other figures;
+    - a box of a block in a row, or a slice, whose line names no zone of a
+      terminal of one of its pins, and a part of a block with a wrong
+      number of such lines;
+    - a rail's name that stands for a supply output, such as
+      "PWS1 / 24vdc", and does not print the zone of that output's
+      terminal, and a rail's name that prints a zone of anything else.
+    """
+    st = style
+    if scenes is None:
+        from ferrule.ladder import draw_sheet
+
+        scenes = {plan.label: draw_sheet(built, plan, st) for plan in placements.sheets}
+    found: list[str] = []
+    inner = st.margin + st.zone_band
+    frame = (inner, inner, st.page_width - 2 * inner, st.page_height - 2 * inner - st.title_height)
+    blocks = {d.tag: d for d in built.devices if d.drawn_as == "block"}
+    ids = {f"{tag}:{pin}": (tag, pin) for tag, d in blocks.items() for pin in d.points}
+    aside = any(plan.asides for plan in placements.sheets)
+    drawn = {label: drawn_figures(scene, st) for label, scene in scenes.items()}
+
+    # Where the rows draw each pin of a block, and where a figure draws it.
+    rows: dict[tuple[str, str], list[tuple[str, Box4]]] = {}
+    figs: dict[tuple[str, str], list[tuple[str, Box4]]] = {}
+    for plan in placements.sheets:
+        for place in plan.parts:
+            b = place.box
+            for line in place.ref.pins:
+                for at in line:
+                    if at.pin in ids:
+                        rows.setdefault(ids[at.pin], []).append((plan.label, (b.x, b.y, b.w, b.h)))
+        for figure in drawn.get(plan.label, []):
+            for pin in figure.pins:
+                if pin.pin not in ids or ids[pin.pin][0] != figure.device:
+                    found.append(
+                        f"the figure of {figure.device} on sheet {plan.label} draws {pin.pin}, "
+                        "which is no pin of the device"
+                    )
+                    continue
+                figs.setdefault(ids[pin.pin], []).append((plan.label, (*pin.at, 0, 0)))
+
+    def names(text: str, places: list[tuple[str, Box4]]) -> bool:
+        """Say whether *text* is one reference, to the zone of one of *places*."""
+        named = cites(text)
+        return len(named) == 1 and any(in_zone(named[0], s, box, st) for s, box in places)
+
+    # Each block that a row draws or a show= lists has every pin on one figure.
+    shown = {item.partition(".")[0] for sheet in built.sheets for item in sheet.show}
+    for tag, device in blocks.items():
+        used = tag in shown or any(key[0] == tag for key in rows)
+        for pin in device.points:
+            count = len(figs.get((tag, pin), []))
+            if count > 1:
+                found.append(f"{tag}:{pin} is on {count} figures")
+            if count == 0 and used and not aside:
+                found.append(f"{tag}:{pin} is on no figure")
+
+    for plan in placements.sheets:
+        figures = [f for f in drawn.get(plan.label, []) if f.device in blocks]
+        for figure in figures:
+            x, y, w, h = figure.box
+            fx, fy, fw, fh = frame
+            if x < fx - EPS or y < fy - EPS or x + w > fx + fw + EPS or y + h > fy + fh + EPS:
+                found.append(
+                    f"the figure of {figure.device} on sheet {plan.label} reaches past the frame"
+                )
+        for i, figure in enumerate(figures):
+            for other in figures[i + 1 :]:
+                if _overlap(figure.box, other.box):
+                    found.append(
+                        f"the figures of {figure.device} and {other.device} on {plan.label} overlap"
+                    )
+        for figure in figures:
+            device = blocks[figure.device]
+            mine = [
+                pin for pin in figure.pins if pin.pin in ids and ids[pin.pin][0] == figure.device
+            ]
+            point_of = {pin.pin: device.points[ids[pin.pin][1]] for pin in mine}
+            for pin in mine:
+                what = f"{pin.pin} on the figure on sheet {plan.label}"
+                places = rows.get(ids[pin.pin], [])
+                on = point_of[pin.pin]
+                if pin.point != on:
+                    found.append(f"{what} is drawn on {pin.point}, and the build has it on {on}")
+                if (on is None) == bool(pin.stubs):
+                    found.append(f"{what} is on {on} and has {len(pin.stubs)} stubs")
+                # The mark is set before the layout knows which blocks it sets aside.
+                if not plan.asides and pin.here != any(s == plan.label for s, _ in places):
+                    found.append(f"{what} is marked wrong for the rows of its page")
+                if pin.zone is None:
+                    if places and on is not None:
+                        found.append(f"{what} has no zone, and a row draws the pin")
+                elif places:
+                    if not names(pin.zone, places):
+                        found.append(f"{what} reads {pin.zone}, where no row draws the pin")
+                elif pin.zone != xref.NOT_DRAWN:
+                    found.append(f"{what} reads {pin.zone}, and no row draws the pin")
+            for jumper in figure.jumpers:
+                what = f"a jumper of {figure.device} on sheet {plan.label}"
+                joined = [
+                    pin
+                    for pin in mine
+                    if any(on_straight(dot, a, b) for dot in jumper.dots for a, b in pin.stubs)
+                ]
+                if len(joined) < 2 or len(joined) != len(jumper.dots):
+                    found.append(f"{what} has {len(jumper.dots)} dots on {len(joined)} stubs")
+                for pin in joined:
+                    if point_of[pin.pin] is None or point_of[pin.pin] != jumper.point:
+                        found.append(
+                            f"{what} is on {jumper.point} and has a dot on {pin.pin}, "
+                            f"which is on {point_of[pin.pin]}"
+                        )
+                together = {ids[pin.pin][1] for pin in joined}
+                for name in sorted(together):
+                    if not any(
+                        link.device == figure.device
+                        and link.fitted
+                        and name in link.pins
+                        and set(link.pins) <= together
+                        for link in built.links
+                    ):
+                        found.append(f"{what} joins {name}, and no fitted link does")
+                for pin in mine:
+                    if pin not in joined and any(
+                        _meet(link, stub) for link in jumper.links for stub in pin.stubs
+                    ):
+                        found.append(
+                            f"{what} touches the stub of {pin.pin}, which it does not join"
+                        )
+            # The note names the first terminal of each run that another figure draws.
+            have = {ids[pin.pin][1] for pin in mine}
+            firsts: list[str] = []
+            inside = True
+            for name in device.points:
+                if name not in have and inside:
+                    firsts.append(name)
+                inside = name in have
+            if firsts:
+                starts = [figs.get((figure.device, first), []) for first in firsts]
+                named = cites(figure.note or "")
+                if len(named) != len(starts) or not all(
+                    any(in_zone(cite, s, box, st) for s, box in places)
+                    for cite, places in zip(named, starts, strict=False)
+                ):
+                    found.append(
+                        f"the note of {figure.device} on sheet {plan.label} reads {figure.note}"
+                    )
+            elif figure.note is not None:
+                found.append(f"the figure of {figure.device} on {plan.label} has a wrong note")
+        # The line under a box of a block, or under a slice, that points to the figure.
+        sliced: set[int] = set()
+        for cut in plan.slices:
+            c = cut.box
+            members = [
+                place
+                for place in plan.parts
+                if place.kind == "part"
+                and place.ref.device == cut.device
+                and c.x - EPS <= place.box.x
+                and place.box.x + place.box.w <= c.x + c.w + EPS
+                and c.y - EPS <= place.box.y
+                and place.box.y + place.box.h <= c.y + c.h + EPS
+            ]
+            sliced |= {id(place) for place in members}
+            what = f"the slice of {cut.device} on sheet {plan.label}"
+            if len(members) < 2 or tuple(place.name for place in members) != cut.names:
+                found.append(f"{what} names {cut.names}, and holds {len(members)} boxes")
+            if any(place.refs for place in members):
+                found.append(f"{what} holds a box with a line of its own")
+            if cut.ref is None or not cut.ref.figure:
+                found.append(f"{what} has no line to its figure")
+                continue
+            # The one line under the slice is true for each of its boxes.
+            for place in members:
+                targets = [
+                    where
+                    for line in place.ref.pins
+                    for at in line
+                    if at.pin in ids
+                    for where in figs.get(ids[at.pin], [])
+                ]
+                pages = {cited[0] for cited in cites(cut.ref.text)}
+                if targets and not any(s in pages for s, _ in targets):
+                    found.append(
+                        f"{what} reads {cut.ref.text}, and the figure on that page draws no pin "
+                        f"of {place.name}"
+                    )
+            targets = [
+                where
+                for place in members
+                for line in place.ref.pins
+                for at in line
+                if at.pin in ids
+                for where in figs.get(ids[at.pin], [])
+            ]
+            if targets and not names(cut.ref.text, targets):
+                found.append(f"{what} reads {cut.ref.text}, where no figure draws a pin of it")
+        for place in plan.parts:
+            if place.kind != "part":
+                continue
+            what = f"{place.name} on sheet {plan.label}"
+            lines = [r for r in place.refs if r.figure]
+            plain = [r for r in place.refs if not r.figure]
+            if place.ref.device not in blocks or id(place) in sliced:
+                if lines:
+                    found.append(f"{what} has a line to a figure")
+                continue
+            if len(lines) != (0 if plain else 1):
+                found.append(f"{what} has {len(lines)} lines to its figure")
+                continue
+            if not lines:
+                continue
+            targets = [
+                where
+                for line in place.ref.pins
+                for at in line
+                if at.pin in ids
+                for where in figs.get(ids[at.pin], [])
+            ]
+            if targets:
+                if not names(lines[0].text, targets):
+                    found.append(f"{what} reads {lines[0].text}, where no figure draws a pin of it")
+            elif lines[0].text != xref.NOT_DRAWN:
+                found.append(f"{what} reads {lines[0].text}, and no figure draws a pin of it")
+        # The name of a rail that stands for a supply output, such as "PWS1 / 24vdc", is
+        # followed by the zone of that output's terminal. The check reads the device from the
+        # name and the output from the built project. It does not read the layout's own mark.
+        for label in plan.labels:
+            if label.role != "rail":
+                continue
+            tags = [tag for tag in blocks if label.text.startswith(f"{tag} / ")]
+            outputs: list[tuple[str, Box4]] = []
+            # A rail under an arrow prints the zones of its arrows on a line of their own.
+            if tags and label.point is not None and label.arrow is None:
+                supply = blocks[max(tags, key=len)]
+                outputs = [
+                    where
+                    for part in supply.parts
+                    if part.role == "Source"
+                    for pin in part.pins
+                    if supply.points.get(pin) == label.point
+                    for where in figs.get((supply.tag, pin), [])
+                ]
+            if outputs and not names(label.text, outputs):
+                found.append(
+                    f"{label.text} on sheet {plan.label} names no zone of its supply output"
+                )
+            if not outputs and cites(label.text):
+                found.append(f"{label.text} on sheet {plan.label} names a zone of no figure")
+    return found
+
+
+def _box(shape: Shape, style: Style) -> Box4:
+    """Return the box (x, y, w, h) that *shape* reaches."""
+    lo, hi = _ys(shape, style)
+    match shape:
+        case Line():
+            xs = [shape.x1, shape.x2]
+        case Polyline() | Polygon():
+            xs = [x for x, _ in shape.points]
+        case Arc() | Circle():
+            xs = [shape.cx - shape.r, shape.cx + shape.r]
+        case Rect():
+            xs = [shape.x, shape.x + shape.w]
+        case Text():
+            box = text_box(shape.x, shape.y, shape.text, shape.role, shape.anchor, style)
+            # A text turned a quarter turn is as wide as it is tall when it is level.
+            xs = [shape.x - box.h, shape.x + box.h] if shape.angle else [box.x, box.x + box.w]
+        case _:
+            assert_never(shape)
+    return min(xs), lo, max(xs) - min(xs), hi - lo
+
+
+def figure_overlaps(scene: Scene, plan: SheetPlan, style: Style = STYLE) -> list[str]:
+    """Return each shape of the rows of *scene* that reaches into a figure that *scene* draws.
+
+    *scene* is the drawing of *plan*. The box of a figure is measured from
+    the shapes of its group. The rows of a page with figures end left of
+    them, by the room that a page with none leaves right of its right
+    rail. A row too long for that still runs on to the right (design §5),
+    and the check reports nothing for a page with such a row. That is a
+    page where a line reaches right of the place where the last right rail
+    may stand. Only this place is read from the layout: it is left of the
+    room that the layout keeps for the figures (`FigurePlace.ink`).
+    """
+    st = style
+    figures = drawn_figures(scene, st)
+    if not figures:
+        return []
+    last = min(f.ink.x for f in plan.figures) - st.figure_gap - st.right_inset
+    if any(x > last + EPS for wire in plan.wires for x, _ in wire.points):
+        return []
+    found: list[str] = []
+    shapes: list[Shape] = []
+    for item in scene.items:
+        if isinstance(item, Group):
+            if item.classes not in (("border",), ("figure",)):
+                shapes += _shapes(item)
+        else:
+            shapes.append(item)
+    for shape in shapes:
+        box = _box(shape, st)
+        for figure in figures:
+            if _overlap(box, figure.box):
+                found.append(
+                    f"{shape} reaches into the figure of {figure.device} on sheet {plan.label}"
+                )
+    return found
