@@ -134,6 +134,10 @@ class Glyph:
     `ins` holds the built point of the pin where each line enters the
     glyph, and `outs` the pin where each line leaves. None means the build
     left the pin on no point.
+
+    `refs` is how many lines of cross-references the part prints under its
+    symbol. The walk leaves it 0, and the layout sets it before it places
+    the sheet (decisions #155).
     """
 
     id: int
@@ -145,6 +149,7 @@ class Glyph:
     point: str | None = None
     ins: tuple[str | None, ...] = ()
     outs: tuple[str | None, ...] = ()
+    refs: int = 0
 
 
 @dataclass(frozen=True)
@@ -368,6 +373,10 @@ class Label:
       over its lines. The bracket is above the rails `nets` of a block
       that starts from the name, or right of the arrows `glyphs` of a row
       that `as` names. `point` is None, because the name is on several.
+
+    `refs` is how many references to the other ends of its point the name
+    at an arrow prints after its text. The walk leaves it 0, and the layout
+    sets it before it places the sheet (decisions #155).
     """
 
     id: int
@@ -380,6 +389,7 @@ class Label:
     at: Anchor | None = None
     nets: tuple[int, ...] = ()
     glyphs: tuple[int, ...] = ()
+    refs: int = 0
 
 
 Step = tuple[Literal["band", "glyph", "label", "net", "run", "piece"], int]
@@ -614,6 +624,23 @@ class _Walk:
         # starts from. The key holds the `id()` of each of those ends, and the value holds
         # the ends themselves, so that no other end gets one of the ids.
         self.beside: dict[frozenset[int], tuple[list[_End], list[int]]] = {}
+        # The `id()` of each block of the project that starts from a point, by the point.
+        self.started: dict[str, list[int]] = {}
+        for other in built.sheets:
+            for block in other.blocks:
+                self._starts(block)
+
+    def _starts(self, item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        """Note each block in *item*, or *item* itself, that starts from a point that `as` names."""
+        if isinstance(item, BuiltEnd):
+            return
+        if isinstance(item, BuiltPower):
+            for source in item.sources:
+                if isinstance(source, BuiltPointRef):
+                    for point in source.points:
+                        self.started.setdefault(point, []).append(id(item))
+        for child in item.body:
+            self._starts(child)
 
     def walk(self) -> Rungs:
         for i, block in enumerate(self.sheet.blocks):
@@ -900,6 +927,31 @@ class _Walk:
                 self._place(child, self._widen(ends, self._lines(child)), ret, feeds)
             else:
                 self._child(child, feeds, ret)
+        if self._goes_on(row):
+            # The point that `as` names continues at a block outside the row, so the row's
+            # lines also drop to arrows below its body, as a last body item would.
+            tracks = self._band("row", len(feeds))
+            self._off_page(row, [self._drop(f, t) for f, t in zip(feeds, tracks, strict=True)])
+
+    def _goes_on(self, row: BuiltRow) -> bool:
+        """Say whether a block that no body item of *row* holds starts from a point that `as` names on *row*."""
+        inside: set[int] = set()
+
+        def collect(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+            if isinstance(item, BuiltEnd):
+                return
+            if isinstance(item, BuiltPower):
+                inside.add(id(item))
+            for child in item.body:
+                collect(child)
+
+        collect(row)
+        return any(
+            block not in inside
+            for ref in row.points
+            for point in ref.points
+            for block in self.started.get(point, ())
+        )
 
     def _off_page(self, row: BuiltRow, ends: list[_End]) -> None:
         """End each line at an arrow with the name and number of the point that `as` names.

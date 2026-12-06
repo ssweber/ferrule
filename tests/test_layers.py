@@ -69,8 +69,10 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "scene",
         "style",
         "symbols",
+        "xref",
     },
-    "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols"},
+    "xref": {"built", "fonts", "scene", "style", "symbols"},
+    "ladder": {"built", "fonts", "layout", "quantities", "scene", "style", "symbols", "xref"},
 }
 
 

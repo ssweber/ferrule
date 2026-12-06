@@ -641,6 +641,7 @@ def check(path: Path) -> None:
         found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
         assert found == [], plan.number
         assert false_lines(plan) == [], plan.number
+    assert oracle.reference_problems(built, placements) == []
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
     ladder.test_no_dot_sits_on_a_pin(probe)
     for wire, lines in ladder.pieces(built).items():

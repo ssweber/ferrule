@@ -5,7 +5,9 @@ what the product never does: an `Or` in an `Or`, a name inside a header, a
 row in a row, a power block in a row, a part of another line count. It also
 varies the texts that stand right of an end column: a long `as` name, a
 motor's description, and the name of a second earth rail at an earth mark.
-A few rows are too long for the sheet.
+A few rows are too long for the sheet. A header can name the contact of a
+relay that an earlier row loads, so the sheet prints a reference under the
+coil and under the contact.
 Many of its drawings have error findings. The layout must still draw them
 with no short and no false join.
 
@@ -81,6 +83,9 @@ class _Drawing:
         self.after: list[str] = []
         self.as_names = 0
         self.terminals = 0
+        # The relays whose contact no row uses yet, and the index of each declaration by tag.
+        self.free: list[str] = []
+        self.at: dict[str, int] = {}
         self.second_earth = rng.choice((False, False, False, False, True))
 
     def new(self, kind: str) -> str:
@@ -93,8 +98,18 @@ class _Drawing:
             if self.second_earth:
                 earth = self.rng.choice(("PE", "EARTH2"))
         made = DECLARATIONS[kind].format(tag=tag, description=description, earth=earth)
+        self.at[tag] = len(self.declared)
         self.declared.append(f"    {tag} = {made}")
+        if kind == "R":
+            self.free.append(tag)
         return tag
+
+    def contact(self) -> str:
+        """Return the contact of a relay that an earlier row loads, and declare it as used."""
+        tag = self.rng.choice(self.free)
+        self.free.remove(tag)
+        self.declared[self.at[tag]] = f'    {tag} = ControlRelay("{tag}")'
+        return f"{tag}.contact"
 
     def name(self, n: int) -> str:
         """Return a name of *n* lines that a block before the main one makes."""
@@ -121,6 +136,8 @@ class _Drawing:
     def item(self, n: int, depth: int) -> str:
         """Return an item of a header: a part, terminals, a name or an `Or`."""
         roll = self.rng.random()
+        if n == 1 and self.free and roll < 0.1:
+            return self.contact()
         if roll < 0.45 or depth <= 0:
             return self.new("LS" if n == 1 else "CB")
         if roll < 0.55:
@@ -169,12 +186,13 @@ class _Drawing:
 
     def row(self, n: int, depth: int, indent: str) -> list[str]:
         """Return the lines of a row. A row with a name is used by a power block."""
-        header = ", ".join(self.item(n, 2) for _ in range(self.rng.choice((1, 1, 2, 3))))
         ret = ", ret=N1" if n == 1 else ""
         roll = self.rng.random()
         if n == 1 and roll >= 0.97:
             # A row too long for the sheet. Its right rail stands past the frame.
             header = ", ".join(self.new("LS") for _ in range(20))
+        else:
+            header = ", ".join(self.item(n, 2) for _ in range(self.rng.choice((1, 1, 2, 3))))
         name = None
         if roll < 0.4:
             self.as_names += 1

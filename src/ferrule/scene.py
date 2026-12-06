@@ -31,7 +31,17 @@ Stroke: TypeAlias = Literal["line", "symbol", "link", "outline", "grid"]
 """
 
 Font: TypeAlias = Literal[
-    "tag", "description", "pin", "number", "rail", "mark", "note", "zone", "title", "caption"
+    "tag",
+    "description",
+    "pin",
+    "number",
+    "rail",
+    "mark",
+    "note",
+    "zone",
+    "title",
+    "caption",
+    "xref",
 ]
 """The role of a text.
 
@@ -45,6 +55,7 @@ Font: TypeAlias = Literal[
 - "zone": a zone label of the border.
 - "title": the text of the title band.
 - "caption": a caption of the title band, such as "PROJECT".
+- "xref": a cross-reference to a place on a sheet, such as "(8-E-2)".
 """
 
 

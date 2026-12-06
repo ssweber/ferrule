@@ -41,7 +41,11 @@ coordinates in the drawing file (decisions #60).
   another sheet. When a line leaves such a row for the right rail, the
   rail stands right of the row's end, past the frame.
 - A row that `as` names and that has no body ends at an arrow with the
-  point's name and number. A name of several lines is written once,
+  point's name and number. A row that `as` names and that has a body ends
+  at arrows too when a block outside the row starts from its point. They
+  stand below the body, as a last body item would. Each arrow's name is
+  followed by the zone of each arrow at the other end of its point
+  (`ferrule.xref`). A name of several lines is written once,
   beside a bracket over its lines (decisions #149).
 - An earth pin that a `.pin()` puts on an earth rail leaves the bottom of
   its device's symbol as a stub to an earth mark (decisions #150).
@@ -66,6 +70,14 @@ The layout places a sheet in four steps:
    finds the dots and the hops. The board raises `Short` for a line that
    would short to another point.
 
+Before step 2, the layout counts the lines of cross-references that each
+part prints under its symbol, and the references that each name at an
+arrow prints after it, from what the rows of the whole package name. Steps
+2 and 3 leave room for them. Once every sheet is placed, `_refer()` fills
+them in from where the sheets draw each part and each arrow
+(`ferrule.xref`, decisions #155). So no place depends on the text of a
+reference.
+
 A `Short` from the board, and a `Cycle` or a `NoPlace` from the graph, is a
 bug in ferrule (decisions #140, #143, #151). The layout then sets a block
 of the sheet aside and places the sheet without it (decisions #154). The
@@ -82,7 +94,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, assert_never
 
-from ferrule import fonts, symbols
+from ferrule import fonts, symbols, xref
 from ferrule.board import Board, Line, Short
 from ferrule.built import (
     BuiltEnd,
@@ -114,6 +126,8 @@ from ferrule.rungs import (
 )
 from ferrule.scene import Anchor, Box, Font
 from ferrule.style import STYLE, Style
+from ferrule.xref import reference as reference
+from ferrule.xref import zone as zone
 
 # A variable of a sheet's constraint graph, and how far right of it a place is.
 _Term = tuple[int, float]
@@ -129,6 +143,9 @@ class PartPlace:
     is the ink of the symbol, without its labels. `earth` is True when a
     stub to an earth mark leaves the symbol's bottom. The description then
     goes beside the symbol.
+
+    `refs` are the lines of cross-references under the symbol, in order
+    (`ferrule.xref`). `ref_lines()` says where each one goes.
     """
 
     kind: Literal["part", "terminal", "core"]
@@ -139,6 +156,7 @@ class PartPlace:
     ys: tuple[float, ...]
     box: Box
     earth: bool = False
+    refs: tuple[xref.XRef, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -190,7 +208,13 @@ class BracketPlace:
 
 @dataclass(frozen=True)
 class LabelPlace:
-    """A text with its baseline at y, such as a rail's name, on a point or on none."""
+    """A text with its baseline at y, such as a rail's name, on a point or on none.
+
+    `arrow` is set on the name at an arrow to or from another sheet. It
+    says which side the arrow is on, the points of its arrows and where
+    the first arrow is drawn. The references after the name are a label of
+    their own, with the role "xref".
+    """
 
     text: str
     role: Font
@@ -198,6 +222,7 @@ class LabelPlace:
     x: float
     y: float
     anchor: Anchor = "start"
+    arrow: xref.End | None = None
 
 
 @dataclass(frozen=True)
@@ -262,9 +287,11 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
     """Return where each part, wire, mark and label of every sheet of *built* goes.
 
     When a bug in the layout stops a sheet, the layout sets one or more of
-    the sheet's blocks aside and places the rest (decisions #154).
+    the sheet's blocks aside and places the rest (decisions #154). Each
+    sheet then gets its cross-references (decisions #155).
     """
-    sheets = tuple(_sheet(built, sheet, style) for sheet in built.sheets)
+    room = _room(built, style)
+    sheets = _refer(tuple(_sheet(built, sheet, style, room) for sheet in built.sheets), room, style)
     findings = tuple(
         finding(
             "block-not-drawn",
@@ -284,20 +311,140 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
     return Placements(sheets, findings)
 
 
-def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
-    """Return the zone row letter and column number at (x, y), such as ("E", 2)."""
-    m = style.margin
-    col_w = (style.page_width - 2 * m) / style.zone_columns
-    row_h = (style.page_height - 2 * m) / len(style.zone_rows)
-    col = min(max(int((x - m) // col_w), 0), style.zone_columns - 1)
-    row = min(max(int((y - m) // row_h), 0), len(style.zone_rows) - 1)
-    return style.zone_rows[row], col + 1
+# ── Cross-references (ferrule.xref, decisions #155) ───────────────────
 
 
-def reference(sheet: int, x: float, y: float, style: Style = STYLE) -> str:
-    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2" (decisions #60)."""
-    row, col = zone(x, y, style)
-    return f"{sheet}-{row}-{col}"
+@dataclass(frozen=True)
+class _Room:
+    """What the rows of the whole package name, which the cross-references leave room for.
+
+    `named` holds, for each part, whether each place where a row names it
+    is NC, in the order of the sheets. `ends` holds the name at each arrow
+    that the rows make. `wide` is the width of the widest reference.
+    Each comes from the rung trees of every sheet with no block set aside.
+    """
+
+    moves: xref.Moves
+    named: dict[xref.Key, list[bool]]
+    ends: list[xref.End]
+    wide: float
+
+
+def _room(built: BuiltProject, style: Style) -> _Room:
+    """Return what the cross-references of *built* leave room for."""
+    named: dict[xref.Key, list[bool]] = {}
+    ends: list[xref.End] = []
+    for sheet in built.sheets:
+        found = rungs(built, sheet)
+        for glyph in found.glyphs:
+            if glyph.kind == "part" and glyph.ref is not None and glyph.ref.part is not None:
+                named.setdefault((glyph.ref.device, glyph.ref.part), []).append(glyph.ref.nc)
+        ends += [end for label in found.labels if (end := _end(found, label)) is not None]
+    wide = xref.widest((sheet.number for sheet in built.sheets), style)
+    return _Room(xref.Moves(built), named, ends, wide)
+
+
+def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
+    """Return the arrow end that *label* names, or None for a label that names no arrow."""
+    side: xref.Side
+    match label.kind:
+        case "beside" if label.glyph is not None and found.glyphs[label.glyph].kind == "arrow":
+            side, points = "to", [found.glyphs[label.glyph].point]
+        case "bracket" if label.glyphs:
+            side, points = "to", [found.glyphs[g].point for g in label.glyphs]
+        case "rail" if label.net is not None and found.nets[label.net].arrow:
+            side, points = "from", [found.nets[label.net].point]
+        case "bracket" if label.nets:
+            side, points = "from", [found.nets[n].point for n in label.nets]
+        case _:
+            return None
+    return xref.End(side, frozenset(p for p in points if p is not None), spot)
+
+
+def _reserve(found: Rungs, room: _Room) -> Rungs:
+    """Return *found* with the number of references that each part and each arrow's name prints."""
+    glyphs = tuple(
+        replace(g, refs=room.moves.lines((g.ref.device, g.ref.part), room.named))
+        if g.kind == "part" and g.ref is not None and g.ref.part is not None
+        else g
+        for g in found.glyphs
+    )
+    labels = tuple(
+        replace(label, refs=xref.expected(end, room.ends))
+        if (end := _end(found, label)) is not None
+        else label
+        for label in found.labels
+    )
+    return replace(found, glyphs=glyphs, labels=labels)
+
+
+def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[SheetPlan, ...]:
+    """Return *sheets* with the cross-references that the places on all of them give.
+
+    A part is at the middle of the box of its symbol, and an arrow's name
+    at its first arrow. The references after an arrow's name start
+    `label_gap` right of the name, on its baseline.
+    """
+    drawn: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
+    ends: list[xref.End] = []
+    for plan in sheets:
+        for place in plan.parts:
+            if place.kind == "part" and place.ref.part is not None:
+                box = place.box
+                spot = xref.Spot(plan.number, box.x + box.w / 2, box.y + box.h / 2)
+                drawn.setdefault((place.ref.device, place.ref.part), []).append(
+                    (spot, place.ref.nc)
+                )
+        ends += [label.arrow for label in plan.labels if label.arrow is not None]
+    out: list[SheetPlan] = []
+    for plan in sheets:
+        parts = tuple(
+            replace(
+                place,
+                refs=room.moves.refs((place.ref.device, place.ref.part), drawn, room.named, style),
+            )
+            if place.kind == "part" and place.ref.part is not None
+            else place
+            for place in plan.parts
+        )
+        labels = list(plan.labels)
+        for label in plan.labels:
+            if label.arrow is None:
+                continue
+            named = xref.expected(label.arrow, room.ends)
+            text = xref.arrow_text(label.arrow, ends, named, style)
+            if text is None:
+                continue
+            w = fonts.text_width(label.text, label.role, style)
+            x = label.x + (w / 2 if label.anchor == "middle" else w) + style.label_gap
+            labels.append(LabelPlace(text, "xref", label.point, x, label.y))
+        out.append(replace(plan, parts=parts, labels=tuple(labels)))
+    return tuple(out)
+
+
+def ref_lines(
+    sym: symbols.Symbol, earth: bool, above: int, n: int, style: Style = STYLE
+) -> list[tuple[float, float]]:
+    """Return the middle and the baseline of each of *n* lines of references under the placed *sym*.
+
+    The lines go under the *above* lines of text that the symbol prints
+    under it, such as a rating and a description. With *earth*, a stub to
+    an earth mark leaves the symbol's bottom, and the lines go under the
+    mark. A symbol with no description slot, such as a box, has them under
+    its ink.
+    """
+    st = style
+    size = st.types["xref"].size
+    step = size + st.text_gap
+    pin = sym.pin("earth", 0)
+    slot = sym.slot("description")
+    if earth and pin is not None:
+        x, top = pin.x, pin.y + st.earth_stub + 2 * st.earth_step + st.text_gap + size
+    elif slot is not None:
+        x, top = slot.x, slot.y + above * (st.types["description"].size + st.text_gap)
+    else:
+        x, top = sym.box.x + sym.box.w / 2, sym.box.y + sym.box.h + st.label_gap + size
+    return [(x, top + k * step) for k in range(n)]
 
 
 # The symbols that print a rating above their description, such as "5 A".
@@ -510,6 +657,10 @@ def _glyph_bottom(glyph: Glyph, ys: list[float], style: Style, earth: bool = Fal
             # A rating prints above the description.
             low += st.types["description"].size + st.text_gap
         bottom = max(bottom, low)
+    above = 2 if glyph.symbol in RATED else 1
+    for x, y in ref_lines(placed, earth, above, glyph.refs, st):
+        text = fonts.text_box(x, y, "", "xref", "middle", st)
+        bottom = max(bottom, text.y + text.h)
     return bottom
 
 
@@ -591,8 +742,12 @@ class _Xs:
     - `_numbers`: where each wire number stands, and which stand in one column.
     """
 
-    def __init__(self, built: BuiltProject, found: Rungs, ys: list[float], style: Style) -> None:
+    def __init__(
+        self, built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+    ) -> None:
         st = style
+        # The width of the widest cross-reference (`ferrule.xref`).
+        self.wide = wide
         self.built = built
         self.found = found
         self.ys = ys
@@ -627,6 +782,10 @@ class _Xs:
         self.named = {(lb.at, lb.track): lb for lb in found.labels if lb.kind == "name"}
         self.named_at = {lb.at: lb for lb in found.labels if lb.kind == "name"}
         self.rail_text = {lb.net: lb.text for lb in found.labels if lb.kind == "rail"}
+        # How far right of its text the references after a rail's name reach.
+        self.rail_refs = {
+            lb.net: self.refs_width(lb.refs) for lb in found.labels if lb.kind == "rail"
+        }
         # The lanes of drops that a row's line passes, where the later rows drop, by the
         # anchor and the track that the line leaves from.
         self.passes: dict[tuple[RungAnchor, int], list[int]] = {}
@@ -743,6 +902,12 @@ class _Xs:
             return st.symbols.width
         nc = found.ref.nc if found.ref is not None else False
         return symbols.symbol(found.symbol, len(found.tracks), nc, st).width
+
+    def refs_width(self, n: int) -> float:
+        """Return how far right of a name the *n* references after it reach, or 0 for none."""
+        if n <= 0:
+            return 0.0
+        return self.st.label_gap + xref.room(n, self.wide, self.st)
 
     # ── Variables ─────────────────────────────────────────────────────
 
@@ -942,24 +1107,34 @@ class _Xs:
         return self.found.channels[self.found.nets[run.end.net].channel].kind == "returns"
 
     def _beyond(self, glyphs: list[Glyph], w: float) -> float:
-        """Return how far right of the middle of an end column the texts right of it reach."""
+        """Return how far right of the middle of an end column the texts right of it reach.
+
+        The references after the name at an arrow, and the lines of
+        references under a part, count as texts (decisions #155).
+        """
         st = self.st
         first = glyphs[0]
         beyond = 0.0
         if first.kind == "arrow":
             for glyph in glyphs:
                 for label in self.found.labels:
+                    refs = self.refs_width(label.refs)
                     if label.kind == "beside" and label.glyph == glyph.id:
                         box = fonts.text_box(0, 0, label.text, "rail", style=st)
-                        beyond = max(beyond, 2 * st.arrow + st.label_gap + box.w - w / 2)
+                        beyond = max(beyond, 2 * st.arrow + st.label_gap + box.w + refs - w / 2)
                     if label.kind == "bracket" and glyph.id in label.glyphs:
                         box = fonts.text_box(0, 0, label.text, "tag", style=st)
-                        beyond = max(beyond, 2 * st.arrow + 3 * st.label_gap + box.w - w / 2)
+                        reach = 2 * st.arrow + 3 * st.label_gap + box.w + refs
+                        beyond = max(beyond, reach - w / 2)
             return beyond
         if first.kind != "part":
             return beyond
         full = self.width(first.id)
         right = full
+        for glyph in glyphs:
+            if glyph.refs:
+                # The lines stand in the middle of the symbol.
+                right = max(right, (full + xref.line_width(self.wide, st)) / 2)
         for run in self.out_of.get(first.id, []):
             if isinstance(run.end, PinOf):
                 end = self.found.glyphs[run.end.glyph]
@@ -1276,7 +1451,8 @@ class _Xs:
                 )
             before.append((rail, 0.0))
             if text:
-                edge = ((rail, 0.0), half)
+                # The references after the label reach right of its right half.
+                edge = ((rail, 0.0), half + self.rail_refs.get(slot.net, 0.0))
 
     def _line_of(self, glyph: Glyph) -> int:
         """Return the line of its block that a part that starts the block stands on first."""
@@ -1680,7 +1856,7 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
 _BUGS = (Short, Cycle, NoPlace)
 
 
-def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style) -> SheetPlan:
+def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style, refs: _Room) -> SheetPlan:
     """Lay out one sheet, without the blocks that a bug in the layout stops (decisions #154).
 
     When the whole sheet lays out, that is the result. Otherwise the blocks
@@ -1695,42 +1871,44 @@ def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style) -> SheetPlan:
     block is as tall as the block is at those ys.
     """
     try:
-        return _plan(built, sheet, style, {}, {})
+        return _plan(built, sheet, style, refs, {}, {})
     except _BUGS:
         pass
-    _, spans = _tracks(rungs(built, sheet), style)
+    _, spans = _tracks(_reserve(rungs(built, sheet), refs), style)
     room = {k: bottom - top for k, (top, bottom) in enumerate(spans)}
     why: dict[int, str] = {}
     plan: SheetPlan | None = None
     for k in range(len(sheet.blocks)):
         upto = replace(sheet, blocks=sheet.blocks[: k + 1])
         try:
-            plan = _plan(built, upto, style, why, room)
+            plan = _plan(built, upto, style, refs, why, room)
         except _BUGS as error:
             why[k] = f"{type(error).__name__}: {error}"
             plan = None
     # The last sheet of the loop is the whole sheet, unless its last block was set aside.
-    return plan if plan is not None else _plan(built, sheet, style, why, room)
+    return plan if plan is not None else _plan(built, sheet, style, refs, why, room)
 
 
 def _plan(
     built: BuiltProject,
     sheet: BuiltSheet,
     style: Style,
+    refs: _Room,
     why: Mapping[int, str],
     room: Mapping[int, float],
 ) -> SheetPlan:
     """Lay out *sheet* from its rung tree: ys from the tracks, then xs from the constraints.
 
     *why* holds the error of each block to set aside, by the block's index,
-    and *room* the height of each block's outline.
+    and *room* the height of each block's outline. *refs* says how many
+    cross-references each part and each arrow's name leaves room for.
     """
-    found = rungs(built, sheet, frozenset(why))
+    found = _reserve(rungs(built, sheet, frozenset(why)), refs)
     ys, spans = _tracks(found, style, room)
     asides = tuple(
         _aside(sheet.blocks[k], spans[k], why[k], style) for k in sorted(k for _, k in found.asides)
     )
-    return _draw(found, ys, _Xs(built, found, ys, style), asides)
+    return _draw(found, ys, _Xs(built, found, ys, style, refs.wide), asides)
 
 
 def _aside(block: BuiltPower, span: tuple[float, float], why: str, style: Style) -> AsidePlace:
@@ -1802,6 +1980,19 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
     def top_of(net: Net, track: int) -> float:
         """Return where a piece of *net* from *track* starts, below a supply's own wire."""
         return ys[track] + (st.branch if net.supply and track == net.top else 0)
+
+    def arrow(label: Label) -> xref.End | None:
+        """Return the arrow end that *label* names, at its first arrow, or None."""
+        if _end(found, label) is None:
+            return None
+        first = label.glyph if label.glyph is not None else (label.glyphs or (None,))[0]
+        if first is not None:
+            x, y = xs.glyph(first), ys[found.glyphs[first].tracks[0]]
+        else:
+            net = found.nets[label.net if label.net is not None else label.nets[0]]
+            assert net.top is not None
+            x, y = xs.net(net.id), ys[net.top]
+        return _end(found, label, xref.Spot(found.number, x, y))
 
     for kind, i in found.steps:
         match kind:
@@ -1899,7 +2090,9 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
                             # onto its rail.
                             assert net.top is not None
                             marks.append(MarkPlace("from", net.point, x, ys[net.top]))
-                        labels.append(LabelPlace(label.text, role, label.point, x, y, anchor))
+                        labels.append(
+                            LabelPlace(label.text, role, label.point, x, y, anchor, arrow(label))
+                        )
                         continue
                     case "name":
                         assert label.at is not None
@@ -1929,7 +2122,9 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
                         brackets.append(
                             BracketPlace(((near, top), (far, top), (far, bottom), (near, bottom)))
                         )
-                labels.append(LabelPlace(label.text, role, label.point, x + dx, y, anchor))
+                labels.append(
+                    LabelPlace(label.text, role, label.point, x + dx, y, anchor, arrow(label))
+                )
     marks += [MarkPlace("dot", point, x, y) for point, x, y in board.dots()]
     wires = tuple(
         WirePlace(n.points, n.wire, n.point, n.number, ats.get(i))

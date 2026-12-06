@@ -1,0 +1,245 @@
+"""Say what each cross-reference of the ladder sheets reads (design §5, decisions #155).
+
+A reference names a place on a sheet as sheet-row-column, such as
+"(8-E-2)": the sheet's number, then the zone row A to K and the zone column
+1 to 14 that the place is in (decisions #60). These are the references:
+
+- Under a part that moves other parts, such as a coil (`BuiltDevice.moves`),
+  one line for each place where a part that it moves is drawn. The line is
+  a small contact, NO or NC as the row draws the contact, and the zone.
+- Under a part that another part moves, such as a contact, one line for
+  each place where the part that moves it is drawn.
+- After the name at an arrow to or from another sheet, on the same line,
+  the zone of each arrow at the other end of its point.
+
+Each reference is worked out from where the layout placed what it names,
+so it cannot go stale, and it names a place where the thing is drawn. A
+thing that a row names, or an arrow that the rows make, can still be left
+off every sheet, when the layout sets its block aside (decisions #154).
+Its reference then reads "(not drawn)". So does a part that is wired but
+that no row draws, such as a contact that `.pin()` wires. A part whose
+every pin is left unconnected on purpose, such as a contact that
+`.unused()` marks, reads "spare" under the part that moves it.
+
+This module places nothing. The layout tells it where each part and each
+arrow is drawn. Before the layout places a sheet, it asks how many lines
+and references to leave room for, counted from what the rows name. So no
+position on a sheet depends on the text of a reference.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from ferrule import fonts, symbols
+from ferrule.built import BuiltProject
+from ferrule.style import STYLE, Style
+
+NOT_DRAWN = "(not drawn)"
+SPARE = "spare"
+
+# A part of a device, as (tag, part), such as ("C1", "coil").
+Key = tuple[str, str]
+
+Side = Literal["to", "from"]
+"""The side of an arrow: "to" where a point leaves the sheet, "from" where it comes in."""
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A place on sheet `sheet`, at (x, y)."""
+
+    sheet: int
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class XRef:
+    """One line of references under a part.
+
+    `contact` is "no" or "nc" for the small contact that a line under a
+    coil starts with, and None for a line with no contact.
+    """
+
+    text: str
+    contact: Literal["no", "nc"] | None = None
+
+
+@dataclass(frozen=True)
+class End:
+    """The name at one arrow of a point that continues elsewhere.
+
+    `points` are the points of its arrows: one, or one for each line of a
+    name of several lines. `spot` is where the first arrow is drawn, or
+    None while the layout has not placed it.
+    """
+
+    side: Side
+    points: frozenset[str]
+    spot: Spot | None = None
+
+
+def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
+    """Return the zone row letter and column number at (x, y), such as ("E", 2)."""
+    m = style.margin
+    col_w = (style.page_width - 2 * m) / style.zone_columns
+    row_h = (style.page_height - 2 * m) / len(style.zone_rows)
+    col = min(max(int((x - m) // col_w), 0), style.zone_columns - 1)
+    row = min(max(int((y - m) // row_h), 0), len(style.zone_rows) - 1)
+    return style.zone_rows[row], col + 1
+
+
+def reference(sheet: int, x: float, y: float, style: Style = STYLE) -> str:
+    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2" (decisions #60)."""
+    row, col = zone(x, y, style)
+    return f"{sheet}-{row}-{col}"
+
+
+def cite(spot: Spot, style: Style = STYLE) -> str:
+    """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)"."""
+    return f"({reference(spot.sheet, spot.x, spot.y, style)})"
+
+
+class Moves:
+    """Which part of each device moves which others, from `BuiltDevice.moves`."""
+
+    def __init__(self, built: BuiltProject) -> None:
+        # The parts that each part moves, by the part that moves them.
+        self.moved: dict[Key, tuple[str, ...]] = {}
+        # The part that moves each part that one moves, by the moved part.
+        self.operator: dict[Key, str] = {}
+        # Each moved part whose every pin is left unconnected on purpose (`BuiltProject.spares`).
+        self.spare: set[Key] = set()
+        unused = set(built.spares)
+        for device in built.devices:
+            for mover, moved in device.moves.items():
+                self.moved[device.tag, mover] = moved
+                for part in moved:
+                    self.operator[device.tag, part] = mover
+            for part in device.parts:
+                if (device.tag, part.name) in self.operator and all(
+                    f"{device.tag}:{pin}" in unused for pin in part.pins
+                ):
+                    self.spare.add((device.tag, part.name))
+
+    def lines(self, key: Key, named: Mapping[Key, Sequence[bool]]) -> int:
+        """Return how many lines of references part *key* prints at most.
+
+        *named* holds, for each part, whether each place where a row names
+        it is NC. The sheets draw a part at most at those places.
+        """
+        if key in self.moved:
+            return sum(max(1, len(named.get((key[0], part), ()))) for part in self.moved[key])
+        operator = self.operator.get(key)
+        if operator is not None:
+            return max(1, len(named.get((key[0], operator), ())))
+        return 0
+
+    def refs(
+        self,
+        key: Key,
+        drawn: Mapping[Key, Sequence[tuple[Spot, bool]]],
+        named: Mapping[Key, Sequence[bool]],
+        style: Style = STYLE,
+    ) -> tuple[XRef, ...]:
+        """Return the lines of references under part *key*.
+
+        *drawn* holds, for each part, each place where a sheet draws it and
+        whether it is drawn NC there, in the order of the sheets. Under a
+        part that moves others, each part that it moves gets a line for
+        each place that *named* lists, or one line when no row names it. A
+        place that no sheet draws reads "(not drawn)". A part whose every
+        pin is left unconnected on purpose reads "spare". A part that is
+        wired, by `.pin()` for one, and that no row names reads "(not
+        drawn)" too.
+        """
+        device = key[0]
+        if key in self.moved:
+            out: list[XRef] = []
+            for part in self.moved[key]:
+                places = drawn.get((device, part), ())
+                rows = named.get((device, part), ())
+                if not places and not rows:
+                    # No row says whether the part is NO or NC, so the line has no contact.
+                    spare = (device, part) in self.spare
+                    out.append(XRef(SPARE if spare else NOT_DRAWN))
+                    continue
+                out += [XRef(cite(spot, style), _contact(nc)) for spot, nc in places]
+                missing = Counter(rows) - Counter(nc for _, nc in places)
+                out += [XRef(NOT_DRAWN, _contact(nc)) for nc in sorted(missing.elements())]
+            return tuple(out)
+        operator = self.operator.get(key)
+        if operator is None:
+            return ()
+        places = drawn.get((device, operator), ())
+        out = [XRef(cite(spot, style)) for spot, _ in places]
+        missing = max(len(named.get((device, operator), ())), 1) - len(places)
+        return tuple(out + [XRef(NOT_DRAWN)] * missing)
+
+
+def _contact(nc: bool) -> Literal["no", "nc"]:
+    return "nc" if nc else "no"
+
+
+def expected(end: End, ends: Iterable[End]) -> int:
+    """Return how many names at arrows on the other side of *end*'s points the rows make."""
+    return sum(1 for other in ends if other.side != end.side and other.points & end.points)
+
+
+def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE) -> str | None:
+    """Return the references after the name at an arrow, or None when it prints none.
+
+    *drawn* holds the names at arrows that the sheets draw, and *named* is
+    how many names at arrows on the other side the rows make. Each name on
+    the other side that shares a point with *end* gives its zone, in the
+    order of the sheets. When fewer are drawn than the rows make, "(not
+    drawn)" follows them. A name whose point continues nowhere prints none.
+    """
+    cites: list[str] = []
+    found = 0
+    for other in drawn:
+        if other.side == end.side or not other.points & end.points or other.spot is None:
+            continue
+        found += 1
+        text = cite(other.spot, style)
+        if text not in cites:
+            cites.append(text)
+    if found < named:
+        cites.append(NOT_DRAWN)
+    return " ".join(cites) if cites else None
+
+
+def widest(sheets: Iterable[int], style: Style = STYLE) -> float:
+    """Return the width of the widest reference to any zone of *sheets*."""
+    return max(
+        fonts.text_width(f"({sheet}-{row}-{column})", "xref", style)
+        for sheet in sorted(set(sheets)) or [0]
+        for row in style.zone_rows
+        for column in range(1, style.zone_columns + 1)
+    )
+
+
+def room(n: int, wide: float, style: Style = STYLE) -> float:
+    """Return the width of *n* references on one line, where one may read "(not drawn)".
+
+    *wide* is the width of the widest reference.
+    """
+    if n <= 0:
+        return 0.0
+    space = fonts.text_width(" ", "xref", style)
+    one = max(wide, fonts.text_width(NOT_DRAWN, "xref", style))
+    return (n - 1) * (wide + space) + one
+
+
+def line_width(wide: float, style: Style = STYLE) -> float:
+    """Return the width of the widest line of references under a part.
+
+    *wide* is the width of the widest reference. A line under a coil starts
+    with a small contact.
+    """
+    texts = [wide, fonts.text_width(NOT_DRAWN, "xref", style)]
+    return symbols.ref_mark_width(style) + style.text_gap + max(texts)

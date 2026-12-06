@@ -80,9 +80,11 @@ class DeviceRec:
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor. `catalog` is True when the type comes from
-    `ferrule.hardware`. The record of a strip or a cable is a DeviceRec too.
-    Its parts are terminals or cores, and the `location` of a cable is None.
+    type is a contactor. `moves` is the type's `moves`, with only the
+    moved parts that the device has. `catalog` is True when the type
+    comes from `ferrule.hardware`. The record of a strip or a cable is a
+    DeviceRec too. Its parts are terminals or cores, and the `location` of
+    a cable is None.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the
@@ -136,6 +138,7 @@ class DeviceRec:
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
     contactor: bool = False
+    moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     catalog: bool = False
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
     named_on: DeviceRec | None = None

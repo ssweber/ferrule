@@ -421,6 +421,18 @@ class Device:
     an auxiliary contact block does. Rows then name those parts on the host.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
+    A type sets `moves` to say which part moves which others, such as
+    `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
+    part that moves, such as a coil, and its value lists the parts that it
+    moves. A part that the value lists and that a device of the type does
+    not have, such as `aux` on a contactor with none, is left out. A part
+    listed under two parts, or a part that the type cannot build, raises
+    TypeError. A type that builds parts in its own `define()` can build
+    any name, so only its own tests catch a misspelt one there. The
+    sheet lists the moved parts under the part that moves them and names
+    that part at each of them. A type that cannot state which coil moves
+    which contact sets nothing, and its parts print no references until
+    the state table says (decisions #41, #155).
     A rule that no flag on a part covers is a `check(view)` static method.
 
     `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
@@ -469,6 +481,7 @@ class Device:
     drawn_as: ClassVar[Literal["block"] | None] = None
     parts_on_host: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
+    moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -492,6 +505,7 @@ class Device:
             )
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
+        _check_moves(cls)
         cls._class_defs = defs
 
     def __post_init__(self) -> None:
@@ -526,6 +540,7 @@ class Device:
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, self.define(), tuple(self.terminals)
         )
+        _check_moved_parts(cls, parts)
         self._parts = parts
         self._pins = pins
         # The device that owns each pin in `_pins`, and its name there. A
@@ -553,6 +568,10 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             contactor=cls.contactor,
+            moves={
+                mover: tuple(part for part in moved if part in parts)
+                for mover, moved in cls.moves.items()
+            },
             catalog=cls.__module__.startswith("ferrule.hardware"),
             values=_values(self, parts, at, buses),
             volts_keywords={
@@ -1229,6 +1248,49 @@ def _bus_power(
 
 # How a type may annotate an option that `takes` reads as a voltage.
 _TEXT = (str, str | None, "str", "str | None")
+
+
+def _check_moves(cls: type[Device]) -> None:
+    """Raise TypeError when the type's `moves` lists one part under two parts that move it."""
+    mover_of: dict[str, str] = {}
+    for mover, moved in cls.moves.items():
+        for part in moved:
+            other = mover_of.setdefault(part, mover)
+            if other != mover:
+                raise TypeError(
+                    f"{cls.__name__}.moves: {other!r} and {mover!r} both move {part!r}. "
+                    "List each part under the one part that moves it."
+                )
+
+
+def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
+    """Raise TypeError when the type's `moves` names a part that the device cannot have.
+
+    Each part that moves others must be a part of the device. A moved part
+    that the device does not have is left out of the record. That is right
+    only for a part that an option builds. So the part must be a
+    `PartOption` of the type, or the type must build parts in its own
+    `define()`, as `Motor` builds its speed switch.
+    """
+    options = {
+        name
+        for klass in cls.__mro__
+        for name, value in vars(klass).items()
+        if isinstance(value, PartOption)
+    }
+    builds = cls.define is not Device.define
+    for mover, moved in cls.moves.items():
+        if mover not in parts:
+            raise TypeError(
+                f"{cls.__name__}.moves: the type has no part {mover!r} to move others. "
+                f"Name one of its parts: {', '.join(parts)}."
+            )
+        for part in moved:
+            if part not in parts and part not in options and not builds:
+                raise TypeError(
+                    f"{cls.__name__}.moves: the type has no part {part!r} for {mover!r} to move. "
+                    f"Name one of its parts: {', '.join(parts)}."
+                )
 
 
 def _check_takes(cls: type, takes: Mapping[str, object]) -> None:

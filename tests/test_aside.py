@@ -69,10 +69,12 @@ def stop(monkeypatch: pytest.MonkeyPatch, error: type[BaseException], *tags: str
     """Make the layout raise *error* for a sheet that draws a part of a device in *tags*."""
     real = layout_module._Xs
 
-    def xs(built: BuiltProject, found: Rungs, ys: list[float], style: Style) -> object:
+    def xs(
+        built: BuiltProject, found: Rungs, ys: list[float], style: Style, wide: float = 0.0
+    ) -> object:
         if any(g.ref is not None and g.ref.device in tags for g in found.glyphs):
             raise error(f"injected at {tags[0]}")
-        return real(built, found, ys, style)
+        return real(built, found, ys, style, wide)
 
     monkeypatch.setattr(layout_module, "_Xs", xs)
 

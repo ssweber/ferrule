@@ -173,6 +173,26 @@ def entry(name: str) -> Entry:
     return SYMBOLS.get(name, _BOX)
 
 
+def ref_mark_width(style: Style = STYLE) -> float:
+    """Return the width of the small contact that `ref_mark()` draws."""
+    k = style.symbols
+    return 2 * (k.ref_lead + k.ref_half_gap)
+
+
+def ref_mark(x: float, y: float, nc: bool, style: Style = STYLE) -> list[Shape]:
+    """Return the small contact before a cross-reference under a coil, from x, on the line at y.
+
+    It is the kit's contact at the size of the text, with the slash of a
+    normally closed one when *nc* is True.
+    """
+    k = style.symbols
+    c = x + k.ref_lead + k.ref_half_gap
+    small = replace(k, slash_reach=k.ref_slash_reach)
+    shapes = _leads(y, ref_mark_width(style), c - x - k.ref_half_gap, c - x + k.ref_half_gap)
+    shapes = [_move(shape, x, 0) for shape in shapes]
+    return shapes + _plates(c, y, k.ref_half_gap, k.ref_half_height, nc, small)
+
+
 def place(sym: Symbol, x: float, y: float) -> Symbol:
     """Return *sym* moved so that pin "in" of line 0 is at (x, y)."""
     return Symbol(

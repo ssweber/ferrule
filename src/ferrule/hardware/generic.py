@@ -170,8 +170,12 @@ class Overload(Device):
     Write `amps=` for the currents that the overload can be set to trip at:
     a tuple of the lowest and the highest, such as `amps=(2.5, 4)`, or one
     number for an overload with one setting.
+
+    The current through the poles trips the trip contact, so the poles
+    move it.
     """
 
+    moves = {"poles": ("trip",)}
     takes = {"amps": ("setting", "poles")}
     terminals = ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "95", "96", "97", "98")
     poles = Through(*_THREE_POLES, symbol="overload", default=True)
@@ -198,9 +202,12 @@ class Contactor(Device):
     "contactor-coil" row of the tolerances data file, with its source.
     Write `hp=` for the horsepower that the poles are rated to switch at the
     voltage of the motor that they switch.
+
+    The coil moves the poles and the aux contact.
     """
 
     contactor = True
+    moves = {"coil": ("poles", "aux")}
     takes = _load_keywords("coil") | {"hp": ("rating", "poles")}
     aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
     single_phase: bool = False
@@ -269,6 +276,7 @@ class MechInterlock(Device):
 class ControlRelay(Device):
     """A relay with one NO contact (R4). The PDF shows the coil and the contact."""
 
+    moves = {"coil": ("contact",)}
     takes = _load_keywords("coil")
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
     contact = Contact(no=("1", "2"), default=True)
@@ -300,8 +308,10 @@ class Motor(Device):
     `hp=` is the motor's size, and `fla=` is its full-load current in amps.
     The windings may run 10 % below or above `volts=`. That number is in
     the "motor" row of the tolerances data file, with its source.
+    The speed switch closes when the motor turns, so the windings move it.
     """
 
+    moves = {"windings": ("speed",)}
     takes = {
         "hp": ("size", "windings"),
         "fla": ("draw", "windings"),
@@ -396,6 +406,12 @@ class RelayModule(Device):
     the declaration says which side is fed. The supplied jumpers link
     terminals 1 to 4 and 13 to 16.
 
+    Coil n moves channel n: coil 5-1 moves the NO contact 9-13, 6-2 moves
+    10-14, 7-3 moves 11-15 and 8-4 moves 12-16. Source: AutomationDirect,
+    "RS Series Electromechanical Card Relays", page 2 (tREL-13), the
+    internal wiring of the RS4N-DE,
+    https://cdn.automationdirect.com/static/specs/emcardrelays.pdf.
+
     `volts=` is the voltage of all four coils, and `tolerance=` describes
     the same coils. When the declaration writes no `volts=`, the data row
     `coil_volts` of the part number gives the coil voltage. The data row
@@ -425,6 +441,7 @@ class RelayModule(Device):
     )
     part: Literal["RS4N-DE"]  # ty: ignore[incompatible-mutable-override]
 
+    moves = {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
     coil = Each()
     ch = Each()
 
