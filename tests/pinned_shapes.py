@@ -1348,4 +1348,97 @@ with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1, Or(LS2, And(LS3, LS4), LS5)): load(R1)
 """,
+    "an Or that fits a page with no room for the motor below it, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB9) as T1: ...
+    with power(L1, L2, L3):
+        load(MTR1)
+    with power(L1, L2, L3):
+        with wire(Or(Or(CB1, CB2), Or(CB3, And(CB4, CB5)), Or(CB6, And(CB7, CB8), And(T1, CB10)))):
+            load(MTR2)
+            load(MTR3)
+""",
+    "a row with no body that does not fit below the rows around it, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    CB13 = Breaker("CB13", poles=3)
+    CB14 = Breaker("CB14", poles=3)
+    CB15 = Breaker("CB15", poles=3)
+    CB16 = Breaker("CB16", poles=3)
+    CB17 = Breaker("CB17", poles=3)
+    MTR1 = Motor("MTR1", "BlowerMotorDrive").pin(Earth, PE)
+    LS1 = LimitSwitch("LS1")
+    CB18 = Breaker("CB18", poles=3)
+    CB19 = Breaker("CB19", poles=3)
+    CB20 = Breaker("CB20", poles=3)
+    CB21 = Breaker("CB21", poles=3)
+    CB22 = Breaker("CB22", poles=3)
+    CB23 = Breaker("CB23", poles=3)
+    CB24 = Breaker("CB24", poles=3)
+    CB25 = Breaker("CB25", poles=3)
+    MTR2 = Motor("MTR2", "BlowerMotorDrive").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB5) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB11) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB15) as T5: ...
+    with power(L1, L2, L3):
+        with wire(CB18) as T6: ...
+    with power(L1, L2, L3):
+        with wire(CB21) as T7: ...
+    with power(L1, L2, L3):
+        with wire(CB25) as T8: ...
+    with power(T1):
+        with wire(Or(Or(And(CB2, CB3), T2), And(T3, Or(T1, CB6))), Or(CB7, CB8)):
+            with wire(CB9):
+                with wire(Or(And(CB10, Or(T4, CB12)), And(CB13, Or(CB14, And(T5, CB16)))), CB17) as Z1: ...
+                with wire(Or(TB[1, 2, 3], LS1, T6), Or(And(Or(And(CB19, CB20), And(T7, CB22), CB23), Or(CB24, T8)), T8)):
+                    load(MTR2)
+    with power(Z1): load(MTR1)
+""",
 }

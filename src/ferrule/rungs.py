@@ -27,7 +27,8 @@ Each run and each piece of a net names the wire that it draws, or None
 when it draws only its point. The build can name one wire at the joins of
 two branches of an `Or`. The walk draws the wire at the first join. At the
 other join it draws the wire only when the line there touches an end of
-what is drawn. A part that a header names twice, at a pin or at a name,
+what is drawn. When an earlier page of the same sheet draws the wire, a
+join shows only its point. A part that a header names twice, at a pin or at a name,
 is drawn twice.
 
 A run carries a wire number when it is part of a wire, or when it joins
@@ -59,6 +60,7 @@ the build has both on one point (`_same`). It picks no point itself.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, assert_never
 
@@ -435,14 +437,56 @@ class Rungs:
     asides: tuple[tuple[int, int], ...] = ()
 
 
-def rungs(built: BuiltProject, sheet: BuiltSheet, aside: frozenset[int] = frozenset()) -> Rungs:
+def rungs(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    aside: frozenset[int] = frozenset(),
+    package: Sequence[BuiltSheet] | None = None,
+    before: frozenset[str] = frozenset(),
+) -> Rungs:
     """Return what *sheet* of *built* connects, in source order.
 
     *aside* holds the indexes of the blocks of *sheet* that the layout set
     aside (decisions #154). The walk leaves each of them out and makes one
     "aside" band in its place.
+
+    *package* holds the sheets of the package, as the layout breaks them
+    into pages (decisions #156). It is `built.sheets` when it is None. A
+    row that `as` names ends at arrows when a block of *package* outside
+    the row starts from its point.
+
+    *before* holds the id of each wire that the earlier pages of the same
+    sheet draw. The build can name one wire at the joins of two branches
+    of an `Or`. When an earlier page draws the wire, a join on this page
+    shows only its point, as the second join on one page does.
     """
-    return _Walk(built, sheet, aside).walk()
+    return _Walk(built, sheet, aside, package, before).walk()
+
+
+def row_ends(built: BuiltProject, sheet: BuiltSheet) -> dict[int, tuple[str | None, ...]]:
+    """Return the points of the lines that leave the header of each row of *sheet*.
+
+    The key is the `id()` of the row. The body of the row starts from
+    those lines. A line that the build left on no point is None.
+    """
+    walk = _Walk(built, sheet)
+    walk.walk()
+    return walk.ends
+
+
+def supply_output(ref: BuiltPartRef, points: Mapping[str, BuiltPoint]) -> BuiltPoint | None:
+    """Return the named rail that *ref* is on, or None.
+
+    *points* holds the points of the build by id. A supply's output has
+    one pin on each line. A part with a pin on each side of a line, such
+    as a fuse fed from a rail, is not a supply output, even when its
+    first pin is on a rail.
+    """
+    first = ref.pins[0][0] if ref.pins and len(ref.pins[0]) == 1 else None
+    point = points.get(first.point) if first and first.point else None
+    if point is not None and point.origin == "rail" and point.name:
+        return point
+    return None
 
 
 # ── The walk ──────────────────────────────────────────────────────────
@@ -580,11 +624,18 @@ class _Walk:
     """The state of one sheet while its blocks are walked."""
 
     def __init__(
-        self, built: BuiltProject, sheet: BuiltSheet, aside: frozenset[int] = frozenset()
+        self,
+        built: BuiltProject,
+        sheet: BuiltSheet,
+        aside: frozenset[int] = frozenset(),
+        package: Sequence[BuiltSheet] | None = None,
+        before: frozenset[str] = frozenset(),
     ) -> None:
         self.built = built
         self.sheet = sheet
         self.aside = aside
+        # The wires that the earlier pages of the same sheet draw (decisions #156).
+        self.before = before
         # The band of each block that the walk leaves out, with the block's index.
         self.asides: list[tuple[int, int]] = []
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
@@ -626,9 +677,13 @@ class _Walk:
         self.beside: dict[frozenset[int], tuple[list[_End], list[int]]] = {}
         # The `id()` of each block of the project that starts from a point, by the point.
         self.started: dict[str, list[int]] = {}
-        for other in built.sheets:
+        # The same for a point with no name. Only a page break starts such a block (#156).
+        self.unnamed: dict[str, list[int]] = {}
+        for other in built.sheets if package is None else package:
             for block in other.blocks:
                 self._starts(block)
+        # The points of the lines that leave the header of each row, by the `id()` of the row.
+        self.ends: dict[int, tuple[str | None, ...]] = {}
 
     def _starts(self, item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         """Note each block in *item*, or *item* itself, that starts from a point that `as` names."""
@@ -639,6 +694,8 @@ class _Walk:
                 if isinstance(source, BuiltPointRef):
                     for point in source.points:
                         self.started.setdefault(point, []).append(id(item))
+                        if source.name is None:
+                            self.unnamed.setdefault(point, []).append(id(item))
         for child in item.body:
             self._starts(child)
 
@@ -689,6 +746,15 @@ class _Walk:
             self._label("comment", power.comment, None, track=top)
         for k, item in enumerate(power.body):
             self._child(item, feeds, own or ret, on if k == 0 else None)
+        going = self._parts_go_on(power, feeds)
+        if going:
+            # A page break moved the rest of the block to the next page, which starts from
+            # the points of the block's parts (decisions #156). Those lines drop to arrows
+            # below the body, as the lines of a row that `as` names do.
+            tracks = self._band("row", len(going))
+            names = tuple(BuiltPointRef(None, (f.point,) if f.point else ()) for f in going)
+            row = BuiltRow((), (), names, (), None, power.file, power.line)
+            self._off_page(row, [self._drop(f, t) for f, t in zip(going, tracks, strict=True)])
         if own is not None and own.net is not None:
             self._label("rail", own.label, own.point, net=own.net)
 
@@ -795,17 +861,7 @@ class _Walk:
         return "?"
 
     def _supply_output(self, ref: BuiltPartRef) -> BuiltPoint | None:
-        """Return the named rail that *ref* is on, or None.
-
-        A supply's output has one pin on each line. A part with a pin on each
-        side of a line, such as a fuse fed from a rail, is not a supply output,
-        even when its first pin is on a rail.
-        """
-        first = ref.pins[0][0] if ref.pins and len(ref.pins[0]) == 1 else None
-        point = self.points.get(first.point) if first and first.point else None
-        if point is not None and point.origin == "rail" and point.name:
-            return point
-        return None
+        return supply_output(ref, self.points)
 
     def _source_part(
         self,
@@ -902,6 +958,7 @@ class _Walk:
         found = header(row.items, self.rails)
         first = len(self.columns)
         ends = self._box(found, ends)
+        self.ends[id(row)] = tuple(e.point for e in ends)
         while found.kind == "series" and found.boxes:
             found = found.boxes[0]
         if found.kind in ("part", "group") and under:
@@ -932,6 +989,35 @@ class _Walk:
             # lines also drop to arrows below its body, as a last body item would.
             tracks = self._band("row", len(feeds))
             self._off_page(row, [self._drop(f, t) for f, t in zip(feeds, tracks, strict=True)])
+
+    def _parts_go_on(self, power: BuiltPower, feeds: list[_End]) -> list[_End]:
+        """Return each line of *power* that goes on in a block that a page break made.
+
+        *power* starts from parts. When a page break falls inside *power*,
+        the next page goes on in a block that starts from the points of
+        those parts, under names with no text. A block outside *power* that
+        starts from such a name is that block. Each line of *power* on one
+        of those points ends at an arrow.
+        """
+        if not any(isinstance(s, BuiltPartRef | BuiltLines) for s in power.sources):
+            return []
+        inside: set[int] = set()
+
+        def collect(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+            if isinstance(item, BuiltEnd):
+                return
+            if isinstance(item, BuiltPower):
+                inside.add(id(item))
+            for child in item.body:
+                collect(child)
+
+        collect(power)
+        return [
+            f
+            for f in feeds
+            if f.point is not None
+            and any(block not in inside for block in self.unnamed.get(f.point, ()))
+        ]
 
     def _goes_on(self, row: BuiltRow) -> bool:
         """Say whether a block that no body item of *row* holds starts from a point that `as` names on *row*."""
@@ -1215,6 +1301,10 @@ class _Walk:
                     # The build names this wire at a place that the sheet has drawn, such
                     # as the pin of a terminal that stands between one point and itself.
                     # The stub touches no end of what is drawn, so it shows only its point.
+                    wire = None
+                elif met is None and wire in self.before:
+                    # An earlier page of the same sheet draws the wire at another join. This
+                    # stub touches nothing of it, so it shows only its point.
                     wire = None
                 run = self._run(e.track, e.anchor, LaneOf(net), wire, point, number=True)
                 self.leaving.add((e.anchor, e.track))

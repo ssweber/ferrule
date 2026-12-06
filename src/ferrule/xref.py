@@ -2,7 +2,9 @@
 
 A reference names a place on a sheet as sheet-row-column, such as
 "(8-E-2)": the sheet's number, then the zone row A to K and the zone column
-1 to 14 that the place is in (decisions #60). These are the references:
+1 to 14 that the place is in (decisions #60). An extra page of a sheet
+prints its own number, such as "(4.1-B-7)" (decisions #156). These are the
+references:
 
 - Under a part that moves other parts, such as a coil (`BuiltDevice.moves`),
   one line for each place where a part that it moves is drawn. The line is
@@ -50,9 +52,9 @@ Side = Literal["to", "from"]
 
 @dataclass(frozen=True)
 class Spot:
-    """A place on sheet `sheet`, at (x, y)."""
+    """A place on sheet `sheet`, at (x, y). `sheet` is the number as it prints, such as "4.1"."""
 
-    sheet: int
+    sheet: str
     x: float
     y: float
 
@@ -93,8 +95,11 @@ def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
     return style.zone_rows[row], col + 1
 
 
-def reference(sheet: int, x: float, y: float, style: Style = STYLE) -> str:
-    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2" (decisions #60)."""
+def reference(sheet: int | str, x: float, y: float, style: Style = STYLE) -> str:
+    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2" (decisions #60).
+
+    *sheet* is the sheet's number as it prints, such as 8 or "4.1".
+    """
     row, col = zone(x, y, style)
     return f"{sheet}-{row}-{col}"
 
@@ -213,11 +218,14 @@ def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE)
     return " ".join(cites) if cites else None
 
 
-def widest(sheets: Iterable[int], style: Style = STYLE) -> float:
-    """Return the width of the widest reference to any zone of *sheets*."""
+def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
+    """Return the width of the widest reference to any zone of *sheets*.
+
+    *sheets* holds the number of each sheet as it prints, such as "4.1".
+    """
     return max(
         fonts.text_width(f"({sheet}-{row}-{column})", "xref", style)
-        for sheet in sorted(set(sheets)) or [0]
+        for sheet in sorted(set(sheets)) or ["0"]
         for row in style.zone_rows
         for column in range(1, style.zone_columns + 1)
     )

@@ -23,10 +23,37 @@ from __future__ import annotations
 
 import re
 from itertools import pairwise
+from typing import assert_never
 
 from ferrule import symbols
-from ferrule.built import BuiltEnd, BuiltPartRef, BuiltPinAt, BuiltPower, BuiltProject, BuiltRow
+from ferrule.built import (
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPinAt,
+    BuiltPointRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    BuiltSheet,
+)
+from ferrule.fonts import text_box
 from ferrule.layout import Placements, SheetPlan
+from ferrule.rungs import row_ends
+from ferrule.scene import (
+    Arc,
+    Circle,
+    Group,
+    Item,
+    Line,
+    Polygon,
+    Polyline,
+    Rect,
+    Scene,
+    Shape,
+    Text,
+)
 from ferrule.style import STYLE, Style
 
 Place = tuple[float, float]
@@ -201,19 +228,23 @@ def problems(built: BuiltProject, plan: SheetPlan) -> list[tuple[str, str]]:
 
 # ── Cross-references (decisions #155) ─────────────────────────────────
 
-CITE = re.compile(r"\((\d+)-([A-Z])-(\d+)\)")
+# A reference names a sheet such as 4, or an extra page such as 4.1 (decisions #156).
+CITE = re.compile(r"\((\d+(?:\.\d+)?)-([A-Z])-(\d+)\)")
 
 
 def in_zone(
-    cite: tuple[int, str, int],
-    sheet: int,
+    cite: tuple[str, str, int],
+    sheet: str,
     box: tuple[float, float, float, float],
     style: Style = STYLE,
 ) -> bool:
     """Say whether the box (x, y, w, h) on *sheet* touches the zone that *cite* names.
 
-    A drawing too big for the frame has places past it. Such a place is in
-    the zone at the edge of the frame nearest to it.
+    *sheet* is the sheet's number as it prints, such as "4.1". A row too
+    long for the sheet has places right of the frame (design §5). Such a
+    place is in the zone of the frame's right column. Nothing is drawn
+    above or below the frame (`outside_frame()`), so the y of a place is
+    read as it is.
     """
     number, row, column = cite
     if number != sheet:
@@ -226,18 +257,64 @@ def in_zone(
     top = m + style.zone_rows.index(row) * row_h
     x, y, w, h = box
     x0, x1 = min(max(x, m), right), min(max(x + w, m), right)
-    y0, y1 = min(max(y, m), bottom), min(max(y + h, m), bottom)
     return (
         x0 <= left + col_w + EPS
         and left <= x1 + EPS
-        and y0 <= top + row_h + EPS
-        and top <= y1 + EPS
+        and y <= top + row_h + EPS
+        and top <= y + h + EPS
     )
 
 
-def cites(text: str) -> list[tuple[int, str, int]]:
-    """Return each sheet-row-column reference in *text*."""
-    return [(int(s), r, int(c)) for s, r, c in CITE.findall(text)]
+def cites(text: str) -> list[tuple[str, str, int]]:
+    """Return each sheet-row-column reference in *text*, with the sheet as it prints."""
+    return [(s, r, int(c)) for s, r, c in CITE.findall(text)]
+
+
+def outside_frame(scene: Scene, style: Style = STYLE) -> list[str]:
+    """Return each shape of *scene* that reaches above the frame or below the top of the title band.
+
+    The border and the title band are left out. A row too long for the
+    sheet may still reach past the right side of the frame (design §5), so
+    the check reads only the ys.
+    """
+    inner = style.margin + style.zone_band
+    top, bottom = inner, style.page_height - inner - style.title_height
+    found: list[str] = []
+
+    def visit(item: Item) -> None:
+        if isinstance(item, Group):
+            if item.classes != ("border",):
+                for child in item.items:
+                    visit(child)
+            return
+        lo, hi = _ys(item, style)
+        if lo < top - EPS or hi > bottom + EPS:
+            found.append(f"{item} reaches from y {lo:.1f} to {hi:.1f}, past {top} to {bottom}")
+
+    for item in scene.items:
+        visit(item)
+    return found
+
+
+def _ys(shape: Shape, style: Style) -> tuple[float, float]:
+    """Return the highest and the lowest y that *shape* reaches."""
+    match shape:
+        case Line():
+            return min(shape.y1, shape.y2), max(shape.y1, shape.y2)
+        case Polyline() | Polygon():
+            ys = [y for _, y in shape.points]
+            return min(ys), max(ys)
+        case Arc() | Circle():
+            return shape.cy - shape.r, shape.cy + shape.r
+        case Rect():
+            return shape.y, shape.y + shape.h
+        case Text():
+            box = text_box(shape.x, shape.y, shape.text, shape.role, shape.anchor, style)
+            if shape.angle:
+                # A text turned a quarter turn reaches up or down from its baseline by its width.
+                return shape.y - box.w, shape.y + box.w
+            return box.y, box.y + box.h
+    assert_never(shape)
 
 
 def reference_problems(built: BuiltProject, placements: Placements) -> list[str]:
@@ -271,19 +348,19 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
             if all(device.points.get(pin) is None for pin in part.pins):
                 free.add((device.tag, part.name))
     # Every place where a sheet draws each part: the sheet, the box and whether it is NC.
-    drawn: dict[tuple[str, str], list[tuple[int, tuple[float, float, float, float], bool]]] = {}
+    drawn: dict[tuple[str, str], list[tuple[str, tuple[float, float, float, float], bool]]] = {}
     for plan in placements.sheets:
         for place in plan.parts:
             if place.kind == "part" and place.ref.part is not None:
                 b = place.box
                 drawn.setdefault((place.ref.device, place.ref.part), []).append(
-                    (plan.number, (b.x, b.y, b.w, b.h), place.ref.nc)
+                    (plan.label, (b.x, b.y, b.w, b.h), place.ref.nc)
                 )
 
     Box4 = tuple[float, float, float, float]
 
     def missing(
-        targets: list[list[tuple[int, Box4]]], named: list[tuple[int, str, int]], what: str
+        targets: list[list[tuple[str, Box4]]], named: list[tuple[str, str, int]], what: str
     ) -> None:
         """Report a cite in no zone of a target, and a target with no cite in any of its zones.
 
@@ -302,7 +379,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
             if place.kind != "part" or place.ref.part is None:
                 continue
             key = (place.ref.device, place.ref.part)
-            what = f"{place.name} on sheet {plan.number}"
+            what = f"{place.name} on sheet {plan.label}"
             texts = [r.text for r in place.refs]
             # With no block set aside, a part reads "(not drawn)" only for a wired part that no
             # sheet draws: the part that moves it, or a part that it moves.
@@ -350,7 +427,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
             # Each name on the other side of a shared point, drawn at the marks of its arrows.
             groups = [
                 [
-                    (p.number, (m.x, m.y, 0.0, 0.0))
+                    (p.label, (m.x, m.y, 0.0, 0.0))
                     for m in p.marks
                     if m.kind == ("from" if side == "to" else "to") and m.point in o.arrow.points
                 ]
@@ -362,7 +439,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
             after = [r for r in refs if r.y == label.y and r.x > label.x and r.point == label.point]
             if not targets and not after:
                 continue
-            what = f"the name {label.text!r} on sheet {plan.number}"
+            what = f"the name {label.text!r} on sheet {plan.label}"
             if len(after) != 1:
                 found.append(f"{what} has {len(after)} labels of references after it")
                 continue
@@ -370,3 +447,337 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 found.append(f"{what} reads (not drawn) with no block set aside")
             missing(targets, cites(after[0].text), what)
     return found
+
+
+# ── Rows taller than a page (decisions #156) ──────────────────────────
+
+
+def taller_than_a_page(built: BuiltProject, file: str, line: int, style: Style = STYLE) -> bool:
+    """Say whether what the layout set aside at *file*:*line* is taller than a page.
+
+    A `row-not-drawn` error points at a row whose header is too tall. A
+    `block-too-tall` error points at a block whose sources, with the first
+    load below them, are too tall, or at the first item of a block that a
+    page break makes. This measures each one at the top of a page, with no
+    more around it than a page break leaves:
+
+    - A row goes on from the lines of the row that it is in, or under the
+      block that it is the first item of. Its body moves to a block on
+      another sheet, so the row ends at arrows below its header.
+    - A block keeps its sources and the load that its body starts with.
+    - A load goes on from the lines of the row that it is in.
+
+    That block goes on a sheet of its own. The sheet's other blocks, and
+    the block that held the item, go on another sheet, so every name from
+    them reaches it by an arrow. The measurement lays this package out with
+    `layout()` on pages 100 times as tall, so it uses none of the layout's
+    page height. The item is too tall when the lowest shape of its sheet
+    outside the border falls below `row_clear` above the title band.
+
+    It raises AssertionError when it finds no item at *file*:*line*, and
+    when the tall layout sets a block aside, because then it measured
+    nothing.
+    """
+    from dataclasses import replace
+
+    from ferrule.ladder import draw_sheet
+    from ferrule.layout import layout
+
+    found = _item_at(built, file, line)
+    assert found is not None, f"no block, row or load starts at {file}:{line}"
+    sheet, k, chain = found
+    node = chain[-1]
+    later: list[BuiltPower] = []
+    ret = next((p.ret for p in reversed(chain) if isinstance(p, BuiltPower) and p.ret), None)
+    match node:
+        case BuiltRow() if node.body:
+            # The body goes on from the points of the lines that leave the header, so the row
+            # ends at arrows below its header.
+            names = _names(row_ends(built, sheet)[id(node)])
+            later.append(BuiltPower(names, ret, node.body, None, node.file, node.line))
+            piece: BuiltPower | BuiltRow | BuiltEnd = replace(node, body=(), points=names)
+        case BuiltPower():
+            first = node.body[:1] if node.body and isinstance(node.body[0], BuiltEnd) else ()
+            piece = replace(node, body=first)
+        case _:
+            piece = node
+    child: BuiltPower | BuiltRow | BuiltEnd = node
+    for parent in reversed(chain[:-1]):
+        if isinstance(parent, BuiltRow):
+            names = _names(row_ends(built, sheet)[id(parent)])
+            piece = BuiltPower(names, ret, (piece,), None, node.file, node.line)
+            break
+        assert isinstance(parent, BuiltPower)
+        if parent.body[0] is child:
+            piece = replace(parent, body=(piece,))
+            child = parent
+            continue
+        piece = replace(parent, sources=_again(built, parent.sources), body=(piece,))
+        break
+    assert isinstance(piece, BuiltPower)
+    # Give the moved blocks sheet numbers that no sheet of the package uses.
+    free = max(s.number for s in built.sheets) + 1
+    alone = replace(sheet, number=free + 1, blocks=(piece,))
+    moved = [
+        replace(sheet, number=n, blocks=blocks)
+        for n, blocks in (
+            (sheet.number, sheet.blocks[:k]),
+            (free + 2, (*later, *sheet.blocks[k:])),
+        )
+        if blocks
+    ]
+    others = [s for s in built.sheets if s is not sheet]
+    apart = replace(built, sheets=(*others, *moved, alone))
+    tall = replace(style, page_height=style.page_height * 100)
+    placed = layout(apart, tall)
+    assert not placed.findings, [f.concise() for f in placed.findings]
+    plan = next(p for p in placed.sheets if p.number == alone.number)
+    assert plan.parts or plan.wires, f"the tall layout draws nothing of {file}:{line}"
+    lowest = max(_ys(shape, tall)[1] for shape in _flat(draw_sheet(apart, plan, tall).items))
+    inner = style.margin + style.zone_band
+    bottom = style.page_height - inner - style.title_height - style.row_clear
+    return lowest > bottom + EPS
+
+
+def _names(points: tuple[str | None, ...]) -> tuple[BuiltPointRef, ...]:
+    """Return a name with no text for each point that a line leaves a header on."""
+    return tuple(BuiltPointRef(None, (p,) if p else ()) for p in points)
+
+
+def _again(built: BuiltProject, sources: tuple[BuiltItem, ...]) -> tuple[BuiltItem, ...]:
+    """Return *sources* with each part, other than a supply's output, put back by its points.
+
+    A page break leaves a part on the page before, so the next page goes
+    on from the points where the part's lines leave it.
+    """
+    rails = {p.id for p in built.points if p.origin == "rail" and p.name}
+    out: list[BuiltItem] = []
+    for source in sources:
+        places = (
+            [source]
+            if isinstance(source, BuiltPartRef)
+            else list(source.places)
+            if isinstance(source, BuiltLines)
+            else []
+        )
+        if not places:
+            out.append(source)
+            continue
+        for place in places:
+            pins = place.pins or ((),)
+            first = pins[0][0] if pins[0] and len(pins[0]) == 1 else None
+            if first is not None and first.point in rails:
+                out.append(place)
+                continue
+            out += [BuiltPointRef(None, (p[-1].point,) if p and p[-1].point else ()) for p in pins]
+    return tuple(out)
+
+
+def _flat(items: tuple[Item, ...]) -> list[Shape]:
+    """Return every shape of *items*, at any depth of their groups, except the border's."""
+    found: list[Shape] = []
+    for item in items:
+        if isinstance(item, Group):
+            found += [] if item.classes == ("border",) else _shapes(item)
+        else:
+            found.append(item)
+    return found
+
+
+def _item_at(
+    built: BuiltProject, file: str, line: int
+) -> tuple[BuiltSheet, int, list[BuiltPower | BuiltRow | BuiltEnd]] | None:
+    """Return the sheet, the index of the top-level block, and the path to the item at *file*:*line*.
+
+    The path runs from the top-level block down to the first block, row or
+    load that starts at *file*:*line*. The result is None when none does.
+    """
+
+    def visit(
+        item: BuiltPower | BuiltRow | BuiltEnd,
+    ) -> list[BuiltPower | BuiltRow | BuiltEnd] | None:
+        if (item.file, item.line) == (file, line):
+            return [item]
+        if isinstance(item, BuiltEnd):
+            return None
+        for child in item.body:
+            path = visit(child)
+            if path is not None:
+                return [item, *path]
+        return None
+
+    for sheet in built.sheets:
+        for k, block in enumerate(sheet.blocks):
+            path = visit(block)
+            if path is not None:
+                return sheet, k, path
+    return None
+
+
+def _shapes(group: Group) -> list[Shape]:
+    """Return every shape inside *group*, at any depth."""
+    found: list[Shape] = []
+    for item in group.items:
+        if isinstance(item, Group):
+            found += _shapes(item)
+        else:
+            found.append(item)
+    return found
+
+
+# ── Wires that a page break splits (decisions #156) ───────────────────
+
+
+def split_wire_problems(built: BuiltProject, placements: Placements) -> list[str]:
+    """Return a line for each wire that is not drawn whole on each page.
+
+    The lines of a wire on one page must be one piece, as on any sheet. A
+    page break splits a wire when the sheet on one page joins its two pins
+    by lines of its point, and no page of the sheet draws both pins. The
+    sheet on one page is the layout on pages 100 times as tall, where no
+    sheet needs another page. A wire whose pins only a name joins, such as
+    the name of an `as` point inside a header, is not split by a break. A
+    wire that two pages of a sheet draw lines of is split too. On each page
+    of the sheet that draws a pin or a line of a split wire, the wire must
+    reach the arrow of the break: an arrow to or from another page whose
+    point is the wire's point. It may reach the arrow along other lines of
+    that point, such as a rail that runs down from the arrow, or the line
+    from a pin to the arrow on the page where the row breaks. A wire that
+    reaches no such arrow ends in the air.
+    """
+    from dataclasses import replace
+
+    from ferrule.layout import layout
+
+    tall = replace(STYLE, page_height=STYLE.page_height * 100)
+    one = {plan.number: plan for plan in layout(built, tall).sheets}
+    by_sheet: dict[int, list[SheetPlan]] = {}
+    for plan in placements.sheets:
+        by_sheet.setdefault(plan.number, []).append(plan)
+    found: list[str] = []
+    for number, plans in by_sheet.items():
+        drawn = [_wire_lines(plan) for plan in plans]
+        pins = [_pin_places(built, plan) for plan in plans]
+        whole_sheet = one.get(number)
+        whole_pins = _pin_places(built, whole_sheet) if whole_sheet is not None else {}
+        for wire in built.wires:
+            ends = (wire.start, wire.end)
+            holding = [k for k, places in enumerate(pins) if any(e in places for e in ends)]
+            lined = [k for k, lines in enumerate(drawn) if wire.id in lines]
+            whole = any(all(e in places for e in ends) for places in pins)
+            joined = whole_sheet is not None and _joined(
+                whole_sheet,
+                whole_pins.get(wire.start, []),
+                whole_pins.get(wire.end, []),
+                wire.point,
+            )
+            split = (joined and len(holding) > 1 and not whole) or len(lined) > 1
+            for k, plan in enumerate(plans):
+                lines = drawn[k].get(wire.id, [])
+                if lines and not _one_piece(lines):
+                    found.append(f"{wire.id} is drawn in more than one piece on sheet {plan.label}")
+                    continue
+                if not split or (k not in holding and k not in lined):
+                    continue
+                starts = lines + [((x, y),) for e in ends for x, y in pins[k].get(e, [])]
+                if not _reaches_arrow(plan, starts, wire.point):
+                    found.append(
+                        f"{wire.id} goes on over another page, and on sheet {plan.label}"
+                        " it reaches no arrow of its point"
+                    )
+    return found
+
+
+def _joined(plan: SheetPlan, starts: list[Place], ends: list[Place], point: str) -> bool:
+    """Say whether lines of *point* on *plan* join a place of *starts* to a place of *ends*."""
+    if not starts or not ends:
+        return False
+    lines = [place.points for place in plan.wires if place.point == point]
+    goals = [(p,) for p in ends]
+    reached: list[tuple[Place, ...]] = [(p,) for p in starts]
+    todo = list(reached)
+    while todo:
+        line = todo.pop()
+        if any(_touches(line, goal) for goal in goals):
+            return True
+        for other in lines:
+            if other not in reached and _touches(line, other):
+                reached.append(other)
+                todo.append(other)
+    return False
+
+
+def _wire_lines(plan: SheetPlan) -> dict[str, list[tuple[Place, ...]]]:
+    """Return the lines of each wire that *plan* draws, by the wire's id."""
+    drawn: dict[str, list[tuple[Place, ...]]] = {}
+    for place in plan.wires:
+        if place.wire is not None:
+            drawn.setdefault(place.wire, []).append(place.points)
+    return drawn
+
+
+def _pin_places(built: BuiltProject, plan: SheetPlan) -> dict[str, list[Place]]:
+    """Return where *plan* draws each pin of a part, such as "FU1:2T1", from the symbols."""
+    ends = loads(built)
+    found: dict[str, list[Place]] = {}
+    for part in plan.parts:
+        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+        placed = symbols.place(sym, part.x, part.ys[0])
+        names: dict[tuple[str, int], str] = {}
+        returns: list[str] = []
+        for i, line in enumerate(part.ref.pins):
+            if not line:
+                continue
+            names["in", i] = line[0].pin
+            if id(part.ref) in ends:
+                returns += [pin.pin for pin in line[1:] if pin.pin not in returns]
+            else:
+                names["out", i] = line[-1].pin
+        for j, pin in enumerate(returns):
+            names["out", j] = pin
+        for p in placed.pins:
+            name = names.get((p.name, p.line))
+            if name is not None:
+                found.setdefault(name, []).append((p.x, p.y))
+    return found
+
+
+def _touches(a: tuple[Place, ...], b: tuple[Place, ...]) -> bool:
+    """Say whether an end of one line lies on the other line. Every piece is level or upright."""
+
+    def on(p: Place, line: tuple[Place, ...]) -> bool:
+        if len(line) == 1:
+            return abs(p[0] - line[0][0]) < EPS and abs(p[1] - line[0][1]) < EPS
+        return any(on_straight(p, s, e) for s, e in pairwise(line))
+
+    return any(on(p, b) for p in (a[0], a[-1])) or any(on(p, a) for p in (b[0], b[-1]))
+
+
+def _one_piece(lines: list[tuple[Place, ...]]) -> bool:
+    """Say whether *lines* join into one piece."""
+    reached, todo = {0}, [0]
+    while todo:
+        i = todo.pop()
+        for j, line in enumerate(lines):
+            if j not in reached and _touches(lines[i], line):
+                reached.add(j)
+                todo.append(j)
+    return len(reached) == len(lines)
+
+
+def _reaches_arrow(plan: SheetPlan, lines: list[tuple[Place, ...]], point: str | None) -> bool:
+    """Say whether *lines* reach an arrow of *point* on *plan*, along lines of that point."""
+    arrows = [((m.x, m.y),) for m in plan.marks if m.kind in ("from", "to") and m.point == point]
+    if point is None or not arrows:
+        return False
+    others = [place.points for place in plan.wires if place.point == point]
+    reached, todo = list(lines), list(lines)
+    while todo:
+        line = todo.pop()
+        if any(_touches(line, arrow) for arrow in arrows):
+            return True
+        for other in others:
+            if other not in reached and _touches(line, other):
+                reached.append(other)
+                todo.append(other)
+    return False

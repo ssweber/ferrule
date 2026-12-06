@@ -7,7 +7,11 @@ drawings of `pinned_shapes.py`, and drawings that Hypothesis composes from
 the grammar in `random_shapes.py`. When the layout would draw a short, it
 sets a block of the sheet aside (decisions #154). `check()` fails on any
 block that is set aside, so that an outline never hides a bug in the layout
-from these tests. `oracle.py` compares each sheet with the points that
+from these tests. It fails as well on a row taller than a sheet, which the
+layout sets aside too (decisions #156). A sheet whose rows do not fit goes
+on over extra pages, and `check()` checks each page, and that nothing on
+it reaches above the frame or into the title band. `oracle.py` compares
+each sheet with the points that
 the built project has the pins on. A drawing with an error finding must
 still lay out with no short, no false join and no false line, so that the
 user sees the findings on the sheet.
@@ -33,6 +37,7 @@ from pinned_shapes import PINNED
 from random_shapes import drawings
 
 import ferrule
+from ferrule.ladder import draw_sheet
 from ferrule.layout import SheetPlan, layout
 
 RAILS = """\
@@ -630,23 +635,46 @@ def check(path: Path) -> None:
     # A drawing with an error finding must still lay out with no short, so that the user sees
     # the findings on the sheet. Its lines may end in the air where the build left a pin open.
     placements = layout(built)
-    if placements.findings:
-        # The message of each finding holds the `Short`, `Cycle` or `NoPlace` of the layout.
-        raise SetAside("\n".join(found.concise() for found in placements.findings))
+    # A row whose header is taller than a page cannot be drawn, nor a block whose sources and
+    # first load are (decisions #156). The oracle measures each one on a tall page of its own,
+    # so a `row-not-drawn` or a `block-too-tall` passes only when it agrees. Every other
+    # finding of the layout fails: its message holds the `Short`, `Cycle` or `NoPlace`.
+    wrong = [
+        found
+        for found in placements.findings
+        if found.code not in ("row-not-drawn", "block-too-tall")
+        or not oracle.taller_than_a_page(built, found.where.file, found.where.line)
+    ]
+    if wrong:
+        raise SetAside("\n".join(found.concise() for found in wrong))
+    # The pages of each sheet print as n, n.1, n.2 and so on, in order, and no label repeats.
+    labels = [plan.label for plan in placements.sheets]
+    assert len(set(labels)) == len(labels), labels
+    for plan in placements.sheets:
+        assert plan.label == (f"{plan.number}.{plan.extra}" if plan.extra else str(plan.number))
+    for one, two in itertools.pairwise(placements.sheets):
+        if two.number == one.number:
+            assert two.extra == one.extra + 1, (one.label, two.label)
+        else:
+            assert two.extra == 0, two.label
     probe = (built, placements)
     ladder.test_the_sheet_never_draws_a_short(probe)
     clean = not any(f.level == "error" for f in built.findings)
     for plan in placements.sheets:
         # With an error finding, the build leaves some pins open, and no line reaches them.
         found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
-        assert found == [], plan.number
-        assert false_lines(plan) == [], plan.number
+        assert found == [], plan.label
+        assert false_lines(plan) == [], plan.label
+        assert oracle.outside_frame(draw_sheet(built, plan)) == [], plan.label
     assert oracle.reference_problems(built, placements) == []
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
     ladder.test_no_dot_sits_on_a_pin(probe)
-    for wire, lines in ladder.pieces(built).items():
-        if not ladder.one_piece(lines):
-            raise Pieces(f"{wire} is drawn in more than one piece")
+    # A page break can leave a wire on two pages of one sheet, such as the wire from a fuse to
+    # the first row after the break (decisions #156). Each page then draws one piece, which
+    # reaches the arrow of the break.
+    split = oracle.split_wire_problems(built, placements)
+    if split:
+        raise Pieces("\n".join(split))
     if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)

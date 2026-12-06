@@ -64,12 +64,14 @@ from ferrule.xref import XRef
 _Key = tuple[str, str | None, int]
 
 
-def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE) -> Scene:
+def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: int = 0) -> Scene:
     """Return the scene of sheet *number* of *built*: its border, its zone grid and its rows.
 
-    Raise KeyError when *built* has no sheet with that number.
+    *extra* picks an extra page that the sheet's rows go on to: 1 for
+    sheet 4.1 (decisions #156). Raise KeyError when *built* has no such
+    sheet.
     """
-    return draw_sheet(built, layout(built, style).sheet(number), style)
+    return draw_sheet(built, layout(built, style).sheet(number, extra), style)
 
 
 def draw_sheet(built: BuiltProject, plan: SheetPlan, style: Style = STYLE) -> Scene:
@@ -165,6 +167,10 @@ class _Draw:
         base = top + st.title_height / 2 + st.types["title"].size / 3
         caption = top + st.types["caption"].size + st.caption_gap
         inset = st.title_inset
+        title = self.plan.title or ""
+        if self.plan.extra:
+            # An extra page of a sheet goes on from the sheet before it (decisions #156).
+            title = f"{title} (continued)".lstrip()
         return [
             Line(left, top, right, top, "outline"),
             Line(split1, top, split1, bottom, "grid"),
@@ -172,9 +178,9 @@ class _Draw:
             Text(left + inset, caption, "PROJECT", "caption"),
             Text(left + inset, base, self.built.project, "title"),
             Text(split1 + inset, caption, "TITLE", "caption"),
-            Text(split1 + inset, base, self.plan.title or "", "title"),
+            Text(split1 + inset, base, title, "title"),
             Text(split2 + inset, caption, "SHEET", "caption"),
-            Text(split2 + inset, base, f"Sheet {self.plan.number}", "title"),
+            Text(split2 + inset, base, f"Sheet {self.plan.label}", "title"),
         ]
 
     # ── Wires and points ───────────────────────────────────────────────

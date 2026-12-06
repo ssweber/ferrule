@@ -347,12 +347,15 @@ def test_the_widest_line_of_references_fits_between_two_parts_of_a_row() -> None
     # A part in the middle of a row has no room of its own for its references. Its lines
     # stand in the middle of the symbol, so two neighbours share the pitch between them: the
     # narrowest symbol of a part and a lead (decisions #155). The widest line names a sheet
-    # of two digits and starts with a small contact.
-    from ferrule import symbols, xref
+    # of four digits, such as 9999 or the extra page 999.9 (decisions #156), and starts with a
+    # small contact. Each digit of those sheets is the widest digit.
+    from ferrule import fonts, symbols, xref
     from ferrule.style import STYLE
 
     narrowest = min(symbols.symbol(name).width for name in symbols.NAMES if name != "terminal")
-    line = xref.line_width(xref.widest(range(1, 100)))
+    digit = max("0123456789", key=lambda d: fonts.text_width(d, "xref", STYLE))
+    sheets = [digit * 4] + [digit * k + "." + digit * (4 - k) for k in (1, 2, 3)]
+    line = xref.line_width(xref.widest(sheets))
     assert line + STYLE.text_gap <= STYLE.lead + narrowest
 
 

@@ -83,23 +83,32 @@ bug in ferrule (decisions #140, #143, #151). The layout then sets a block
 of the sheet aside and places the sheet without it (decisions #154). The
 sheet shows a dashed outline with a note in the block's place, and
 `Placements.findings` holds a `block-not-drawn` error for the block.
+
+Before it places a sheet, the layout asks `ferrule.pages` whether the
+sheet's rows fit above the title band. A sheet whose rows do not fit goes on
+over extra pages, numbered 4.1, 4.2 and so on, and each page is placed as a
+sheet of its own (decisions #156). A row whose header alone is taller than
+a page is set aside on a page of its own, with a `row-not-drawn` error. A
+block whose sources, with the first load below them, are taller than a
+page is set aside the same way, with a `block-too-tall` error.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, assert_never
 
-from ferrule import fonts, symbols, xref
+from ferrule import fonts, pages, symbols, xref
 from ferrule.board import Board, Line, Short
 from ferrule.built import (
     BuiltEnd,
     BuiltPartRef,
     BuiltPinAt,
+    BuiltPointRef,
     BuiltPower,
     BuiltProject,
     BuiltRow,
@@ -234,6 +243,14 @@ class AsidePlace:
     is the dashed outline, and `labels` are the lines of the note inside
     it. `why` is the name and the message of the error that the layout
     raised with the block on the sheet.
+
+    `code` is "block-not-drawn" for a block that a bug in the layout
+    stops. It is "row-not-drawn" for a block that holds a row taller than
+    a sheet, which no page can hold (decisions #156). `file`, `line` and
+    `last` then say where that row is. It is "block-too-tall" for a block
+    whose sources, with the first load below them, are taller than a
+    sheet. `file`, `line` and `last` then say where that block is. A block
+    that a page break makes starts at its first item.
     """
 
     file: str
@@ -242,11 +259,17 @@ class AsidePlace:
     box: Box
     labels: tuple[LabelPlace, ...]
     why: str
+    code: Literal["block-not-drawn", "row-not-drawn", "block-too-tall"] = "block-not-drawn"
 
 
 @dataclass(frozen=True)
 class SheetPlan:
-    """The placements of one sheet, each list in drawing order."""
+    """The placements of one sheet, each list in drawing order.
+
+    `number` is the number of the built sheet. `extra` is 0 for the sheet
+    itself, and k for the k-th extra page that its rows go on to, which
+    prints as 4.k (decisions #156).
+    """
 
     number: int
     title: str | None
@@ -256,27 +279,39 @@ class SheetPlan:
     labels: tuple[LabelPlace, ...]
     brackets: tuple[BracketPlace, ...] = ()
     asides: tuple[AsidePlace, ...] = ()
+    extra: int = 0
+
+    @property
+    def label(self) -> str:
+        """The sheet's number as it prints, such as "4" or "4.1"."""
+        return pages.label(self.number, self.extra)
 
 
 @dataclass(frozen=True)
 class Placements:
     """The placements of every ladder sheet of a built project, in source order.
 
-    `findings` holds a `block-not-drawn` error for each block that the
-    layout set aside, in the order of the sheets. A frame of such a finding
-    has no source line yet. `carets.place()` fills it in, as the build does
-    for its own findings.
+    An extra page of a sheet comes right after the sheet. `findings` holds
+    an error for each block that the layout set aside, in the order of the
+    sheets: `block-not-drawn` for a bug in the layout, `row-not-drawn` for a
+    row taller than a sheet, and `block-too-tall` for a block whose sources
+    and first load are taller than a sheet. A frame of such a finding has no source
+    line yet. `carets.place()` fills it in, as the build does for its own
+    findings.
     """
 
     sheets: tuple[SheetPlan, ...]
     findings: tuple[Finding, ...] = ()
 
-    def sheet(self, number: int) -> SheetPlan:
-        """Return the placements of sheet *number*. Raise KeyError when there is no such sheet."""
+    def sheet(self, number: int, extra: int = 0) -> SheetPlan:
+        """Return the placements of sheet *number*, or of its extra page *extra*.
+
+        Raise KeyError when there is no such sheet.
+        """
         for plan in self.sheets:
-            if plan.number == number:
+            if (plan.number, plan.extra) == (number, extra):
                 return plan
-        raise KeyError(number)
+        raise KeyError(pages.label(number, extra))
 
 
 # Where a user reports a block that the layout set aside.
@@ -286,29 +321,131 @@ ISSUES = "https://github.com/ssweber/ferrule/issues"
 def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
     """Return where each part, wire, mark and label of every sheet of *built* goes.
 
-    When a bug in the layout stops a sheet, the layout sets one or more of
-    the sheet's blocks aside and places the rest (decisions #154). Each
-    sheet then gets its cross-references (decisions #155).
+    A sheet whose rows do not fit above its title band goes on over extra
+    pages (decisions #156). When a bug in the layout stops a page, the
+    layout sets one or more of its blocks aside and places the rest
+    (decisions #154). Each page then gets its cross-references (decisions
+    #155).
     """
     room = _room(built, style)
-    sheets = _refer(tuple(_sheet(built, sheet, style, room) for sheet in built.sheets), room, style)
-    findings = tuple(
-        finding(
-            "block-not-drawn",
+    # A block that a page break makes starts from points that no block of the file starts
+    # from. A row that `as` names on one of those points then ends at arrows, which need room.
+    # So the pages are decided again, with room for those arrows, until no break makes a block
+    # from a point that the pages before did not leave room for.
+    stated = _started(b for sheet in built.sheets for b in sheet.blocks)
+    starts: frozenset[str] = frozenset()
+    while True:
+        paged = [
+            page for sheet in built.sheets for page in _pages(built, sheet, style, room, starts)
+        ]
+        made = _started(b for page in paged for b in page.sheet.blocks) - stated
+        if made <= starts:
+            break
+        starts |= made
+    package = [page.sheet for page in paged]
+    ends: list[xref.End] = []
+    for page in paged:
+        found = rungs(built, page.sheet, package=package)
+        ends += [end for label in found.labels if (end := _end(found, label)) is not None]
+    room = replace(room, ends=ends, wide=xref.widest((page.label for page in paged), style))
+    # The wires that the earlier pages of each sheet draw, by the sheet's number.
+    drawn: dict[int, frozenset[str]] = {}
+    placed: list[SheetPlan] = []
+    for page in paged:
+        before = drawn.get(page.sheet.number, frozenset())
+        plan = _sheet(built, page, style, room, package, before)
+        drawn[page.sheet.number] = before | {w.wire for w in plan.wires if w.wire is not None}
+        placed.append(plan)
+    sheets = _refer(tuple(placed), room, style)
+    return Placements(
+        sheets, tuple(_finding(plan, aside) for plan in sheets for aside in plan.asides)
+    )
+
+
+def _finding(plan: SheetPlan, aside: AsidePlace) -> Finding:
+    """Return the error for a block that *plan* sets aside."""
+    if aside.code == "row-not-drawn":
+        return finding(
+            "row-not-drawn",
             Where(aside.file, aside.line),
             problem=(
-                f"ferrule could not draw this block, so sheet {plan.number} shows a dashed"
-                f" outline in its place ({aside.why})"
+                f"this row is taller than a sheet, so sheet {plan.label} shows a dashed outline"
+                " in place of its block"
+            ),
+            hint="split the row into shorter rows, so that each one fits on a sheet",
+        )
+    if aside.code == "block-too-tall":
+        return finding(
+            "block-too-tall",
+            Where(aside.file, aside.line),
+            problem=(
+                "the sources of this block, with the first load below them, are taller than"
+                f" a sheet, so sheet {plan.label} shows a dashed outline in place of the block"
             ),
             hint=(
-                "nothing in your file is wrong. This is a bug in ferrule."
-                f" Report it at {ISSUES} and attach this file"
+                "split the sources, or the load below them, into several power() blocks,"
+                " so that each one fits on a sheet"
             ),
         )
-        for plan in sheets
-        for aside in plan.asides
+    return finding(
+        "block-not-drawn",
+        Where(aside.file, aside.line),
+        problem=(
+            f"ferrule could not draw this block, so sheet {plan.label} shows a dashed"
+            f" outline in its place ({aside.why})"
+        ),
+        hint=(
+            "nothing in your file is wrong. This is a bug in ferrule."
+            f" Report it at {ISSUES} and attach this file"
+        ),
     )
-    return Placements(sheets, findings)
+
+
+def _limit(style: Style) -> float:
+    """Return the lowest y that a sheet may print at: `row_clear` above the title band."""
+    st = style
+    return st.page_height - st.margin - st.zone_band - st.title_height - st.row_clear
+
+
+def _pages(
+    built: BuiltProject, sheet: BuiltSheet, style: Style, room: _Room, starts: frozenset[str]
+) -> list[pages.Page]:
+    """Return the pages of *sheet*: the sheet itself, then each extra page (decisions #156).
+
+    A page fits when the lowest thing that its blocks print stays above
+    `_limit()`. The ys alone say so, and the cross-references change no y,
+    so the pages are decided before any x is placed. A block may start
+    from each point of *starts* on some page, so a row that `as` names on
+    one of them gets room for its arrows.
+    """
+    others = [s for s in built.sheets if s is not sheet]
+    limit = _limit(style)
+    stubs = tuple(
+        BuiltPower((BuiltPointRef(None, (point,)),), None, (), None, sheet.file, sheet.line)
+        for point in sorted(starts)
+    )
+
+    def fits(blocks: Sequence[BuiltPower], rest: Sequence[BuiltPower]) -> bool:
+        page = replace(sheet, blocks=tuple(blocks))
+        package = [*others, replace(sheet, blocks=(*blocks, *rest, *stubs))]
+        _, spans = _tracks(_reserve(rungs(built, page, package=package), room), style)
+        return not spans or spans[-1][1] <= limit
+
+    return pages.pages(built, sheet, fits)
+
+
+def _started(blocks: Iterable[BuiltPower | BuiltRow | BuiltEnd]) -> frozenset[str]:
+    """Return each point that a block in *blocks*, or a block inside one, starts from by name."""
+    found: set[str] = set()
+    for item in blocks:
+        if isinstance(item, BuiltEnd):
+            continue
+        if isinstance(item, BuiltPower):
+            for source in item.sources:
+                if isinstance(source, BuiltPointRef):
+                    found.update(source.points)
+        found |= _started(item.body)
+    return frozenset(found)
 
 
 # ── Cross-references (ferrule.xref, decisions #155) ───────────────────
@@ -319,9 +456,11 @@ class _Room:
     """What the rows of the whole package name, which the cross-references leave room for.
 
     `named` holds, for each part, whether each place where a row names it
-    is NC, in the order of the sheets. `ends` holds the name at each arrow
-    that the rows make. `wide` is the width of the widest reference.
-    Each comes from the rung trees of every sheet with no block set aside.
+    is NC, in the order of the sheets. It comes from the rung trees of
+    every sheet with no block set aside. `ends` holds the name at each
+    arrow that the rows of the pages make, and `wide` is the width of the
+    widest reference to a page. Both are known once the sheets are broken
+    into pages. No y depends on them.
     """
 
     moves: xref.Moves
@@ -331,17 +470,19 @@ class _Room:
 
 
 def _room(built: BuiltProject, style: Style) -> _Room:
-    """Return what the cross-references of *built* leave room for."""
+    """Return how many cross-references each part of *built* leaves room for.
+
+    `ends` is empty, and `wide` is the width of the widest reference to a
+    sheet of *built*. `layout()` replaces both once it knows the pages.
+    """
     named: dict[xref.Key, list[bool]] = {}
-    ends: list[xref.End] = []
     for sheet in built.sheets:
         found = rungs(built, sheet)
         for glyph in found.glyphs:
             if glyph.kind == "part" and glyph.ref is not None and glyph.ref.part is not None:
                 named.setdefault((glyph.ref.device, glyph.ref.part), []).append(glyph.ref.nc)
-        ends += [end for label in found.labels if (end := _end(found, label)) is not None]
-    wide = xref.widest((sheet.number for sheet in built.sheets), style)
-    return _Room(xref.Moves(built), named, ends, wide)
+    wide = xref.widest((str(sheet.number) for sheet in built.sheets), style)
+    return _Room(xref.Moves(built), named, [], wide)
 
 
 def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
@@ -391,7 +532,7 @@ def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[Sh
         for place in plan.parts:
             if place.kind == "part" and place.ref.part is not None:
                 box = place.box
-                spot = xref.Spot(plan.number, box.x + box.w / 2, box.y + box.h / 2)
+                spot = xref.Spot(plan.label, box.x + box.w / 2, box.y + box.h / 2)
                 drawn.setdefault((place.ref.device, place.ref.part), []).append(
                     (spot, place.ref.nc)
                 )
@@ -495,7 +636,8 @@ def _tracks(
     in source order: the y of the highest and of the lowest thing that the
     block prints. A block that is set aside has an entry too, for its
     outline. The outline is as tall as *room* says for the block's index,
-    and at least as tall as its note.
+    and at least as tall as its note. It stops at `_limit()`, above the
+    title band, unless its note needs more room.
 
     The bands go down the sheet in the order that the walk made them. A
     block on the sheet's top level goes `block_gap` below what is placed,
@@ -531,6 +673,8 @@ def _tracks(
                         bottoms.append(floor)
                     top = max(next_y, floor + st.block_gap)
                     asked = room.get(asides[i], 0.0) if room is not None else 0.0
+                    # An outline stops above the title band, even for a block taller than a sheet.
+                    asked = min(asked, _limit(st) - top)
                     ys[band.tracks[0]] = top
                     tops.append(top)
                     floor = next_y = top + max(asked, _aside_height(st))
@@ -1856,8 +2000,15 @@ def _return_x(reach: float, end_gap: float, style: Style) -> float:
 _BUGS = (Short, Cycle, NoPlace)
 
 
-def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style, refs: _Room) -> SheetPlan:
-    """Lay out one sheet, without the blocks that a bug in the layout stops (decisions #154).
+def _sheet(
+    built: BuiltProject,
+    page: pages.Page,
+    style: Style,
+    refs: _Room,
+    package: Sequence[BuiltSheet] | None = None,
+    before: frozenset[str] = frozenset(),
+) -> SheetPlan:
+    """Lay out one page, without the blocks that a bug in the layout stops (decisions #154).
 
     When the whole sheet lays out, that is the result. Otherwise the blocks
     are added one at a time, in source order. A block is set aside when the
@@ -1869,65 +2020,113 @@ def _sheet(built: BuiltProject, sheet: BuiltSheet, style: Style, refs: _Room) ->
     `_tracks()` raises none of these errors, so it returns the ys of the
     whole sheet also when the sheet does not lay out. The outline of a
     block is as tall as the block is at those ys.
+
+    *page* is one page of a sheet (decisions #156). A block of the page
+    that holds a row taller than a sheet (`Page.tall`) is set aside from
+    the start. *package* holds the pages of every sheet, and *before* the
+    wires that the earlier pages of the same sheet draw.
     """
+    sheet = page.sheet
+    why = {k: _TALL if isinstance(item, BuiltRow) else _TALL_BLOCK for k, item in page.tall}
+
+    def heights() -> dict[int, float]:
+        _, spans = _tracks(_reserve(rungs(built, sheet, package=package), refs), style)
+        return {k: bottom - top for k, (top, bottom) in enumerate(spans)}
+
+    room = heights() if why else {}
     try:
-        return _plan(built, sheet, style, refs, {}, {})
+        return _plan(built, page, style, refs, why, room, package, before)
     except _BUGS:
         pass
-    _, spans = _tracks(_reserve(rungs(built, sheet), refs), style)
-    room = {k: bottom - top for k, (top, bottom) in enumerate(spans)}
-    why: dict[int, str] = {}
+    room = room or heights()
     plan: SheetPlan | None = None
     for k in range(len(sheet.blocks)):
-        upto = replace(sheet, blocks=sheet.blocks[: k + 1])
+        upto = replace(page, sheet=replace(sheet, blocks=sheet.blocks[: k + 1]))
         try:
-            plan = _plan(built, upto, style, refs, why, room)
+            plan = _plan(built, upto, style, refs, why, room, package, before)
         except _BUGS as error:
             why[k] = f"{type(error).__name__}: {error}"
             plan = None
     # The last sheet of the loop is the whole sheet, unless its last block was set aside.
-    return plan if plan is not None else _plan(built, sheet, style, refs, why, room)
+    return plan if plan is not None else _plan(built, page, style, refs, why, room, package, before)
+
+
+# Why the layout sets aside a block that holds a row taller than a sheet.
+_TALL = "the row is taller than a sheet"
+# Why the layout sets aside a block whose sources and first load are taller than a sheet.
+_TALL_BLOCK = "the block's sources and first load are taller than a sheet"
 
 
 def _plan(
     built: BuiltProject,
-    sheet: BuiltSheet,
+    page: pages.Page,
     style: Style,
     refs: _Room,
     why: Mapping[int, str],
     room: Mapping[int, float],
+    package: Sequence[BuiltSheet] | None = None,
+    before: frozenset[str] = frozenset(),
 ) -> SheetPlan:
-    """Lay out *sheet* from its rung tree: ys from the tracks, then xs from the constraints.
+    """Lay out *page* from its rung tree: ys from the tracks, then xs from the constraints.
 
     *why* holds the error of each block to set aside, by the block's index,
     and *room* the height of each block's outline. *refs* says how many
     cross-references each part and each arrow's name leaves room for.
     """
-    found = _reserve(rungs(built, sheet, frozenset(why)), refs)
+    sheet = page.sheet
+    tall = dict(page.tall)
+    found = _reserve(rungs(built, sheet, frozenset(why), package, before), refs)
     ys, spans = _tracks(found, style, room)
     asides = tuple(
-        _aside(sheet.blocks[k], spans[k], why[k], style) for k in sorted(k for _, k in found.asides)
+        _aside(sheet.blocks[k], spans[k], why[k], style, tall.get(k))
+        for k in sorted(k for _, k in found.asides)
     )
-    return _draw(found, ys, _Xs(built, found, ys, style, refs.wide), asides)
+    return _draw(found, ys, _Xs(built, found, ys, style, refs.wide), asides, page.extra)
 
 
-def _aside(block: BuiltPower, span: tuple[float, float], why: str, style: Style) -> AsidePlace:
+def _aside(
+    block: BuiltPower,
+    span: tuple[float, float],
+    why: str,
+    style: Style,
+    tall: BuiltPower | BuiltRow | None = None,
+) -> AsidePlace:
     """Return the outline and the note that stand in the place of *block*, between the ys of *span*.
 
     The outline runs from the sheet's left rail to the furthest place of a
-    right rail, whatever the rest of the sheet needs.
+    right rail, whatever the rest of the sheet needs. *tall* is the row
+    taller than a sheet that *block* holds, or None for a block that a bug
+    in the layout stops. The note then names that row.
     """
     st = style
     top, bottom = span
     left = st.margin + st.zone_band + st.rail_inset
     right = st.page_width - st.margin - st.zone_band - st.right_inset
-    last = _last_line(block)
-    lines = f"{block.line}" if last == block.line else f"{block.line}-{last}"
+    named = tall if tall is not None else block
+    last = _last_line(named)
+    lines = f"{named.line}" if last == named.line else f"{named.line}-{last}"
     size = st.types["note"].size
-    texts = (
-        f"ferrule could not draw the block at {Path(block.file).name}:{lines}.",
-        "This is a bug in ferrule. Report it with this file.",
-    )
+    at = f"{Path(named.file).name}:{lines}"
+    code: Literal["block-not-drawn", "row-not-drawn", "block-too-tall"]
+    if tall is None:
+        code = "block-not-drawn"
+        texts = (
+            f"ferrule could not draw the block at {at}.",
+            "This is a bug in ferrule. Report it with this file.",
+        )
+    elif isinstance(tall, BuiltRow):
+        code = "row-not-drawn"
+        texts = (
+            f"ferrule did not draw the row at {at}, because it is taller than a sheet.",
+            "Split it into shorter rows.",
+        )
+    else:
+        code = "block-too-tall"
+        texts = (
+            f"ferrule did not draw the block at {at}, because its sources and first load"
+            " are taller than a sheet.",
+            "Split them into several power() blocks.",
+        )
     labels = tuple(
         LabelPlace(
             text,
@@ -1939,7 +2138,13 @@ def _aside(block: BuiltPower, span: tuple[float, float], why: str, style: Style)
         for i, text in enumerate(texts)
     )
     return AsidePlace(
-        block.file, block.line, last, Box(left, top, right - left, bottom - top), labels, why
+        named.file,
+        named.line,
+        last,
+        Box(left, top, right - left, bottom - top),
+        labels,
+        why,
+        code,
     )
 
 
@@ -1950,12 +2155,15 @@ def _last_line(item: BuiltPower | BuiltRow | BuiltEnd) -> int:
     return max([item.line, *(_last_line(child) for child in item.body)])
 
 
-def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...] = ()) -> SheetPlan:
+def _draw(
+    found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...] = (), extra: int = 0
+) -> SheetPlan:
     """Return the placements of a sheet from its rung tree, its ys and its xs.
 
     The lines go onto a board in the order that the walk made them, so that
     the sheet's SVG lists them in that order. *asides* are the outlines of
-    the blocks that the layout set aside.
+    the blocks that the layout set aside. *extra* says which page of the
+    sheet this is (`SheetPlan.extra`).
     """
     st = xs.st
     board = Board()
@@ -1992,7 +2200,7 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
             net = found.nets[label.net if label.net is not None else label.nets[0]]
             assert net.top is not None
             x, y = xs.net(net.id), ys[net.top]
-        return _end(found, label, xref.Spot(found.number, x, y))
+        return _end(found, label, xref.Spot(pages.label(found.number, extra), x, y))
 
     for kind, i in found.steps:
         match kind:
@@ -2139,4 +2347,5 @@ def _draw(found: Rungs, ys: list[float], xs: _Xs, asides: tuple[AsidePlace, ...]
         tuple(labels),
         tuple(brackets),
         asides,
+        extra,
     )
