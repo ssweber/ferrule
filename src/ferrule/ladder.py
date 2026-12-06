@@ -20,6 +20,9 @@ draws in the built project as `data` (decisions #136):
 
 The groups carry no state at rest. A live session adds "live" to the
 points and wires that have power, and "on" to the parts that are on.
+
+A block that the layout set aside is a group with the classes ("aside",)
+and no data. It holds a dashed outline and a note (decisions #154).
 """
 
 from __future__ import annotations
@@ -107,6 +110,11 @@ class _Draw:
         notes = [self._label(label) for label in self.plan.labels if label.role == "note"]
         if notes:
             items.append(Group(("notes",), tuple(notes)))
+        for aside in self.plan.asides:
+            box = aside.box
+            outline: list[Shape] = [Rect(box.x, box.y, box.w, box.h, "link")]
+            outline += [self._label(label) for label in aside.labels]
+            items.append(Group(("aside",), tuple(outline)))
         return Scene(st.page_width, st.page_height, tuple(items))
 
     # ── The border ─────────────────────────────────────────────────────

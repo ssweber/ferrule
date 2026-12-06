@@ -11,7 +11,8 @@ short or a false join:
 A line or a pin on no point counts as a point of its own, different from
 every other, except that one line on no point may end on another. A
 refusal is a bug in ferrule, not a mistake in the drawing file, so the
-board raises `Short` and does not report a finding.
+board raises `Short`. The layout then sets the block aside and reports a
+`block-not-drawn` finding (decisions #154).
 
 The board then finds the junction dots and puts a hop in each level line
 where it crosses an upright line. It reads no part of the built project.

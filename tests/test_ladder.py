@@ -294,10 +294,21 @@ ORS = {
 }
 
 
+def whole(built: BuiltProject) -> Placements:
+    """Lay out *built*, and fail when the layout set a block aside.
+
+    Only a bug in the layout sets a block aside (decisions #154), and the
+    sheet then draws nothing of the block for a test to find wrong.
+    """
+    placements = layout(built)
+    assert placements.findings == (), [found.concise() for found in placements.findings]
+    return placements
+
+
 def pieces(built: BuiltProject) -> dict[str, list[tuple[tuple[float, float], ...]]]:
     """Return the lines that the layout of every sheet places for each wire, by its id."""
     found: dict[str, list[tuple[tuple[float, float], ...]]] = {}
-    for plan in layout(built).sheets:
+    for plan in whole(built).sheets:
         for place in plan.wires:
             if place.wire is not None:
                 found.setdefault(place.wire, []).append(place.points)
@@ -690,7 +701,7 @@ def test_the_row_after_a_load_with_more_return_pins_than_lines_goes_below_them(
     tmp_path: Path,
 ) -> None:
     built = build_text(tmp_path, TWO_RETURNS, "panel.py")[1]
-    plan = layout(built).sheets[0]
+    plan = whole(built).sheets[0]
     # H1's second Return pin steps down below its line and ends at a terminal named N2.
     (end,) = [m for m in plan.marks if m.kind == "end"]
     (relay,) = [p for p in plan.parts if p.ref.device == "R1"]
@@ -986,7 +997,7 @@ def probe(
         built = ferrule.build(ferrule.record(source))
     else:
         built = build_text(tmp_path_factory.mktemp("probe"), source, "panel.py")[1]
-    return built, layout(built)
+    return built, whole(built)
 
 
 def sheet_texts(built: BuiltProject, plan: SheetPlan) -> list:
@@ -1180,7 +1191,7 @@ def test_the_layout_draws_a_drawing_that_it_once_drew_wrong_right(
     tmp_path: Path, rows: str
 ) -> None:
     built = build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]
-    probe = (built, layout(built))
+    probe = (built, whole(built))
     test_the_sheet_never_draws_a_short(probe)
     test_each_dot_sits_on_lines_of_its_own_point(probe)
     test_no_line_ends_in_the_air(probe)
@@ -1205,7 +1216,7 @@ def test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(
 
 def test_the_leads_from_one_rail_hop_over_the_rails_beside_it(tumbler: BuiltProject) -> None:
     # On the power sheet, the leads from L1 hop over the rails of L2 and L3.
-    hops = [p for p in layout(tumbler).sheet(2).wires if len(p.points) > 2 and p.wire is not None]
+    hops = [p for p in whole(tumbler).sheet(2).wires if len(p.points) > 2 and p.wire is not None]
     assert hops
 
 
@@ -1214,10 +1225,10 @@ def test_the_rails_of_a_block_stand_in_the_order_of_its_lines_from_the_left(
 ) -> None:
     # Sam ruled on 2026-12-05 that rails keep the familiar order (decisions #147).
     rows = DEFECTS["a block that starts from a name of three points"]
-    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
     rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
     assert rails["L1"] < rails["L2"] < rails["L3"]
-    rails = {label.text: label.x for label in layout(tumbler).sheet(2).labels}
+    rails = {label.text: label.x for label in whole(tumbler).sheet(2).labels}
     assert rails["L1"] < rails["L2"] < rails["L3"]
 
 
@@ -1225,7 +1236,7 @@ def test_a_name_of_three_lines_is_written_once_beside_a_bracket_over_its_lines(
     tmp_path: Path,
 ) -> None:
     rows = DEFECTS["a block that starts from a name of three points"]
-    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
     assert sorted(label.text for label in plan.labels if label.role == "rail") == ["L1", "L2", "L3"]
     beside, over = [label for label in plan.labels if label.text == "T3"]
     assert (beside.point, over.point) == (None, None)
@@ -1271,7 +1282,7 @@ def test_a_motor_has_an_earth_pin_on_the_grid_under_its_ring_and_a_coil_has_none
 
 
 def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) -> None:
-    plan = layout(tumbler).sheet(2)
+    plan = whole(tumbler).sheet(2)
     motors = [p for p in plan.parts if p.ref.device in ("MTR1", "MTR2")]
     assert [p.earth for p in motors] == [True, True]
     assert [p.earth for p in plan.parts if p.ref.device not in ("MTR1", "MTR2")].count(True) == 0
@@ -1305,7 +1316,7 @@ def test_an_earth_mark_names_its_rail_when_the_project_has_two_earth_rails(
     )
     assert head != DEFECT_HEAD
     rows = "    with power(L1, L2, L3):\n        load(MTR1)\n        load(MTR2)\n"
-    plan = layout(build_text(tmp_path, head + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, head + rows, "panel.py")[1]).sheets[0]
     first, second = [m for m in plan.marks if m.kind == "earth"]
     names = {label.text: label for label in plan.labels if label.text in ("PE", "PE2")}
     assert set(names) == {"PE", "PE2"}
@@ -1315,12 +1326,12 @@ def test_an_earth_mark_names_its_rail_when_the_project_has_two_earth_rails(
     # The count is of the project. A sheet that draws one of the two rails names it.
     block = "    with power(L1, L2, L3):\n"
     two = block + "        load(MTR1)\nwith Sheet('T'):\n" + block + "        load(MTR2)\n"
-    sheets = layout(build_text(tmp_path, head + two, "panel.py")[1]).sheets
+    sheets = whole(build_text(tmp_path, head + two, "panel.py")[1]).sheets
     for plan, rail in zip(sheets, ("PE", "PE2"), strict=True):
         assert len([m for m in plan.marks if m.kind == "earth"]) == 1
         assert [label.text for label in plan.labels if label.text in ("PE", "PE2")] == [rail]
     # One earth rail in the project: neither mark names it.
-    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
     assert len([m for m in plan.marks if m.kind == "earth"]) == 2
     assert not [label for label in plan.labels if label.text in ("PE", "PE2")]
 
@@ -1335,7 +1346,7 @@ def test_the_drops_of_a_row_and_the_split_of_an_or_put_line_one_rightmost(tmp_pa
         "split": block + "        with wire(CB1, Or(CB2, CB3)): load(MTR1)\n",
     }
     for name, rows in cases.items():
-        plan = layout(build_text(tmp_path, drawing(rows), "panel.py")[1]).sheets[0]
+        plan = whole(build_text(tmp_path, drawing(rows), "panel.py")[1]).sheets[0]
         breaker = next(p for p in plan.parts if p.ref.device == "CB1")
         after = min(p.x for p in plan.parts if p.x > breaker.x)
         _, upright = level_and_upright(plan)
@@ -1349,7 +1360,7 @@ def test_the_drops_of_a_row_and_the_split_of_an_or_put_line_one_rightmost(tmp_pa
 def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_one_column(
     tumbler: BuiltProject,
 ) -> None:
-    plan = layout(tumbler).sheet(4)
+    plan = whole(tumbler).sheet(4)
     xs: dict[str, set[float]] = {}
     for part in plan.parts:
         xs.setdefault(part.name, set()).add(part.x)
@@ -1366,7 +1377,7 @@ def test_a_nested_block_with_a_ret_of_its_own_has_its_right_rail_in_a_lane_of_it
     tmp_path: Path,
 ) -> None:
     rows = DEFECTS["a nested block with a ret= of its own"]
-    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
     rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
     # N2 is the rail of the block inside. It stands a line's gap left of N1.
     assert rails["N1"] - rails["N2"] == STYLE.line_gap
@@ -1380,7 +1391,7 @@ def test_a_group_of_cores_stands_in_one_column_past_the_rails(tmp_path: Path) ->
     from test_cables import GOOD
 
     built = build_text(tmp_path, GOOD["several named cores"], "panel.py")[1]
-    (plan,) = layout(built).sheets
+    (plan,) = whole(built).sheets
     cores = [p for p in plan.parts if p.kind == "core"]
     assert [p.name for p in cores] == ["C:BK", "C:BU/WH", "C:24V"]
     assert len({p.x for p in cores}) == 1
@@ -1392,7 +1403,7 @@ def test_the_labels_of_rails_that_start_from_named_points_stand_apart(tmp_path: 
     from test_cables import GOOD
 
     built = build_text(tmp_path, GOOD["group with a name of its own"], "panel.py")[1]
-    for plan in layout(built).sheets:
+    for plan in whole(built).sheets:
         boxes = [
             text_box(label.x, label.y, label.text, label.role, label.anchor)
             for label in plan.labels
@@ -1404,7 +1415,7 @@ def test_the_labels_of_rails_that_start_from_named_points_stand_apart(tmp_path: 
 
 
 def test_blocks_that_start_from_the_same_rails_share_one_bus(tumbler: BuiltProject) -> None:
-    plan = layout(tumbler).sheet(2)
+    plan = whole(tumbler).sheet(2)
     # Three blocks start from L1, L2 and L3, so each rail is named once, at the top.
     names = sorted(label.text for label in plan.labels if label.role == "rail")
     assert names == ["L1", "L2", "L3"]
@@ -1424,11 +1435,11 @@ def test_the_right_rail_is_set_from_the_rows_and_the_loads_stand_in_one_column(
     st = STYLE
     col_w = (st.page_width - 2 * st.margin) / st.zone_columns
     lines = [st.margin + i * col_w for i in range(1, st.zone_columns)]
-    plan = layout(tumbler).sheet(6)
+    plan = whole(tumbler).sheet(6)
     (rail,) = {label.x for label in plan.labels if label.text == "T1 / 24vac-B"}
     assert rail in lines
     assert st.page_width / 2 <= rail < st.page_width - st.margin - st.zone_band - st.right_inset
-    ends = [p for p in layout(tumbler).sheet(4).parts if p.ref.device in ("PLC1", "R5-8")]
+    ends = [p for p in whole(tumbler).sheet(4).parts if p.ref.device in ("PLC1", "R5-8")]
     ends = [p for p in ends if p.symbol != "plc_output"]
     assert len({p.box.x + p.box.w / 2 for p in ends}) == 1
 
@@ -1436,7 +1447,7 @@ def test_the_right_rail_is_set_from_the_rows_and_the_loads_stand_in_one_column(
 def test_a_line_drops_a_short_way_past_a_terminal_with_the_dot_clear_of_its_pin(
     tumbler: BuiltProject,
 ) -> None:
-    plan = layout(tumbler).sheet(8)
+    plan = whole(tumbler).sheet(8)
     (terminal,) = [p for p in plan.parts if p.name == "TB4:2"]
     right = terminal.x + symbols.symbol("terminal").width
     dots = {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
@@ -1478,7 +1489,7 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
 def test_the_layout_places_every_sheet_and_the_draw_pass_reads_only_its_placements(
     tumbler: BuiltProject,
 ) -> None:
-    placements = layout(tumbler)
+    placements = whole(tumbler)
     assert [p.number for p in placements.sheets] == [s.number for s in tumbler.sheets]
     for plan in placements.sheets:
         assert svg(draw_sheet(tumbler, plan)) == svg(ladder_sheet(tumbler, plan.number))
@@ -1489,7 +1500,7 @@ def test_the_layout_places_every_sheet_and_the_draw_pass_reads_only_its_placemen
 def test_the_layout_gives_each_part_its_lines_and_the_box_of_its_ink(
     tumbler: BuiltProject,
 ) -> None:
-    plan = layout(tumbler).sheet(8)
+    plan = whole(tumbler).sheet(8)
     parts = {p.name: p for p in plan.parts}
     coil = parts["R4.coil"]
     assert (coil.kind, coil.symbol) == ("part", "coil")
