@@ -13,6 +13,7 @@ from pathlib import Path
 import oracle
 import pytest
 import test_ladder as ladder
+import test_pages as paging
 import test_shapes as shapes
 from test_build import build_text
 
@@ -299,3 +300,21 @@ def test_the_checks_of_the_shapes_fail_on_a_block_set_aside(
     stop(monkeypatch, Short, "R2")
     with pytest.raises(shapes.SetAside, match="block-not-drawn"):
         shapes.check(path)
+
+
+def test_a_block_on_an_extra_page_is_set_aside_on_that_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Sheet 2 goes on over the extra page 2.1, which holds the block of R7 to R14 (#156). No other page draws R13.
+    text = paging.panel(paging.block(1, 6) + paging.block(7, 8), paging.HORN)
+    panel = build_text(tmp_path, text, "panel.py")[1]
+    stop(monkeypatch, Short, "R13")
+    placements = layout(panel)
+    assert [plan.label for plan in placements.sheets] == ["2", "2.1", "3"]
+    (aside,) = placements.sheet(2, 1).asides
+    assert aside.code == "block-not-drawn"
+    (found,) = placements.findings
+    assert found.problem == (
+        "ferrule could not draw this block, so sheet 2.1 shows a dashed outline in its place"
+        " (Short: injected at R13)"
+    )

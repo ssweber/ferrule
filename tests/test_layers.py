@@ -41,7 +41,9 @@ RECORDER = {
 # ratings. The boxes module reads a wire header of the built project as series-parallel
 # boxes. The rungs module reads only the built project and the boxes, and finds what each sheet
 # connects. The board holds the lines of one sheet and imports nothing. The graph solves the
-# constraints between the xs of a sheet and imports nothing. The layout reads
+# constraints between the xs of a sheet and imports nothing. The pages module breaks a sheet
+# into the pages that fit (#156). It reads the built project and the walk of the rungs
+# module, and the layout tells it whether some blocks fit. The layout reads
 # the built project and places each sheet. It imports findings for the finding of a block
 # that it sets aside (#154). The ladder sheet
 # draws the placements as a scene. The scene imports nothing. The style reads only the
@@ -57,6 +59,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "symbols": {"scene", "style"},
     "boxes": {"built"},
     "rungs": {"boxes", "built"},
+    "pages": {"built", "rungs"},
     "board": set(),
     "graph": set(),
     "layout": {
@@ -65,6 +68,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "findings",
         "fonts",
         "graph",
+        "pages",
         "rungs",
         "scene",
         "style",
