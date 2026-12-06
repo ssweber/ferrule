@@ -13,6 +13,9 @@ references:
   each place where the part that moves it is drawn.
 - After the name at an arrow to or from another sheet, on the same line,
   the zone of each arrow at the other end of its point.
+- Beside the arrow under a rail that a page break splits, and after the
+  rail's name on the next page, the zone of the arrow at the other side of
+  the break (decisions #157).
 
 Each reference is worked out from where the layout placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
@@ -78,11 +81,31 @@ class End:
     `points` are the points of its arrows: one, or one for each line of a
     name of several lines. `spot` is where the first arrow is drawn, or
     None while the layout has not placed it.
+
+    `pair` is None for the arrow of a point that continues on another
+    sheet. For an arrow on a rail where a page break splits a block, it
+    names the break: the page before it, such as "4.1" (decisions #157).
+    An end matches only the ends on the other side with the same `pair`,
+    so a rail such as 24vdc that two breaks split cites each break on its
+    own.
+
+    `also` names a second break that a rail under an arrow answers to, or
+    is None. It is set on a rail that starts under the arrow of a name on
+    the first page after a break that its block's rail goes on past. That
+    arrow then answers both the arrows of the name and the arrow down on
+    the page before (decisions #157).
     """
 
     side: Side
     points: frozenset[str]
     spot: Spot | None = None
+    pair: str | None = None
+    also: str | None = None
+
+    @property
+    def pairs(self) -> frozenset[str | None]:
+        """The breaks that the end answers to: `pair`, and `also` when it is set."""
+        return frozenset((self.pair,) if self.also is None else (self.pair, self.also))
 
 
 def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
@@ -190,9 +213,16 @@ def _contact(nc: bool) -> Literal["no", "nc"]:
     return "nc" if nc else "no"
 
 
+def matches(end: End, other: End) -> bool:
+    """Say whether *other* is an arrow at the other end of *end*: the other side, a shared point and a shared break."""
+    return (
+        other.side != end.side and bool(other.points & end.points) and bool(other.pairs & end.pairs)
+    )
+
+
 def expected(end: End, ends: Iterable[End]) -> int:
     """Return how many names at arrows on the other side of *end*'s points the rows make."""
-    return sum(1 for other in ends if other.side != end.side and other.points & end.points)
+    return sum(1 for other in ends if matches(end, other))
 
 
 def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE) -> str | None:
@@ -207,7 +237,7 @@ def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE)
     cites: list[str] = []
     found = 0
     for other in drawn:
-        if other.side == end.side or not other.points & end.points or other.spot is None:
+        if not matches(end, other) or other.spot is None:
             continue
         found += 1
         text = cite(other.spot, style)

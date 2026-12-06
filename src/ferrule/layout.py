@@ -118,6 +118,7 @@ from ferrule.findings import Finding, Where, finding
 from ferrule.graph import Cycle, Graph, NoPlace
 from ferrule.rungs import Anchor as RungAnchor
 from ferrule.rungs import (
+    Break,
     Channel,
     Column,
     Earth,
@@ -193,13 +194,16 @@ class MarkPlace:
     `kind` is one of these:
 
     - "dot": a dot where lines join.
-    - "from": an arrow down onto a rail, for a point that continues from another sheet.
+    - "from": an arrow down onto a rail, for a point that continues from another sheet,
+      or a rail that continues from the page before a page break (decisions #157).
     - "to": an arrow to the right, for a point that continues on another sheet.
+    - "down": an arrow down below the foot of a rail, for a rail that goes on after a page
+      break (decisions #157). The rail ends at (x, y), and the arrow points down from there.
     - "end": a terminal that ends a Return pin on a point other than the right rail's.
     - "earth": an earth mark at the bottom end of the stub from an earth pin.
     """
 
-    kind: Literal["dot", "from", "to", "end", "earth"]
+    kind: Literal["dot", "from", "to", "down", "end", "earth"]
     point: str | None
     x: float
     y: float
@@ -222,7 +226,9 @@ class LabelPlace:
     `arrow` is set on the name at an arrow to or from another sheet. It
     says which side the arrow is on, the points of its arrows and where
     the first arrow is drawn. The references after the name are a label of
-    their own, with the role "xref".
+    their own, with the role "xref". The arrow under a rail that goes on
+    after a page break prints no name (decisions #157). Its label is the
+    references alone, with the role "xref" and `arrow` set.
     """
 
     text: str
@@ -345,7 +351,7 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
     package = [page.sheet for page in paged]
     ends: list[xref.End] = []
     for page in paged:
-        found = rungs(built, page.sheet, package=package)
+        found = rungs(built, page.sheet, package=package, breaks=page.breaks)
         ends += [end for label in found.labels if (end := _end(found, label)) is not None]
     room = replace(room, ends=ends, wide=xref.widest((page.label for page in paged), style))
     # The wires that the earlier pages of each sheet draw, by the sheet's number.
@@ -425,10 +431,15 @@ def _pages(
         for point in sorted(starts)
     )
 
-    def fits(blocks: Sequence[BuiltPower], rest: Sequence[BuiltPower]) -> bool:
+    def fits(
+        blocks: Sequence[BuiltPower],
+        rest: Sequence[BuiltPower],
+        breaks: Sequence[tuple[int, Break]],
+    ) -> bool:
         page = replace(sheet, blocks=tuple(blocks))
         package = [*others, replace(sheet, blocks=(*blocks, *rest, *stubs))]
-        _, spans = _tracks(_reserve(rungs(built, page, package=package), room), style)
+        found = rungs(built, page, package=package, breaks=breaks)
+        _, spans = _tracks(_reserve(found, room), style)
         return not spans or spans[-1][1] <= limit
 
     return pages.pages(built, sheet, fits)
@@ -488,18 +499,24 @@ def _room(built: BuiltProject, style: Style) -> _Room:
 def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
     """Return the arrow end that *label* names, or None for a label that names no arrow."""
     side: xref.Side
+    pair: str | None = None
+    also: str | None = None
     match label.kind:
         case "beside" if label.glyph is not None and found.glyphs[label.glyph].kind == "arrow":
             side, points = "to", [found.glyphs[label.glyph].point]
         case "bracket" if label.glyphs:
             side, points = "to", [found.glyphs[g].point for g in label.glyphs]
         case "rail" if label.net is not None and found.nets[label.net].arrow:
-            side, points = "from", [found.nets[label.net].point]
+            net = found.nets[label.net]
+            side, points, pair, also = "from", [net.point], net.pair, net.also
+        case "down" if label.net is not None:
+            net = found.nets[label.net]
+            side, points, pair = "to", [net.point], net.down_pair
         case "bracket" if label.nets:
             side, points = "from", [found.nets[n].point for n in label.nets]
         case _:
             return None
-    return xref.End(side, frozenset(p for p in points if p is not None), spot)
+    return xref.End(side, frozenset(p for p in points if p is not None), spot, pair, also)
 
 
 def _reserve(found: Rungs, room: _Room) -> Rungs:
@@ -548,7 +565,9 @@ def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[Sh
             else place
             for place in plan.parts
         )
-        labels = list(plan.labels)
+        # The arrow under a rail that goes on after a page break prints no name. Its label
+        # holds the place of its references, and it is dropped when there are none.
+        labels = [label for label in plan.labels if not _placeholder(label)]
         for label in plan.labels:
             if label.arrow is None:
                 continue
@@ -556,11 +575,24 @@ def _refer(sheets: tuple[SheetPlan, ...], room: _Room, style: Style) -> tuple[Sh
             text = xref.arrow_text(label.arrow, ends, named, style)
             if text is None:
                 continue
+            if _placeholder(label):
+                labels.append(replace(label, text=text))
+                continue
+            if label.role == "rail" and label.arrow.side == "from":
+                # The references go under the name of a rail under an arrow (decisions #157).
+                y = label.y + _stack(style)
+                labels.append(LabelPlace(text, "xref", label.point, label.x, y, label.anchor))
+                continue
             w = fonts.text_width(label.text, label.role, style)
             x = label.x + (w / 2 if label.anchor == "middle" else w) + style.label_gap
             labels.append(LabelPlace(text, "xref", label.point, x, label.y))
         out.append(replace(plan, parts=parts, labels=tuple(labels)))
     return tuple(out)
+
+
+def _placeholder(label: LabelPlace) -> bool:
+    """Say whether *label* holds the place of the references under an arrow down (decisions #157)."""
+    return label.role == "xref" and label.arrow is not None and not label.text
 
 
 def ref_lines(
@@ -652,14 +684,23 @@ def _tracks(
     """
     st = style
     ys: list[float] = [0.0] * found.tracks
-    inner = st.margin + st.zone_band
-    next_y = inner + st.sheet_top
+    next_y = _rail_top(st)
     # The lowest y that anything placed so far reaches.
     floor = 0.0
     head = _head(st)
     earthed = _earthed(found, st)
     rail = -fonts.text_box(0, 0, "", "rail", style=st).y + st.label_gap
+    # The top track of each rail under an arrow. It prints references under its name. The room
+    # does not depend on how many, because the pages are decided before the references are
+    # counted.
+    stacked = {
+        found.nets[label.net].top
+        for label in found.labels
+        if label.kind == "rail" and label.net is not None and found.nets[label.net].arrow
+    }
     asides = dict(found.asides)
+    # Whether a row or a column of parts is placed yet.
+    placed = False
     # The top of each block on the sheet's top level, and the bottom of each one that
     # another block follows.
     tops: list[float] = []
@@ -681,6 +722,9 @@ def _tracks(
                     continue
                 if band.kind == "block":
                     above = rail + (2 * st.arrow if band.arrow else 0)
+                    if band.tracks[0] in stacked:
+                        # A rail under an arrow prints its name over a line of references.
+                        above += _stack(st)
                     if band.bracket:
                         tag = -fonts.text_box(0, 0, "", "tag", style=st).y
                         above = tag + 2 * st.label_gap + 2 * st.arrow
@@ -698,10 +742,18 @@ def _tracks(
                     ys[band.tracks[0]] = next_y
                     next_y += st.first_row
                     continue
-                if band.on is not None:
+                if band.kind == "down":
+                    # The arrows under the rails of a block that a page break splits. No tag
+                    # stands over them (decisions #157).
+                    top = _grid(max(next_y, floor + st.row_clear), st)
+                elif band.on is not None:
                     top = ys[found.bands[band.on].tracks[0]]
                 else:
                     top = _grid(max(next_y, floor + st.row_clear + head), st)
+                    if not placed:
+                        # Every page starts its first row at one y (decisions #157).
+                        top = max(top, _first_row(st))
+                placed = True
                 for k, track in enumerate(band.tracks):
                     ys[track] = top + k * st.line_gap
                 next_y = ys[band.tracks[-1]] + st.line_gap
@@ -830,7 +882,10 @@ def _label_at(
             assert label.net is not None
             net = found.nets[label.net]
             assert net.top is not None
-            y = ys[net.top] - st.label_gap - (2 * st.arrow if net.arrow else 0)
+            y = ys[net.top] - st.label_gap
+            if net.arrow:
+                # The name stands over the line of references above the arrow (decisions #157).
+                y -= 2 * st.arrow + _stack(st)
             return 0.0, y, "rail", "middle"
         case "name":
             assert label.track is not None
@@ -857,7 +912,45 @@ def _label_at(
             tracks = [found.glyphs[g].tracks[0] for g in label.glyphs]
             y = (ys[tracks[0]] + ys[tracks[-1]]) / 2 + st.types["tag"].size / 3
             return 2 * st.arrow + 3 * st.label_gap, y, "tag", "start"
+        case "down":
+            # The references stand centred under the arrow, `label_gap` below its tip, as the
+            # references at the arrow where the rail starts again stand above it (decisions #157).
+            assert label.net is not None
+            down = found.nets[label.net].down
+            assert down is not None
+            ascent = -fonts.text_box(0, 0, "", "xref", style=st).y
+            return 0.0, ys[down] + 2 * st.arrow + st.label_gap + ascent, "xref", "middle"
     assert_never(label.kind)
+
+
+def _rail_top(style: Style) -> float:
+    """Return the y where the rails of a page's first block start (decisions #157).
+
+    Over the rails stands the tallest head that a block can print: a rail's
+    name over a line of references and an arrow, or the tag of a bracket
+    over an arrow. Its top stands `head_margin` below the inner frame.
+    """
+    st = style
+    name = -fonts.text_box(0, 0, "", "rail", style=st).y + st.label_gap
+    tag = -fonts.text_box(0, 0, "", "tag", style=st).y + 2 * st.label_gap
+    tallest = max(name + _stack(st), tag) + 2 * st.arrow
+    return _grid(st.margin + st.zone_band + st.head_margin + tallest, st)
+
+
+def _first_row(style: Style) -> float:
+    """Return the y of the first row of a page (decisions #157).
+
+    The first row goes where it clears the tallest thing that can stand
+    between it and the rails' top: the branch of a supply's output, then
+    `row_clear`, then the tallest tag of a symbol. A row that needs more
+    room goes lower.
+    """
+    return _grid(_rail_top(style) + style.branch + style.row_clear + _head(style), style)
+
+
+def _stack(style: Style) -> float:
+    """Return how far the name of a rail under an arrow stands above the references under it."""
+    return style.types["xref"].size + style.text_gap
 
 
 def _grid(x: float, style: Style) -> float:
@@ -925,11 +1018,17 @@ class _Xs:
         self.earthed = _earthed(found, style)
         self.named = {(lb.at, lb.track): lb for lb in found.labels if lb.kind == "name"}
         self.named_at = {lb.at: lb for lb in found.labels if lb.kind == "name"}
-        self.rail_text = {lb.net: lb.text for lb in found.labels if lb.kind == "rail"}
-        # How far right of its text the references after a rail's name reach.
-        self.rail_refs = {
-            lb.net: self.refs_width(lb.refs) for lb in found.labels if lb.kind == "rail"
-        }
+        # Half the width of the widest text centred on each rail: its name, the references
+        # under the name of a rail under an arrow, and the references under an arrow down at
+        # its foot (decisions #157).
+        self.rail_half: dict[int, float] = {}
+        for lb in found.labels:
+            if lb.kind not in ("rail", "down") or lb.net is None:
+                continue
+            refs = xref.room(lb.refs, self.wide, self.st)
+            text = fonts.text_width(lb.text, "rail", self.st) if lb.text else 0.0
+            half = max(text, refs) / 2
+            self.rail_half[lb.net] = max(self.rail_half.get(lb.net, 0.0), half)
         # The lanes of drops that a row's line passes, where the later rows drop, by the
         # anchor and the track that the line leaves from.
         self.passes: dict[tuple[RungAnchor, int], list[int]] = {}
@@ -1550,7 +1649,7 @@ class _Xs:
                     self._after(var, term, st.lead, reason)
         # What the next rail or part stands a line's gap right of.
         before: list[_Term] = []
-        # The last rail with a label, and half the width of the label.
+        # The last rail with a label, and half the width of the widest text centred on it.
         edge: tuple[_Term, float] | None = None
         column: int | None = None
         for slot in channel.slots:
@@ -1583,9 +1682,8 @@ class _Xs:
                 self._after(
                     rail, term, gap, "a line's gap right of the rail or the drops before it"
                 )
-            text = self.rail_text.get(slot.net)
-            half = fonts.text_width(text, "rail", st) / 2 if text else 0.0
-            if edge is not None and text:
+            half = self.rail_half.get(slot.net, 0.0)
+            if edge is not None and half:
                 room = edge[1] + st.label_gap + half
                 self._need(
                     rail,
@@ -1594,9 +1692,8 @@ class _Xs:
                     "clear of the label of the rail before it",
                 )
             before.append((rail, 0.0))
-            if text:
-                # The references after the label reach right of its right half.
-                edge = ((rail, 0.0), half + self.rail_refs.get(slot.net, 0.0))
+            if half:
+                edge = ((rail, 0.0), half)
 
     def _line_of(self, glyph: Glyph) -> int:
         """Return the line of its block that a part that starts the block stands on first."""
@@ -2030,7 +2127,8 @@ def _sheet(
     why = {k: _TALL if isinstance(item, BuiltRow) else _TALL_BLOCK for k, item in page.tall}
 
     def heights() -> dict[int, float]:
-        _, spans = _tracks(_reserve(rungs(built, sheet, package=package), refs), style)
+        found = rungs(built, sheet, package=package, breaks=page.breaks)
+        _, spans = _tracks(_reserve(found, refs), style)
         return {k: bottom - top for k, (top, bottom) in enumerate(spans)}
 
     room = heights() if why else {}
@@ -2075,7 +2173,7 @@ def _plan(
     """
     sheet = page.sheet
     tall = dict(page.tall)
-    found = _reserve(rungs(built, sheet, frozenset(why), package, before), refs)
+    found = _reserve(rungs(built, sheet, frozenset(why), package, before, page.breaks), refs)
     ys, spans = _tracks(found, style, room)
     asides = tuple(
         _aside(sheet.blocks[k], spans[k], why[k], style, tall.get(k))
@@ -2198,8 +2296,9 @@ def _draw(
             x, y = xs.glyph(first), ys[found.glyphs[first].tracks[0]]
         else:
             net = found.nets[label.net if label.net is not None else label.nets[0]]
-            assert net.top is not None
-            x, y = xs.net(net.id), ys[net.top]
+            track = net.down if label.kind == "down" else net.top
+            assert track is not None
+            x, y = xs.net(net.id), ys[track]
         return _end(found, label, xref.Spot(pages.label(found.number, extra), x, y))
 
     for kind, i in found.steps:
@@ -2302,6 +2401,12 @@ def _draw(
                             LabelPlace(label.text, role, label.point, x, y, anchor, arrow(label))
                         )
                         continue
+                    case "down":
+                        assert label.net is not None
+                        net = found.nets[label.net]
+                        assert net.down is not None
+                        x = xs.net(net.id)
+                        marks.append(MarkPlace("down", net.point, x, ys[net.down]))
                     case "name":
                         assert label.at is not None
                         x = xs.x(label.at)

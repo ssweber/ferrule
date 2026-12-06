@@ -11,6 +11,7 @@ page reaches above the frame or into the title band.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,7 +21,9 @@ import test_shapes as shapes
 from test_build import build_text
 
 import ferrule.layout as layout_module
-from ferrule.built import BuiltProject
+import ferrule.rungs as rungs
+from ferrule import fonts
+from ferrule.built import BuiltPower, BuiltProject
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, SheetPlan, layout
 from ferrule.scene import Group, Item, Text
@@ -142,9 +145,252 @@ def test_a_block_taller_than_a_sheet_breaks_between_its_rows(tmp_path: Path) -> 
     assert sorted(drawn) == sorted(f"{t}{n}" for t in ("LS", "R") for n in range(1, 19))
     assert "LS3" in devices(one)
     assert "LS18" in devices(more)
-    # The rails start again with their names, and nothing else marks the break.
+    # Each rail ends on sheet 2 at an arrow down, and starts again on 2.1 under an arrow with
+    # its name. Each arrow names the zone of the other (decisions #157).
     assert names(more, "rail")[:2] == ["P", "N1"]
-    assert not [m for m in more.marks if m.kind in ("from", "to")]
+    down = [m for m in one.marks if m.kind == "down"]
+    start = [m for m in more.marks if m.kind == "from"]
+    assert [m.point for m in down] == [m.point for m in start]
+    assert len(down) == 2
+    assert not [m for m in one.marks + more.marks if m.kind == "to"]
+    below = [lab.text for lab in one.labels if lab.role == "xref" and lab.arrow is not None]
+    after = [lab.text for lab in more.labels if lab.role == "xref" and lab.y < start[0].y]
+    assert len(below) == 2 and all(t.startswith("(2.1-A-") for t in below), below
+    assert len(after) == 2 and all(t.startswith("(2-") for t in after), after
+    shapes.check_text(text)
+
+
+def test_a_rail_that_two_breaks_split_cites_only_its_own_break(tmp_path: Path) -> None:
+    text = panel(block(1, 30), HORN)
+    built, placements = lay(tmp_path, text)
+    assert labels(placements)[:3] == ["2", "2.1", "2.2"]
+    middle = placements.sheet(2, 1)
+    (top,) = {m.y for m in middle.marks if m.kind == "from"}
+    # The middle page starts under arrows from 2 and ends at arrows to 2.2, never the far page.
+    refs = [lab for lab in middle.labels if lab.role == "xref"]
+    tops = [lab.text for lab in refs if lab.arrow is None and lab.y < top]
+    downs = [lab.text for lab in refs if lab.arrow is not None]
+    assert tops and all(re.fullmatch(r"\(2-[A-K]-\d+\)", t) for t in tops), tops
+    assert downs and all(re.fullmatch(r"\(2\.2-A-\d+\)", t) for t in downs), downs
+    shapes.check_text(text)
+    assert oracle.break_problems(built, placements) == []
+
+
+Paired = dict[str, dict[str, str]]
+
+
+def _no_down(paired: Paired, *_: object) -> Paired:
+    return {**paired, "down": {}}
+
+
+def _no_up(paired: Paired, *_: object) -> Paired:
+    return {**paired, "up": {}}
+
+
+def _one_pair(paired: Paired, *_: object) -> Paired:
+    return {side: dict.fromkeys(rails, "X") for side, rails in paired.items()}
+
+
+def _first_break(paired: Paired, *_: object) -> Paired:
+    return {side: dict.fromkeys(rails, "2") for side, rails in paired.items()}
+
+
+def _drop_one(paired: Paired, *_: object) -> Paired:
+    down = dict(paired["down"])
+    if down:
+        del down[min(down)]
+    return {**paired, "down": down}
+
+
+def _up_everywhere(
+    paired: Paired, walk: rungs._Walk, power: BuiltPower, breaks: Sequence[rungs.Break]
+) -> Paired:
+    # Every rail of the block starts under an arrow after a break, whether or not a page
+    # before ends it at an arrow down.
+    ups = [b for b in breaks if b.side == "up"]
+    if not ups:
+        return paired
+    return {**paired, "up": dict.fromkeys(walk._top_rails(power), ups[0].pair) | paired["up"]}
+
+
+def _rows() -> str:
+    # A block of 30 rows over three pages.
+    return panel(block(1, 30), HORN)
+
+
+def _late_ret() -> str:
+    # A right rail that only rows after the break reach, so it starts with no arrow over it.
+    return ret_rows(range(1, 30), range(30, 40))
+
+
+# Faults in the pairs of the rail arrows, each with the drawing that shows it.
+# `break_problems` of `tests/oracle.py` reads only the pages and their order, so it must find
+# each one.
+FAULTS: dict[str, tuple[Callable[..., Paired], Callable[[], str]]] = {
+    "no arrow down": (_no_down, _rows),
+    "no arrow where the rail starts again": (_no_up, _rows),
+    "every break has one pair": (_one_pair, _rows),
+    "every arrow names the first break": (_first_break, _rows),
+    "one rail has no arrow down": (_drop_one, _rows),
+    "an arrow over a rail that no arrow down ends": (_up_everywhere, _late_ret),
+}
+
+
+@pytest.mark.parametrize("fault", sorted(FAULTS))
+def test_check_fails_on_a_rail_arrow_that_the_page_order_contradicts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
+) -> None:
+    real = rungs._Walk._paired
+    patch, drawing = FAULTS[fault]
+
+    def wrong(self: rungs._Walk, power: BuiltPower, breaks: Sequence[rungs.Break]) -> Paired:
+        return patch(real(self, power, breaks), self, power, breaks)
+
+    monkeypatch.setattr(rungs._Walk, "_paired", wrong)
+    text = drawing()
+    built, placements = lay(tmp_path, text)
+    assert labels(placements)[:2] == ["2", "2.1"]
+    assert oracle.break_problems(built, placements) != []
+    with pytest.raises(AssertionError):
+        shapes.check_text(text)
+
+
+def test_a_block_from_a_supply_output_ends_its_rails_at_arrows_before_the_break(
+    tmp_path: Path,
+) -> None:
+    text = (
+        shapes.RAILS
+        + 'with Location("Main"):\n'
+        + "".join(
+            f'    LS{n} = LimitSwitch("LS{n}")\n    R{n} = ControlRelay("R{n}").unused("contact")\n'
+            for n in range(1, 31)
+        )
+        + '    PWS1 = PowerSupply("PWS1").pin(Earth, PE)\n'
+        + 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
+        + 'with Sheet("One"):\n'
+        + "    with power(L1, L2, L3): load(PWS1)\n"
+        + "    with power(DC, ret=DC0):\n"
+        + rows(1, 30)
+    )
+    built, placements = lay(tmp_path, text)
+    first = placements.sheet(2)
+    # Both outputs of the supply go on, and the wires from them reach the arrows down.
+    assert len([m for m in first.marks if m.kind == "down"]) == 2
+    assert oracle.split_wire_problems(built, placements) == []
+    shapes.check_text(text)
+
+
+def ret_rows(named: range, wired: range) -> str:
+    """Return a drawing whose block on "One" has a right rail N1 that only the rows *wired* reach.
+
+    The rows *named* end at an `as` name, and sheet "Two" feeds each coil from its name.
+    """
+    one = "    with power(P, ret=N1):\n" + "".join(
+        f"        with wire(LS{n}) as W{n}: ...\n"
+        if n in named
+        else f"        with wire(LS{n}): load(R{n})\n"
+        for n in sorted([*named, *wired])
+    )
+    two = "".join(f"    with power(W{n}, ret=N1): load(R{n})\n" for n in named)
+    return panel(one, two)
+
+
+def test_a_right_rail_that_only_rows_before_the_break_reach_has_no_arrow(tmp_path: Path) -> None:
+    text = ret_rows(range(6, 40), range(1, 6))
+    built, placements = lay(tmp_path, text)
+    sheet = [plan for plan in placements.sheets if plan.number == 2]
+    assert len(sheet) > 1
+    n1 = next(p.id for p in built.points if "R1:A2" in p.pins)
+    # The rail P goes on over every page, and the right rail N1 ends on the first page.
+    arrows = ("from", "to", "down")
+    assert [
+        m.kind for plan in sheet for m in plan.marks if m.point == n1 and m.kind in arrows
+    ] == []
+    assert all(any(m.kind == "from" for m in plan.marks) for plan in sheet[1:])
+    shapes.check_text(text)
+
+
+def test_a_right_rail_that_only_rows_after_the_break_reach_starts_on_a_later_page(
+    tmp_path: Path,
+) -> None:
+    text = ret_rows(range(1, 30), range(30, 40))
+    built, placements = lay(tmp_path, text)
+    sheet = [plan for plan in placements.sheets if plan.number == 2]
+    n1 = next(p.id for p in built.points if "R30:A2" in p.pins)
+    # N1 has arrows only between the pages that both draw it.
+    marks = [
+        (plan.label, m.kind)
+        for plan in sheet
+        for m in plan.marks
+        if m.point == n1 and m.kind in ("from", "to", "down")
+    ]
+    drawn = [plan.label for plan in sheet if any(w.point == n1 for w in plan.wires)]
+    assert len(drawn) == 2
+    assert marks == [(drawn[0], "down"), (drawn[1], "from")]
+    shapes.check_text(text)
+
+
+def motors(count: int) -> str:
+    """Return a drawing whose block from L1, L2 and L3 feeds *count* motors, each by a breaker."""
+    return (
+        shapes.RAILS
+        + 'with Location("Main"):\n'
+        + "".join(
+            f'    CB{n} = Breaker("CB{n}", poles=3)\n    MTR{n} = Motor("MTR{n}").pin(Earth, PE)\n'
+            for n in range(1, count + 1)
+        )
+        + 'with Sheet("Motors"):\n    with power(L1, L2, L3):\n'
+        + "".join(f"        with wire(CB{n}): load(MTR{n})\n" for n in range(1, count + 1))
+    )
+
+
+def tumbler_guards(count: int) -> str:
+    """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
+    text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
+        encoding="utf-8"
+    )
+    tags = range(10, 10 + count)
+    declared = "with MACH:\n" + "".join(
+        f'    LS{k} = LimitSwitch("LS{k}", "Guard {k}")\n' for k in tags
+    )
+    declared += "with MAIN:\n" + "".join(
+        f'    CR{k} = ControlRelay("CR{k}", "Guard {k} OK")'
+        + ("" if k in (10, 11) else '.unused("contact")')
+        + "\n"
+        for k in tags
+    )
+    declared += 'with HMIP:\n    AS9 = Horn("AS9")\n\n'
+    guards = "    with power(DC_24V, ret=DC_0V):\n" + "".join(
+        f"        with wire(LS{k}): load(CR{k}.coil)\n" for k in tags
+    )
+    horn = "    with power(DC_24V, ret=DC_0V):\n        with wire(CR10.contact, CR11.contact): load(AS9)\n"
+    for marker, added in (
+        ("# Cables span", declared),
+        ('with Sheet("PLC - Therm Card"):', guards + "\n"),
+        ('with Sheet("HMI"):', horn + "\n"),
+    ):
+        assert marker in text, marker
+        text = text.replace(marker, added + marker, 1)
+    return text
+
+
+def test_the_rails_of_a_three_phase_block_stand_as_far_apart_on_each_side_of_a_break(
+    tmp_path: Path,
+) -> None:
+    text = motors(12)
+    _, placements = lay(tmp_path, text)
+    one, more = placements.sheet(2), placements.sheet(2, 1)
+    down = [m.x for m in one.marks if m.kind == "down"]
+    start = [m.x for m in more.marks if m.kind == "from"]
+    # The rails stand as far apart on both pages. Each zone stands centred on its rail, and
+    # a zone is wider than the line gap of 12 that the rails of a block keep with no arrow. So
+    # the rails of a block that a break splits stand 36 apart (decisions #157).
+    assert down == start == [96, 132, 168]
+    (tmp_path / "fits").mkdir()
+    _, whole = lay(tmp_path / "fits", motors(3))
+    names = [lab for lab in whole.sheet(2).labels if lab.role == "rail"]
+    top = min(lab.y for lab in names)
+    assert sorted(lab.x for lab in names if lab.y == top) == [96, 108, 120]
     shapes.check_text(text)
 
 
@@ -165,7 +411,12 @@ def test_a_row_taller_than_a_sheet_breaks_between_the_rows_inside_it(tmp_path: P
     assert [label.text for label in start] == [point.name]
     after = [label.text for label in one.labels if label.role == "xref" and label.y == to[0].y]
     assert after and after[0].startswith("(2.1-A-")
-    before = [lab.text for lab in more.labels if lab.role == "xref" and lab.y == start[0].y]
+    # The references stand under the name, centred on the rail (decisions #157).
+    before = [
+        lab.text
+        for lab in more.labels
+        if lab.role == "xref" and lab.x == start[0].x and start[0].y < lab.y < start[0].y + 12
+    ]
     assert before and before[0].startswith("(2-")
     shapes.check_text(text)
 
@@ -180,7 +431,10 @@ def test_a_block_that_starts_from_a_part_goes_on_from_the_part_s_point(tmp_path:
     assert "FU1" not in devices(more)
     point = next(p for p in built.points if "FU1:2T1" in p.pins)
     start = [lab for lab in more.labels if lab.arrow is not None and lab.arrow.side == "from"]
-    assert [lab.text for lab in start] == [point.name]
+    assert [(lab.text, lab.arrow and lab.arrow.pair) for lab in start] == [
+        (point.name, None),
+        ("N1", "2"),
+    ]
     shapes.check_text(text)
 
 
@@ -384,8 +638,11 @@ def test_a_block_from_a_part_ends_its_lines_at_arrows_before_the_break(tmp_path:
     point = next(p for p in built.points if "FU1:2T1" in p.pins)
     first = placements.sheet(2)
     assert [m.point for m in first.marks if m.kind == "to"] == [point.id]
-    (to,) = [lab for lab in first.labels if lab.arrow is not None and lab.arrow.side == "to"]
+    # The rail N1 goes on too, at an arrow down that prints only its reference (decisions #157).
+    (to, down) = [lab for lab in first.labels if lab.arrow is not None and lab.arrow.side == "to"]
     assert to.text == point.name
+    assert (to.arrow and to.arrow.pair, down.role) == (None, "xref")
+    assert down.text.startswith("(2.1-A-")
     (after,) = [lab.text for lab in first.labels if lab.role == "xref" and lab.y == to.y]
     assert after.startswith("(2.1-A-")
 
@@ -476,7 +733,14 @@ def test_a_row_of_a_composed_drawing_whose_header_is_taller_than_a_sheet_is_set_
         " so it sets aside a row whose shapes end at the page's limit"
     ),
 )
-def test_a_row_that_ends_at_the_limit_of_a_page_is_drawn(tmp_path: Path) -> None:
+def test_a_row_that_ends_at_the_limit_of_a_page_is_drawn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The drawing was composed for the top of a page before decisions #157 fixed the first
+    # row's y. Its rails start at 62 again and its first row goes where it fits, so that the
+    # row still ends exactly at the page's limit.
+    monkeypatch.setattr(layout_module, "_rail_top", lambda style: 62.0)
+    monkeypatch.setattr(layout_module, "_first_row", lambda style: 0.0)
     built, placements = lay(tmp_path, AT_THE_LIMIT)
     (found,) = placements.findings
     lines = AT_THE_LIMIT.splitlines()
@@ -484,3 +748,134 @@ def test_a_row_that_ends_at_the_limit_of_a_page_is_drawn(tmp_path: Path) -> None
     # The oracle finds that the row fits a page, so `check()` fails on the row that is set aside.
     assert not oracle.taller_than_a_page(built, found.where.file, found.where.line)
     shapes.check_text(AT_THE_LIMIT)
+
+
+# `make test-hypothesis` composed this drawing too. The last row of the second block is set
+# aside on page 2.1, yet the oracle finds that it fits a page.
+SET_ASIDE_ON_A_SHORTER_PAGE = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+EARTH2 = Rail("EARTH2", earth=True)
+with Location("Main"):
+    MTR1 = Motor("MTR1", "Rotate").pin(Earth, PE)
+    CB = [Breaker(f"CB{n}", poles=3) for n in range(1, 15)]
+    CB1, CB2, CB3, CB4, CB5, CB6, CB7, CB8, CB9, CB10, CB11, CB12, CB13, CB14 = CB
+    LS1 = LimitSwitch("LS1")
+    MTR2 = Motor("MTR2").pin(Earth, EARTH2)
+    TB = Strip("TB", [Terminals(9, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB2) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB6) as T3: ...
+    with power(L1, L2, L3):
+        with wire(TB[1, 2, 3]):
+            load(MTR1)
+        with wire(CB1, Or(T1, Or(CB3, And(T2, CB5))), Or(And(TB[4, 5, 6], Or(And(T3, CB7), CB8, And(CB9, CB10))), And(TB[7, 8, 9], LS1), And(Or(CB11, And(CB12, CB13)), CB14))):
+            load(MTR2)
+"""
+
+
+@pytest.mark.xfail(
+    raises=shapes.SetAside,
+    strict=True,
+    reason=(
+        "the layout reserves room for references that it does not print, and reaches the page's"
+        " limit more often now that a page holds 12 pt less over its first row"
+    ),
+)
+def test_a_row_that_fits_a_page_under_the_fixed_first_row_is_drawn() -> None:
+    shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
+
+
+# A row that a break splits goes on at the top of page 2.2, from the points of the block's
+# rails. The rest of the block goes on at the top of page 2.3.
+CHAINED_RAILS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB = [Breaker(f"CB{n}", poles=3) for n in range(1, 9)]
+    CB1, CB2, CB3, CB4, CB5, CB6, CB7, CB8 = CB
+    MTR1, MTR2, MTR3, MTR4, MTR5 = [Motor(f"MTR{n}").pin(Earth, PE) for n in range(1, 6)]
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB2) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB5) as T2: ...
+    with power(L1, L2, L3):
+        with wire(TB[1, 2, 3]):
+            load(MTR1)
+            with wire(Or(CB1, Or(T1, CB3)), CB4, Or(T2, And(Or(CB6, CB7), Or(CB8, T1)))):
+                load(MTR2)
+                load(MTR3)
+        load(MTR4)
+    with power(L1, L2, L3):
+        load(MTR5)
+"""
+
+
+def test_rails_chain_page_to_page(tmp_path: Path) -> None:
+    # Each arrow down cites the next page that starts its rail (decisions #157). Page 2.2
+    # starts the rails under the arrows of the row's names, and those arrows answer both the
+    # row's arrows and the arrows down on 2.1. Page 2.2 then ends the rails at arrows down
+    # that cite page 2.3.
+    built, placements = lay(tmp_path, CHAINED_RAILS)
+    assert labels(placements) == ["2", "2.1", "2.2", "2.3"]
+    downs = {
+        plan.label: [
+            lab.text
+            for lab in plan.labels
+            if lab.arrow is not None and lab.arrow.side == "to" and lab.arrow.pair is not None
+        ]
+        for plan in placements.sheets
+    }
+    assert [label for label, texts in downs.items() if texts] == ["2.1", "2.2"]
+    assert all(text.startswith("(2.2-") for text in downs["2.1"])
+    assert all(text.startswith("(2.3-") for text in downs["2.2"])
+    assert oracle.break_problems(built, placements) == []
+    shapes.check_text(CHAINED_RAILS)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Tumbler", "Tumbler with 14 more guards", "a three-phase block of 12 motors"],
+)
+def test_every_page_starts_its_first_row_at_one_y_under_a_clear_margin(
+    tmp_path: Path, name: str
+) -> None:
+    text = {
+        "Tumbler": (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
+            encoding="utf-8"
+        ),
+        "Tumbler with 14 more guards": tumbler_guards(14),
+        "a three-phase block of 12 motors": motors(12),
+    }[name]
+    built = build_text(tmp_path, text, "tumbler.py")[1]
+    placements = layout(built)
+    pages = [plan for plan in placements.sheets if plan.parts]
+    assert any("." in plan.label for plan in pages) == (name != "Tumbler")
+    # A page's first row is the highest line that a part stands on. A page of strips or
+    # cables draws no part.
+    firsts = {plan.label: min(min(part.ys) for part in plan.parts) for plan in pages}
+    assert set(firsts.values()) == {layout_module._first_row(STYLE)}, firsts
+    # Nothing over the rails comes nearer the inner frame than `head_margin` (decisions #157).
+    inner = STYLE.margin + STYLE.zone_band
+    for plan in pages:
+        tops = [
+            lab.y + fonts.text_box(0, 0, lab.text, lab.role, style=STYLE).y
+            for lab in plan.labels
+            if lab.role in ("rail", "xref") and lab.y < firsts[plan.label]
+        ]
+        marks = [m.y - 2 * STYLE.arrow for m in plan.marks if m.kind == "from"]
+        assert min(tops + marks, default=inner + STYLE.head_margin) >= (
+            inner + STYLE.head_margin - 1e-6
+        ), plan.label

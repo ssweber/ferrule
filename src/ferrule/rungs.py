@@ -102,6 +102,9 @@ class Band:
     - "row" and "branch": the lines of a row or of a branch of an `Or`.
     - "aside": the one track at the top of the outline that the sheet
       shows in place of a block that the layout set aside (decisions #154).
+    - "down": the one track below a block's body where its rails end at
+      arrows down, because a page break splits the block (decisions #157).
+      It goes `row_clear` below what is placed, because no tag stands over it.
 
     `on` is the id of a column band whose tracks the band starts on, or
     None. The first row of a block that starts from parts goes on the
@@ -109,7 +112,7 @@ class Band:
     """
 
     id: int
-    kind: Literal["block", "column", "row", "branch", "aside"]
+    kind: Literal["block", "column", "row", "branch", "aside", "down"]
     tracks: tuple[int, ...]
     on: int | None = None
     nested: bool = False
@@ -313,7 +316,16 @@ class Net:
     that starts at its first tap. `supply` is True for the rail of a supply
     output, which starts with a short line of the output's own wire. `head`
     is the id of that wire, or None. `arrow` is True for the rail of a
-    point that comes from another sheet.
+    point that comes from another sheet, or from the page before a page
+    break (decisions #157). `pair` then names that break, such as "4.1"
+    for the break after page 4.1, and it is None for any other rail.
+    A rail can start under the arrow of a row's name, where a row that a
+    break split goes on (decisions #156). When the rail of a block's rest
+    goes on there too, the arrow down on the page before cites that arrow,
+    and `also` names its break. It is None for any other rail. `down` is
+    the track where the rail ends at an arrow down, because a page break
+    splits its block and the rail goes on after the break. `down_pair`
+    names that break. Both are None for any other rail.
 
     `lane` is the net's lane in its channel. In a "rails" channel it is the
     line of the block that the rail starts. In a "drops", "split" or "join"
@@ -331,6 +343,10 @@ class Net:
     arrow: bool
     taps: tuple[Tap, ...]
     pieces: tuple[Piece, ...]
+    pair: str | None = None
+    down: int | None = None
+    down_pair: str | None = None
+    also: str | None = None
 
 
 @dataclass(frozen=True)
@@ -375,6 +391,9 @@ class Label:
       over its lines. The bracket is above the rails `nets` of a block
       that starts from the name, or right of the arrows `glyphs` of a row
       that `as` names. `point` is None, because the name is on several.
+    - "down": beside the arrow at the foot of net `net`, a rail that goes on
+      after a page break. `text` is empty. The sheet prints only the
+      reference to the arrow on the other side of the break.
 
     `refs` is how many references to the other ends of its point the name
     at an arrow prints after its text. The walk leaves it 0, and the layout
@@ -382,7 +401,7 @@ class Label:
     """
 
     id: int
-    kind: Literal["rail", "name", "beside", "comment", "bracket"]
+    kind: Literal["rail", "name", "beside", "comment", "bracket", "down"]
     text: str
     point: str | None
     track: int | None = None
@@ -392,6 +411,27 @@ class Label:
     nets: tuple[int, ...] = ()
     glyphs: tuple[int, ...] = ()
     refs: int = 0
+
+
+@dataclass(frozen=True)
+class Break:
+    """One side of a page break that splits a block on a sheet's top level (decisions #157).
+
+    `pair` names the break: the label of the page before it, such as
+    "4.1". `side` is "down" for the piece of the block on the page before
+    the break, whose rails end at arrows down, and "up" for the piece after
+    it, whose rails start under arrows. `other` is a piece of the block on
+    the other side of the break. The piece that `other` names need not be
+    the next one: a rail pairs with the nearest piece that draws it, so
+    rails chain page to page. `here` is True when `other` is on the same
+    page. A rail whose nearest piece on that side is on the same page gets
+    no arrow on that side.
+    """
+
+    pair: str
+    side: Literal["down", "up"]
+    other: BuiltPower
+    here: bool = False
 
 
 Step = tuple[Literal["band", "glyph", "label", "net", "run", "piece"], int]
@@ -443,6 +483,7 @@ def rungs(
     aside: frozenset[int] = frozenset(),
     package: Sequence[BuiltSheet] | None = None,
     before: frozenset[str] = frozenset(),
+    breaks: Sequence[tuple[int, Break]] = (),
 ) -> Rungs:
     """Return what *sheet* of *built* connects, in source order.
 
@@ -459,8 +500,14 @@ def rungs(
     sheet draw. The build can name one wire at the joins of two branches
     of an `Or`. When an earlier page draws the wire, a join on this page
     shows only its point, as the second join on one page does.
+
+    *breaks* holds each page break that splits a block of *sheet*, as the
+    index of the block and the side of the break (decisions #157). Each
+    rail that the pieces on both sides of the break draw, and that has no
+    arrow of its own, ends at an arrow down below the piece before the
+    break, and starts under an arrow on the piece after it.
     """
-    return _Walk(built, sheet, aside, package, before).walk()
+    return _Walk(built, sheet, aside, package, before, breaks).walk()
 
 
 def row_ends(built: BuiltProject, sheet: BuiltSheet) -> dict[int, tuple[str | None, ...]]:
@@ -532,6 +579,10 @@ class _NetB:
     through: list[tuple[int, Anchor]] = field(default_factory=list)
     pieces: list[_PieceB] = field(default_factory=list)
     last: int | None = None
+    pair: str | None = None
+    down: int | None = None
+    down_pair: str | None = None
+    also: str | None = None
 
 
 @dataclass
@@ -611,13 +662,18 @@ def _same(a: str | None, b: str | None) -> bool:
 
 @dataclass
 class _Ret:
-    """The right rail of a block with `ret=`, made when the first Return pin reaches it."""
+    """The right rail of a block with `ret=`, made when the first Return pin reaches it.
+
+    `pair` names the page break that the rail comes from, when it starts
+    under an arrow (decisions #157), and is None otherwise.
+    """
 
     top: int
     point: str | None
     label: str
     head: str | None
     net: int | None = None
+    pair: str | None = None
 
 
 class _Walk:
@@ -630,10 +686,18 @@ class _Walk:
         aside: frozenset[int] = frozenset(),
         package: Sequence[BuiltSheet] | None = None,
         before: frozenset[str] = frozenset(),
+        breaks: Sequence[tuple[int, Break]] = (),
     ) -> None:
         self.built = built
         self.sheet = sheet
         self.aside = aside
+        # The page breaks that split each block of the sheet, by the index of the block.
+        self.breaks: dict[int, list[Break]] = {}
+        for index, found in breaks:
+            self.breaks.setdefault(index, []).append(found)
+        # What `_rails` returns for each block, by the `id()` of the block, with the block
+        # itself so that no other block gets its id.
+        self.plain: dict[int, tuple[BuiltPower, dict[str, bool]]] = {}
         # The wires that the earlier pages of the same sheet draw (decisions #156).
         self.before = before
         # The band of each block that the walk leaves out, with the block's index.
@@ -704,8 +768,82 @@ class _Walk:
             if i in self.aside:
                 self._aside(i)
             else:
-                self._power(block, None, None)
+                self._power(block, None, None, breaks=self.breaks.get(i, ()))
         return self._freeze()
+
+    def _plain_rails(self, block: BuiltPower) -> frozenset[str]:
+        """Return the point of each rail that *block* draws with no arrow, on the sheet's top level.
+
+        These are its rails and supply outputs, and its right rail when a
+        Return pin reaches it. The rails of a point that `as` names, or of
+        a part's point after a page break, have arrows of their own.
+        """
+        return frozenset(point for point, arrow in self._rails(block).items() if not arrow)
+
+    def _top_rails(self, block: BuiltPower) -> frozenset[str]:
+        """Return the point of each rail that *block* draws on the sheet's top level, with an arrow or not."""
+        return frozenset(self._rails(block))
+
+    def _rails(self, block: BuiltPower) -> dict[str, bool]:
+        """Return the point of each rail that *block* draws on the sheet's top level.
+
+        Each point maps to True when every rail of it starts under an arrow.
+        A rail under the bracket of a name of several points is left out:
+        the bracket prints its references once, beside the name, and not
+        on each rail, so no arrow down pairs with it.
+        """
+        known = self.plain.get(id(block))
+        if known is not None:
+            return known[1]
+        walk = _Walk(self.built, replace(self.sheet, blocks=(block,)))
+        walk.walk()
+        bracketed = {n for label in walk.labels if label.kind == "bracket" for n in label.nets}
+        # The walk of one block gives that block's top the first track.
+        found: dict[str, bool] = {}
+        for i, net in enumerate(walk.nets):
+            if (
+                net.top == 0
+                and net.point is not None
+                and i not in bracketed
+                and walk.channels[net.channel].kind in ("rails", "returns")
+            ):
+                found[net.point] = found.get(net.point, True) and net.arrow
+        self.plain[id(block)] = (block, found)
+        return found
+
+    def _paired(self, power: BuiltPower, breaks: Sequence[Break]) -> dict[str, dict[str, str]]:
+        """Return the rails of *power* that get an arrow at each of its page breaks.
+
+        The result has two keys. "down" holds the rails that end at an arrow
+        down, at a break below the piece. "up" holds the rails that start
+        under an arrow, at a break above the piece. Each one maps the point
+        of a rail to the name of its break, the label of the page before
+        the break, such as "4.1".
+
+        Rails chain page to page (decisions #157). *breaks* lists the other
+        pieces of the block on each side, the nearest first. A rail pairs
+        with the nearest piece on that side that draws a rail of its point,
+        when that piece is on another page. Only the rails of the block
+        chain: a point that some piece draws with no arrow of its own. A
+        point that every piece draws under the arrow of a name gets no
+        rail arrows, because the arrows of the name tie its pages together.
+        """
+        paired: dict[str, dict[str, str]] = {"down": {}, "up": {}}
+        if not breaks:
+            return paired
+        mine = self._top_rails(power)
+        block = self._plain_rails(power).union(*(self._plain_rails(b.other) for b in breaks))
+        for side in ("down", "up"):
+            left = set(mine)
+            for found in breaks:
+                if found.side != side:
+                    continue
+                theirs = self._top_rails(found.other)
+                for point in sorted(left & theirs & block):
+                    if not found.here:
+                        paired[side][point] = found.pair
+                left -= theirs
+        return paired
 
     def _aside(self, block: int) -> None:
         """Make the band of block *block* of the sheet, which the walk leaves out.
@@ -725,6 +863,7 @@ class _Walk:
         inherited: list[_End] | None,
         ret: _Ret | None,
         on: int | None = None,
+        breaks: Sequence[Break] = (),
     ) -> None:
         """Walk a block, below what is already placed, fed from *inherited* or from its sources.
 
@@ -732,16 +871,25 @@ class _Walk:
         None. The top is where the block's right rail starts, so it must not
         stand below the block's first row. A block that starts from parts of
         its own puts its first row on the parts' band.
+
+        *breaks* holds the page breaks that split the block (decisions
+        #157). Each rail with an arrow at a break that the block comes from
+        starts under that arrow. Each rail with an arrow at a break that the
+        block goes on after ends at an arrow down, below the block's body.
         """
-        arrow = any(isinstance(s, BuiltPointRef) for s in power.sources)
+        paired = self._paired(power, breaks)
+        up = paired["up"]
+        arrow = any(isinstance(s, BuiltPointRef) for s in power.sources) or bool(up)
         bracket = any(
             isinstance(s, BuiltPointRef) and len(self._made(s, inherited)) > 1
             for s in power.sources
         )
         nested = inherited is not None
         top = self._band("block", 1, nested=nested, arrow=arrow, bracket=bracket, on=on)[0]
-        feeds, on = self._sources(power, inherited, top)
+        feeds, on = self._sources(power, inherited, top, up)
         own = self._ret(power.ret, top) if power.ret is not None else None
+        if own is not None and own.point is not None:
+            own.pair = up.get(own.point)
         if power.comment:
             self._label("comment", power.comment, None, track=top)
         for k, item in enumerate(power.body):
@@ -755,21 +903,48 @@ class _Walk:
             names = tuple(BuiltPointRef(None, (f.point,) if f.point else ()) for f in going)
             row = BuiltRow((), (), names, (), None, power.file, power.line)
             self._off_page(row, [self._drop(f, t) for f, t in zip(going, tracks, strict=True)])
+        down = paired["down"]
+        rails = [
+            f.net
+            for f in feeds
+            if f.net is not None and self.channels[self.nets[f.net].channel].kind == "rails"
+        ]
+        if own is not None and own.net is not None:
+            rails.append(own.net)
+        rails = [n for n in rails if self.nets[n].point in down]
+        if rails:
+            # A page break splits the block, and its rails go on after the break. Each one
+            # runs down below the body to an arrow (decisions #157).
+            track = self._band("down", 1)[0]
+            for net in rails:
+                found = self.nets[net]
+                assert found.point is not None
+                self._tap(net, track)
+                found.down = track
+                found.down_pair = down[found.point]
+                self._label("down", "", found.point, net=net)
         if own is not None and own.net is not None:
             self._label("rail", own.label, own.point, net=own.net)
 
     def _sources(
-        self, power: BuiltPower, inherited: list[_End] | None, top: int
+        self,
+        power: BuiltPower,
+        inherited: list[_End] | None,
+        top: int,
+        up: Mapping[str, str] | None = None,
     ) -> tuple[list[_End], int | None]:
         """Return an end for each line that the block starts from, and label each rail.
 
         A block on the sheet's top level that starts from the same rails as
         the block before it taps the same rails. The second value is the id
-        of the band of the parts that start the block, or None.
+        of the band of the parts that start the block, or None. *up* holds
+        the break that each rail on a point of it comes from, by the point
+        (decisions #157). Such a rail starts under an arrow.
         """
+        up = up or {}
         names = [s.name for s in power.sources if isinstance(s, BuiltRailRef)]
         bus = inherited is None and bool(names) and len(names) == len(power.sources)
-        if bus and self.bus is not None and set(names) == set(self.bus):
+        if bus and not up and self.bus is not None and set(names) == set(self.bus):
             return [self.bus[name] for name in names], None
         if inherited is None:
             self.bus = None
@@ -830,6 +1005,14 @@ class _Walk:
                     self.nets[net].head = source.pins[0][0].wire
                     self.nets[net].supply = True
                     self.steps.append(("net", net))
+            if point is not None and point in up:
+                # The rail comes from the page before a page break (decisions #157). A rail
+                # under the arrow of a name answers both that name and the break.
+                if isinstance(source, BuiltPointRef):
+                    self.nets[net].also = up[point]
+                else:
+                    self.nets[net].arrow = True
+                    self.nets[net].pair = up[point]
             if name is not None and len(self._made(name, inherited)) > 1:
                 # A name of several points is written once, over a bracket above its rails.
                 # The wire number on each line says which line it is.
@@ -1123,6 +1306,9 @@ class _Walk:
                 ret.net = self._net(ret.point, self.returns, ret.top)
                 self.nets[ret.net].head = ret.head
                 self.nets[ret.net].supply = ret.head is not None
+                if ret.pair is not None:
+                    self.nets[ret.net].arrow = True
+                    self.nets[ret.net].pair = ret.pair
             net = ret.net
             self._run(track, start, LaneOf(net), pin.wire, pin.point, number=False)
             self._tap(net, track)
@@ -1483,7 +1669,7 @@ class _Walk:
 
     def _band(
         self,
-        kind: Literal["block", "column", "row", "branch", "aside"],
+        kind: Literal["block", "column", "row", "branch", "aside", "down"],
         n: int,
         nested: bool = False,
         arrow: bool = False,
@@ -1542,7 +1728,7 @@ class _Walk:
 
     def _label(
         self,
-        kind: Literal["rail", "name", "beside", "comment", "bracket"],
+        kind: Literal["rail", "name", "beside", "comment", "bracket", "down"],
         text: str,
         point: str | None,
         track: int | None = None,
@@ -1584,6 +1770,10 @@ class _Walk:
                 n.arrow,
                 (*(Tap(t, "through", a) for t, a in n.through), *taps.get(i, ())),
                 tuple(Piece(p.top, p.bottom, p.wire, p.point) for p in n.pieces),
+                n.pair,
+                n.down,
+                n.down_pair,
+                n.also,
             )
             for i, n in enumerate(self.nets)
         )

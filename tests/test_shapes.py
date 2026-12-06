@@ -594,10 +594,23 @@ class SetAside(AssertionError):
     """The layout set a block aside, which only a bug in the layout makes it do."""
 
 
+class FalseLine(AssertionError):
+    """A numbered line that no wire makes ends in the air."""
+
+
 # The shapes that the layout draws wrong: the name of each, with the reason and the error that
 # `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
 # `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
-CANNOT: dict[str, tuple[str, type[BaseException]]] = {}
+CANNOT: dict[str, tuple[str, type[BaseException]]] = {
+    "a numbered line from an Or below a break that ends in the air, Hypothesis": (
+        "a numbered line of LS5:2 that no wire makes ends in the air, on main 8128b25 too",
+        FalseLine,
+    ),
+    "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": (
+        "sheet 2.1 draws the wire LS1:2>LS2:2 in two pieces, on main 8128b25 too",
+        Pieces,
+    ),
+}
 
 
 def _cases() -> list[object]:
@@ -664,9 +677,12 @@ def check(path: Path) -> None:
         # With an error finding, the build leaves some pins open, and no line reaches them.
         found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
         assert found == [], plan.label
-        assert false_lines(plan) == [], plan.label
+        if loose := false_lines(plan):
+            raise FalseLine(f"{plan.label}: {loose}")
         assert oracle.outside_frame(draw_sheet(built, plan)) == [], plan.label
     assert oracle.reference_problems(built, placements) == []
+    # The rail arrows of each page break, checked against the order of the pages (decisions #157).
+    assert oracle.break_problems(built, placements) == []
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
     ladder.test_no_dot_sits_on_a_pin(probe)
     # A page break can leave a wire on two pages of one sheet, such as the wire from a fuse to
