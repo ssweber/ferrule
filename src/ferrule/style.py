@@ -171,15 +171,21 @@ class Style:
     # The space between the lowest thing that a row prints and the highest thing that the
     # next row prints. The rows are as far apart as this, and no further.
     row_clear: float = 8
-    line_gap: float = 14
-    lead: float = 26
-    branch: float = 8
+    line_gap: float = 12
+    lead: float = 24
+    branch: float = 6
 
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
     arrow: float = 5
     hop: float = 3
+    # An earth mark: three level bars at the end of a stub from an earth pin. The first
+    # bar reaches `earth_half` to each side. Each bar after it is `earth_step` lower, and
+    # shorter by `earth_step` at each end.
+    earth_stub: float = 12
+    earth_half: float = 6
+    earth_step: float = 2
     # The shortest straight run that a wire number is written over.
     number_run: float = 10
 
@@ -187,11 +193,13 @@ class Style:
     label_gap: float = 3
     pin_gap: float = 1
     text_gap: float = 2
+    # The least space between a text and an upright line that runs beside it.
+    line_clear: float = 3
     comment_inset: float = 14
 
     # The grid that every pin of every symbol falls on, in the symbol's own coordinates.
     # A symbol's width rounds up to it. `line_gap`, `lead` and `branch` are multiples of it.
-    grid: float = 2
+    grid: float = 6
 
     symbols: SymbolSizes = field(default_factory=SymbolSizes)
     pens: dict[Stroke, Pen] = field(default_factory=_pens)

@@ -3,18 +3,23 @@
 The layout makes a variable for each x that it must find: a column of
 symbols, a channel of upright lines, the place where a name starts a line.
 It then states each rule as a constraint: a variable is at least what a
-function of other variables returns. Every constraint has a reason, a short
-text that says which rule it states.
+function of other variables returns, or at most that. Every constraint has
+a reason, a short text that says which rule it states.
 
 `Graph.solve()` orders the variables so that each comes after the variables
-that its constraints read. It gives each variable the largest value that any
-of its constraints asks for. So each variable stands as far left as its
-constraints allow. When the constraints form a loop, no such order exists,
-and `solve()` raises `Cycle`.
+that its constraints read. A variable with no "at most" constraint gets the
+largest value that any of its constraints asks for, so it stands as far left
+as its constraints allow. A variable with an "at most" constraint hangs from
+it: it stands as far right as those constraints allow. When the constraints
+form a loop, no such order exists, and `solve()` raises `Cycle`.
 
-A variable can snap to a grid: its value is moved right onto the next line
-of the grid. `align()` makes two variables one, so that they get one value
-from the constraints of both.
+A variable can snap to a grid. The snap moves a value only the way that its
+constraints allow: right onto the next line of the grid for a variable that
+stands as far left as it can, and left for a variable that hangs. So every
+constraint holds for the values that `solve()` returns. When no line of the
+grid is between what a variable's two kinds of constraint ask for,
+`solve()` raises `NoPlace`. `align()` makes two variables one, so that they
+get one value from the constraints of both.
 
 This module knows nothing about a sheet. It has no sizes and reads no part
 of the built project.
@@ -36,14 +41,27 @@ class Cycle(AssertionError):
     """
 
 
+class NoPlace(AssertionError):
+    """Raised by `Graph.solve` when a variable has no value that all its constraints allow.
+
+    The message names the variable and the two constraints that leave no
+    value, or no line of the variable's grid, between them. Like a loop, it
+    is a bug in the code that made the constraints.
+    """
+
+
 @dataclass(frozen=True)
 class Constraint:
-    """Variable `var` is at least `rule(*values)`, where *values* are the values of `preds`."""
+    """Variable `var` is at least `rule(*values)`, where *values* are the values of `preds`.
+
+    With `most`, the variable is at most that.
+    """
 
     var: int
     preds: tuple[int, ...]
     rule: Callable[..., float]
     reason: str
+    most: bool = False
 
 
 class Graph:
@@ -60,8 +78,8 @@ class Graph:
         """Make a variable and return it.
 
         *name* says what the variable places, for the message of `Cycle`.
-        *snap* is the pitch of the grid that the value moves right onto, or
-        None for a value that stays where its constraints put it.
+        *snap* is the pitch of the grid that the value moves onto, or None
+        for a value that stays where its constraints put it.
         """
         self.names.append(name)
         self.snaps.append(snap)
@@ -79,6 +97,16 @@ class Graph:
     def rule(self, var: int, preds: Sequence[int], rule: Callable[..., float], reason: str) -> None:
         """Constrain *var* to be at least `rule(*values)`, the values of *preds* in order."""
         self.constraints.append(Constraint(var, tuple(preds), rule, reason))
+
+    def at_most(
+        self, var: int, preds: Sequence[int], rule: Callable[..., float], reason: str
+    ) -> None:
+        """Constrain *var* to be at most `rule(*values)`, the values of *preds* in order.
+
+        The variable then hangs from the constraint: it stands as far right
+        as its "at most" constraints allow, and its snap moves it left.
+        """
+        self.constraints.append(Constraint(var, tuple(preds), rule, reason, True))
 
     def align(self, a: int, b: int) -> None:
         """Make *a* and *b* one variable, which every constraint on either constrains.
@@ -101,9 +129,12 @@ class Graph:
     def solve(self) -> list[float]:
         """Return the value of each variable, by the variable.
 
-        Each variable gets the largest value that its constraints ask for,
-        moved onto its grid. A variable with no constraint is 0. Raise
-        `Cycle` when the constraints form a loop.
+        A variable with no "at most" constraint gets the largest value that
+        its constraints ask for, moved right onto its grid. A variable with
+        one gets the smallest value that those constraints allow, moved left
+        onto its grid. A variable with no constraint is 0. Raise `Cycle`
+        when the constraints form a loop, and `NoPlace` when a variable that
+        hangs would stand left of what an "at least" constraint asks for.
         """
         n = len(self.names)
         roots = [self._root(v) for v in range(n)]
@@ -122,15 +153,46 @@ class Graph:
         while done < len(ready):
             var = ready[done]
             done += 1
-            asked = [c.rule(*(values[roots[p]] for p in c.preds)) for c in into[var]]
-            values[var] = _snap(max(asked, default=0.0), self.snaps[var])
+            asked = [(c.rule(*(values[roots[p]] for p in c.preds)), c) for c in into[var]]
+            values[var] = self._value(var, asked)
             for reader in readers[var]:
                 waiting[reader] -= 1
                 if waiting[reader] == 0:
                     ready.append(reader)
         if done < len(into):
             raise Cycle(self._loop({r for r, count in waiting.items() if count > 0}, roots, into))
-        return [values[r] for r in roots]
+        found = [values[r] for r in roots]
+        unmet = self.unmet(found)
+        if unmet:
+            raise NoPlace("; ".join(unmet))
+        return found
+
+    def _value(self, var: int, asked: list[tuple[float, Constraint]]) -> float:
+        """Return the value of *var* from what each of its constraints asks for."""
+        pitch = self.snaps[var]
+        least = max(((x, c) for x, c in asked if not c.most), key=lambda a: a[0], default=None)
+        most = min(((x, c) for x, c in asked if c.most), key=lambda a: a[0], default=None)
+        if most is None:
+            return _snap(least[0] if least is not None else 0.0, pitch)
+        value = _snap(most[0], pitch, down=True)
+        if least is not None and value < least[0] - _CLOSE:
+            grid = "" if pitch is None else f" on a grid of {pitch:g}"
+            raise NoPlace(
+                f"{self.names[var]} has no place{grid}: at least {least[0]:g}"
+                f" ({least[1].reason}), and at most {most[0]:g} ({most[1].reason})"
+            )
+        return value
+
+    def unmet(self, values: Sequence[float]) -> list[str]:
+        """Return a line for each constraint that *values* do not meet, such as the values of `solve()`."""
+        found: list[str] = []
+        for c in self.constraints:
+            x = c.rule(*(values[p] for p in c.preds))
+            value = values[c.var]
+            if (value > x + _CLOSE) if c.most else (value < x - _CLOSE):
+                word = "most" if c.most else "least"
+                found.append(f"{self.names[c.var]} is {value:g}, not at {word} {x:g} ({c.reason})")
+        return found
 
     def _loop(self, left: set[int], roots: list[int], into: dict[int, list[Constraint]]) -> str:
         """Return the message that names each constraint of one loop among the variables *left*."""
@@ -151,8 +213,16 @@ class Graph:
         return "the constraints form a loop: " + "; ".join(lines)
 
 
-def _snap(x: float, pitch: float | None) -> float:
-    """Return *x* moved right onto the next line of a grid of *pitch*, or *x* when it is on one."""
+# Two values this close are one value. Sums of sizes differ by rounding errors.
+_CLOSE = 1e-6
+
+
+def _snap(x: float, pitch: float | None, down: bool = False) -> float:
+    """Return *x* moved onto the next line of a grid of *pitch*, or *x* when it is on one.
+
+    The value moves right, or left with *down*.
+    """
     if pitch is None:
         return x
-    return math.ceil(round(x / pitch, 9)) * pitch
+    steps = round(x / pitch, 9)
+    return (math.floor(steps) if down else math.ceil(steps)) * pitch

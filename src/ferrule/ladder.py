@@ -195,6 +195,7 @@ class _Draw:
             for label in self.plan.labels
             if label.role != "note"
         ]
+        loose += [Polyline(bracket.points, "symbol") for bracket in self.plan.brackets]
         for point, shapes in on_points:
             if point is None:
                 loose += shapes
@@ -248,6 +249,12 @@ class _Draw:
                 return [Polygon(((x, y - a), (x + 2 * a, y), (x, y + a)), "line", fill=True)]
             case "end":
                 return list(symbols.place(symbols.symbol("terminal", style=st), x, y).shapes)
+            case "earth":
+                half, step = st.earth_half, st.earth_step
+                return [
+                    Line(x - half + i * step, y + i * step, x + half - i * step, y + i * step)
+                    for i in range(3)
+                ]
 
     def _label(self, label: LabelPlace) -> Text:
         return Text(label.x, label.y, label.text, label.role, label.anchor)
@@ -264,7 +271,12 @@ class _Draw:
         shapes: list[Shape] = list(sym.shapes)
         texts = self._texts(place, symbols.entry(symbol).box)
         size = st.types["description"].size
-        for slot in sym.slots:
+        slots = list(sym.slots)
+        if place.earth and sym.earth is not None:
+            # A stub to an earth mark leaves the bottom, so the description goes beside.
+            slots = [s for s in slots if s.role != "description"] + [sym.earth.description]
+            shapes.append(sym.earth.lead)
+        for slot in slots:
             # A slot can hold several lines, such as a rating with a description under it.
             for i, text in enumerate(texts.get((slot.role, slot.pin, slot.line), ())):
                 y = slot.y + i * (size + st.text_gap)

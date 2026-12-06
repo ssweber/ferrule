@@ -116,10 +116,39 @@ def problems(built: BuiltProject, plan: SheetPlan) -> list[tuple[str, str]]:
             found.append(
                 ("false", f"the line {at} of {line.wire} is on {line.point}, not on its point")
             )
+    earth_rails = {rail.name for rail in built.rails if rail.earth}
     for part in plan.parts:
         sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
         known = pin_points(part.ref, id(part.ref) in ends)
-        for p in symbols.place(sym, part.x, part.ys[0]).pins:
+        placed = symbols.place(sym, part.x, part.ys[0])
+        if part.earth:
+            # The stub to the earth mark starts at the pin that the device's `.pin()` puts
+            # on an earth rail. The build says which point that pin is on.
+            earth = placed.pin("earth", 0)
+            assert earth is not None
+            device = next(d for d in built.devices if d.tag == part.ref.device)
+            pins = [
+                f"{device.tag}:{pin}"
+                for entry in device.pinned
+                if getattr(entry.target, "name", None) in earth_rails
+                and getattr(entry.target, "kind", None) == "rail"
+                for pin in entry.pins
+            ]
+            on = [p.id for p in built.points if pins and pins[0] in p.pins]
+            hit = [
+                i
+                for i in range(len(lines))
+                if any(on_straight((earth.x, earth.y), a, b) for a, b in straights[i])
+            ]
+            if not hit or not on:
+                found.append(("loose", f"no line touches the earth pin of {part.name}"))
+            for i in hit:
+                for point in on:
+                    truth.setdefault(group(i), set()).add(point)
+                    where.setdefault(group(i), set()).add(f"{pins[0]} on {point}")
+        for p in placed.pins:
+            if p.name == "earth" and part.earth:
+                continue
             pin = f"{part.name} {p.name} {p.line}"
             point, wired = known.get((p.name, p.line), (None, False))
             hit = [

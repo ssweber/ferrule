@@ -53,7 +53,7 @@ from ferrule.scene import (
 from ferrule.style import STYLE, Style, SymbolSizes
 
 Side = Literal["left", "right", "top", "bottom"]
-PinName = Literal["in", "out"]
+PinName = Literal["in", "out", "earth"]
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,9 @@ class Pin:
 
     `name` is "in" where the line enters and "out" where it leaves. `side`
     is the side of the symbol that the pin is on. The wire leaves the pin
-    away from the symbol, on that side.
+    away from the symbol, on that side. Pin "earth" is on the bottom, on
+    line 0. No row's line meets it. The stub to an earth mark leaves it
+    when the device has an earth pin on an earth rail.
     """
 
     name: PinName
@@ -92,14 +94,34 @@ class Slot:
 
 
 @dataclass(frozen=True)
+class Stub:
+    """What a symbol draws when its earth pin is used.
+
+    `lead` is the line from the symbol's body down to pin "earth", which is
+    on the grid. It has no length when the body ends on the grid. The stub
+    takes the place of the description under the symbol. `description` is
+    the slot beside the symbol where the description goes then.
+    """
+
+    lead: Line
+    description: Slot
+
+
+@dataclass(frozen=True)
 class Symbol:
-    """A symbol: its shapes, the box of its ink, its width along the row, its pins and its text slots."""
+    """A symbol: its shapes, the box of its ink, its width along the row, its pins and its text slots.
+
+    `earth` is None for a symbol with no pin "earth". For any other, it
+    holds what the sheet draws when the device's earth pin is used. The
+    shapes do not include it.
+    """
 
     shapes: tuple[Shape, ...]
     box: Box
     width: float
     pins: tuple[Pin, ...]
     slots: tuple[Slot, ...]
+    earth: Stub | None = None
 
     def pin(self, name: PinName, line: int) -> Pin | None:
         """Return pin *name* of line *line*, or None if the symbol has no such pin."""
@@ -159,7 +181,17 @@ def place(sym: Symbol, x: float, y: float) -> Symbol:
         sym.width,
         tuple(replace(p, x=p.x + x, y=p.y + y) for p in sym.pins),
         tuple(replace(s, x=s.x + x, y=s.y + y) for s in sym.slots),
+        _move_stub(sym.earth, x, y),
     )
+
+
+def _move_stub(stub: Stub | None, dx: float, dy: float) -> Stub | None:
+    if stub is None:
+        return None
+    slot = stub.description
+    lead = _move(stub.lead, dx, dy)
+    assert isinstance(lead, Line)
+    return Stub(lead, replace(slot, x=slot.x + dx, y=slot.y + dy))
 
 
 def _move(shape: Shape, dx: float, dy: float) -> Shape:
@@ -410,17 +442,29 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
     """Return a round symbol, such as a coil, that grows to reach every line.
 
     *smallest* returns its smallest radius. *right* is False for a symbol
-    with no pin on its right, such as a motor.
+    with no pin on its right, such as a motor. Such a symbol has pin
+    "earth" on its bottom, and a slot on its right for the description when
+    that pin is used. Its width is an even number of grid steps, so that
+    the pin, under the middle of the ring, is on the grid.
     """
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
         k = style.symbols
         ys = _ys(lines, style)
         r = max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
-        w = _snap(max(k.width, 2 * (r + k.round_pad)), style)
+        w = max(k.width, 2 * (r + k.round_pad))
+        w = _snap(w, style) if right else 2 * _snap(w / 2, style)
         shapes, cy = _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
-        return _finish(shapes, w, _pins(lines, w, style, out=right), style)
+        found = _finish(shapes, w, _pins(lines, w, style, out=right), style)
+        if right:
+            return found
+        c = w / 2
+        earth = Pin("earth", 0, c, _snap(cy + r, style), "bottom")
+        size = style.types["description"].size
+        beside = Slot("description", c + r + style.label_gap, cy + size / 3, "start")
+        stub = Stub(Line(c, cy + r, c, earth.y), beside)
+        return replace(found, pins=(*found.pins, earth), earth=stub)
 
     return draw
 
