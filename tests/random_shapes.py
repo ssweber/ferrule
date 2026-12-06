@@ -2,9 +2,12 @@
 
 `tests/test_shapes.py` lists a fixed product of shapes. `drawings()` nests
 what the product never does: an `Or` in an `Or`, a name inside a header, a
-row in a row, a power block in a row, a part of another line count. Many of
-its drawings have error findings. The layout must still draw them with no
-short and no false join.
+row in a row, a power block in a row, a part of another line count. It also
+varies the texts that stand right of an end column: a long `as` name, a
+motor's description, and the name of a second earth rail at an earth mark.
+A few rows are too long for the sheet.
+Many of its drawings have error findings. The layout must still draw them
+with no short and no false join.
 
 Hypothesis makes each choice of the grammar, so it can shrink a drawing
 that fails. Each choice lists the plainest option first: a part before an
@@ -29,13 +32,19 @@ P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 """
+# The second earth rail of a drawing that has two. Each earth mark then names its rail.
+SECOND_EARTH = 'EARTH2 = Rail("EARTH2", earth=True)\n'
 
 DECLARATIONS = {
     "LS": 'LimitSwitch("{tag}")',
     "CB": 'Breaker("{tag}", poles=3)',
     "R": 'ControlRelay("{tag}").unused("contact")',
-    "MTR": 'Motor("{tag}").pin(Earth, PE)',
+    "MTR": 'Motor("{tag}"{description}).pin(Earth, {earth})',
 }
+# What a motor's declaration states as its description. The sheet prints it right of the motor.
+DESCRIPTIONS = ("", "", ', "Rotate"', ', "BlowerMotorDrive"')
+# What a row adds to the name that its `as` gives. The sheet prints the name right of an arrow.
+LONGER = ("", "", "", "_LATCHED", "_CALL_FOR_HEAT")
 
 
 class _Drawn:
@@ -72,12 +81,19 @@ class _Drawing:
         self.after: list[str] = []
         self.as_names = 0
         self.terminals = 0
+        self.second_earth = rng.choice((False, False, False, False, True))
 
     def new(self, kind: str) -> str:
         """Declare a new device of *kind* and return its tag."""
         self.count[kind] += 1
         tag = f"{kind}{self.count[kind]}"
-        self.declared.append(f"    {tag} = {DECLARATIONS[kind].format(tag=tag)}")
+        description, earth = "", "PE"
+        if kind == "MTR":
+            description = self.rng.choice(DESCRIPTIONS)
+            if self.second_earth:
+                earth = self.rng.choice(("PE", "EARTH2"))
+        made = DECLARATIONS[kind].format(tag=tag, description=description, earth=earth)
+        self.declared.append(f"    {tag} = {made}")
         return tag
 
     def name(self, n: int) -> str:
@@ -132,12 +148,17 @@ class _Drawing:
         return f"load({self.new('R' if n == 1 else 'MTR')})"
 
     def body(self, n: int, depth: int, indent: str, name: str | None) -> list[str]:
-        """Return the lines of a body: loads, rows, and power blocks from *name*."""
+        """Return the lines of a body: loads, rows, and power blocks from *name* or from rails."""
         out: list[str] = []
         for _ in range(self.rng.choice((1, 1, 2, 2, 3))):
             roll = self.rng.random()
             if roll < 0.45 or depth <= 0:
                 out.append(f"{indent}{self.load(n)}")
+            elif n == 1 and 0.8 <= roll < 0.85:
+                # A block of three lines inside a row of one, from rails or from a name. Its
+                # motor ends beside the right rail of the block around it.
+                start = self.rng.choice(("L1, L2, L3", "L1, L2, L3", "")) or self.name(3)
+                out.append(f"{indent}with power({start}): {self.load(3)}")
             elif roll < 0.85 or name is None:
                 out += self.row(n, depth - 1, indent)
             else:
@@ -151,10 +172,13 @@ class _Drawing:
         header = ", ".join(self.item(n, 2) for _ in range(self.rng.choice((1, 1, 2, 3))))
         ret = ", ret=N1" if n == 1 else ""
         roll = self.rng.random()
+        if n == 1 and roll >= 0.97:
+            # A row too long for the sheet. Its right rail stands past the frame.
+            header = ", ".join(self.new("LS") for _ in range(20))
         name = None
         if roll < 0.4:
             self.as_names += 1
-            name = f"Z{self.as_names}"
+            name = f"Z{self.as_names}{self.rng.choice(LONGER)}"
         if name and roll < 0.12:
             self.after.append(f"    with power({name}{ret}): {self.load(n)}\n")
             return [f"{indent}with wire({header}) as {name}: ..."]
@@ -174,7 +198,8 @@ class _Drawing:
         lines = [f"    with power({start}{ret}):", *self.body(n, 3, "        ", None)]
         if self.rng.random() < 0.3:
             lines += [f"    with power({start}{ret}):", *self.body(n, 2, "        ", None)]
-        text = HEAD + 'with Location("Main"):\n' + "\n".join(self.declared) + "\n"
+        text = HEAD + (SECOND_EARTH if self.second_earth else "")
+        text += 'with Location("Main"):\n' + "\n".join(self.declared) + "\n"
         if self.terminals:
             text += f'    TB = Strip("TB", [Terminals({self.terminals}, wires=4)])\n'
         text += 'with Sheet("S"):\n' + "".join(self.before) + "\n".join(lines) + "\n"

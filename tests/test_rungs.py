@@ -141,8 +141,11 @@ def test_a_name_of_three_points_starts_three_rails(tmp_path: Path) -> None:
     found = defect(tmp_path, "a block that starts from a name of three points")
     rails = [c for c in found.channels if c.kind == "rails" and c.nets]
     assert [len(c.nets) for c in rails] == [3, 3]
-    assert [label.text for label in found.labels if label.kind == "rail"][3:] == [
-        "T3 1",
-        "T3 2",
-        "T3 3",
-    ]
+    # The first block's rails each have a name. T3 is written once at each place: beside
+    # the three arrows that end its row, and over the three rails that start from it.
+    assert [label.text for label in found.labels if label.kind == "rail"] == ["L1", "L2", "L3"]
+    arrows, over = [label for label in found.labels if label.kind == "bracket"]
+    assert (arrows.text, over.text) == ("T3", "T3")
+    assert [found.glyphs[g].kind for g in arrows.glyphs] == ["arrow"] * 3
+    assert over.nets == rails[1].nets
+    assert not [label for label in found.labels if label.kind == "beside"]

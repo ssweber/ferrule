@@ -1,8 +1,10 @@
 """Drawings that the layout once drew wrong, each as the text of its file.
 
-A seeded generator found them. The strategy in `random_shapes.py` has
-taken its place. Each name says why the layout failed, and which seed
-gave the drawing. `test_shapes.py` lays out each of them.
+A seeded generator found most of them. The strategy in `random_shapes.py`
+has taken its place, and `make test-hypothesis` found others. A review
+found one. Each name says why the layout failed, and which seed gave the
+drawing, or that Hypothesis or a review did. `test_shapes.py` lays out
+each of them.
 """
 
 PINNED = {
@@ -1177,5 +1179,115 @@ with Sheet("S"):
     with power(Z1, ret=N1): load(R4)
     with power(Z3, ret=N1): load(R6)
     with power(Z4, ret=N1): load(R9)
+""",
+    "a part of one line that starts a row of three lines, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    LS1 = LimitSwitch("LS1")
+    CB2 = Breaker("CB2", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(T1):
+        with wire(LS1, CB2) as Z1: ...
+    with power(T1):
+        load(MTR2)
+    with power(Z1): load(MTR1)
+""",
+    "a block from a name of three lines inside a row of one line, from a review": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T3: ...
+    with power(P, ret=N1):
+        with wire(LS1):
+            load(R1)
+            with power(T3): load(MTR1)
+            load(R2)
+""",
+    "a rail's name under a pin name of the row above its block, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as Z1: ...
+        with power(L1, L2, L3): load(MTR1)
+    with power(Z1, ret=N1): load(R1)
+""",
+    "a lead placed after the drop of its own row's end, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1)) as Z1: ...
+    with power(P, ret=N1):
+        with wire(LS2):
+            with wire(Or(CB1, X1), CB2) as Z2: ...
+            load(R4)
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R3)
+""",
+    "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    S = [LimitSwitch(f"LS{n}") for n in range(1, 24)]
+    R1, R2, R3, R4, R5 = (ControlRelay(f"R{n}").unused("contact") for n in (1, 2, 3, 4, 5))
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(S[20]) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(S[21]) as X2: load(R2)
+    with power(X1, ret=N1):
+        with wire(*S[:20]):
+            with wire(Or(X1, X2), Or(S[22], X2)) as Z1: ...
+            load(R3)
+    with power(Z1, ret=N1): load(R4)
 """,
 }

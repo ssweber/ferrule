@@ -632,6 +632,7 @@ def check(path: Path) -> None:
         assert found == [], plan.number
         assert false_lines(plan) == [], plan.number
     ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
+    ladder.test_no_dot_sits_on_a_pin(probe)
     for wire, lines in ladder.pieces(built).items():
         if not ladder.one_piece(lines):
             raise Pieces(f"{wire} is drawn in more than one piece")
@@ -640,6 +641,8 @@ def check(path: Path) -> None:
     ladder.test_no_line_ends_in_the_air(probe)
     ladder.test_no_line_crosses_a_text(probe)
     ladder.test_no_text_covers_another_text_or_another_part(probe)
+    ladder.test_every_text_keeps_a_gap_from_each_upright_line_beside_it(probe)
+    ladder.test_no_bracket_and_no_earth_mark_crosses_a_text_a_line_or_a_part(probe)
     ladder.test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(probe)
     ladder.test_a_level_line_hops_over_each_upright_line_that_it_crosses(probe)
 
@@ -659,6 +662,86 @@ def check_text(text: str) -> None:
         path = Path(folder) / "panel.py"
         path.write_text(text, encoding="utf-8")
         check(path)
+
+
+# A text right of an end column, beside the right rail of a block with `ret=`. Each drawing
+# has a row after the text's row, so that the rail runs down past the text.
+BESIDE_THE_RAIL = {
+    "the name at an arrow": (
+        "",
+        "    R3 = ControlRelay('R3').unused('contact')\n",
+        "    with power(P, ret=N1):\n"
+        "        load(R1)\n"
+        "        with wire(LS1) as {word}: ...\n"
+        "        load(R2)\n"
+        "    with power({word}, ret=N1): load(R3)\n",
+    ),
+    "a motor's description": (
+        "",
+        "    MTR1 = Motor('MTR1', '{word}').pin(Earth, PE)\n",
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            load(R1)\n"
+        "            with power(L1, L2, L3): load(MTR1)\n"
+        "            load(R2)\n",
+    ),
+    "the rail's name at an earth mark": (
+        "{word} = Rail('{word}', earth=True)\n",
+        "    MTR1 = Motor('MTR1').pin(Earth, {word})\n",
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            load(R1)\n"
+        "            with power(L1, L2, L3): load(MTR1)\n"
+        "            load(R2)\n",
+    ),
+    "a bracket's name": (
+        "",
+        "    CB1 = Breaker('CB1', poles=3)\n    MTR1 = Motor('MTR1').pin(Earth, PE)\n",
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            load(R1)\n"
+        "            with power(L1, L2, L3):\n"
+        "                with wire(CB1) as {word}: ...\n"
+        "            load(R2)\n"
+        "    with power({word}): load(MTR1)\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", BESIDE_THE_RAIL)
+@pytest.mark.parametrize("length", range(1, 25))
+def test_a_text_right_of_an_end_column_stays_clear_of_the_right_rail(
+    kind: str, length: int
+) -> None:
+    # The end column is on the grid, and the rail is on a zone line. A text of each width
+    # puts the column at another place between two grid lines.
+    rails, devices, rows = BESIDE_THE_RAIL[kind]
+    word = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[:length]
+    text = RAILS + rails + 'with Location("Main"):\n    LS1 = LimitSwitch("LS1")\n'
+    text += "".join(f"    R{n} = ControlRelay('R{n}').unused('contact')\n" for n in (1, 2))
+    text += devices + 'with Sheet("S"):\n' + rows
+    text = text.replace("{word}", word)
+    assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
+    check_text(text)
+
+
+def test_the_right_rail_past_a_row_too_long_for_the_sheet_stands_clear_of_the_pin_name() -> None:
+    # The rail of such a row stands past the frame, a short way right of the coil. The
+    # row after it makes the rail run down past the name of the coil's pin, "A2".
+    text = RAILS + 'with Location("Main"):\n'
+    text += '    S = [LimitSwitch(f"LS{n}") for n in range(1, 21)]\n'
+    text += "".join(f"    R{n} = ControlRelay('R{n}').unused('contact')\n" for n in (1, 2))
+    text += 'with Sheet("S"):\n    with power(P, ret=N1):\n'
+    text += "        with wire(*S):\n            load(R1)\n        load(R2)\n"
+    assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
+    check_text(text)
+
+
+def _record(text: str) -> ferrule.RecordedProject:
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "panel.py"
+        path.write_text(text, encoding="utf-8")
+        return ferrule.record(path)
 
 
 # How many composed drawings the usual run lays out. They are the same on every run.

@@ -93,6 +93,8 @@ class Band:
       above for its rail names. `nested` is True for a block inside
       another, which starts right below what is placed. `arrow` is True
       when the block starts from a point that comes from another sheet.
+      `bracket` is True when the block starts from a name of several
+      points, which is written over a bracket above its rails.
     - "column": the lines of the parts that a block starts from, such as
       terminals. They go where a row would.
     - "row" and "branch": the lines of a row or of a branch of an `Or`.
@@ -108,6 +110,7 @@ class Band:
     on: int | None = None
     nested: bool = False
     arrow: bool = False
+    bracket: bool = False
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,28 @@ class Glyph:
     point: str | None = None
     ins: tuple[str | None, ...] = ()
     outs: tuple[str | None, ...] = ()
+
+
+@dataclass(frozen=True)
+class Earth:
+    """The pins of one device that a `.pin()` puts on an earth rail, when no row draws them.
+
+    `pins` are the pins, such as "MTR1:E". `rail` is the earth rail's name
+    and `point` the id of its point. `wire` is the `BuiltWire.id` of the
+    wire to the first pin, or None. `number` is the point's wire number when
+    a row of the file writes one, and None otherwise. `named` is True when
+    the project has more than one earth rail, so that the earth mark has to
+    say which rail it is. A device that is drawn as a block has no entry,
+    because its block draws the pins.
+    """
+
+    device: str
+    pins: tuple[str, ...]
+    rail: str
+    point: str | None
+    wire: str | None
+    number: str | None
+    named: bool
 
 
 @dataclass(frozen=True)
@@ -262,11 +287,13 @@ class Tap:
 
     `side` is "right" for a run that leaves the net to the right, "left"
     for a run that ends at the net, and "through" for a run that passes
-    the net's lane, where the net starts and drops.
+    the net's lane, where the net starts and drops. `after` is the anchor
+    that the run of a "through" tap leaves, and None for the other sides.
     """
 
     track: int
     side: Literal["left", "right", "through"]
+    after: Anchor | None = None
 
 
 @dataclass(frozen=True)
@@ -335,16 +362,22 @@ class Label:
       anchor `at` on track `track`.
     - "beside": right of glyph `glyph`, an arrow or an end terminal.
     - "comment": a note right of the right rail, on track `track`.
+    - "bracket": a name of several points, written once beside a bracket
+      over its lines. The bracket is above the rails `nets` of a block
+      that starts from the name, or right of the arrows `glyphs` of a row
+      that `as` names. `point` is None, because the name is on several.
     """
 
     id: int
-    kind: Literal["rail", "name", "beside", "comment"]
+    kind: Literal["rail", "name", "beside", "comment", "bracket"]
     text: str
     point: str | None
     track: int | None = None
     net: int | None = None
     glyph: int | None = None
     at: Anchor | None = None
+    nets: tuple[int, ...] = ()
+    glyphs: tuple[int, ...] = ()
 
 
 Step = tuple[Literal["band", "glyph", "label", "net", "run", "piece"], int]
@@ -359,6 +392,14 @@ class Rungs:
     piece's step names its net: the k-th step of a net is its k-th piece.
     The layout gives the tracks their ys in that order, so that a band goes
     below everything before it, and draws the lines in that order.
+
+    `aligned` lists groups of columns that stand at one x. A group holds the
+    first column of each row that starts with a symbol, for the rows that
+    start from the same lines: the rows of one block, the rows of blocks
+    that share their rails, or the rows inside one row.
+
+    `earths` lists the earth pins of each device that has a part on the
+    sheet. The layout draws them at the device's symbol.
     """
 
     number: int
@@ -372,6 +413,8 @@ class Rungs:
     runs: tuple[Run, ...]
     labels: tuple[Label, ...]
     names: tuple[Name, ...]
+    aligned: tuple[tuple[int, ...], ...]
+    earths: tuple[Earth, ...]
     steps: tuple[Step, ...]
 
 
@@ -420,7 +463,7 @@ class _NetB:
     head: str | None = None
     supply: bool = False
     arrow: bool = False
-    through: list[int] = field(default_factory=list)
+    through: list[tuple[int, Anchor]] = field(default_factory=list)
     pieces: list[_PieceB] = field(default_factory=list)
     last: int | None = None
 
@@ -471,10 +514,12 @@ class _End:
     there is one. `drops` is the channel that the net goes in when the end
     is not a lane, and `lane` is the net's lane there.
 
-    `clear` lists the anchors that a name stands clear of when it starts a
-    line at this end, besides `anchor`. When no line reaches the split of an
-    `Or`, the first branch starts on the row's track, and a name there
-    stands clear of the end before the `Or`.
+    `clear` lists the anchors that a name or the split of an `Or` stands
+    clear of when it starts at this end, besides `anchor`. When no line
+    reaches the split of an `Or`, the first branch starts on the row's
+    track, and a name there stands clear of the end before the `Or`. An end
+    that no line of its block reaches lists the anchor of every line of
+    the block.
     """
 
     anchor: Anchor
@@ -548,6 +593,10 @@ class _Walk:
         # next block that starts from the same rails taps the same rails.
         self.bus: dict[str, _End] | None = None
         self.returns = self._channel("returns", ())
+        # The first column of each row that starts with a symbol, by the lines that the row
+        # starts from. The key holds the `id()` of each of those ends, and the value holds
+        # the ends themselves, so that no other end gets one of the ids.
+        self.beside: dict[frozenset[int], tuple[list[_End], list[int]]] = {}
 
     def walk(self) -> Rungs:
         for block in self.sheet.blocks:
@@ -571,8 +620,12 @@ class _Walk:
         its own puts its first row on the parts' band.
         """
         arrow = any(isinstance(s, BuiltPointRef) for s in power.sources)
+        bracket = any(
+            isinstance(s, BuiltPointRef) and len(self._made(s, inherited)) > 1
+            for s in power.sources
+        )
         nested = inherited is not None
-        top = self._band("block", 1, nested=nested, arrow=arrow, on=on)[0]
+        top = self._band("block", 1, nested=nested, arrow=arrow, bracket=bracket, on=on)[0]
         feeds, on = self._sources(power, inherited, top)
         own = self._ret(power.ret, top) if power.ret is not None else None
         if power.comment:
@@ -600,14 +653,20 @@ class _Walk:
         # A group of terminals or cores starts one line from each of its places, and a
         # name that stands for several points starts one line for each point.
         sources: list[BuiltItem] = []
+        # The name of several points that each source is a line of, or None.
+        of: list[BuiltPointRef | None] = []
         for source in power.sources:
             match source:
                 case BuiltLines():
                     sources += source.places
                 case BuiltPointRef() if len(source.points) > 1:
                     sources += [BuiltPointRef(source.name, (p,)) for p in source.points]
+                    of += [source] * len(source.points)
                 case _:
                     sources.append(source)
+            of += [None] * (len(sources) - len(of))
+        # The rails made for each name of several points, by the `id()` of the name.
+        several: dict[int, list[int]] = {}
         rails = self._channel("rails", tuple(f.anchor for f in inherited or ()))
         # The lines that the parts that start the block take, up to the last such part.
         lines = column = 0
@@ -626,7 +685,7 @@ class _Walk:
         # The band of the parts, made when the first part is placed.
         band: list[int] = []
         feeds: list[_End] = []
-        for source in sources:
+        for source, name in zip(sources, of, strict=True):
             point = self._item_point(source)
             match = [f for f in inherited or [] if _same(f.point, point)]
             if match:
@@ -648,12 +707,23 @@ class _Walk:
                     self.nets[net].head = source.pins[0][0].wire
                     self.nets[net].supply = True
                     self.steps.append(("net", net))
-            self._label("rail", text if text is not None else "?", point, net=net)
+            if name is not None and len(self._made(name, inherited)) > 1:
+                # A name of several points is written once, over a bracket above its rails.
+                # The wire number on each line says which line it is.
+                several.setdefault(id(name), []).append(net)
+                if len(several[id(name)]) == len(self._made(name, inherited)):
+                    self._label("bracket", name.name or "?", None, nets=tuple(several[id(name)]))
+            else:
+                self._label("rail", text if text is not None else "?", point, net=net)
             feeds.append(_End(LaneOf(net), top, point, net=net))
         after.after = tuple(f.anchor for f in feeds if isinstance(f.anchor, PinOf))
         if bus and len(set(names)) == len(names):
             self.bus = dict(zip(names, feeds, strict=True))
         return feeds, (band[0] if band else None)
+
+    def _made(self, name: BuiltPointRef, inherited: list[_End] | None) -> list[str]:
+        """Return the points of *name* that get a rail: those that no line of *inherited* is on."""
+        return [p for p in name.points if not any(_same(f.point, p) for f in inherited or ())]
 
     def _source_label(self, source: BuiltItem, point: str | None) -> str | None:
         """Return the label over the rail of *source*, or None for a part placed at its top."""
@@ -754,20 +824,34 @@ class _Walk:
             if i < len(feeds) and not named:
                 ends.append(self._drop(feeds[i], track))
             else:
+                # No line reaches this end. What starts here stands right of every line
+                # that the row is under, whichever of them is the rightmost.
                 anchor = feeds[-1].anchor if feeds else Spot(None, 0)
-                ends.append(_End(anchor, track, None))
-        self._place(item, ends, ret)
+                ends.append(_End(anchor, track, None, clear=tuple(f.anchor for f in feeds)))
+        self._place(item, ends, ret, feeds)
 
-    def _place(self, item: BuiltRow | BuiltEnd, ends: list[_End], ret: _Ret | None) -> None:
+    def _place(
+        self, item: BuiltRow | BuiltEnd, ends: list[_End], ret: _Ret | None, under: list[_End]
+    ) -> None:
+        """Walk *item* from *ends*. *under* holds the lines that the item and the rows beside it start from."""
         if isinstance(item, BuiltRow):
-            self._row(item, ends, ret)
+            self._row(item, ends, ret, under)
         else:
             self._end(item, ends, ret)
 
-    def _row(self, row: BuiltRow, ends: list[_End], ret: _Ret | None) -> None:
+    def _row(self, row: BuiltRow, ends: list[_End], ret: _Ret | None, under: list[_End]) -> None:
         if row.comment:
             self._label("comment", row.comment, None, track=ends[0].track)
-        ends = self._box(header(row.items, self.rails), ends)
+        found = header(row.items, self.rails)
+        first = len(self.columns)
+        ends = self._box(found, ends)
+        while found.kind == "series" and found.boxes:
+            found = found.boxes[0]
+        if found.kind in ("part", "group") and under:
+            # The row starts with a symbol. It stands in one column with the first symbol
+            # of each other row that starts from the same lines.
+            key = frozenset(id(feed) for feed in under)
+            self.beside.setdefault(key, (under, []))[1].append(first)
         if not row.body:
             self._off_page(row, ends)
             return
@@ -783,24 +867,42 @@ class _Walk:
         feeds = [_End(e.anchor, e.track, e.point, drops=drops, lane=i) for i, e in enumerate(ends)]
         for k, child in enumerate(row.body):
             if k == 0 and not isinstance(child, BuiltPower):
-                self._place(child, self._widen(ends, self._lines(child)), ret)
+                self._place(child, self._widen(ends, self._lines(child)), ret, feeds)
             else:
                 self._child(child, feeds, ret)
 
     def _off_page(self, row: BuiltRow, ends: list[_End]) -> None:
-        """End each line at an arrow with the name and number of the point that `as` names."""
+        """End each line at an arrow with the name and number of the point that `as` names.
+
+        A name of several points is written once, beside a bracket over the
+        arrows of its lines. The wire number on each line says which line
+        it is.
+        """
         if not row.points:
             return
         column = self._column("end")
         # A name of several points names one line for each point.
-        named = [(ref.name, p) for ref in row.points for p in ref.points or (None,)]
+        named = [(ref, p) for ref in row.points for p in ref.points or (None,)]
+        # How many lines each name gets an arrow on, by the position of the name in the row.
+        count = [0] * len(row.points)
+        which = [k for k, ref in enumerate(row.points) for _ in ref.points or (None,)]
+        for k in which[: len(ends)]:
+            count[k] += 1
+        # The arrows made so far for each name of several lines.
+        several: dict[int, list[int]] = {}
         for i, end in enumerate(ends):
-            name, point = named[i] if i < len(named) else (None, None)
+            ref, point = named[i] if i < len(named) else (None, None)
             if i >= len(named):
                 point = end.point
             glyph = self._glyph("arrow", None, "arrow", [end.track], column, point, ins=(point,))
             self._connect(end, PinOf(glyph, "in", 0), point, None)
-            text = " ".join(t for t in (name, self._name(point)) if t)
+            if ref is not None and count[which[i]] > 1:
+                arrows = several.setdefault(which[i], [])
+                arrows.append(glyph)
+                if len(arrows) == count[which[i]]:
+                    self._label("bracket", ref.name or "?", None, glyphs=tuple(arrows))
+                continue
+            text = " ".join(t for t in (ref.name if ref else None, self._name(point)) if t)
             self._label("beside", text, point, glyph=glyph)
 
     def _end(self, end: BuiltEnd, ends: list[_End], ret: _Ret | None) -> None:
@@ -977,7 +1079,7 @@ class _Walk:
         n = found.lines
         ends = self._widen(ends, n)
         heads = ends[:n]
-        split = self._channel("split", tuple(h.anchor for h in heads))
+        split = self._channel("split", tuple(a for h in heads for a in (h.anchor, *h.clear)))
         order = found.stack
         joined = found.boxes[order[0]].fed
         splits: list[_End] = []
@@ -1073,7 +1175,7 @@ class _Walk:
                 drops.channel = self._channel("drops", drops.after)
             net = self._net(feed.point, drops.channel, feed.track, lane=feed.lane)
             if (feed.anchor, feed.track) in self.leaving:
-                self.nets[net].through.append(feed.track)
+                self.nets[net].through.append((feed.track, feed.anchor))
             else:
                 self._run(feed.track, feed.anchor, LaneOf(net), None, feed.point, number=False)
                 self.leaving.add((feed.anchor, feed.track))
@@ -1165,7 +1267,7 @@ class _Walk:
         ends = list(ends)
         while len(ends) < n:
             last = ends[-1]
-            ends.append(_End(last.anchor, self._next(last.track), None))
+            ends.append(_End(last.anchor, self._next(last.track), None, clear=last.clear))
         return ends
 
     def _run(
@@ -1213,6 +1315,7 @@ class _Walk:
         n: int,
         nested: bool = False,
         arrow: bool = False,
+        bracket: bool = False,
         on: int | None = None,
     ) -> list[int]:
         """Make a band of *n* tracks and return them.
@@ -1225,7 +1328,7 @@ class _Walk:
         while len(tracks) < n:
             tracks.append(self.ntracks)
             self.ntracks += 1
-        band = Band(len(self.bands), kind, tuple(tracks), on, nested, arrow)
+        band = Band(len(self.bands), kind, tuple(tracks), on, nested, arrow, bracket)
         self.bands.append(band)
         self.band_tracks.append(tracks)
         self.steps.append(("band", band.id))
@@ -1267,15 +1370,17 @@ class _Walk:
 
     def _label(
         self,
-        kind: Literal["rail", "name", "beside", "comment"],
+        kind: Literal["rail", "name", "beside", "comment", "bracket"],
         text: str,
         point: str | None,
         track: int | None = None,
         net: int | None = None,
         glyph: int | None = None,
         at: Anchor | None = None,
+        nets: tuple[int, ...] = (),
+        glyphs: tuple[int, ...] = (),
     ) -> int:
-        label = Label(len(self.labels), kind, text, point, track, net, glyph, at)
+        label = Label(len(self.labels), kind, text, point, track, net, glyph, at, nets, glyphs)
         self.labels.append(label)
         self.steps.append(("label", label.id))
         return label.id
@@ -1305,7 +1410,7 @@ class _Walk:
                 n.head,
                 n.supply,
                 n.arrow,
-                (*(Tap(t, "through") for t in n.through), *taps.get(i, ())),
+                (*(Tap(t, "through", a) for t, a in n.through), *taps.get(i, ())),
                 tuple(Piece(p.top, p.bottom, p.wire, p.point) for p in n.pieces),
             )
             for i, n in enumerate(self.nets)
@@ -1326,8 +1431,43 @@ class _Walk:
             runs,
             tuple(self.labels),
             tuple(self.names),
+            tuple(tuple(columns) for _, columns in self.beside.values() if len(columns) > 1),
+            self._earths(),
             tuple(self.steps),
         )
+
+    def _earths(self) -> tuple[Earth, ...]:
+        """Return the earth pins of each device with a part on the sheet that no row draws."""
+        earth = {rail.name for rail in self.built.rails if rail.earth}
+        on_sheet = {g.ref.device for g in self.glyphs if g.kind == "part" and g.ref is not None}
+        drawn = {
+            pin.pin for g in self.glyphs if g.ref is not None for line in g.ref.pins for pin in line
+        }
+        found: list[Earth] = []
+        for device in self.built.devices:
+            if device.tag not in on_sheet or device.drawn_as == "block":
+                continue
+            for entry in device.pinned:
+                if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
+                    continue
+                pins = tuple(f"{device.tag}:{pin}" for pin in entry.pins)
+                if not pins or drawn & set(pins):
+                    continue
+                point = next((p for p in self.built.points if pins[0] in p.pins), None)
+                wire = next((w.id for w in self.built.wires if pins[0] in (w.start, w.end)), None)
+                number = point.name if point is not None and point.origin == "inline" else None
+                found.append(
+                    Earth(
+                        device.tag,
+                        pins,
+                        entry.target.name,
+                        point.id if point is not None else None,
+                        wire,
+                        number,
+                        len(earth) > 1,
+                    )
+                )
+        return tuple(found)
 
     # ── Lookups ───────────────────────────────────────────────────────
 

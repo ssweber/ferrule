@@ -558,6 +558,16 @@ def test_every_pin_of_every_symbol_is_on_the_grid(name: str, lines: int, nc: boo
         assert pin.x % grid == 0 and pin.y % grid == 0, pin
 
 
+def test_the_grid_is_6_pt_and_the_sizes_that_place_pins_are_whole_steps_of_it() -> None:
+    assert STYLE.grid == 6
+    for size in (STYLE.line_gap, STYLE.lead, STYLE.branch, STYLE.earth_stub):
+        assert size % STYLE.grid == 0
+    for name in sorted(NAMES):
+        assert symbols.symbol(name, 3).width % STYLE.grid == 0, name
+    # Pin "earth" of a motor is under the middle of its ring, so half the width is on the grid.
+    assert symbols.symbol("motor", 3).width % (2 * STYLE.grid) == 0
+
+
 def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> None:
     contact = symbols.symbol("contact", 2)
     (tag,) = [s for s in contact.slots if s.role == "tag"]
@@ -1017,6 +1027,57 @@ def test_no_line_crosses_a_text(probe: tuple[BuiltProject, Placements]) -> None:
                 )
 
 
+def test_every_text_keeps_a_gap_from_each_upright_line_beside_it(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    # A line that touches a text, or stands a hair from it, passes the test above. No text
+    # labels an upright line, so each text keeps `line_clear` from every one that passes it.
+    built, placements = probe
+    for plan in placements.sheets:
+        _, upright = level_and_upright(plan)
+        for _, t, b in sheet_texts(built, plan):
+            for x, top, bottom, piece in upright:
+                if top < b.y + b.h and b.y < bottom:
+                    gap = max(b.x - x, x - (b.x + b.w))
+                    assert gap >= STYLE.line_clear - 1e-6, (plan.number, t, piece.wire, gap)
+
+
+def strokes(plan: SheetPlan) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """Return the two ends of each straight stroke of *plan*'s brackets and earth marks."""
+    found = [pair for bracket in plan.brackets for pair in pairwise(bracket.points)]
+    half, step = STYLE.earth_half, STYLE.earth_step
+    for mark in plan.marks:
+        if mark.kind == "earth":
+            for i in range(3):
+                y = mark.y + i * step
+                found.append(((mark.x - half + i * step, y), (mark.x + half - i * step, y)))
+    return found
+
+
+def test_no_bracket_and_no_earth_mark_crosses_a_text_a_line_or_a_part(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    built, placements = probe
+    for plan in placements.sheets:
+        level, upright = level_and_upright(plan)
+        texts = sheet_texts(built, plan)
+        for (x1, y1), (x2, y2) in strokes(plan):
+            at = (plan.number, (x1, y1), (x2, y2))
+            box = Box(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1))
+            for _, t, other in texts:
+                assert not overlaps(box, other), (*at, t)
+            for part in plan.parts:
+                assert not overlaps(box, part.box), (*at, part.name)
+            for lo, hi, y, piece in level:
+                crosses = lo < x1 < hi and min(y1, y2) < y < max(y1, y2)
+                along = y1 == y2 == y and min(x1, x2) < hi and lo < max(x1, x2)
+                assert not crosses and not along, (*at, piece.wire)
+            for x, top, bottom, piece in upright:
+                crosses = top < y1 < bottom and min(x1, x2) < x < max(x1, x2)
+                along = x1 == x2 == x and min(y1, y2) < bottom and top < max(y1, y2)
+                assert not crosses and not along, (*at, piece.wire)
+
+
 def test_a_level_line_hops_over_each_upright_line_that_it_crosses(
     probe: tuple[BuiltProject, Placements],
 ) -> None:
@@ -1082,8 +1143,10 @@ def loose_ends(plan: SheetPlan) -> list[tuple[str | None, tuple[float, float]]]:
     """Return the point and the place of each end of a line that meets nothing.
 
     An end meets something when it lies on another line, on a pin of a
-    part, on an arrow or an end terminal, or under the name of a rail. A
-    branch of an `Or` that starts at a rail or a point starts at that name.
+    part, on an arrow, an end terminal or an earth mark, or under the name
+    of a rail. A branch of an `Or` that starts at a rail or a point starts
+    at that name. The stub to an earth mark starts at pin "earth" of its
+    part.
     """
     pins = set()
     for part in plan.parts:
@@ -1146,6 +1209,173 @@ def test_the_leads_from_one_rail_hop_over_the_rails_beside_it(tumbler: BuiltProj
     assert hops
 
 
+def test_the_rails_of_a_block_stand_in_the_order_of_its_lines_from_the_left(
+    tmp_path: Path, tumbler: BuiltProject
+) -> None:
+    # Sam ruled on 2026-12-05 that rails keep the familiar order (decisions #147).
+    rows = DEFECTS["a block that starts from a name of three points"]
+    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
+    assert rails["L1"] < rails["L2"] < rails["L3"]
+    rails = {label.text: label.x for label in layout(tumbler).sheet(2).labels}
+    assert rails["L1"] < rails["L2"] < rails["L3"]
+
+
+def test_a_name_of_three_lines_is_written_once_beside_a_bracket_over_its_lines(
+    tmp_path: Path,
+) -> None:
+    rows = DEFECTS["a block that starts from a name of three points"]
+    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    assert sorted(label.text for label in plan.labels if label.role == "rail") == ["L1", "L2", "L3"]
+    beside, over = [label for label in plan.labels if label.text == "T3"]
+    assert (beside.point, over.point) == (None, None)
+    to = sorted((m.x, m.y) for m in plan.marks if m.kind == "to")
+    down = sorted((m.x, m.y) for m in plan.marks if m.kind == "from")
+    assert (len(to), len(down)) == (3, 3)
+    ends, bar = plan.brackets
+    # The bracket stands right of the three arrows and reaches past the first and the last.
+    xs = [x for x, _ in ends.points]
+    ys = [y for _, y in ends.points]
+    assert min(xs) > to[0][0] + 2 * STYLE.arrow
+    assert beside.x > max(xs)
+    assert (min(ys), max(ys)) == (to[0][1] - STYLE.arrow, to[-1][1] + STYLE.arrow)
+    assert min(ys) < beside.y < max(ys)
+    # The bar lies over the three arrows onto the rails, with the name centred above it.
+    (left, level), (right, _) = bar.points
+    assert (left, right) == (down[0][0] - STYLE.arrow, down[-1][0] + STYLE.arrow)
+    assert level < down[0][1] - 2 * STYLE.arrow
+    assert over.x == (left + right) / 2
+    assert over.y < level
+
+
+@pytest.mark.parametrize("lines", [1, 2, 3])
+def test_a_motor_has_an_earth_pin_on_the_grid_under_its_ring_and_a_coil_has_none(
+    lines: int,
+) -> None:
+    motor = symbols.symbol("motor", lines)
+    pin = motor.pin("earth", 0)
+    assert motor.earth is not None and pin is not None
+    ring = motor.box
+    assert pin.side == "bottom"
+    assert pin.x == motor.width / 2
+    assert (pin.x % STYLE.grid, pin.y % STYLE.grid) == (0, 0)
+    # The lead runs from the ring's bottom down to the pin, less than a grid step.
+    lead = motor.earth.lead
+    assert (lead.x1, lead.y1, lead.x2, lead.y2) == (pin.x, ring.y + ring.h, pin.x, pin.y)
+    assert 0 <= pin.y - (ring.y + ring.h) < STYLE.grid
+    # The description goes right of the ring, where a motor has no pin.
+    assert motor.earth.description.x > ring.x + ring.w
+    for name in ("coil", "contact"):
+        assert symbols.symbol(name).earth is None
+        assert symbols.symbol(name).pin("earth", 0) is None
+
+
+def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) -> None:
+    plan = layout(tumbler).sheet(2)
+    motors = [p for p in plan.parts if p.ref.device in ("MTR1", "MTR2")]
+    assert [p.earth for p in motors] == [True, True]
+    assert [p.earth for p in plan.parts if p.ref.device not in ("MTR1", "MTR2")].count(True) == 0
+    earths = [m for m in plan.marks if m.kind == "earth"]
+    assert len(earths) == 2
+    for motor, mark in zip(motors, earths, strict=True):
+        sym = symbols.symbol(motor.symbol, len(motor.ys))
+        pin = symbols.place(sym, motor.x, motor.ys[0]).pin("earth", 0)
+        assert pin is not None
+        (stub,) = [w for w in plan.wires if w.points[0] == (pin.x, pin.y)]
+        assert stub.points == ((pin.x, pin.y), (mark.x, mark.y))
+        assert (mark.x, mark.y) == (pin.x, pin.y + STYLE.earth_stub)
+        assert stub.wire == f"PE>{motor.ref.device}:E"
+        assert stub.point == mark.point
+    # Tumbler has one earth rail, so no mark names it. The file states no wire number.
+    assert [label.text for label in plan.labels if label.role == "pin"] == ["E", "E"]
+    assert not [label for label in plan.labels if label.text == "PE"]
+    # The description stands right of the motor, clear of the stub.
+    scene = ladder_sheet(tumbler, 2)
+    part = by_ref(scene, "part")[motors[0].name]
+    (text,) = [t for t in part.items if isinstance(t, Text) and t.text == "RotateMotor"]
+    assert text.x > motors[0].box.x + motors[0].box.w
+    assert motors[0].box.y < text.y < motors[0].box.y + motors[0].box.h
+
+
+def test_an_earth_mark_names_its_rail_when_the_project_has_two_earth_rails(
+    tmp_path: Path,
+) -> None:
+    head = DEFECT_HEAD.replace(
+        'Motor("MTR2").pin(Earth, PE)', 'Motor("MTR2").pin(Earth, Rail("PE2", earth=True))'
+    )
+    assert head != DEFECT_HEAD
+    rows = "    with power(L1, L2, L3):\n        load(MTR1)\n        load(MTR2)\n"
+    plan = layout(build_text(tmp_path, head + rows, "panel.py")[1]).sheets[0]
+    first, second = [m for m in plan.marks if m.kind == "earth"]
+    names = {label.text: label for label in plan.labels if label.text in ("PE", "PE2")}
+    assert set(names) == {"PE", "PE2"}
+    for mark, name in ((first, names["PE"]), (second, names["PE2"])):
+        assert name.x > mark.x + STYLE.earth_half
+        assert mark.y < name.y < mark.y + STYLE.types["rail"].size
+    # The count is of the project. A sheet that draws one of the two rails names it.
+    block = "    with power(L1, L2, L3):\n"
+    two = block + "        load(MTR1)\nwith Sheet('T'):\n" + block + "        load(MTR2)\n"
+    sheets = layout(build_text(tmp_path, head + two, "panel.py")[1]).sheets
+    for plan, rail in zip(sheets, ("PE", "PE2"), strict=True):
+        assert len([m for m in plan.marks if m.kind == "earth"]) == 1
+        assert [label.text for label in plan.labels if label.text in ("PE", "PE2")] == [rail]
+    # One earth rail in the project: neither mark names it.
+    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    assert len([m for m in plan.marks if m.kind == "earth"]) == 2
+    assert not [label for label in plan.labels if label.text in ("PE", "PE2")]
+
+
+def test_the_drops_of_a_row_and_the_split_of_an_or_put_line_one_rightmost(tmp_path: Path) -> None:
+    from test_shapes import drawing
+
+    block = "    with power(L1, L2, L3):\n"
+    cases = {
+        "drops": block
+        + "        with wire(CB1):\n            load(MTR1)\n            load(MTR2)\n",
+        "split": block + "        with wire(CB1, Or(CB2, CB3)): load(MTR1)\n",
+    }
+    for name, rows in cases.items():
+        plan = layout(build_text(tmp_path, drawing(rows), "panel.py")[1]).sheets[0]
+        breaker = next(p for p in plan.parts if p.ref.device == "CB1")
+        after = min(p.x for p in plan.parts if p.x > breaker.x)
+        _, upright = level_and_upright(plan)
+        # The upright line that leaves each line of CB1, before the next symbol.
+        xs = {top: x for x, top, _, _ in upright if breaker.x < x < after and top in breaker.ys}
+        assert sorted(xs) == list(breaker.ys), name
+        line1, line2, line3 = (xs[y] for y in breaker.ys)
+        assert line1 > line2 > line3, name
+
+
+def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_one_column(
+    tumbler: BuiltProject,
+) -> None:
+    plan = layout(tumbler).sheet(4)
+    xs: dict[str, set[float]] = {}
+    for part in plan.parts:
+        xs.setdefault(part.name, set()).add(part.x)
+    # The rows of the block start with these parts. Each lead is as long as the longest.
+    block = ["FU1.path", "R4.contact", "LS4.path", "C1.aux", "C2.aux"]
+    block += [f"PLC1.y[{n}]" for n in (1, 2, 3, 4)]
+    assert len(set().union(*(xs[name] for name in block))) == 1
+    # The two rows inside the row of FU1 start with LS1 and LS2.
+    assert xs["LS1.contact"] == xs["LS2.contact"]
+    assert xs["LS1.contact"] != xs["FU1.path"]
+
+
+def test_a_nested_block_with_a_ret_of_its_own_has_its_right_rail_in_a_lane_of_its_own(
+    tmp_path: Path,
+) -> None:
+    rows = DEFECTS["a nested block with a ret= of its own"]
+    plan = layout(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
+    rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
+    # N2 is the rail of the block inside. It stands a line's gap left of N1.
+    assert rails["N1"] - rails["N2"] == STYLE.line_gap
+    _, upright = level_and_upright(plan)
+    tops = {name: min(top for x, top, _, _ in upright if x == rails[name]) for name in rails}
+    bottoms = {name: max(low for x, _, low, _ in upright if x == rails[name]) for name in rails}
+    assert tops["N1"] < tops["N2"] < bottoms["N2"] < bottoms["N1"]
+
+
 def test_a_group_of_cores_stands_in_one_column_past_the_rails(tmp_path: Path) -> None:
     from test_cables import GOOD
 
@@ -1203,13 +1433,24 @@ def test_the_right_rail_is_set_from_the_rows_and_the_loads_stand_in_one_column(
     assert len({p.box.x + p.box.w / 2 for p in ends}) == 1
 
 
-def test_a_line_drops_from_a_terminal_with_the_dot_on_the_terminal(
+def test_a_line_drops_a_short_way_past_a_terminal_with_the_dot_clear_of_its_pin(
     tumbler: BuiltProject,
 ) -> None:
     plan = layout(tumbler).sheet(8)
     (terminal,) = [p for p in plan.parts if p.name == "TB4:2"]
     right = terminal.x + symbols.symbol("terminal").width
-    assert (right, terminal.ys[0]) in {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
+    dots = {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
+    assert (right, terminal.ys[0]) not in dots
+    assert (right + STYLE.branch, terminal.ys[0]) in dots
+
+
+def test_no_dot_sits_on_a_pin(probe: tuple[BuiltProject, Placements]) -> None:
+    for plan in probe[1].sheets:
+        dots = {(m.x, m.y) for m in plan.marks if m.kind == "dot"}
+        for part in plan.parts:
+            sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+            for pin in symbols.place(sym, part.x, part.ys[0]).pins:
+                assert (pin.x, pin.y) not in dots, (plan.number, part.name, pin)
 
 
 def test_a_transformer_on_two_lines_is_about_as_tall_as_a_coil() -> None:
