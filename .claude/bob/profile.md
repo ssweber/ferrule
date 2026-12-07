@@ -19,10 +19,11 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 ## Correctness contract (put in every builder and reviewer brief)
 
 - `AGENTS.md`, `docs/design.md` and `docs/decisions.md` are the contract. Read them before
-  writing code. If the code needs a decision to change, the branch adds an entry to
-  `docs/decisions.md` and says so in its hand-back. Nobody changes a decision silently.
+  writing code. If the code needs a decision to change, the branch adds an entry with the
+  next number to `docs/decisions-history.md`, folds it into its topic in `docs/decisions.md`,
+  and says so in its hand-back. Nobody changes a decision silently.
 - The vocabulary is thirteen words. A new word in the language needs the rule in design.md §3,
-  an entry in decisions.md and Sam's agreement.
+  a numbered entry in decisions-history.md folded into decisions.md, and Sam's agreement.
 - `examples/tumbler/tumbler.py` is the answer key. Code changes to fit it, not the other way
   round. A change to that file needs a reason in the hand-back.
 - Building a file only records. `ferrule.build()` resolves, numbers and checks. Keep the
