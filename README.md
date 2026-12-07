@@ -20,7 +20,7 @@ with Sheet("Pump control"):
 
 `DC_24V` is the positive output of a 24 V power supply, and `PLC` is a CLICK PLC. Each `with power(...)` starts from a supply. Each `with wire(...)` lists the devices the current passes through, in order, on its way to a `load()` or to a PLC input (`sense()`). `ret=DC_0V` names the return rail, so the coils of the relay and the starter return to 0 V. `~PUMP_OVERLOAD.trip` is the overload's normally closed contact. `comment()` describes the next row on the drawing; a `#` comment stays in the code. The file declares each device once, at the top: [`examples/pump/pump.py`](examples/pump/pump.py) is the whole panel, including its power sheet.
 
-**Status:** recording works: `ferrule.record(path)` runs a drawing file and returns a `Project` that holds the devices, the sheets and any findings. Wire numbering and checks are next. Read [`docs/design.md`](docs/design.md) for the language and [`docs/decisions.md`](docs/decisions.md) for why it looks this way.
+**Status:** recording, the build, wire numbering, the lock, the checks and the calculations work. `ferrule check` reports the findings, and `ferrule build` also writes `ferrule.lock`. Rendering is in progress: ladder sheets render as SVG, with no PDF yet. Read [`docs/design.md`](docs/design.md) for the language and [`docs/decisions.md`](docs/decisions.md) for what is decided and why.
 
 ## What it does (planned)
 
@@ -33,7 +33,8 @@ with Sheet("Pump control"):
 
 ```
 docs/design.md          the language and class model
-docs/decisions.md       decisions made and alternatives rejected
+docs/decisions.md       what is decided now, by topic
+docs/decisions-history.md  the numbered decisions that code cites
 docs/research.md        landscape: uniwire, SkyCAD, pyrung, WireViz, parts data
 examples/pump/          the small panel in this README
 examples/tumbler/       a real 9-sheet package: transcription (the answer key); the PDF is local only
