@@ -623,6 +623,26 @@ def test_shuffling_rows_moves_no_terminal_in_the_lock(tmp_path: Path, text: str,
     assert resolved(mixed) == resolved(locked)
 
 
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+@pytest.mark.parametrize("text", CHAIN_GOOD.values(), ids=CHAIN_GOOD)
+def test_reordering_rows_moves_no_wire_of_a_locked_chain(
+    tmp_path: Path, text: str, seed: int
+) -> None:
+    """Build each chain drawing, lock it, and build it again reversed (seed 0) or shuffled."""
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    ferrule.write_lock(ferrule.build(ferrule.record(path)))
+    locked = ferrule.build(ferrule.record(path))
+    project = ferrule.record(path)
+    mixed = ferrule.build(reverse(project) if seed == 0 else shuffle(project, seed))
+    assert mixed.chains == locked.chains
+    assert all(c.origin == "lock" for c in mixed.chains)
+    assert Counter((w.start, w.end) for w in mixed.wires) == Counter(
+        (w.start, w.end) for w in locked.wires
+    )
+    assert [f for f in mixed.findings if f.code == "lock-chain"] == []
+
+
 # Two circuits may meet at a coil or in an `Or`, and paths from one wire may meet at a
 # terminal. `circuits_met` drops every row that lands on a terminal, so it also lists these
 # allowed meetings. Two contactors may feed one overload, with or without screws.

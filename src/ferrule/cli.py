@@ -25,7 +25,7 @@ from pathlib import Path
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.findings import Finding, RecordError, count
-from ferrule.lock import lock_path, new_numbers, new_terminals, write_lock
+from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
 from ferrule.record import record
 from ferrule.wirelist import wire_list_csv
 
@@ -140,6 +140,8 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
         added = count(len(new_numbers(built)), "new number")
         if picked := new_terminals(built):
             added += f", {count(len(picked), 'new terminal')}"
+        if chains := new_chains(built):
+            added += f", {count(len(chains), 'new chain')}"
         print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)

@@ -3,10 +3,10 @@
 `resolve()` is the build's second pass. It reads the complete list that
 `collect()` returned, so nothing it decides depends on the order of rows,
 sheets or declarations. Only derived numbers, new terminal picks and the
-chains of step 10 follow source order, and a finding's line can depend on
-it. Before the first step, screws.py moves each wire from a named screw to
-the screw's true start. Only step 7 puts the wires back on their screws.
-The steps:
+chains of step 10 that the lock does not hold follow source order, and a
+finding's line can depend on it. Before the first step, screws.py moves
+each wire from a named screw to the screw's true start. Only step 7 puts
+the wires back on their screws. The steps:
 
 1. Meetings. A row that lands on the line side of a part, or on a terminal,
    brings a circuit there. These rows are judged before they are joined. When two different
@@ -63,7 +63,8 @@ The steps:
    that names no terminal of the bank. It is the lock's or a new one
    (terminals.py).
 10. Chains: when a device screw has more wires than it accepts, the wires
-    run from device to device instead, in source order (chain.py). This
+    run from device to device instead, in the order that the lock holds,
+    or else in source order (chain.py). This
     step changes only the ends of wires, so it comes after the names and
     the terminals.
 
@@ -78,7 +79,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.chain import Chain, chain
+from ferrule.chain import Chain, Stale, chain
 from ferrule.connect import (
     DRAWN,
     JOINING,
@@ -355,7 +356,9 @@ class Model:
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
-    chains that the build made from full screws (chain.py). `wire_of` lists
+    chains that the build made from full screws (chain.py). `stale_chains`
+    maps the key of each chain entry of the lock that the build could not
+    follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
     connection that repeats the ends of a wire draws that wire.
     `voltages` holds the voltages that `volts.voltages()` works out the first
@@ -393,6 +396,7 @@ class Model:
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
     chains: list[Chain] = field(default_factory=list)
+    stale_chains: dict[str, Stale] = field(default_factory=dict)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
