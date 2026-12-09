@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ferrule.board import Board, Line, Short
+from ferrule.board import Board, Kind, Line, Short, crossings
 
 
 def board(*lines: Line) -> Board:
@@ -91,3 +91,46 @@ def test_a_short_is_an_assertion_error_that_the_board_raises_itself() -> None:
     assert issubclass(Short, AssertionError)
     with pytest.raises(Short):
         board(line("P", (0, 0), (0, 20)), line("N", (0, 0), (0, 20)))
+
+
+LEVEL = ((0.0, 10.0), (30.0, 10.0))
+UPRIGHT = ((15.0, 0.0), (15.0, 20.0))
+
+
+@pytest.mark.parametrize(
+    ("level", "upright", "hops"),
+    [
+        ("run", "run", "level"),
+        ("run", "branch", "level"),
+        ("run", "rail", "level"),
+        ("branch", "branch", "level"),
+        ("branch", "rail", "level"),
+        ("branch", "run", "upright"),
+        ("rail", "run", "upright"),
+        ("rail", "branch", "upright"),
+    ],
+)
+def test_the_line_of_the_lower_kind_hops_and_of_one_kind_the_level_line(
+    level: Kind, upright: Kind, hops: str
+) -> None:
+    lines = [Line(LEVEL, None, "P", False, level), Line(UPRIGHT, None, "N", False, upright)]
+    expected = [[(15.0, 10.0)], []] if hops == "level" else [[], [(15.0, 10.0)]]
+    assert crossings(lines) == expected
+    assert crossings(lines[::-1]) == expected[::-1]
+
+
+def test_a_hop_in_an_upright_line_goes_round_the_crossing_on_the_left() -> None:
+    found = board(Line(LEVEL, None, "P", False, "rail"), Line(UPRIGHT, None, "N", False, "run"))
+    rail, run = found.hopped(2)
+    assert rail.points == LEVEL
+    assert run.points[0] == UPRIGHT[0] and run.points[-1] == UPRIGHT[1]
+    assert min(x for x, _ in run.points) == 13
+    assert all(8 <= y <= 12 for _, y in run.points[1:-1])
+
+
+def test_no_line_hops_where_one_line_ends_on_the_other_or_the_hop_has_no_room() -> None:
+    tee = [Line(LEVEL, None, "P", False), Line(((15.0, 10.0), (15.0, 20.0)), None, "P", False)]
+    assert crossings(tee) == [[], []]
+    near = [Line(LEVEL, None, "P", False), Line(((1.0, 0.0), (1.0, 20.0)), None, "N", False)]
+    assert crossings(near) == [[(1.0, 10.0)], []]
+    assert crossings(near, 2) == [[], []]

@@ -67,7 +67,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (2, "C2.poles"): [(None, "(6-C-6)")],
         (2, "OL2.poles"): [("nc", "(6-C-3)")],
         # The blower motor's windings move its speed switch on sheet 8.
-        (2, "MTR2.windings"): [("no", "(8-C-3)")],
+        (2, "MTR2.windings"): [("no", "(8-C-4)")],
         (4, "R4.contact"): [(None, "(8-B-7)")],
         (4, "C1.aux"): [(None, "(6-B-6)")],
         (4, "C2.aux"): [(None, "(6-C-6)")],
@@ -83,9 +83,9 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (6, "OL1.trip"): [(None, "(2-B-3)")],
         (6, "OL2.trip"): [(None, "(2-D-3)")],
         # A contactor's coil names its poles on sheet 2 and its aux contact on sheet 4.
-        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-F-2)")],
+        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-E-2)")],
         (6, "C2.coil"): [("no", "(2-D-2)"), ("no", "(4-F-2)")],
-        (8, "R4.coil"): [("no", "(4-D-2)")],
+        (8, "R4.coil"): [("no", "(4-C-2)")],
         (8, "MTR2.speed"): [(None, "(2-D-7)")],
         # A box of a device drawn as a block names the first of its terminals on the device's
         # figure (decisions #158). The PLC1 boxes of sheet 4 are slices, which
@@ -119,7 +119,7 @@ def test_the_sheet_draws_each_line_under_its_part(
         for t in item.items
         if isinstance(t, Text)
     ]
-    assert texts[-2:] == ["(2-B-2)", "(4-F-2)"]
+    assert texts[-2:] == ["(2-B-2)", "(4-E-2)"]
 
 
 RELAYS = """\

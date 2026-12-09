@@ -2035,6 +2035,7 @@ def undrawn_wires(
     # A block that the layout set aside is drawn as an outline, with none of its wires. The
     # outline stands for the ends of those wires and for the pins of the parts in it.
     asides = [aside for plan in placements.sheets for aside in plan.asides]
+    earth_rails = {rail.name for rail in built.rails if rail.earth}
     hidden = {
         end
         for wire in built.wires
@@ -2047,7 +2048,20 @@ def undrawn_wires(
     outlined: set[str] = set()
     for item in _rows_and_blocks(built.sheets):
         if any(a.file == item.file and a.line <= item.line <= a.last for a in asides):
-            outlined |= {pin.pin for ref in _part_refs(item) for line in ref.pins for pin in line}
+            refs = _part_refs(item)
+            outlined |= {pin.pin for ref in refs for line in ref.pins for pin in line}
+            # The outline stands for the stubs of its parts too: the pin that a `.pin()` puts on
+            # an earth rail (#150) and a Return pin drawn as a stub (#175).
+            for device in built.devices:
+                if any(ref.device == device.tag for ref in refs):
+                    outlined |= {
+                        f"{device.tag}:{pin}"
+                        for entry in device.pinned
+                        if getattr(entry.target, "kind", None) == "rail"
+                        and getattr(entry.target, "name", None) in earth_rails
+                        for pin in entry.pins
+                    }
+                    outlined |= {f"{device.tag}:{pin}" for pin in device.returns}
             if isinstance(item, BuiltRow):
                 named |= {point for ref in item.points for point in ref.points if point}
     found: list[str] = []

@@ -14,17 +14,33 @@ refusal is a bug in ferrule, not a mistake in the drawing file, so the
 board raises `Short`. The layout then sets the block aside and reports a
 `block-not-drawn` finding (decisions #154).
 
-The board then finds the junction dots and puts a hop in each level line
-where it crosses an upright line. It reads no part of the built project.
+The board then finds the junction dots and puts a hop where two lines
+cross. `crossings()` decides which of the two lines hops, by one rule for
+the rows of a sheet and for the jumpers of a figure (`ferrule.figures`):
+
+- A "run" goes from one place to the next: the level line of a row, or a
+  jumper. It hops over every line that it crosses.
+- A "branch" is a line that other lines leave: a drop, the split or the
+  join of an `Or`, a stub. It hops over a rail only.
+- A "rail" never hops.
+
+Of two lines of one kind, the one that is level at the crossing hops. The
+board reads no part of the built project.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 Place = tuple[float, float]
+
+# What a line is, for the rule that says which of two crossing lines hops.
+Kind = Literal["run", "branch", "rail"]
+_RANK: dict[Kind, int] = {"run": 0, "branch": 1, "rail": 2}
 
 
 class Short(AssertionError):
@@ -39,13 +55,15 @@ class Line:
     wire's id, or None for a rail, a drop or a join that belongs to its
     point only. `point` is the id of the line's point, or None for a line
     that reaches no point. `number` is True when the wire's number goes
-    above the line.
+    above the line. `kind` says which line hops where two lines cross
+    (`crossings`).
     """
 
     points: tuple[Place, ...]
     wire: str | None
     point: str | None
     number: bool
+    kind: Kind = "run"
 
     def stretches(self) -> list[tuple[Place, Place]]:
         """Return the straight stretches of the line, between each corner and the next."""
@@ -145,52 +163,91 @@ class Board:
         return dots
 
     def hopped(self, r: float) -> list[Line]:
-        """Return the lines with a hop of radius *r* in each level line where it crosses an upright line.
+        """Return the lines with a hop of radius *r* at each place where `crossings()` says the line hops.
 
-        Two lines cross where each passes through the other, whatever their
-        points. Where one line ends on the other, they join, and the sheet
-        has a dot there instead.
+        A hop in a level stretch rises over the line that it crosses, and a
+        hop in an upright stretch goes round it on the left.
         """
-        uprights = [
-            (a[0], min(a[1], b[1]), max(a[1], b[1]))
-            for line in self.lines
-            for a, b in line.stretches()
-            if a[0] == b[0] and a[1] != b[1]
-        ]
+        hops = crossings(self.lines, r)
         out: list[Line] = []
-        for line in self.lines:
+        for line, places in zip(self.lines, hops, strict=True):
             points = [line.points[0]]
             for (x1, y1), (x2, y2) in line.stretches():
-                if y1 == y2 and x1 != x2:
-                    lo, hi = min(x1, x2), max(x1, x2)
-                    found = {
-                        x
-                        for x, top, bottom in uprights
-                        if lo + r < x < hi - r and top < y1 < bottom
-                    }
-                    way = 1 if x2 > x1 else -1
-                    for x in sorted(found, reverse=way < 0):
-                        points += hop(x, y1, way, r)
+                level = y1 == y2
+                on = [p for p in places if _inside(p, (x1, y1), (x2, y2))]
+                way = 1 if (x2 > x1 if level else y2 > y1) else -1
+                for x, y in sorted(on, key=lambda p: way * (p[0] if level else p[1])):
+                    points += hop(x, y, way, r, level)
                 points.append((x2, y2))
-            out.append(Line(tuple(points), line.wire, line.point, line.number))
+            out.append(Line(tuple(points), line.wire, line.point, line.number, line.kind))
         return out
 
 
-def hop(x: float, y: float, way: int, r: float) -> list[Place]:
-    """Return the points of a hop of radius *r* over *x*, on a line at *y* that runs *way*, 1 or -1."""
+def crossings(lines: Sequence[Line], r: float = 0.0) -> list[list[Place]]:
+    """Return the places where each of *lines* hops over another, in the order of *lines*.
+
+    Two lines cross where a level stretch of one and an upright stretch of
+    the other pass through each other, whatever their points. Where one
+    line ends on the other they join, and no line hops. A crossing nearer
+    than *r* to an end of the stretch that would hop does not count,
+    because a hop of radius *r* has no room there.
+
+    This is the one rule for which line hops. A run hops over a branch and
+    a rail, and a branch over a rail. Of two lines of one kind, the one
+    that is level at the crossing hops. So a rail hops only where it runs
+    level across another rail. The layout draws no rail that way, and it
+    asserts that no rail hops.
+    """
+    found: list[list[Place]] = [[] for _ in lines]
+    for i, one in enumerate(lines):
+        for j in range(i):
+            two = lines[j]
+            for s in one.stretches():
+                for t in two.stretches():
+                    for level, k, upright, m in ((s, i, t, j), (t, j, s, i)):
+                        place = _crossing(level, upright)
+                        if place is None:
+                            continue
+                        # The level line hops, unless the upright line is of a lower kind.
+                        low = _RANK[lines[m].kind] < _RANK[lines[k].kind]
+                        hopper, stretch = (m, upright) if low else (k, level)
+                        if _inside(place, *stretch, r) and place not in found[hopper]:
+                            found[hopper].append(place)
+    return found
+
+
+def _crossing(level: tuple[Place, Place], upright: tuple[Place, Place]) -> Place | None:
+    """Return where the level stretch and the upright stretch pass through each other, or None."""
+    (x1, y), (x2, y2) = level
+    (x, top), (x3, bottom) = upright
+    if y != y2 or x1 == x2 or x != x3 or top == bottom:
+        return None
+    if min(x1, x2) < x < max(x1, x2) and min(top, bottom) < y < max(top, bottom):
+        return (x, y)
+    return None
+
+
+def hop(x: float, y: float, way: int, r: float, level: bool = True) -> list[Place]:
+    """Return the points of a hop of radius *r* over (*x*, *y*), on a line that runs *way*, 1 or -1.
+
+    The line is level, or upright when *level* is False. *way* is 1 for a
+    line that runs right or down.
+    """
     steps = 6
-    return [
-        (x - way * r * math.cos(math.pi * k / steps), y - r * math.sin(math.pi * k / steps))
-        for k in range(steps + 1)
+    turns = [
+        (math.cos(math.pi * k / steps), math.sin(math.pi * k / steps)) for k in range(steps + 1)
     ]
+    if level:
+        return [(x - way * r * c, y - r * s) for c, s in turns]
+    return [(x - r * s, y - way * r * c) for c, s in turns]
 
 
-def _inside(p: Place, a: Place, b: Place) -> bool:
-    """Say whether *p* is on the level or upright stretch from *a* to *b*, short of its ends."""
+def _inside(p: Place, a: Place, b: Place, r: float = 0.0) -> bool:
+    """Say whether *p* is on the level or upright stretch from *a* to *b*, more than *r* from each end."""
     if a[0] == b[0] == p[0]:
-        return min(a[1], b[1]) < p[1] < max(a[1], b[1])
+        return min(a[1], b[1]) + r < p[1] < max(a[1], b[1]) - r
     if a[1] == b[1] == p[1]:
-        return min(a[0], b[0]) < p[0] < max(a[0], b[0])
+        return min(a[0], b[0]) + r < p[0] < max(a[0], b[0]) - r
     return False
 
 

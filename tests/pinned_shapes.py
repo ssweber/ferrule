@@ -1863,4 +1863,171 @@ with Sheet("S"):
                 load(MTR5)
                 load(MTR6)
 """,
+    "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R1 = ControlRelay("R1")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    R2 = ControlRelay("R2")
+    LS7 = LimitSwitch("LS7")
+    R3 = ControlRelay("R3")
+    LS8 = LimitSwitch("LS8")
+    R4 = ControlRelay("R4")
+    LS9 = LimitSwitch("LS9")
+    LS10 = LimitSwitch("LS10")
+    R5 = ControlRelay("R5")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    LS11 = LimitSwitch("LS11")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    R10 = ControlRelay("R10").unused("contact")
+    R11 = ControlRelay("R11").unused("contact")
+    LS12 = LimitSwitch("LS12")
+    R12 = ControlRelay("R12").unused("contact")
+    R13 = ControlRelay("R13").unused("contact")
+    R14 = ControlRelay("R14").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS3) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS6) as X2: load(R2)
+    with power(P, ret=N1):
+        with wire(LS7) as X3: load(R3)
+    with power(P, ret=N1):
+        with wire(LS8) as X4: load(R4)
+    with power(P, ret=N1):
+        with wire(LS10) as X5: load(R5)
+    with power(P, ret=N1):
+        with wire(LS11) as X6: load(R8)
+    with power(P, ret=N1):
+        with wire(LS1):
+            with wire(Or(Or(LS2, And(X1, R1.contact)), Or(X1, And(LS4, LS5), X2)), Or(X3, Or(And(X1, R2.contact), R3.contact)), Or(X4, And(LS9, Or(X5, R4.contact, X1)), X1)) as Z1:
+                with power(Z1):
+                    load(R6)
+                    load(R7)
+                with wire(Or(X6, And(R5.contact, Or(X1, X1, X1)))):
+                    load(R9)
+                    load(R10)
+                with power(Z1, ret=N2):
+                    load(R11)
+            with wire(LS12) as Z2: ...
+        load(R13)
+    with power(P, ret=N1):
+        load(R14)
+    with power(Z2, ret=N1): load(R12)
+""",
+    "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB2) as T2: ...
+    with power(T1):
+        with wire(Or(And(T2, Or(T1, T1)), CB3), Or(CB4, And(CB5, Or(And(T1, CB6), CB7))), Or(Or(CB8, CB9, And(CB10, CB11)), CB12)) as Z1: ...
+    with power(T1):
+        load(MTR2)
+    with power(Z1): load(MTR1)
+""",
+    "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    CB11 = Breaker("CB11", poles=3)
+    CB12 = Breaker("CB12", poles=3)
+    CB13 = Breaker("CB13", poles=3)
+    CB14 = Breaker("CB14", poles=3)
+    CB15 = Breaker("CB15", poles=3)
+    CB16 = Breaker("CB16", poles=3)
+    CB17 = Breaker("CB17", poles=3)
+    CB18 = Breaker("CB18", poles=3)
+    CB19 = Breaker("CB19", poles=3)
+    CB20 = Breaker("CB20", poles=3)
+    CB21 = Breaker("CB21", poles=3)
+    CB22 = Breaker("CB22", poles=3)
+    CB23 = Breaker("CB23", poles=3)
+    CB24 = Breaker("CB24", poles=3)
+    MTR4 = Motor("MTR4", "Rotate").pin(Earth, PE)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    CB25 = Breaker("CB25", poles=3)
+    MTR6 = Motor("MTR6", "BlowerMotorDrive").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(12, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB3) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB8) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB13) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB14) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB15) as T5: ...
+    with power(L1, L2, L3):
+        with wire(CB22) as T6: ...
+    with power(L1, L2, L3):
+        with wire(CB24) as T7: ...
+    with power(L1, L2, L3):
+        with wire(CB25) as T8: ...
+    with power(L1, L2, L3):
+        with wire(Or(TB[1, 2, 3], Or(CB1, CB2))):
+            load(MTR1)
+            load(MTR2)
+        load(MTR3)
+        with wire(TB[4, 5, 6], Or(Or(And(T1, CB4), CB5, T1), And(T1, TB[7, 8, 9]))):
+            with wire(TB[10, 11, 12], CB6, Or(And(Or(CB7, And(T2, CB9)), CB10), Or(And(CB11, CB12), T3, T4), And(T5, Or(And(CB16, CB17), And(CB18, CB19), And(CB20, CB21))))):
+                with wire(Or(And(T6, CB23), T7)):
+                    load(MTR4)
+                    load(MTR5)
+                with wire(T8):
+                    load(MTR6)
+""",
 }

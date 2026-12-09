@@ -204,13 +204,19 @@ def ref_mark(x: float, y: float, nc: bool, style: Style = STYLE) -> list[Shape]:
     return shapes + _plates(c, y, k.ref_half_gap, k.ref_half_height, nc, small)
 
 
-def place(sym: Symbol, x: float, y: float) -> Symbol:
-    """Return *sym* moved so that pin "in" of line 0 is at (x, y)."""
+def place(sym: Symbol, x: float, y: float, style: Style = STYLE) -> Symbol:
+    """Return *sym* moved so that pin "in" of line 0 is at (x, y).
+
+    A pin that lands on the grid of *style* gets the exact place of its
+    grid line (`Style.on_grid`), so that it equals the end of the line that
+    reaches it.
+    """
+    on = style.on_grid
     return Symbol(
         tuple(_move(shape, x, y) for shape in sym.shapes),
         Box(sym.box.x + x, sym.box.y + y, sym.box.w, sym.box.h),
         sym.width,
-        tuple(replace(p, x=p.x + x, y=p.y + y) for p in sym.pins),
+        tuple(replace(p, x=on(p.x + x), y=on(p.y + y)) for p in sym.pins),
         tuple(replace(s, x=s.x + x, y=s.y + y) for s in sym.slots),
         _move_stub(sym.earth, x, y),
         _move_stub(sym.ret, x, y),

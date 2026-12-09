@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ferrule import fonts, xref
-from ferrule.board import Board, Line
+from ferrule.board import Board, Line, crossings
 from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.scene import Anchor, Box, Font
 from ferrule.style import STYLE, Style
@@ -603,15 +603,14 @@ def _jumpers(
 
         along = (lambda p: p[1]) if dx else (lambda p: p[0])
         dots = sorted((at(t) for t in members), key=along)
-        lo, hi = along(dots[0]), along(dots[-1])
-        hops = sorted(
-            (
-                at(t)
-                for t in by_pin.values()
-                if t.side == side and t.pin not in pins and lo < along(at(t)) < hi
-            ),
-            key=along,
-        )
+        # The jumper is a run and each stub a branch, so the jumper hops (`board.crossings`).
+        jumper = Line((dots[0], dots[-1]), None, members[0].point, False, "run")
+        stubs = [
+            Line((t.face(style), t.end(style)), None, t.point, False, "branch")
+            for t in by_pin.values()
+            if t.pin not in pins
+        ]
+        hops = sorted(crossings([*stubs, jumper])[-1], key=along)
         out.append(JumperPlace((dots[0], dots[-1]), tuple(dots), tuple(hops), members[0].point))
     return tuple(out)
 
@@ -629,9 +628,9 @@ def board(figures: Iterable[FigurePlace], style: Style = STYLE) -> Board:
         for terminal in figure.terminals:
             if terminal.point is not None:
                 stub = (terminal.face(style), terminal.end(style))
-                found.add(Line(stub, None, terminal.point, False))
+                found.add(Line(stub, None, terminal.point, False, "branch"))
         for jumper in figure.jumpers:
-            found.add(Line(jumper.ends, None, jumper.point, False))
+            found.add(Line(jumper.ends, None, jumper.point, False, "run"))
             for dot in jumper.dots:
                 found.pin(dot, jumper.point)
     return found
