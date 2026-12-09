@@ -1,6 +1,6 @@
 # What the tests check
 
-This file lists what the tests check on each drawn sheet. The limits that remain are listed in [docs/design.md](../docs/design.md) §5, under "Drawing".
+This file lists what the tests check on each drawn sheet. The limits that remain are listed in [docs/design.md](../docs/design.md) §5, under "Drawing". `tests/test_symbols.py` checks each symbol on its own, by the rules that [docs/symbols.md](../docs/symbols.md) lists.
 
 ## The drawings that the tests lay out
 

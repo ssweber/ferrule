@@ -18,6 +18,7 @@ import pytest
 from pinned_shapes import PINNED
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
+from test_symbols import whole_units
 
 import ferrule
 import ferrule.layout as layout_module
@@ -39,9 +40,8 @@ from ferrule.scene import (
     Text,
     refs,
 )
-from ferrule.style import STYLE, Pen, Style, SymbolSizes, Type
+from ferrule.style import STYLE, Pen, Style, Type
 from ferrule.svg import svg
-from ferrule.symbols import NAMES
 from ferrule.wirelist import wire_list
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -548,51 +548,6 @@ def test_one_style_block_sizes_every_role_from_the_style() -> None:
     assert len([r for r in rules if r.startswith(".") and "stroke" in r]) == len(STYLE.pens)
 
 
-@pytest.mark.parametrize("name", sorted(NAMES | {"lmit_switch"}))
-@pytest.mark.parametrize("lines", [1, 3])
-def test_a_symbol_returns_its_ink_and_a_pin_where_each_line_meets_it(name: str, lines: int) -> None:
-    sym = symbols.symbol(name, lines, nc=True)
-    assert sym.shapes
-    ys = [i * STYLE.line_gap for i in range(lines)]
-    assert sym.box.y <= ys[0] and sym.box.y + sym.box.h >= ys[-1]
-    for i, y in enumerate(ys):
-        assert sym.pin("in", i) == symbols.Pin("in", i, 0, y, "left")
-        out = sym.pin("out", i)
-        if name == "motor":
-            assert out is None
-        else:
-            assert out == symbols.Pin("out", i, sym.width, y, "right")
-
-
-@pytest.mark.parametrize("name", sorted(NAMES | {"lmit_switch"}))
-@pytest.mark.parametrize("lines", [1, 2, 3])
-@pytest.mark.parametrize("nc", [False, True])
-def test_every_pin_of_every_symbol_is_on_the_grid(name: str, lines: int, nc: bool) -> None:
-    for pin in symbols.symbol(name, lines, nc).pins:
-        assert whole_units(pin.x) and whole_units(pin.y), pin
-
-
-def whole_units(size: float, unit: float = STYLE.grid) -> bool:
-    """Say whether *size* is a whole number of grid units, but for a rounding error."""
-    return abs(size / unit - round(size / unit)) < 1e-9
-
-
-@pytest.mark.parametrize("name", sorted(NAMES))
-@pytest.mark.parametrize("lines", [2, 3])
-def test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol(
-    name: str, lines: int
-) -> None:
-    sym = symbols.symbol(name, lines)
-    ys = sorted({pin.y for pin in sym.pins if pin.name != "earth"})
-    for slot in sym.slots:
-        if slot.role != "pin":
-            continue
-        box = text_box(slot.x, slot.y, "8", "pin", slot.anchor)
-        for line, y in enumerate(ys):
-            if line != slot.line:
-                assert max(box.y - y, y - (box.y + box.h)) >= STYLE.line_clear, (slot, y)
-
-
 def test_a_wire_number_keeps_line_clear_from_the_line_above_its_own() -> None:
     # The number stands `label_gap` over its line, and the next line up is `line_gap` away.
     box = text_box(0, -STYLE.label_gap, "8", "number", "middle")
@@ -612,10 +567,6 @@ def test_the_grid_is_a_tenth_of_an_inch_and_the_sizes_that_place_pins_are_whole_
         STYLE.head_margin,
     ):
         assert whole_units(size)
-    for name in sorted(NAMES):
-        assert whole_units(symbols.symbol(name, 3).width), name
-    # Pin "earth" of a motor is under the middle of its ring, so half the width is on the grid.
-    assert whole_units(symbols.symbol("motor", 3).width, 2 * STYLE.grid)
 
 
 def test_a_roomier_pitch_changes_the_gaps_and_not_the_unit() -> None:
@@ -631,76 +582,6 @@ def test_on_grid_gives_two_sums_that_reach_one_grid_line_the_same_place() -> Non
     sums = {STYLE.on_grid(a * unit + (30 - a) * unit) for a in range(31)}
     assert sums == {30 * unit}
     assert STYLE.on_grid(100.0) == 100.0
-
-
-def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> None:
-    contact = symbols.symbol("contact", 2)
-    (tag,) = [s for s in contact.slots if s.role == "tag"]
-    assert tag.y < contact.box.y
-    (description,) = [s for s in contact.slots if s.role == "description"]
-    assert description.y > contact.box.y + contact.box.h
-    pins = {(s.pin, s.line): s for s in contact.slots if s.role == "pin"}
-    assert set(pins) == {(p.name, p.line) for p in contact.pins}
-    # A pin's name goes outside the symbol, under its line, anchored away from it.
-    assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
-    assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
-    # A box puts each pin's name inside, and has no description.
-    box = symbols.symbol("plc_input")
-    assert {s.role for s in box.slots} == {"tag", "pin"}
-    assert all(0 < s.x < box.width for s in box.slots if s.role == "pin")
-    # Each line of a box also has a slot in the middle, for a line whose pins have one name.
-    middle = [s for s in box.slots if s.role == "pin" and s.pin is None]
-    assert [(s.x, s.anchor) for s in middle] == [(box.width / 2, "middle")]
-    # A transformer on one line is drawn as a box, but it is not a module.
-    transformer = symbols.symbol("transformer")
-    assert "description" in {s.role for s in transformer.slots}
-    assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.role == "pin")
-    # A terminal has one slot, above it, for its marking.
-    (marking,) = symbols.symbol("terminal").slots
-    assert (marking.role, marking.pin) == ("pin", None)
-
-
-@pytest.mark.parametrize("name", sorted(NAMES - {"terminal"}))
-def test_the_tag_and_the_description_are_centred_on_the_width(name: str) -> None:
-    sym = symbols.symbol(name, 2)
-    assert {s.x for s in sym.slots if s.role in ("tag", "description")} == {sym.width / 2}
-
-
-def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
-    sym = symbols.symbol("coil")
-    moved = symbols.place(sym, 50, 100)
-    assert moved.pin("in", 0) == symbols.Pin("in", 0, 50, 100, "left")
-    assert (moved.box.x, moved.box.y) == (sym.box.x + 50, sym.box.y + 100)
-    assert [(s.x, s.y) for s in moved.slots] == [(s.x + 50, s.y + 100) for s in sym.slots]
-    circle = next(s for s in moved.shapes if isinstance(s, Circle))
-    assert (circle.cx, circle.cy) == (sym.width / 2 + 50, 100)
-
-
-def test_only_a_symbol_with_a_normally_closed_form_draws_one() -> None:
-    for name, entry in symbols.SYMBOLS.items():
-        closed = symbols.symbol(name, nc=True)
-        assert (closed != symbols.symbol(name)) == entry.nc, name
-
-
-def test_every_symbol_size_comes_from_the_style() -> None:
-    # The width is two grid units.
-    small = Style(symbols=SymbolSizes(width=14.4, plate_half_gap=2, plate_half_height=3))
-    sym = symbols.symbol("contact", style=small)
-    assert (sym.box.y, sym.box.h) == (-3, 6)
-    assert sym.pin("out", 0) == symbols.Pin("out", 0, 14.4, 0, "right")
-
-
-def test_an_actuator_mark_hangs_under_the_contact() -> None:
-    k = STYLE.symbols
-    contact = symbols.symbol("contact")
-    for name in ("limit_switch", "temp_switch"):
-        sym = symbols.symbol(name)
-        assert sym.box.y + sym.box.h > k.hang, name
-    # The temperature mark hangs below the contact's plates, and it is about as tall.
-    temp = symbols.symbol("temp_switch")
-    mark = temp.box.y + temp.box.h - (contact.box.y + contact.box.h) - k.hang
-    assert contact.box.h / 2 <= mark <= contact.box.h
-    assert symbols.symbol("speed_switch") == contact
 
 
 def test_refs_lists_the_data_of_every_group() -> None:
@@ -1495,28 +1376,6 @@ def test_a_name_of_three_lines_is_written_once_beside_a_bracket_over_its_lines(
     assert level < down[0][1] - 2 * STYLE.arrow
     assert over.x == (left + right) / 2
     assert over.y < level
-
-
-@pytest.mark.parametrize("lines", [1, 2, 3])
-def test_a_motor_has_an_earth_pin_on_the_grid_under_its_ring_and_a_coil_has_none(
-    lines: int,
-) -> None:
-    motor = symbols.symbol("motor", lines)
-    pin = motor.pin("earth", 0)
-    assert motor.earth is not None and pin is not None
-    ring = motor.box
-    assert pin.side == "bottom"
-    assert pin.x == motor.width / 2
-    assert whole_units(pin.x) and whole_units(pin.y)
-    # The lead runs from the ring's bottom down to the pin, less than a grid step.
-    lead = motor.earth.lead
-    assert (lead.x1, lead.y1, lead.x2, lead.y2) == (pin.x, ring.y + ring.h, pin.x, pin.y)
-    assert 0 <= pin.y - (ring.y + ring.h) < STYLE.grid
-    # The description goes right of the ring, where a motor has no pin.
-    assert motor.earth.description.x > ring.x + ring.w
-    for name in ("coil", "contact"):
-        assert symbols.symbol(name).earth is None
-        assert symbols.symbol(name).pin("earth", 0) is None
 
 
 def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) -> None:
