@@ -138,6 +138,7 @@ from ferrule.built import (
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.graph import Cycle, Graph, NoPlace
+from ferrule.quantities import AmpRange, Amps
 from ferrule.rungs import Anchor as RungAnchor
 from ferrule.rungs import (
     Break,
@@ -431,7 +432,12 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
         )
     room = replace(room, ends=ends, wide=xref.widest((page.label for page in paged), style))
     drawn_figures = figures.place(
-        built, [(page.label, page.sheet.number) for page in paged], pins, room.wide, style
+        built,
+        [(page.label, page.sheet.number) for page in paged],
+        pins,
+        room.wide,
+        (_left_rail(style), _rail_top(style)),
+        style,
     )
     # The wires that the earlier pages of each sheet draw, by the sheet's number.
     drawn: dict[int, frozenset[str]] = {}
@@ -559,12 +565,16 @@ class _Room:
     `outputs` holds the id of each supply output of such a device, such as
     "PWS1:+". The name of a rail that stands for one of them prints the
     zone of that pin on the figure (decisions #158).
+
+    `under` says which rating and description each part prints under its
+    symbol. The pages count a part's lines from it.
     """
 
     moves: xref.Moves
     named: dict[xref.Key, list[bool]]
     ends: list[xref.End]
     wide: float
+    under: Under
     blocks: frozenset[str] = frozenset()
     outputs: frozenset[str] = frozenset()
 
@@ -590,7 +600,7 @@ def _room(built: BuiltProject, style: Style) -> _Room:
         if part.role == "Source"
         for pin in part.pins
     )
-    return _Room(xref.Moves(built), named, [], wide, frozenset(blocks), outputs)
+    return _Room(xref.Moves(built), named, [], wide, Under(built), frozenset(blocks), outputs)
 
 
 def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
@@ -619,6 +629,9 @@ def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End 
 def _reserve(found: Rungs, room: _Room) -> Rungs:
     """Return *found* with the number of references that each part and each arrow's name prints.
 
+    Each part also gets the number of lines of its rating and its
+    description (`Glyph.under`).
+
     A part of a device drawn as a block prints one line, which points to
     the device's figure. A part that prints the lines of a coil or of a
     contact, such as a relay of a relay module, prints those lines alone,
@@ -634,7 +647,9 @@ def _reserve(found: Rungs, room: _Room) -> Rungs:
         return moved or (1 if g.ref.device in room.blocks else 0)
 
     glyphs = tuple(
-        replace(g, refs=lines(g)) if g.kind == "part" and g.ref is not None else g
+        replace(g, refs=lines(g), under=len(room.under.texts(g.ref, g.symbol)))
+        if g.kind == "part" and g.ref is not None
+        else g
         for g in found.glyphs
     )
 
@@ -942,6 +957,46 @@ def ref_lines(
 RATED = frozenset({"fuse", "breaker", "overload"})
 
 
+class Under:
+    """The rating and the description that each part of a built project prints under its symbol."""
+
+    def __init__(self, built: BuiltProject) -> None:
+        self.devices = {d.tag: d for d in built.devices}
+        self.ratings = {(p.device, p.part): p.rating for p in built.protections}
+
+    def texts(self, ref: BuiltPartRef, symbol: str) -> tuple[str, ...]:
+        """Return the lines that the part *ref* prints under *symbol*: its rating, then its description.
+
+        A box prints neither.
+        """
+        if symbols.entry(symbol).box:
+            return ()
+        device = self.devices.get(ref.device)
+        under = (self.rating(ref, symbol), device.description if device else None)
+        return tuple(text for text in under if text)
+
+    def rating(self, ref: BuiltPartRef, symbol: str) -> str | None:
+        """Return the rating to print at a fuse, a breaker or an overload, such as "5 A".
+
+        An overload prints the range that it can be set to, such as "2.5..4 A".
+        """
+        if symbol not in RATED or ref.part is None:
+            return None
+        amps = self.ratings.get((ref.device, ref.part))
+        if amps is not None:
+            return f"{amps:g} A"
+        device = self.devices.get(ref.device)
+        for value in device.values if device is not None else ():
+            if ref.part not in value.parts:
+                continue
+            match value.quantity:
+                case Amps(amps=float() | int() as stated) if value.kind == "rating":
+                    return f"{stated:g} A"
+                case AmpRange() as setting if value.kind == "setting":
+                    return str(setting)
+        return None
+
+
 def pin_name(pin: str) -> str:
     """Return the pin's name without its device's tag, such as "95" for "OL1:95"."""
     return pin.split(":", 1)[1] if ":" in pin else pin
@@ -984,9 +1039,9 @@ class _Lines:
     `units` holds the units of each track, by its id, and `ys` the same
     places in points. `spans` has an entry for each block on the sheet's
     top level, in source order: the y of the highest and of the lowest
-    thing that the block prints. `count` is the line that the lowest thing
-    reaches, less the room under the page's last line. The page fits when
-    `count` is no more than `page_lines()`.
+    thing that the block prints. `count` is the line that the lowest
+    printed thing reaches, less the room under the page's last line. The
+    page fits when `count` is no more than `page_lines()`.
     """
 
     units: tuple[int, ...]
@@ -1038,8 +1093,11 @@ def _lines(found: Rungs, style: Style, room: Mapping[int, float] | None = None) 
 
     # The first line that the next band can take.
     next_n = 0
-    # The lowest y that anything placed so far reaches.
+    # The lowest y that anything placed so far reaches. A part reaches down to the room
+    # for its rating and its description, whether it prints them or not.
     floor = 0.0
+    # The lowest y that anything printed reaches.
+    ink = 0.0
     head = _head(st)
     earthed = _earthed(found, st)
     rail = -fonts.text_box(0, 0, "", "rail", style=st).y + st.label_gap
@@ -1073,6 +1131,7 @@ def _lines(found: Rungs, style: Style, room: Mapping[int, float] | None = None) 
                     asked = min(asked, _limit(st) - top)
                     tops.append(top)
                     floor = top + max(asked, _aside_height(st))
+                    ink = max(ink, floor)
                     next_n = line(floor)
                     continue
                 if band.kind == "block":
@@ -1113,25 +1172,33 @@ def _lines(found: Rungs, style: Style, room: Mapping[int, float] | None = None) 
                     put(track, top + k * pitch.pole)
                 next_n = units[band.tracks[-1]] + pitch.pole
                 floor = max(floor, ys[band.tracks[-1]])
+                ink = max(ink, ys[band.tracks[-1]])
             case "glyph":
+                glyph = found.glyphs[i]
                 stub = earthed[i].kind if i in earthed else None
-                bottom = _glyph_bottom(found.glyphs[i], ys, st, stub == "earth", stub == "return")
-                floor = max(floor, bottom)
+                earth, ret = stub == "earth", stub == "return"
+                floor = max(floor, _glyph_bottom(glyph, ys, st, earth, ret))
+                ink = max(ink, _glyph_bottom(glyph, ys, st, earth, ret, printed=True))
             case "label":
-                floor = max(floor, _label_bottom(found, found.labels[i], ys, st))
+                bottom = _label_bottom(found, found.labels[i], ys, st)
+                floor = max(floor, bottom)
+                ink = max(ink, bottom)
             case "net":
                 net = found.nets[i]
                 if net.top is not None and net.supply:
                     floor = max(floor, ys[net.top] + st.branch)
+                    ink = max(ink, ys[net.top] + st.branch)
             case "run" | "piece":
                 pass
     if tops:
         bottoms.append(floor)
     # A page's last line is less than a unit above `_limit()`. The lowest thing may reach
     # into that room, so the count leaves it out. Then the page fits when the count is no
-    # more than `page_lines()`, and only then.
+    # more than `page_lines()`, and only then. The count reads what the page prints. The
+    # room under a part for a rating or a description that the part does not print may
+    # reach past the page's last line.
     spare = _limit(st) - at(page_lines(st))
-    count = max(line(floor - spare), 0) if tops else 0
+    count = max(line(ink - spare), 0) if tops else 0
     return _Lines(tuple(units), ys, list(zip(tops, bottoms, strict=True)), count)
 
 
@@ -1198,7 +1265,13 @@ def _earth_reach(built: BuiltProject, glyph: Glyph, earth: Earth, style: Style) 
 
 
 def _glyph_bottom(
-    glyph: Glyph, ys: list[float], style: Style, earth: bool = False, ret: bool = False
+    glyph: Glyph,
+    ys: list[float],
+    style: Style,
+    earth: bool = False,
+    ret: bool = False,
+    *,
+    printed: bool = False,
 ) -> float:
     """Return the lowest y that *glyph* and the texts that its symbol prints reach.
 
@@ -1207,6 +1280,11 @@ def _glyph_bottom(
     bottom, and the description stands beside the symbol. With *ret*, a
     stub to the name of a return leaves it, and the description stands
     under the name (decisions #175).
+
+    The result leaves room for a rating and a description under every
+    symbol that can print them, so that the rows of a sheet stand evenly.
+    With *printed*, it counts only the lines that the part prints
+    (`Glyph.under`), and its references under those lines.
     """
     st = style
     y = ys[glyph.tracks[0]]
@@ -1229,11 +1307,14 @@ def _glyph_bottom(
             continue
         text = fonts.text_box(slot.x, slot.y, "", slot.role, slot.anchor, st)
         low = text.y + text.h
-        if slot.role == "description" and glyph.symbol in RATED:
+        if slot.role == "description":
+            if printed and not glyph.under:
+                continue
             # A rating prints above the description.
-            low += st.types["description"].size + st.text_gap
+            more = glyph.under - 1 if printed else int(glyph.symbol in RATED)
+            low += more * (st.types["description"].size + st.text_gap)
         bottom = max(bottom, low)
-    above = 2 if glyph.symbol in RATED else 1
+    above = glyph.under if printed else 2 if glyph.symbol in RATED else 1
     for x, y in ref_lines(placed, earth, above, glyph.refs, st, ret=ret):
         text = fonts.text_box(x, y, "", "xref", "middle", st)
         bottom = max(bottom, text.y + text.h)
@@ -1914,6 +1995,8 @@ class _Xs:
             sizes.append(1)
             rooms.append(None)
         base = st.lead if least is None else least
+        # The room past a hop, so that the number keeps one grid unit from the hop.
+        hop = max(st.hop, st.grid - 2 * st.text_gap)
 
         def rule(xs: list[float]) -> float:
             starts: list[float] = []
@@ -1922,10 +2005,10 @@ class _Xs:
                 starts.append(max(xs[k : k + size]))
                 k += size
             left = max(starts)
-            need = base + (st.hop if any(x < left for x in starts) else 0)
+            need = base + (hop if any(x < left for x in starts) else 0)
             for room, x in zip(rooms, starts, strict=True):
                 if room is not None:
-                    need = max(need, room + (st.hop if x < left else 0))
+                    need = max(need, room + (hop if x < left else 0))
             return left + need
 
         self._need(var, terms, rule, reason)
@@ -2254,7 +2337,8 @@ class _Xs:
         st = self.st
         g = self.graph
         gap = 2 * st.text_gap
-        clear = max(st.hop, st.line_clear)
+        # A number keeps one grid unit from each hop of its line.
+        clear = max(st.grid, st.line_clear)
         ends = members[0].long is not None and len(members) > 1
         terms: list[_Term] = []
         # Where each line's terms start in `terms`, and how many upright lines pass its
@@ -2284,8 +2368,8 @@ class _Xs:
             # place where the lines end. End columns of two widths snap to the grid apart.
             reach = max(other.reach + (st.grid if other.back != m.back else 0.0) for other in kept)
             last = max([start, *hops])
-            hop = st.hop if start < last else 0.0
-            return max(start + m.side.left + gap, last + hop + gap) + width + gap + reach + m.back
+            past = max(st.hop + gap, clear) if start < last else gap
+            return max(start + m.side.left + gap, last + past) + width + gap + reach + m.back
 
         def leaves(i: int, start: float, hops: Sequence[float], alones: Sequence[float]) -> bool:
             """Say whether line *i* leaves the group: its row is too long, alone or with the room."""

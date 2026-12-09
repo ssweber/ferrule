@@ -740,6 +740,7 @@ def check(path: Path) -> None:
     ladder.test_every_line_is_a_whole_number_of_units_from_the_top_rail_and_from_the_left_rail(
         probe
     )
+    ladder.test_every_line_of_a_figure_is_a_whole_number_of_units_from_the_rails(probe)
     if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)

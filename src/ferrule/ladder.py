@@ -39,15 +39,15 @@ from __future__ import annotations
 from itertools import pairwise
 
 from ferrule import fonts, symbols
-from ferrule.built import BuiltDevice, BuiltPartRef, BuiltPoint, BuiltProject
+from ferrule.built import BuiltPoint, BuiltProject
 from ferrule.figures import FigurePlace, JumperPlace
 from ferrule.layout import (
-    RATED,
     LabelPlace,
     MarkPlace,
     PartPlace,
     SheetPlan,
     SlicePlace,
+    Under,
     WirePlace,
     evenly_spaced,
     layout,
@@ -55,7 +55,6 @@ from ferrule.layout import (
     slice_of,
 )
 from ferrule.layout import pin_name as _short
-from ferrule.quantities import AmpRange, Amps
 from ferrule.scene import (
     Arc,
     Box,
@@ -100,9 +99,8 @@ class _Draw:
         self.plan = plan
         self.st = style
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
-        self.devices: dict[str, BuiltDevice] = {d.tag: d for d in built.devices}
         self.wire_points = {w.id: w.point for w in built.wires}
-        self.ratings = {(p.device, p.part): p.rating for p in built.protections}
+        self.under = Under(built)
 
     def scene(self) -> Scene:
         st = self.st
@@ -492,34 +490,11 @@ class _Draw:
                 texts["pin", "in", i] = (first,)
             if len(pins) > 1 and last != first:
                 texts["pin", "out", i] = (last,)
-        if box:
-            return texts
-        device = self.devices.get(ref.device)
-        under = (self._rating(ref, place.symbol), device.description if device else None)
-        if any(under):
-            texts["description", None, 0] = tuple(t for t in under if t)
+        # The pages count these lines too, so the layout says which ones a part prints.
+        under = self.under.texts(ref, place.symbol)
+        if under:
+            texts["description", None, 0] = under
         return texts
-
-    def _rating(self, ref: BuiltPartRef, symbol: str) -> str | None:
-        """Return the rating to print at a fuse, a breaker or an overload, such as "5 A".
-
-        An overload prints the range that it can be set to, such as "2.5..4 A".
-        """
-        if symbol not in RATED or ref.part is None:
-            return None
-        amps = self.ratings.get((ref.device, ref.part))
-        if amps is not None:
-            return f"{amps:g} A"
-        device = self.devices.get(ref.device)
-        for value in device.values if device is not None else ():
-            if ref.part not in value.parts:
-                continue
-            match value.quantity:
-                case Amps(amps=float() | int() as stated) if value.kind == "rating":
-                    return f"{stated:g} A"
-                case AmpRange() as setting if value.kind == "setting":
-                    return str(setting)
-        return None
 
 
 def _union(a: Box, b: Box) -> Box:

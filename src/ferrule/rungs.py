@@ -144,6 +144,10 @@ class Glyph:
     symbol. The walk leaves it 0, and the layout sets it before it places
     the sheet (decisions #155).
 
+    `under` is how many lines of text the part prints under its symbol
+    for its rating and its description. The walk leaves it 0, and the
+    layout sets it with `refs`.
+
     `bare` is True on the end of a Return pin of a device drawn as a block.
     The sheet draws no terminal there, because the device's figure shows
     the pin. The line from the pin ends at the point's name (decisions
@@ -169,6 +173,7 @@ class Glyph:
     refs: int = 0
     bare: bool = False
     hidden: tuple[int, ...] = ()
+    under: int = 0
 
 
 @dataclass(frozen=True)

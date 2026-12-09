@@ -49,7 +49,8 @@ RECORDER = {
 # its sizes from the style and the form of a reference from the xref module. It puts the
 # stubs and the jumpers of a page's figures on a board. The layout reads the built project
 # and places each sheet. It imports findings for the finding of a block that it sets aside
-# (#154). The ladder sheet draws the placements as a scene. The scene imports nothing. The style reads only the
+# (#154). It imports quantities to read the rating that a part prints under its symbol,
+# because the pages count that line. The ladder sheet draws the placements as a scene. The scene imports nothing. The style reads only the
 # scene's role names, and the SVG writer reads only the scene and the style. The fonts
 # module measures text from a data file, for the layout and the ladder sheet.
 LAYERS = {name: RECORDER for name in RECORDER} | {
@@ -74,6 +75,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "fonts",
         "graph",
         "pages",
+        "quantities",
         "rungs",
         "scene",
         "style",
@@ -86,7 +88,6 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "figures",
         "fonts",
         "layout",
-        "quantities",
         "scene",
         "style",
         "symbols",

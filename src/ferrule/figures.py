@@ -282,13 +282,19 @@ def place(
     pages: Sequence[tuple[str, int]],
     drawn: Mapping[str, Sequence[str]],
     wide: float,
+    origin: tuple[float, float],
     style: Style = STYLE,
 ) -> dict[str, tuple[FigurePlace, ...]]:
     """Return the figures of each page of *pages*, by the page's label.
 
     *drawn* holds the ids of the pins that the rows of each page draw.
     *wide* is the width of the widest reference to a page. Every zone gets
-    that room, so no place depends on a reference's text.
+    that room, so no place depends on a reference's text. *origin* is a
+    place on the grid of the page: the x of the left rail and the y of the
+    top rail. The top left corner of each body stands a whole number of
+    grid units from it, so every line and every terminal of a figure is on
+    the grid of the rows (decisions #178). A figure moves left and down
+    onto the grid, by less than one unit each way.
     """
     st = style
     devices = blocks(built)
@@ -305,10 +311,13 @@ def place(
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
             figure = _figure(built, devices[tag], pins, here, named, wide, st)
-            if placed and y > top and y + figure.ink.h > bottom:
-                right, y = left - st.figure_gap, top
             ink = figure.ink
-            moved = _shift(figure, right - (ink.x + ink.w), y - ink.y)
+            dy = origin[1] + _grid(y - ink.y - origin[1], st)
+            if placed and y > top and dy + ink.y + ink.h > bottom:
+                right, y = left - st.figure_gap, top
+                dy = origin[1] + _grid(y - ink.y - origin[1], st)
+            dx = origin[0] + _down(right - (ink.x + ink.w) - origin[0], st)
+            moved = _shift(figure, dx, dy, st)
             placed.append(moved)
             left = min(left, moved.ink.x)
             y = moved.ink.y + moved.ink.h + st.figure_gap
@@ -417,8 +426,10 @@ def _figure(
     band_top = st.figure_band if north else 0.0
     band_bottom = st.figure_band if south else 0.0
     rows = max(len(west), len(east))
-    pad = 2.0
-    body_h = band_top + rows * st.figure_pitch + band_bottom + 2 * pad
+    # The first terminal of a side face is one unit below the top band, and the last one
+    # is one unit above the bottom band.
+    side_h = (rows - 1) * st.figure_pitch + 2 * st.grid if rows else 0.0
+    body_h = band_top + side_h + band_bottom
     box = Box(0.0, 0.0, body_w, body_h)
 
     terminals: list[TerminalPlace] = []
@@ -511,14 +522,15 @@ def _figure(
     for side, listed, x in (("west", west, r), ("east", east, body_w - r)):
         room = name_w(listed)
         for k, pin in enumerate(listed):
-            add(pin, side, x, pad + band_top + (k + 0.5) * st.figure_pitch, room)
+            add(pin, side, x, band_top + st.grid + k * st.figure_pitch, room)
     for side, listed, y in (("north", north, r), ("south", south, body_h - r)):
         if not listed:
             continue
         step = pitch(listed)
-        start = (body_w - len(listed) * step) / 2
+        # Each terminal is on the grid, so the row can stand half a unit left of the middle.
+        start = _down((body_w - len(listed) * step) / 2, st) + _down(step / 2, st)
         for k, pin in enumerate(listed):
-            add(pin, side, start + (k + 0.5) * step, y, step - 2 * st.line_clear)
+            add(pin, side, start + k * step, y, step - 2 * st.line_clear)
 
     # The head: the tag, then the description and the part number.
     top = min(ink.y for ink in inks)
@@ -575,7 +587,7 @@ def _jumpers(
     """Return the fitted jumpers of device *tag* that join terminals on one face of its figure.
 
     Links that share a terminal make one jumper. The jumper stands halfway
-    along the stubs.
+    along the stubs, on the grid.
     """
     by_pin = {t.pin: t for t in terminals if t.point is not None}
     joined: list[set[str]] = []
@@ -593,7 +605,7 @@ def _jumpers(
         members = [by_pin[pin] for pin in by_pin if pin in pins]
         side = members[0].side
         dx, dy = _OUT[side]
-        half = style.figure_stub / 2
+        half = _grid(style.figure_stub / 2, style)
 
         def at(
             terminal: TerminalPlace, dx: float = dx, dy: float = dy, half: float = half
@@ -636,8 +648,12 @@ def board(figures: Iterable[FigurePlace], style: Style = STYLE) -> Board:
     return found
 
 
-def _shift(figure: FigurePlace, dx: float, dy: float) -> FigurePlace:
-    """Return *figure* moved by (dx, dy)."""
+def _shift(figure: FigurePlace, dx: float, dy: float, style: Style) -> FigurePlace:
+    """Return *figure* moved by (dx, dy).
+
+    The body, each terminal and each jumper are on the grid, and each of
+    their places is the exact number of its grid line (`Style.on_grid`).
+    """
 
     def text(t: TextPlace) -> TextPlace:
         return replace(t, x=t.x + dx, y=t.y + dy)
@@ -646,13 +662,19 @@ def _shift(figure: FigurePlace, dx: float, dy: float) -> FigurePlace:
         return Box(b.x + dx, b.y + dy, b.w, b.h)
 
     def at(p: tuple[float, float]) -> tuple[float, float]:
-        return p[0] + dx, p[1] + dy
+        return style.on_grid(p[0] + dx), style.on_grid(p[1] + dy)
 
+    body = figure.box
     return replace(
         figure,
-        box=box(figure.box),
+        box=Box(*at((body.x, body.y)), style.on_grid(body.w), style.on_grid(body.h)),
         terminals=tuple(
-            replace(t, x=t.x + dx, y=t.y + dy, zone=text(t.zone) if t.zone else None)
+            replace(
+                t,
+                x=style.on_grid(t.x + dx),
+                y=style.on_grid(t.y + dy),
+                zone=text(t.zone) if t.zone else None,
+            )
             for t in figure.terminals
         ),
         texts=tuple(text(t) for t in figure.texts),
@@ -673,3 +695,8 @@ def _shift(figure: FigurePlace, dx: float, dy: float) -> FigurePlace:
 def _grid(x: float, style: Style) -> float:
     """Return *x* moved onto the next line of the grid, or *x* when it is on one."""
     return -(-round(x / style.grid, 9) // 1) * style.grid
+
+
+def _down(x: float, style: Style) -> float:
+    """Return *x* moved back onto the line of the grid before it, or *x* when it is on one."""
+    return (round(x / style.grid, 9) // 1) * style.grid

@@ -787,22 +787,34 @@ def test_the_layout_and_the_oracle_agree_that_the_last_row_is_taller_than_a_page
     shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
 
 
-@pytest.mark.xfail(
-    raises=shapes.SetAside,
-    strict=True,
-    reason=(
-        "the layout reserves room under a part for references that it does not print, so it"
-        " sets aside a row that the oracle finds to fit a page"
-    ),
-)
-def test_a_row_that_fits_a_page_with_the_rails_two_units_higher_is_drawn(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_row_that_fits_a_page_with_the_rails_one_unit_higher_is_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # With two more lines on each page, the oracle finds that the last row fits a page. The
-    # layout still sets it aside.
+    # The row is one line taller than a page. With one more line on each page it fits. The
+    # breakers at the foot of the row print no rating and no description, and the pages
+    # count only what a part prints. `check_text` fails when the layout sets the row aside,
+    # and when anything reaches below the page's limit.
+    top = layout_module._rail_top(STYLE) - STYLE.grid
+    monkeypatch.setattr(layout_module, "_rail_top", lambda style: top)
+    _, placements = lay(tmp_path, SET_ASIDE_ON_A_SHORTER_PAGE)
+    assert placements.findings == ()
+    shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
+
+
+def test_a_row_that_fits_a_page_with_the_rails_two_units_higher_is_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Two units higher, the name of a rail under an arrow stands above the frame, because
+    # `head_margin` is one unit. So `check_text` cannot pass here, and this test checks only
+    # that the layout draws the row and that nothing reaches below the page's limit.
     top = layout_module._rail_top(STYLE) - 2 * STYLE.grid
     monkeypatch.setattr(layout_module, "_rail_top", lambda style: top)
-    shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
+    built, placements = lay(tmp_path, SET_ASIDE_ON_A_SHORTER_PAGE)
+    assert placements.findings == ()
+    bottom = STYLE.page_height - STYLE.margin - STYLE.zone_band - STYLE.title_height
+    for plan in placements.sheets:
+        shapes_ = oracle._flat(draw_sheet(built, plan).items)
+        assert max(oracle._ys(shape, STYLE)[1] for shape in shapes_) <= bottom, plan.label
 
 
 # A row that a break splits goes on at the top of page 2.2, from the points of the block's

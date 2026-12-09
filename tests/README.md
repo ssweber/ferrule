@@ -14,7 +14,7 @@ Every drawing lays out with no short and with no block set aside: `check()` in `
 
 ## Pages
 
-Of the drawings of `tests/test_shapes.py`, 38 have more rows than fit on one sheet, and they go on over extra pages. `check()` checks every page, and it fails when anything on a page reaches above the frame or below the top of the title band. `tests/test_pages.py` checks the pages of a block that moves whole, a block and a row taller than a sheet, a block that starts from a part or from a name, and an `Or` taller than a sheet. It also checks that each rail arrow of a block that two breaks split names the other side of its own break, that rails chain page to page past a row that a break split, and the rails of a `ret=` block and of a block from a supply output at a break. A test of `tests/test_pages.py` checks that every page of Tumbler, of Tumbler with 14 more guard rows and of a three-phase block of 12 motors starts its first row at one y, with nothing over the rails nearer the inner frame than `head_margin` (#157).
+A test of `tests/test_pages.py` draws a row that fits a page only because a page counts the lines that its parts print. Of the drawings of `tests/test_shapes.py`, 37 have more rows than fit on one sheet, and they go on over extra pages. `check()` checks every page, and it fails when anything on a page reaches above the frame or below the top of the title band. `tests/test_pages.py` checks the pages of a block that moves whole, a block and a row taller than a sheet, a block that starts from a part or from a name, and an `Or` taller than a sheet. It also checks that each rail arrow of a block that two breaks split names the other side of its own break, that rails chain page to page past a row that a break split, and the rails of a `ret=` block and of a block from a supply output at a break. A test of `tests/test_pages.py` checks that every page of Tumbler, of Tumbler with 14 more guard rows and of a three-phase block of 12 motors starts its first row at one y, with nothing over the rails nearer the inner frame than `head_margin` (#157).
 
 ## Rail arrows at a page break
 
@@ -22,7 +22,7 @@ Of the drawings of `tests/test_shapes.py`, 38 have more rows than fit on one she
 
 ## SVG snapshots
 
-`tests/test_unbroken.py` pins the SVG of the pump and of each of the 393 drawings whose sheets fit on one page and print no arrow and no bracket.
+`tests/test_unbroken.py` pins the SVG of the pump and of each of the 394 drawings whose sheets fit on one page and print no arrow and no bracket.
 
 ## The sheet against the build
 
