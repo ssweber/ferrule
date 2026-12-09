@@ -20,6 +20,7 @@ from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
 
 import ferrule
+import ferrule.layout as layout_module
 from ferrule import symbols
 from ferrule.built import BuiltProject
 from ferrule.fonts import text_box, text_width
@@ -407,7 +408,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
     # Under the coil, the zone of the contact that it moves (decisions #155).
-    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "(2-D-3)"]
+    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "(2-C-3)"]
 
 
 def test_a_box_centres_the_one_pin_name_of_each_line() -> None:
@@ -567,9 +568,13 @@ def test_a_symbol_returns_its_ink_and_a_pin_where_each_line_meets_it(name: str, 
 @pytest.mark.parametrize("lines", [1, 2, 3])
 @pytest.mark.parametrize("nc", [False, True])
 def test_every_pin_of_every_symbol_is_on_the_grid(name: str, lines: int, nc: bool) -> None:
-    grid = STYLE.grid
     for pin in symbols.symbol(name, lines, nc).pins:
-        assert pin.x % grid == 0 and pin.y % grid == 0, pin
+        assert whole_units(pin.x) and whole_units(pin.y), pin
+
+
+def whole_units(size: float, unit: float = STYLE.grid) -> bool:
+    """Say whether *size* is a whole number of grid units, but for a rounding error."""
+    return abs(size / unit - round(size / unit)) < 1e-9
 
 
 @pytest.mark.parametrize("name", sorted(NAMES))
@@ -594,14 +599,38 @@ def test_a_wire_number_keeps_line_clear_from_the_line_above_its_own() -> None:
     assert STYLE.line_gap + box.y >= STYLE.line_clear
 
 
-def test_the_grid_is_6_pt_and_the_sizes_that_place_pins_are_whole_steps_of_it() -> None:
-    assert STYLE.grid == 6
-    for size in (STYLE.line_gap, STYLE.lead, STYLE.branch, STYLE.earth_stub):
-        assert size % STYLE.grid == 0
+def test_the_grid_is_a_tenth_of_an_inch_and_the_sizes_that_place_pins_are_whole_units() -> None:
+    assert STYLE.grid == STYLE.pitch.unit == 7.2
+    for size in (
+        STYLE.line_gap,
+        STYLE.lead,
+        STYLE.branch,
+        STYLE.earth_stub,
+        STYLE.row_clear,
+        STYLE.block_gap,
+        STYLE.first_row,
+        STYLE.head_margin,
+    ):
+        assert whole_units(size)
     for name in sorted(NAMES):
-        assert symbols.symbol(name, 3).width % STYLE.grid == 0, name
+        assert whole_units(symbols.symbol(name, 3).width), name
     # Pin "earth" of a motor is under the middle of its ring, so half the width is on the grid.
-    assert symbols.symbol("motor", 3).width % (2 * STYLE.grid) == 0
+    assert whole_units(symbols.symbol("motor", 3).width, 2 * STYLE.grid)
+
+
+def test_a_roomier_pitch_changes_the_gaps_and_not_the_unit() -> None:
+    # A density setting is another set of counts on the same unit (decisions #171).
+    roomy = replace(STYLE, pitch=replace(STYLE.pitch, row_gap=2, block_gap=4))
+    assert roomy.grid == STYLE.grid
+    assert roomy.row_clear == 2 * STYLE.grid and roomy.block_gap == 4 * STYLE.grid
+    assert roomy.line_gap == STYLE.line_gap
+
+
+def test_on_grid_gives_two_sums_that_reach_one_grid_line_the_same_place() -> None:
+    unit = STYLE.grid
+    sums = {STYLE.on_grid(a * unit + (30 - a) * unit) for a in range(31)}
+    assert sums == {30 * unit}
+    assert STYLE.on_grid(100.0) == 100.0
 
 
 def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> None:
@@ -654,10 +683,11 @@ def test_only_a_symbol_with_a_normally_closed_form_draws_one() -> None:
 
 
 def test_every_symbol_size_comes_from_the_style() -> None:
-    small = Style(symbols=SymbolSizes(width=12, plate_half_gap=2, plate_half_height=3))
+    # The width is two grid units.
+    small = Style(symbols=SymbolSizes(width=14.4, plate_half_gap=2, plate_half_height=3))
     sym = symbols.symbol("contact", style=small)
     assert (sym.box.y, sym.box.h) == (-3, 6)
-    assert sym.pin("out", 0) == symbols.Pin("out", 0, 12, 0, "right")
+    assert sym.pin("out", 0) == symbols.Pin("out", 0, 14.4, 0, "right")
 
 
 def test_an_actuator_mark_hangs_under_the_contact() -> None:
@@ -1216,6 +1246,39 @@ def test_a_level_line_hops_over_each_upright_line_that_it_crosses(
                 assert not (lo < x < hi and top < y < bottom), (plan.number, piece.wire, x, y)
 
 
+def hops(plan: SheetPlan) -> list[tuple[float, float]]:
+    """Return the place of each hop of a sheet: where the line would cross the other line."""
+    found = []
+    for piece in plan.wires:
+        slanted = [(a, b) for a, b in pairwise(piece.points) if a[0] != b[0] and a[1] != b[1]]
+        # `board.hop` draws a hop as six slanted stretches.
+        assert len(slanted) % 6 == 0, piece
+        for k in range(0, len(slanted), 6):
+            (x1, y1), (x2, y2) = slanted[k][0], slanted[k + 5][1]
+            found.append(((x1 + x2) / 2, (y1 + y2) / 2))
+    return found
+
+
+def test_no_hop_is_within_a_grid_unit_of_a_dot_a_pin_or_a_wire_number(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    built, placements = probe
+    grid = STYLE.grid - 1e-6
+    for plan in placements.sheets:
+        places = [("dot", m.x, m.y) for m in plan.marks if m.kind == "dot"]
+        for part in plan.parts:
+            sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+            places += [("pin", p.x, p.y) for p in symbols.place(sym, part.x, part.ys[0]).pins]
+        numbers = [box for _, t, box in sheet_texts(built, plan) if t.role == "number"]
+        for x, y in hops(plan):
+            for kind, px, py in places:
+                assert math.hypot(px - x, py - y) >= grid, (plan.label, kind, (px, py), (x, y))
+            for box in numbers:
+                dx = max(box.x - x, 0, x - box.x - box.w)
+                dy = max(box.y - y, 0, y - box.y - box.h)
+                assert math.hypot(dx, dy) >= grid, (plan.label, "number", box, (x, y))
+
+
 def test_each_dot_sits_on_lines_of_its_own_point(probe: tuple[BuiltProject, Placements]) -> None:
     for plan in probe[1].sheets:
         for dot in [m for m in plan.marks if m.kind == "dot"]:
@@ -1281,9 +1344,14 @@ def loose_ends(plan: SheetPlan) -> list[tuple[str | None, tuple[float, float]]]:
         sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
         pins |= {(p.x, p.y) for p in symbols.place(sym, part.x, part.ys[0]).pins}
     marks = {(m.x, m.y) for m in plan.marks if m.kind != "dot"}
-    rails = {(label.x, label.y + STYLE.label_gap) for label in plan.labels if label.role == "rail"}
+    # A label stands a gap away from the grid line where its line starts. The sum back to
+    # that line can differ from it in the last bit, and `on_grid` gives the line's own place.
+    on = STYLE.on_grid
+    rails = {
+        (label.x, on(label.y + STYLE.label_gap)) for label in plan.labels if label.role == "rail"
+    }
     names = {
-        (label.x - STYLE.text_gap, label.y + STYLE.label_gap)
+        (on(label.x - STYLE.text_gap), on(label.y + STYLE.label_gap))
         for label in plan.labels
         if label.role == "number"
     }
@@ -1321,14 +1389,35 @@ def test_the_layout_draws_a_drawing_that_it_once_drew_wrong_right(
 def test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(
     probe: tuple[BuiltProject, Placements],
 ) -> None:
-    grid = STYLE.grid
     for plan in probe[1].sheets:
         for part in plan.parts:
             sym = symbols.place(
                 symbols.symbol(part.symbol, len(part.ys), part.ref.nc), part.x, part.ys[0]
             )
             for pin in sym.pins:
-                assert (pin.x % grid, pin.y % grid) == (0, 0), (plan.number, part.name, pin)
+                assert whole_units(pin.x) and whole_units(pin.y), (plan.number, part.name, pin)
+
+
+def test_every_line_is_a_whole_number_of_units_from_the_top_rail_and_from_the_left_rail(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    # The rails of a page's first block start at one y on every page (decisions #157), and
+    # the left rail of every page stands at one x. Both are on the grid of the page.
+    top, left = layout_module._rail_top(STYLE), layout_module._left_rail(STYLE)
+    assert whole_units(top) and whole_units(left)
+    for plan in probe[1].sheets:
+        level, upright = level_and_upright(plan)
+        for lo, hi, y, piece in level:
+            assert whole_units(y - top), (plan.label, piece.wire, piece.point, y)
+            # A hop ends a stretch off the grid, so only the ends of the whole line count.
+            ends = {piece.points[0][0], piece.points[-1][0]} & {lo, hi}
+            assert all(whole_units(x - left) for x in ends), (plan.label, piece.wire, ends)
+        for x, lo, hi, piece in upright:
+            assert whole_units(x - left), (plan.label, piece.wire, piece.point, x)
+            assert whole_units(lo - top) and whole_units(hi - top), (plan.label, piece.wire, lo, hi)
+        for part in plan.parts:
+            assert all(whole_units(y - top) for y in part.ys), (plan.label, part.name)
+            assert whole_units(part.x - left), (plan.label, part.name)
 
 
 def test_the_leads_from_one_rail_hop_over_the_rails_beside_it(tumbler: BuiltProject) -> None:
@@ -1386,7 +1475,7 @@ def test_a_motor_has_an_earth_pin_on_the_grid_under_its_ring_and_a_coil_has_none
     ring = motor.box
     assert pin.side == "bottom"
     assert pin.x == motor.width / 2
-    assert (pin.x % STYLE.grid, pin.y % STYLE.grid) == (0, 0)
+    assert whole_units(pin.x) and whole_units(pin.y)
     # The lead runs from the ring's bottom down to the pin, less than a grid step.
     lead = motor.earth.lead
     assert (lead.x1, lead.y1, lead.x2, lead.y2) == (pin.x, ring.y + ring.h, pin.x, pin.y)
@@ -1411,7 +1500,7 @@ def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) 
         assert pin is not None
         (stub,) = [w for w in plan.wires if w.points[0] == (pin.x, pin.y)]
         assert stub.points == ((pin.x, pin.y), (mark.x, mark.y))
-        assert (mark.x, mark.y) == (pin.x, pin.y + STYLE.earth_stub)
+        assert (mark.x, mark.y) == (pin.x, STYLE.on_grid(pin.y + STYLE.earth_stub))
         assert stub.wire == f"PE>{motor.ref.device}:E"
         assert stub.point == mark.point
     # Tumbler has one earth rail, so no mark names it. The file states no wire number.
@@ -1609,16 +1698,21 @@ def test_the_room_for_a_column_of_wire_numbers_makes_no_row_too_long_for_the_she
     tmp_path: Path,
 ) -> None:
     text = PINNED["a row that fits the sheet made too long for a wide wire number, from a review"]
+    # The pinned drawing has 17 contacts in a row, which fitted the sheet on a grid of 6 pt.
+    # On the grid of 0.1 inch, 14 contacts make the longest row that fits.
+    text = text.replace("range(1, 18)", "range(1, 15)")
     st = STYLE
     plan = whole(build_text(tmp_path, text, "panel.py")[1]).sheets[0]
     box = {p.ref.device: p.box for p in plan.parts}
-    # The right rail is on the last zone line that a rail stands on when every row fits.
+    # The right rail is on the last grid line that a rail stands on when every row fits.
     (rail,) = {label.x for label in plan.labels if label.text == "N1"}
-    assert rail == st.page_width - st.margin - st.zone_band - st.right_inset
+    last = st.page_width - st.margin - st.zone_band - st.right_inset
+    assert rail == pytest.approx(last // st.grid * st.grid)
+    assert rail <= last < st.page_width
     # Both rows end on the end x. The row of R1 has no room for the wide number of the
     # line into R2, so its own number stands in the middle of its own line.
     hangs = rail - st.end_inset - box["R1"].w / 2
-    assert box["R1"].x == box["R2"].x == hangs // st.grid * st.grid == 972
+    assert box["R1"].x == box["R2"].x == pytest.approx(hangs // st.grid * st.grid)
     lines = numbered(plan)
     start, at = lines[(box["R1"].x, box["R1"].y + box["R1"].h / 2)]
     assert at == pytest.approx(between(start, "2", box["R1"].x, "A1"))
@@ -1634,14 +1728,17 @@ def test_the_wide_number_of_a_row_too_long_for_the_sheet_puts_no_other_line_out_
     tmp_path: Path,
 ) -> None:
     name = "a row past the frame whose wide wire number put a row that fits out of its group"
-    plan = whole(build_text(tmp_path, PINNED[f"{name}, from a review"], "panel.py")[1]).sheets[0]
+    # The pinned drawing has 17 contacts in the row of R2, which fitted the sheet on a grid of
+    # 6 pt. On the grid of 0.1 inch, 14 contacts make the longest row that fits.
+    text = PINNED[f"{name}, from a review"].replace("S[25:42]", "S[25:39]")
+    plan = whole(build_text(tmp_path, text, "panel.py")[1]).sheets[0]
     box = {p.ref.device: p.box for p in plan.parts}
     # The row of R1 is too long for the sheet, and the rows of R2 and R3 end on the end x.
     assert box["R1"].x > box["R2"].x == box["R3"].x
     lines = numbered(plan)
     into = {n: lines[(box[n].x, box[n].y + box[n].h / 2)] for n in ("R1", "R2", "R3")}
     # The numbers of the lines into R2 and R3 share the stretch that starts past the
-    # 17 contacts of R2's row.
+    # 14 contacts of R2's row.
     start = max(into["R2"][0], into["R3"][0])
     assert into["R2"][1] == into["R3"][1] == pytest.approx(between(start, "2", box["R2"].x, "A1"))
     assert into["R1"][1] == pytest.approx(between(into["R1"][0], "2", box["R1"].x, "A1"))
@@ -1654,7 +1751,7 @@ def test_a_nested_block_with_a_ret_of_its_own_has_its_right_rail_in_a_lane_of_it
     plan = whole(build_text(tmp_path, DEFECT_HEAD + rows, "panel.py")[1]).sheets[0]
     rails = {label.text: label.x for label in plan.labels if label.role == "rail"}
     # N2 is the rail of the block inside. It stands a line's gap left of N1.
-    assert rails["N1"] - rails["N2"] == STYLE.line_gap
+    assert rails["N1"] - rails["N2"] == pytest.approx(STYLE.line_gap)
     _, upright = level_and_upright(plan)
     tops = {name: min(top for x, top, _, _ in upright if x == rails[name]) for name in rails}
     bottoms = {name: max(low for x, _, low, _ in upright if x == rails[name]) for name in rails}

@@ -238,8 +238,8 @@ def test_the_boxes_of_a_block_in_one_column_are_one_slice_with_one_line_to_the_f
         ("PLC1", tuple(f"PLC1.x[{n}]" for n in range(1, 7))),
         ("PLC1", tuple(f"PLC1.y[{n}]" for n in range(1, 5))),
     ]
-    # Both slices name the first terminal of the figure's column that their first pin is in.
-    assert [cut.ref.text for cut in plan.slices if cut.ref] == ["(4-A-13)", "(4-A-13)"]
+    # Each slice names the first terminal of the figure's column that its first pin is in.
+    assert [cut.ref.text for cut in plan.slices if cut.ref] == ["(4-A-12)", "(4-A-13)"]
     parts = {place.name: place for place in plan.parts}
     assert all(parts[name].refs == () for cut in plan.slices for name in cut.names)
     # The sheet draws each slice as one box, with the tag once above it.
@@ -249,7 +249,8 @@ def test_the_boxes_of_a_block_in_one_column_are_one_slice_with_one_line_to_the_f
     for group, cut in zip(slices, plan.slices, strict=True):
         (box,) = [item for item in group.items if isinstance(item, Rect) and item.w == cut.box.w]
         assert (box.x, box.y, box.h) == (cut.box.x, cut.box.y, cut.box.h)
-        assert group_texts(group) == ["PLC1", "(4-A-13)"]
+        assert cut.ref is not None
+        assert group_texts(group) == ["PLC1", cut.ref.text]
     tags = [
         text
         for group in scene.items

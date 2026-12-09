@@ -136,15 +136,17 @@ def test_a_block_that_does_not_fit_below_the_one_before_starts_the_next_page(
 
 
 def test_a_block_taller_than_a_sheet_breaks_between_its_rows(tmp_path: Path) -> None:
-    text = panel(block(1, 2) + block(3, 16), HORN)
+    # A block of 15 rows, 3 to 17, does not fit below the first block.
+    text = panel(block(1, 2) + block(3, 15), HORN)
     built, placements = lay(tmp_path, text)
     assert labels(placements) == ["2", "2.1", "3"]
     one, more = placements.sheet(2), placements.sheet(2, 1)
-    # The tall block starts below the first block, and its rows go on at the top of 2.1.
+    # The tall block starts below the first block with rows 3 to 8, and rows 9 to 17 go on at
+    # the top of 2.1.
     drawn = devices(one) + devices(more)
-    assert sorted(drawn) == sorted(f"{t}{n}" for t in ("LS", "R") for n in range(1, 19))
-    assert "LS3" in devices(one)
-    assert "LS18" in devices(more)
+    assert sorted(drawn) == sorted(f"{t}{n}" for t in ("LS", "R") for n in range(1, 18))
+    assert [d for d in devices(one) if d.startswith("LS")] == [f"LS{n}" for n in range(1, 9)]
+    assert [d for d in devices(more) if d.startswith("LS")] == [f"LS{n}" for n in range(9, 18)]
     # Each rail ends on sheet 2 at an arrow down, and starts again on 2.1 under an arrow with
     # its name. Each arrow names the zone of the other (decisions #157).
     assert names(more, "rail")[:2] == ["P", "N1"]
@@ -383,14 +385,18 @@ def test_the_rails_of_a_three_phase_block_stand_as_far_apart_on_each_side_of_a_b
     down = [m.x for m in one.marks if m.kind == "down"]
     start = [m.x for m in more.marks if m.kind == "from"]
     # The rails stand as far apart on both pages. Each zone stands centred on its rail, and
-    # a zone is wider than the line gap of 12 that the rails of a block keep with no arrow. So
-    # the rails of a block that a break splits stand 36 apart (decisions #157).
-    assert down == start == [96, 132, 168]
+    # a zone is wider than the line gap that the rails of a block keep with no arrow. So
+    # the rails of a block that a break splits stand 5 grid units apart (decisions #157).
+    left, unit = layout_module._left_rail(STYLE), STYLE.grid
+    assert down == start == pytest.approx([left, left + 5 * unit, left + 10 * unit])
     (tmp_path / "fits").mkdir()
     _, whole = lay(tmp_path / "fits", motors(3))
     names = [lab for lab in whole.sheet(2).labels if lab.role == "rail"]
     top = min(lab.y for lab in names)
-    assert sorted(lab.x for lab in names if lab.y == top) == [96, 108, 120]
+    gap = STYLE.line_gap
+    assert sorted(lab.x for lab in names if lab.y == top) == pytest.approx(
+        [left, left + gap, left + 2 * gap]
+    )
     shapes.check_text(text)
 
 
@@ -725,33 +731,21 @@ def test_a_row_of_a_composed_drawing_whose_header_is_taller_than_a_sheet_is_set_
     shapes.check_text(TALL_OR)
 
 
-@pytest.mark.xfail(
-    raises=shapes.SetAside,
-    strict=True,
-    reason=(
-        "the layout leaves room below CB11 for a line of references that it does not print,"
-        " so it sets aside a row whose shapes end at the page's limit"
-    ),
-)
-def test_a_row_that_ends_at_the_limit_of_a_page_is_drawn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_the_layout_and_the_oracle_agree_that_the_row_of_ors_is_taller_than_a_page(
+    tmp_path: Path,
 ) -> None:
-    # The drawing was composed for the top of a page before decisions #157 fixed the first
-    # row's y. Its rails start at 62 again and its first row goes where it fits, so that the
-    # row still ends exactly at the page's limit.
-    monkeypatch.setattr(layout_module, "_rail_top", lambda style: 62.0)
-    monkeypatch.setattr(layout_module, "_first_row", lambda style: 0.0)
+    # The row is taller than a page, and the oracle agrees. On the grid of 6 pt it ended
+    # exactly at the page's limit.
     built, placements = lay(tmp_path, AT_THE_LIMIT)
     (found,) = placements.findings
     lines = AT_THE_LIMIT.splitlines()
     assert lines[found.where.line - 1].strip().startswith("with wire(Or(And(T1, Or(CB5, T1))")
-    # The oracle finds that the row fits a page, so `check()` fails on the row that is set aside.
-    assert not oracle.taller_than_a_page(built, found.where.file, found.where.line)
+    assert oracle.taller_than_a_page(built, found.where.file, found.where.line)
     shapes.check_text(AT_THE_LIMIT)
 
 
 # `make test-hypothesis` composed this drawing too. The last row of the second block is set
-# aside on page 2.1, yet the oracle finds that it fits a page.
+# aside on page 2.1.
 SET_ASIDE_ON_A_SHORTER_PAGE = """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -781,15 +775,33 @@ with Sheet("S"):
 """
 
 
+def test_the_layout_and_the_oracle_agree_that_the_last_row_is_taller_than_a_page(
+    tmp_path: Path,
+) -> None:
+    # With the rails where the style puts them, the row is taller than a page, and the oracle
+    # agrees.
+    built, placements = lay(tmp_path, SET_ASIDE_ON_A_SHORTER_PAGE)
+    (found,) = placements.findings
+    assert found.code == "row-not-drawn"
+    assert oracle.taller_than_a_page(built, found.where.file, found.where.line)
+    shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
+
+
 @pytest.mark.xfail(
     raises=shapes.SetAside,
     strict=True,
     reason=(
-        "the layout reserves room for references that it does not print, and reaches the page's"
-        " limit more often now that a page holds 12 pt less over its first row"
+        "the layout reserves room under a part for references that it does not print, so it"
+        " sets aside a row that the oracle finds to fit a page"
     ),
 )
-def test_a_row_that_fits_a_page_under_the_fixed_first_row_is_drawn() -> None:
+def test_a_row_that_fits_a_page_with_the_rails_two_units_higher_is_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With two more lines on each page, the oracle finds that the last row fits a page. The
+    # layout still sets it aside.
+    top = layout_module._rail_top(STYLE) - 2 * STYLE.grid
+    monkeypatch.setattr(layout_module, "_rail_top", lambda style: top)
     shapes.check_text(SET_ASIDE_ON_A_SHORTER_PAGE)
 
 
@@ -866,7 +878,9 @@ def test_every_page_starts_its_first_row_at_one_y_under_a_clear_margin(
     # A page's first row is the highest line that a part stands on. A page of strips or
     # cables draws no part.
     firsts = {plan.label: min(min(part.ys) for part in plan.parts) for plan in pages}
-    assert set(firsts.values()) == {layout_module._first_row(STYLE)}, firsts
+    # The first row stands `_first_row()` grid units below the top of the rails.
+    first = layout_module._rail_top(STYLE) + layout_module._first_row(STYLE) * STYLE.grid
+    assert all(y == pytest.approx(first) for y in firsts.values()), firsts
     # Nothing over the rails comes nearer the inner frame than `head_margin` (decisions #157).
     inner = STYLE.margin + STYLE.zone_band
     for plan in pages:

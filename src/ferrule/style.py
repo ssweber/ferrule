@@ -146,6 +146,37 @@ class SymbolSizes:
 
 
 @dataclass(frozen=True)
+class Pitch:
+    """The grid unit of a style preset, and each gap of the layout as a whole number of units.
+
+    The unit belongs to the preset: 0.1 inch for an ANSI drawing (decisions #171, #176).
+    The layout places every line a whole number of units below the top rail of its page,
+    and a row takes a whole number of lines of one unit. A density setting changes only
+    the counts, and these counts are the normal density. `Style` has a property for each gap, in points.
+    """
+
+    # 0.1 inch, in points.
+    unit: float = 7.2
+    # Between two lines of one part, such as two poles of a breaker.
+    pole: int = 2
+    # The least length of the line between two symbols of a row.
+    lead: int = 4
+    # From a pin to the place where a line drops, and the supply's own wire at the top of
+    # its rail.
+    branch: int = 1
+    # Between the lowest thing that a row prints and the highest thing that the next row prints.
+    row_gap: int = 1
+    # Between two blocks on a sheet's top level.
+    block_gap: int = 3
+    # From the top of a block's rails to the first line that can start below it.
+    rail_drop: int = 3
+    # Between the inner frame and the tallest thing that can stand over a page's first rails.
+    head_margin: int = 1
+    # The stub from an earth pin to its earth mark, and from a Return pin to the name of its point.
+    stub: int = 2
+
+
+@dataclass(frozen=True)
 class Style:
     """The sizes of one drawing style, in points."""
 
@@ -166,26 +197,14 @@ class Style:
     caption_gap: float = 4
 
     # The ladder: rails, rows and the column where rows end. The right rail sits on the
-    # first zone line that leaves `end_inset` between it and the middle of the widest
-    # row's last symbol, and at least `least_return` of the way across the sheet. It
-    # sits no further right than `right_inset` from the inner frame.
+    # first grid line at or right of the first zone line that leaves `end_inset` between it
+    # and the middle of the widest row's last symbol, and at least `least_return` of the way
+    # across the sheet. It sits no further right than `right_inset` from the inner frame.
+    # The left rail sits on the first grid line that leaves `rail_inset` from the inner frame.
     rail_inset: float = 64
     right_inset: float = 168
     end_inset: float = 40
     least_return: float = 0.5
-    # The white space between the inner frame and the top of the tallest thing that can
-    # stand over the rails of a page's first block: an arrow under a rail's name and a line
-    # of references. Every page leaves room for it, so that every page starts its first
-    # row at one y (decisions #157).
-    head_margin: float = 12
-    first_row: float = 22
-    block_gap: float = 20
-    # The space between the lowest thing that a row prints and the highest thing that the
-    # next row prints. The rows are as far apart as this, and no further.
-    row_clear: float = 8
-    line_gap: float = 12
-    lead: float = 24
-    branch: float = 6
 
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
@@ -196,7 +215,6 @@ class Style:
     # An earth mark: three level bars at the end of a stub from an earth pin. The first
     # bar reaches `earth_half` to each side. Each bar after it is `earth_step` lower, and
     # shorter by `earth_step` at each end.
-    earth_stub: float = 12
     earth_half: float = 6
     earth_step: float = 2
     # The shortest straight run that a wire number is written over.
@@ -232,13 +250,77 @@ class Style:
     figure_mark: float = 6
     figure_mark_height: float = 4
 
-    # The grid that every pin of every symbol falls on, in the symbol's own coordinates.
-    # A symbol's width rounds up to it. `line_gap`, `lead` and `branch` are multiples of it.
-    grid: float = 6
+    # The grid unit and the gaps of the layout, each a whole number of units (decisions #176).
+    pitch: Pitch = field(default_factory=Pitch)
 
     symbols: SymbolSizes = field(default_factory=SymbolSizes)
     pens: dict[Stroke, Pen] = field(default_factory=_pens)
     types: dict[Font, Type] = field(default_factory=_types)
+
+    def on_grid(self, x: float) -> float:
+        """Return *x*, or the grid line that *x* is on but for a rounding error.
+
+        The unit of 0.1 inch is not a whole number of points, so two sums
+        that reach one grid line can differ in their last bit. This returns
+        the same number for both, the line's count times the unit. The
+        board compares places exactly, so every place on the grid goes
+        through here once it is a sum.
+        """
+        unit = self.pitch.unit
+        n = round(x / unit)
+        return n * unit if abs(x - n * unit) < 1e-6 else x
+
+    # Each size below is a count of `pitch`, in points.
+
+    @property
+    def grid(self) -> float:
+        """The grid unit. Every pin of every symbol falls on this grid, and a symbol's width rounds up to it."""
+        return self.pitch.unit
+
+    @property
+    def line_gap(self) -> float:
+        """The space between two lines of one part, such as two poles of a breaker."""
+        return self.pitch.pole * self.pitch.unit
+
+    @property
+    def lead(self) -> float:
+        """The least length of the line between two symbols of a row."""
+        return self.pitch.lead * self.pitch.unit
+
+    @property
+    def branch(self) -> float:
+        """The space between a pin and the place where a line drops, when no text stands between them."""
+        return self.pitch.branch * self.pitch.unit
+
+    @property
+    def row_clear(self) -> float:
+        """The least space between the lowest thing that a row prints and the highest thing that the next row prints."""
+        return self.pitch.row_gap * self.pitch.unit
+
+    @property
+    def block_gap(self) -> float:
+        """The least space between two blocks on a sheet's top level."""
+        return self.pitch.block_gap * self.pitch.unit
+
+    @property
+    def first_row(self) -> float:
+        """The space between the top of a block's rails and the first line that can start below it."""
+        return self.pitch.rail_drop * self.pitch.unit
+
+    @property
+    def head_margin(self) -> float:
+        """The white space between the inner frame and the tallest thing that can stand over a page's first rails.
+
+        That thing is an arrow under a rail's name and a line of references.
+        Every page leaves room for it, so that every page starts its first
+        row at one y (decisions #157).
+        """
+        return self.pitch.head_margin * self.pitch.unit
+
+    @property
+    def earth_stub(self) -> float:
+        """The length of the stub from an earth pin to its earth mark."""
+        return self.pitch.stub * self.pitch.unit
 
 
 STYLE = Style()

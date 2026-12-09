@@ -34,8 +34,8 @@ coordinates in the drawing file (decisions #60).
 - A row goes as close below the row before it as their texts allow: the
   tag of the new row clears the lowest text of the old one by `row_clear`.
 - Each `load()`, `sense()` and `feed()` ends at one column. The right rail
-  stands on a zone line a short way right of that column, set from the
-  widest row. A load whose Return pin is on the block's `ret=` point joins
+  stands on the grid at a zone line a short way right of that column, set
+  from the widest row. A load whose Return pin is on the block's `ret=` point joins
   the right rail. Any other Return pin ends at a terminal labelled with
   its point's name. The Return pin of a device drawn as a block ends at
   the name with no terminal, because the device's figure shows the pin
@@ -69,7 +69,7 @@ The layout places a sheet in four steps:
 
 1. `rungs()` finds what the sheet connects, as tracks, glyphs, nets and
    runs (`ferrule.rungs`).
-2. `_tracks()` gives each track its y.
+2. `_lines()` gives each track its line, a whole number of grid units below the top rail.
 3. `_Xs` gives each glyph, each lane of a net, each name and each wire
    number its x. It
    states each rule as a constraint in a `Graph` (`ferrule.graph`), and
@@ -501,31 +501,29 @@ def _pages(
 ) -> list[pages.Page]:
     """Return the pages of *sheet*: the sheet itself, then each extra page (decisions #156).
 
-    A page fits when the lowest thing that its blocks print stays above
-    `_limit()`. The ys alone say so, and the cross-references change no y,
-    so the pages are decided before any x is placed. A block may start
-    from each point of *starts* on some page, so a row that `as` names on
-    one of them gets room for its arrows.
+    A page fits when its blocks take no more lines than `page_lines()`. The
+    lines alone say so, and the cross-references change no line, so the
+    pages are decided before any x is placed. A block may start from each
+    point of *starts* on some page, so a row that `as` names on one of them
+    gets room for its arrows.
     """
     others = [s for s in built.sheets if s is not sheet]
-    limit = _limit(style)
     stubs = tuple(
         BuiltPower((BuiltPointRef(None, (point,)),), None, (), None, sheet.file, sheet.line)
         for point in sorted(starts)
     )
 
-    def fits(
+    def lines(
         blocks: Sequence[BuiltPower],
         rest: Sequence[BuiltPower],
         breaks: Sequence[tuple[int, Break]],
-    ) -> bool:
+    ) -> int:
         page = replace(sheet, blocks=tuple(blocks))
         package = [*others, replace(sheet, blocks=(*blocks, *rest, *stubs))]
         found = rungs(built, page, package=package, breaks=breaks)
-        _, spans = _tracks(_reserve(found, room), style)
-        return not spans or spans[-1][1] <= limit
+        return _lines(_reserve(found, room), style).count
 
-    return pages.pages(built, sheet, fits)
+    return pages.pages(built, sheet, lines, page_lines(style))
 
 
 def _started(blocks: Iterable[BuiltPower | BuiltRow | BuiltEnd]) -> frozenset[str]:
@@ -822,6 +820,7 @@ def _fused(
                 symbols.symbol(place.symbol, len(place.ys), place.ref.nc, st),
                 place.x,
                 place.ys[0],
+                st,
             )
             low = _refs_bottom(sym, place, st)
             box = place.box
@@ -978,32 +977,67 @@ def _aside_height(style: Style) -> float:
     return 2 * style.row_clear + 2 * style.types["note"].size + style.text_gap
 
 
-def _tracks(
-    found: Rungs, style: Style, room: Mapping[int, float] | None = None
-) -> tuple[list[float], list[tuple[float, float]]]:
-    """Return the y of each track of *found*, by its id, and the top and bottom of each block.
+@dataclass(frozen=True)
+class _Lines:
+    """Where each track of a page goes, in whole grid units below the top rail of the page.
 
-    The second value has an entry for each block on the sheet's top level,
-    in source order: the y of the highest and of the lowest thing that the
-    block prints. A block that is set aside has an entry too, for its
-    outline. The outline is as tall as *room* says for the block's index,
-    and at least as tall as its note. It stops at `_limit()`, above the
-    title band, unless its note needs more room.
+    `units` holds the units of each track, by its id, and `ys` the same
+    places in points. `spans` has an entry for each block on the sheet's
+    top level, in source order: the y of the highest and of the lowest
+    thing that the block prints. `count` is the line that the lowest thing
+    reaches, less the room under the page's last line. The page fits when
+    `count` is no more than `page_lines()`.
+    """
+
+    units: tuple[int, ...]
+    ys: list[float]
+    spans: list[tuple[float, float]]
+    count: int
+
+
+def _lines(found: Rungs, style: Style, room: Mapping[int, float] | None = None) -> _Lines:
+    """Return the line of each track of *found*, and the top and bottom of each block.
+
+    Every track goes a whole number of grid units below `_rail_top()`. The
+    units come from the sizes of the symbols and of the fonts, and no text
+    is measured. A block that is set aside has a span too, for its outline.
+    The outline is as tall as *room* says for the block's index, and at
+    least as tall as its note. It stops at `_limit()`, above the title
+    band, unless its note needs more room.
 
     The bands go down the sheet in the order that the walk made them. A
-    block on the sheet's top level goes `block_gap` below what is placed,
-    with room above for its rail names. A block inside a row or inside
-    another block goes under the line above it, with that room below the
-    line. Its rail names also clear the lowest thing placed, such as a pin
-    name under the line, by `row_clear`, as a row's tag does. A band goes where what its row
-    prints above its first line, such as a tag, clears the lowest thing
-    placed so far by `row_clear`. The first row of a block that starts from
-    parts goes on the parts' lines. The outline of a block that is set
-    aside goes `block_gap` below what is placed.
+    block on the sheet's top level goes on the first line that is
+    `block_gap` below what is placed, with room above for its rail names. A
+    block inside a row or inside another block goes under the line above
+    it, with that room below the line. Its rail names also clear the lowest
+    thing placed, such as a pin name under the line, by `row_clear`, as a
+    row's tag does. A band goes on the first line where what its row prints
+    above the line, such as a tag, clears the lowest thing placed so far by
+    `row_clear`. The first row of a block that starts from parts goes on
+    the parts' lines. The outline of a block that is set aside goes
+    `block_gap` below what is placed.
     """
     st = style
+    pitch = st.pitch
+    # The top rail is on the grid of the page, this many units below the page's top.
+    first = round(_rail_top(st) / pitch.unit)
+    units: list[int] = [0] * found.tracks
     ys: list[float] = [0.0] * found.tracks
-    next_y = _rail_top(st)
+
+    def at(n: int) -> float:
+        """Return the y of line *n*. Each y is one product, so two equal lines have equal ys."""
+        return (first + n) * pitch.unit
+
+    def line(y: float) -> int:
+        """Return the first line at or below *y*."""
+        return math.ceil(round(y / pitch.unit, 9)) - first
+
+    def put(track: int, n: int) -> None:
+        units[track] = n
+        ys[track] = at(n)
+
+    # The first line that the next band can take.
+    next_n = 0
     # The lowest y that anything placed so far reaches.
     floor = 0.0
     head = _head(st)
@@ -1031,13 +1065,15 @@ def _tracks(
                 if band.kind == "aside":
                     if tops:
                         bottoms.append(floor)
-                    top = max(next_y, floor + st.block_gap)
+                    n = max(next_n, line(floor + st.block_gap))
+                    put(band.tracks[0], n)
+                    top = ys[band.tracks[0]]
                     asked = room.get(asides[i], 0.0) if room is not None else 0.0
                     # An outline stops above the title band, even for a block taller than a sheet.
                     asked = min(asked, _limit(st) - top)
-                    ys[band.tracks[0]] = top
                     tops.append(top)
-                    floor = next_y = top + max(asked, _aside_height(st))
+                    floor = top + max(asked, _aside_height(st))
+                    next_n = line(floor)
                     continue
                 if band.kind == "block":
                     above = rail + (2 * st.arrow if band.arrow else 0)
@@ -1050,32 +1086,32 @@ def _tracks(
                     if band.nested:
                         # The line of the row or the block that the block is in runs above its
                         # rails, with the texts that hang under that line.
-                        line = next_y - st.line_gap
+                        over = at(next_n - pitch.pole)
                         under = floor + st.row_clear + above
-                        next_y = _grid(max(next_y, line + st.label_gap + above, under), st)
+                        next_n = max(next_n, line(over + st.label_gap + above), line(under))
                     else:
                         if tops:
                             bottoms.append(floor)
-                        next_y = max(next_y, floor + st.block_gap + above)
-                        tops.append(next_y - above)
-                    ys[band.tracks[0]] = next_y
-                    next_y += st.first_row
+                        next_n = max(next_n, line(floor + st.block_gap + above))
+                        tops.append(at(next_n) - above)
+                    put(band.tracks[0], next_n)
+                    next_n += pitch.rail_drop
                     continue
                 if band.kind == "down":
                     # The arrows under the rails of a block that a page break splits. No tag
                     # stands over them (decisions #157).
-                    top = _grid(max(next_y, floor + st.row_clear), st)
+                    top = max(next_n, line(floor + st.row_clear))
                 elif band.on is not None:
-                    top = ys[found.bands[band.on].tracks[0]]
+                    top = units[found.bands[band.on].tracks[0]]
                 else:
-                    top = _grid(max(next_y, floor + st.row_clear + head), st)
+                    top = max(next_n, line(floor + st.row_clear + head))
                     if not placed:
-                        # Every page starts its first row at one y (decisions #157).
+                        # Every page starts its first row on one line (decisions #157).
                         top = max(top, _first_row(st))
                 placed = True
                 for k, track in enumerate(band.tracks):
-                    ys[track] = top + k * st.line_gap
-                next_y = ys[band.tracks[-1]] + st.line_gap
+                    put(track, top + k * pitch.pole)
+                next_n = units[band.tracks[-1]] + pitch.pole
                 floor = max(floor, ys[band.tracks[-1]])
             case "glyph":
                 stub = earthed[i].kind if i in earthed else None
@@ -1091,7 +1127,12 @@ def _tracks(
                 pass
     if tops:
         bottoms.append(floor)
-    return ys, list(zip(tops, bottoms, strict=True))
+    # A page's last line is less than a unit above `_limit()`. The lowest thing may reach
+    # into that room, so the count leaves it out. Then the page fits when the count is no
+    # more than `page_lines()`, and only then.
+    spare = _limit(st) - at(page_lines(st))
+    count = max(line(floor - spare), 0) if tops else 0
+    return _Lines(tuple(units), ys, list(zip(tops, bottoms, strict=True)), count)
 
 
 def _earthed(found: Rungs, style: Style) -> dict[int, Earth]:
@@ -1172,7 +1213,7 @@ def _glyph_bottom(
     if glyph.ref is None:
         return y
     sym = symbols.symbol(glyph.symbol, len(glyph.tracks), glyph.ref.nc, st)
-    placed = symbols.place(sym, 0, y)
+    placed = symbols.place(sym, 0, y, st)
     bottom = placed.box.y + placed.box.h
     pin = placed.pin("earth", 0)
     if earth and pin is not None:
@@ -1270,7 +1311,8 @@ def _rail_top(style: Style) -> float:
 
     Over the rails stands the tallest head that a block can print: a rail's
     name over a line of references and an arrow, or the tag of a bracket
-    over an arrow. Its top stands `head_margin` below the inner frame.
+    over an arrow. Its top stands at least `head_margin` below the inner
+    frame, and the rails start on the first grid line that leaves that room.
     """
     st = style
     name = -fonts.text_box(0, 0, "", "rail", style=st).y + st.label_gap
@@ -1279,15 +1321,26 @@ def _rail_top(style: Style) -> float:
     return _grid(st.margin + st.zone_band + st.head_margin + tallest, st)
 
 
-def _first_row(style: Style) -> float:
-    """Return the y of the first row of a page (decisions #157).
+def page_lines(style: Style = STYLE) -> int:
+    """Return how many lines a page has, from the top of its first rails down to `_limit()`."""
+    return math.floor(round((_limit(style) - _rail_top(style)) / style.grid, 9))
 
-    The first row goes where it clears the tallest thing that can stand
-    between it and the rails' top: the branch of a supply's output, then
-    `row_clear`, then the tallest tag of a symbol. A row that needs more
-    room goes lower.
+
+def _first_row(style: Style) -> int:
+    """Return the line of the first row of a page, in units below the top rail (decisions #157).
+
+    The first row goes on the first line that clears the tallest thing
+    that can stand between it and the rails' top: the branch of a supply's
+    output, then `row_clear`, then the tallest tag of a symbol. A row that
+    needs more room goes lower.
     """
-    return _grid(_rail_top(style) + style.branch + style.row_clear + _head(style), style)
+    pitch = style.pitch
+    return pitch.branch + pitch.row_gap + math.ceil(round(_head(style) / pitch.unit, 9))
+
+
+def _left_rail(style: Style) -> float:
+    """Return the x of the left rail: the first grid line that leaves `rail_inset` from the inner frame."""
+    return _grid(style.margin + style.zone_band + style.rail_inset, style)
 
 
 def _stack(style: Style) -> float:
@@ -1427,8 +1480,8 @@ class _Xs:
         # One variable for each x that the sheet has to find.
         g = self.graph = Graph()
         grid = st.grid
-        self.left_rail = g.var("the left rail")
-        g.at_least(self.left_rail, st.margin + st.zone_band + st.rail_inset, "the sheet's frame")
+        self.left_rail = g.var("the left rail", grid)
+        g.at_least(self.left_rail, _left_rail(st), "the sheet's frame")
         self.ret = g.var("the right rail")
         self.column = [
             g.var(f"{c.kind} column {c.id}", None if c.kind == "sources" else grid)
@@ -1479,9 +1532,9 @@ class _Xs:
     # ── The solved places ─────────────────────────────────────────────
 
     def x(self, anchor: RungAnchor) -> float:
-        """Return the x of *anchor*."""
+        """Return the x of *anchor*, with the exact place of its grid line when it is on one."""
         var, offset = self._term(anchor)
-        return self.values[var] + offset
+        return self.st.on_grid(self.values[var] + offset)
 
     def net(self, net: int) -> float:
         """Return the x of the lane of *net*."""
@@ -1619,8 +1672,8 @@ class _Xs:
         where the sheet's end x is. Each is centred on that x, unless its row
         is too long. The column is on the grid, so it stands on the last grid
         line that is not right of that place. The right rail stands on the
-        first zone line that leaves the end columns and the texts right of
-        them their room. Nothing moves a row that is too long for the sheet
+        grid at the first zone line that leaves the end columns and the texts
+        right of them their room (`_return_x`). Nothing moves a row that is too long for the sheet
         to another sheet. The right rail then stands past the frame, right of
         every end column and of the texts right of it, so that the line from
         a Return pin to the rail still runs to the right and the rail crosses
@@ -2338,6 +2391,9 @@ class _Xs:
         A rail that starts lower takes the first lane that no rail placed so
         far overlaps, so that two blocks one under the other share one lane,
         and a block inside another has a rail of its own left of the outer one.
+        A rail reaches as far down as its last piece, which ends below its last
+        tap when a page break splits the block and the rail ends at an arrow
+        down.
         """
         lanes: dict[int, int] = {}
         for channel in self.found.channels:
@@ -2347,7 +2403,8 @@ class _Xs:
             nets = [self.found.nets[n] for n in channel.nets]
             for net in sorted(nets, key=lambda n: (self.ys[n.top or 0], n.id)):
                 top = self.ys[net.top or 0]
-                bottom = max([self.ys[t.track] for t in net.taps] or [top])
+                ends = [t.track for t in net.taps] + [p.bottom for p in net.pieces]
+                bottom = max([self.ys[track] for track in ends] or [top])
                 lane = 0
                 while lane < len(spans) and any(a <= bottom and top <= b for a, b in spans[lane]):
                     lane += 1
@@ -2494,19 +2551,21 @@ def _last_return(style: Style, taken: float = 0.0, comment: float = 0.0) -> floa
 def _return_x(reach: float, end_gap: float, style: Style, most: float | None = None) -> float:
     """Return the x of the right rail that rows reaching *reach* need.
 
-    It is the first zone line at least *end_gap* right of the middle of the
-    end column, and at least `least_return` of the way across the sheet. It
-    is never further right than *most*, which is `right_inset` from the
-    inner frame on a page with no figures (`_last_return`).
+    It is the first grid line at or right of the first zone line that is at
+    least *end_gap* right of the middle of the end column, and at least
+    `least_return` of the way across the sheet. It is never further right
+    than the last grid line at or left of *most*, which is `right_inset`
+    from the inner frame on a page with no figures (`_last_return`).
     `_Xs._ends` moves the rail further right when a row is too long.
     """
     st = style
     if most is None:
         most = _last_return(st)
+    most = math.floor(round(most / st.grid, 9)) * st.grid
     least = max(reach + end_gap, st.page_width * st.least_return)
     col_w = (st.page_width - 2 * st.margin) / st.zone_columns
     for i in range(1, st.zone_columns):
-        x = st.margin + i * col_w
+        x = _grid(st.margin + i * col_w, st)
         if least <= x <= most:
             return x
     return most
@@ -2534,9 +2593,9 @@ def _sheet(
     When a block fails only together with a later block, the later block
     is set aside.
 
-    `_tracks()` raises none of these errors, so it returns the ys of the
+    `_lines()` raises none of these errors, so it returns the lines of the
     whole sheet also when the sheet does not lay out. The outline of a
-    block is as tall as the block is at those ys.
+    block is as tall as the block is on those lines.
 
     *page* is one page of a sheet (decisions #156). A block of the page
     that holds a row taller than a sheet (`Page.tall`) is set aside from
@@ -2548,7 +2607,7 @@ def _sheet(
 
     def heights() -> dict[int, float]:
         found = rungs(built, sheet, package=package, breaks=page.breaks)
-        _, spans = _tracks(_reserve(found, refs), style)
+        spans = _lines(_reserve(found, refs), style).spans
         return {k: bottom - top for k, (top, bottom) in enumerate(spans)}
 
     room = heights() if why else {}
@@ -2599,7 +2658,8 @@ def _plan(
     sheet = page.sheet
     tall = dict(page.tall)
     found = _reserve(rungs(built, sheet, frozenset(why), package, before, page.breaks), refs)
-    ys, spans = _tracks(found, style, room)
+    placed = _lines(found, style, room)
+    ys, spans = placed.ys, placed.spans
     asides = tuple(
         _aside(sheet.blocks[k], spans[k], why[k], style, tall.get(k), last)
         for k in sorted(k for _, k in found.asides)
@@ -2625,7 +2685,7 @@ def _aside(
     """
     st = style
     top, bottom = span
-    left = st.margin + st.zone_band + st.rail_inset
+    left = _left_rail(st)
     right = _last_return(st) if limit is None else limit
     named = tall if tall is not None else block
     last = _last_line(named)
@@ -2703,16 +2763,18 @@ def _draw(
 
     def upright(net: Net, top: float, bottom: float, wire: str | None) -> None:
         x = xs.net(net.id)
-        board.add(Line(((x, top), (x, bottom)), wire, net.point, False))
+        rail = found.channels[net.channel].kind in ("rails", "returns")
+        kind = "rail" if rail else "branch"
+        board.add(Line(((x, top), (x, bottom)), wire, net.point, False, kind))
 
     def head(net: Net) -> None:
         """Draw a supply output's own wire, the short line at the top of its rail."""
         assert net.top is not None
-        upright(net, ys[net.top], ys[net.top] + st.branch, net.head)
+        upright(net, ys[net.top], st.on_grid(ys[net.top] + st.branch), net.head)
 
     def top_of(net: Net, track: int) -> float:
         """Return where a piece of *net* from *track* starts, below a supply's own wire."""
-        return ys[track] + (st.branch if net.supply and track == net.top else 0)
+        return st.on_grid(ys[track] + (st.branch if net.supply and track == net.top else 0))
 
     def arrow(label: Label) -> xref.End | None:
         """Return the arrow end that *label* names, at its first arrow, or None."""
@@ -2766,7 +2828,7 @@ def _draw(
                 assert ref is not None
                 tracks = tuple(ys[t] for t in glyph.tracks)
                 sym = symbols.symbol(glyph.symbol, len(tracks), ref.nc, st)
-                placed = symbols.place(sym, x, y)
+                placed = symbols.place(sym, x, y, st)
                 for p in placed.pins:
                     if p.name in ("earth", "return"):
                         # The stub below leaves this pin, when the device uses it.
@@ -2803,9 +2865,9 @@ def _draw(
                     named = placed.ret.name
                     assert named is not None
                     ex, ey = pin.x, pin.y
-                    end = ey + st.earth_stub
+                    end = st.on_grid(ey + st.earth_stub)
                     board.pin((ex, ey), earth.point)
-                    board.add(Line(((ex, ey), (ex, end)), earth.wire, earth.point, False))
+                    board.add(Line(((ex, ey), (ex, end)), earth.wire, earth.point, False, "branch"))
                     marks.append(MarkPlace("stub", earth.point, ex, end))
                     pins = ", ".join(pin_name(pin) for pin in earth.pins)
                     below = ey + st.types["pin"].size + st.pin_gap
@@ -2819,9 +2881,9 @@ def _draw(
                     pin = placed.pin("earth", 0)
                     assert pin is not None
                     ex, ey = pin.x, pin.y
-                    end = ey + st.earth_stub
+                    end = st.on_grid(ey + st.earth_stub)
                     board.pin((ex, ey), earth.point)
-                    board.add(Line(((ex, ey), (ex, end)), earth.wire, earth.point, False))
+                    board.add(Line(((ex, ey), (ex, end)), earth.wire, earth.point, False, "branch"))
                     marks.append(MarkPlace("earth", earth.point, ex, end))
                     pins = ", ".join(pin_name(pin) for pin in earth.pins)
                     below = ey + st.types["pin"].size + st.pin_gap
@@ -2897,9 +2959,12 @@ def _draw(
                     LabelPlace(label.text, role, label.point, x + dx, y, anchor, arrow(label))
                 )
     marks += [MarkPlace("dot", point, x, y) for point, x, y in board.dots()]
+    hopped = board.hopped(st.hop)
+    for line, drawn_line in zip(board.lines, hopped, strict=True):
+        # A rail never hops (`board.crossings`).
+        assert line.kind != "rail" or drawn_line.points == line.points, f"a rail hops: {line}"
     wires = tuple(
-        WirePlace(n.points, n.wire, n.point, n.number, ats.get(i))
-        for i, n in enumerate(board.hopped(st.hop))
+        WirePlace(n.points, n.wire, n.point, n.number, ats.get(i)) for i, n in enumerate(hopped)
     )
     return SheetPlan(
         found.number,

@@ -736,6 +736,10 @@ def check(path: Path) -> None:
     undrawn = oracle.undrawn_wires(built, placements, scenes)
     if undrawn and not any(f.code == "point-in-header" for f in built.findings):
         raise Undrawn("\n".join(undrawn))
+    ladder.test_no_hop_is_within_a_grid_unit_of_a_dot_a_pin_or_a_wire_number(probe)
+    ladder.test_every_line_is_a_whole_number_of_units_from_the_top_rail_and_from_the_left_rail(
+        probe
+    )
     if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)
@@ -815,7 +819,7 @@ BESIDE_THE_RAIL = {
 def test_a_text_right_of_an_end_column_stays_clear_of_the_right_rail(
     kind: str, length: int
 ) -> None:
-    # The end column is on the grid, and the rail is on a zone line. A text of each width
+    # The end column is on the grid, and the rail is on the grid at a zone line. A text of each width
     # puts the column at another place between two grid lines.
     rails, devices, rows = BESIDE_THE_RAIL[kind]
     word = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[:length]

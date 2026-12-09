@@ -1,10 +1,11 @@
 """Break a ladder sheet into the pages that fit above its title band (decisions #156).
 
-`pages(built, sheet, fits)` returns the pages of one sheet. A sheet whose
-rows fit is one page. Otherwise the sheet goes on over extra pages, which
-print as sheets 4.1, 4.2 and so on. *fits* says whether some blocks fit
-on one page. The layout answers it from the heights alone, so this module
-knows no sizes.
+`pages(built, sheet, lines, room)` returns the pages of one sheet. A sheet
+whose rows fit is one page. Otherwise the sheet goes on over extra pages,
+which print as sheets 4.1, 4.2 and so on. *lines* counts the lines that
+some blocks take on one page, and *room* is the number of lines that a
+page has. Blocks fit when they take no more lines than that. This module
+counts lines only, and knows no sizes.
 
 The blocks go onto the pages in source order:
 
@@ -60,11 +61,11 @@ from ferrule.built import (
 )
 from ferrule.rungs import Break, row_ends, supply_output
 
-# Says whether the blocks of the first list fit on one page. The second list holds the
-# sheet's other blocks. A row on the page ends at arrows when one of them starts from its
+# Counts the lines that the blocks of the first list take on one page. The second list holds
+# the sheet's other blocks. A row on the page ends at arrows when one of them starts from its
 # lines, and the arrows need room. The third holds the page breaks that split a block of the
 # first list, by the index of the block, and the arrows on its rails need room too.
-Fits = Callable[[Sequence[BuiltPower], Sequence[BuiltPower], Sequence[tuple[int, Break]]], bool]
+Lines = Callable[[Sequence[BuiltPower], Sequence[BuiltPower], Sequence[tuple[int, Break]]], int]
 
 # What a `ret=` names, as `BuiltPower.ret` holds it.
 _Ret = BuiltRailRef | BuiltPointRef | BuiltPartRef | None
@@ -105,11 +106,14 @@ def label(number: int, extra: int) -> str:
     return f"{number}.{extra}" if extra else str(number)
 
 
-def pages(built: BuiltProject, sheet: BuiltSheet, fits: Fits) -> list[Page]:
-    """Return the pages of *sheet*, in order. A sheet whose blocks fit is one page."""
-    if fits(sheet.blocks, (), ()):
+def pages(built: BuiltProject, sheet: BuiltSheet, lines: Lines, room: int) -> list[Page]:
+    """Return the pages of *sheet*, in order, for a page of *room* lines.
+
+    A sheet whose blocks take no more lines than *room* is one page.
+    """
+    if lines(sheet.blocks, (), ()) <= room:
         return [Page(sheet, 0)]
-    return _Pager(built, sheet, fits).run()
+    return _Pager(built, sheet, lines, room).run()
 
 
 @dataclass(frozen=True)
@@ -129,9 +133,10 @@ class _Cut:
 class _Pager:
     """The pages of one sheet while the blocks go onto them."""
 
-    def __init__(self, built: BuiltProject, sheet: BuiltSheet, fits: Fits) -> None:
+    def __init__(self, built: BuiltProject, sheet: BuiltSheet, lines: Lines, room: int) -> None:
         self.sheet = sheet
-        self.fits = fits
+        self.lines = lines
+        self.room = room
         self.points = {p.id: p for p in built.points}
         self.ends = row_ends(built, sheet)
         self.pages: list[list[BuiltPower]] = [[]]
@@ -268,7 +273,7 @@ class _Pager:
             # page can hold a row fewer than would fit, and never a row too many.
             label_ = label(self.sheet.number, len(self.pages) - 1)
             breaks[0:0] = [(len(page) - 1, Break(label_, "down", other)) for other in later]
-        return self.fits(page, [*before, *later, *self.queue], breaks)
+        return self.lines(page, [*before, *later, *self.queue], breaks) <= self.room
 
     def _split(
         self,
