@@ -1210,7 +1210,11 @@ def _pin_places(built: BuiltProject, plan: SheetPlan) -> dict[str, list[Place]]:
         placed = symbols.place(sym, part.x, part.ys[0])
         names: dict[tuple[str, int], str] = {}
         returns: list[str] = []
-        for i, line in enumerate(part.ref.pins):
+        if part.kind != "part":
+            # A terminal or a core prints its own name, such as TB-1, and both sides of it
+            # are that screw. A bank lists more terminals, and the symbol names only the first.
+            names["in", 0] = names["out", 0] = part.name
+        for i, line in enumerate(part.ref.pins if part.kind == "part" else ()):
             if not line:
                 continue
             names["in", i] = line[0].pin
@@ -1224,6 +1228,19 @@ def _pin_places(built: BuiltProject, plan: SheetPlan) -> dict[str, list[Place]]:
             name = names.get((p.name, p.line))
             if name is not None:
                 found.setdefault(name, []).append((p.x, p.y))
+    return found
+
+
+def _out_places(plan: SheetPlan) -> dict[str, list[Place]]:
+    """Return where *plan* draws the right side of each terminal or core, such as "TB:1"."""
+    found: dict[str, list[Place]] = {}
+    for part in plan.parts:
+        if part.kind == "part":
+            continue
+        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+        out = symbols.place(sym, part.x, part.ys[0]).pin("out", 0)
+        if out is not None:
+            found.setdefault(part.name, []).append((out.x, out.y))
     return found
 
 
@@ -1872,11 +1889,38 @@ def undrawn_wires(
       of a stub of a figure. Only the first word of a name counts. A wire
       number joins nothing. An earth mark with no name is the name of the
       project's earth rail, when the project has one.
-    - A name such as "R1 / P" touches the pin of R1 on the point P that a
-      block starts from. "T1 / 24vac-A" also joins the name 24vac-A, when
-      the build has a wire from that pin of T1 to the name. When blocks
-      start from two pins of the device on the point, the name touches
-      neither.
+    - A name such as "R1 / P" touches the pin of R1 on the point P, when
+      R1 has one pin there. "T1 / 24vac-A" also joins the name 24vac-A,
+      when the build has a wire from that pin of T1 to the name. When the
+      device has two pins on the point, the name touches neither. The tag
+      of a strip or a cable alone, such as "TB / N1", touches no screw,
+      because the sheet gives a terminal or a core whenever it means one.
+    - A name such as "TB-8 / N1" or "R2 A2, TB-3 / N1" gives screws
+      (decisions #179). The check finds each screw in the strips, cables
+      and devices of the build. A wire from one of those screws is drawn
+      when the lines at the name reach its other end.
+    - The upright line of a rail joins none of the lines that meet it,
+      whatever the rail's name. A wire to a rail by its name is drawn when
+      the line at its pin meets the rail. Two pins whose lines meet only at
+      the rail are joined only when the build has a wire from the rail's
+      point to each, as in a ring of returns that all land on the rail. A
+      rail under an arrow joins the arrow's name. A wire may pass from the
+      line that the name stands for to a line that meets the rail.
+    - The lines on both sides of a terminal or core symbol count as the
+      screw that the symbol prints, such as TB-1 for the first terminal of
+      a bank. A line that leaves the right side of the symbol shows that
+      screw. A wire from another terminal or core of the same strip or
+      cable and point is not drawn on a line that shows only other screws
+      of that point. The join of an `Or` whose branches end at two
+      terminals shows both.
+
+    The check also reports a name that gives a screw on another point
+    than the name's. It reports a name whose screw is not an end of a wire
+    to a line under the name. Each line under the name must be reached by
+    a wire from the screw, or touch another terminal or core of the name's
+    point, and at least one line must be reached. A line that reaches the
+    screw only through another part does not count. Such a report starts
+    with the name.
 
     A wire's ends are its pins, terminals or rails, or for a wire of a chain
     the ends that the rows draw it between (decisions #112). A rail's end is
@@ -1907,16 +1951,34 @@ def undrawn_wires(
     heads: list[tuple[str, str, list[object]]] = []
     # The lines under each name that stands for a rail and completes only a wire to the rail.
     rail_ends: dict[str, set[object]] = {}
+    # Each rail under an arrow: the name that the arrow joins, and the lines that meet the rail.
+    passes: list[tuple[object, list[object]]] = []
+    # The terminals and cores whose right side each line touches.
+    leaving: dict[object, set[str]] = {}
+    # The lines at each name that gives a screw, by the screw. Each completes only a wire from
+    # the screw to a pin that those lines reach.
+    labelled: dict[str, set[object]] = {}
+    # Each name that gives a screw: its text, the screw, the lines at the name and the ids of
+    # the name's points. And a line for each name that gives a screw on another point than the
+    # name's.
+    claims: list[tuple[str, str, list[object], set[str]]] = []
+    wrong: list[str] = []
     for plan in placements.sheets:
         lines = [line.points for line in plan.wires]
         nodes: list[object] = [("line", plan.label, i) for i in range(len(lines))]
         for node in nodes:
             joins.add(node)
+        # The lines that touch. They join after the names of the page are read, because a rail
+        # whose name gives a screw joins no line to another (see below).
+        touching: list[tuple[int, int]] = []
         for i in range(len(lines)):
             for j in range(i + 1, len(lines)):
                 if _touches(lines[i], lines[j]):
-                    joins.join(nodes[i], nodes[j])
+                    touching.append((i, j))
                     shapes.join(nodes[i], nodes[j])
+        # The lines of each rail under a name, each with the first line of its rail. A line
+        # joins only the lines of its own rail, or lines of no rail.
+        cut: dict[int, int] = {}
 
         pieces = list(zip(nodes, lines, strict=True))
 
@@ -1946,6 +2008,10 @@ def undrawn_wires(
             for place in places:
                 for node in over(place):
                     joins.land(pin, node)
+        for screw, places in _out_places(plan).items():
+            for place in places:
+                for node in over(place):
+                    leaving.setdefault(node, set()).add(screw)
         scene = scenes[plan.label]
         texts = [
             shape
@@ -1999,6 +2065,7 @@ def undrawn_wires(
             if text.role not in ("rail", "number"):
                 continue
             words = _name_words(text.text)
+            top = False
             if text.role == "number" and text.anchor == "middle":
                 # A wire number, centred over its line, joins only through a branch that starts
                 # from a name. See below.
@@ -2039,6 +2106,7 @@ def undrawn_wires(
                 }
                 named = [node for found in tops.values() for node in found]
                 rail_only = not tops[rail_gaps[1]]
+                top = True
             else:
                 # A name beside an arrow or a mark at the end of a line stands right of it.
                 near = [
@@ -2050,40 +2118,88 @@ def undrawn_wires(
                 named = ending((mark.x, mark.y)) if mark is not None else []
                 rail_only = mark is not None and mark.kind not in ("from", "to", "down")
             device, slash, _ = text.text.partition(" / ")
+            # The lines that meet the rail under a name at the top of a rail. The rail joins
+            # none of them to another, whether its name is plain or gives a screw, so two lines
+            # that meet only at the rail are not joined. The upright lines of the rail join
+            # each other.
+            meets: list[object] = []
+            if top:
+                rail = _rail_column(lines, touching, {nodes.index(node) for node in named}, text.x)
+                for k in rail:
+                    cut[k] = min(rail)
+                meets = [
+                    nodes[k]
+                    for i, j in touching
+                    for k, other in ((i, j), (j, i))
+                    if other in rail and k not in rail
+                ]
             if not slash and rail_only:
                 # The name of a rail at the top of the rail, at the end of a return or under a
                 # stub stands for the rail. It completes only a wire with the rail as one end, so
                 # that two lines under copies of the name never join each other through it.
                 for word in words:
-                    rail_ends.setdefault(word, set()).update(named)
+                    rail_ends.setdefault(word, set()).update(named, meets)
                 continue
             if not slash:
                 # A name at an arrow stands for the line that goes on at the arrow with that name.
+                # A rail under the arrow goes on from that line. A wire may pass the rail from
+                # that line to each line that meets the rail, and a wire from the rail's name may
+                # end on each. No wire passes the rail from one of those lines to another.
                 for node in named:
                     for word in words:
                         joins.join(("name", word), node)
+                for word in words:
+                    rail_ends.setdefault(word, set()).update(meets)
+                    passes.append((("name", word), meets))
                 continue
-            # "R1 / P" names the pin of R1 on the point P that a block starts from, and the lines
+            screws = _screw_pins(built, device)
+            if screws is not None:
+                # "TB-8 / neutral" names the screw TB-8 on the point neutral, and "R5 1, R5 2 / N1"
+                # names two pins of R5 (decisions #179). Each screw must be on that point. Each
+                # ends a wire to each line at the name, and joins nothing else to them.
+                at = meets if top else named
+                name = words[0] if words else "?"
+                on = {p.id for p in built.points if p.name == name or name in p.rails}
+                for screw in screws:
+                    if _screw_point(built, screw) not in on:
+                        wrong.append(f"{text.text}: gives {screw}, which is not on {name}")
+                        continue
+                    labelled.setdefault(screw, set()).update(at)
+                    claims.append((text.text, screw, list(at), on))
+                continue
+            if device in {s.tag for s in (*built.strips, *built.cables)}:
+                # A strip or a cable always gives its terminal or core (decisions #179), so its
+                # tag alone, such as "TB / N1" for a bank, names no screw.
+                continue
+            # "R1 / P" names the pin of R1 on the point P, when R1 has one pin there, and the lines
             # under it start at that pin. "T1 / 24vac-A" names the supply output of T1 too, and
-            # the wire from that output to the name 24vac-A. The build says which pin that is. When
-            # blocks start from two pins of the device on that point, such as two terminals of a
-            # bank, the name says neither.
+            # the wire from that output to the name 24vac-A. When the device has two pins on that
+            # point, such as two terminals of a bank, the name says neither (decisions #179).
+            on = {
+                pin
+                for point in points.values()
+                if any(word == point.name or word in point.rails for word in words)
+                for pin in _pins_on(built, device, point)
+            }
             starts = {
                 source.pin: source
                 for source in sources
-                if source.point in points
-                and source.pin.startswith(f"{device}:")
-                and any(
-                    word == points[source.point].name or word in points[source.point].rails
-                    for word in words
-                )
+                if source.pin in on and len(on) == 1 and source.point in points
             }
-            for source in starts.values() if len(starts) == 1 else ():
-                for node in named:
-                    joins.land(source.pin, node)
-                    output = wires.get(source.wire) if source.wire is not None else None
-                    if output is not None and output.start == source.pin and output.end in words:
+            for pin in on if len(on) == 1 else ():
+                for node in [*named, *meets]:
+                    joins.land(pin, node)
+            for source in starts.values():
+                output = wires.get(source.wire) if source.wire is not None else None
+                if output is not None and output.start == source.pin and output.end in words:
+                    for node in named:
                         joins.join(("name", output.end), node)
+                    # The rail stands for the name too, so each line that meets the rail ends
+                    # a wire from the name, such as 24vdc>FU1:1L1 under "PWS1 / 24vdc".
+                    rail_ends.setdefault(output.end, set()).update(meets)
+        for i, j in touching:
+            if cut.get(i) == cut.get(j):
+                joins.join(nodes[i], nodes[j])
         _join_figures(joins, scene, plan.label, earths)
     # A branch that starts from a name in a header, such as an Or branch from X2, prints the
     # name and the wire number of the point. The sheet prints the name nowhere else, so the
@@ -2146,23 +2262,120 @@ def undrawn_wires(
                     outlined |= {f"{device.tag}:{pin}" for pin in device.returns}
             if isinstance(item, BuiltRow):
                 named |= {point for ref in item.points for point in ref.points if point}
-    found: list[str] = []
+
+    def reaches(end: str) -> set[object]:
+        """Return the sets that the drawings of *end*, a pin, a terminal or a rail, touch."""
+        touched = set(joins.screws.get(end, ()))
+        if ("name", end) in joins.parent:
+            touched.add(("name", end))
+        touched |= rail_ends.get(end, set())
+        return {joins.find(n) for n in touched}
+
+    found: list[str] = list(wrong)
+    cables = {cable.tag for cable in built.cables}
+    # A name gives a screw only when a line at the name reaches the other end of a wire from
+    # the screw, and each other line there does too. A path never passes through a screw, so a
+    # line that reaches the screw only through another part, such as a second coil fed from the
+    # same rail, does not count. A line that draws another terminal or core of the name's point
+    # lands there instead, such as a return through TB-5 into the rail "TB-4 / N1".
+    for text, screw, at, on in claims:
+        reached: set[object] = set()
+        for wire in built.wires:
+            ends = wire.drawn or (wire.start, wire.end)
+            if screw in ends:
+                for other in ends:
+                    if other != screw:
+                        reached |= reaches(other)
+        terminals = {
+            f"{strip.tag}:{t.marking}"
+            for strip in built.strips
+            for t in strip.terminals
+            if t.point in on
+        } | {
+            pin
+            for point in built.points
+            if point.id in on
+            for pin in point.pins
+            if pin.partition(":")[0] in cables
+        }
+        landed = {
+            joins.find(node)
+            for terminal in terminals - {screw}
+            for node in joins.screws.get(terminal, ())
+        }
+        there = {joins.find(node) for node in at}
+        if not there & reached or not there <= reached | landed:
+            found.append(f"{text}: gives {screw}, and no wire from it reaches a line there")
+    # The sets of the lines that meet each rail under an arrow, with the arrow's name. The sets
+    # of the lines at each rail by its name, and the pins that a wire from the rail ends at.
+    on_rails = [(name, {joins.find(node) for node in lines}) for name, lines in passes]
+    at_rails = {word: {joins.find(node) for node in lines} for word, lines in rail_ends.items()}
+    from_rail: dict[str, set[str]] = {word: set() for word in rail_ends}
+    for wire in built.wires:
+        ends = wire.drawn or (wire.start, wire.end)
+        for end, other in (ends, ends[::-1]):
+            if end in from_rail:
+                from_rail[end].add(other)
+    # The terminals and cores whose right side each set of lines touches, each with its point.
+    shown: dict[object, set[str]] = {}
+    for node, screws in leaving.items():
+        shown.setdefault(joins.find(node), set()).update(screws)
+    point_of = {screw: _screw_point(built, screw) for found in shown.values() for screw in found}
+    tags = {strip.tag for strip in built.strips} | cables
     for wire in built.wires:
         if any(a.file == wire.file and a.line <= wire.line <= a.last for a in asides):
             continue
         ends = wire.drawn or (wire.start, wire.end)
         # A path may pass through the screws at the wire's own ends, and through no other screw.
         # A wire of a ring of wires therefore needs a line of its own.
-        sets = []
-        for end in ends:
-            touched = set(joins.screws.get(end, ()))
-            if ("name", end) in joins.parent:
-                touched.add(("name", end))
-            touched |= rail_ends.get(end, set())
-            sets.append({joins.find(n) for n in touched})
+        sets = [reaches(end) for end in ends]
+        common = sets[0] & sets[1]
+        # A line that leaves the right side of a terminal or a core shows that screw, such as
+        # the line down from TB-1 at the top of a block. A reader lands a pin on that line on
+        # the screw that it shows. So a wire from another terminal of the same point to the pin
+        # is not drawn on a line that shows only other screws of the point. The join of an `Or`
+        # whose branches end at two terminals shows both. A wire between two screws is drawn on
+        # the line between them.
+        screws_at = [end for end in ends if end.partition(":")[0] in tags]
+        if len(screws_at) == 1:
+            own = screws_at[0]
+            tag, at_point = own.partition(":")[0], _screw_point(built, own)
+            common = {
+                found
+                for found in common
+                if own in shown.get(found, ())
+                or not any(
+                    other.partition(":")[0] == tag and point_of[other] == at_point
+                    for other in shown.get(found, ())
+                )
+            }
         drawn = [
-            end in joins.screws or ("name", end) in joins.parent or end in rail_ends for end in ends
+            end in joins.screws
+            or ("name", end) in joins.parent
+            or end in rail_ends
+            or end in labelled
+            for end in ends
         ]
+        # A name that gives the screw at one end stands for the wire when its lines reach the
+        # other end.
+        given = any(
+            joins.find(node) in other
+            for end, other in ((ends[0], sets[1]), (ends[1], sets[0]))
+            for node in labelled.get(end, ())
+        )
+        # A wire may pass a rail under an arrow from the line that the arrow's name stands for
+        # to a line that meets the rail.
+        passed = any(
+            (sets[0] & lines and joins.find(name) in sets[1])
+            or (sets[1] & lines and joins.find(name) in sets[0])
+            for name, lines in on_rails
+        )
+        # Two pins whose lines meet only at a rail are joined when the build has a wire from
+        # the rail to each, as in a ring of returns that all land on the rail.
+        ringed = any(
+            set(ends) <= from_rail[word] and sets[0] & lines and sets[1] & lines
+            for word, lines in at_rails.items()
+        )
         if not all(drawn):
             missing = [end for end, seen in zip(ends, drawn, strict=True) if not seen]
             # A wire to a pin of a part in an outline belongs to the block set aside. The rail
@@ -2171,11 +2384,105 @@ def undrawn_wires(
                 continue
             found.append(f"{wire.id}: no page draws {' or '.join(missing)}")
         elif (
-            not sets[0] & sets[1]
+            not common
+            and not given
+            and not passed
+            and not ringed
             and not crosses(*({shapes.find(n) for n in joins.screws.get(end, ())} for end in ends))
             and wire.point not in named
         ):
             found.append(f"{wire.id}: no drawn path joins {ends[0]} to {ends[1]}")
+    return found
+
+
+def _screw_pins(built: BuiltProject, text: str) -> list[str] | None:
+    """Return the screws that *text* names, such as ["TB:8"] for "TB-8", or None for a bare tag.
+
+    *text* is the part of a name before " / ". A terminal or a core is
+    written as its strip or cable and its marking, joined by "-". A pin of
+    a device is written as the tag, a space and the pin. A comma separates
+    several screws. The check reads the strips, cables and devices of the
+    build, and never the layout's own code.
+    """
+    found: list[str] = []
+    for name in text.split(", "):
+        tag, space, pin = name.partition(" ")
+        device = next((d for d in built.devices if d.tag == tag), None)
+        if space:
+            if device is None or pin not in device.points:
+                return None
+            found.append(f"{tag}:{pin}")
+            continue
+        screw = None
+        for strip in built.strips:
+            mark = name.removeprefix(f"{strip.tag}-")
+            if mark != name and (
+                not strip.terminals or any(t.marking == mark for t in strip.terminals)
+            ):
+                screw = f"{strip.tag}:{mark}"
+        for cable in built.cables:
+            mark = name.removeprefix(f"{cable.tag}-")
+            if mark != name and mark in cable.cores:
+                screw = f"{cable.tag}:{mark}"
+        if screw is None:
+            return None
+        found.append(screw)
+    return found
+
+
+def _rail_column(
+    lines: list[tuple[Place, ...]], touching: list[tuple[int, int]], tops: set[int], x: float
+) -> set[int]:
+    """Return the lines of a rail: the upright lines at *x* that touch its top lines *tops*."""
+    found = set(tops)
+    upright = {
+        k for k, line in enumerate(lines) if all(abs(p[0] - x) < EPS for p in (line[0], line[-1]))
+    }
+    grown = True
+    while grown:
+        grown = False
+        for i, j in touching:
+            for k, other in ((i, j), (j, i)):
+                if k in found and other in upright and other not in found:
+                    found.add(other)
+                    grown = True
+    return found
+
+
+def _screw_point(built: BuiltProject, screw: str) -> str | None:
+    """Return the id of the point that *screw* is on, from the build alone, or None."""
+    tag, _, name = screw.partition(":")
+    for device in built.devices:
+        if device.tag == tag:
+            return device.points.get(name)
+    for strip in built.strips:
+        for terminal in strip.terminals:
+            if strip.tag == tag and terminal.marking == name:
+                return terminal.point
+    return next((p.id for p in built.points if screw in p.pins), None)
+
+
+def _pins_on(built: BuiltProject, tag: str, point: BuiltPoint) -> set[str]:
+    """Return the screws of device, strip or cable *tag* on *point*. A bank counts each terminal."""
+    found = {
+        f"{tag}:{pin}"
+        for device in built.devices
+        if device.tag == tag
+        for pin, at in device.points.items()
+        if at == point.id
+    }
+    for strip in built.strips:
+        if strip.tag == tag:
+            found |= {f"{tag}:{t.marking}" for t in strip.terminals if t.point == point.id}
+            banks = {t.bank for t in strip.terminals}
+            found |= {
+                p for p in point.pins if p.startswith(f"{tag}:") and p[len(tag) + 1 :] not in banks
+            }
+    found |= {
+        p
+        for p in point.pins
+        if any(p.startswith(f"{c.tag}:") for c in built.cables if c.tag == tag)
+    }
     return found
 
 

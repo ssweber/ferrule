@@ -36,6 +36,11 @@ such text, in the iec preset too, but none of these sheets has one.
 `tests/test_border.py` shows that each preset places every part in the
 same place.
 
+Decisions #179 prints a device's pin on a terminal symbol as the device's
+tag, a space and the pin, such as "CB4 2T1". The symbol printed "CB4-2T1"
+before. That changed the hashes of the 93 drawings with such a symbol. The
+layout places each of their parts and lines as before.
+
 A later change that moves anything on these sheets on purpose fails this
 test. Write the file again from the code of that change, and say why in
 the commit:

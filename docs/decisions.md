@@ -72,6 +72,8 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - `ret=` names the return that a block's loads land on. [dsl]
 - `ret=` also lands the Return pins that no part of a device holds, such as BU of a prox, when a row passes through the device (#175). [engine]
 - A Return pin that no part holds draws as a stub to the name of its point, off the signal path (#175). [style]
+- Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
+- A rail's name gives a strip's terminal or a cable's core, such as `TB-8 / N1`, when each line on the page that lands on that strip or cable lands on that one screw. Otherwise it gives the tag alone, such as `TB / P`. It gives a device's pin only when the device has several screws on the point (#179). [style]
 
 ## T9 Earth, supplies and bonds
 

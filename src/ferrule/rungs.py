@@ -159,6 +159,10 @@ class Glyph:
     draws that pin and its wire once, at the first row (decisions #175).
     No line reaches the pin on the hidden lines, and the part prints no
     name for it there.
+
+    `text` is what a terminal or a core prints, such as "TB-8" or
+    "PS1 -2", as `_Walk._screw` names it (decisions #179). It is None for
+    every other kind.
     """
 
     id: int
@@ -173,6 +177,7 @@ class Glyph:
     refs: int = 0
     bare: bool = False
     hidden: tuple[int, ...] = ()
+    text: str | None = None
     under: int = 0
 
 
@@ -191,6 +196,8 @@ class Earth:
     With `kind` "return", the entry is the Return pins of a device that no
     part holds, such as BU of a 3-wire prox, and `rail` is the name of their
     point. The stub ends at that name, not at an earth mark (decisions #175).
+    When a wire from the pins lands on a screw, `rail` gives the screw
+    first, such as "CBL3-BU / N1" (decisions #179).
     """
 
     device: str
@@ -674,6 +681,10 @@ class _End:
     track, and a name there stands clear of the end before the `Or`. An end
     that no line of its block reaches lists the anchor of every line of
     the block.
+
+    `shows` is the terminal or core that the sheet prints where the line
+    starts, such as "TB:1" for a line from a terminal that starts a block,
+    or None.
     """
 
     anchor: Anchor
@@ -685,6 +696,7 @@ class _End:
     drops: _Drops | None = None
     lane: int = 0
     clear: tuple[Anchor, ...] = ()
+    shows: str | None = None
 
 
 def _same(a: str | None, b: str | None) -> bool:
@@ -717,6 +729,12 @@ class _Ret:
     `pair` names the page break that the rail comes from, when it starts
     under an arrow (decisions #157), and is None otherwise. `output` is
     the pin that the rail's name stands for (`Label.output`).
+
+    `names` holds the screw that the rail's name names, such as "TB:8" for
+    "TB-8 / neutral", or the one pin of PWS1 on the point for
+    "PWS1 / 24vdc". It is empty when the name names no screw, as for a rail
+    or a bank. A return whose wire lands on a terminal or a core that is
+    not in it draws that terminal on its line (decisions #179).
     """
 
     top: int
@@ -726,6 +744,23 @@ class _Ret:
     net: int | None = None
     pair: str | None = None
     output: str | None = None
+    names: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class _Landing:
+    """How the line from a Return pin meets its end (decisions #179).
+
+    With `meets` "rail", the line runs to the block's right rail, and the
+    rail's name gives the screw that the wire lands on. With "terminal",
+    it runs to the rail through `terminal`, a terminal or core that the
+    rail's name does not give. With "end", it ends at a terminal symbol of
+    its own, and `name` is the text beside it, such as "R1 A2 / N1".
+    """
+
+    meets: Literal["rail", "terminal", "end"]
+    terminal: str | None = None
+    name: str = ""
 
 
 class _Walk:
@@ -773,6 +808,11 @@ class _Walk:
         self.symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
         self.cables = {c.tag for c in built.cables}
         self.strips = {s.tag for s in built.strips} | self.cables
+        # The terminals of each strip by marking, and the names of its banks.
+        self.markings = {s.tag: {t.marking for t in s.terminals} for s in built.strips}
+        self.banks = {s.tag: {t.bank for t in s.terminals if t.bank} for s in built.strips}
+        self.terminals = {s.tag: s.terminals for s in built.strips}
+        self.wires = {w.id: w for w in built.wires}
         self.ntracks = 0
         # The latest band that holds each track, and that band's tracks.
         self.band_of: dict[int, list[int]] = {}
@@ -951,7 +991,7 @@ class _Walk:
         nested = inherited is not None
         top = self._band("block", 1, nested=nested, arrow=arrow, bracket=bracket, on=on)[0]
         feeds, on = self._sources(power, inherited, top, up)
-        own = self._ret(power.ret, top) if power.ret is not None else None
+        own = self._ret(power.ret, top, power.body) if power.ret is not None else None
         if own is not None and own.point is not None:
             own.pair = up.get(own.point)
         if power.comment:
@@ -1053,7 +1093,7 @@ class _Walk:
             if match:
                 feeds.append(match[0])
                 continue
-            text = self._source_label(source, point)
+            text = self._source_label(source, point, power.body)
             if isinstance(source, BuiltPartRef) and text is None:
                 assert parts is not None
                 feeds += self._source_part(source, len(feeds), column, rails, parts, after, band)
@@ -1088,7 +1128,15 @@ class _Walk:
                 self._label(
                     "rail", text if text is not None else "?", point, net=net, output=output
                 )
-            feeds.append(_End(LaneOf(net), top, point, net=net))
+            # The rail of a supply output shows the screw that its name gives, such as TB-1
+            # in "TB-1 / P".
+            rail = (
+                self._source_rail(source, point, power.body)
+                if isinstance(source, BuiltPartRef)
+                else None
+            )
+            shows = next(iter(rail[1])) if rail is not None and len(rail[1]) == 1 else None
+            feeds.append(_End(LaneOf(net), top, point, net=net, shows=shows))
         after.after = tuple(f.anchor for f in feeds if isinstance(f.anchor, PinOf))
         if bus and len(set(names)) == len(names):
             self.bus = dict(zip(names, feeds, strict=True))
@@ -1098,17 +1146,104 @@ class _Walk:
         """Return the points of *name* that get a rail: those that no line of *inherited* is on."""
         return [p for p in name.points if not any(_same(f.point, p) for f in inherited or ())]
 
-    def _source_label(self, source: BuiltItem, point: str | None) -> str | None:
-        """Return the label over the rail of *source*, or None for a part placed at its top."""
+    def _source_label(
+        self,
+        source: BuiltItem,
+        point: str | None,
+        body: Sequence[BuiltPower | BuiltRow | BuiltEnd] = (),
+    ) -> str | None:
+        """Return the label over the rail of *source*, or None for a part placed at its top.
+
+        *body* holds the children of the block that the rail feeds on this page.
+        """
         match source:
             case BuiltRailRef():
                 return source.name
             case BuiltPointRef():
                 return " ".join(t for t in (source.name, self._name(point)) if t)
             case BuiltPartRef():
-                found = self._supply_output(source)
-                return f"{source.device} / {found.name}" if found is not None else None
+                rail = self._source_rail(source, point, body)
+                return rail[0] if rail is not None else None
         return "?"
+
+    def _source_rail(
+        self,
+        source: BuiltPartRef,
+        point: str | None,
+        body: Sequence[BuiltPower | BuiltRow | BuiltEnd] = (),
+    ) -> tuple[str, frozenset[str]] | None:
+        """Return the name of the rail of supply output *source* and the screws that it names.
+
+        The value is None when *source* is no supply output. *body* holds
+        the children of the block that the rail feeds on this page. The rail
+        of a strip or a cable names a screw only when every line that leaves
+        the rail on this page starts at that one screw. Otherwise it names
+        the tag alone, such as "TB / P", and each line draws its own
+        terminal (decisions #179).
+        """
+        found = self._supply_output(source)
+        if found is None or found.name is None:
+            return None
+        return self._page_rail(source, point, found.name, body)
+
+    def _page_rail(
+        self,
+        ref: BuiltPartRef,
+        point: str | None,
+        name: str,
+        body: Sequence[BuiltPower | BuiltRow | BuiltEnd],
+    ) -> tuple[str, frozenset[str]]:
+        """Return the name of a rail from *ref* on *point*, and the screws that it names.
+
+        A block's left rail and its right rail both take their names here.
+        *body* holds the children of the block on this page. The rail of a
+        strip or a cable names a screw only when every line on this page
+        that a wire joins to one of its screws uses that one screw.
+        Otherwise it names the tag alone, such as "TB / P", and each line
+        draws its own terminal (decisions #179). The rail of a device names
+        the pin that *ref* lists, when it lists one and a wire lands on it.
+        """
+        if ref.device in self.strips and body:
+            screws = self._joined(ref.device, point, body)
+        else:
+            screws = {p.pin for line in ref.pins for p in line}
+            screws = {s for s in screws if self._landed(s)}
+        one = next(iter(screws)) if len(screws) == 1 else None
+        return self._rail_text(ref.device, one, point, name)
+
+    def _landed(self, pin: str) -> bool:
+        """Say whether a wire of the build lands on *pin*."""
+        return any(pin in (w.drawn or (w.start, w.end)) for w in self.built.wires)
+
+    def _joined(
+        self, tag: str, point: str | None, body: Sequence[BuiltPower | BuiltRow | BuiltEnd]
+    ) -> set[str]:
+        """Return the screws of *tag* that a wire joins to a pin on *point* of a part in *body*.
+
+        The answer comes from the build alone. It counts the parts of nested
+        blocks and of the bodies of rows. Each pin counts the wire that its
+        line draws.
+        """
+        found: set[str] = set()
+        for item in body:
+            match item:
+                case BuiltPower():
+                    found |= self._joined(tag, point, item.body)
+                    continue
+                case BuiltRow():
+                    found |= self._joined(tag, point, item.body)
+                    parts = list(item.items)
+                case BuiltEnd():
+                    parts = [item.item]
+                case _:
+                    assert_never(item)
+            for pin in (pin for part in parts for pin in _pins(part)):
+                if not _same(pin.point, point):
+                    continue
+                far = self._far(pin.wire or self._wire_to(pin.pin, point), pin.pin)
+                if far is not None and far.partition(":")[0] == tag:
+                    found.add(far)
+        return found
 
     def _supply_output(self, ref: BuiltPartRef) -> BuiltPoint | None:
         return supply_output(ref, self.points)
@@ -1140,15 +1275,35 @@ class _Walk:
             self._kind(ref), ref, self._symbol(ref), tracks, column, ins=ports.ins, outs=ports.outs
         )
         self.channels[rails].slots.append(PinOf(glyph, "out", 0))
+        # A terminal or a core prints its first screw, such as TB-1 of a bank.
+        terminal = self._kind(ref) != "part"
+        shows = [
+            ref.pins[k][0].pin if terminal and k < len(ref.pins) and ref.pins[k] else None
+            for k in range(n)
+        ]
         return [
-            _End(PinOf(glyph, "out", k), track, ports.outs[k], drops=after, lane=line + k)
+            _End(
+                PinOf(glyph, "out", k),
+                track,
+                ports.outs[k],
+                drops=after,
+                lane=line + k,
+                shows=shows[k],
+            )
             for k, track in enumerate(tracks)
         ]
 
-    def _ret(self, item: BuiltItem, top: int) -> _Ret:
+    def _ret(
+        self, item: BuiltItem, top: int, body: Sequence[BuiltPower | BuiltRow | BuiltEnd]
+    ) -> _Ret:
+        """Return the right rail of a block that `ret=` names as *item*.
+
+        *body* holds the children of the block on this page.
+        """
         point = self._item_point(item)
         head: str | None = None
         output: str | None = None
+        names: frozenset[str] = frozenset()
         match item:
             case BuiltRailRef():
                 label = item.name
@@ -1157,12 +1312,14 @@ class _Walk:
             case BuiltPartRef():
                 pin = item.pins[0][0] if item.pins and item.pins[0] else None
                 name = self._name(point)
-                label = f"{item.device} / {name}" if name else item.text
+                label = item.text
+                if name:
+                    label, names = self._page_rail(item, point, name, body)
                 head = pin.wire if pin is not None else None
                 output = pin.pin if pin is not None and name else None
             case _:
                 label = "?"
-        return _Ret(top, point, label, head, output=output)
+        return _Ret(top, point, label, head, output=output, names=names)
 
     # ── Rows ──────────────────────────────────────────────────────────
 
@@ -1172,14 +1329,39 @@ class _Walk:
         feeds: list[_End],
         ret: _Ret | None,
         on: int | None = None,
+        ends: list[_End] | None = None,
     ) -> None:
-        """Walk *item* on lines of its own, below what is already placed, fed from *feeds*.
+        """Walk *item*, a child of a block or of a row, fed from *feeds*.
 
-        *on* is the id of a column band that the item's first row goes on, or None.
+        Every child of every kind passes through here, and so through
+        `_starts_at`, which draws the screw that each of its lines starts
+        from (decisions #179). A row or a load goes on lines of its own
+        below what is already placed, unless *ends* gives the lines that it
+        continues, as for the first body item of a row. *feeds* then holds
+        the lines that the item and the rows beside it start from. *on* is
+        the id of a column band that the item's first row goes on, or None.
         """
-        if isinstance(item, BuiltPower):
-            self._power(item, feeds, ret, on)
-            return
+        match item:
+            case BuiltPower():
+                self._power(item, self._starts_at(item, feeds), ret, on)
+            case BuiltRow():
+                ends = ends if ends is not None else self._lines_under(item, feeds, on)
+                first = len(self.columns)
+                self._row(item, self._starts_at(item, ends), ret, feeds, first)
+            case BuiltEnd():
+                ends = ends if ends is not None else self._lines_under(item, feeds, on)
+                self._end(item, self._starts_at(item, ends), ret)
+            case _:
+                assert_never(item)
+
+    def _lines_under(
+        self, item: BuiltRow | BuiltEnd, feeds: list[_End], on: int | None
+    ) -> list[_End]:
+        """Make the lines of *item* below what is already placed, and return their ends.
+
+        Each line drops from the line of *feeds* that it continues. *on* is
+        the id of a column band that the lines go on, or None.
+        """
         tracks = self._band("row", self._span(item), on=on)
         # A row that starts at a rail or a point, such as an `Or` of names, is not
         # reached from the lines above it, so nothing drops to it.
@@ -1193,22 +1375,15 @@ class _Walk:
                 # that the row is under, whichever of them is the rightmost.
                 anchor = feeds[-1].anchor if feeds else Spot(None, 0)
                 ends.append(_End(anchor, track, None, clear=tuple(f.anchor for f in feeds)))
-        self._place(item, ends, ret, feeds)
+        return ends
 
-    def _place(
-        self, item: BuiltRow | BuiltEnd, ends: list[_End], ret: _Ret | None, under: list[_End]
+    def _row(
+        self, row: BuiltRow, ends: list[_End], ret: _Ret | None, under: list[_End], first: int
     ) -> None:
-        """Walk *item* from *ends*. *under* holds the lines that the item and the rows beside it start from."""
-        if isinstance(item, BuiltRow):
-            self._row(item, ends, ret, under)
-        else:
-            self._end(item, ends, ret)
-
-    def _row(self, row: BuiltRow, ends: list[_End], ret: _Ret | None, under: list[_End]) -> None:
+        """Walk *row* from *ends*. *first* is the id of the row's first column."""
         if row.comment:
             self._label("comment", row.comment, None, track=ends[0].track)
         found = header(row.items, self.rails)
-        first = len(self.columns)
         ends = self._box(found, ends)
         self.ends[id(row)] = tuple(e.point for e in ends)
         while found.kind == "series" and found.boxes:
@@ -1230,10 +1405,13 @@ class _Walk:
         # line has a lane of its own, so that the drops of a row of several lines do not
         # overlap.
         drops = _Drops(tuple(e.anchor for e in ends))
-        feeds = [_End(e.anchor, e.track, e.point, drops=drops, lane=i) for i, e in enumerate(ends)]
+        feeds = [
+            _End(e.anchor, e.track, e.point, drops=drops, lane=i, shows=e.shows)
+            for i, e in enumerate(ends)
+        ]
         for k, child in enumerate(row.body):
             if k == 0 and not isinstance(child, BuiltPower):
-                self._place(child, self._widen(ends, self._lines(child)), ret, feeds)
+                self._child(child, feeds, ret, ends=self._widen(ends, self._lines(child)))
             else:
                 self._child(child, feeds, ret)
         if self._goes_on(row):
@@ -1382,10 +1560,14 @@ class _Walk:
         """
         start: Anchor = PinOf(glyph, "out", line)
         point, wire = pin.point, pin.wire
+        leaves: str | None = pin.pin
         switched = self.switched.get(pin.pin)
         if switched is not None:
-            start, point, wire = self._switch(switched, _End(start, track, point))
-        if ret is not None and _same(point, ret.point):
+            start, point, wire, leaves = self._switch(switched, _End(start, track, point))
+        landing = self._landing((leaves,) if leaves is not None else (), wire, ret, point)
+        terminal = landing.terminal
+        if landing.meets != "end":
+            assert ret is not None
             if ret.net is None:
                 ret.net = self._net(ret.point, self.returns, ret.top)
                 self.nets[ret.net].head = ret.head
@@ -1394,25 +1576,36 @@ class _Walk:
                     self.nets[ret.net].arrow = True
                     self.nets[ret.net].pair = ret.pair
             net = ret.net
+            if terminal is not None:
+                # The rail's name does not give the terminal that the wire lands on, such as
+                # TB-8 of a bank. The line draws it before the rail (decisions #179).
+                column = self._column("switch")
+                landed = self._screw_at(terminal, _End(start, track, point), column, wire, False)
+                start, wire = landed.anchor, None
             self._run(track, start, LaneOf(net), wire, point, number=False)
             self._tap(net, track)
             return
         # A Return pin on another point ends at a terminal with the point's name (design §5).
-        # The Return pin of a device drawn as a block ends at the name alone, because the
-        # device's figure shows the pin (decisions #158).
+        # So does one whose wire lands on another part's pin. The Return pin of a device drawn
+        # as a block ends at the name alone, because the device's figure shows the pin
+        # (decisions #158). The name gives the screws that the pin's wires land on first, such
+        # as "TB-2 / N1" (decisions #179).
         column = self._column("return")
         end = self._glyph("end", None, "terminal", [track], column, point, ins=(point,))
         load = self.glyphs[glyph].ref
         if load is not None and load.device in self.blocks:
             self.glyphs[end] = replace(self.glyphs[end], bare=True)
         self._run(track, start, PinOf(end, "in", 0), wire, point, number=False, open=point is None)
-        self._label("beside", self._name(point) or "?", point, glyph=end)
+        self._label("beside", landing.name, point, glyph=end)
 
-    def _switch(self, switched: BuiltBranches, end: _End) -> tuple[Anchor, str | None, str | None]:
+    def _switch(
+        self, switched: BuiltBranches, end: _End
+    ) -> tuple[Anchor, str | None, str | None, str | None]:
         """Walk the contacts of an odd return from *end*, and return where the last run starts.
 
-        The values are the out pin of the last contact, the id of the point
-        after the contacts, and the id of the wire from that pin to the point.
+        The values are the anchor of the last contact's out pin, the id of
+        the point after the contacts, the id of the wire from that pin to the
+        point, and the pin itself.
         """
         *contacts, after = switched.items
         before = len(self.columns)
@@ -1433,16 +1626,17 @@ class _Walk:
                 point = after.pins[0][0].point if after.pins and after.pins[0] else None
             case _:
                 point = None
-        outs = {pin.pin for item in contacts for pin in _pins(item)}
-        wire = next(
-            (
-                w.id
-                for w in self.built.wires
-                if point is not None and w.point == point and {w.start, w.end} & outs
-            ),
-            None,
+        # The pin of the last contact on the point after the contacts, and its wire.
+        leaving = sorted(
+            (pin.pin, wire)
+            for item in contacts
+            for pin in _pins(item)
+            if point is not None
+            and _same(pin.point, point)
+            and (wire := self._wire_to(pin.pin, point)) is not None
         )
-        return last.anchor, point, wire
+        leaves, wire = leaving[0] if leaving else (None, None)
+        return last.anchor, point, wire, leaves
 
     def _box(self, found: Box, ends: list[_End]) -> list[_End]:
         """Walk one box of a row's header after *ends*, and return the ends that leave it."""
@@ -1483,7 +1677,9 @@ class _Walk:
                     else:
                         self._run_to(end, PinOf(glyph, "in", i), first)
                         self._reach(item, first, end)
-                    out.append(_End(PinOf(glyph, "out", i), end.track, found.outs[i]))
+                    # The line that leaves a terminal or a core shows its screw.
+                    screw = first.pin if first is not None and self._kind(item) != "part" else None
+                    out.append(_End(PinOf(glyph, "out", i), end.track, found.outs[i], shows=screw))
                 if hidden:
                     self.glyphs[glyph] = replace(self.glyphs[glyph], hidden=tuple(hidden))
                 return out + ends[n:]
@@ -1518,6 +1714,138 @@ class _Walk:
                 return out
         assert_never(found.kind)
 
+    # ── Screws (decisions #179) ───────────────────────────────────────
+    #
+    # Every screw that a sheet names is the one that the build lands the wire on. `_lead`
+    # draws the screw that a line starts from, from the build's wires alone. `_starts_at`
+    # calls it for each child of a block or a row that `_child` walks, and `_or` for each
+    # branch of an `Or`. Each Return pin's line meets its end through `_landing`, which
+    # `_return` calls for each load and `_earths` for each stub.
+
+    def _starts_at(self, item: BuiltPower | BuiltRow | BuiltEnd, ends: list[_End]) -> list[_End]:
+        """Draw the screw that each line of *item* starts from, when the line before shows another.
+
+        A block that starts from a bank draws the bank's first terminal, such
+        as TB-1, or a rail whose name gives it, such as "TB-1 / P". The build
+        lands the wire of each row on a terminal of its own, such as TB-2.
+        The line then draws that terminal where the row leaves the block's
+        line (`_lead`). This holds for a row of any shape, and for a load, a
+        sense or a feed with no row. `_or` draws the terminal of each branch
+        of an `Or` the same way.
+
+        A nested block draws nothing on the lines that it takes from the
+        block around it, and this returns *ends* as they are. Each child of
+        the nested block comes back here through `_child`.
+        """
+        match item:
+            case BuiltPower():
+                return ends
+            case BuiltRow():
+                first = item.items[0] if item.items else None
+            case BuiltEnd():
+                first = item.item
+            case _:
+                assert_never(item)
+        return self._lead(_pins(first) if first is not None else [], ends)
+
+    def _lead(self, pins: Sequence[BuiltPinAt], ends: list[_End]) -> list[_End]:
+        """Draw the terminal or core that the wires into *pins* start at, on each line of *ends*.
+
+        *pins* holds the pins of the first item that starts from *ends*. The
+        answer comes from the build alone. For each pin on the point of a
+        line, the row draws `BuiltPinAt.wire` to it from the item before.
+        When the far ends of those wires are one terminal or core, and the
+        line shows another screw or none, the line draws that screw. Nothing
+        that the walk carries from block to block or from page to page
+        changes the answer. The run into the screw draws no wire of its own,
+        so it prints no wire number.
+        """
+        names = {pin.pin for pin in pins}
+        out = list(ends)
+        for i, end in enumerate(ends):
+            if end.point is None:
+                continue
+            screws = {
+                far
+                for pin in pins
+                if _same(pin.point, end.point)
+                and (far := self._far(pin.wire, pin.pin)) is not None
+                and far not in names
+                and self._terminal_pin(far)
+            }
+            # The wires from one line start at two screws when the build gives the branches
+            # of an `Or` a terminal each. `_or` then draws each branch's terminal on its
+            # branch.
+            if len(screws) != 1 or end.shows in screws:
+                continue
+            lead = self._column("lead")
+            out[i] = self._screw_at(screws.pop(), end, lead, None, number=False)
+        return out
+
+    def _landing(
+        self, pins: Sequence[str], wire: str | None, ret: _Ret | None, point: str | None
+    ) -> _Landing:
+        """Return how the line from Return pins *pins* on *point* meets its end.
+
+        *pins* holds the pins that the line leaves: a load's Return pin, the
+        last contact of an odd return, or the Return pins of a stub. It is
+        empty when the line leaves no pin. *wire* is the wire that a row asks
+        the line to draw, or None. *ret* is the right rail of the block, or
+        None for a stub.
+        """
+        own = wire or (self._wire_to(pins[0], point) if pins else None)
+        far = self._far(own, pins[0]) if pins else None
+        if ret is not None and _same(point, ret.point):
+            if far is None or far in ret.names or self._screw(far) is None:
+                return _Landing("rail")
+            if self._terminal_pin(far):
+                return _Landing("terminal", far)
+            # The wire lands on a pin of another part. No symbol on the line can show it, so
+            # the line ends at a name that gives the pin.
+        name = self._name(point) or "?"
+        # A wire that a row draws elsewhere is not named here, so taking out its lines there
+        # leaves it undrawn.
+        screws = self._lands(pins, wire)
+        return _Landing("end", None, f"{screws} / {name}" if screws else name)
+
+    def _screw_at(
+        self, pin: str, end: _End, column: int, wire: str | None, number: bool = True
+    ) -> _End:
+        """Draw terminal or core *pin* on the line of *end*, and return the end that leaves it.
+
+        The run into it draws *wire*, with the wire number when *number* is
+        True. The terminal is on the point of *end*.
+        """
+        tag, _, name = pin.partition(":")
+        part = next((t.part for t in self.terminals.get(tag, ()) if t.marking == name), name)
+        point = end.point
+        ref = BuiltPartRef(
+            tag, part, f"{tag}:{name}", None, False, (), pins=((BuiltPinAt(pin, point, wire),),)
+        )
+        glyph = self._glyph(
+            self._kind(ref), ref, "terminal", [end.track], column, ins=(point,), outs=(point,)
+        )
+        self._settle(end, wire)
+        self._run(end.track, end.anchor, PinOf(glyph, "in", 0), wire, point, number=number)
+        self.leaving.add((end.anchor, end.track))
+        return _End(PinOf(glyph, "out", 0), end.track, point, shows=pin)
+
+    def _wire_to(self, pin: str, point: str | None) -> str | None:
+        """Return the id of the wire that a line from *pin* on *point* draws, or None.
+
+        A wire that a row asks for comes before one that only a declaration
+        asks for, and then the lowest id comes first. The choice depends on
+        the build alone, and never on the order of its list.
+        """
+        found = [
+            wire
+            for wire in self.built.wires
+            if wire.point == point and pin in (wire.drawn or (wire.start, wire.end))
+        ]
+        if not found:
+            return None
+        return min(found, key=lambda wire: (wire.sheet is None, wire.id)).id
+
     def _terminal(self, place: Box, end: _End, column: int) -> _End:
         """Place one terminal or core of a group on the line of *end*, and return the end that leaves it."""
         ref = place.item
@@ -1533,7 +1861,8 @@ class _Walk:
             outs=place.outs[:1],
         )
         self._run_to(end, PinOf(glyph, "in", 0), first)
-        return _End(PinOf(glyph, "out", 0), end.track, place.outs[0])
+        screw = first.pin if first is not None else None
+        return _End(PinOf(glyph, "out", 0), end.track, place.outs[0], shows=screw)
 
     def _or(self, found: Box, ends: list[_End]) -> list[_End]:
         """Walk the branches of an `Or` one under another, between a split and a join.
@@ -1581,18 +1910,24 @@ class _Walk:
             self._run(head.track, head.anchor, LaneOf(net), None, head.point, number=False)
             self.leaving.add((head.anchor, head.track))
             self._tap(net, head.track)
-            splits.append(_End(LaneOf(net), head.track, head.point, net=net))
+            splits.append(_End(LaneOf(net), head.track, head.point, net=net, shows=head.shows))
         branch_ends: list[list[_End]] = []
         for pos, k in enumerate(order):
+            branch = found.boxes[k]
             if pos == 0:
-                starts = [_End(s.anchor, s.track, s.point, clear=s.clear) for s in splits]
-            elif not found.boxes[k].fed:
+                starts = [
+                    _End(s.anchor, s.track, s.point, clear=s.clear, shows=s.shows) for s in splits
+                ]
+            elif not branch.fed:
                 tracks = self._band("branch", n)
                 starts = [_End(Spot(split, i), t, None) for i, t in enumerate(tracks)]
             else:
                 tracks = self._band("branch", n)
                 starts = [self._drop(s, t) for s, t in zip(splits, tracks, strict=True)]
-            branch_ends.append(self._box(found.boxes[k], starts)[:n])
+            if branch.item is not None:
+                # The build can give each branch a terminal of its own (decisions #179).
+                starts = self._lead(_pins(branch.item), starts)
+            branch_ends.append(self._box(branch, starts)[:n])
         join = self._channel("join", tuple(e.anchor for line in branch_ends for e in line))
         out: list[_End] = []
         for i in range(n):
@@ -1657,7 +1992,7 @@ class _Walk:
         run already leaves the feed on its track and passes the net's lane.
         """
         if track == feed.track or feed.point is None:
-            return _End(feed.anchor, track, feed.point)
+            return _End(feed.anchor, track, feed.point, shows=feed.shows)
         if feed.net is None:
             drops = feed.drops
             assert drops is not None, feed
@@ -1672,7 +2007,7 @@ class _Walk:
             feed.net = net
             feed.anchor = LaneOf(net)
         self._tap(feed.net, track)
-        return _End(feed.anchor, track, feed.point)
+        return _End(feed.anchor, track, feed.point, shows=feed.shows)
 
     def _tap(self, net: int, track: int) -> None:
         """Extend *net* down to *track*, where a level line meets it."""
@@ -1894,7 +2229,15 @@ class _Walk:
         ins: tuple[str | None, ...] = (),
         outs: tuple[str | None, ...] = (),
     ) -> int:
-        glyph = Glyph(len(self.glyphs), kind, ref, symbol, tuple(tracks), column, point, ins, outs)
+        text = None
+        if kind in ("terminal", "core") and ref is not None:
+            pin = ref.pins[0][0].pin if ref.pins and ref.pins[0] else None
+            # A wire that the build ends at a bank, because the strip had no terminal left for
+            # it, prints the tag, a dash and the bank's name, such as "TB-P".
+            text = ref.device if pin is None else self._screw(pin) or pin.replace(":", "-", 1)
+        glyph = Glyph(
+            len(self.glyphs), kind, ref, symbol, tuple(tracks), column, point, ins, outs, text=text
+        )
         self.glyphs.append(glyph)
         found = self.columns[column]
         self.columns[column] = Column(found.id, found.kind, (*found.glyphs, glyph.id))
@@ -2021,8 +2364,10 @@ class _Walk:
             if point is None or drawn & set(pins):
                 continue
             wire = next((w.id for w in self.built.wires if pins[0] in (w.start, w.end)), None)
-            name = self._name(point.id) or "?"
-            found.append(Earth(device.tag, pins, name, point.id, wire, None, False, "return"))
+            # The name under the stub gives the screws that the pins land on first, such as
+            # "CBL3-BU / N1" (decisions #179).
+            text = self._landing(pins, wire, None, point.id).name
+            found.append(Earth(device.tag, pins, text, point.id, wire, None, False, "return"))
         return tuple(found)
 
     # ── Lookups ───────────────────────────────────────────────────────
@@ -2076,3 +2421,96 @@ class _Walk:
     def _name(self, point: str | None) -> str | None:
         found = self.points.get(point) if point is not None else None
         return found.name if found is not None else None
+
+    # ── Screws (decisions #179) ───────────────────────────────────────
+
+    def _screw(self, pin: str) -> str | None:
+        """Return how the sheet names *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
+
+        A terminal and a core print as their symbols print them. A device's
+        pin prints as its tag and the pin's name. A rail, a supply name, a
+        bare strip and a bank are not screws. The build ends a wire at a
+        bank or a bare strip only when it had no terminal left for it, and
+        `terminal-full` says so.
+        """
+        tag, colon, name = pin.partition(":")
+        if not colon:
+            return None
+        if tag in self.cables:
+            return f"{tag}-{name}"
+        if tag in self.strips:
+            if name in self.banks[tag] and name not in self.markings[tag]:
+                return None
+            return f"{tag}-{name}"
+        return f"{tag} {name}"
+
+    def _terminal_pin(self, pin: str) -> bool:
+        """Say whether *pin* is a terminal of a strip or a core of a cable."""
+        return pin.partition(":")[0] in self.strips and self._screw(pin) is not None
+
+    def _pins_on(self, tag: str, point: str | None) -> set[str]:
+        """Return the screws of device, strip or cable *tag* that are on *point*.
+
+        A bank counts each of its terminals.
+        """
+        found = self.points.get(point) if point is not None else None
+        if found is None:
+            return set()
+        pins = {p for p in found.pins if p.partition(":")[0] == tag and self._screw(p)}
+        for terminal in self.terminals.get(tag, ()):
+            if terminal.point == point:
+                pins.add(f"{tag}:{terminal.marking}")
+        return pins
+
+    def _rail_text(
+        self, tag: str, pin: str | None, point: str | None, name: str
+    ) -> tuple[str, frozenset[str]]:
+        """Return the name of a rail from *pin* of *tag* on *point*, and the screws that it names.
+
+        The name is the tag and the point's *name*, such as "PWS1 / 24vdc".
+        A strip or a cable always gives its terminal or core instead, such
+        as "TB-8 / neutral". A device gives its pin when it has more than one
+        screw on the point, such as "PS1 -2 / 0V" (decisions #179). *pin* is
+        None when the rail stands for no one screw, such as a bank whose
+        returns land on several of its terminals. The name then gives the
+        tag and names no screw.
+        """
+        on = self._pins_on(tag, point)
+        screw = self._screw(pin) if pin is not None else None
+        if tag in self.strips and screw is not None and pin is not None:
+            # A strip or a cable always gives its terminal or core (Sam, 2026-12-09).
+            return f"{screw} / {name}", frozenset({pin})
+        if len(on) > 1:
+            if screw is None or pin is None:
+                return f"{tag} / {name}", frozenset()
+            return f"{screw} / {name}", frozenset({pin})
+        return f"{tag} / {name}", frozenset(on)
+
+    def _far(self, wire: str | None, pin: str) -> str | None:
+        """Return the end of *wire* that is not *pin*, as the rows draw it, or None."""
+        found = self.wires.get(wire) if wire is not None else None
+        if found is None:
+            return None
+        start, end = found.drawn or (found.start, found.end)
+        if pin not in (start, end) or start == end:
+            return None
+        return end if start == pin else start
+
+    def _lands(self, pins: Sequence[str], wire: str | None) -> str:
+        """Return the screws that the wires from *pins* land on, as the sheet prints them.
+
+        These are the far end of *wire*, and the far end of each wire at one
+        of *pins* that only a declaration asks for. No row draws such a wire,
+        so the sheet names its far end where the pin's line ends. The text is
+        empty when no such end is a screw.
+        """
+        found: set[str] = set()
+        for each in self.built.wires:
+            if each.id != wire and each.sheet is not None:
+                continue
+            for pin in pins:
+                far = self._far(each.id, pin)
+                text = self._screw(far) if far is not None and far not in pins else None
+                if text is not None:
+                    found.add(text)
+        return ", ".join(sorted(found))

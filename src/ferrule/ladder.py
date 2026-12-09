@@ -519,7 +519,8 @@ class _Draw:
         """
         ref = place.ref
         if place.kind in ("terminal", "core"):
-            return {("pin", None, 0): (place.name.replace(":", "-"),)}
+            # The walk names the screw, such as "TB-8" or "PS1 -2" (decisions #179).
+            return {("pin", None, 0): (place.text or place.name,)}
         names = {_short(pin.pin) for line in ref.pins for pin in line}
         if box and len(names) == 1:
             return {("tag", None, 0): (f"{ref.device}:{names.pop()}",)}

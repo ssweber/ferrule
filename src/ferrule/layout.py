@@ -184,6 +184,9 @@ class PartPlace:
 
     `hidden` lists the lines whose first pin an earlier row on the page
     draws (`Glyph.hidden`). The part prints no name for that pin.
+
+    `text` is what a terminal or a core prints (`Glyph.text`), and None for
+    a part.
     """
 
     kind: Literal["part", "terminal", "core"]
@@ -197,6 +200,7 @@ class PartPlace:
     refs: tuple[xref.XRef, ...] = ()
     hidden: tuple[int, ...] = ()
     ret: bool = False
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3071,6 +3075,7 @@ def _draw(
                         earth is not None and earth.kind == "earth",
                         hidden=glyph.hidden,
                         ret=earth is not None and earth.kind == "return",
+                        text=glyph.text,
                     )
                 )
                 if earth is not None and earth.kind == "return":
