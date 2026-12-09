@@ -83,7 +83,9 @@ class DeviceRec:
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor. `moves` is the type's `moves`, with only the
-    moved parts that the device has. `catalog` is True when the type
+    moved parts that the device has. Once a block fits, its parts that join
+    a family that `moves` lists are moved parts of the device too, under
+    their names on the device. `catalog` is True when the type
     comes from `ferrule.hardware`. The record of a strip or a cable is a
     DeviceRec too. Its parts are terminals or cores, and the `location` of
     a cable is None.

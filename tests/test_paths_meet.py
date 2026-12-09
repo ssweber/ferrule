@@ -167,7 +167,7 @@ MEET = {
         ),
         [
             "2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux",
-            "2 paths from M1:53 lead to TB1:5: TB1:4, LS1 / TB1:4, LS2",
+            "2 paths from M1:14 lead to TB1:5: TB1:4, LS1 / TB1:4, LS2",
         ],
     ),
 }
@@ -286,8 +286,8 @@ def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> N
         ("STOP:2", "START:1"),
         ("START:2", "TB1:4"),
         ("STOP:2", "TB1:3"),
-        ("TB1:3", "M1:54"),
-        ("M1:53", "TB1:4"),
+        ("TB1:3", "M1:13"),
+        ("M1:14", "TB1:4"),
         ("TB1:4", "M1:A1"),
         ("N1", "M1:A2"),
     }

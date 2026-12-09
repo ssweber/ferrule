@@ -109,7 +109,7 @@ TUMBLER_EDITS = [
     ),
     ("cable-ends", 85, 85, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
     ("show-item", 103, 103, "show=[TB1, TB2, TB3]", "show=[TB1, OL1]", "drawn as blocks"),
-    ("fitted-item", 38, 38, "fitted=[OL1]", 'fitted=["OL1"]', "fitted=[OL1]"),
+    ("fitted-item", 38, 38, "fitted=[OL1,", 'fitted=["OL1",', "fitted=[OL1]"),
     ("bus-host", 46, 46, ", cpu=PLC1", "", "write cpu="),
     ("bus-host", 46, 46, "cpu=PLC1", 'cpu="PLC1"', "name the device that AI2 plugs into in cpu="),
     ("bus-host", 46, 46, "cpu=PLC1", "cpu=C2", "name the device that AI2 plugs into in cpu="),
@@ -159,7 +159,7 @@ def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: s
 
 def test_tumbler_overload_listed_in_two_contactors() -> None:
     # The build counts the hosts of OL1, so the finding comes from the build.
-    project = ferrule.record(TUMBLER, source=edit(39, "fitted=[OL2]", "fitted=[OL1]"))
+    project = ferrule.record(TUMBLER, source=edit(39, "fitted=[OL2,", "fitted=[OL1,"))
     finding = found(ferrule.build(project).findings, "fitted-twice", TUMBLER, 39)
     assert finding.level == "error"
     assert finding.message == "OL1 is fitted to C1 and C2, and it has one plug."

@@ -200,6 +200,47 @@ def test_a_contact_in_a_block_set_aside_reads_not_drawn_under_its_coil(
     assert refs(placements)[2, "R1.coil"] == [("no", NOT_DRAWN)]
 
 
+BLOCK = """\
+from ferrule import *
+from ferrule.hardware.generic import AuxBlock, Contactor, ControlRelay
+
+MAIN = Location("Main")
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+with MAIN:
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
+    M1 = (Contactor("M1", "Pump", aux="NO", fitted=[AuxBlock("AUX1")])
+          .pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
+with Sheet("S"):
+    with power(DC_24V):
+        with wire(M1.aux[2]("7")): load(R1)
+        load(M1)
+"""
+
+
+def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: Path) -> None:
+    built = build_text(tmp_path, BLOCK, "panel.py")[1]
+    assert built.findings == []
+    m1 = next(d for d in built.devices if d.tag == "M1")
+    assert ("aux[2]", ("54", "53", "61", "62")) in [(p.name, p.pins) for p in m1.parts]
+    # The coil moves the aux family, so it moves the block's contact too.
+    assert m1.moves == {"coil": ("poles", "aux", "aux[2]")}
+    placements = layout(built)
+    names = [place.name for plan in placements.sheets for place in plan.parts]
+    assert "M1.aux[2]" in names
+    assert not any(name.startswith("AUX1") for name in names)
+    # The poles and the built-in aux are spare. The block's contact is drawn.
+    (sheet,) = {plan.number for plan in placements.sheets}
+    coil = refs(placements)[sheet, "M1.coil"]
+    assert [contact for contact, _ in coil] == [None, None, "no"]
+    assert [text for _, text in coil[:2]] == [SPARE, SPARE]
+    assert coil[2][1].startswith(f"({sheet}-")
+    # The block's contact cites the zone of its host's coil.
+    ((contact, text),) = refs(placements)[sheet, "M1.aux[2]"]
+    assert contact is None
+    assert text.startswith(f"({sheet}-")
+    assert oracle.reference_problems(built, placements) == []
+
+
 def test_a_contact_whose_coil_no_row_draws_reads_not_drawn(tmp_path: Path) -> None:
     text = RELAYS.replace('R1 = ControlRelay("R1")', 'R1 = ControlRelay("R1").unused("A1", "A2")')
     text = text.replace("    with power(P, ret=N1):\n        with wire(LS1): load(R1)\n", "")

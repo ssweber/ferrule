@@ -11,7 +11,7 @@ that no row reaches are declared with `.pin(function_or_label, point)` or `.pin(
 from ferrule import *
 from ferrule.hardware.automationdirect import Click
 from ferrule.hardware.generic import (
-    HMI, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
+    HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
     Motor, Overload, PowerSupply, Prox3W, RelayModule, TempSwitch, Thermocouple, Transformer)
 
 Project("Tumbler", numbering="sequential")
@@ -35,8 +35,8 @@ with MAIN:
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", aux="NO", fitted=[OL1], va=7.5)   # coil drawn as "R1". The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
-    C2   = Contactor("C2", "Blower", aux="NO", fitted=[OL2], va=7.5)   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
+    C1   = Contactor("C1", "Rotate", fitted=[OL1, AuxBlock("AUX1")], va=7.5)   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
+    C2   = Contactor("C2", "Blower", fitted=[OL2, AuxBlock("AUX2")], va=7.5)   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
 
     PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.
