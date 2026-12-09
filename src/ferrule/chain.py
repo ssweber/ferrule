@@ -16,8 +16,8 @@ order of the wire list:
     R2:A1 -> R3:A1
 
 `chain()` runs after the build has named the points and picked the
-terminals. It changes only where wires start. The points, the wire numbers,
-the lock and the terminal picks are the same as without it.
+terminals. It changes only where wires start. The points, the wire numbers
+and the terminal picks are the same as without it.
 
 The words used here:
 
@@ -64,12 +64,32 @@ The rules:
 The device that a wire starts at depends on the order of the rows. Whether
 a screw gets a chain does not: the groups, where the chain enters and
 leaves each one, and the counts don't depend on that order.
+
+The lock can fix the order of a chain (decisions #177). `write_lock()`
+writes each chain as an entry: the full screw, then the screws that the
+chain passes after it, in order. When the lock has an entry for a full
+screw, the build follows the entry instead of the rules above, if these
+hold:
+
+- The entry lists every group once. For each group, it lists the far end
+  of one free wire and then the screws that the wires run on to from that
+  end. The groups may come in any order, and the entry may enter a group
+  at any of its devices.
+- If the chain starts at the far end of a named wire, that screw comes
+  first.
+- The chain fits, by the same count as above.
+- No screw that the chain may pass is on the chain of another full screw.
+
+Otherwise the build makes the chain by the rules above, as if the lock
+had no entry. It adds the reason to `Model.stale_chains`, and the
+`lock-chain` check reports it. An entry whose screw is not full gets a
+reason too.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -82,10 +102,15 @@ MOVABLE = frozenset({"row", "or", "pin", "ret"})
 
 @dataclass
 class _Group:
-    """The screws of one group, and its free wires with their far ends."""
+    """The screws of one group, and its free wires with their far ends.
+
+    `ends` is in the order of the far ends' names. `walks` holds, for each
+    end, the screws that the wires run on to from it (`_walk`).
+    """
 
     nodes: set[int]
     ends: list[tuple[ModelWire, int]]
+    walks: list[list[int]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -94,12 +119,14 @@ class Chain:
 
     `path` lists the screws that the chain runs through after `hub`, in
     order. `first` is the first wire that the chain moved. The `chained`
-    finding points at its row.
+    finding points at its row. `locked` is True when the chain follows an
+    entry of the lock (#177).
     """
 
     hub: int
     path: tuple[int, ...]
     first: ModelWire
+    locked: bool = False
 
 
 @dataclass
@@ -119,10 +146,40 @@ class _Plan:
     seen: set[int]
 
 
+@dataclass
+class _Options:
+    """What every chain from the full screw `hub` may use.
+
+    `groups` are in the order of their first free wire in the wire list.
+    `starts` lists the screws that a chain may start at, in the order that
+    the build tries them. `seen` holds every screw that a chain may pass.
+    """
+
+    hub: int
+    groups: list[_Group]
+    starts: list[int]
+    seen: set[int]
+
+
+@dataclass(frozen=True)
+class Stale:
+    """Why the build could not follow a chain entry of the lock (decisions #177).
+
+    `label` says why, in a few words. `shares` is the other full screw when
+    the chain would pass a screw of that screw's chain. It is None for any
+    other reason.
+    """
+
+    label: str
+    shares: int | None = None
+
+
 def chain(model: Model) -> None:
     """Chain the wires of each full screw in *model* that a chain can fix, in place.
 
     Each chain is added to `model.chains`, in the order of the full screws.
+    Each chain entry of the lock that the build could not follow is added
+    to `model.stale_chains`, with the reason.
     """
     nodes = model.collected.nodes
     screws = _screws(model)
@@ -132,21 +189,66 @@ def chain(model: Model) -> None:
             if end in screws:
                 on.setdefault(end, []).append(wire)
     full = sorted((n for n in on if len(on[n]) > screws[n]), key=lambda n: nodes[n].key)
-    plans = [plan for hub in full if (plan := _plan(hub, nodes, on, screws)) is not None]
-    # A screw on two chains could get a wire from each.
+    locked = model.lock.chains
+    stale: dict[str, Stale] = {}
+    options = {hub: found for hub in full if (found := _options(hub, nodes, on, screws))}
+    plans: list[_Plan] = []
+    followed: set[int] = set()
+    for hub in full:
+        key = nodes[hub].text
+        entry = locked.get(key)
+        plan = None if hub not in options else _plan(options[hub], on, screws)
+        if entry is not None and hub not in options:
+            stale[key] = Stale("no wire from this screw to a device can move")
+        elif entry is not None:
+            found = _follow(options[hub], entry, nodes, on, screws)
+            other = _sharer(hub, {n: o.seen for n, o in options.items()})
+            if isinstance(found, str):
+                stale[key] = Stale(found)
+            elif plan is None and other is not None:
+                # The rules make no chain here, so the screws of this one would count
+                # against the other full screw's chain. That chain must stay as it is
+                # without the entry.
+                stale[key] = Stale("the chain shares a screw with another chain", other)
+            else:
+                plan = found
+                followed.add(hub)
+        if plan is not None:
+            plans.append(plan)
+    # A screw on two chains could get a wire from each. A followed chain passes the
+    # same screws as the chain that the rules make, so the entry changes no count.
     shared = Counter(n for plan in plans for n in plan.seen)
     moved: dict[int, ModelWire] = {}
     for plan in plans:
-        if all(shared[n] == 1 for n in plan.seen):
-            wires = _moves(plan)
-            moved |= wires
-            path = [] if plan.start == plan.hub else [plan.start]
-            for _, run in plan.links:
-                path += run
-            first = next(w for w, _ in plan.links if w.connection is not wires[id(w)].connection)
-            model.chains.append(Chain(plan.hub, tuple(path), wires[id(first)]))
+        if not all(shared[n] == 1 for n in plan.seen):
+            if plan.hub in followed:
+                other = _sharer(plan.hub, {p.hub: p.seen for p in plans})
+                stale[nodes[plan.hub].text] = Stale(
+                    "the chain shares a screw with another chain", other
+                )
+            continue
+        wires = _moves(plan)
+        moved |= wires
+        path = [] if plan.start == plan.hub else [plan.start]
+        for _, run in plan.links:
+            path += run
+        first = next(w for w, _ in plan.links if w.connection is not wires[id(w)].connection)
+        model.chains.append(Chain(plan.hub, tuple(path), wires[id(first)], plan.hub in followed))
     if moved:
         model.wires = [moved.get(id(wire), wire) for wire in model.wires]
+    hubs = {nodes[n].text for n in full}
+    wired = {nodes[n].text for n in on}
+    for key in sorted(locked.keys() - hubs):
+        if key in wired:
+            stale[key] = Stale("the screw has room for its wires, so no wire moves")
+        else:
+            stale[key] = Stale("nothing in the drawing matches this entry")
+    model.stale_chains = stale
+
+
+def _sharer(hub: int, seen: dict[int, set[int]]) -> int | None:
+    """Return the first other full screw in *seen* whose screws meet those of *hub*."""
+    return next((n for n, other in seen.items() if n != hub and other & seen[hub]), None)
 
 
 def _screws(model: Model) -> dict[int, float]:
@@ -160,16 +262,10 @@ def _screws(model: Model) -> dict[int, float]:
     return screws
 
 
-def _plan(
+def _options(
     hub: int, nodes: list[Node], on: dict[int, list[ModelWire]], screws: dict[int, float]
-) -> _Plan | None:
-    """Return the chain for the full screw *hub*, or None if no chain on its list fits.
-
-    It builds one chain for each start, in the order the rules give, and
-    counts the wires on each screw that the chain touches. It returns the
-    first chain that keeps every screw within its limit. It rejects no
-    chain before it counts.
-    """
+) -> _Options | None:
+    """Return the groups and the starts of the chains from *hub*, or None if no wire may move."""
     free: list[tuple[ModelWire, int]] = []
     named: list[int] = []
     for wire in on[hub]:
@@ -191,28 +287,9 @@ def _plan(
             group = _Group(_joined(far, hub, on, screws, moving), [])
             groups.append(group)
         group.ends.append((wire, far))
-
-    def room(screw: int) -> bool:
-        return len(on[screw]) + 1 <= screws[screw]
-
-    runs: dict[int, list[int]] = {}
     for group in groups:
-        # The chain enters a group at the first device by name whose exit has
-        # room, or else at the first device by name. Neither depends on the
-        # order of the rows.
         group.ends.sort(key=lambda end: nodes[end[1]].text)
-        walks = [_walk(far, group.nodes, on, moving) for _, far in group.ends]
-        entry = next((i for i, run in enumerate(walks) if room(run[-1])), 0)
-        group.ends.insert(0, group.ends.pop(entry))
-        runs[id(group)] = walks[entry]
-
-    def no_room(group: _Group) -> bool:
-        return not room(runs[id(group)][-1])
-
-    # A group that ends at a screw with no room for one more wire goes last.
-    # sorted() keeps the order of the rows for the other groups.
-    ordered = sorted(groups, key=no_room)
-    links = [(g.ends[0][0], runs[id(g)]) for g in ordered]
+        group.walks = [_walk(far, group.nodes, on, moving) for _, far in group.ends]
     seen = {hub}.union(*(g.nodes for g in groups))
     # The chain starts at the hub, or at the far end of a named wire, the last
     # one first. A start joined to a group would draw a second wire beside a
@@ -226,12 +303,90 @@ def _plan(
             reached |= joined
     # Every start counts in seen, so the check for shared screws doesn't
     # depend on which start passes.
-    seen = reached
-    for start in starts:
-        plan = _Plan(hub, start, links, seen)
+    return _Options(hub, groups, starts, reached)
+
+
+def _plan(
+    options: _Options, on: dict[int, list[ModelWire]], screws: dict[int, float]
+) -> _Plan | None:
+    """Return the chain that the rules give for *options*, or None if no chain on its list fits.
+
+    It builds one chain for each start, in the order the rules give, and
+    counts the wires on each screw that the chain touches. It returns the
+    first chain that keeps every screw within its limit. It rejects no
+    chain before it counts.
+    """
+
+    def room(screw: int) -> bool:
+        return len(on[screw]) + 1 <= screws[screw]
+
+    links: list[tuple[ModelWire, list[int]]] = []
+    for group in options.groups:
+        # The chain enters a group at the first device by name whose exit has
+        # room, or else at the first device by name. Neither depends on the
+        # order of the rows.
+        entry = next((i for i, run in enumerate(group.walks) if room(run[-1])), 0)
+        links.append((group.ends[entry][0], group.walks[entry]))
+    # A group that ends at a screw with no room for one more wire goes last.
+    # sorted() keeps the order of the rows for the other groups.
+    links.sort(key=lambda link: not room(link[1][-1]))
+    for start in options.starts:
+        plan = _Plan(options.hub, start, links, options.seen)
         if _fits(plan, on, screws):
             return plan
     return None
+
+
+def _follow(
+    options: _Options,
+    entry: tuple[str, ...],
+    nodes: list[Node],
+    on: dict[int, list[ModelWire]],
+    screws: dict[int, float],
+) -> _Plan | str:
+    """Return the chain that the lock's *entry* lists, or the reason the build can't follow it."""
+    for start in options.starts:
+        rest = list(entry)
+        if start != options.hub:
+            if rest[:1] != [nodes[start].text]:
+                continue
+            rest = rest[1:]
+        links = _match(rest, options.groups, nodes)
+        if links is None:
+            continue
+        plan = _Plan(options.hub, start, links, options.seen)
+        return plan if _fits(plan, on, screws) else "the chain no longer fits the screws"
+    return "the entry does not list the devices of the chain"
+
+
+def _match(
+    texts: list[str], groups: list[_Group], nodes: list[Node]
+) -> list[tuple[ModelWire, list[int]]] | None:
+    """Return the links that pass every group in the order that *texts* names their screws.
+
+    Return None when *texts* is not the walks of one end of each group, one
+    after another.
+    """
+    links: list[tuple[ModelWire, list[int]]] = []
+    left = list(groups)
+    at = 0
+    while left:
+        hit = next(
+            (
+                (group, wire, walk)
+                for group in left
+                for (wire, _), walk in zip(group.ends, group.walks, strict=True)
+                if [nodes[n].text for n in walk] == texts[at : at + len(walk)]
+            ),
+            None,
+        )
+        if hit is None:
+            return None
+        group, wire, walk = hit
+        left = [g for g in left if g is not group]
+        links.append((wire, walk))
+        at += len(walk)
+    return links if at == len(texts) else None
 
 
 def _fits(plan: _Plan, on: dict[int, list[ModelWire]], screws: dict[int, float]) -> bool:

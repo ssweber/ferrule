@@ -179,6 +179,27 @@ class BuiltTerminal:
 
 
 @dataclass(frozen=True)
+class BuiltChain:
+    """A chain that the build made from a full screw (decisions #112, #177).
+
+    `screw` is the full screw, such as SS1:2, and the chain's key in the
+    lock. `path` lists the screws that the chain runs through after it, in
+    order. `origin` is one of these:
+
+    - `"lock"`: the chain follows the lock's entry.
+    - `"derived"`: the lock has no entry for the screw, and the build made
+      the chain by the rules of #112.
+    - `"stale"`: the lock has an entry for the screw that the build could
+      not follow, so the build made the chain by the rules of #112. A
+      `lock-chain` warning says why.
+    """
+
+    screw: str
+    path: tuple[str, ...]
+    origin: Literal["lock", "derived", "stale"]
+
+
+@dataclass(frozen=True)
 class BuiltPart:
     """One part of a device: its name in the type, its role, its pins and its symbol.
 
@@ -887,6 +908,7 @@ class BuiltProject:
     motors: list[BuiltMotor] = field(default_factory=list)
     spares: list[str] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
+    chains: list[BuiltChain] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)
     cables: list[BuiltCable] = field(default_factory=list)
     strips: list[BuiltStrip] = field(default_factory=list)

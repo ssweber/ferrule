@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.lock import add_entries, lock_entry
+from ferrule.lock import Entry, add_entries, lock_entry
 from ferrule.resolve import Model
 
 
@@ -11,11 +11,16 @@ def lock_layout(model: Model) -> list[Finding]:
     """Report a lock that exists and can't take the new entries without changing its meaning."""
     lock = model.lock
     path = lock.path
-    new = {
+    new: dict[str, dict[str, Entry]] = {
         "numbers": {
             p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
         },
         "terminals": {pick.key: str(pick.number) for pick in model.picks.all if pick.new},
+        "chains": {
+            model.text(c.hub): tuple(model.text(n) for n in c.path)
+            for c in model.chains
+            if not c.locked and model.text(c.hub) not in model.lock.chains
+        },
     }
     if not lock.ok or path is None or not path.exists():
         return []
@@ -39,7 +44,48 @@ def lock_layout(model: Model) -> list[Finding]:
     return found
 
 
-_EXAMPLE = {"numbers": '"LS1:2" = "27"', "terminals": '"TB4 LS1:2" = "1"'}
+_EXAMPLE = {
+    "numbers": '"LS1:2" = "27"',
+    "terminals": '"TB4 LS1:2" = "1"',
+    "chains": '"SS1:2" = ["R1:A1", "R2:A1"]',
+}
+
+
+def lock_chains(model: Model) -> list[Finding]:
+    """Report each chain in the lock that the build could not follow (decisions #177).
+
+    The build then chains the wires by the rows, as if the lock had no
+    entry. When a row has a mistake, its wires are missing, so every chain
+    could seem to have changed. The check then reports nothing.
+    """
+    mistakes = [*model.project.findings, *model.collected.findings]
+    if any(f.level == "error" for f in mistakes):
+        return []
+    lock = model.lock
+    made = {model.text(c.hub): tuple(model.text(n) for n in c.path) for c in model.chains}
+    found = []
+    for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line(kv[0], "chains")):
+        if key in made:
+            hint = (
+                "the build chained the wires by the rows instead; to keep that chain, write the "
+                f"entry as {lock_entry(key, made[key])}, or change the rows so that the entry fits"
+            )
+        elif stale.shares is not None:
+            hint = (
+                f"the chain of {model.text(stale.shares)} may pass a screw of this one; put a "
+                "terminal or a distribution block before these devices, or delete this entry"
+            )
+        else:
+            hint = "the build made no chain from this screw; delete this entry"
+        found.append(
+            finding(
+                "lock-chain",
+                site(lock.chain_where(key), stale.label, key),
+                hint=hint,
+                level="warning",
+            )
+        )
+    return found
 
 
 def lock_terminals(model: Model) -> list[Finding]:

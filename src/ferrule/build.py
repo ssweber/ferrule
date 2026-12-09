@@ -22,6 +22,7 @@ from typing import assert_never
 
 from ferrule.built import (
     BuiltBond,
+    BuiltChain,
     BuiltDevice,
     BuiltGroup,
     BuiltLimit,
@@ -271,6 +272,18 @@ def built_project(model: Model) -> BuiltProject:
         ],
         spares=model.spares,
         terminals=terminals,
+        chains=[
+            BuiltChain(
+                model.text(c.hub),
+                tuple(model.text(n) for n in c.path),
+                "lock"
+                if c.locked
+                else "stale"
+                if model.text(c.hub) in model.stale_chains
+                else "derived",
+            )
+            for c in model.chains
+        ],
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         strips=drawing.strips(),

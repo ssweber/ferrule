@@ -39,6 +39,7 @@ from ferrule.findings import Where as Where
 from ferrule.findings import finding as finding
 from ferrule.findings import site as site
 from ferrule.grammar import And, Or, Sheet, comment, feed, load, power, sense, wire
+from ferrule.lock import new_chains as new_chains
 from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import new_terminals as new_terminals
 from ferrule.lock import write_lock as write_lock

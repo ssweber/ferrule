@@ -59,10 +59,12 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A wire number belongs to the point, not the wire. [engine]
 - Derived numbers count up and never fill a gap. [style]
 - Extra wires on a screw chain device to device. [engine]
+- Once the lock holds a chain, reordering the rows does not change it (#177). [engine]
 
 ## T7 The lock and commands
 
-- The lock holds numbers, terminal picks and hand-set gauges, and the build only adds to it. [engine]
+- The lock holds numbers, terminal picks, chains and hand-set gauges, and the build only adds to it (#177). [engine]
+- The build follows a locked chain, or chains by the rows and warns `lock-chain` (#177). [engine]
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 
 ## T8 Returns
