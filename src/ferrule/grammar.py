@@ -377,6 +377,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
                 "empty-power",
                 site(self.where, "feeds nothing"),
                 hint="add a wire, load, sense or feed to its body, or remove the block",
+                level="warning",
             )
 
 

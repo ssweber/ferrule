@@ -408,20 +408,97 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert b'"TS2:2" = "27"' in first[0]
     assert b"numbering" not in first[0]
     assert b"\r\n" not in first[0] + first[1]
+    # A clean wire list starts with its header and holds no note.
+    assert first[1].startswith(b"Wire,From,To,Sheet,Source\nL1,L1,C1:1L1,2,tumbler.py:92\n")
+    assert b"NOT CLEAN" not in first[1]
     assert main(["build", str(path)]) == 0
     assert (lock.read_bytes(), wires.read_bytes()) == first
 
 
-def test_build_with_an_error_writes_nothing(
+def test_build_with_an_error_writes_the_wire_list_marked_not_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", str(path)]) == 1
-    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
+    # The lock is not created.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["tumbler.py", "tumbler.wires.csv"]
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
+    assert "ferrule.lock. Fix the errors, and the next build adds the new numbers.\n" in out
+    assert "tumbler.wires.csv, marked not clean.\n" in out
+    lines = (tmp_path / "tumbler.wires.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "NOT CLEAN: the build found 1 error. This output may be wrong."
+    assert lines[1:3] == ["Wire,From,To,Sheet,Source", "L1,L1,C1:1L1,2,tumbler.py:92"]
+    assert main(["check", str(path)]) == 1
+
+
+def test_build_with_an_error_and_out_writes_the_marked_list_there(tmp_path: Path) -> None:
+    path = tmp_path / "tumbler.py"
+    out = tmp_path / "out"
+    path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
+    assert main(["build", "--out", str(out), str(path)]) == 1
+    assert not (tmp_path / "ferrule.lock").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "tumbler.py"]
+    text = (out / "tumbler.wires.csv").read_text(encoding="utf-8")
+    assert text.startswith(
+        "NOT CLEAN: the build found 1 error. This output may be wrong.\nWire,From,To,Sheet,Source\n"
+    )
+
+
+def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    assert main(["build", str(path)]) == 0
+    before = lock.read_bytes()
+    # R1 and R4 have no return, and the row of LS4 needs a new number.
+    text = rows(1, 2, 3).replace(".pin(Return, DC_0V)", "", 1)
+    text = text.replace(
+        "    LS3 =",
+        '    R4 = ControlRelay("R4").unused("1", "2")\n    LS4 = LimitSwitch("LS4")\n    LS3 =',
+    )
+    text += "        with wire(LS4): load(R4)\n"
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert ferrule.new_numbers(built) == {"LS4:2": "4"}
+    assert [f.code for f in built.errors] == ["unconnected-pin", "unconnected-pin"]
+    capsys.readouterr()
+    assert main(["build", "--json", str(path)]) == 1
+    assert lock.read_bytes() == before
+    assert "ferrule.lock. Fix the errors" in capsys.readouterr().err
+    lines = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "NOT CLEAN: the build found 2 errors. This output may be wrong."
+    assert ("4", "LS4:2", "R4:A1") in {tuple(line.split(",")[:3]) for line in lines}
+    # Fixing the errors writes a clean list over the marked one and adds the number.
+    path.write_text(
+        text.replace('("R4")', '("R4").pin(Return, DC_0V)').replace(
+            'ControlRelay("R1")', 'ControlRelay("R1").pin(Return, DC_0V)'
+        ),
+        encoding="utf-8",
+    )
+    assert main(["build", str(path)]) == 0
+    assert b'"LS4:2" = "4"' in lock.read_bytes()
+    clean = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
+    assert clean.startswith("Wire,From,To,Sheet,Source\n")
+
+
+def test_build_with_only_warnings_writes_as_a_clean_build(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3) + "    with power(DC_24V): ...\n", encoding="utf-8")
+    assert main(["build", "--concise", str(path)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
+    assert out[1] == "0 errors, 1 warning."
+    assert main(["build", "--strict", str(path)]) == 1
+    assert (tmp_path / "ferrule.lock").exists()
+    text = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
+    assert text.startswith("Wire,From,To,Sheet,Source\n")
 
 
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

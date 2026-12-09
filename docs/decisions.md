@@ -63,7 +63,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 ## T7 The lock and commands
 
 - The lock holds numbers, terminal picks and hand-set gauges, and the build only adds to it. [engine]
-- `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174, not built). [engine]
+- `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 
 ## T8 Returns
 
@@ -97,7 +97,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A finding is an error, a warning or an info, printed like pyrung's diagnostics. [engine]
 - A check that depends on contact state only warns. [engine]
 - `.pin()`s that disagree with each other connect nothing. [engine]
-- An empty `power()` block is a warning (#162, not built). [engine]
+- An empty `power()` block is a warning (#162). [engine]
 
 ## T13 Calculations and data
 

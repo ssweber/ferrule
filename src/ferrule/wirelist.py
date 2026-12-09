@@ -34,9 +34,15 @@ def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
 
 
 def wire_list_csv(built: BuiltProject) -> str:
-    """Return the wire list of *built* as CSV text with a header row."""
+    """Return the wire list of *built* as CSV text with a header row.
+
+    When the build found errors, a row of one cell comes before the header.
+    It says that the list is not clean and counts the errors.
+    """
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
+    if built.not_clean_note:
+        writer.writerow([built.not_clean_note])
     writer.writerow(COLUMNS)
     writer.writerows(wire_list(built))
     return out.getvalue()
