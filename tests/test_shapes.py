@@ -719,6 +719,7 @@ def check(path: Path) -> None:
         # No row reaches into the figure of a device drawn as a block (decisions #158).
         assert oracle.figure_overlaps(scene, plan) == [], plan.label
     assert oracle.reference_problems(built, placements) == []
+    assert oracle.line_number_problems(scenes) == []
     assert oracle.figure_problems(built, placements, scenes=scenes) == []
     # The rail arrows of each page break, checked against the order of the pages (decisions #157).
     assert oracle.break_problems(built, placements) == []

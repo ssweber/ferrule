@@ -1,10 +1,14 @@
 """Say what each cross-reference of the ladder sheets reads (design §5, decisions #155).
 
-A reference names a place on a sheet as sheet-row-column, such as
-"(8-E-2)": the sheet's number, then the zone row A to K and the zone column
-1 to 14 that the place is in (decisions #60). An extra page of a sheet
-prints its own number, such as "(4.1-B-7)" (decisions #156). These are the
-references:
+A reference names a place on a sheet in one of two forms, as
+`Style.border.cites` says (decisions #180). By zone, it reads
+sheet-row-column, such as "(8-E-2)": the sheet's number, then the zone row
+A to K and the zone column 1 to 14 that the place is in (decisions #60). By
+line, it reads the sheet's number and the grid line that the place is on,
+such as "(8-06)". An extra page of a sheet prints its own number, such as
+"(4.1-B-7)" or "(4.1-06)" (decisions #156). The list below says "the
+zone" for the place that a reference names. When `cites` is "line", the
+reference names the line instead. These are the references:
 
 - Under a part that moves other parts, such as a coil (`BuiltDevice.moves`),
   one line for each place where a part that it moves is drawn. The line is
@@ -41,10 +45,11 @@ position on a sheet depends on the text of a reference.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
@@ -62,11 +67,16 @@ Side = Literal["to", "from"]
 
 @dataclass(frozen=True)
 class Spot:
-    """A place on sheet `sheet`, at (x, y). `sheet` is the number as it prints, such as "4.1"."""
+    """A place on sheet `sheet`, at (x, y). `sheet` is the number as it prints, such as "4.1".
+
+    `line` is the y of the grid line that a reference by line names. It is
+    None when that line is the one at `y`.
+    """
 
     sheet: str
     x: float
     y: float
+    line: float | None = None
 
 
 @dataclass(frozen=True)
@@ -138,9 +148,39 @@ def reference(sheet: int | str, x: float, y: float, style: Style = STYLE) -> str
     return f"{sheet}-{row}-{col}"
 
 
-def cite(spot: Spot, style: Style = STYLE) -> str:
-    """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)"."""
-    return f"({reference(spot.sheet, spot.x, spot.y, style)})"
+def line(y: float, style: Style = STYLE) -> int:
+    """Return the number of the grid line nearest *y*. Line 1 is the first grid line inside the frame."""
+    unit = style.grid
+    first = math.ceil(round((style.margin + style.zone_band) / unit, 9))
+    return round(y / unit) - first + 1
+
+
+def line_y(number: int, style: Style = STYLE) -> float:
+    """Return the y of grid line *number*, the inverse of `line()`."""
+    unit = style.grid
+    first = math.ceil(round((style.margin + style.zone_band) / unit, 9))
+    return (number + first - 1) * unit
+
+
+def line_of(spot: Spot, style: Style = STYLE) -> int:
+    """Return the number of the line that a reference by line to *spot* names."""
+    return line(spot.y if spot.line is None else spot.line, style)
+
+
+def cite(spot: Spot, style: Style = STYLE, seen: set[Spot] | None = None) -> str:
+    """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)" or "(8-06)".
+
+    When *seen* is a set, the function adds *spot* to it. The layout reads
+    that set to learn which lines of each page a reference names.
+    """
+    if seen is not None:
+        seen.add(spot)
+    match style.border.cites:
+        case "zone":
+            return f"({reference(spot.sheet, spot.x, spot.y, style)})"
+        case "line":
+            return f"({spot.sheet}-{line_of(spot, style):02d})"
+    assert_never(style.border.cites)
 
 
 class Moves:
@@ -184,8 +224,9 @@ class Moves:
         drawn: Mapping[Key, Sequence[tuple[Spot, bool]]],
         named: Mapping[Key, Sequence[bool]],
         style: Style = STYLE,
+        seen: set[Spot] | None = None,
     ) -> tuple[XRef, ...]:
-        """Return the lines of references under part *key*.
+        """Return the lines of references under part *key*. *seen* is as for `cite()`.
 
         *drawn* holds, for each part, each place where a sheet draws it and
         whether it is drawn NC there, in the order of the sheets. Under a
@@ -207,7 +248,7 @@ class Moves:
                     spare = (device, part) in self.spare
                     out.append(XRef(SPARE if spare else NOT_DRAWN))
                     continue
-                out += [XRef(cite(spot, style), _contact(nc)) for spot, nc in places]
+                out += [XRef(cite(spot, style, seen), _contact(nc)) for spot, nc in places]
                 missing = Counter(rows) - Counter(nc for _, nc in places)
                 out += [XRef(NOT_DRAWN, _contact(nc)) for nc in sorted(missing.elements())]
             return tuple(out)
@@ -215,7 +256,7 @@ class Moves:
         if operator is None:
             return ()
         places = drawn.get((device, operator), ())
-        out = [XRef(cite(spot, style)) for spot, _ in places]
+        out = [XRef(cite(spot, style, seen)) for spot, _ in places]
         missing = max(len(named.get((device, operator), ())), 1) - len(places)
         return tuple(out + [XRef(NOT_DRAWN)] * missing)
 
@@ -236,8 +277,16 @@ def expected(end: End, ends: Iterable[End]) -> int:
     return sum(1 for other in ends if matches(end, other))
 
 
-def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE) -> str | None:
+def arrow_text(
+    end: End,
+    drawn: Iterable[End],
+    named: int,
+    style: Style = STYLE,
+    seen: set[Spot] | None = None,
+) -> str | None:
     """Return the references after the name at an arrow, or None when it prints none.
+
+    *seen* is as for `cite()`.
 
     *drawn* holds the names at arrows that the sheets draw, and *named* is
     how many names at arrows on the other side the rows make. Each name on
@@ -251,7 +300,7 @@ def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE)
         if not matches(end, other) or other.spot is None:
             continue
         found += 1
-        text = cite(other.spot, style)
+        text = cite(other.spot, style, seen)
         if text not in cites:
             cites.append(text)
     if found < named:
@@ -260,16 +309,23 @@ def arrow_text(end: End, drawn: Iterable[End], named: int, style: Style = STYLE)
 
 
 def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
-    """Return the width of the widest reference to any zone of *sheets*.
+    """Return the width of the widest reference to any zone or any line of *sheets*.
 
     *sheets* holds the number of each sheet as it prints, such as "4.1".
+    The width counts both forms, whatever `Style.border.cites` says, so
+    that no place on a sheet depends on the form (decisions #180).
     """
-    return max(
-        fonts.text_width(f"({sheet}-{row}-{column})", "xref", style)
-        for sheet in sorted(set(sheets)) or ["0"]
+    labels = sorted(set(sheets)) or ["0"]
+    zones = (
+        f"({sheet}-{row}-{column})"
+        for sheet in labels
         for row in style.zone_rows
         for column in range(1, style.zone_columns + 1)
     )
+    lines = (
+        f"({sheet}-{n:02d})" for sheet in labels for n in range(1, line(style.page_height, style))
+    )
+    return max(fonts.text_width(text, "xref", style) for text in (*zones, *lines))
 
 
 def room(n: int, wide: float, style: Style = STYLE) -> float:

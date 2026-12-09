@@ -27,16 +27,19 @@ from ferrule.figures import FigurePlace, TerminalPlace, board, spot
 from ferrule.ladder import draw_sheet
 from ferrule.layout import Placements, layout
 from ferrule.scene import Circle, Group, Rect, Text
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE
 from ferrule.xref import NOT_DRAWN, cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
+
+# These tests read references by zone, so they lay out and draw with the iec preset.
+ZONES = PRESETS["iec"]
 
 
 @pytest.fixture(scope="module")
 def tumbler() -> tuple[BuiltProject, Placements]:
     built = ferrule.build(ferrule.record(TUMBLER))
-    return built, layout(built)
+    return built, layout(built, ZONES)
 
 
 def figure(placements: Placements, label: str, device: str) -> FigurePlace:
@@ -75,7 +78,7 @@ def group_texts(group: Group) -> list[str]:
 def figure_groups(built: BuiltProject, placements: Placements, label: str) -> dict[str, Group]:
     """Return the group of each figure that the drawing of page *label* holds, by its device."""
     (plan,) = [plan for plan in placements.sheets if plan.label == label]
-    scene = draw_sheet(built, plan)
+    scene = draw_sheet(built, plan, ZONES)
     return {
         dict(item.data)["figure"]: item
         for item in scene.items
@@ -86,9 +89,9 @@ def figure_groups(built: BuiltProject, placements: Placements, label: str) -> di
 def check(built: BuiltProject, placements: Placements) -> None:
     """Assert what must hold of every figure of *placements*."""
     assert placements.findings == ()
-    assert oracle.figure_problems(built, placements) == []
+    assert oracle.figure_problems(built, placements, ZONES) == []
     for plan in placements.sheets:
-        scene = draw_sheet(built, plan)
+        scene = draw_sheet(built, plan, ZONES)
         assert oracle.figure_overlaps(scene, plan) == [], plan.label
         assert oracle.outside_frame(scene) == [], plan.label
 
@@ -96,7 +99,7 @@ def check(built: BuiltProject, placements: Placements) -> None:
 @pytest.mark.parametrize("path", [TUMBLER, PUMP], ids=["tumbler", "pump"])
 def test_the_figures_of_an_example_pass_every_check(path: Path) -> None:
     built = ferrule.build(ferrule.record(path))
-    check(built, layout(built))
+    check(built, layout(built, ZONES))
 
 
 def test_tumbler_draws_each_block_on_the_first_page_whose_rows_draw_it(
@@ -258,7 +261,7 @@ def test_the_boxes_of_a_block_in_one_column_are_one_slice_with_one_line_to_the_f
     parts = {place.name: place for place in plan.parts}
     assert all(parts[name].refs == () for cut in plan.slices for name in cut.names)
     # The sheet draws each slice as one box, with the tag once above it.
-    scene = draw_sheet(built, plan)
+    scene = draw_sheet(built, plan, ZONES)
     slices = [g for g in scene.items if isinstance(g, Group) and g.classes == ("slice",)]
     assert len(slices) == 2
     for group, cut in zip(slices, plan.slices, strict=True):
@@ -353,12 +356,12 @@ def test_a_rails_name_prints_the_zone_of_the_supply_that_it_names(
     path.write_text(TWO_SUPPLIES.format(supplies=supplies), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     assert [f for f in built.findings if f.level == "error"] == []
-    placements = layout(built)
-    assert oracle.figure_problems(built, placements) == []
+    placements = layout(built, ZONES)
+    assert oracle.figure_problems(built, placements, ZONES) == []
     one, two = (figure(placements, "2", tag) for tag in ("PS1", "PS2"))
 
     def zone(found: FigurePlace, pin: str) -> str:
-        return cite(spot("2", terminal_of(found, pin)), STYLE)
+        return cite(spot("2", terminal_of(found, pin)), ZONES)
 
     assert zone(one, "-") != zone(two, "-")
     assert terminal_of(one, "-").point == terminal_of(two, "-").point
@@ -404,7 +407,7 @@ def test_the_sheet_draws_a_figure_as_one_group_with_a_line_beside_its_pages_term
         assert (circle.cx, circle.cy) == (terminal.x, terminal.y)
     # The oracle reads the same figure from the shapes alone.
     (plan,) = [plan for plan in placements.sheets if plan.label == "2"]
-    (drawn,) = oracle.drawn_figures(draw_sheet(built, plan))
+    (drawn,) = oracle.drawn_figures(draw_sheet(built, plan, ZONES))
     assert [pin.pin for pin in drawn.pins] == [f"PWS1:{t.pin}" for t in found.terminals]
     # The second line stands inside the west face, beside L1, L2 and L3, which sheet 2 draws.
     assert [pin.pin for pin in drawn.pins if pin.here] == ["PWS1:L1", "PWS1:L2", "PWS1:L3"]
@@ -425,7 +428,7 @@ def shown(tmp_path: Path, show: str) -> tuple[BuiltProject, Placements]:
     assert SHOWN.format(show="") in text
     text = text.replace(SHOWN.format(show=""), SHOWN.format(show=show))
     built = build_text(tmp_path, text, "tumbler.py")[1]
-    return built, layout(built)
+    return built, layout(built, ZONES)
 
 
 def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_path: Path) -> None:
@@ -558,7 +561,7 @@ ROWS = "with power(P, ret=N1): load(M1)"
 
 def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
     built = build_text(tmp_path, FOUR.format(show="", rows=ROWS), "panel.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     check(built, placements)
     found = figure(placements, "2", "M1")
     assert {t.pin: t.side for t in found.terminals} == {
@@ -588,11 +591,11 @@ def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path
     declared = FOUR.replace('.pin(Earth, PE).unused("S1", "S2", "S3")', ".unused()")
     rows = "..."
     built = build_text(tmp_path, declared.format(show="", rows=rows), "panel.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     assert [f.device for plan in placements.sheets for f in plan.figures] == []
-    assert oracle.figure_problems(built, placements) == []
+    assert oracle.figure_problems(built, placements, ZONES) == []
     built = build_text(tmp_path, declared.format(show=", show=[M1]", rows=rows), "panel.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     check(built, placements)
     found = figure(placements, "2", "M1")
     assert [t.point for t in found.terminals] == [None] * 6
@@ -731,7 +734,7 @@ def test_the_rows_of_a_page_with_figures_end_left_of_them_and_so_does_a_long_com
     assert 'comment("Pump running")' in text
     plain = ferrule.build(ferrule.record(PUMP))
     built = build_text(tmp_path, text.replace("Pump running", LONG.strip()), "pump.py")[1]
-    before, after = layout(plain), layout(built)
+    before, after = layout(plain, ZONES), layout(built, ZONES)
     check(built, after)
     plan = after.sheet(3)
     (comment,) = [label for label in plan.labels if label.role == "note"]
@@ -750,11 +753,11 @@ def test_a_zone_reads_not_drawn_for_a_pin_whose_row_the_layout_set_aside(
 
     built, _ = tumbler
     stop_part(monkeypatch, "PWS1", "input")
-    placements = layout(built)
+    placements = layout(built, ZONES)
     assert [found.code for found in placements.findings] == ["block-not-drawn"]
     found = figure(placements, "2", "PWS1")
     assert {t.zone.text for t in found.terminals if t.zone is not None} == {NOT_DRAWN}
-    assert oracle.figure_problems(built, placements) == []
+    assert oracle.figure_problems(built, placements, ZONES) == []
 
 
 CARD = """\
@@ -784,13 +787,13 @@ with Sheet("Two"{show}):
 
 def test_a_slice_joins_only_the_boxes_whose_pins_one_figure_draws(tmp_path: Path) -> None:
     built = build_text(tmp_path, CARD.format(show=""), "panel.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     check(built, placements)
     (cut,) = placements.sheet(2).slices
     assert cut.names == ("K1.a", "K1.b")
     # With the second group on sheet 3, each box prints the line to its own figure.
     built = build_text(tmp_path, CARD.format(show=", show=[K1.second]"), "panel.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     check(built, placements)
     plan = placements.sheet(2)
     assert plan.slices == ()
@@ -820,7 +823,7 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     wrong = replace(relays, jumpers=(replace(first, point="no such point"), *rest))
     with pytest.raises(Short):
         board([wrong])
-    problems = oracle.figure_problems(built, tampered(placements, "4", relays, wrong))
+    problems = oracle.figure_problems(built, tampered(placements, "4", relays, wrong), ZONES)
     assert any("is on no such point and has a dot on R5-8:" in p for p in problems), problems
     # The link is one terminal lower, so that a dot is on the stub of a pin of another point.
     step = STYLE.figure_pitch
@@ -833,4 +836,4 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     moved = replace(relays, jumpers=(low, *rest))
     with pytest.raises(Short):
         board([moved])
-    assert oracle.figure_problems(built, tampered(placements, "4", relays, moved)) != []
+    assert oracle.figure_problems(built, tampered(placements, "4", relays, moved), ZONES) != []

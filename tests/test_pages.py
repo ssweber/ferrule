@@ -27,7 +27,7 @@ from ferrule.built import BuiltPower, BuiltProject
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, SheetPlan, layout
 from ferrule.scene import Group, Item, Text
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE
 
 HEAD = """\
 from ferrule import *
@@ -36,6 +36,9 @@ from ferrule.hardware.generic import ControlRelay, Fuse, Horn, LimitSwitch
 Project("Pages")
 P, N1 = Rail("P"), Rail("N1")
 """
+
+# These tests read references by zone, so they lay out and draw with the iec preset.
+ZONES = PRESETS["iec"]
 
 
 def panel(one: str, two: str = "") -> str:
@@ -79,7 +82,7 @@ HORN = "    with power(P, ret=N1):\n        with wire(R1.contact, R14.contact): 
 
 def lay(tmp_path: Path, text: str) -> tuple[BuiltProject, Placements]:
     built = build_text(tmp_path, text, "panel.py")[1]
-    return built, layout(built)
+    return built, layout(built, ZONES)
 
 
 def labels(placements: Placements) -> list[str]:
@@ -175,7 +178,7 @@ def test_a_rail_that_two_breaks_split_cites_only_its_own_break(tmp_path: Path) -
     assert tops and all(re.fullmatch(r"\(2-[A-K]-\d+\)", t) for t in tops), tops
     assert downs and all(re.fullmatch(r"\(2\.2-A-\d+\)", t) for t in downs), downs
     shapes.check_text(text)
-    assert oracle.break_problems(built, placements) == []
+    assert oracle.break_problems(built, placements, ZONES) == []
 
 
 Paired = dict[str, dict[str, str]]
@@ -252,7 +255,7 @@ def test_check_fails_on_a_rail_arrow_that_the_page_order_contradicts(
     text = drawing()
     built, placements = lay(tmp_path, text)
     assert labels(placements)[:2] == ["2", "2.1"]
-    assert oracle.break_problems(built, placements) != []
+    assert oracle.break_problems(built, placements, ZONES) != []
     with pytest.raises(AssertionError):
         shapes.check_text(text)
 
@@ -464,13 +467,13 @@ def test_a_block_from_a_name_goes_on_from_the_same_name(tmp_path: Path) -> None:
 
 def test_an_extra_page_prints_its_number_and_continued_in_its_title_band(tmp_path: Path) -> None:
     built, placements = lay(tmp_path, panel(block(1, 6) + block(7, 8), HORN))
-    first = texts(draw_sheet(built, placements.sheet(2)).items)
-    more = texts(ladder_sheet(built, 2, extra=1).items)
+    first = texts(draw_sheet(built, placements.sheet(2), ZONES).items)
+    more = texts(ladder_sheet(built, 2, ZONES, extra=1).items)
     assert "One" in first
     assert "Sheet 2" in first
     assert "One (continued)" in more
     assert "Sheet 2.1" in more
-    assert "Sheet 3" in texts(ladder_sheet(built, 3).items)
+    assert "Sheet 3" in texts(ladder_sheet(built, 3, ZONES).items)
     with pytest.raises(KeyError):
         placements.sheet(2, 2)
 
@@ -494,7 +497,7 @@ def test_a_row_whose_header_is_taller_than_a_sheet_is_set_aside(tmp_path: Path) 
     assert aside.code == "row-not-drawn"
     assert aside.labels[0].text.endswith("because it is taller than a sheet.")
     # The outline stops above the title band, and the block after it is drawn on 2.1.
-    assert oracle.outside_frame(draw_sheet(built, placements.sheet(2))) == []
+    assert oracle.outside_frame(draw_sheet(built, placements.sheet(2), ZONES)) == []
     assert devices(placements.sheet(2, 1)) == ["LS31", "LS32", "R31", "R32"]
     # The oracle measures the header on its own and agrees, so `check()` accepts the error.
     assert oracle.taller_than_a_page(built, found.where.file, found.where.line)
@@ -516,7 +519,7 @@ def test_check_fails_on_a_row_set_aside_that_fits_a_page(
         "_limit",
         lambda style: 200.0 if style.page_height == STYLE.page_height else real(style),
     )
-    (found,) = layout(built).findings
+    (found,) = layout(built, ZONES).findings
     assert found.code == "row-not-drawn"
     assert not oracle.taller_than_a_page(built, found.where.file, found.where.line)
     with pytest.raises(shapes.SetAside, match="row-not-drawn"):
@@ -726,7 +729,7 @@ def test_a_row_of_a_composed_drawing_whose_header_is_taller_than_a_sheet_is_set_
     lines = TALL_OR.splitlines()
     assert lines[found.where.line - 1].strip().startswith("with wire(Or(T1, Or(T1, And(T2, CB5)")
     for plan in placements.sheets:
-        assert oracle.outside_frame(draw_sheet(built, plan)) == [], plan.label
+        assert oracle.outside_frame(draw_sheet(built, plan, ZONES)) == [], plan.label
     assert oracle.taller_than_a_page(built, found.where.file, found.where.line)
     shapes.check_text(TALL_OR)
 
@@ -813,7 +816,7 @@ def test_a_row_that_fits_a_page_with_the_rails_two_units_higher_is_drawn(
     assert placements.findings == ()
     bottom = STYLE.page_height - STYLE.margin - STYLE.zone_band - STYLE.title_height
     for plan in placements.sheets:
-        shapes_ = oracle._flat(draw_sheet(built, plan).items)
+        shapes_ = oracle._flat(draw_sheet(built, plan, ZONES).items)
         assert max(oracle._ys(shape, STYLE)[1] for shape in shapes_) <= bottom, plan.label
 
 
@@ -865,7 +868,7 @@ def test_rails_chain_page_to_page(tmp_path: Path) -> None:
     assert [label for label, texts in downs.items() if texts] == ["2.1", "2.2"]
     assert all(text.startswith("(2.2-") for text in downs["2.1"])
     assert all(text.startswith("(2.3-") for text in downs["2.2"])
-    assert oracle.break_problems(built, placements) == []
+    assert oracle.break_problems(built, placements, ZONES) == []
     shapes.check_text(CHAINED_RAILS)
 
 
@@ -884,7 +887,7 @@ def test_every_page_starts_its_first_row_at_one_y_under_a_clear_margin(
         "a three-phase block of 12 motors": motors(12),
     }[name]
     built = build_text(tmp_path, text, "tumbler.py")[1]
-    placements = layout(built)
+    placements = layout(built, ZONES)
     pages = [plan for plan in placements.sheets if plan.parts]
     assert any("." in plan.label for plan in pages) == (name != "Tumbler")
     # A page's first row is the highest line that a part stands on. A page of strips or

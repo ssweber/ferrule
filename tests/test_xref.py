@@ -21,8 +21,11 @@ from ferrule.ladder import ladder_sheet
 from ferrule.layout import Placements, layout
 from ferrule.rungs import Rungs
 from ferrule.scene import Group, Text
-from ferrule.style import Style
+from ferrule.style import PRESETS, Style
 from ferrule.xref import NOT_DRAWN, SPARE
+
+# The references that these tests read are by zone, as the Tumbler PDF prints them.
+ZONES = PRESETS["iec"]
 
 
 def refs(placements: Placements) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
@@ -48,14 +51,14 @@ def after(placements: Placements) -> dict[tuple[int, str | None], str]:
 @pytest.fixture(scope="module")
 def tumbler() -> tuple[BuiltProject, Placements]:
     built = ferrule.build(ferrule.record(TUMBLER))
-    return built, layout(built)
+    return built, layout(built, ZONES)
 
 
 def test_every_reference_of_tumbler_names_a_zone_where_its_target_is_drawn(
     tumbler: tuple[BuiltProject, Placements],
 ) -> None:
     built, placements = tumbler
-    assert oracle.reference_problems(built, placements) == []
+    assert oracle.reference_problems(built, placements, ZONES) == []
 
 
 def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements]) -> None:
@@ -111,7 +114,7 @@ def test_the_sheet_draws_each_line_under_its_part(
     tumbler: tuple[BuiltProject, Placements],
 ) -> None:
     built, _ = tumbler
-    scene = ladder_sheet(built, 6)
+    scene = ladder_sheet(built, 6, ZONES)
     texts = [
         t.text
         for item in scene.items

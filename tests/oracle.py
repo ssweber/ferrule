@@ -252,8 +252,19 @@ def problems(built: BuiltProject, plan: SheetPlan) -> list[tuple[str, str]]:
 
 # ── Cross-references (decisions #155) ─────────────────────────────────
 
-# A reference names a sheet such as 4, or an extra page such as 4.1 (decisions #156).
-CITE = re.compile(r"\((\d+(?:\.\d+)?)-([A-Z])-(\d+)\)")
+# A reference names a sheet such as 4, or an extra page such as 4.1 (decisions #156), then a
+# zone row and column, or a line (decisions #180).
+CITE = re.compile(r"\((\d+(?:\.\d+)?)-(?:([A-Z])-)?(\d+)\)")
+
+
+def line_y(number: int, style: Style = STYLE) -> float:
+    """Return the y of grid line *number*. Line 1 is the first grid line inside the inner frame (decisions #180)."""
+    unit = style.pitch.unit
+    inner = style.margin + style.zone_band
+    first = 0
+    while first * unit < inner - EPS:
+        first += 1
+    return (first + number - 1) * unit
 
 
 def in_zone(
@@ -262,9 +273,11 @@ def in_zone(
     box: tuple[float, float, float, float],
     style: Style = STYLE,
 ) -> bool:
-    """Say whether the box (x, y, w, h) on *sheet* touches the zone that *cite* names.
+    """Say whether the box (x, y, w, h) on *sheet* touches the zone or the line that *cite* names.
 
-    *sheet* is the sheet's number as it prints, such as "4.1". A row too
+    *sheet* is the sheet's number as it prints, such as "4.1". A cite with
+    no row, such as ("4", "", 6), names line 6. The box touches it when the
+    line's y is within the box. A row too
     long for the sheet has places right of the frame (design §5). Such a
     place is in the zone of the frame's right column. Nothing is drawn
     above or below the frame (`outside_frame()`), so the y of a place is
@@ -273,6 +286,9 @@ def in_zone(
     number, row, column = cite
     if number != sheet:
         return False
+    if not row:
+        y, h = box[1], box[3]
+        return y - EPS <= line_y(column, style) <= y + h + EPS
     m = style.margin
     right, bottom = style.page_width - m, style.page_height - m
     col_w = (right - m) / style.zone_columns
@@ -290,7 +306,10 @@ def in_zone(
 
 
 def cites(text: str) -> list[tuple[str, str, int]]:
-    """Return each sheet-row-column reference in *text*, with the sheet as it prints."""
+    """Return each reference in *text* as (sheet, row, column), with the sheet as it prints.
+
+    A reference to a line has the row "" and the line's number for the column.
+    """
     return [(s, r, int(c)) for s, r, c in CITE.findall(text)]
 
 
@@ -320,6 +339,61 @@ def outside_frame(scene: Scene, style: Style = STYLE) -> list[str]:
     return found
 
 
+def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> list[str]:
+    """Return each problem with the line numbers that the border of each page of *scenes* prints.
+
+    *scenes* holds each page's scene by the page's number as it prints.
+    The check reads the numbers as a reader does: the two-digit texts of
+    the border, in the middle of the left band when `Border.rows` is
+    "lines", and in the middle of the column inside the frame when
+    `Border.rail_lines` is set. It reports a number that does not stand
+    on its line, and a line that a reference on any page names and that
+    is not numbered in each of those places. With `rail_lines`, it also
+    reports a shape that is not part of the border and that reaches into
+    the column (decisions #180).
+    """
+    border = style.border
+    inner = style.margin + style.zone_band
+    places: list[float] = []
+    if border.rows == "lines":
+        places.append(style.margin + style.zone_band / 2)
+    if border.rail_lines:
+        places.append(inner + style.zone_band / 2)
+    size = style.types["zone"].size
+    named: dict[str, set[int]] = {}
+    found: list[str] = []
+    for page, scene in scenes.items():
+        for shape in _flat(scene.items):
+            if isinstance(shape, Text):
+                for sheet, row, number in cites(shape.text):
+                    if not row:
+                        named.setdefault(sheet, set()).add(number)
+        if not border.rail_lines:
+            continue
+        for item in scene.items:
+            if isinstance(item, Group) and item.classes == ("border",):
+                continue
+            for shape in _flat((item,)):
+                left = _box(shape, style)[0]
+                if left < inner + style.zone_band - EPS:
+                    found.append(f"{shape} on sheet {page} reaches into the column of line numbers")
+    for page, scene in scenes.items():
+        borders = [i for i in scene.items if isinstance(i, Group) and i.classes == ("border",)]
+        texts = [s for g in borders for s in _flat(g.items) if isinstance(s, Text)]
+        for x in places:
+            printed: set[int] = set()
+            for t in texts:
+                if abs(t.x - x) > EPS or not re.fullmatch(r"\d\d", t.text):
+                    continue
+                number = int(t.text)
+                printed.add(number)
+                if abs(t.y - size / 3 - line_y(number, style)) > EPS:
+                    found.append(f"line {t.text} on sheet {page} prints at y {t.y}, off its line")
+            for number in sorted(named.get(page, set()) - printed):
+                found.append(f"line {number:02d} of sheet {page} is named and not numbered")
+    return found
+
+
 def _ys(shape: Shape, style: Style) -> tuple[float, float]:
     """Return the highest and the lowest y that *shape* reaches."""
     match shape:
@@ -341,7 +415,9 @@ def _ys(shape: Shape, style: Style) -> tuple[float, float]:
     assert_never(shape)
 
 
-def reference_problems(built: BuiltProject, placements: Placements) -> list[str]:
+def reference_problems(
+    built: BuiltProject, placements: Placements, style: Style = STYLE
+) -> list[str]:
     """Return each reference of *placements* that names no place where its target is drawn.
 
     The check reads which part moves which from the built devices, and where
@@ -390,10 +466,10 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
         arrows of several lines. A cite of any of them names the target.
         """
         for cite in named:
-            if not any(in_zone(cite, s, box) for group in targets for s, box in group):
+            if not any(in_zone(cite, s, box, style) for group in targets for s, box in group):
                 found.append(f"{what} names {cite}, where its target is not drawn")
         for group in targets:
-            if not any(in_zone(cite, s, box) for cite in named for s, box in group):
+            if not any(in_zone(cite, s, box, style) for cite in named for s, box in group):
                 found.append(f"{what} names no zone of its target on sheet {group[0][0]}")
 
     for plan in placements.sheets:
@@ -424,7 +500,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
                 for ref in lines:
                     for cite in cites(ref.text):
                         if not any(
-                            in_zone(cite, s, box) and (ref.contact == "nc") == nc
+                            in_zone(cite, s, box, style) and (ref.contact == "nc") == nc
                             for s, box, nc in targets
                         ):
                             found.append(f"{what} draws {cite} with the wrong contact")
@@ -503,7 +579,7 @@ def reference_problems(built: BuiltProject, placements: Placements) -> list[str]
 # ── Rail arrows at a page break (decisions #157) ──────────────────────
 
 
-def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
+def break_problems(built: BuiltProject, placements: Placements, style: Style = STYLE) -> list[str]:
     """Return a line for each rail arrow at a page break that the order of the pages contradicts.
 
     This check reads only the pages, their order and the build. It does not
@@ -581,12 +657,12 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                 # split goes on, and once where the rest of its block goes on. Either one
                 # can pair with this arrow, but each pairs with one arrow down only.
                 starts = [
-                    (_cite(page.label, f.x, f.y), f)
+                    (_cite(page.label, f.x, f.y, style), f)
                     for f in page.marks
                     if f.kind == "from" and f.point == m.point and not _bracketed(page, f)
                 ]
                 under = _refs_near(plan, m.point, m.x, m.y, m.y + NEAR)
-                back = _cite(plan.label, m.x, m.y)
+                back = _cite(plan.label, m.x, m.y, style)
                 # The arrows that this one's zone names, and that name this one back.
                 pairs = [
                     f
@@ -603,7 +679,7 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                 if (page.label, top.x, top.y) in taken:
                     found.append(f"{what} cites {under[0]}, which another arrow down cites too")
                 taken.add((page.label, top.x, top.y))
-        found += _start_problems(plans)
+        found += _start_problems(plans, style)
         sheet = next(s for s in built.sheets if s.number == number)
         for block in sheet.blocks:
             parts = {(ref.device, ref.part) for ref in _part_refs(block)}
@@ -718,7 +794,7 @@ def _one_name(plan: SheetPlan, mark: MarkPlace, point: str | None) -> bool:
     return False
 
 
-def _start_problems(plans: list[SheetPlan]) -> list[str]:
+def _start_problems(plans: list[SheetPlan], style: Style = STYLE) -> list[str]:
     """Return a line for each arrow over a rail on a later page of a sheet that no arrow explains.
 
     *plans* holds the pages of one sheet, in order. Each arrow that starts
@@ -754,7 +830,7 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
             if not zones:
                 found.append(f"{what} prints no zone")
                 continue
-            back = _cite(plan.label, f.x, f.y)
+            back = _cite(plan.label, f.x, f.y, style)
             for zone in zones:
                 page = by_label.get(zone.strip("()").rsplit("-", 2)[0])
                 if page is None:
@@ -764,14 +840,14 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
                     for m in page.marks
                     if m.kind == "down"
                     and m.point == f.point
-                    and _cite(page.label, m.x, m.y) == zone
+                    and _cite(page.label, m.x, m.y, style) == zone
                     and back in _refs_near(page, m.point, m.x, m.y, m.y + NEAR)
                 ]
                 names = [
                     m
                     for m in page.marks
                     if m.kind == "to"
-                    and _cite(page.label, m.x, m.y) == zone
+                    and _cite(page.label, m.x, m.y, style) == zone
                     and (m.point == f.point or _one_name(page, m, f.point))
                 ]
                 if not downs and not names:
@@ -786,12 +862,18 @@ NEAR = 4 * STYLE.arrow + 2 * (STYLE.types["xref"].size + STYLE.text_gap)
 
 
 def _cite(page: str, x: float, y: float, style: Style = STYLE) -> str:
-    """Return the reference that page *page* prints for (x, y), such as "(4.1-B-7)".
+    """Return the reference that page *page* prints for (x, y), such as "(4.1-B-7)" or "(4.1-06)".
 
     The zones split the page inside the margin into `zone_columns` columns
     and one row for each letter of `zone_rows`. A place past the last
-    column or row is in that column or row.
+    column or row is in that column or row. A reference by line names the
+    grid line at *y*, which is the line of an arrow.
     """
+    if style.border.cites == "line":
+        number = 1
+        while line_y(number, style) < y - EPS:
+            number += 1
+        return f"({page}-{number:02d})"
     m = style.margin
     col_w = (style.page_width - 2 * m) / style.zone_columns
     row_h = (style.page_height - 2 * m) / len(style.zone_rows)

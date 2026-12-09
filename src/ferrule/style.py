@@ -13,6 +13,7 @@ and weight. A writer reads the sizes from here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from ferrule.scene import Font, Stroke
 
@@ -185,6 +186,38 @@ class Pitch:
 
 
 @dataclass(frozen=True)
+class Border:
+    """What the border prints, and what a reference names (decisions #180).
+
+    The border's bands stand on all four edges. The bands across the top
+    and the bottom print `columns`: the zone columns as numbers or letters,
+    or nothing. The bands down the left and the right print `rows`: the zone
+    rows as letters, the line numbers, or nothing. With `rail_lines`, a
+    column inside the frame, left of the left rail, prints the line numbers
+    too. A line is a line of the grid (`Pitch.unit`). Line 1 is the first
+    grid line inside the frame. The numbers print from the top rail of the
+    page down to the title band, at each line that a reference can name and
+    at every `line_every`th line, with a tick at every line.
+
+    `cites` says what a reference names: "zone" for sheet-row-column, such
+    as "(6-B-3)", or "line" for the sheet and the line, such as "(6-06)".
+    No setting here moves anything that the layout places.
+    """
+
+    columns: Literal["numbers", "letters"] | None = "numbers"
+    rows: Literal["letters", "lines"] | None = "letters"
+    rail_lines: bool = False
+    line_every: int = 5
+    cites: Literal["zone", "line"] = "zone"
+
+
+# Zones on the border, and references by zone: the form of the IEC tools (decisions #180).
+IEC = Border()
+# Zones on the border, line numbers by the rail, and references by line (decisions #180).
+US = Border(rail_lines=True, cites="line")
+
+
+@dataclass(frozen=True)
 class Style:
     """The sizes of one drawing style, in points."""
 
@@ -197,6 +230,8 @@ class Style:
     zone_band: float = 14
     zone_rows: str = "ABCDEFGHIJK"
     zone_columns: int = 14
+    # What the border's bands print, and what a reference names.
+    border: Border = US
     # The title band, its columns and the inset of its text.
     title_height: float = 54
     title_split: float = 0.45
@@ -351,3 +386,6 @@ class Style:
 
 
 STYLE = Style()
+
+# The styles that ferrule ships, by name (decisions #180).
+PRESETS: dict[str, Style] = {"us": Style(border=US), "iec": Style(border=IEC)}
