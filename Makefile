@@ -1,7 +1,20 @@
 # Makefile for easy development workflows.
-# Note GitHub Actions call uv directly, not this Makefile.
+# CI calls uv directly for setup and lint, and runs `make test`, so that CI and a
+# local run choose the same tests with the same options.
 
 .DEFAULT_GOAL := default
+
+# The number of pytest workers. 6 of 8 cores leaves room for other work. CI sets it to auto.
+# 0 runs every test in one process.
+# worksteal splits each file's tests over the workers and moves waiting tests to an idle one.
+# On an 8-core machine the suite took 66 s with worksteal and 106 s with loadfile. Under
+# loadfile, test_shapes.py kept one worker busy for 100 s. A module fixture is built once on
+# each worker that runs the module's tests.
+# With no worker restarts, the first worker that crashes (at the memory cap, say) ends the
+# run, as a crash ends a run in one process. By default xdist starts a new worker and goes
+# on, up to 4 times the number of workers.
+PYTEST_WORKERS ?= 6
+PYTEST_PARALLEL = -n $(PYTEST_WORKERS) --dist=worksteal --max-worker-restart=0
 
 .PHONY: default install lint test test-hypothesis specimen upgrade build
 
@@ -14,11 +27,11 @@ lint:
 	uv run devtools/lint.py
 
 test:
-	uv run pytest
+	uv run pytest $(PYTEST_PARALLEL)
 
 # Lay out many drawings that Hypothesis composes. `make test` leaves this run out.
 test-hypothesis:
-	uv run pytest -m hypothesis
+	uv run pytest -m hypothesis $(PYTEST_PARALLEL)
 
 # Draw every symbol on one page, dist/specimen/symbols.svg. SPECIMEN_ARGS="--ref main" also
 # draws the set at main and writes dist/specimen/compare.html. See docs/symbols.md.

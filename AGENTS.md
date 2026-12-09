@@ -45,7 +45,7 @@ Work in small vertical steps against Tumbler. Each milestone ends with tests tha
 
 - **Install**: `uv sync --all-extras --dev`
 - **All (install + lint + test)**: `make`
-- **Test**: `make test` (`uv run pytest`)
+- **Test**: `make test` (`uv run pytest` on 6 workers; `PYTEST_WORKERS=0` runs one process). CI runs `make test` too.
 - **Lint**: `make lint` (`ruff check --fix`, `ruff format`, `ty check`). It edits files; CI runs `uv run python devtools/lint.py --check`.
 - **Build**: `make build`
 

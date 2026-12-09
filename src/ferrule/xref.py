@@ -53,7 +53,7 @@ from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.style import STYLE, Style
+from ferrule.style import STYLE, Style, Type
 
 NOT_DRAWN = "(not drawn)"
 SPARE = "spare"
@@ -315,17 +315,37 @@ def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
     The width counts both forms, whatever `Style.border.cites` says, so
     that no place on a sheet depends on the form (decisions #180).
     """
+    # The width of a text is the sum of the widths of its characters. So the widest reference
+    # by zone joins the widest sheet number, zone row and zone column. The widest reference by
+    # line joins the widest sheet number and line number. Only those two need measuring.
     labels = sorted(set(sheets)) or ["0"]
-    zones = (
-        f"({sheet}-{row}-{column})"
-        for sheet in labels
-        for row in style.zone_rows
-        for column in range(1, style.zone_columns + 1)
-    )
-    lines = (
-        f"({sheet}-{n:02d})" for sheet in labels for n in range(1, line(style.page_height, style))
-    )
+    widest_labels = _widest_text(labels, style)
+    rows = _widest_text(list(style.zone_rows), style)
+    columns = _widest_text([str(n) for n in range(1, style.zone_columns + 1)], style)
+    numbers = _widest_line(line(style.page_height, style), style)
+    zones = [f"({s}-{r}-{c})" for s in widest_labels for r in rows for c in columns]
+    lines = [f"({s}-{n})" for s in widest_labels for n in numbers]
     return max(fonts.text_width(text, "xref", style) for text in (*zones, *lines))
+
+
+def _widest_text(texts: list[str], style: Style) -> tuple[str, ...]:
+    """Return the widest text of *texts* alone in a tuple, or an empty tuple if there is none."""
+    if not texts:
+        return ()
+    return (max(texts, key=lambda text: fonts.text_width(text, "xref", style)),)
+
+
+# The widest line number, for each number of lines on a page and each font of a reference.
+# A page that is 100 times as tall, as a test lays out, has thousands of lines to measure.
+_WIDEST_LINE: dict[tuple[int, Type], tuple[str, ...]] = {}
+
+
+def _widest_line(last: int, style: Style) -> tuple[str, ...]:
+    """Return the widest line number below *last* alone in a tuple, or an empty tuple if none."""
+    key = (last, style.types["xref"])
+    if key not in _WIDEST_LINE:
+        _WIDEST_LINE[key] = _widest_text([f"{n:02d}" for n in range(1, last)], style)
+    return _WIDEST_LINE[key]
 
 
 def room(n: int, wide: float, style: Style = STYLE) -> float:
