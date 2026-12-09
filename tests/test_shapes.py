@@ -637,6 +637,10 @@ class FalseLine(AssertionError):
     """A numbered line that no wire makes ends in the air."""
 
 
+class Undrawn(AssertionError):
+    """A wire of the build has no drawn path between its two ends."""
+
+
 # The shapes that the layout draws wrong: the name of each, with the reason and the error that
 # `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
 # `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
@@ -726,6 +730,12 @@ def check(path: Path) -> None:
     split = oracle.split_wire_problems(built, placements)
     if split:
         raise Pieces("\n".join(split))
+    # Every wire of the build is drawn: a drawn path joins its two ends. A row whose header names
+    # a point is an error, and the sheet can then draw its name with fewer lines than the block
+    # that starts from it. `tests/test_drawn.py` pins one such drawing as an expected failure.
+    undrawn = oracle.undrawn_wires(built, placements, scenes)
+    if undrawn and not any(f.code == "point-in-header" for f in built.findings):
+        raise Undrawn("\n".join(undrawn))
     if not clean:
         return
     ladder.test_no_line_ends_in_the_air(probe)

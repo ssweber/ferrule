@@ -22,7 +22,7 @@ leaves some pins open. It may have none of the other problems.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from itertools import pairwise
 from typing import assert_never
@@ -34,6 +34,7 @@ from ferrule.built import (
     BuiltLines,
     BuiltPartRef,
     BuiltPinAt,
+    BuiltPoint,
     BuiltPointRef,
     BuiltPower,
     BuiltProject,
@@ -43,7 +44,7 @@ from ferrule.built import (
 )
 from ferrule.fonts import text_box
 from ferrule.layout import MarkPlace, Placements, SheetPlan
-from ferrule.rungs import row_ends, supply_output
+from ferrule.rungs import row_ends
 from ferrule.scene import (
     Arc,
     Circle,
@@ -580,12 +581,12 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                 # split goes on, and once where the rest of its block goes on. Either one
                 # can pair with this arrow, but each pairs with one arrow down only.
                 starts = [
-                    (xref.cite(xref.Spot(page.label, f.x, f.y)), f)
+                    (_cite(page.label, f.x, f.y), f)
                     for f in page.marks
                     if f.kind == "from" and f.point == m.point and not _bracketed(page, f)
                 ]
                 under = _refs_near(plan, m.point, m.x, m.y, m.y + NEAR)
-                back = xref.cite(xref.Spot(plan.label, m.x, m.y))
+                back = _cite(plan.label, m.x, m.y)
                 # The arrows that this one's zone names, and that name this one back.
                 pairs = [
                     f
@@ -619,8 +620,7 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                     case BuiltRailRef():
                         return next((p.id for p in built.points if item.name in p.rails), None)
                     case BuiltPartRef():
-                        output = supply_output(item, points)
-                        return output.id if output is not None else None
+                        return _supply_output(item, points)
                 return None
 
             sources = {p for p in map(lead, block.sources) if p is not None}
@@ -754,7 +754,7 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
             if not zones:
                 found.append(f"{what} prints no zone")
                 continue
-            back = xref.cite(xref.Spot(plan.label, f.x, f.y))
+            back = _cite(plan.label, f.x, f.y)
             for zone in zones:
                 page = by_label.get(zone.strip("()").rsplit("-", 2)[0])
                 if page is None:
@@ -764,14 +764,14 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
                     for m in page.marks
                     if m.kind == "down"
                     and m.point == f.point
-                    and xref.cite(xref.Spot(page.label, m.x, m.y)) == zone
+                    and _cite(page.label, m.x, m.y) == zone
                     and back in _refs_near(page, m.point, m.x, m.y, m.y + NEAR)
                 ]
                 names = [
                     m
                     for m in page.marks
                     if m.kind == "to"
-                    and xref.cite(xref.Spot(page.label, m.x, m.y)) == zone
+                    and _cite(page.label, m.x, m.y) == zone
                     and (m.point == f.point or _one_name(page, m, f.point))
                 ]
                 if not downs and not names:
@@ -783,6 +783,37 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
 
 # How far from an arrow the references that belong to it can stand.
 NEAR = 4 * STYLE.arrow + 2 * (STYLE.types["xref"].size + STYLE.text_gap)
+
+
+def _cite(page: str, x: float, y: float, style: Style = STYLE) -> str:
+    """Return the reference that page *page* prints for (x, y), such as "(4.1-B-7)".
+
+    The zones split the page inside the margin into `zone_columns` columns
+    and one row for each letter of `zone_rows`. A place past the last
+    column or row is in that column or row.
+    """
+    m = style.margin
+    col_w = (style.page_width - 2 * m) / style.zone_columns
+    row_h = (style.page_height - 2 * m) / len(style.zone_rows)
+    column = min(max(int((x - m) // col_w), 0), style.zone_columns - 1)
+    row = min(max(int((y - m) // row_h), 0), len(style.zone_rows) - 1)
+    return f"({page}-{style.zone_rows[row]}-{column + 1})"
+
+
+def _supply_output(ref: BuiltPartRef, points: Mapping[str, BuiltPoint]) -> str | None:
+    """Return the id of the point of a named rail that the supply output *ref* starts, or None.
+
+    A supply output has one pin on each line, and its first pin is on a
+    point that a rail names. A part with a pin on each side of a line, such
+    as a fuse fed from a rail, starts no rail.
+    """
+    first = ref.pins[0] if ref.pins else ()
+    if len(first) != 1 or first[0].point is None:
+        return None
+    point = points.get(first[0].point)
+    if point is None or point.origin != "rail" or not point.name:
+        return None
+    return point.id
 
 
 def _refs_near(plan: SheetPlan, point: str | None, x: float, low: float, high: float) -> list[str]:
@@ -1111,6 +1142,26 @@ def _pin_places(built: BuiltProject, plan: SheetPlan) -> dict[str, list[Place]]:
             name = names.get((p.name, p.line))
             if name is not None:
                 found.setdefault(name, []).append((p.x, p.y))
+    return found
+
+
+def _return_places(built: BuiltProject, plan: SheetPlan) -> dict[str, list[Place]]:
+    """Return where *plan* draws each Return pin that a stub to a return's name stands for.
+
+    The stub starts at the Return pins that no part of the device holds
+    (decisions #175).
+    """
+    found: dict[str, list[Place]] = {}
+    for part in plan.parts:
+        if not part.ret:
+            continue
+        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+        ret = symbols.place(sym, part.x, part.ys[0]).pin("return", 0)
+        if ret is None:
+            continue
+        device = next(d for d in built.devices if d.tag == part.ref.device)
+        for pin in device.returns:
+            found.setdefault(f"{device.tag}:{pin}", []).append((ret.x, ret.y))
     return found
 
 
@@ -1628,3 +1679,500 @@ def figure_overlaps(scene: Scene, plan: SheetPlan, style: Style = STYLE) -> list
                     f"{shape} reaches into the figure of {figure.device} on sheet {plan.label}"
                 )
     return found
+
+
+# ── Every wire of the build is drawn ──────────────────────────────────
+
+# A name stands this far at most from the line end, the arrow or the mark that it names.
+NAME_REACH = 16.0
+NAME_DROP = 5.0
+
+
+def _name_words(text: str) -> list[str]:
+    """Return the name that a printed label gives its point, such as ["HORN"] for "HORN 16".
+
+    The zones in brackets name places, not points. In "PWS1 / 24vdc" the
+    part before the slash names the supply, and only "24vdc" names the point.
+    A wire number after a name repeats the number of the point. It joins
+    nothing, so that a label at an arrow does not join every line of the
+    point that prints the same number.
+    """
+    bare = re.sub(r"\([^)]*\)", "", text)
+    return bare.rsplit(" / ", 1)[-1].split()[:1]
+
+
+class _Joins:
+    """Sets of drawn things that join, kept as a forest of parents.
+
+    A screw joins no set. `screws` lists the drawn things that each screw
+    touches, so that a path through a screw can count only at the ends of
+    one wire.
+    """
+
+    def __init__(self) -> None:
+        self.parent: dict[object, object] = {}
+        self.screws: dict[str, set[object]] = {}
+
+    def land(self, pin: str, node: object | None = None) -> None:
+        """Record that a page draws *pin*, and that it touches *node* when one is given."""
+        touched = self.screws.setdefault(pin, set())
+        if node is not None:
+            self.add(node)
+            touched.add(node)
+
+    def add(self, node: object) -> None:
+        self.parent.setdefault(node, node)
+
+    def find(self, node: object) -> object:
+        self.add(node)
+        while self.parent[node] != node:
+            self.parent[node] = self.parent[self.parent[node]]
+            node = self.parent[node]
+        return node
+
+    def join(self, a: object, b: object) -> None:
+        self.parent[self.find(a)] = self.find(b)
+
+
+def _rows_and_blocks(item: object) -> list[BuiltRow | BuiltPower]:
+    """Return every row and block in *item*, at any depth."""
+    found: list[BuiltRow | BuiltPower] = []
+    if isinstance(item, BuiltRow | BuiltPower):
+        found.append(item)
+    if isinstance(item, tuple | list):
+        return [one for each in item for one in _rows_and_blocks(each)]
+    if is_dataclass(item) and not isinstance(item, type):
+        found += [one for f in fields(item) for one in _rows_and_blocks(getattr(item, f.name))]
+    return found
+
+
+def _block_sources(built: BuiltProject) -> list[BuiltPinAt]:
+    """Return the first pin of each line of each part that a block starts from or returns to."""
+
+    def walk(item: object) -> list[BuiltPinAt]:
+        found: list[BuiltPinAt] = []
+        if isinstance(item, BuiltPower):
+            for ref in _part_refs((item.sources, item.ret)):
+                found += [line[0] for line in ref.pins if line]
+        if isinstance(item, tuple | list):
+            return [pin for one in item for pin in walk(one)]
+        if is_dataclass(item) and not isinstance(item, type):
+            found += [pin for f in fields(item) for pin in walk(getattr(item, f.name))]
+        return found
+
+    return walk(built.sheets)
+
+
+def undrawn_wires(
+    built: BuiltProject,
+    placements: Placements,
+    scenes: Mapping[str, Scene] | None = None,
+    style: Style = STYLE,
+) -> list[str]:
+    """Return a line for each wire of *built* that no drawn path joins from one end to the other.
+
+    The check reads the drawing as a reader does. It joins the drawn things
+    below into sets, and a wire is drawn when both of its ends are in one
+    set:
+
+    - Two lines of a page join where an end of one lies on the other.
+    - A screw touches each line that passes over a place where a page
+      draws it. The places of a part's pins come from its symbol, and the
+      pin of each place from the build. An earth stub touches the pins that
+      the sheet prints beside it. A terminal of a figure touches its stubs.
+      Every drawing of one screw, on any page, is one screw. A path may
+      pass through the screws at the two ends of the wire, and through no
+      other screw.
+    - A printed name joins every drawing of the same name, on any page,
+      where the name stands for a line that leaves the drawing: the name of
+      a rail over the top of an upright line, a name beside an arrow or a
+      mark at the end of a line, a name in a header, and a name at the end
+      of a stub of a figure. Only the first word of a name counts. A wire
+      number joins nothing. An earth mark with no name is the name of the
+      project's earth rail, when the project has one.
+    - A name such as "R1 / P" touches the pin of R1 on the point P that a
+      block starts from. "T1 / 24vac-A" also joins the name 24vac-A, when
+      the build has a wire from that pin of T1 to the name. When blocks
+      start from two pins of the device on the point, the name touches
+      neither.
+
+    A wire's ends are its pins, terminals or rails, or for a wire of a chain
+    the ends that the rows draw it between (decisions #112). A rail's end is
+    its name. The check never reads the point or the wire that the layout
+    gives a line, a mark, a label or a group. It reads the pin that the
+    group of a figure's terminal names, and the part that the layout puts at
+    each place. It skips a wire that a row of a block that the layout set
+    aside asks for. It skips a wire with an end that no page draws too, when
+    a wire of a block set aside has that end, because the outline stands for
+    the parts of the block.
+    """
+    if scenes is None:
+        from ferrule.ladder import draw_sheet
+
+        scenes = {plan.label: draw_sheet(built, plan, style) for plan in placements.sheets}
+    joins = _Joins()
+    earths = [rail.name for rail in built.rails if rail.earth]
+    points = {p.id: p for p in built.points}
+    sources = _block_sources(built)
+    wires = {wire.id: wire for wire in built.wires}
+    stack = style.types["xref"].size + style.text_gap
+    rail_gaps = (style.label_gap, style.label_gap + 2 * style.arrow + stack)
+    # The lines that touch, and nothing else: no name and no screw joins them.
+    shapes = _Joins()
+    # The wire number over each line. For each name in a header: its text, the number that its
+    # branch prints, and the lines under it.
+    numbered: list[tuple[str, object]] = []
+    heads: list[tuple[str, str, list[object]]] = []
+    # The lines under each name that stands for a rail and completes only a wire to the rail.
+    rail_ends: dict[str, set[object]] = {}
+    for plan in placements.sheets:
+        lines = [line.points for line in plan.wires]
+        nodes: list[object] = [("line", plan.label, i) for i in range(len(lines))]
+        for node in nodes:
+            joins.add(node)
+        for i in range(len(lines)):
+            for j in range(i + 1, len(lines)):
+                if _touches(lines[i], lines[j]):
+                    joins.join(nodes[i], nodes[j])
+                    shapes.join(nodes[i], nodes[j])
+
+        pieces = list(zip(nodes, lines, strict=True))
+
+        def over(place: Place, pieces: list[tuple[object, tuple[Place, ...]]] = pieces) -> list:
+            """Return the lines of the page that pass over *place*."""
+            return [
+                node
+                for node, line in pieces
+                if any(on_straight(place, a, b) for a, b in pairwise(line))
+                or (len(line) == 1 and line[0] == place)
+            ]
+
+        def ending(place: Place, pieces: list[tuple[object, tuple[Place, ...]]] = pieces) -> list:
+            """Return the lines of the page that end at *place*."""
+            return [
+                node
+                for node, line in pieces
+                if any(
+                    abs(t[0] - place[0]) < EPS and abs(t[1] - place[1]) < EPS
+                    for t in (line[0], line[-1])
+                )
+            ]
+
+        returns = _return_places(built, plan)
+        for pin, places in [*_pin_places(built, plan).items(), *returns.items()]:
+            joins.land(pin)
+            for place in places:
+                for node in over(place):
+                    joins.land(pin, node)
+        scene = scenes[plan.label]
+        texts = [
+            shape
+            for item in scene.items
+            if not isinstance(item, Group) or item.classes not in (("border",), ("figure",))
+            for shape in (_shapes(item) if isinstance(item, Group) else [item])
+            if isinstance(shape, Text)
+        ]
+        for part in plan.parts:
+            if not part.earth:
+                continue
+            sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
+            earth = symbols.place(sym, part.x, part.ys[0]).pin("earth", 0)
+            assert earth is not None
+            # The pins that the stub stands for are printed left of it, just under the symbol.
+            printed = [
+                text
+                for text in texts
+                if text.role == "pin"
+                and text.anchor == "end"
+                and 0 < earth.x - text.x <= NAME_DROP
+                and 0 < text.y - earth.y <= NAME_REACH
+            ]
+            for text in printed[:1]:
+                for name in text.text.split(", "):
+                    joins.land(f"{part.ref.device}:{name}")
+                    for node in over((earth.x, earth.y)):
+                        joins.land(f"{part.ref.device}:{name}", node)
+        marks = [m for m in plan.marks if m.kind != "dot"]
+        for m in marks:
+            if m.kind == "earth" and len(earths) == 1:
+                for node in ending((m.x, m.y)):
+                    joins.join(("name", earths[0]), node)
+
+        def under(text: Text, pieces: list[tuple[object, tuple[Place, ...]]] = pieces) -> list:
+            """Return the lines of the page with a level run just under *text*."""
+            return [
+                node
+                for node, line in pieces
+                if any(
+                    abs(a[1] - b[1]) < EPS
+                    and 0 < a[1] - text.y <= NAME_DROP
+                    and min(a[0], b[0]) - EPS <= text.x <= max(a[0], b[0]) + EPS
+                    for a, b in pairwise(line)
+                )
+            ]
+
+        for text in texts:
+            if text.role == "tag":
+                _join_bracket(joins, plan, text, ending, style)
+            if text.role not in ("rail", "number"):
+                continue
+            words = _name_words(text.text)
+            if text.role == "number" and text.anchor == "middle":
+                # A wire number, centred over its line, joins only through a branch that starts
+                # from a name. See below.
+                numbered += [(text.text, node) for node in under(text)]
+                continue
+            if text.role == "number":
+                # A name in a header stands just over its level line. The branch prints the
+                # number of the name's point next along that line.
+                named = under(text)
+                rail_only = False
+                after = [
+                    other
+                    for other in texts
+                    if other.role == "number"
+                    and other.anchor == "middle"
+                    and abs(other.y - text.y) < EPS
+                    and other.x > text.x
+                ]
+                if after:
+                    number = min(after, key=lambda other: other.x).text
+                    heads.append((words[0] if words else text.text, number, named))
+            elif text.anchor == "middle" and (stub := _stub_over(marks, text)) is not None:
+                # The name of a return stands centred under the stub from its Return pin.
+                named = ending(stub)
+                rail_only = True
+            elif text.anchor == "middle":
+                # The name of a rail stands `label_gap` over the top end of the rail's upright
+                # line, or over the arrow at that end and the line of references under it.
+                tops = {
+                    gap: [
+                        node
+                        for node, line in zip(nodes, lines, strict=True)
+                        if abs(line[0][0] - line[-1][0]) < EPS
+                        and abs(min(line[0], line[-1], key=lambda q: q[1])[0] - text.x) < EPS
+                        and abs(min(line[0][1], line[-1][1]) - text.y - gap) < EPS
+                    ]
+                    for gap in rail_gaps
+                }
+                named = [node for found in tops.values() for node in found]
+                rail_only = not tops[rail_gaps[1]]
+            else:
+                # A name beside an arrow or a mark at the end of a line stands right of it.
+                near = [
+                    (text.x - m.x, m)
+                    for m in marks
+                    if 0 <= text.x - m.x <= NAME_REACH and abs(text.y - m.y) <= NAME_DROP
+                ]
+                mark = min(near, key=lambda pair: pair[0])[1] if near else None
+                named = ending((mark.x, mark.y)) if mark is not None else []
+                rail_only = mark is not None and mark.kind not in ("from", "to", "down")
+            device, slash, _ = text.text.partition(" / ")
+            if not slash and rail_only:
+                # The name of a rail at the top of the rail, at the end of a return or under a
+                # stub stands for the rail. It completes only a wire with the rail as one end, so
+                # that two lines under copies of the name never join each other through it.
+                for word in words:
+                    rail_ends.setdefault(word, set()).update(named)
+                continue
+            if not slash:
+                # A name at an arrow stands for the line that goes on at the arrow with that name.
+                for node in named:
+                    for word in words:
+                        joins.join(("name", word), node)
+                continue
+            # "R1 / P" names the pin of R1 on the point P that a block starts from, and the lines
+            # under it start at that pin. "T1 / 24vac-A" names the supply output of T1 too, and
+            # the wire from that output to the name 24vac-A. The build says which pin that is. When
+            # blocks start from two pins of the device on that point, such as two terminals of a
+            # bank, the name says neither.
+            starts = {
+                source.pin: source
+                for source in sources
+                if source.point in points
+                and source.pin.startswith(f"{device}:")
+                and any(
+                    word == points[source.point].name or word in points[source.point].rails
+                    for word in words
+                )
+            }
+            for source in starts.values() if len(starts) == 1 else ():
+                for node in named:
+                    joins.land(source.pin, node)
+                    output = wires.get(source.wire) if source.wire is not None else None
+                    if output is not None and output.start == source.pin and output.end in words:
+                        joins.join(("name", output.end), node)
+        _join_figures(joins, scene, plan.label, earths)
+    # A branch that starts from a name in a header, such as an Or branch from X2, prints the
+    # name and the wire number of the point. The sheet prints the name nowhere else, so the
+    # reader finds the point by its number. Each such name gives its own branch a hub, as a
+    # screw is: the branch is the lines that touch the line under the name, and no name joins
+    # them. A wire with one end on the branch may cross the hub to any line with the number.
+    # A wire may also go in at one name of a branch and out at a name of another text on the
+    # same branch, such as X2 and X3 of `Or(X2, X3)`. It never goes in and out at one name, or
+    # at two names of one text, so the lines with a number never join each other through a
+    # hub. Other wire numbers join nothing, because a wire number names a point and not a line.
+    numbered_lines: dict[str, set[object]] = {}
+    for number, node in numbered:
+        numbered_lines.setdefault(number, set()).add(shapes.find(node))
+    # Each hub: the branch, the text of its name, and the lines with its number.
+    hubs = [
+        (branch, text, numbered_lines.get(number, set()))
+        for text, number, named in heads
+        for branch in {shapes.find(node) for node in named}
+    ]
+
+    def crosses(a: set[object], b: set[object]) -> bool:
+        """Say whether a wire whose ends touch the branches *a* and *b* crosses a hub."""
+        for branch, text, lines in hubs:
+            if (branch in a and b & lines) or (branch in b and a & lines):
+                return True
+            for other, other_text, other_lines in hubs:
+                if other == branch and other_text != text and a & lines and b & other_lines:
+                    return True
+        return False
+
+    # A block that the layout set aside is drawn as an outline, with none of its wires. The
+    # outline stands for the ends of those wires and for the pins of the parts in it.
+    asides = [aside for plan in placements.sheets for aside in plan.asides]
+    hidden = {
+        end
+        for wire in built.wires
+        if any(a.file == wire.file and a.line <= wire.line <= a.last for a in asides)
+        for end in (wire.drawn or (wire.start, wire.end))
+    }
+    # The points that a row of such a block names with `as`. The outline stands for the path
+    # through the row to the name.
+    named: set[str] = set()
+    outlined: set[str] = set()
+    for item in _rows_and_blocks(built.sheets):
+        if any(a.file == item.file and a.line <= item.line <= a.last for a in asides):
+            outlined |= {pin.pin for ref in _part_refs(item) for line in ref.pins for pin in line}
+            if isinstance(item, BuiltRow):
+                named |= {point for ref in item.points for point in ref.points if point}
+    found: list[str] = []
+    for wire in built.wires:
+        if any(a.file == wire.file and a.line <= wire.line <= a.last for a in asides):
+            continue
+        ends = wire.drawn or (wire.start, wire.end)
+        # A path may pass through the screws at the wire's own ends, and through no other screw.
+        # A wire of a ring of wires therefore needs a line of its own.
+        sets = []
+        for end in ends:
+            touched = set(joins.screws.get(end, ()))
+            if ("name", end) in joins.parent:
+                touched.add(("name", end))
+            touched |= rail_ends.get(end, set())
+            sets.append({joins.find(n) for n in touched})
+        drawn = [
+            end in joins.screws or ("name", end) in joins.parent or end in rail_ends for end in ends
+        ]
+        if not all(drawn):
+            missing = [end for end, seen in zip(ends, drawn, strict=True) if not seen]
+            # A wire to a pin of a part in an outline belongs to the block set aside. The rail
+            # at its other end may have no other row to draw it.
+            if all(end in hidden for end in missing) or any(end in outlined for end in ends):
+                continue
+            found.append(f"{wire.id}: no page draws {' or '.join(missing)}")
+        elif (
+            not sets[0] & sets[1]
+            and not crosses(*({shapes.find(n) for n in joins.screws.get(end, ())} for end in ends))
+            and wire.point not in named
+        ):
+            found.append(f"{wire.id}: no drawn path joins {ends[0]} to {ends[1]}")
+    return found
+
+
+def _stub_over(marks: list[MarkPlace], text: Text) -> Place | None:
+    """Return the end of the stub from a Return pin that *text* stands centred under, if any."""
+    for m in marks:
+        if m.kind == "stub" and abs(m.x - text.x) < EPS and 0 < text.y - m.y <= NAME_REACH:
+            return (m.x, m.y)
+    return None
+
+
+def _join_bracket(
+    joins: _Joins,
+    plan: SheetPlan,
+    text: Text,
+    ending: Callable[[Place], list],
+    style: Style = STYLE,
+) -> None:
+    """Join the lines at the arrows under a bracket with the name of several points beside it.
+
+    A bracket right of the arrows at the ends of a row's lines has its name
+    right of it. The first arrow from the top is the name's first point. A
+    bar over the arrows at the tops of rails has its name over it. The
+    first arrow from the left is the name's first point. Each line joins
+    the point of the name in the same place on every page.
+    """
+    reach = 2 * style.arrow + style.label_gap + EPS
+    for bracket in plan.brackets:
+        xs = [p[0] for p in bracket.points]
+        ys = [p[1] for p in bracket.points]
+        if len(bracket.points) == 2:
+            # A bar over the arrows onto rails, with the name centred over it.
+            if abs(text.x - (min(xs) + max(xs)) / 2) > EPS or not 0 < ys[0] - text.y <= reach:
+                continue
+            arrows = sorted(
+                (m.x, m.y)
+                for m in plan.marks
+                if m.kind == "from" and min(xs) <= m.x <= max(xs) and 0 < m.y - ys[0] <= reach
+            )
+        else:
+            # A bracket right of the arrows at the ends of lines, with the name right of it.
+            if text.anchor != "start" or not 0 < text.x - max(xs) <= reach:
+                continue
+            if not min(ys) <= text.y <= max(ys) + style.types["tag"].size:
+                continue
+            arrows = sorted(
+                (
+                    (m.x, m.y)
+                    for m in plan.marks
+                    if m.kind == "to" and min(ys) <= m.y <= max(ys) and 0 < min(xs) - m.x <= reach
+                ),
+                key=lambda p: p[1],
+            )
+        for k, arrow in enumerate(arrows):
+            for node in ending(arrow):
+                joins.join(("name", text.text, k), node)
+        return
+
+
+def _join_figures(joins: _Joins, scene: Scene, page: str, earths: list[str]) -> None:
+    """Join each terminal of each figure in *scene* to its stubs, and each stub to its name.
+
+    The name of a stub stands just past its far end. An earth mark at the far
+    end is the name of the project's earth rail.
+    """
+    for k, item in enumerate(scene.items):
+        if not isinstance(item, Group) or item.classes != ("figure",):
+            continue
+        texts = [t for t in item.items if isinstance(t, Text) and t.role == "number"]
+        for child in item.items:
+            if not isinstance(child, Group) or child.classes != ("pin",):
+                continue
+            screw = dict(child.data)["pin"]
+            joins.land(screw)
+            shapes = _shapes(child)
+            (circle,) = [s for s in shapes if isinstance(s, Circle)]
+            for n, stub in enumerate(s for s in shapes if isinstance(s, Line) and s.role == "line"):
+                node = ("stub", page, k, child.data, n)
+                joins.land(screw, node)
+                near = (stub.x1, stub.y1), (stub.x2, stub.y2)
+                far = max(near, key=lambda p: abs(p[0] - circle.cx) + abs(p[1] - circle.cy))
+                for text in texts:
+                    # A name stands beside the end of a level stub, and under or over the end
+                    # of an upright one.
+                    drop = NAME_REACH if text.anchor == "middle" else NAME_DROP
+                    if abs(text.x - far[0]) <= NAME_DROP and abs(text.y - far[1]) <= drop:
+                        for word in _name_words(text.text):
+                            joins.join(("name", word), node)
+                marked = any(
+                    isinstance(s, Line)
+                    and s.role != "line"
+                    and on_straight(far, (s.x1, s.y1), (s.x2, s.y2))
+                    for s in shapes
+                )
+                if marked and len(earths) == 1:
+                    joins.join(("name", earths[0]), node)
