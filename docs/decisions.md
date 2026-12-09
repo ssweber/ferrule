@@ -1,22 +1,22 @@
 # Decisions
 
-What is decided or built now, by topic. A rule marked "(not built)" is decided but not yet in the code. Numbered entries, and what each replaced, are in [decisions-history.md](decisions-history.md).
+What is decided or built now, by topic. A rule marked "(not built)" is decided but not yet in the code. The numbered entries that code and docs cite, with what each rejected and why, are in [decisions-history.md](decisions-history.md).
 
-Tags: [engine] holds for every style, [style] is a default that is to become a setting, [dsl] is the language, [process] is how we work.
+Tags: [engine] holds for every style. [style] is a drawing choice that is to become a setting of a style preset, and the word after the colon names that setting. Only `border` is a setting today. The two presets in code, `us` and `iec`, differ only in it (#180). [dsl] is the language, and [process] is how we work.
 
 ## T1 Principles and scope
 
 - A drawing is a Python file of `with` blocks that reads like the drawing. [dsl]
 - Every pin is connected by a row or a declaration, and the build never guesses one. [engine]
 - Running the file only records, and the build resolves everything from the complete set. [engine]
-- Every mistake is a finding with its `file:line` and a hint. Only a Python error stops a run (#163, not built for unknown labels). [engine]
+- Every mistake is to be a finding with its `file:line` and a hint, and only a Python error is to stop a run (#163, not built). Today some mistakes stop the run before the build: an unknown part, pin, screw label, terminal or core, an option value that the type does not allow, a bank name that Python cannot use, a device or strip declared outside a Location block, and a `wire` outside a `power`. The run then prints one finding for the mistake and writes nothing. [engine]
 - No check names a maker's part. [engine]
 - Calculations return facts and Options, and an agent picks (not built). [engine]
 - Panel layout and routing are out of scope. [process]
 
 ## T2 DSL words and grammar
 
-- The language has thirteen words, and a new one needs Sam's agreement. [dsl]
+- The language has thirteen words. A new word needs Sam's agreement and a rule in design §3. `.via()` (#169) is to be the fourteenth when it is built. [dsl]
 - A row is `with wire(...)`, listing the parts that current passes through, in order. [dsl]
 - `power()` starts a circuit and never starts mid-row. [dsl]
 - `as NAME` names a point that a later `power(NAME)` continues from. [dsl]
@@ -33,7 +33,9 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A sheet is layout only. [dsl]
 - Sheet 1 is the cover, and a stated `number=` anchors the sheets after it. [engine]
 - `show=` places a block device, or it goes on its first sheet of use. [dsl]
-- Package settings live in `Project(...)`, never in the lock. [dsl]
+- The numbering format is set in `Project(...)` (#73). The title-block data is to be set there too (#73, not built). [dsl]
+- The style preset is to be set in pyproject.toml or ferrule.toml (#173, not built). [dsl]
+- The lock holds no setting. [engine]
 - Every device and strip is declared inside a Location block, and a cable outside one. [dsl]
 
 ## T4 Devices, parts and pins
@@ -66,20 +68,21 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - The lock holds numbers, terminal picks, chains and hand-set gauges, and the build only adds to it (#177). [engine]
 - The build follows a locked chain, or chains by the rows and warns `lock-chain` (#177). [engine]
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
+- `ferrule build` writes nothing when a mistake stops the run before the build (T1). [engine]
 
 ## T8 Returns
 
 - `ret=` names the return that a block's loads land on. [dsl]
 - `ret=` also lands the Return pins that no part of a device holds, such as BU of a prox, when a row passes through the device (#175). [engine]
-- A Return pin that no part holds draws as a stub to the name of its point, off the signal path (#175). [style]
+- A Return pin that no part holds draws as a stub under its symbol, off the signal path. The stub ends at the screws that its wires land on and the name of its point (#175, #179). [style]
 - Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
 - A rail's name gives a strip's terminal or a cable's core, such as `TB-8 / N1`, when each line on the page that lands on that strip or cable lands on that one screw. Otherwise it gives the tag alone, such as `TB / P`. It gives a device's pin only when the device has several screws on the point (#179). [style]
 
 ## T9 Earth, supplies and bonds
 
-- The earth rail is declared, and only earth and shield pins land on it. [engine]
+- The earth rail is declared. Earth pins land only on it. Shield pins and supply outputs may land on it too (#74). [engine]
 - A supply output pinned to earth is a bond, not a short. [engine]
-- Two sources on one point are an error, except shared DC minus outputs. [engine]
+- Two sources on one point are an error, except shared DC minus outputs and the screws of one output that the supply joins inside (#111). [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage. [dsl]
 - A load with the same supply on every pin is `same-supply`. [engine]
 - A Supply pin is never connected unless a row or a `.pin()` connects it (#175). [engine]
@@ -87,9 +90,9 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 ## T10 Strips and terminals
 
 - A terminal is in a circuit only if a row names it. [dsl]
-- A terminal takes the number of wires that its rating or `wires=` allows. More is a warning (#168, not built). [engine]
+- A terminal takes the number of wires that `wires=` allows, two by default. Taking the number from a strip part's rating is not built (#168). More wires than that is to be a warning (#168, not built). Today it is the error `terminal-full`. [engine]
 - Different circuits on one terminal are `rows-joined`. [engine]
-- The build picks terminals left to right in source order. [engine]
+- The build picks terminals left to right in source order. Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal with one side empty on purpose. [dsl]
 - PLC I/O lands on ZIPLink modules (#29, not built). [process]
 - A breakout such as a ZIPLink is written with `.via()` (#169, not built). [dsl]
@@ -119,7 +122,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - Layout derives from the rows, never from coordinates. [engine]
 - A sheet is a scene of plain shapes, and symbols are keyed by `symbol=`. [engine]
 - The layout draws a line only where the build joins both ends. [engine]
-- A block that would draw a short is set aside, and the rest draws. [engine]
+- A block that the layout cannot draw is set aside, and the rest draws. The error is `block-not-drawn` for a bug in the layout, `row-not-drawn` for a row taller than a sheet, and `block-too-tall` for a block whose sources and first load are taller than a sheet (#154, #156). [engine]
 - Page breaks are decided from heights alone. [engine]
 - A block device's figure comes from the side lists of its type. [engine]
 - A pin of a block device that several rows on a page reach is drawn once (#175). [engine]
@@ -128,13 +131,14 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 
 - Drawing styles are settings applied at emission (#159). [style]
 - Styles follow existing conventions, never new ones (#171). [process]
-- `ferrule init` writes the style preset into pyproject.toml or ferrule.toml. With no preset, the build draws `us` and says so (#173 and #180, not built). [engine]
+- A build with no style preset draws `us` (#180). [engine]
+- `ferrule init` is to ask a few questions, preview each style in the terminal and write the preset into pyproject.toml or ferrule.toml. A build with no preset is to say that it drew `us` (#173, not built). [engine]
 - Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record, and the layout places every line a whole number of units below the top rail and right of the left rail (#176). The figure of a device drawn as a block is on the same grid, and its sizes are counts of the same record (#178). Only the ANSI unit and the normal density are built. [engine]
 - Where two lines cross, one rule says which hops, on rows and on the jumpers of a figure. A rail never hops (#176). [engine]
-- Two presets in code (#60, #180). `us`, the default, prints the zones and numbers the lines beside the left rail, and a reference names a line, `(6-06)`. `iec` prints the zones alone, and a reference names a zone, `(6-B-3)`. No place on a sheet depends on the preset. [style: border]
-- Coil cross-references under the coil. [style: cross_reference]
+- Two presets are in code. `us` prints the zones and numbers the lines beside the left rail, and a reference names a line, `(6-06)`. `iec` prints the zones alone, and a reference names a zone, `(6-B-3)`. No place on a sheet depends on the preset (#180). [style: border]
+- Coil cross-references under the coil (#60, #155). [style: cross_reference]
 - Horizontal rungs, L1 L2 L3 from the left. [style: orientation]
-- "Sheet n", and "Sheet 4.1" for an extra page (#156). [style: sheet_label]
+- "Sheet n", with no "of N" (#132), and "Sheet 4.1" for an extra page (#156, #172). [style: sheet_label]
 - The build warns for each extra page, naming the row to split at (#172, not built). [engine]
 - ANSI B sheets, landscape. [style: sheet]
 - ANSI symbols on a grid of 0.1 inch (#176). [style: symbols]
@@ -149,10 +153,10 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A new decision takes the next history number and is folded in here. [process]
 - Tumbler is the answer key; ask Sam about shop practice. [process]
 - Milestone 6 follows design §5, "Milestone 6 plan". [process]
+- The test oracle checks the drawings without calling layout code (#167, not built). [process]
 
 ## Open questions for Sam
 
-- What are the pin labels of a fuse?
 - How does a row pick a selector's contact by its label (#170)?
 - How is `.via()` written (#169)?
 - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
