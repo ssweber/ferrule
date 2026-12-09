@@ -1198,6 +1198,12 @@ class _Walk:
             # lines also drop to arrows below its body, as a last body item would.
             tracks = self._band("row", len(feeds))
             self._off_page(row, [self._drop(f, t) for f, t in zip(feeds, tracks, strict=True)])
+        for e in ends:
+            if e.pending and (e.anchor, e.track) not in self.leaving:
+                # No line goes on from this end, because the body is a block that does not
+                # start from it. The runs that wait for the wire of the next pin end with no
+                # wire.
+                self._leave(e)
 
     def _parts_go_on(self, power: BuiltPower, feeds: list[_End]) -> list[_End]:
         """Return each line of *power* that goes on in a block that a page break made.
@@ -1514,10 +1520,11 @@ class _Walk:
                     continue
                 wire = joins[k] if k < len(joins) else None
                 met = self.drawn.get(wire) if wire is not None else None
-                if met is not None and e.anchor not in met and LaneOf(net) not in met:
+                if met is not None and e.anchor not in met:
                     # The build names this wire at a place that the sheet has drawn, such
-                    # as the pin of a terminal that stands between one point and itself.
-                    # The stub touches no end of what is drawn, so it shows only its point.
+                    # as the pin of a terminal that stands between one point and itself, or
+                    # the stub of an earlier branch of this join, on another track. The
+                    # stub touches no end of what is drawn, so it shows only its point.
                     wire = None
                 elif met is None and wire in self.before:
                     # An earlier page of the same sheet draws the wire at another join. This

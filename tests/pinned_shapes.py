@@ -1441,7 +1441,7 @@ with Sheet("S"):
                     load(MTR2)
     with power(Z1): load(MTR1)
 """,
-    "an arrow down pairs with a rail under the bracket of a name, Hypothesis": """\
+    "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
@@ -1785,5 +1785,82 @@ with Sheet("S"):
         with wire(Or(X1, X1)):
             with wire(Or(X1, And(Or(X2, X1, X3), Or(X2, X1)))) as Z1: ...
     with power(Z1, ret=N1): load(R5)
+""",
+    "a rail chains past a page that starts it only under a bracket, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    MTR6 = Motor("MTR6").pin(Earth, PE)
+    MTR7 = Motor("MTR7").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(TB[1, 2, 3]) as Z1:
+            with wire(T1):
+                load(MTR1)
+            with wire(Or(T1, And(CB2, CB3))):
+                with wire(CB4) as Z2: ...
+                load(MTR3)
+                with wire(Or(And(T1, Or(And(T1, CB5), T1, T1)), And(T1, CB6))) as Z3: ...
+        load(MTR6)
+    with power(L1, L2, L3):
+        load(MTR7)
+    with power(Z2): load(MTR2)
+    with power(Z3): load(MTR4)
+    with power(Z1): load(MTR5)
+""",
+    "a rail that cites the first arrow of a name of three points, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1", "Rotate").pin(Earth, PE)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    CB6 = Breaker("CB6", poles=3)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    MTR6 = Motor("MTR6").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB4) as T2: ...
+    with power(T1):
+        load(MTR1)
+    with power(T1):
+        with wire(Or(And(CB2, CB3), T1)):
+            with wire(Or(T2, And(CB5, Or(T1, T1)), T1)):
+                load(MTR2)
+                load(MTR3)
+                load(MTR4)
+            with wire(CB6):
+                load(MTR5)
+                load(MTR6)
 """,
 }
