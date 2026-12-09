@@ -452,12 +452,14 @@ class BuiltPin:
     connects. A screw label that another `.pin()` puts elsewhere is left
     out. `target` is the point that the entry names. It is None when the
     entry names something that is not a point. A finding reports that.
-    `jumpered` is True for `jumpered=True`.
+    It is an "and" `BuiltBranches` for an odd return, such as
+    `.pin("X2", And(~K1, DC_0V))`: the contacts, then the point after them
+    (decisions #166). `jumpered` is True for `jumpered=True`.
     """
 
     what: str
     pins: tuple[str, ...]
-    target: BuiltRailRef | BuiltPointRef | BuiltPartRef | None
+    target: BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBranches | None
     jumpered: bool
     file: str
     line: int
@@ -577,6 +579,10 @@ class BuiltDevice:
     family that the type lists is moved too, so a contactor's coil moves the
     contact of its aux block. It is empty on a device
     whose type does not say which part moves which (decisions #155).
+
+    `returns` lists the Return pins that no part of the device holds, such
+    as BU of a 3-wire prox. A row through one of its parts lands them on
+    the row's `ret=`, and the sheet draws them as a stub (decisions #175).
     """
 
     tag: str
@@ -596,6 +602,7 @@ class BuiltDevice:
     pinned: tuple[BuiltPin, ...] = ()
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
+    returns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

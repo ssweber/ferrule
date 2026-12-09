@@ -319,9 +319,10 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         [],
     ),
     # A missed mistake, if the sensor is PNP. The type does not say which it is.
+    # ret= lands the sensor's BU on P too, and its .pin() puts BU on N1 (decisions #175).
     "sensor in the row of the load": (
         panel(f"{PRS1}\n{R1}", "with power(P, ret=P):\n    with wire(PRS1): load(R1)"),
-        [],
+        ["pin-two-points"],
     ),
     "lamp with one pin": (
         types(

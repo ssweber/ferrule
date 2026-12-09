@@ -179,8 +179,27 @@ def problems(built: BuiltProject, plan: SheetPlan) -> list[tuple[str, str]]:
                 for point in on:
                     truth.setdefault(group(i), set()).add(point)
                     where.setdefault(group(i), set()).add(f"{pins[0]} on {point}")
+        if part.ret:
+            # The stub to the name of a return starts at the Return pins that no part of the
+            # device holds. The build says which point they are on (decisions #175).
+            ret = placed.pin("return", 0)
+            assert ret is not None
+            device = next(d for d in built.devices if d.tag == part.ref.device)
+            first = f"{device.tag}:{device.returns[0]}"
+            on = [p.id for p in built.points if first in p.pins]
+            hit = [
+                i
+                for i in range(len(lines))
+                if any(on_straight((ret.x, ret.y), a, b) for a, b in straights[i])
+            ]
+            if not hit or not on:
+                found.append(("loose", f"no line touches the return pin of {part.name}"))
+            for i in hit:
+                for point in on:
+                    truth.setdefault(group(i), set()).add(point)
+                    where.setdefault(group(i), set()).add(f"{first} on {point}")
         for p in placed.pins:
-            if p.name == "earth" and part.earth:
+            if (p.name == "earth" and part.earth) or (p.name == "return" and part.ret):
                 continue
             pin = f"{part.name} {p.name} {p.line}"
             point, wired = known.get((p.name, p.line), (None, False))

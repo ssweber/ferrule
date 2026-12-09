@@ -45,6 +45,7 @@ from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
+from ferrule.parts import lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject
 from ferrule.protection import (
     Protection,
@@ -193,6 +194,7 @@ def built_project(model: Model) -> BuiltProject:
                 leads=dict(rec.leads),
                 pinned=drawing.pins(rec),
                 moves=dict(rec.moves),
+                returns=lone_returns(rec.parts, rec.pins),
             )
         )
     rails = [

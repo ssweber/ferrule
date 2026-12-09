@@ -53,7 +53,7 @@ from ferrule.scene import (
 from ferrule.style import STYLE, Style, SymbolSizes
 
 Side = Literal["left", "right", "top", "bottom"]
-PinName = Literal["in", "out", "earth"]
+PinName = Literal["in", "out", "earth", "return"]
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,9 @@ class Pin:
     is the side of the symbol that the pin is on. The wire leaves the pin
     away from the symbol, on that side. Pin "earth" is on the bottom, on
     line 0. No row's line meets it. The stub to an earth mark leaves it
-    when the device has an earth pin on an earth rail.
+    when the device has an earth pin on an earth rail. Pin "return" is on
+    the bottom of a sensor too. The stub to the name of the device's return
+    leaves it (decisions #175).
     """
 
     name: PinName
@@ -95,16 +97,24 @@ class Slot:
 
 @dataclass(frozen=True)
 class Stub:
-    """What a symbol draws when its earth pin is used.
+    """What a symbol draws when its earth pin or its return pin is used.
 
-    `lead` is the line from the symbol's body down to pin "earth", which is
-    on the grid. It has no length when the body ends on the grid. The stub
-    takes the place of the description under the symbol. `description` is
-    the slot beside the symbol where the description goes then.
+    `lead` is the line from the symbol's body down to the pin, which is on
+    the grid. It has no length when the body ends on the grid. The stub
+    takes the place of the description under the symbol.
+
+    `description` is the slot that the description moves to. For an earth
+    stub, the slot is beside the symbol. For a return stub, it is under the
+    name of the return.
+
+    `name` is the slot of the return's name. It is under the end of the
+    stub, which is `earth_stub` below the pin. An earth stub has no name
+    slot, because the earth mark shows what the stub connects to.
     """
 
     lead: Line
     description: Slot
+    name: Slot | None = None
 
 
 @dataclass(frozen=True)
@@ -112,8 +122,8 @@ class Symbol:
     """A symbol: its shapes, the box of its ink, its width along the row, its pins and its text slots.
 
     `earth` is None for a symbol with no pin "earth". For any other, it
-    holds what the sheet draws when the device's earth pin is used. The
-    shapes do not include it.
+    holds what the sheet draws when the device's earth pin is used. `ret`
+    is the same for pin "return". The shapes include neither.
     """
 
     shapes: tuple[Shape, ...]
@@ -122,6 +132,7 @@ class Symbol:
     pins: tuple[Pin, ...]
     slots: tuple[Slot, ...]
     earth: Stub | None = None
+    ret: Stub | None = None
 
     def pin(self, name: PinName, line: int) -> Pin | None:
         """Return pin *name* of line *line*, or None if the symbol has no such pin."""
@@ -202,16 +213,21 @@ def place(sym: Symbol, x: float, y: float) -> Symbol:
         tuple(replace(p, x=p.x + x, y=p.y + y) for p in sym.pins),
         tuple(replace(s, x=s.x + x, y=s.y + y) for s in sym.slots),
         _move_stub(sym.earth, x, y),
+        _move_stub(sym.ret, x, y),
     )
 
 
 def _move_stub(stub: Stub | None, dx: float, dy: float) -> Stub | None:
     if stub is None:
         return None
-    slot = stub.description
+    slot, name = stub.description, stub.name
     lead = _move(stub.lead, dx, dy)
     assert isinstance(lead, Line)
-    return Stub(lead, replace(slot, x=slot.x + dx, y=slot.y + dy))
+    return Stub(
+        lead,
+        replace(slot, x=slot.x + dx, y=slot.y + dy),
+        None if name is None else replace(name, x=name.x + dx, y=name.y + dy),
+    )
 
 
 def _move(shape: Shape, dx: float, dy: float) -> Shape:
@@ -529,6 +545,32 @@ def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     )
 
 
+def _returned(draw: Draw, bottom: Callable[[SymbolSizes], float]) -> Draw:
+    """Return *draw* with pin "return" under the middle of its body, on one line (decisions #175).
+
+    *bottom* returns how far below the line the body ends. The pin is on
+    the grid below that. When the pin is used, the return's name goes
+    under the end of the stub, and the description under the name.
+    """
+
+    def draw_returned(lines: int, nc: bool, style: Style) -> Symbol:
+        found = draw(lines, nc, style)
+        if lines != 1:
+            return found
+        c, low = found.width / 2, bottom(style.symbols)
+        pin = Pin("return", 0, c, _snap(low, style), "bottom")
+        name = pin.y + style.earth_stub + style.label_gap + style.types["rail"].size
+        below = name + style.text_gap + style.types["description"].size
+        stub = Stub(
+            Line(c, low, c, pin.y),
+            Slot("description", c, below, "middle"),
+            Slot("rail", c, name, "middle"),
+        )
+        return replace(found, pins=(*found.pins, pin), ret=stub)
+
+    return draw_returned
+
+
 def _prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     k = style.symbols
     c, d = w / 2, k.diamond_half
@@ -691,7 +733,7 @@ SYMBOLS: dict[str, Entry] = {
     # The outside advisor of the ladder sheet found no mark for a speed switch on the
     # Tumbler drawings or on the published packages that it compared.
     "speed_switch": _CONTACT,
-    "prox": Entry(_poles_nc(_prox), per_line=True, nc=True),
+    "prox": Entry(_returned(_poles_nc(_prox), lambda k: k.diamond_half), per_line=True, nc=True),
     "fuse": Entry(_poles(_fuse, link=False), per_line=True),
     "breaker": Entry(_poles(_breaker), per_line=True),
     "overload": Entry(_poles(_overload), per_line=True),

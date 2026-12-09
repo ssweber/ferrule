@@ -39,9 +39,13 @@ coordinates in the drawing file (decisions #60).
   the right rail. Any other Return pin ends at a terminal labelled with
   its point's name. The Return pin of a device drawn as a block ends at
   the name with no terminal, because the device's figure shows the pin
-  (decisions #158). Nothing moves a row that is too long for the sheet to
-  another sheet. When a line leaves such a row for the right rail, the
-  rail stands right of the row's end, past the frame.
+  (decisions #158). An odd return, such as `.pin("X2", And(~K1, DC_0V))`,
+  draws its contacts on the pin's line past the load, before the end.
+  When rows on one page reach the same pin of a device drawn as a block,
+  only the first row draws a line to it (decisions #175). Nothing moves a
+  row that is too long for the sheet to another sheet. When a line leaves
+  such a row for the right rail, the rail stands right of the row's end,
+  past the frame.
 - A row that `as` names and that has no body ends at an arrow with the
   point's name and number. A row that `as` names and that has a body ends
   at arrows too when a block outside the row starts from its point. They
@@ -50,7 +54,9 @@ coordinates in the drawing file (decisions #60).
   (`ferrule.xref`). A name of several lines is written once,
   beside a bracket over its lines (decisions #149).
 - An earth pin that a `.pin()` puts on an earth rail leaves the bottom of
-  its device's symbol as a stub to an earth mark (decisions #150).
+  its device's symbol as a stub to an earth mark (decisions #150). A
+  Return pin that no part of its device holds, such as BU of a 3-wire
+  prox, leaves it as a stub to the name of its point (decisions #175).
 - A line hops over each upright line that it crosses, of any point.
 
 Each line that a row draws to a pin belongs to the wire that the built
@@ -168,10 +174,15 @@ class PartPlace:
     such as "CBL2:1". The symbol runs from `x` on the lines at `ys`. `box`
     is the ink of the symbol, without its labels. `earth` is True when a
     stub to an earth mark leaves the symbol's bottom. The description then
-    goes beside the symbol.
+    goes beside the symbol. `ret` is True when a stub to the name of a
+    return leaves it instead (decisions #175). The description then goes
+    under the name.
 
     `refs` are the lines of cross-references under the symbol, in order
     (`ferrule.xref`). `ref_lines()` says where each one goes.
+
+    `hidden` lists the lines whose first pin an earlier row on the page
+    draws (`Glyph.hidden`). The part prints no name for that pin.
     """
 
     kind: Literal["part", "terminal", "core"]
@@ -183,6 +194,8 @@ class PartPlace:
     box: Box
     earth: bool = False
     refs: tuple[xref.XRef, ...] = ()
+    hidden: tuple[int, ...] = ()
+    ret: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,9 +232,11 @@ class MarkPlace:
     - "name": the end of the line from a Return pin of a device drawn as a block. The
       line ends at the point's name, and the mark draws nothing (decisions #158).
     - "earth": an earth mark at the bottom end of the stub from an earth pin.
+    - "stub": the bottom end of the stub from a Return pin that no part of its device
+      holds. The point's name stands under it, and the mark draws nothing (decisions #175).
     """
 
-    kind: Literal["dot", "from", "to", "down", "end", "name", "earth"]
+    kind: Literal["dot", "from", "to", "down", "end", "name", "earth", "stub"]
     point: str | None
     x: float
     y: float
@@ -881,7 +896,7 @@ def _refs_bottom(sym: symbols.Symbol, place: PartPlace, style: Style) -> float:
     box = place.box
     low = box.y + box.h
     # A description and a rating take two lines at most.
-    lines = ref_lines(sym, place.earth, 2, max(len(place.refs), 1), style)
+    lines = ref_lines(sym, place.earth, 2, max(len(place.refs), 1), style, ret=place.ret)
     return max(low, lines[-1][1] + style.text_gap)
 
 
@@ -891,21 +906,30 @@ def _placeholder(label: LabelPlace) -> bool:
 
 
 def ref_lines(
-    sym: symbols.Symbol, earth: bool, above: int, n: int, style: Style = STYLE
+    sym: symbols.Symbol,
+    earth: bool,
+    above: int,
+    n: int,
+    style: Style = STYLE,
+    *,
+    ret: bool = False,
 ) -> list[tuple[float, float]]:
     """Return the middle and the baseline of each of *n* lines of references under the placed *sym*.
 
     The lines go under the *above* lines of text that the symbol prints
     under it, such as a rating and a description. With *earth*, a stub to
     an earth mark leaves the symbol's bottom, and the lines go under the
-    mark. A symbol with no description slot, such as a box, has them under
-    its ink.
+    mark. With *ret*, a stub to a return's name leaves it, and the lines go
+    under the description, which is under the name. A symbol with no
+    description slot, such as a box, has them under its ink.
     """
     st = style
     size = st.types["xref"].size
     step = size + st.text_gap
     pin = sym.pin("earth", 0)
     slot = sym.slot("description")
+    if ret and sym.ret is not None:
+        slot = sym.ret.description
     if earth and pin is not None:
         x, top = pin.x, pin.y + st.earth_stub + 2 * st.earth_step + st.text_gap + size
     elif slot is not None:
@@ -1054,7 +1078,9 @@ def _tracks(
                 next_y = ys[band.tracks[-1]] + st.line_gap
                 floor = max(floor, ys[band.tracks[-1]])
             case "glyph":
-                floor = max(floor, _glyph_bottom(found.glyphs[i], ys, st, i in earthed))
+                stub = earthed[i].kind if i in earthed else None
+                bottom = _glyph_bottom(found.glyphs[i], ys, st, stub == "earth", stub == "return")
+                floor = max(floor, bottom)
             case "label":
                 floor = max(floor, _label_bottom(found, found.labels[i], ys, st))
             case "net":
@@ -1069,23 +1095,28 @@ def _tracks(
 
 
 def _earthed(found: Rungs, style: Style) -> dict[int, Earth]:
-    """Return the earth pins that the sheet draws, by the id of the glyph that each leaves.
+    """Return the earth pins and the stubbed Return pins that the sheet draws, by the glyph that each leaves.
 
     A device's earth pins leave the first of its symbols on the sheet that
     has a place for an earth pin. A device with no such symbol on the sheet
-    gets no earth mark there.
+    gets no earth mark there. Its Return pins that no part holds leave the
+    first of its symbols with a place for pin "return", which no earth stub
+    leaves (decisions #175).
     """
     drawn: dict[int, Earth] = {}
-    devices: set[str] = set()
+    devices: set[tuple[str, str]] = set()
     for earth in found.earths:
-        if earth.device in devices:
+        if (earth.device, earth.kind) in devices:
             continue
         for glyph in found.glyphs:
             if glyph.kind != "part" or glyph.ref is None or glyph.ref.device != earth.device:
                 continue
-            if symbols.symbol(glyph.symbol, len(glyph.tracks), style=style).earth is not None:
+            if glyph.id in drawn:
+                continue
+            sym = symbols.symbol(glyph.symbol, len(glyph.tracks), style=style)
+            if (sym.earth if earth.kind == "earth" else sym.ret) is not None:
                 drawn[glyph.id] = earth
-                devices.add(earth.device)
+                devices.add((earth.device, earth.kind))
                 break
     return drawn
 
@@ -1104,14 +1135,19 @@ def _earth_reach(built: BuiltProject, glyph: Glyph, earth: Earth, style: Style) 
 
     The description stands beside the symbol. The earth mark's bar reaches
     right of the stub, and the text that the mark prints stands right of the
-    bar.
+    bar. Under a stub to a return's name, the name and the description are
+    centred under the stub.
     """
     assert glyph.ref is not None
     sym = symbols.symbol(glyph.symbol, len(glyph.tracks), glyph.ref.nc, style)
-    pin = sym.pin("earth", 0)
-    assert sym.earth is not None and pin is not None
     device = next((d for d in built.devices if d.tag == earth.device), None)
     text = (device.description if device is not None else None) or ""
+    if earth.kind == "return":
+        assert sym.ret is not None and sym.ret.name is not None
+        name = sym.ret.name.x + fonts.text_width(earth.rail, "rail", style) / 2
+        return max(name, sym.ret.description.x + fonts.text_width(text, "description", style) / 2)
+    pin = sym.pin("earth", 0)
+    assert sym.earth is not None and pin is not None
     described = sym.earth.description.x + fonts.text_width(text, "description", style)
     mark = pin.x + style.earth_half
     name = _earth_text(earth)
@@ -1120,12 +1156,16 @@ def _earth_reach(built: BuiltProject, glyph: Glyph, earth: Earth, style: Style) 
     return max(described, mark)
 
 
-def _glyph_bottom(glyph: Glyph, ys: list[float], style: Style, earth: bool = False) -> float:
+def _glyph_bottom(
+    glyph: Glyph, ys: list[float], style: Style, earth: bool = False, ret: bool = False
+) -> float:
     """Return the lowest y that *glyph* and the texts that its symbol prints reach.
 
     An arrow and the terminal that ends a Return pin print nothing below
     their line. With *earth*, a stub to an earth mark leaves the symbol's
-    bottom, and the description stands beside the symbol.
+    bottom, and the description stands beside the symbol. With *ret*, a
+    stub to the name of a return leaves it, and the description stands
+    under the name (decisions #175).
     """
     st = style
     y = ys[glyph.tracks[0]]
@@ -1139,7 +1179,11 @@ def _glyph_bottom(glyph: Glyph, ys: list[float], style: Style, earth: bool = Fal
         # The mark's lowest bar, and the lower half of a text beside the mark.
         mark = pin.y + st.earth_stub + 2 * st.earth_step
         bottom = max(bottom, mark + st.types["rail"].size / 2)
-    for slot in placed.slots:
+    slots = list(placed.slots)
+    if ret and placed.ret is not None and placed.ret.name is not None:
+        slots = [s for s in slots if s.role != "description"]
+        slots += [placed.ret.name, placed.ret.description]
+    for slot in slots:
         if earth and slot.role == "description":
             continue
         text = fonts.text_box(slot.x, slot.y, "", slot.role, slot.anchor, st)
@@ -1149,7 +1193,7 @@ def _glyph_bottom(glyph: Glyph, ys: list[float], style: Style, earth: bool = Fal
             low += st.types["description"].size + st.text_gap
         bottom = max(bottom, low)
     above = 2 if glyph.symbol in RATED else 1
-    for x, y in ref_lines(placed, earth, above, glyph.refs, st):
+    for x, y in ref_lines(placed, earth, above, glyph.refs, st, ret=ret):
         text = fonts.text_box(x, y, "", "xref", "middle", st)
         bottom = max(bottom, text.y + text.h)
     return bottom
@@ -1558,6 +1602,11 @@ class _Xs:
                 runs, pins = self._into(glyphs)
                 symbol = "terminal" if column.kind == "group" else glyphs[0].symbol
                 self._lead(var, runs, pins, symbol, "a lead's length past the line before it")
+            case "switch":
+                (glyph,) = glyphs
+                run = self.into[(glyph.id, 0)]
+                gap = self.switch_lead(run, glyph)
+                self._after(var, self._term(run.start), gap, "a lead past the pin before it")
             case "return":
                 (glyph,) = glyphs
                 run = self.into[(glyph.id, 0)]
@@ -1687,11 +1736,21 @@ class _Xs:
             if glyph.refs:
                 # The lines stand in the middle of the symbol.
                 right = max(right, (full + xref.line_width(self.wide, st)) / 2)
-        for run in self.out_of.get(first.id, []):
-            if isinstance(run.end, PinOf):
+        # The contacts of an odd return stand right of the load (decisions #166).
+        reach, last = self._switched(first)
+        right = max(right, reach)
+        for glyph, x in ((first, full), (last, reach)):
+            for run in self.out_of.get(glyph.id, []):
+                if self._returns(run) and glyph is last is not first:
+                    # The line from the last contact drops to the right rail past its pin.
+                    right = max(right, x + self.drop_gap(run.start))
+                if not isinstance(run.end, PinOf):
+                    continue
                 end = self.found.glyphs[run.end.glyph]
+                if end.kind != "end":
+                    continue
                 # The terminal that ends a Return pin stands half a lead past the pin.
-                at = _grid(full + st.lead / 2, st)
+                at = _grid(x + st.lead / 2, st)
                 for label in self.found.labels:
                     if label.kind == "beside" and label.glyph == end.id:
                         box = fonts.text_box(0, 0, label.text, "rail", style=st)
@@ -1703,6 +1762,44 @@ class _Xs:
                 # text that the mark prints, stand right of the stub.
                 right = max(right, _earth_reach(self.built, glyph, self.earthed[glyph.id], st))
         return max(beyond, right - full / 2)
+
+    def switch_lead(self, run: Run, glyph: Glyph) -> float:
+        """Return the length of the lead into a contact of an odd return (decisions #166).
+
+        It is a lead, or longer when the wire number and the pin names
+        beside it need the room, by the rule of `_lead`. The length does not
+        depend on any x, so the right rail can stand past the contacts.
+        """
+        st = self.st
+        pin = _first(glyph, 0)
+        name = self.names.get(pin.point if pin is not None and pin.point else run.point or "")
+        number = fonts.text_width(name, "number", st) if name and run.number else 0.0
+        near = max(_near(glyph.symbol, pin, st), self.name_width(run.start, run.track))
+        return max(st.lead, number + 2 * near + 4 * st.text_gap)
+
+    def _switched(self, glyph: Glyph) -> tuple[float, Glyph]:
+        """Return how far right of *glyph*'s x the contacts of an odd return after it reach, and the last.
+
+        Each contact stands on the grid, a `switch_lead()` past the pin
+        before it. *glyph* itself is the last when no contact follows it.
+        """
+        st = self.st
+        right = self.width(glyph.id)
+        while True:
+            run = next(
+                (
+                    r
+                    for r in self.out_of.get(glyph.id, [])
+                    if isinstance(r.end, PinOf)
+                    and self.found.columns[self.found.glyphs[r.end.glyph].column].kind == "switch"
+                ),
+                None,
+            )
+            if run is None:
+                return right, glyph
+            assert isinstance(run.end, PinOf)
+            glyph = self.found.glyphs[run.end.glyph]
+            right = _grid(right + self.switch_lead(run, glyph), st) + self.width(glyph.id)
 
     def _into(self, glyphs: list[Glyph]) -> tuple[list[Run], list[BuiltPinAt | None]]:
         """Return the runs into each line of *glyphs*, and the first pin of each of those lines."""
@@ -2671,7 +2768,7 @@ def _draw(
                 sym = symbols.symbol(glyph.symbol, len(tracks), ref.nc, st)
                 placed = symbols.place(sym, x, y)
                 for p in placed.pins:
-                    if p.name == "earth":
+                    if p.name in ("earth", "return"):
                         # The stub below leaves this pin, when the device uses it.
                         continue
                     # The pin's point comes from the built project, not from the run that
@@ -2694,10 +2791,31 @@ def _draw(
                         x,
                         tracks,
                         placed.box,
-                        earth is not None,
+                        earth is not None and earth.kind == "earth",
+                        hidden=glyph.hidden,
+                        ret=earth is not None and earth.kind == "return",
                     )
                 )
-                if earth is not None:
+                if earth is not None and earth.kind == "return":
+                    # A stub from the Return pin to the name of its point (decisions #175).
+                    pin = placed.pin("return", 0)
+                    assert pin is not None and placed.ret is not None
+                    named = placed.ret.name
+                    assert named is not None
+                    ex, ey = pin.x, pin.y
+                    end = ey + st.earth_stub
+                    board.pin((ex, ey), earth.point)
+                    board.add(Line(((ex, ey), (ex, end)), earth.wire, earth.point, False))
+                    marks.append(MarkPlace("stub", earth.point, ex, end))
+                    pins = ", ".join(pin_name(pin) for pin in earth.pins)
+                    below = ey + st.types["pin"].size + st.pin_gap
+                    labels.append(
+                        LabelPlace(pins, "pin", earth.point, ex - st.line_clear, below, "end")
+                    )
+                    labels.append(
+                        LabelPlace(earth.rail, "rail", earth.point, named.x, named.y, "middle")
+                    )
+                elif earth is not None:
                     pin = placed.pin("earth", 0)
                     assert pin is not None
                     ex, ey = pin.x, pin.y

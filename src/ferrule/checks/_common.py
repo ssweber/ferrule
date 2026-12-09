@@ -8,7 +8,7 @@ import re
 from ferrule.connect import Connection
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
-from ferrule.project import Element, PinDecl, Point
+from ferrule.project import Element, PinDecl, Point, Switched
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
 
@@ -32,8 +32,13 @@ def what_at(decl: PinDecl) -> Where:
 
 
 def target_text(decl: PinDecl) -> str:
-    """Return the point that *decl* names, as the drawing file writes it."""
+    """Return the point that *decl* names, as the drawing file writes it.
+
+    For an odd return, that is the point after the contacts (decisions #166).
+    """
     target = decl.target
+    if isinstance(target, Switched):
+        target = target.end
     if isinstance(target, Rail):
         return target.name
     if isinstance(target, Element):

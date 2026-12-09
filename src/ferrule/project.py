@@ -398,13 +398,27 @@ class ShownGroup:
 
 
 @dataclass(eq=False)
+class Switched:
+    """An odd return: contacts that a pin reaches its point through, as in `.pin("X2", And(~K1, DC_0V))`.
+
+    `items` are the contacts in series from the pin, as a `wire()` header
+    holds them. `end` is the point after the last contact (decisions #166).
+    """
+
+    items: list[Element | Lines | Or | And]
+    end: Rail | Point | Element
+    where: Where
+
+
+@dataclass(eq=False)
 class PinDecl:
     """One `.pin(what, point)` entry.
 
     `what` is the first argument as written. `pins` are the pins it names.
     `function_pins` are the pins it reached through a pin function such as
     Return. A screw label pinned elsewhere overrides those. `target` is None
-    when the point given was not a point (a finding says so). `what_at` and
+    when the point given was not a point (a finding says so). It is a
+    `Switched` when the point is reached through contacts. `what_at` and
     `target_at` are where the call writes the pins and the point, or None
     when the source can't be read.
     """
@@ -413,7 +427,7 @@ class PinDecl:
     what: str
     pins: tuple[str, ...]
     function_pins: tuple[str, ...]
-    target: Rail | Point | Element | None
+    target: Rail | Point | Element | Switched | None
     jumpered: bool
     where: Where
     what_at: Where | None = None

@@ -49,6 +49,7 @@ from ferrule.parts import (
     Terminal,
     Through,
     fit_all,
+    lone_returns,
     pins_named,
 )
 from ferrule.project import (
@@ -61,6 +62,7 @@ from ferrule.project import (
     PowerBlock,
     RecordedProject,
     SheetBlock,
+    Switched,
     WireBlock,
     lines_text,
     part_name,
@@ -471,6 +473,12 @@ class _Collector:
         self.above: dict[int, tuple[PowerBlock, ...]] = {}
         self.line_counts: dict[int, int] = {}
         self.loads: list[tuple[Endpoint, Element, Part, SheetBlock | None]] = []
+        # `passes` lists each part in a `wire()` header whose device has Return pins that
+        # no part holds, such as BU of a 3-wire prox, with the block and the sheet. Those
+        # pins land on the block's ret= (decisions #175). `header` is the `wire()` block
+        # whose header is being read.
+        self.passes: list[tuple[WireBlock, Element, SheetBlock | None]] = []
+        self.header: WireBlock | None = None
         # `runs` maps each place in a header to it and the places written beside it.
         self.runs: dict[int, list[Element]] = {}
         # `row_or` is the number of the outermost `Or` being read, or None outside an `Or`.
@@ -949,7 +957,9 @@ class _Collector:
                 )
             self._body(item.body, starts)
         elif isinstance(item, WireBlock):
+            self.header = item
             out = self._series(item.header, lines)
+            self.header = None
             self._bind(item, out)
             self._body(item.body, out)
         else:
@@ -1527,6 +1537,9 @@ class _Collector:
             return [None for _ in ends]
         if not ends_row:
             self._label_ends(el, ends)
+            if self.header is not None and not any(p.function == "Return" for p in part.pins):
+                if lone_returns(rec.parts, rec.pins):
+                    self.passes.append((self.header, el, self.sheet))
         return ends
 
     def _terminal(
@@ -1723,6 +1736,7 @@ class _Collector:
             if isinstance(item, PowerBlock):
                 self._find_powers(item.body, (item, *above))
             elif isinstance(item, WireBlock):
+                self.above[id(item)] = above
                 self._find_powers(item.body, above)
             else:
                 self.above[id(item)] = above
@@ -1731,13 +1745,13 @@ class _Collector:
                     for el in ends.places if isinstance(ends, Lines) else [ends]:
                         self._find_fed(el)
 
-    def _ret_block(self, ep: Endpoint) -> PowerBlock | None:
-        """Return the power block whose ret= applies to *ep*, or None.
+    def _ret_block(self, item: Endpoint | WireBlock) -> PowerBlock | None:
+        """Return the power block whose ret= applies to *item*, or None.
 
         That is the innermost block that writes ret=. A block that starts
         several lines does not inherit ret= from the blocks around it.
         """
-        for block in self.above.get(id(ep), ()):
+        for block in self.above.get(id(item), ()):
             if block.ret_at is not None:
                 return block
             if self.line_counts[id(block)] != 1:
@@ -1752,11 +1766,22 @@ class _Collector:
         """
         out = self.out
         targets: dict[int, tuple[_Line, Connection | None]] = {}
-        for ep, el, part, sheet in self.loads:
+        wanted: list[tuple[Endpoint | WireBlock, Element, tuple[str, ...], SheetBlock | None]] = [
+            (ep, el, tuple(p.name for p in part.pins if p.function == "Return"), sheet)
+            for ep, el, part, sheet in self.loads
+        ]
+        # A part that a row passes through brings the Return pins that no part of its
+        # device holds (decisions #175). When rows under two ret= points pass parts of one
+        # device, the resolver reports ret-two-points, as it does for a load.
+        wanted += [
+            (block_of, el, lone_returns(el.device.parts, el.device.pins), sheet)
+            for block_of, el, sheet in self.passes
+        ]
+        for ep, el, names, sheet in wanted:
             block = self._ret_block(ep)
             if block is None:
                 continue
-            nodes = [out.pin(el.device, p.name) for p in part.pins if p.function == "Return"]
+            nodes = [out.pin(el.device, name) for name in names]
             if not nodes:
                 continue
             self.sheet = sheet
@@ -1908,6 +1933,9 @@ class _Collector:
         names = out.effective[id(decl)]
         if not names:
             return
+        if isinstance(decl.target, Switched):
+            self._switched(decl, decl.target, names)
+            return
         lines = self._source(decl.target)
         if len(lines) != 1:
             self._report(
@@ -1938,6 +1966,60 @@ class _Collector:
         for connection in run_connections(out, run, run.pins):
             self.order = max(self.order, connection.order)
             out.connections.append(connection)
+
+    def _switched(self, decl: PinDecl, target: Switched, names: tuple[str, ...]) -> None:
+        """Connect an odd return: from the pin through the contacts, then to the point (decisions #166).
+
+        The contacts take one line, as in a `wire()` header, and the wire
+        from the last contact to the point is the .pin()'s own.
+        """
+        rec = decl.device
+        out = self.out
+        problem: tuple[str, Where | None, str, str] | None = None
+        if decl.jumpered:
+            problem = (
+                "pin-target",
+                decl.where,
+                "jumpered=True on a switched return",
+                "remove jumpered=True. Contacts in .pin() switch one pin, with no jumper",
+            )
+        elif len(names) != 1:
+            problem = (
+                "line-count",
+                decl.what_at,
+                f"{len(names)} pins, and contacts in .pin() switch one",
+                "switch one pin with each .pin(), and pin the others to their point",
+            )
+        elif (pin := rec.pins.get(names[0])) is None or pin.function != "Return":
+            problem = (
+                "pin-target",
+                decl.what_at,
+                f"{rec.tag}:{names[0]} is not a Return pin, and contacts in .pin() switch a return",
+                "write the contacts in a row to switch any other pin, "
+                "such as with wire(~K1): load(LT1)",
+            )
+        if problem is not None:
+            code, at, message, hint = problem
+            self._report(code, site(at or decl.where, message), hint=hint)
+            out.unresolved.update(out.pin(rec, name) for name in names)
+            return
+        if isinstance(target.end, Element):
+            out.used.add(id(target.end.device))
+        ends = self._series(target.items, [out.pin(rec, names[0])])
+        lines = self._source(target.end)
+        if len(ends) != 1 or len(lines) != 1:
+            self._report(
+                "line-count",
+                site(decl.target_at or decl.where, "contacts or a point of several lines"),
+                hint="switch the pin through contacts of one line to a point of one line",
+            )
+            self._unresolved(ends)
+            return
+        end, point = ends[0], lines[0]
+        if end is None or point is None:
+            self._unresolved([end])
+            return
+        self._connect("pin", point, end, decl.where, decl=decl)
 
     def _link_run(self, decl: PinDecl, names: tuple[str, ...], target: int) -> Run | None:
         """Return the run of a `jumpered=True` declaration, or None if no supplied link fits it."""
