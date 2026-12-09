@@ -534,17 +534,50 @@ ORDERS = {
 }
 
 
+Forward = Callable[[str], tuple[Path, dict[str, Any]]]
+
+
+@pytest.fixture(scope="module")
+def forward(tmp_path_factory: pytest.TempPathFactory) -> Forward:
+    """Return a function that builds a drawing in the order of its file, once for each text.
+
+    The function writes the text to a folder of its own. It returns the file
+    and what `resolved()` reads from the build. A test records that file
+    again, changes its order and builds it. `resolved()` lists the file of
+    each wire, so both builds must read one file. The tests only compare the
+    result, and no test changes it. Four tests build the same drawing in the
+    order of its file, and this fixture builds it once for all four.
+    """
+    built: dict[str, tuple[Path, dict[str, Any]]] = {}
+
+    def get(text: str) -> tuple[Path, dict[str, Any]]:
+        if text not in built:
+            path = tmp_path_factory.mktemp("order") / "panel.py"
+            path.write_text(text, encoding="utf-8")
+            lock = path.parent / "none" / "ferrule.lock"
+            built[text] = path, resolved(ferrule.build(ferrule.record(path), lock=lock))
+        return built[text]
+
+    return get
+
+
 @pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
-def test_the_order_of_rows_and_declarations_changes_nothing(tmp_path: Path, text: str) -> None:
-    forward, backward = both_orders(tmp_path, text)
-    assert forward == backward
+def test_the_order_of_rows_and_declarations_changes_nothing(forward: Forward, text: str) -> None:
+    path, first = forward(text)
+    lock = path.parent / "none" / "ferrule.lock"
+    backward = ferrule.build(reverse(ferrule.record(path)), lock=lock)
+    assert first == resolved(backward)
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
 @pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
-def test_shuffling_rows_across_sheets_changes_nothing(tmp_path: Path, text: str, seed: int) -> None:
-    forward, mixed = shuffled(tmp_path, text, seed)
-    assert forward == mixed
+def test_shuffling_rows_across_sheets_changes_nothing(
+    forward: Forward, text: str, seed: int
+) -> None:
+    path, first = forward(text)
+    lock = path.parent / "none" / "ferrule.lock"
+    mixed = ferrule.build(shuffle(ferrule.record(path), seed), lock=lock)
+    assert first == resolved(mixed)
 
 
 IDS_HEAD = """\

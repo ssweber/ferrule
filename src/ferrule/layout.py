@@ -910,6 +910,7 @@ def _fused(
     obstacles += [Box(mark.x, mark.y, 0.0, 0.0) for mark in plan.marks]
     obstacles += [fonts.text_box(lb.x, lb.y, lb.text, lb.role, lb.anchor, st) for lb in plan.labels]
     obstacles += [aside.box for aside in plan.asides]
+    head = _head(st)
     for place in plan.parts:
         # The texts of every other part. A box prints its own above it and inside it.
         if not fusible(place):
@@ -921,7 +922,7 @@ def _fused(
             )
             low = _refs_bottom(sym, place, st)
             box = place.box
-            obstacles.append(Box(box.x, box.y - _head(st), box.w, low - box.y + _head(st)))
+            obstacles.append(Box(box.x, box.y - head, box.w, low - box.y + head))
 
     def clear(upper: PartPlace, lower: PartPlace) -> bool:
         """Say whether nothing stands between the boxes of *upper* and *lower*."""

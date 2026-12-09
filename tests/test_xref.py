@@ -7,6 +7,7 @@ drawn, and checks that each reference names a zone where its target is.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import oracle
@@ -15,7 +16,7 @@ from test_build import TUMBLER, build_text
 
 import ferrule
 import ferrule.layout as layout_module
-from ferrule import xref
+from ferrule import fonts, xref
 from ferrule.built import BuiltProject
 from ferrule.ladder import ladder_sheet
 from ferrule.layout import Placements, layout
@@ -463,3 +464,27 @@ def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> No
     )
     assert xref.arrow_text(sheet, ends, xref.expected(sheet, ends)) is None
     assert not xref.matches(down_4, top_42)
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        PRESETS["us"],
+        PRESETS["iec"],
+        replace(PRESETS["us"], zone_rows=("A", "W", "I"), zone_columns=12),
+        replace(PRESETS["us"], zone_rows=(), zone_columns=3),
+        replace(PRESETS["us"], page_height=100 * PRESETS["us"].page_height),
+    ],
+    ids=["us", "iec", "odd-rows", "no-rows", "tall"],
+)
+def test_widest_equals_the_widest_of_every_reference(style: Style) -> None:
+    # widest() measures only the reference made of the widest parts, which is exact while a
+    # text's width is the sum of its characters' widths. Measure every reference to check.
+    sheets = ["1", "2", "4.1", "10", "W"]
+    every = [
+        f"({s}-{r}-{c})"
+        for s in sheets
+        for r in style.zone_rows
+        for c in range(1, style.zone_columns + 1)
+    ] + [f"({s}-{n:02d})" for s in sheets for n in range(1, xref.line(style.page_height, style))]
+    assert xref.widest(sheets, style) == max(fonts.text_width(t, "xref", style) for t in every)
