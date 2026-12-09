@@ -127,7 +127,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - Drawing styles are settings applied at emission (#159). [style]
 - Styles follow existing conventions, never new ones (#171). [process]
 - `ferrule init` writes the style preset into pyproject.toml or ferrule.toml. With no preset, the build draws `ansi-zones` (Tumbler's style) and says so (#173, not built). [engine]
-- Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record, and the layout places every line a whole number of units below the top rail and right of the left rail (#176). Only the ANSI unit and the normal density are built. [engine]
+- Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record, and the layout places every line a whole number of units below the top rail and right of the left rail (#176). The figure of a device drawn as a block is on the same grid, and its sizes are counts of the same record (#178). Only the ANSI unit and the normal density are built. [engine]
 - Where two lines cross, one rule says which hops, on rows and on the jumpers of a figure. A rail never hops (#176). [engine]
 - Zone references, sheet-row-column. [style: reference]
 - Coil cross-references under the coil. [style: cross_reference]

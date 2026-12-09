@@ -1270,7 +1270,17 @@ def test_no_hop_is_within_a_grid_unit_of_a_dot_a_pin_or_a_wire_number(
             sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
             places += [("pin", p.x, p.y) for p in symbols.place(sym, part.x, part.ys[0]).pins]
         numbers = [box for _, t, box in sheet_texts(built, plan) if t.role == "number"]
-        for x, y in hops(plan):
+        found = hops(plan)
+        # A jumper of a figure hops over the stubs that it does not join. The pins of a
+        # figure are the two ends of each stub.
+        for figure in plan.figures:
+            for jumper in figure.jumpers:
+                found += jumper.hops
+                places += [("dot", x, y) for x, y in jumper.dots]
+            for terminal in figure.terminals:
+                if terminal.point is not None:
+                    places += [("pin", *terminal.face(STYLE)), ("pin", *terminal.end(STYLE))]
+        for x, y in found:
             for kind, px, py in places:
                 assert math.hypot(px - x, py - y) >= grid, (plan.label, kind, (px, py), (x, y))
             for box in numbers:
@@ -1418,6 +1428,28 @@ def test_every_line_is_a_whole_number_of_units_from_the_top_rail_and_from_the_le
         for part in plan.parts:
             assert all(whole_units(y - top) for y in part.ys), (plan.label, part.name)
             assert whole_units(part.x - left), (plan.label, part.name)
+
+
+def test_every_line_of_a_figure_is_a_whole_number_of_units_from_the_rails(
+    probe: tuple[BuiltProject, Placements],
+) -> None:
+    # The figure of a device drawn as a block is on the grid of the rows (decisions #178):
+    # its body, each terminal, the two ends of each stub, and each end, dot and hop of a jumper.
+    top, left = layout_module._rail_top(STYLE), layout_module._left_rail(STYLE)
+    for plan in probe[1].sheets:
+        for figure in plan.figures:
+            box = figure.box
+            places = [(box.x, box.y), (box.x + box.w, box.y + box.h)]
+            for terminal in figure.terminals:
+                places.append((terminal.x, terminal.y))
+                places.append(terminal.face(STYLE))
+                if terminal.point is not None:
+                    places.append(terminal.end(STYLE))
+            for jumper in figure.jumpers:
+                places += [*jumper.ends, *jumper.dots, *jumper.hops]
+            for x, y in places:
+                assert whole_units(x - left), (plan.label, figure.device, x, y)
+                assert whole_units(y - top), (plan.label, figure.device, x, y)
 
 
 def test_the_leads_from_one_rail_hop_over_the_rails_beside_it(tumbler: BuiltProject) -> None:

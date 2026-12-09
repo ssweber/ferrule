@@ -15,8 +15,16 @@ and the 96 drawings with a supply draw a figure now, so their hashes come
 from the code of #158. The other 293 drawings kept the hashes of #157.
 
 Decisions #176 put every line on a grid of 0.1 inch, which moves every
-sheet, so every hash comes from the code of #176. The file has 394
+sheet, so every hash comes from the code of #176. The file then had 394
 entries, the pump and 393 drawings.
+
+A wire number then moved one grid unit clear of each hop of its line,
+which changed 173 of the hashes. One more drawing fits on one page, because
+a page counts only the lines that its parts print. The file has 395
+entries, the pump and 394 drawings.
+
+Decisions #178 put each figure on the grid of the rows, which changed the
+hashes of the pump and of the 96 drawings with a supply.
 
 A later change that moves anything on these sheets on purpose fails this
 test. Write the file again from the code of that change, and say why in

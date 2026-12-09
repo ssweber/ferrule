@@ -13,6 +13,7 @@ from pathlib import Path
 
 import oracle
 import pytest
+import test_ladder as ladder
 from test_build import TUMBLER, build_text
 
 import ferrule
@@ -127,10 +128,24 @@ def test_a_figure_stands_at_the_top_of_the_right_edge_with_the_next_one_under_it
     plc, relays = figure(placements, "4", "PLC1"), figure(placements, "4", "R5-8")
     inner = STYLE.margin + STYLE.zone_band
     right = STYLE.page_width - inner - STYLE.figure_edge
-    assert plc.ink.x + plc.ink.w == pytest.approx(right)
-    assert relays.ink.x + relays.ink.w == pytest.approx(right)
-    assert plc.ink.y == pytest.approx(inner + STYLE.figure_top)
-    assert relays.ink.y == pytest.approx(plc.ink.y + plc.ink.h + STYLE.figure_gap)
+    # Each body is on the grid of the rows (decisions #178), so a figure stands less than
+    # one unit left of the edge, and less than one unit below the place that the gaps give.
+    unit = STYLE.grid
+    assert right - unit < plc.ink.x + plc.ink.w <= right + 1e-6
+    assert right - unit < relays.ink.x + relays.ink.w <= right + 1e-6
+    top = inner + STYLE.figure_top
+    assert top - 1e-6 <= plc.ink.y < top + unit
+    under = plc.ink.y + plc.ink.h + STYLE.figure_gap
+    assert under - 1e-6 <= relays.ink.y < under + unit
+
+
+def test_every_line_and_every_terminal_of_a_figure_is_on_the_grid_of_the_rows(
+    tumbler: tuple[BuiltProject, Placements],
+) -> None:
+    _, placements = tumbler
+    assert figure(placements, "4", "PLC1").terminals
+    assert figure(placements, "4", "R5-8").jumpers
+    ladder.test_every_line_of_a_figure_is_a_whole_number_of_units_from_the_rails(tumbler)
 
 
 def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it(
@@ -556,9 +571,9 @@ def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
     }
     box = found.box
     at = {t.pin: t for t in found.terminals}
-    assert at["A1"].y == at["A2"].y == box.y + STYLE.figure_terminal
+    assert at["A1"].y == at["A2"].y == pytest.approx(box.y + STYLE.figure_terminal)
     assert at["A1"].x < at["A2"].x
-    assert at["PE"].y == box.y + box.h - STYLE.figure_terminal
+    assert at["PE"].y == pytest.approx(box.y + box.h - STYLE.figure_terminal)
     assert at["PE"].earth
     # A stub leaves through the terminal's own face.
     assert at["A1"].end()[1] < box.y and at["PE"].end()[1] > box.y + box.h
@@ -692,11 +707,17 @@ def test_a_figure_that_would_reach_the_title_band_starts_a_column_to_the_left(
 ) -> None:
     built, _ = tumbler
     # With terminals this far apart, the figure of R5-8 does not fit under the one of PLC1.
-    style = replace(STYLE, figure_pitch=36)
+    style = replace(STYLE, pitch=replace(STYLE.pitch, figure_pitch=5))
     placements = layout(built, style)
     plc, relays = figure(placements, "4", "PLC1"), figure(placements, "4", "R5-8")
-    assert relays.ink.y == plc.ink.y
-    assert relays.ink.x + relays.ink.w == pytest.approx(plc.ink.x - style.figure_gap)
+    # Each body is on the grid, so each figure is less than one unit from the place that
+    # the gaps give it (decisions #178).
+    unit = style.grid
+    top = style.margin + style.zone_band + style.figure_top
+    assert top - 1e-6 <= plc.ink.y < top + unit
+    assert top - 1e-6 <= relays.ink.y < top + unit
+    edge = plc.ink.x - style.figure_gap
+    assert edge - unit < relays.ink.x + relays.ink.w <= edge + 1e-6
     assert oracle.figure_problems(built, placements, style) == []
 
 
