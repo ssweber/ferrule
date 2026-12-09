@@ -1,6 +1,6 @@
 # Decisions
 
-What is decided or built now, by topic. A rule marked "(open below)" is how it works today, not yet decided. Numbered entries, and what each replaced, are in [decisions-history.md](decisions-history.md).
+What is decided or built now, by topic. A rule marked "(not built)" is decided but not yet in the code. Numbered entries, and what each replaced, are in [decisions-history.md](decisions-history.md).
 
 Tags: [engine] holds for every style, [style] is a default that is to become a setting, [dsl] is the language, [process] is how we work.
 
@@ -9,7 +9,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A drawing is a Python file of `with` blocks that reads like the drawing. [dsl]
 - Every pin is connected by a row or a declaration, and the build never guesses one. [engine]
 - Running the file only records, and the build resolves everything from the complete set. [engine]
-- A mistake is a finding with its `file:line` and a hint. Some still stop the run (open below). [engine]
+- Every mistake is a finding with its `file:line` and a hint. Only a Python error stops a run (#163, not built for unknown labels). [engine]
 - No check names a maker's part. [engine]
 - Calculations return facts and Options, and an agent picks (not built). [engine]
 - Panel layout and routing are out of scope. [process]
@@ -22,7 +22,9 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - `as NAME` names a point that a later `power(NAME)` continues from. [dsl]
 - `Or` and `And` are parallel and series contacts in one header. [dsl]
 - `load()` ends on a consumer, `sense()` on an input, and `feed()` on a line side. [dsl]
-- The plain name is the NO side, and `~` the NC side (open below). [dsl]
+- The plain name is the NO side, and `~` the NC contact (#161). [dsl]
+- Part names come from the device's printed labels (#170). [dsl]
+- An odd return is logic in the pin, `.pin("X2", And(~K1, DC_0V))` (#166, not built). [dsl]
 - `.pin()` connects pins that no row reaches, and `.unused()` marks pins open on purpose. [dsl]
 - A row names a screw, never a pyrung tag. [dsl]
 
@@ -40,8 +42,8 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A bare name means the part that the type marks as its default. [dsl]
 - A contact set that no row uses needs `.unused()`. [engine]
 - A device type states its own rules. [engine]
-- A device screw takes two wires unless its type says otherwise (open below). [engine]
-- A switching type lists in `moves` which part moves which (open below). [engine]
+- A device screw takes two wires unless its type says otherwise (#108). [engine]
+- A switching type lists in `moves` which part moves which (#165). [engine]
 - An I/O card names its CPU with `cpu=`. [dsl]
 - ferrule does not validate safety functions. [engine]
 
@@ -61,7 +63,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 ## T7 The lock and commands
 
 - The lock holds numbers, terminal picks and hand-set gauges, and the build only adds to it. [engine]
-- `ferrule build` writes nothing when there is an error. [engine]
+- `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174, not built). [engine]
 
 ## T8 Returns
 
@@ -78,22 +80,24 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 ## T10 Strips and terminals
 
 - A terminal is in a circuit only if a row names it. [dsl]
-- A terminal takes two wires unless its item says otherwise (open below). [engine]
+- A terminal takes the number of wires that its rating or `wires=` allows. More is a warning (#168, not built). [engine]
 - Different circuits on one terminal are `rows-joined`. [engine]
 - The build picks terminals left to right in source order. [engine]
 - `TB.unused()` marks a terminal with one side empty on purpose. [dsl]
-- PLC I/O lands on ZIPLink modules (not built). [process]
+- PLC I/O lands on ZIPLink modules (#29, not built). [process]
+- A breakout such as a ZIPLink is written with `.via()` (#169, not built). [dsl]
 
 ## T11 Cables and ports
 
 - A row names a cable core as it names a terminal. [dsl]
-- The build never picks a core (open below). [engine]
+- The build never picks a core. [engine]
 
 ## T12 Findings and checks
 
 - A finding is an error, a warning or an info, printed like pyrung's diagnostics. [engine]
 - A check that depends on contact state only warns. [engine]
 - `.pin()`s that disagree with each other connect nothing. [engine]
+- An empty `power()` block is a warning (#162, not built). [engine]
 
 ## T13 Calculations and data
 
@@ -114,11 +118,15 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 
 ## T15 Drawing: style defaults
 
-- Drawing styles are settings applied at emission, Tumbler's being the default (#159). [style]
+- Drawing styles are settings applied at emission (#159). [style]
+- Styles follow existing conventions, never new ones (#171). [process]
+- `ferrule init` writes the style preset into pyproject.toml or ferrule.toml. With no preset, the build draws `ansi-zones` (Tumbler's style) and says so (#173, not built). [engine]
+- Each style preset has its own grid unit, and density changes only the gaps (#171, not built). [engine]
 - Zone references, sheet-row-column. [style: reference]
 - Coil cross-references under the coil. [style: cross_reference]
 - Horizontal rungs, L1 L2 L3 from the left. [style: orientation]
-- "Sheet n", and "Sheet 4.1" for an extra page. [style: sheet_label]
+- "Sheet n", and "Sheet 4.1" for an extra page (#156). [style: sheet_label]
+- The build warns for each extra page, naming the row to split at (#172, not built). [engine]
 - ANSI B sheets, landscape. [style: sheet]
 - ANSI symbols on a 6 pt grid. [style: symbols]
 - Block figures at the right edge. [style: figures]
@@ -135,14 +143,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 
 ## Open questions for Sam
 
-- One wire per clamp, or two?
-- Does `~` mean the NC side, or the side closed in the drawn state?
-- Should `empty-power` be an error or a warning?
-- Should any mistake stop the run, such as an unknown name, or should every mistake only become a finding?
-- Should ZIPLink be written as `.via()`, or as rows?
-- Should the build pick crossing routes?
-- Should `moves` come from the state table?
-- Should an odd return end at a terminal stub, or a short lead?
-- May the test oracle reuse layout code?
-- What are the pin labels of a contactor's aux contact and of a fuse?
-- How should a selector spell positions, given `PWS1.pos()`?
+- What are the pin labels of a fuse?
+- How does a row pick a selector's contact by its label (#170)?
+- How is `.via()` written (#169)?
+- A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
