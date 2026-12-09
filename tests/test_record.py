@@ -53,7 +53,7 @@ def test_tumbler_records_without_findings(tumbler: ferrule.RecordedProject) -> N
 def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert [loc.name for loc in tumbler.locations] == ["MainPanel", "HMIPanel", "Tumbler"]
     assert [r.name for r in tumbler.rails] == ["L1", "L2", "L3", "PE"]
-    assert len(tumbler.devices) == 25
+    assert len(tumbler.devices) == 27
     assert [(s.tag, s.location.name) for s in tumbler.strips] == [
         ("TB1", "MainPanel"),
         ("TB2", "MainPanel"),
@@ -64,8 +64,8 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert [c.tag for c in tumbler.cables] == ["cbl1", "cbl2", "eth1"]
     c1 = tumbler.device("C1")
     assert c1.location_name == "MainPanel"
-    assert c1.options == {"aux": "NO", "single_phase": False}
-    assert [d.tag for d in c1.fitted] == ["OL1"]
+    assert c1.options == {"aux": None, "single_phase": False}
+    assert [d.tag for d in c1.fitted] == ["OL1", "AUX1"]
     assert tumbler.device("OL1").host is c1
     assert list(tumbler.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
     # The CLICK wiring diagram puts X1-X4 on common C1 and X5-X8 on C2, and feeds
@@ -164,7 +164,7 @@ def test_record_twice_gives_two_projects() -> None:
     first = ferrule.record(TUMBLER)
     second = ferrule.record(TUMBLER)
     assert first is not second
-    assert len(first.devices) == len(second.devices) == 25
+    assert len(first.devices) == len(second.devices) == 27
     assert first.devices[0] is not second.devices[0]
 
 
@@ -329,8 +329,16 @@ def test_part_named_like_a_device_method_is_refused() -> None:
             pin = Load("A1", "A2")  # ty: ignore[incompatible-attribute-override]
 
 
-def test_option_and_part_can_share_a_name(tumbler: ferrule.RecordedProject) -> None:
-    c1 = tumbler.device("C1")
+def test_option_and_part_can_share_a_name(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import Contactor\n"
+        'with Location("Main"):\n'
+        '    C1 = Contactor("C1", aux="NO")\n',
+        encoding="utf-8",
+    )
+    c1 = ferrule.record(path).device("C1")
     assert c1.options["aux"] == "NO"
     assert "aux" in c1.parts
 
@@ -338,7 +346,8 @@ def test_option_and_part_can_share_a_name(tumbler: ferrule.RecordedProject) -> N
 def test_unconfirmed_labels_are_marked(tumbler: ferrule.RecordedProject) -> None:
     assert not tumbler.device("PWS1").pins["PE"].confirmed
     assert not tumbler.device("HMI1").pins["ETH"].confirmed
-    assert tumbler.device("C1").pins["54"].confirmed
+    # The aux block keeps its own pins (decisions #79). Fuji's catalog confirms 53-54.
+    assert tumbler.device("AUX1").pins["54"].confirmed
     spares = [n for n, p in tumbler.device("T1").pins.items() if p.spare]
     assert spares == ["240v-7", "2", "115v-4"]
 

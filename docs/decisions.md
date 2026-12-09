@@ -49,6 +49,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 
 - Mounted devices are listed in the host's `fitted=`. [dsl]
 - Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
+- A block's part is moved by what moves its family on the host, and draws as the host's part (#160). [engine]
 - A mount or a jumper ties pins but does not place them. [engine]
 
 ## T6 Points, wires and numbering

@@ -224,7 +224,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    assert {("PB:2", "TB:3", "1"), ("C1:53", "C1:A1", "1")} <= wires(built)
+    assert {("PB:2", "TB:3", "1"), ("C1:14", "C1:A1", "1")} <= wires(built)
 
 
 # ── terminals inside an Or ──────────────────────────────────────────────

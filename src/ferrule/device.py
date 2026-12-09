@@ -11,7 +11,7 @@ its parts as unannotated class attributes:
         def define(self):
             parts = super().define()
             if self.aux == "NO":
-                parts["aux"] = Contact(no=("54", "53"))
+                parts["aux"] = Contact(no=("13", "14"))
             return parts
 
 Declaring a device records it. A Device knows its definition well enough to
@@ -1965,6 +1965,19 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
         rec.names[new] = (owner, key)
         if owner is not rec:
             owner.named_as[key] = new
+    # A block's part that joins a family of the host is moved by the part that
+    # moves that family: a contactor's coil moves the aux contact of its aux block.
+    rec.moves = {
+        mover: (
+            *(part for part in moved if part in rec.parts),
+            *(
+                new
+                for new, (owner, _) in rec.names.items()
+                if owner is not rec and owner.named_on is rec and _family(new) in moved
+            ),
+        )
+        for mover, moved in type(host).moves.items()
+    }
     host._parts = parts
     host._pins = pins
     host._owners = owners

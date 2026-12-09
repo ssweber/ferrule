@@ -170,7 +170,7 @@ def built_project(model: Model) -> BuiltProject:
         parts = tuple(
             BuiltPart(name, part.role, part.pin_names, part.symbol)
             for name, part in rec.parts.items()
-        )
+        ) + tuple(_block_parts(rec))
         # A device whose listings are in error has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
         devices.append(
@@ -273,6 +273,25 @@ def built_project(model: Model) -> BuiltProject:
         cables=built_cables(project.cables),
         strips=drawing.strips(),
     )
+
+
+def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
+    """Return the parts that the blocks fitted to *rec* add, under the names that rows use on *rec*.
+
+    Each pin has the name that it is shown with under the tag of *rec*. A
+    block whose labels clash is shown under its own tag, so its pins are
+    named `AUX1:53` there.
+    """
+    out = []
+    for name, (owner, key) in rec.names.items():
+        if owner is rec or owner.named_on is not rec:
+            continue
+        part = owner.parts[key]
+        pins = part.pin_names
+        if owner.shown_on is not rec:
+            pins = tuple(f"{owner.tag}:{pin}" for pin in pins)
+        out.append(BuiltPart(name, part.role, pins, part.symbol))
+    return out
 
 
 def _gauge(entries: list[tuple[str, str]]) -> str | None:

@@ -37,6 +37,7 @@ from ferrule import (
 
 __all__ = [
     "HMI",
+    "AuxBlock",
     "Breaker",
     "Contactor",
     "ControlRelay",
@@ -192,14 +193,18 @@ class Overload(Device):
 class Contactor(Device):
     """A three-pole contactor with an optional auxiliary contact (C1, C2).
 
-    `aux="NO"` adds the aux contact the PDF shows, 54 to 53. The labels of an
-    NC aux are unconfirmed. `single_phase=True` says a single-phase motor runs
+    `aux="NO"` adds a built-in NO aux contact on 13-14, and `aux="NC"` adds a
+    built-in NC aux contact on 21-22. WEG's CWB catalog gives these labels to
+    the built-in aux in its table of IEC/EN 60947 terminal markings. An aux
+    block on the front of a contactor has other labels. `AuxBlock` declares
+    one on 53-54 and 61-62. `single_phase=True` says a single-phase motor runs
     through all three poles. The fitted overload's type declares the jumper
     that this adds.
 
     An overload plugs onto the load side, a motor protector links onto the
     line side, and a coil suppressor fits across A1 and A2. A mechanical
-    interlock clips into the side socket. That socket has no pins.
+    interlock clips into the side socket, and an `AuxBlock` clips into the
+    front socket. Neither socket has pins.
 
     Write `va=`, `watts=` or `ma=` for the power that the coil draws. The
     coil may run 15 % below or 10 % above `volts=`. That number is in the
@@ -224,6 +229,7 @@ class Contactor(Device):
     load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
     face = Attach("A1", "A2", kind="coil")
     side = Attach(kind="mech-interlock")
+    front = Attach(kind="aux-front")
 
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
@@ -246,12 +252,40 @@ class Contactor(Device):
 
     def define(self) -> dict[str, Decl]:
         parts = super().define()
+        # The table "Terminal Markings According to IEC/EN 60947" in
+        # AutomationDirect's WEG CWB catalog, page tMRC-193, marks the built-in
+        # aux of a CWB..-11 contactor NO 13-14 and NC 21-22.
+        # https://cdn.automationdirect.com/static/specs/wegcwbseriescontactors.pdf
         aux = self.option("aux")
         if aux == "NO":
-            parts["aux"] = Contact(no=("54", "53"))
+            parts["aux"] = Contact(no=("13", "14"))
         elif aux == "NC":
-            parts["aux"] = Contact(nc=("61", "62"), confirmed=False)
+            parts["aux"] = Contact(nc=("21", "22"))
         return parts
+
+
+@dataclass(kw_only=True)
+class AuxBlock(Device):
+    """An aux contact block with one NO and one NC contact, on a contactor's front (C1, C2).
+
+    You list it in the contactor's `fitted=[...]`. Rows name its contact on
+    the contactor: `C1.aux` is the NO side and `~C1.aux` is the NC side.
+    When the contactor has a built-in aux as well, the built-in one is
+    `C1.aux[1]` and the block's is `C1.aux[2]`. The wire list shows the
+    block's pins under the contactor's tag, such as `C1:53`.
+
+    The NO side runs from 54 to 53, in the order that the Tumbler PDF draws
+    it. The NC side runs from 61 to 62.
+    """
+
+    # Fuji's SC-NEXT catalog 62C1-E-0307 (Ed10, 2024-11), page 80, "Contact
+    # arrangement", marks the 1NO1NC front block SZ3A11 NO 53-54 and NC 61-62.
+    # WEG's BFB-11 has the same labels (AutomationDirect's CWB catalog, tMRC-193).
+    # https://americas.fujielectric.com/wp-content/uploads/2025/08/SC-Next-62C1-E-0307.pdf
+
+    parts_on_host = True
+    aux = Contact(no=("54", "53"), nc=("61", "62"))
+    plug = Attach(kind="aux-front", plug=True)
 
 
 @dataclass(kw_only=True)

@@ -689,14 +689,14 @@ MEET_PAST_TERMINALS = {
     **{f"bank terminal, {name}": [["M1:2", "START:2"]] for name in BANK_TERMINAL_OR},
     # The meetings that the paths-meet warning names.
     **{
-        f"paths, {name}": [["M1:53", "START:2"]]
+        f"paths, {name}": [["M1:14", "START:2"]]
         for name in ("example", "named point", "skips the stop button", "a bank", "a comb")
     },
-    "paths, three paths": [["M1:53", "START:2"], ["LS1:2", "LS2:2", "LS3:2"]],
+    "paths, three paths": [["M1:14", "START:2"], ["LS1:2", "LS2:2", "LS3:2"]],
     "paths, two starters on one rail": [["C1:2", "C2:2", "START1:2", "START2:2"]],
     "paths, a wire from a fuse": [["LS1:2", "LS2:2"]],
-    "paths, a place farther along": [["M1:53", "START:2"], ["LS1:2", "LS2:2"]],
-    "paths, a terminal at the end of an Or": [["M1:53", "START:2", "STOP:2"]],
+    "paths, a place farther along": [["M1:14", "START:2"], ["LS1:2", "LS2:2"]],
+    "paths, a terminal at the end of an Or": [["M1:14", "START:2", "STOP:2"]],
     "paths, a terminal before the coil": [["LS1:2", "LS2:2", "LS3:2"]],
     "paths, two places at one coil": [["LS1:2", "LS2:2", "LS3:2", "LS4:2"]],
     "paths, a form C common": [["CR1:14", "LS2:2"]],
@@ -709,15 +709,15 @@ MEET_PAST_TERMINALS = {
             "a coil pinned to the place",
         )
     },
-    "paths, an Or and a row": [["LS1:2", "M1:53", "START:2"]],
-    "paths, an Or, a jumper row and a row": [["LS1:2", "M1:53", "START:2"]],
+    "paths, an Or and a row": [["LS1:2", "M1:14", "START:2"]],
+    "paths, an Or, a jumper row and a row": [["LS1:2", "M1:14", "START:2"]],
     **{
         f"paths, {name}": [["START2:2", "START:2", "TEST:2"]]
         for name in ("another row's Or", "another row's Or through a terminal")
     },
     # The branches of one Or meet here. They get no warning, but their places still join points.
     **{
-        f"one Or, {name}": [["M1:53", "START:2"]]
+        f"one Or, {name}": [["M1:14", "START:2"]]
         for name in (
             "a terminal",
             "a bank",
@@ -730,8 +730,8 @@ MEET_PAST_TERMINALS = {
             "a jumper row from the end of an Or that leaves from a terminal",
         )
     },
-    "one Or, a nested Or": [["LS1:2", "M1:53", "START:2"]],
-    "one Or, an Or inside a branch": [["LS2:2", "M1:53", "START:2"]],
+    "one Or, a nested Or": [["LS1:2", "M1:14", "START:2"]],
+    "one Or, an Or inside a branch": [["LS2:2", "M1:14", "START:2"]],
     "one Or, a core": [["LS1:2", "LS2:2"]],
     "one Or, branches that start at points": [["LS1:2", "LS2:2"]],
 }
@@ -1029,7 +1029,7 @@ def test_a_device_view_is_read_only(tmp_path: Path) -> None:
     model = resolve(project, collect(project), read_lock(None))
     views = {view.tag: view for view in device_views(model)}
     c1 = views["C1"]
-    assert c1.fitted == (views["OL1"],)
+    assert c1.fitted == (views["OL1"], views["AUX1"])
     assert views["OL1"].host is c1
     assert [(use.part, use.written) for use in views["OL1"].uses] == [
         ("poles", 'OL1("L4,L5,L6")'),

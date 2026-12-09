@@ -275,9 +275,14 @@ class Drawing:
     def part(self, el: Element) -> BuiltPartRef:
         """Return the part that *el* names, with the pins and points of each of its lines."""
         paths = self.model.collected.paths.get(id(el), [])
+        rec, part = el.device, el.part
+        if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
+            # The part of a block is drawn as the part of its host (decisions #79),
+            # unless its labels clash and it stays under its own tag.
+            rec, part = rec.named_on, rec.named_as[part]
         return BuiltPartRef(
-            device=el.device.tag,
-            part=el.part,
+            device=rec.tag,
+            part=part,
             text=el.text,
             written=el.written,
             nc=el.nc,
