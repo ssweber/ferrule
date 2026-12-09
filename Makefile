@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := default
 
-.PHONY: default install lint test test-hypothesis upgrade build
+.PHONY: default install lint test test-hypothesis specimen upgrade build
 
 default: install lint test
 
@@ -19,6 +19,11 @@ test:
 # Lay out many drawings that Hypothesis composes. `make test` leaves this run out.
 test-hypothesis:
 	uv run pytest -m hypothesis
+
+# Draw every symbol on one page, dist/specimen/symbols.svg. SPECIMEN_ARGS="--ref main" also
+# draws the set at main and writes dist/specimen/compare.html. See docs/symbols.md.
+specimen:
+	uv run python devtools/specimen.py $(SPECIMEN_ARGS)
 
 upgrade:
 	uv lock --upgrade
