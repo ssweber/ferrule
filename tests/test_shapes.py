@@ -854,8 +854,10 @@ def _record(text: str) -> ferrule.RecordedProject:
 
 # How many composed drawings the usual run lays out. They are the same on every run.
 BOUNDED = 150
-# How many `make test-hypothesis` lays out.
+# How many composed drawings `make test-hypothesis` lays out. The test is split into
+# SHARDS tests of MANY // SHARDS each, so that the workers can run them at the same time.
 MANY = 2000
+SHARDS = 6
 # A composed drawing takes long to make, and that is no fault of the strategy.
 SLOW = [HealthCheck.too_slow, HealthCheck.data_too_large]
 
@@ -878,9 +880,12 @@ def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_li
     run()
 
 
-@settings(max_examples=MANY, deadline=None, suppress_health_check=SLOW)
-@given(drawings())
-def test_every_composed_drawing_lays_out_with_no_short_and_no_false_line(text: str) -> None:
+@pytest.mark.parametrize("shard", range(SHARDS))
+@settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=SLOW)
+@given(text=drawings())
+def test_every_composed_drawing_lays_out_with_no_short_and_no_false_line(
+    shard: int, text: str
+) -> None:
     check_text(text)
 
 
