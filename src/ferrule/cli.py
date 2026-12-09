@@ -1,11 +1,14 @@
 """The `ferrule` command: `ferrule check FILE` and `ferrule build FILE`.
 
 Both commands record the drawing file and run the full build. `check` writes
-nothing. When the build finds no error, `build` then adds new wire numbers to
-`ferrule.lock` and writes the wire list. Each command prints every finding as
-a diagnostic with its source line and caret, then a count. `--concise` prints
-one line per finding instead, `file:line:col: level[code]: message`, and
-`--json` prints the findings' structure. The exit code is 1 when there are
+nothing. `build` then writes the wire list. When the build finds no error,
+`build` also adds new wire numbers to `ferrule.lock`. When the build finds an
+error, `build` leaves the lock alone, and the wire list starts with a line
+that says it is not clean and counts the errors (#174). Each command prints
+every finding as a diagnostic with its source line and caret, then a count.
+`--concise` prints one line per finding instead,
+`file:line:col: level[code]: message`, and `--json` prints the findings'
+structure. The exit code is 1 when there are
 errors, or warnings with `--strict`, 2 when the file does not exist, and 0
 otherwise. An info never changes it.
 """
@@ -53,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project)
     _print_findings(built.findings, args.form)
-    if args.command == "build" and not built.errors:
+    if args.command == "build":
         _write_outputs(built, file, args.out, quiet=args.form == "json")
     failed = built.errors or (args.strict and built.warnings)
     return 1 if failed else 0
@@ -69,8 +72,9 @@ def _parser() -> argparse.ArgumentParser:
         ("check", "Run the build and report the findings. Writes no file."),
         (
             "build",
-            "Run the build. If it finds no error, add new wire numbers and terminals to "
-            "ferrule.lock and write the wire list.",
+            "Run the build and write the wire list. If the build finds no error, also add "
+            "new wire numbers and terminals to ferrule.lock. With an error, the wire list "
+            "is marked not clean.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -125,7 +129,14 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: bool) -> None:
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
-    if write_lock(built, lock):
+    if built.errors:
+        # A build with an error could lock numbers on points that the error left wrong (#72).
+        print(
+            f"Did not write {_shown(str(lock))}. "
+            "Fix the errors, and the next build adds the new numbers.",
+            file=stream,
+        )
+    elif write_lock(built, lock):
         added = count(len(new_numbers(built)), "new number")
         if picked := new_terminals(built):
             added += f", {count(len(picked), 'new terminal')}"
@@ -136,7 +147,8 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
     text = wire_list_csv(built)
     if not target.exists() or target.read_text(encoding="utf-8") != text:
         target.write_text(text, encoding="utf-8", newline="\n")
-        print(f"Wrote {_shown(str(target))}.", file=stream)
+        marked = ", marked not clean" if built.not_clean_note else ""
+        print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
 
 
 def _shown(path: str) -> str:

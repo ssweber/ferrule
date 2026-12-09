@@ -136,8 +136,9 @@ TUMBLER_EDITS = [
 ]
 
 
-# These change no wire, so they do not stop the wire list (decisions #91).
-WARNINGS = {"comment-twice", "comment-dangling"}
+# These findings change no wire. A build with only these still writes the lock
+# (decisions #91, #162).
+WARNINGS = {"comment-twice", "comment-dangling", "empty-power"}
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
-from ferrule.findings import Finding
+from ferrule.findings import Finding, count
 
 if TYPE_CHECKING:
     from ferrule.data import Rating
@@ -894,6 +894,18 @@ class BuiltProject:
     def warnings(self) -> list[Finding]:
         """The findings at level warning."""
         return [f for f in self.findings if f.level == "warning"]
+
+    @property
+    def not_clean_note(self) -> str:
+        """The note at the top of each file that a build with errors writes, or "" for a clean build.
+
+        Each file that `ferrule build` writes from a build with errors
+        carries this note, so that nobody mistakes the file for a clean one.
+        """
+        if not (errors := self.errors):
+            return ""
+        found = count(len(errors), "error")
+        return f"NOT CLEAN: the build found {found}. This output may be wrong."
 
     def point(self, name: str) -> BuiltPoint:
         """Return the point called *name*."""
