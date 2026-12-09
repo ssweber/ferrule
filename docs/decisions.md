@@ -24,7 +24,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - `load()` ends on a consumer, `sense()` on an input, and `feed()` on a line side. [dsl]
 - The plain name is the NO side, and `~` the NC contact (#161). [dsl]
 - Part names come from the device's printed labels (#170). [dsl]
-- An odd return is logic in the pin, `.pin("X2", And(~K1, DC_0V))` (#166, not built). [dsl]
+- An odd return is logic in the pin, `.pin("X2", And(~K1, DC_0V))` (#166, #175). [dsl]
 - `.pin()` connects pins that no row reaches, and `.unused()` marks pins open on purpose. [dsl]
 - A row names a screw, never a pyrung tag. [dsl]
 
@@ -68,6 +68,8 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 ## T8 Returns
 
 - `ret=` names the return that a block's loads land on. [dsl]
+- `ret=` also lands the Return pins that no part of a device holds, such as BU of a prox, when a row passes through the device (#175). [engine]
+- A Return pin that no part holds draws as a stub to the name of its point, off the signal path (#175). [style]
 
 ## T9 Earth, supplies and bonds
 
@@ -76,6 +78,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - Two sources on one point are an error, except shared DC minus outputs. [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage. [dsl]
 - A load with the same supply on every pin is `same-supply`. [engine]
+- A Supply pin is never connected unless a row or a `.pin()` connects it (#175). [engine]
 
 ## T10 Strips and terminals
 
@@ -115,6 +118,7 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 - A block that would draw a short is set aside, and the rest draws. [engine]
 - Page breaks are decided from heights alone. [engine]
 - A block device's figure comes from the side lists of its type. [engine]
+- A pin of a block device that several rows on a page reach is drawn once (#175). [engine]
 
 ## T15 Drawing: style defaults
 

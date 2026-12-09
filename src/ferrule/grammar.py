@@ -47,6 +47,7 @@ from ferrule.project import (
     RecordedProject,
     SheetBlock,
     ShownGroup,
+    Switched,
     Verb,
     WireBlock,
     _Comment,
@@ -80,22 +81,46 @@ class _Group:
 
 
 class And(_Group):
-    """Contacts in series within one wire header, as in pyrung."""
+    """Contacts in series within one wire header, as in pyrung.
+
+    A point after the last contact is kept as `end`, with how the call
+    writes it as `end_arg`. `.pin()` reads such an And as an odd return,
+    as in `.pin("X2", And(~K1, DC_0V))` (decisions #166). A `wire()`
+    header reports the point, or keeps a terminal there as its last place.
+
+    `strays` are the rails and named points between the contacts. The And
+    does not report them itself. The `wire()` header or the `.pin()` that
+    reads the And reports them, each with its own fix. `dropped` is True
+    when an item was not a contact, after a finding that says so.
+    """
 
     def __init__(self, *items: Any) -> None:
         self.where = where()
         project = current()
         args = _args(project, "And", len(items))
         self.items: list[_Item | Or | And] = []
+        self.end: object = None
+        self.end_arg = Written()
+        self.strays: list[tuple[Rail | Point, Written]] = []
+        self.dropped = False
         for i, (item, arg) in enumerate(zip(items, args, strict=True)):
+            if 0 < i == len(items) - 1 and is_point(item):
+                self.end, self.end_arg = item, arg
+                continue
+            if i > 0 and isinstance(item, Rail | Point):
+                self.strays.append((item, arg))
+                continue
             converted = _header_item(
                 project, item, "And", allow_point=i == 0, at=self.where, arg=arg
             )
-            if converted is not None:
+            if converted is None:
+                self.dropped = True
+            else:
                 self.items.append(converted)
 
     def __repr__(self) -> str:
-        return f"And({', '.join(_text(i) for i in self.items)})"
+        items = [*self.items, *([] if self.end is None else [self.end])]
+        return f"And({', '.join(_text(i) for i in items)})"
 
 
 class Or(_Group):
@@ -901,13 +926,19 @@ def _header_item(
         return _element(project, item, "wire", at, arg)
     if isinstance(item, tuple):
         return _lines(project, "wire", item, at, arg)
+    if isinstance(item, Or | And) and where_in == "wire":
+        # A group reports its points only when a header reads it, because a `.pin()`
+        # reads an And with other fixes (decisions #166).
+        _header_points(project, item, "wire", at)
     if isinstance(item, Or):
         return _fresh(item)
     if isinstance(item, And):
-        first = item.items[0] if item.items else None
-        if isinstance(first, Rail | Point) and where_in != "Or":
-            _point_in_header(project, first, at, _text(first))
-        return _fresh(item)
+        made = _fresh(item)
+        assert isinstance(made, And)
+        if item.end is not None and not isinstance(item.end, Rail | Point):
+            # A terminal or a supply output after the contacts is the header's last place.
+            made.items.append(_element(project, item.end, "wire", at, item.end_arg))
+        return made
     if isinstance(item, Rail | Point) and allow_point:
         return item
     if isinstance(item, Rail | Point):
@@ -915,6 +946,104 @@ def _header_item(
         return None
     _bad_item(project, where_in, item, arg.at or at)
     return None
+
+
+def _header_points(project: RecordedProject, group: Or | And, where_in: str, at: Where) -> None:
+    """Report each rail or named point that *group* puts where a `wire()` header takes none.
+
+    An Or branch may start at a point. An And may not, and it takes no
+    point between or after its contacts. *where_in* is "Or" for a group
+    that is a branch of an Or.
+    """
+    if isinstance(group, Or):
+        for branch in group.branches:
+            if isinstance(branch, Or | And):
+                _header_points(project, branch, "Or", group.where)
+        return
+    first = group.items[0] if group.items else None
+    if isinstance(first, Rail | Point) and where_in != "Or":
+        _point_in_header(project, first, at, _text(first))
+    for stray, arg in group.strays:
+        _point_in_header(project, stray, arg.at or group.where, arg.text or _text(stray))
+    for inner in group.items:
+        if isinstance(inner, Or | And):
+            _header_points(project, inner, "And", group.where)
+    if isinstance(group.end, Rail | Point):
+        # Only `.pin()` reads a point after the contacts, as a return (decisions #166).
+        text = group.end_arg.text or _text(group.end)
+        kind = "rail" if isinstance(group.end, Rail) else "named point"
+        project.report(
+            "point-in-header",
+            site(group.end_arg.at or at, f"a {kind} after the contacts", text),
+            hint=f"remove {text}, or write the And in .pin() to switch a return, "
+            f'such as .pin("X2", And(~K1, {text}))',
+        )
+
+
+def _pin_problem(group: Or | And, top: bool) -> tuple[str, str] | None:
+    """Return the first reason that *group* can't be an odd return, with its fix, or None.
+
+    Only contacts in series can switch a return. A rail or named point may
+    stand only after the last contact of the outermost And.
+    """
+    example = '.pin("X2", And(~K1, DC_0V))'
+    if isinstance(group, Or):
+        return (
+            "an Or in the contacts of a switched return",
+            'list the contacts in series, such as .pin("X2", And(~K1, ~K2, DC_0V)). '
+            "Draw contacts in parallel in a row of their own",
+        )
+    if group.dropped:
+        return "", ""
+    first = group.items[0] if group.items else None
+    if top and isinstance(first, Rail | Point):
+        return (
+            "an And that starts at a point",
+            f"start the And at the contact next to the pin, such as {example}",
+        )
+    points = [p for p, _ in group.strays]
+    if not top:
+        points += [p for p in (first, group.end) if isinstance(p, Rail | Point)]
+    if points:
+        kind = "rail" if isinstance(points[0], Rail) else "named point"
+        return (
+            f"a {kind} between the contacts of a switched return",
+            f"keep one point, after the last contact, such as {example}",
+        )
+    for inner in group.items:
+        if isinstance(inner, Or | And) and (found := _pin_problem(inner, False)) is not None:
+            return found
+    return None
+
+
+def switched(project: RecordedProject, group: And, at: Where) -> Switched | None:
+    """Return the odd return that *group* writes in `.pin()`, or None after a finding.
+
+    The And lists the contacts from the pin, then the point that they
+    switch the pin to, as in `.pin("X2", And(~K1, DC_0V))` (decisions #166).
+    The pin connects to nothing after a finding. Each mistake in the And is
+    one finding, and the first one found is reported.
+    """
+    from ferrule.device import _pin_target
+
+    problem = _pin_problem(group, True)
+    if problem is None and group.end is None:
+        problem = (
+            "an And with no point after its contacts",
+            "end the And at the point that its contacts switch the pin to, "
+            'such as .pin("X2", And(~K1, DC_0V))',
+        )
+    if problem is not None:
+        message, hint = problem
+        if message:
+            # An item that is not a contact was reported when the And was made.
+            project.report("pin-target", site(at, message), hint=hint)
+        return None
+    fresh = _fresh(group)
+    assert isinstance(fresh, And)
+    items = [i for i in fresh.items if not isinstance(i, Rail | Point)]
+    end = _pin_target(project, group.end, group.end_arg.at or at, group.end_arg)
+    return None if end is None else Switched(items, end, group.where)
 
 
 def _fresh(item: Or | And) -> Or | And:
@@ -1215,7 +1344,11 @@ def _used_points(project: RecordedProject) -> set[Point]:
     for called in project._called:
         if isinstance(called, power) and not called._entered:
             used.update(s for s in [*called._sources, called._ret] if isinstance(s, Point))
-    used.update(d.target for d in project.pin_decls if isinstance(d.target, Point))
+    for decl in project.pin_decls:
+        if isinstance(decl.target, Switched):
+            header([*decl.target.items, decl.target.end])
+        elif isinstance(decl.target, Point):
+            used.add(decl.target)
     return used
 
 

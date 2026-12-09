@@ -1115,11 +1115,13 @@ def _written(item: Any) -> str:
 
 def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
     from ferrule.declare import Cable, Rail, strip_method
-    from ferrule.grammar import point_texts
+    from ferrule.grammar import And, point_texts, switched
     from ferrule.project import Point
 
     if isinstance(target, Rail | Point):
         return target
+    if isinstance(target, And):
+        return switched(project, target, at)
     if isinstance(target, Ref | Device):
         el = to_element(target, "power")
         role = el.device.parts[el.part].role if el.part is not None else None

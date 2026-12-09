@@ -41,7 +41,7 @@ with Sheet("PLC"):
 | --- | --- |
 | `with Sheet("PLC"):` | Groups blocks onto a drawing sheet. Layout only: never changes a connection. Numbered in the order they run; across files that is the project file's import order (`number=` overrides). Sheet 1 is the cover, which holds the drawing index and the panel ratings, so `number=` starts at 2 (#133). A sheet without `number=` takes one more than the sheet before it, so a stated number is an anchor: the sheets after `number=10` are 11, 12 and so on. If the first sheet has no `number=`, it is sheet 2, because sheet 1 is the drawing index (#131). Splitting sheets into files follows normal Python imports: devices come from the declarations, so only named points cross sheets, and they flow downstream. `show=[TB1, cbl1]` places generated drawings. `show=[PLC1]` places a device drawn as a block on that sheet, whatever the rows say; a block listed twice, on one sheet or two, is a `show-item` error, and the first listing places it (#134). `show=[PLC1.outputs]` places the figure of one `Group` of a block (#158). Rows that don't fit continue on the next page. |
 | `with power(a, b, ...):` | Where a circuit starts: rails, a supply's outputs, some of the current lines, a named point, or a screw of a device such as `L1["X1"]` (below). Three names = three-phase. |
-| `with power(a, ret=r):` | Also names the block's return rail, `r`. When a row in the block ends on a part, and nothing else places the part's Return pin, that pin lands on `r` (§3). |
+| `with power(a, ret=r):` | Also names the block's return rail, `r`. When a row in the block ends on a part, and nothing else places the part's Return pin, that pin lands on `r` (§3). When a row passes through a part of a device, such as the contact of a 3-wire prox, the Return pins that no part of the device holds land on `r` too. The sheet draws them as a stub to the name of `r` (#175). |
 | `with wire(a, b, ...):` | The devices the current passes through, in order. Only Through devices go in a header. |
 | `load(device)` | Ends on something that consumes power: coil, light, solenoid, motor, or a Transform. Several `load()` lines are parallel loads. Allowed straight in a `power` body when nothing switches it (`with power(DC_24V): load(HMI1)`). |
 | `sense(device)` | Ends on an input the PLC reads, digital or analog. |
@@ -68,6 +68,14 @@ with power(TB1[1], ret=N):
             load(L2)                                # L1:X1 to L2:X1
 L2.pin("X2", L1["X2"])                              # L1:X2 to L2:X2
 ```
+
+**To switch a return, write the contacts in the pin** (#166, #175):
+
+```python
+LT1.pin("X2", And(~K1, DC_0V))                      # LT1:X2 through K1's NC contact to DC_0V
+```
+
+The And lists the contacts, then the point that they switch the pin to. The sheet draws the contacts on the pin's line, past the load. Only a Return pin can be switched, through contacts in series. The build reports the error `pin-target`, and connects nothing, for any of these: an And with no point after its contacts, an Or anywhere in the And, a point between the contacts, a pin that is not a Return pin, or `jumpered=True`. Draw contacts in parallel in a row of their own. A point after the contacts of a `wire` header is the error `point-in-header`, and its hint shows the `.pin()` form.
 
 Without `power(L1["X1"])`, the wire to L2:X1 starts at the switch, PB1. The switch's screw accepts two wires, so both wires stay on it. If a third load were in the block, the screw would be full, and the build would run the wires from device to device instead (below). The points, the wire numbers and the findings are the same both ways. Only the start of the wire differs. There are four exceptions:
 

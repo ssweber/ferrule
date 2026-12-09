@@ -41,6 +41,7 @@ from ferrule.project import (
     Point,
     PowerBlock,
     ShownGroup,
+    Switched,
     WireBlock,
 )
 
@@ -258,6 +259,19 @@ class Drawing:
             case other:
                 assert_never(other)
 
+    def pin_target(
+        self, target: Rail | Point | Element | Switched | None
+    ) -> BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBranches | None:
+        """Return the point that a `.pin()` names, or the contacts and the point of an odd return."""
+        match target:
+            case None:
+                return None
+            case Switched():
+                items = tuple(self.item(each) for each in target.items)
+                return BuiltBranches("and", (*items, self.target(target.end)))
+            case _:
+                return self.target(target)
+
     def point(self, point: Point) -> BuiltPointRef:
         """Return *point* with the ids of the points that its lines reach."""
         ids = [self.point_id(node) for node in self.bound.get(id(point), ())]
@@ -401,7 +415,7 @@ class Drawing:
             BuiltPin(
                 what=decl.what,
                 pins=effective[id(decl)],
-                target=None if decl.target is None else self.target(decl.target),
+                target=self.pin_target(decl.target),
                 jumpered=decl.jumpered,
                 file=decl.where.file,
                 line=decl.where.line,

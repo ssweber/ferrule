@@ -148,6 +148,13 @@ class Glyph:
     The sheet draws no terminal there, because the device's figure shows
     the pin. The line from the pin ends at the point's name (decisions
     #158).
+
+    `hidden` lists the lines of a part of a device drawn as a block whose
+    first pin an earlier row on the page already reached with the same
+    wire, such as V1 that feeds the outputs Y1 to Y4 of a PLC. The page
+    draws that pin and its wire once, at the first row (decisions #175).
+    No line reaches the pin on the hidden lines, and the part prints no
+    name for it there.
     """
 
     id: int
@@ -161,6 +168,7 @@ class Glyph:
     outs: tuple[str | None, ...] = ()
     refs: int = 0
     bare: bool = False
+    hidden: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +182,10 @@ class Earth:
     the project has more than one earth rail, so that the earth mark has to
     say which rail it is. A device that is drawn as a block has no entry,
     because its block draws the pins.
+
+    With `kind` "return", the entry is the Return pins of a device that no
+    part holds, such as BU of a 3-wire prox, and `rail` is the name of their
+    point. The stub ends at that name, not at an earth mark (decisions #175).
     """
 
     device: str
@@ -183,6 +195,7 @@ class Earth:
     wire: str | None
     number: str | None
     named: bool
+    kind: Literal["earth", "return"] = "earth"
 
 
 @dataclass(frozen=True)
@@ -202,12 +215,14 @@ class Column:
       of terminals, or the arrows of points that continue on another
       sheet. Every end column of a sheet is centred on one x, unless its
       row is too long for that x.
+    - "switch": one contact of an odd return, a lead past the pin before
+      it (decisions #166). The right rail stands past it.
     - "return": the terminal that ends a Return pin, half a lead past the
       pin.
     """
 
     id: int
-    kind: Literal["lead", "group", "sources", "end", "return"]
+    kind: Literal["lead", "group", "sources", "end", "switch", "return"]
     glyphs: tuple[int, ...]
 
 
@@ -677,6 +692,19 @@ def _same(a: str | None, b: str | None) -> bool:
     return a is not None and a == b
 
 
+def _pins(item: BuiltItem) -> list[BuiltPinAt]:
+    """Return every pin of the parts in *item*, at any depth."""
+    match item:
+        case BuiltPartRef():
+            return [pin for line in item.pins for pin in line]
+        case BuiltLines():
+            return [pin for place in item.places for pin in _pins(place)]
+        case BuiltBranches():
+            return [pin for each in item.items for pin in _pins(each)]
+        case _:
+            return []
+
+
 @dataclass
 class _Ret:
     """The right rail of a block with `ret=`, made when the first Return pin reaches it.
@@ -724,6 +752,14 @@ class _Walk:
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         # The tag of each device that is drawn as a block.
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+        # The contacts and the point of each odd return, by its pin (decisions #166).
+        self.switched: dict[str, BuiltBranches] = {
+            f"{d.tag}:{pin}": entry.target
+            for d in built.devices
+            for entry in d.pinned
+            if isinstance(entry.target, BuiltBranches)
+            for pin in entry.pins
+        }
         # The id of the point of each rail, by the rail's name.
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -752,6 +788,8 @@ class _Walk:
         self.steps: list[Step] = []
         # The (anchor, track) of each line end that a run leaves to the right.
         self.leaving: set[tuple[Anchor, int]] = set()
+        # Each pin of a device drawn as a block that a drawn run reaches, with the run's wire.
+        self.reached: set[tuple[str, str]] = set()
         # The rails of the last block, when it starts from rails only, by rail name. The
         # next block that starts from the same rails taps the same rails.
         self.bus: dict[str, _End] | None = None
@@ -1331,9 +1369,18 @@ class _Walk:
             self._return(pin, glyph, j, tracks[j], ret)
 
     def _return(self, pin: BuiltPinAt, glyph: int, line: int, track: int, ret: _Ret | None) -> None:
-        """Make the run from a load's Return pin to the right rail, or to a terminal of its own."""
-        start = PinOf(glyph, "out", line)
-        if ret is not None and _same(pin.point, ret.point):
+        """Make the run from a load's Return pin to the right rail, or to a terminal of its own.
+
+        An odd return first runs through its contacts, one after another
+        past the pin, and the run after the last one goes on to the point
+        (decisions #166).
+        """
+        start: Anchor = PinOf(glyph, "out", line)
+        point, wire = pin.point, pin.wire
+        switched = self.switched.get(pin.pin)
+        if switched is not None:
+            start, point, wire = self._switch(switched, _End(start, track, point))
+        if ret is not None and _same(point, ret.point):
             if ret.net is None:
                 ret.net = self._net(ret.point, self.returns, ret.top)
                 self.nets[ret.net].head = ret.head
@@ -1342,27 +1389,55 @@ class _Walk:
                     self.nets[ret.net].arrow = True
                     self.nets[ret.net].pair = ret.pair
             net = ret.net
-            self._run(track, start, LaneOf(net), pin.wire, pin.point, number=False)
+            self._run(track, start, LaneOf(net), wire, point, number=False)
             self._tap(net, track)
             return
         # A Return pin on another point ends at a terminal with the point's name (design §5).
         # The Return pin of a device drawn as a block ends at the name alone, because the
         # device's figure shows the pin (decisions #158).
         column = self._column("return")
-        end = self._glyph("end", None, "terminal", [track], column, pin.point, ins=(pin.point,))
+        end = self._glyph("end", None, "terminal", [track], column, point, ins=(point,))
         load = self.glyphs[glyph].ref
         if load is not None and load.device in self.blocks:
             self.glyphs[end] = replace(self.glyphs[end], bare=True)
-        self._run(
-            track,
-            start,
-            PinOf(end, "in", 0),
-            pin.wire,
-            pin.point,
-            number=False,
-            open=pin.point is None,
+        self._run(track, start, PinOf(end, "in", 0), wire, point, number=False, open=point is None)
+        self._label("beside", self._name(point) or "?", point, glyph=end)
+
+    def _switch(self, switched: BuiltBranches, end: _End) -> tuple[Anchor, str | None, str | None]:
+        """Walk the contacts of an odd return from *end*, and return where the last run starts.
+
+        The values are the out pin of the last contact, the id of the point
+        after the contacts, and the id of the wire from that pin to the point.
+        """
+        *contacts, after = switched.items
+        before = len(self.columns)
+        ends = self._box(box(BuiltBranches("and", tuple(contacts)), self.rails), [end])
+        last = ends[0]
+        for column in self.columns[before:]:
+            # A contact on one line stands a fixed lead past the pin before it, so that the
+            # layout knows how far right of the load the right rail must stand.
+            one = len(column.glyphs) == 1 and len(self.glyphs[column.glyphs[0]].tracks) == 1
+            if column.kind == "lead" and one:
+                self.columns[column.id] = replace(column, kind="switch")
+        match after:
+            case BuiltRailRef():
+                point = self.rails.get(after.name)
+            case BuiltPointRef():
+                point = after.points[0] if len(after.points) == 1 else None
+            case BuiltPartRef():
+                point = after.pins[0][0].point if after.pins and after.pins[0] else None
+            case _:
+                point = None
+        outs = {pin.pin for item in contacts for pin in _pins(item)}
+        wire = next(
+            (
+                w.id
+                for w in self.built.wires
+                if point is not None and w.point == point and {w.start, w.end} & outs
+            ),
+            None,
         )
-        self._label("beside", self._name(pin.point) or "?", pin.point, glyph=end)
+        return last.anchor, point, wire
 
     def _box(self, found: Box, ends: list[_End]) -> list[_End]:
         """Walk one box of a row's header after *ends*, and return the ends that leave it."""
@@ -1388,10 +1463,24 @@ class _Walk:
                     outs=found.outs,
                 )
                 out = []
+                hidden: list[int] = []
                 for i, end in enumerate(ends[:n]):
                     first = item.pins[i][0] if i < len(item.pins) and item.pins[i] else None
-                    self._run_to(end, PinOf(glyph, "in", i), first)
+                    if first is not None and self._reached(item, first, end):
+                        # A shared pin of a block device, such as a PLC's V1, is drawn
+                        # once on the page (decisions #175). This line takes its room and
+                        # draws nothing, and the rail does not reach down for it.
+                        self._leave(end)
+                        self._untap(end)
+                        into = PinOf(glyph, "in", i)
+                        self._run(end.track, end.anchor, into, None, None, number=True, open=True)
+                        hidden.append(i)
+                    else:
+                        self._run_to(end, PinOf(glyph, "in", i), first)
+                        self._reach(item, first, end)
                     out.append(_End(PinOf(glyph, "out", i), end.track, found.outs[i]))
+                if hidden:
+                    self.glyphs[glyph] = replace(self.glyphs[glyph], hidden=tuple(hidden))
                 return out + ends[n:]
             case "group":
                 # A group of terminals or cores stands in one column, one on each line.
@@ -1588,6 +1677,49 @@ class _Walk:
             self.steps.append(("piece", net))
         found.last = track
 
+    def _untap(self, end: _End) -> None:
+        """Take back the piece that brought a net down to *end*, when no line leaves the net there.
+
+        The next tap of the net then starts from the tap before it.
+        """
+        if not isinstance(end.anchor, LaneOf):
+            return
+        net = end.anchor.net
+        found = self.nets[net]
+        if found.last != end.track or not found.pieces or found.pieces[-1].bottom != end.track:
+            return
+        meets = (end.anchor in (r.start, r.end) for r in self.runs if r.track == end.track)
+        if any(meets) or any(t == end.track for t, _ in found.through):
+            return
+        piece = found.pieces.pop()
+        found.last = piece.top
+        k = len(self.steps) - 1 - self.steps[::-1].index(("piece", net))
+        del self.steps[k]
+
+    def _reached(self, item: BuiltPartRef, pin: BuiltPinAt, end: _End) -> bool:
+        """Say whether a drawn run on the page already reaches *pin* of *item* with the wire that *end* brings.
+
+        Only the pins of a device drawn as a block count. The figure of
+        such a device shows each pin once, and a slice of its box stands
+        for one device (decisions #158).
+        """
+        return (
+            item.device in self.blocks
+            and pin.wire is not None
+            and _same(end.point, pin.point)
+            and (pin.pin, pin.wire) in self.reached
+        )
+
+    def _reach(self, item: BuiltPartRef, pin: BuiltPinAt | None, end: _End) -> None:
+        """Note that a drawn run from *end* reaches *pin* of *item*, when *item* is drawn as a block."""
+        if (
+            pin is not None
+            and pin.wire is not None
+            and item.device in self.blocks
+            and _same(end.point, pin.point)
+        ):
+            self.reached.add((pin.pin, pin.wire))
+
     def _run_to(
         self, end: _End, anchor: Anchor, pin: BuiltPinAt | None, point: str | None = None
     ) -> None:
@@ -1742,7 +1874,7 @@ class _Walk:
             self.ntracks += 1
         return tracks[i]
 
-    def _column(self, kind: Literal["lead", "group", "sources", "end", "return"]) -> int:
+    def _column(self, kind: Literal["lead", "group", "sources", "end", "switch", "return"]) -> int:
         self.columns.append(Column(len(self.columns), kind, ()))
         return len(self.columns) - 1
 
@@ -1841,7 +1973,12 @@ class _Walk:
         )
 
     def _earths(self) -> tuple[Earth, ...]:
-        """Return the earth pins of each device with a part on the sheet that no row draws."""
+        """Return the earth pins, then the Return pins that no part holds, of each device on the sheet.
+
+        Only the pins that no row of the sheet draws count, and only those
+        of a device with a part on the sheet that is not drawn as a block.
+        A Return pin counts when it is on a point.
+        """
         earth = {rail.name for rail in self.built.rails if rail.earth}
         on_sheet = {g.ref.device for g in self.glyphs if g.kind == "part" and g.ref is not None}
         drawn = {
@@ -1871,6 +2008,16 @@ class _Walk:
                         len(earth) > 1,
                     )
                 )
+        for device in self.built.devices:
+            if device.tag not in on_sheet or device.drawn_as == "block" or not device.returns:
+                continue
+            pins = tuple(f"{device.tag}:{pin}" for pin in device.returns)
+            point = next((p for p in self.built.points if pins[0] in p.pins), None)
+            if point is None or drawn & set(pins):
+                continue
+            wire = next((w.id for w in self.built.wires if pins[0] in (w.start, w.end)), None)
+            name = self._name(point.id) or "?"
+            found.append(Earth(device.tag, pins, name, point.id, wire, None, False, "return"))
         return tuple(found)
 
     # ── Lookups ───────────────────────────────────────────────────────

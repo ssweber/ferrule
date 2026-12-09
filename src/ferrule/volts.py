@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.data import draw_row, volts_row
-from ferrule.parts import Load
+from ferrule.parts import Load, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Value, Voltage, Watts
 from ferrule.resolve import Model
@@ -285,8 +285,7 @@ def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
     part = rec.parts[name]
     pins = list(part.pin_names)
     if not any(p.function == "Return" for p in part.pins):
-        held = {pin for p in rec.parts.values() for pin in p.pin_names}
-        pins += [p.name for p in rec.pins.values() if p.function == "Return" and p.name not in held]
+        pins += lone_returns(rec.parts, rec.pins)
     return tuple(pins)
 
 

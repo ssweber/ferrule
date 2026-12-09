@@ -1785,3 +1785,33 @@ def test_the_layout_gives_each_part_its_lines_and_the_box_of_its_ink(
     assert {p.kind for p in plan.parts if p.name.startswith("TB4:")} == {"terminal"}
     # Every wire that a row on the sheet asks for has a placed piece.
     assert {w.wire for w in plan.wires} >= sheet_wires(tumbler, 8)
+
+
+def test_tumbler_draws_the_blue_lead_of_ls4_as_a_stub_to_0vdc(tumbler: BuiltProject) -> None:
+    # LS4's BU is pinned to 0vdc. The prox draws it as a stub under the symbol, ending at
+    # the name 0vdc, and no line crosses the rung (decisions #175).
+    plan = next(s for s in layout(tumbler).sheets if s.number == 4)
+    ls4 = next(p for p in plan.parts if p.ref.device == "LS4")
+    assert ls4.ret
+    point = next(p.id for p in tumbler.points if "LS4:BU" in p.pins)
+    box = ls4.box
+    middle = box.x + box.w / 2
+    stubs = [m for m in plan.marks if m.kind == "stub" and m.point == point and m.x == middle]
+    assert len(stubs) == 1
+    assert box.y + box.h < stubs[0].y < box.y + box.h + 30
+    names = [t for t in plan.labels if t.role == "rail" and t.x == stubs[0].x]
+    assert [(t.text, t.anchor) for t in names] == [("0vdc", "middle")]
+    assert [t.text for t in plan.labels if t.role == "pin" and t.text == "BU"] == ["BU"]
+
+
+def test_tumbler_draws_v1_of_plc1_once_on_sheet_4(tumbler: BuiltProject) -> None:
+    # Y1 to Y4 share V1. The row of Y1 draws it, and the rows after it draw no name or
+    # line to it (decisions #175).
+    plan = next(s for s in layout(tumbler).sheets if s.number == 4)
+    outputs = {p.name: p.hidden for p in plan.parts if p.name.startswith("PLC1.y")}
+    assert outputs == {
+        "PLC1.y[1]": (),
+        "PLC1.y[2]": (0,),
+        "PLC1.y[3]": (0,),
+        "PLC1.y[4]": (0,),
+    }

@@ -12,7 +12,7 @@ import pytest
 from test_build import build_text, caret_text, found, tumbler
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltBranches, BuiltPartRef, BuiltProject, BuiltRailRef
 from ferrule.project import PowerBlock
 
 
@@ -1000,8 +1000,240 @@ def test_ret_and_a_pin_on_one_point_make_one_wire(tmp_path: Path) -> None:
     assert lands(built, "LED:2") == ["N1"]
 
 
+# Two 3-wire proxes in rows' headers. No part holds a prox's BU. Line 11 writes ret=.
+PROX = panel(
+    'PX1 = Prox3W("PX1")\nPX2 = Prox3W("PX2")\n'
+    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
+    "with power(P, ret=N1):\n    with wire(PX1): load(R1)\nwith power(P):\n    with wire(PX2): load(R2)",
+)
+
+
+def test_ret_lands_the_return_of_a_part_that_a_row_passes(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, PROX, "panel.py")
+    # PX2 and R2 are under no ret=, and nothing connects their returns.
+    assert messages(built) == [
+        ("unconnected-pin", "PX2:BU (Return) is unconnected"),
+        ("unconnected-pin", "R2:A2 (Return) is unconnected"),
+    ]
+    assert ends(built, "PX1:BU") == [("N1", "N1", 2, 11)]
+    assert ends(built, "PX2:BU") == []
+    # ret= connects no supply pin. The row brings P to BN.
+    assert [end for end, *_ in ends(built, "PX1:BN")] == ["P"]
+
+
+def test_a_row_through_a_contact_lands_no_return(tmp_path: Path) -> None:
+    # The coil of R1 holds its A2, so a row through R1's contact lands nothing on it.
+    text = panel(
+        f'{LS1}\nR1 = ControlRelay("R1")\n{R2}',
+        "with power(P, ret=N1):\n    with wire(R1.contact): load(R2)\n"
+        "with power(P, ret=N2):\n    with wire(LS1): load(R1)",
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert messages(built) == []
+    assert lands(built, "R1:A2") == ["N2"]
+
+
+def twin(one: str, two: str) -> str:
+    """Return a drawing file where rows under `ret=` *one* and `ret=` *two* pass a sensor's two outputs.
+
+    The outputs share the return BU, which no part holds.
+    """
+    return f"""\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Twin(Device):
+    a = Through(Supply("BN"), "BK", symbol="prox")
+    b = Through("WH1", "WH", symbol="prox")
+    ret = Return("BU")
+MAIN = Location("Main")
+P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+with MAIN:
+    S1 = Twin("S1")
+    {R1}
+    {R2}
+with Sheet("S"):
+    with power(P, ret={one}):
+        with wire(S1.a): load(R1)
+    with power(P, ret={two}):
+        with wire(S1.b): load(R2)
+"""
+
+
+TWIN_APART = twin("N1", "N2")
+TWIN_SAME = twin("N1", "N1")
+
+
+def test_a_shared_return_under_two_ret_points_is_on_neither(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TWIN_APART, "panel.py")
+    found = [m for m in messages(built) if m[0] == "ret-two-points"]
+    assert found == [apart("S1:BU", "N1", "N2")]
+    assert ends(built, "S1:BU") == []
+
+
+def test_a_shared_return_under_one_ret_point_takes_one_wire(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TWIN_SAME, "panel.py")
+    assert [m for m in messages(built) if m[0] != "unconnected-pin"] == []
+    assert [end for end, *_ in ends(built, "S1:BU")] == ["N1"]
+
+
+# An odd return: K1's NC contact switches LT1's X2 to N (decisions #166). Line 15
+# writes the .pin().
+ODD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Lamp(Device):
+    lamp = Load("X1", Return("X2"))
+class Relay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(nc=("21", "22"), default=True)
+MAIN = Location("Main")
+P, N = Rail("P"), Rail("N")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    K1 = Relay("K1")
+    LT1 = Lamp("LT1")
+with MAIN:
+    LT1.pin("X2", And(~K1, N))
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1): load(K1)
+    with power(P):
+        load(LT1)
+"""
+
+
+def test_an_odd_return_runs_through_its_contacts(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, ODD, "panel.py")
+    assert messages(built) == []
+    assert [end for end, *_ in ends(built, "LT1:X2")] == ["K1:21"]
+    assert [(end, line) for end, _, _, line in ends(built, "K1:22")] == [("N", 15)]
+    assert point_of(built, "K1:22") == "N"
+    # The built project keeps the contacts and the point, in order.
+    (pinned,) = next(d for d in built.devices if d.tag == "LT1").pinned
+    assert isinstance(pinned.target, BuiltBranches) and pinned.target.kind == "and"
+    contact, point = pinned.target.items
+    assert isinstance(contact, BuiltPartRef) and contact.part == "contact" and contact.nc
+    assert isinstance(point, BuiltRailRef) and point.name == "N"
+
+
+def test_an_and_with_no_point_is_no_return(tmp_path: Path) -> None:
+    project = record_text(tmp_path, ODD.replace("And(~K1, N)", "And(~K1)"))
+    finding = found(project.findings, "pin-target", tmp_path / "panel.py", 15)
+    assert finding.message == "an And with no point after its contacts"
+    assert finding.hint == (
+        "end the And at the point that its contacts switch the pin to, "
+        'such as .pin("X2", And(~K1, DC_0V))'
+    )
+
+
+def test_a_point_after_the_contacts_of_a_header_is_a_finding(tmp_path: Path) -> None:
+    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N))")
+    project = record_text(tmp_path, text)
+    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 18)
+    assert finding.message == "a rail after the contacts"
+    assert caret_text(finding) == "N"
+
+
+def test_a_point_between_the_contacts_of_a_header_keeps_the_header_hint(tmp_path: Path) -> None:
+    # The And reports its points when a wire() header reads it, with the header's fix.
+    text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N, ~K1))")
+    project = record_text(tmp_path, text)
+    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 18)
+    assert finding.message == "a rail, not a device"
+    assert [f.code for f in project.findings] == ["point-in-header"]
+
+
+# Four relays with NC contacts beside LT1, and a .pin() of LT1 on line 17.
+def odd(pin: str) -> str:
+    """Return a drawing file whose .pin() of LT1 on line 17 is *pin*."""
+    return f"""\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Lamp(Device):
+    lamp = Load("X1", Return("X2"))
+class Relay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(nc=("21", "22"), default=True)
+MAIN = Location("Main")
+P, N = Rail("P"), Rail("N")
+with MAIN:
+    K1 = Relay("K1")
+    K2 = Relay("K2")
+    K3 = Relay("K3")
+    K4 = Relay("K4")
+    LT1 = Lamp("LT1")
+with MAIN:
+    {pin}
+with Sheet("S"):
+    with power(P, ret=N):
+        load(K1)
+        load(K2)
+        load(K3)
+        load(K4)
+    with power(P):
+        load(LT1)
+"""
+
+
+OR = (
+    "an Or in the contacts of a switched return",
+    'list the contacts in series, such as .pin("X2", And(~K1, ~K2, DC_0V)). '
+    "Draw contacts in parallel in a row of their own",
+)
+BETWEEN = (
+    "a rail between the contacts of a switched return",
+    'keep one point, after the last contact, such as .pin("X2", And(~K1, DC_0V))',
+)
+WRONG_ODD = {
+    "an Or": ('LT1.pin("X2", And(Or(~K1, ~K2), N))', OR),
+    "an Or in a nested And": ('LT1.pin("X2", And(~K1, And(~K2, Or(~K3, ~K4)), N))', OR),
+    "a point between the contacts": ('LT1.pin("X2", And(~K1, N, ~K2, N))', BETWEEN),
+    "a point after a nested And": ('LT1.pin("X2", And(~K1, And(~K2, N)))', BETWEEN),
+    "a point in a nested And": ('LT1.pin("X2", And(~K1, And(~K2, N, ~K3), N))', BETWEEN),
+}
+
+
+@pytest.mark.parametrize("name", WRONG_ODD)
+def test_a_switched_return_that_is_not_contacts_in_series_is_one_finding(
+    tmp_path: Path, name: str
+) -> None:
+    text, (message, hint) = WRONG_ODD[name]
+    built = ferrule.build(record_text(tmp_path, odd(text)))
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    assert (finding.message, finding.hint) == (message, hint)
+    assert [f.code for f in built.findings if f.code == "pin-target"] == ["pin-target"]
+    assert "point-in-header" not in [f.code for f in built.findings]
+    # Nothing is connected after the finding.
+    assert ends(built, "LT1:X2") == []
+    assert all(ends(built, f"K{n}:21") == [] for n in (1, 2, 3, 4))
+
+
+def test_a_switched_return_with_a_jumper_is_a_finding(tmp_path: Path) -> None:
+    text = odd('LT1.pin("X2", And(~K1, N), jumpered=True)')
+    built = ferrule.build(record_text(tmp_path, text))
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    assert finding.message == "jumpered=True on a switched return"
+    assert finding.hint == "remove jumpered=True. Contacts in .pin() switch one pin, with no jumper"
+    assert ends(built, "LT1:X2") == []
+
+
+def test_a_switched_pin_that_is_not_a_return_is_a_finding(tmp_path: Path) -> None:
+    text = odd('LT1.pin("X1", And(~K1, N))')
+    built = ferrule.build(record_text(tmp_path, text))
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    assert finding.message == ("LT1:X1 is not a Return pin, and contacts in .pin() switch a return")
+    assert finding.hint == (
+        "write the contacts in a row to switch any other pin, such as with wire(~K1): load(LT1)"
+    )
+    assert ends(built, "K1:21") == []
+
+
 # test_resolve.py builds these texts in other orders.
 ORDER_CASES = {
+    "ret= prox in a header": PROX,
+    "odd return": ODD,
+    "ret= shared return apart": TWIN_APART,
+    "ret= shared return on one point": TWIN_SAME,
     "ret= two parts": TWO_PARTS,
     "ret= two parts on rails": TWO_PARTS_ON_RAILS,
     "ret= and .pin() pairs": RETS_AND_PINS,

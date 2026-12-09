@@ -283,7 +283,7 @@ class _Draw:
                 return [Polygon(((x - a, y), (x + a, y), (x, y + 2 * a)), "line", fill=True)]
             case "end":
                 return list(symbols.place(symbols.symbol("terminal", style=st), x, y).shapes)
-            case "name":
+            case "name" | "stub":
                 return []
             case "earth":
                 half, step = st.earth_half, st.earth_step
@@ -314,13 +314,18 @@ class _Draw:
             # A stub to an earth mark leaves the bottom, so the description goes beside.
             slots = [s for s in slots if s.role != "description"] + [sym.earth.description]
             shapes.append(sym.earth.lead)
+        elif place.ret and sym.ret is not None:
+            # A stub to the name of a return leaves the bottom, so the description goes under
+            # the name, which the layout places (decisions #175).
+            slots = [s for s in slots if s.role != "description"] + [sym.ret.description]
+            shapes.append(sym.ret.lead)
         for slot in slots:
             # A slot can hold several lines, such as a rating with a description under it.
             for i, text in enumerate(texts.get((slot.role, slot.pin, slot.line), ())):
                 y = slot.y + i * (size + st.text_gap)
                 shapes.append(Text(slot.x, y, text, slot.role, slot.anchor))
         above = len(texts.get(("description", None, 0), ()))
-        lines = ref_lines(sym, place.earth, above, len(place.refs), st)
+        lines = ref_lines(sym, place.earth, above, len(place.refs), st, ret=place.ret)
         for ref, (x, y) in zip(place.refs, lines, strict=True):
             shapes += self._ref(ref, x, y)
         return shapes
@@ -329,7 +334,9 @@ class _Draw:
         """Return the pin names of a box that a slice draws, inside the slice (decisions #158).
 
         A line with one pin name has it in the middle. A line with two has
-        the first at the left side and the last at the right side.
+        the first at the left side and the last at the right side. A line
+        whose first pin an earlier row draws prints only the last name
+        (decisions #175).
         """
         st = self.st
         box = place.box
@@ -339,7 +346,10 @@ class _Draw:
                 continue
             y = place.ys[i] + st.types["pin"].size / 3
             first, last = _short(pins[0].pin), _short(pins[-1].pin)
-            if first == last:
+            if i in place.hidden:
+                if first != last:
+                    shapes.append(Text(box.x + box.w - st.text_gap, y, last, "pin", "end"))
+            elif first == last:
                 shapes.append(Text(box.x + box.w / 2, y, first, "pin", "middle"))
             else:
                 shapes.append(Text(box.x + st.text_gap, y, first, "pin"))
@@ -475,9 +485,11 @@ class _Draw:
             first, last = _short(pins[0].pin), _short(pins[-1].pin)
             if box and last == first:
                 # A box centres a line's one pin name, such as Y1 of a PLC output.
-                texts["pin", None, i] = (first,)
+                if i not in place.hidden:
+                    texts["pin", None, i] = (first,)
                 continue
-            texts["pin", "in", i] = (first,)
+            if i not in place.hidden:
+                texts["pin", "in", i] = (first,)
             if len(pins) > 1 and last != first:
                 texts["pin", "out", i] = (last,)
         if box:

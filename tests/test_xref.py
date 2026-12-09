@@ -83,7 +83,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Placements
         (6, "OL1.trip"): [(None, "(2-B-3)")],
         (6, "OL2.trip"): [(None, "(2-D-3)")],
         # A contactor's coil names its poles on sheet 2 and its aux contact on sheet 4.
-        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-E-2)")],
+        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-F-2)")],
         (6, "C2.coil"): [("no", "(2-D-2)"), ("no", "(4-F-2)")],
         (8, "R4.coil"): [("no", "(4-D-2)")],
         (8, "MTR2.speed"): [(None, "(2-D-7)")],
@@ -119,7 +119,7 @@ def test_the_sheet_draws_each_line_under_its_part(
         for t in item.items
         if isinstance(t, Text)
     ]
-    assert texts[-2:] == ["(2-B-2)", "(4-E-2)"]
+    assert texts[-2:] == ["(2-B-2)", "(4-F-2)"]
 
 
 RELAYS = """\

@@ -61,6 +61,7 @@ DEVICES = {
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
     "PWS1": 'PowerSupply("PWS1").pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
+    **{f"PX{n}": f'Prox3W("PX{n}")' for n in (1, 2)},
 }
 
 
@@ -201,6 +202,27 @@ def _drawing(source: str, item: str, position: str, n: int) -> str:
 # ── Shapes that reviews found ─────────────────────────────────────────
 
 SHAPES = {
+    # An odd return runs through contacts past the load (decisions #166).
+    "odd return to a terminal": (
+        "    with power(P):\n        with wire(LS1): load(R1)\n    R1.pin(Return, And(LS2, N1))\n"
+    ),
+    "odd return to the right rail": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): load(R2)\n"
+        "        load(R1)\n"
+        "        with wire(LS4): load(R3)\n"
+        "    R1.pin(Return, And(LS2, LS3, N1))\n"
+    ),
+    # The Return pin of a 3-wire prox lands on ret= and draws as a stub (decisions #175).
+    "prox under ret": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX1): load(R1)\n"
+        "        with wire(LS1, PX2): load(R2)\n"
+    ),
+    "prox under no ret": (
+        "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
+        "    R1.pin(Return, N2)\n"
+    ),
     "nested or in a block with ret, nested ret block with or": (
         "    with power(P, ret=N1):\n"
         "        with wire(Or(LS1, And(LS2, Or(LS3, LS4)))) as X:\n"

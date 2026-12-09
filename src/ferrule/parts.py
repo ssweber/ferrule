@@ -875,3 +875,13 @@ def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) ->
     if name in parts:
         return list(parts[name].pin_names)
     return [n for n, p in pins.items() if p.label == name]
+
+
+def lone_returns(parts: Mapping[str, Part], pins: Mapping[str, Pin]) -> tuple[str, ...]:
+    """Return the Return pins of a device that none of its *parts* has, such as BU of a 3-wire prox.
+
+    Such a pin is the return of the device's own power, and it goes with
+    whichever part a row passes through (decisions #175).
+    """
+    held = {pin for part in parts.values() for pin in part.pin_names}
+    return tuple(n for n, p in pins.items() if p.function == "Return" and n not in held)
