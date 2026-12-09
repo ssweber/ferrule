@@ -584,6 +584,22 @@ SHAPES = {
         "            load(MTR2)\n"
         "    with power(Z2): load(MTR3)\n"
     ),
+    # The build names the wire LS1:2>LS2:2 at the joins of X2 and X1 in the inner `Or`. The
+    # join of X1 stands below the join of X2, and no line of the wire runs between the two.
+    "one wire at two joins of an or of names in an or": (
+        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        + NAMES["X2"]
+        + "    with power(P, ret=N1):\n"
+        "        with wire(Or(X1, And(Or(X2, X1), Or(X2, X1)))) as Z1: ...\n"
+        "    with power(Z1, ret=N1): load(R3)\n"
+    ),
+    # The body of the row is a block from T1, so no line goes on from the join of the `Or`.
+    "an or whose line goes on to no part, before a block from another point": (
+        "    with power(L1, L2, L3):\n        with wire(CB3) as T1: ...\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(Or(And(LS5, TB[1]), TB[2])):\n"
+        "            with power(T1): load(MTR1)\n"
+    ),
 }
 
 
@@ -602,16 +618,7 @@ class FalseLine(AssertionError):
 # The shapes that the layout draws wrong: the name of each, with the reason and the error that
 # `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
 # `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
-CANNOT: dict[str, tuple[str, type[BaseException]]] = {
-    "a numbered line from an Or below a break that ends in the air, Hypothesis": (
-        "a numbered line of LS5:2 that no wire makes ends in the air, on main 8128b25 too",
-        FalseLine,
-    ),
-    "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": (
-        "sheet 2.1 draws the wire LS1:2>LS2:2 in two pieces, on main 8128b25 too",
-        Pieces,
-    ),
-}
+CANNOT: dict[str, tuple[str, type[BaseException]]] = {}
 
 
 def _cases() -> list[object]:

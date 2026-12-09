@@ -42,7 +42,7 @@ from ferrule.built import (
     BuiltSheet,
 )
 from ferrule.fonts import text_box
-from ferrule.layout import Placements, SheetPlan
+from ferrule.layout import MarkPlace, Placements, SheetPlan
 from ferrule.rungs import row_ends, supply_output
 from ferrule.scene import (
     Arc,
@@ -497,6 +497,9 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
       That page can draw two such arrows, one where a row that a break
       split goes on and one where the rest of its block goes on. Then the
       arrow down can cite either one, and no other arrow down cites it.
+      An arrow under the bracket of a name of several points does not
+      count. That name prints its zones once, beside its bracket. The
+      arrow down cites the next start of the rail (decisions #157).
     - The references over the arrow that it cites, under the rail's name,
       cite the arrow down back. When that arrow is the arrow of a row's
       name, the same references also cite the row's arrows, and
@@ -544,7 +547,10 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                     (
                         p
                         for p in plans[k + 1 :]
-                        if any(f.kind == "from" and f.point == m.point for f in p.marks)
+                        if any(
+                            f.kind == "from" and f.point == m.point and not _bracketed(p, f)
+                            for f in p.marks
+                        )
                     ),
                     None,
                 )
@@ -557,7 +563,7 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
                 starts = [
                     (xref.cite(xref.Spot(page.label, f.x, f.y)), f)
                     for f in page.marks
-                    if f.kind == "from" and f.point == m.point
+                    if f.kind == "from" and f.point == m.point and not _bracketed(page, f)
                 ]
                 under = _refs_near(plan, m.point, m.x, m.y, m.y + NEAR)
                 back = xref.cite(xref.Spot(plan.label, m.x, m.y))
@@ -648,6 +654,51 @@ def break_problems(built: BuiltProject, placements: Placements) -> list[str]:
     return found
 
 
+def _bracketed(plan: SheetPlan, mark: MarkPlace) -> bool:
+    """Say whether the arrow *mark* stands under the bracket of a name of several points.
+
+    Such a name prints its zones once, beside its bracket. No arrow down
+    pairs with a rail under it (decisions #157).
+    """
+    for bracket in plan.brackets:
+        xs = [x for x, _ in bracket.points]
+        ys = {y for _, y in bracket.points}
+        if len(ys) != 1:
+            # An upright bracket stands right of the arrows where a row ends. It is not over
+            # rails.
+            continue
+        (y,) = ys
+        if min(xs) - EPS <= mark.x <= max(xs) + EPS and y < mark.y < y + NEAR:
+            return True
+    return False
+
+
+def _one_name(plan: SheetPlan, mark: MarkPlace, point: str | None) -> bool:
+    """Say whether *mark* is the first arrow of a name whose bracket stands beside an arrow on *point*.
+
+    A reference to a name of several points cites the zone of the name's
+    first arrow, the topmost one beside its bracket (`xref.End.spot`).
+    That arrow can be on another point.
+    """
+    for bracket in plan.brackets:
+        xs = [x for x, _ in bracket.points]
+        ys = [y for _, y in bracket.points]
+        if min(ys) == max(ys):
+            # A level bracket stands over rails, not beside arrows.
+            continue
+
+        def beside(m: MarkPlace, xs: list[float] = xs, ys: list[float] = ys) -> bool:
+            return m.x < min(xs) and min(ys) - EPS <= m.y <= max(ys) + EPS and min(xs) - m.x < NEAR
+
+        arrows = [o for o in plan.marks if o.kind == "to" and beside(o)]
+        if not any(o.point == point for o in arrows):
+            continue
+        first = min(arrows, key=lambda o: o.y)
+        if (mark.x, mark.y) == (first.x, first.y):
+            return True
+    return False
+
+
 def _start_problems(plans: list[SheetPlan]) -> list[str]:
     """Return a line for each arrow over a rail on a later page of a sheet that no arrow explains.
 
@@ -655,7 +706,9 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
     a rail under its name on a page after the first prints at least one
     zone. Each zone that names a page of the same sheet names an arrow on
     the rail's point there: an arrow down that cites this arrow back, or
-    the arrow of a row's name, which `reference_problems` pairs.
+    the arrow of a row's name, which `reference_problems` pairs. When that
+    name has several points, the zone can name the first arrow of the name,
+    on another point beside the same bracket.
     """
     found: list[str] = []
     by_label = {plan.label: plan for plan in plans}
@@ -699,8 +752,8 @@ def _start_problems(plans: list[SheetPlan]) -> list[str]:
                     m
                     for m in page.marks
                     if m.kind == "to"
-                    and m.point == f.point
                     and xref.cite(xref.Spot(page.label, m.x, m.y)) == zone
+                    and (m.point == f.point or _one_name(page, m, f.point))
                 ]
                 if not downs and not names:
                     found.append(
