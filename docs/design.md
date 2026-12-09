@@ -813,9 +813,9 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 
 ### Drawing
 
-Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). The default style follows SkyCAD, which drew Tumbler, with simple symbols:
+Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). The `iec` preset follows SkyCAD, which drew Tumbler, with simple symbols. The default preset, `us`, differs only in its border and its references (#180):
 
-- **Zone grid.** The border carries rows A–K and columns 1–14. Every reference is sheet-row-column, `(8-E-2)`.
+- **Zone grid and line numbers.** The border carries rows A–K and columns 1–14. `Style.border` sets what else it prints and what a reference names (#180). With the default preset, `us`, a column inside the frame left of the left rail numbers the grid lines, and a reference is sheet-line, `(8-26)`. With `iec`, a reference is sheet-row-column, `(8-E-2)`, as on Tumbler's PDF. The examples in this section use the `iec` form.
 - **Off-page arrows** show the point's Python name, its number and where it continues. On sheet 6 of Tumbler the arrow reads `▸ CALL_HEAT 15 (8-A-1)`, and the rail where the block starts on sheet 8 reads `CALL_HEAT 15` over `(6-D-6)`. Where a row ends at an arrow, the zones of the other end follow the name on its line. Where a block starts under an arrow, the name stands over its zones (#157). A point with no `as` name gets no arrow yet (step 4).
 - **Coil cross-references** sit under each coil. Each line is a small contact, NO or NC as the row draws it, and the zone of a contact that the coil moves: `⊣⊢ (4-D-6)`. Each contact shows the zone of its coil under it. A device type says which of its parts moves which others in `moves`, such as `moves = {"coil": ("poles", "aux")}` on a contactor (#155). An overload's poles move its trip contact, so the poles list the trip and the trip names the poles. A block's part that joins a family on its host is moved by the part that moves that family. A contactor's coil moves `aux`, so it also moves the contact of an aux block fitted to it. The sheets draw that contact as the host's part, `C1.aux`, with the host's tag and description (#79). A contact whose every pin `.unused()` marks reads `spare` under its coil. A part that is wired but that no sheet draws reads `(not drawn)`. That happens when the layout sets its block aside, or when only a `.pin()` wires it. A device whose type sets no `moves` prints no references. The state table (#41) will say which coil moves which contacts for such a device.
 - **Returns.** A rail block whose loads share a return ends on a right-hand rail labelled with its terminal and rail, `TB3 / 24vac-B` (the rail name alone if the row lands on no terminal). A row whose return differs ends at its own terminal symbol with the rail name, so the odd one stands out. Rows are never reordered to tidy the rails. A 3-wire sensor sits in its row (BN in, BK out) and its BU drops to its own return terminal the same way.
@@ -826,14 +826,14 @@ Layout is derived from the rows, never from coordinates in the code. A project h
 - **Some devices are blocks** (`drawn_as="block"`): PLC cards, relay modules, VFDs, power supplies, HMIs.
 - **Rows name their terminals** (section 3, Terminal strips). The renderer draws each terminal on its wire.
 - **Three ways to cross a boundary:** through a terminal on a strip that the row names (`strip`), on a cable core that the row names (`cable`), or as individual field conductors straight to the device (`direct`, e.g. motor leads landed on the overload). A row that names no strip or cable is a `direct` wire. Whether a wire that leaves the panel that way needs more is an open question (decisions.md). Shop default: motor leads are `direct`.
-- **Cross-references** are computed from sheet and zone, so they can't go stale.
+- **Cross-references** are computed from the sheet and the zone or line, so they can't go stale.
 
 #### Milestone 6 plan
 
 Sam adopted an outside review of what a typical user needs from the drawings (#128). A typical user is a small UL 508A shop, an integrator or a maintenance engineer, and trusts a complete, plain package more than a clever style system.
 
 Defaults:
-- References are sheet-row-column (#60). Wire numbers are sequential (#67).
+- References are sheet-line, `(8-26)`, in the default preset `us`, and sheet-row-column, `(8-E-2)`, in the `iec` preset (#60, #180). Wire numbers are sequential (#67).
 - Conductor colours follow §6. Gauge shows in the wire list and on the rail, not on every wire.
 - The sheet is ANSI B (11×17), landscape. The reviewer named this size without a source, as common North American practice.
 - The title block holds the customer, project and job number, the drawing number, the sheet title, the sheet number as "Sheet n" with no "of N" (#132), drawn by and date, checked or approved by, and the current revision. #73 puts this data in `Project(...)`. The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
@@ -1720,7 +1720,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
     - Moving the company fields of the title block out of the drawing file. The reviewer's call: a user-level file outside the public repo. It would amend #73.
     - A naming rule for a tag on each channel of a module, such as R5 to R8 on one RS4N-DE (step 6), and for a label on one contact. The reviewer's call: should.
   - **Punt.**
-    - Other reference formats, such as line numbers down the margin or the sheet alone. These are drawing style settings under #159, and none is built.
+    - The comment column on the left of the `us` sheets, and the `/6.3` form of `iec` references for vertical layouts (#180).
     - Numbered note flags on a device or row. The general-notes sheet is step 6.
     - The side of a strip that each wire lands on, because the strip table carries the same facts.
     - Terminal diagrams with cable bars, and cable length.

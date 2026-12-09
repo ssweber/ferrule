@@ -26,6 +26,16 @@ entries, the pump and 394 drawings.
 Decisions #178 put each figure on the grid of the rows, which changed the
 hashes of the pump and of the 96 drawings with a supply.
 
+Decisions #180 made the us preset the default, which prints line numbers
+in the border. These sheets draw with the iec preset, which prints zones
+alone, and their hashes are the hashes of #178. So the test also shows that
+the iec preset draws each of these sheets as #178 drew it. #180 also keeps
+wide text on a rail, or the tag of a part that starts a block, right of the
+column of line numbers in every preset. That moves a rail or a part with
+such text, in the iec preset too, but none of these sheets has one.
+`tests/test_border.py` shows that each preset places every part in the
+same place.
+
 A later change that moves anything on these sheets on purpose fails this
 test. Write the file again from the code of that change, and say why in
 the commit:
@@ -46,8 +56,10 @@ import test_shapes as shapes
 import ferrule
 from ferrule.ladder import draw_sheet
 from ferrule.layout import layout
+from ferrule.style import PRESETS
 from ferrule.svg import svg
 
+IEC = PRESETS["iec"]
 PINNED = Path(__file__).with_name("unbroken_pages.json")
 
 
@@ -68,9 +80,10 @@ def hashes(text: str, folder: Path) -> tuple[list[str], bool]:
     path = folder / "panel.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    plans = layout(built).sheets
+    plans = layout(built, IEC).sheets
     found = [
-        hashlib.sha256(svg(draw_sheet(built, plan)).encode()).hexdigest()[:16] for plan in plans
+        hashlib.sha256(svg(draw_sheet(built, plan, IEC)).encode()).hexdigest()[:16]
+        for plan in plans
     ]
     plain = all(
         plan.extra == 0

@@ -331,7 +331,10 @@ class SheetPlan:
     itself, and k for the k-th extra page that its rows go on to, which
     prints as 4.k (decisions #156). `figures` are the figures of the
     devices drawn as blocks, and `slices` the boxes of such devices that
-    the sheet draws as one (decisions #158).
+    the sheet draws as one (decisions #158). `lines` holds the number of
+    each line of the page that a reference by line would name
+    (`xref.line_of`). The border prints those numbers when it prints line
+    numbers (decisions #180).
     """
 
     number: int
@@ -345,6 +348,7 @@ class SheetPlan:
     extra: int = 0
     figures: tuple[FigurePlace, ...] = ()
     slices: tuple[SlicePlace, ...] = ()
+    lines: frozenset[int] = frozenset()
 
     @property
     def label(self) -> str:
@@ -362,7 +366,8 @@ class Placements:
     row taller than a sheet, and `block-too-tall` for a block whose sources
     and first load are taller than a sheet. A frame of such a finding has no source
     line yet. `carets.place()` fills it in, as the build does for its own
-    findings.
+    findings. After those come the warnings about the style's border
+    settings (`border_findings()`).
     """
 
     sheets: tuple[SheetPlan, ...]
@@ -452,9 +457,64 @@ def layout(built: BuiltProject, style: Style = STYLE) -> Placements:
         drawn[page.sheet.number] = before | {w.wire for w in plan.wires if w.wire is not None}
         placed.append(replace(plan, figures=on_page))
     sheets = _refer(built, tuple(placed), room, style)
-    return Placements(
-        sheets, tuple(_finding(plan, aside) for plan in sheets for aside in plan.asides)
-    )
+    aside = [_finding(plan, aside) for plan in sheets for aside in plan.asides]
+    return Placements(sheets, (*aside, *border_findings(built.file or "", style)))
+
+
+def border_findings(file: str, style: Style) -> list[Finding]:
+    """Return a warning for each setting of `style.border` that leaves a reader unable to follow a reference.
+
+    The sheets still draw as the settings say (decisions #174, #180).
+    *file* is the drawing file, which the warnings point at.
+    """
+    border = style.border
+    where = Where(file, 0)
+    found: list[Finding] = []
+    lines = border.rows == "lines" or border.rail_lines
+    if border.cites == "zone" and (border.columns != "numbers" or border.rows != "letters"):
+        found.append(
+            finding(
+                "border-without-zones",
+                where,
+                problem="the references name zones, and the border does not print them",
+                hint=(
+                    'set `Border.columns` to "numbers" and `Border.rows` to "letters",'
+                    ' or set `Border.cites` to "line"'
+                ),
+                level="warning",
+            )
+        )
+    if border.cites == "line" and not lines:
+        found.append(
+            finding(
+                "border-without-lines",
+                where,
+                problem="the references name lines, and the border prints no line numbers",
+                hint='set `Border.rail_lines` to True or `Border.rows` to "lines"',
+                level="warning",
+            )
+        )
+    if border.rows == "lines" and border.rail_lines:
+        found.append(
+            finding(
+                "border-lines-twice",
+                where,
+                problem="the line numbers print twice: in the border and beside the rail",
+                hint='set `Border.rail_lines` to False, or `Border.rows` to "letters"',
+                level="warning",
+            )
+        )
+    if border.line_every < 1:
+        found.append(
+            finding(
+                "border-line-every",
+                where,
+                problem=f"`Border.line_every` is {border.line_every}, and a count starts at 1",
+                hint="set `Border.line_every` to 1 or more. The border reads it as 1 now",
+                level="warning",
+            )
+        )
+    return found
 
 
 def _finding(plan: SheetPlan, aside: AsidePlace) -> Finding:
@@ -685,11 +745,15 @@ def _refer(
     # Where the rows draw each pin of a block, and where a figure draws it.
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
     on_figure: dict[tuple[str, str], xref.Spot] = {}
+    # Each place that a reference names. The border numbers the lines of these places.
+    seen: set[xref.Spot] = set()
     for plan in sheets:
         for place in plan.parts:
             if place.kind == "part" and place.ref.part is not None:
                 box = place.box
-                spot = xref.Spot(plan.label, box.x + box.w / 2, box.y + box.h / 2)
+                # A reference by line names the part's first line, because the middle of
+                # its box need not be on a line.
+                spot = xref.Spot(plan.label, box.x + box.w / 2, box.y + box.h / 2, place.ys[0])
                 drawn.setdefault((place.ref.device, place.ref.part), []).append(
                     (spot, place.ref.nc)
                 )
@@ -705,7 +769,7 @@ def _refer(
                 on_figure[figure.device, terminal.pin] = figures.spot(plan.label, terminal)
 
     def cite(key: tuple[str, str]) -> str:
-        return xref.cite(on_figure[key], style) if key in on_figure else xref.NOT_DRAWN
+        return xref.cite(on_figure[key], style, seen) if key in on_figure else xref.NOT_DRAWN
 
     def refs(place: PartPlace) -> tuple[xref.XRef, ...]:
         """Return the lines of references under *place*."""
@@ -713,11 +777,15 @@ def _refer(
         if place.kind != "part":
             return place.refs
         found = (
-            room.moves.refs((ref.device, ref.part), drawn, room.named, style) if ref.part else ()
+            room.moves.refs((ref.device, ref.part), drawn, room.named, style, seen)
+            if ref.part
+            else ()
         )
         if found or ref.device not in room.blocks:
             return found
         first = first_pin(place)
+        # A slice prints the line of its first box alone (`_fused`), so the lines that
+        # these references name are counted after the slices are made.
         text = xref.cite(on_figure[first], style) if first is not None else xref.NOT_DRAWN
         return (xref.XRef(text, figure=True),)
 
@@ -738,7 +806,7 @@ def _refer(
                 t,
                 zone=replace(
                     t.zone,
-                    text=xref.cite(places[0], style)
+                    text=xref.cite(places[0], style, seen)
                     if (places := rows.get((figure.device, t.pin)))
                     else xref.NOT_DRAWN,
                 ),
@@ -769,7 +837,7 @@ def _refer(
             if label.arrow is None:
                 continue
             named = xref.expected(label.arrow, room.ends)
-            text = xref.arrow_text(label.arrow, ends, named, style)
+            text = xref.arrow_text(label.arrow, ends, named, style, seen)
             if text is None:
                 continue
             if _placeholder(label):
@@ -789,8 +857,22 @@ def _refer(
             labels=tuple(labels),
             figures=tuple(referred(figure) for figure in plan.figures),
         )
-        out.append(_fused(referred_plan, room.blocks, home, style))
-    return tuple(out)
+        fused = _fused(referred_plan, room.blocks, home, style)
+        out.append(fused)
+        for place in fused.parts:
+            # The line to the figure under a box that no slice draws, or under a slice.
+            found = slice_of(fused.slices, place)
+            prints = place.refs and place.refs[0].figure
+            if prints or (found is not None and place.name == found.names[0]):
+                first = first_pin(place)
+                if first is not None:
+                    seen.add(on_figure[first])
+    # A reference can name a place on a page before or after its own, so the lines of
+    # each page are known only when every page has its references.
+    lines: dict[str, set[int]] = {}
+    for spot in seen:
+        lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
+    return tuple(replace(plan, lines=frozenset(lines.get(plan.label, ()))) for plan in out)
 
 
 def _fused(
@@ -1407,6 +1489,15 @@ def page_lines(style: Style = STYLE) -> int:
     return math.floor(round((_limit(style) - _rail_top(style)) / style.grid, 9))
 
 
+def line_span(style: Style = STYLE) -> tuple[int, int]:
+    """Return the numbers of the first and the last line of a page that the border numbers (`xref.line`).
+
+    They run from the top of the page's first rails down to `_limit()`.
+    """
+    first = xref.line(_rail_top(style), style)
+    return first, first + page_lines(style)
+
+
 def _first_row(style: Style) -> int:
     """Return the line of the first row of a page, in units below the top rail (decisions #157).
 
@@ -1516,6 +1607,18 @@ class _Xs:
                 text += fonts.text_width(" ", "rail", self.st) + xref.room(1, self.wide, self.st)
             half = max(text, refs) / 2
             self.rail_half[lb.net] = max(self.rail_half.get(lb.net, 0.0), half)
+        # Half the width of the tag of a bracket over rails, by the first of its rails. The
+        # tag is centred over the rails, so it reaches left of the first rail by less.
+        self.bracket_half: dict[int, float] = {
+            lb.nets[0]: fonts.text_width(lb.text, "tag", self.st) / 2
+            for lb in found.labels
+            if lb.kind == "bracket" and lb.nets
+        }
+        # The x that a text centred on a rail, or on a part that starts a block, must stay
+        # right of. It is the right edge of the column where the us preset prints line
+        # numbers, plus a label's gap. Every style keeps this room, so that no place depends
+        # on the border (decisions #180).
+        self.clear = style.margin + 2 * style.zone_band + style.label_gap
         # The lanes of drops that a row's line passes, where the later rows drop, by the
         # anchor and the track that the line leaves from.
         self.passes: dict[tuple[RungAnchor, int], list[int]] = {}
@@ -1632,6 +1735,21 @@ class _Xs:
             return st.symbols.width
         nc = found.ref.nc if found.ref is not None else False
         return symbols.symbol(found.symbol, len(found.tracks), nc, st).width
+
+    def tag_half(self, glyph: Glyph) -> float:
+        """Return half the width of the widest tag that *glyph* can print over its symbol.
+
+        A part prints its device's tag, or the tag and its one pin name, such
+        as "R3:2", when it is drawn as a box. The width counts the longer form.
+        """
+        if glyph.ref is None:
+            return 0.0
+        ref = glyph.ref
+        tags = [
+            ref.device,
+            *(f"{ref.device}:{pin_name(at.pin)}" for line in ref.pins for at in line),
+        ]
+        return max(fonts.text_width(tag, "tag", self.st) for tag in tags) / 2
 
     def refs_width(self, n: int) -> float:
         """Return how far right of a name the *n* references after it reach, or 0 for none."""
@@ -2201,6 +2319,12 @@ class _Xs:
                     column = self.column[glyph.column]
                     places = self._place(channel.id, self._line_of(glyph))
                     self._after(column, base, places * gap, "on its line of the block")
+                    # The part ends at its column, and its tag is centred over it. The tag
+                    # stays right of the column of line numbers, as a rail's name does.
+                    if reach := self.tag_half(glyph) + self.width(glyph.id) / 2:
+                        self.graph.at_least(
+                            column, _grid(self.clear + reach, st), "clear of the line numbers"
+                        )
                     # A rail before the part runs down beside the markings of the terminals.
                     reach = self.width(glyph.id) + _beside(self._markings(glyph.column), st)
                     for term in before:
@@ -2232,6 +2356,12 @@ class _Xs:
                     [edge[0]],
                     lambda xs, room=room: _grid(xs[0] + room, st),
                     "clear of the label of the rail before it",
+                )
+            if reach := max(half, self.bracket_half.get(slot.net, 0.0)):
+                # The texts centred on the rail stay right of the column where the us preset
+                # prints line numbers, in every style, so that no place depends on the border.
+                self.graph.at_least(
+                    rail, _grid(self.clear + reach, st), "clear of the line numbers"
                 )
             before.append((rail, 0.0))
             if half:

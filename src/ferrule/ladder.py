@@ -37,8 +37,10 @@ the data `device` (decisions #158).
 from __future__ import annotations
 
 from itertools import pairwise
+from string import ascii_uppercase
+from typing import assert_never
 
-from ferrule import fonts, symbols
+from ferrule import fonts, symbols, xref
 from ferrule.built import BuiltPoint, BuiltProject
 from ferrule.figures import FigurePlace, JumperPlace
 from ferrule.layout import (
@@ -51,6 +53,7 @@ from ferrule.layout import (
     WirePlace,
     evenly_spaced,
     layout,
+    line_span,
     ref_lines,
     slice_of,
 )
@@ -137,7 +140,9 @@ class _Draw:
     # ── The border ─────────────────────────────────────────────────────
 
     def _border(self) -> list[Shape]:
+        """Return the frame, what its bands print as `Style.border` says, and the title band (decisions #180)."""
         st = self.st
+        border = st.border
         m, w, h = st.margin, st.page_width, st.page_height
         inner = m + st.zone_band
         shapes: list[Shape] = [
@@ -146,27 +151,69 @@ class _Draw:
         ]
         size = st.types["zone"].size
         col_w = (w - 2 * m) / st.zone_columns
-        for i in range(st.zone_columns):
+        for i in range(st.zone_columns if border.columns is not None else 0):
             x = m + i * col_w
             if i:
                 shapes += [Line(x, m, x, inner, "grid"), Line(x, h - inner, x, h - m, "grid")]
-            label = str(i + 1)
+            label = str(i + 1) if border.columns == "numbers" else _letters(i)
             cx = x + col_w / 2
             shapes += [
                 Text(cx, m + st.zone_band / 2 + size / 3, label, "zone", "middle"),
                 Text(cx, h - m - st.zone_band / 2 + size / 3, label, "zone", "middle"),
             ]
-        row_h = (h - 2 * m) / len(st.zone_rows)
-        for i, letter in enumerate(st.zone_rows):
-            y = m + i * row_h
-            if i:
-                shapes += [Line(m, y, inner, y, "grid"), Line(w - inner, y, w - m, y, "grid")]
-            cy = y + row_h / 2 + size / 3
-            shapes += [
-                Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
-                Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
-            ]
+        match border.rows:
+            case "letters":
+                row_h = (h - 2 * m) / len(st.zone_rows)
+                for i, letter in enumerate(st.zone_rows):
+                    y = m + i * row_h
+                    if i:
+                        shapes += [
+                            Line(m, y, inner, y, "grid"),
+                            Line(w - inner, y, w - m, y, "grid"),
+                        ]
+                    cy = y + row_h / 2 + size / 3
+                    shapes += [
+                        Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
+                        Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
+                    ]
+            case "lines":
+                shapes += self._lines(m + st.zone_band / 2, inner, -1)
+                shapes += self._lines(w - m - st.zone_band / 2, w - inner, 1)
+            case None:
+                pass
+            case _:
+                assert_never(border.rows)
+        if border.rail_lines:
+            # A column of line numbers inside the frame, left of the left rail.
+            edge = inner + st.zone_band
+            shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
+            shapes += self._lines(inner + st.zone_band / 2, edge, -1)
         shapes += self._title()
+        return shapes
+
+    def _lines(self, cx: float, edge: float, side: int) -> list[Shape]:
+        """Return the line numbers of a band or column centred on *cx*, with a tick at each line.
+
+        Each tick runs from *edge* into the band: left of it when *side* is
+        -1, and right of it when *side* is 1. A number prints at each line
+        that a reference names (`SheetPlan.lines`). It also prints at every
+        `line_every`th line, unless a line beside that one prints its number,
+        so that two numbers stand a line apart only when references name
+        both lines.
+        """
+        st = self.st
+        every = max(1, st.border.line_every)
+        size = st.types["zone"].size
+        tick = st.text_gap
+        first, last = line_span(st)
+        cited = self.plan.lines
+        shapes: list[Shape] = []
+        for n in range(first, last + 1):
+            y = xref.line_y(n, st)
+            shapes.append(Line(edge, y, edge + side * tick, y, "grid"))
+            counted = n % every == 0 and n - 1 not in cited and n + 1 not in cited
+            if n in cited or counted:
+                shapes.append(Text(cx, y + size / 3, f"{n:02d}", "zone", "middle"))
         return shapes
 
     def _title(self) -> list[Shape]:
@@ -495,6 +542,12 @@ class _Draw:
         if under:
             texts["description", None, 0] = under
         return texts
+
+
+def _letters(i: int) -> str:
+    """Return the letters of zone column *i*, counted from 0: A to Z, then AA, AB and on."""
+    head, tail = divmod(i, 26)
+    return (_letters(head - 1) if head else "") + ascii_uppercase[tail]
 
 
 def _union(a: Box, b: Box) -> Box:

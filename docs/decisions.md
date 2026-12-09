@@ -126,10 +126,10 @@ Tags: [engine] holds for every style, [style] is a default that is to become a s
 
 - Drawing styles are settings applied at emission (#159). [style]
 - Styles follow existing conventions, never new ones (#171). [process]
-- `ferrule init` writes the style preset into pyproject.toml or ferrule.toml. With no preset, the build draws `ansi-zones` (Tumbler's style) and says so (#173, not built). [engine]
+- `ferrule init` writes the style preset into pyproject.toml or ferrule.toml. With no preset, the build draws `us` and says so (#173 and #180, not built). [engine]
 - Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record, and the layout places every line a whole number of units below the top rail and right of the left rail (#176). The figure of a device drawn as a block is on the same grid, and its sizes are counts of the same record (#178). Only the ANSI unit and the normal density are built. [engine]
 - Where two lines cross, one rule says which hops, on rows and on the jumpers of a figure. A rail never hops (#176). [engine]
-- Zone references, sheet-row-column. [style: reference]
+- Two presets in code (#60, #180). `us`, the default, prints the zones and numbers the lines beside the left rail, and a reference names a line, `(6-06)`. `iec` prints the zones alone, and a reference names a zone, `(6-B-3)`. No place on a sheet depends on the preset. [style: border]
 - Coil cross-references under the coil. [style: cross_reference]
 - Horizontal rungs, L1 L2 L3 from the left. [style: orientation]
 - "Sheet n", and "Sheet 4.1" for an extra page (#156). [style: sheet_label]

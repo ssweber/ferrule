@@ -40,7 +40,7 @@ from ferrule.scene import (
     Text,
     refs,
 )
-from ferrule.style import STYLE, Pen, Style, Type
+from ferrule.style import PRESETS, STYLE, Pen, Style, Type
 from ferrule.svg import svg
 from ferrule.wirelist import wire_list
 
@@ -402,7 +402,7 @@ def test_lines_two_and_three_of_an_or_have_pieces_of_their_own(tmp_path: Path) -
 
 
 def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: BuiltProject) -> None:
-    scene = ladder_sheet(small, small.sheets[0].number)
+    scene = ladder_sheet(small, small.sheets[0].number, PRESETS["iec"])
     parts = by_ref(scene, "part")
     assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
@@ -482,7 +482,8 @@ def test_a_reference_names_the_sheet_the_zone_row_and_the_zone_column() -> None:
 
 
 def test_the_border_labels_every_zone(small: BuiltProject) -> None:
-    scene = ladder_sheet(small, small.sheets[0].number)
+    # The iec preset prints the zones alone. The us preset prints line numbers as well.
+    scene = ladder_sheet(small, small.sheets[0].number, PRESETS["iec"])
     (border,) = [g for g in groups(scene) if g.classes == ("border",)]
     labels = text_in(border)
     for label in [*"ABCDEFGHIJK", *(str(n) for n in range(1, 15))]:
