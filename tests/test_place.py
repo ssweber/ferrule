@@ -72,6 +72,8 @@ TOKENS = [
     *(("name", sides, "rail", None) for sides in ("", "E", "W", "EW", "S", "N")),
     *(("name", sides, "return", None) for sides in ("W", "N")),
     *(("arrow", sides, "arrow", None) for sides in ("E", "W", "S", "N")),
+    *(("arrow", sides, "onward", None) for sides in ("W", "N")),
+    *(("name", sides, "from", None) for sides in ("E", "S")),
 ]
 
 

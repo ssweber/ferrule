@@ -7,7 +7,17 @@ name and arrow of one point is one net too, because that is what a name
 means to a reader. A stub is one net with the names of its point, for the
 same reason. Nothing here reads a coordinate, a text or a shape.
 
-`check(grid, built, sheet)` returns what is wrong with the page:
+`check(grid, built, sheet)` returns what is wrong with a sheet of one page.
+`check_pages(pages, built, sheet)` does the same for a sheet that
+`ferrule.grid.cut` cut into pages. It joins the cells of each page by
+itself. Then every name, arrow and stub of one point is one net over all
+the pages, because a reader follows a name from page to page.
+
+The arrow and the name that a page cut puts on a line are the exception.
+The two are one line: the check joins the arrow with the name that
+answers it on the next page, and with nothing else. Neither is a name of
+its point to the rules below, so the pages must draw every name and
+arrow that the sheet draws as one page. Each fault is one of these:
 
 - "short": a net that holds pins or names of two points.
 - "undrawn": something that the sheet asks for and the page does not
@@ -17,8 +27,11 @@ same reason. Nothing here reads a coordinate, a text or a shape.
   is the wire cells that are joined with no pin between them.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a hop, so a reader never takes a crossing for a join.
+- "continued": an arrow where a line goes on to another page, or a name
+  where a line comes from one, that the other page does not answer. The
+  rules for the two follow the list of what a sheet asks for.
 
-A sheet asks its page for each of these:
+A sheet asks its pages for each of these:
 
 - A cell for each pin that a header, a `load()`, a `sense()` or a
   `feed()` names: the first and the last pin of each line of a part, and
@@ -39,7 +52,31 @@ A sheet asks its page for each of these:
 - A net that holds both ends of each wire that the build puts on the
   sheet.
 - A cell or a stub for each earth pin and each Return pin of a device on
-  the page.
+  one of the pages.
+
+A page cut puts an arrow where a line leaves a page, and a name where the
+line goes on. The glyph of the arrow is of the kind "onward", and the
+glyph of the name is of the kind "from". The check asks each of them for
+these:
+
+- The arrow has one open side. It is N on the last track of its page, or
+  W in the last column. The name has one open side. It is S on the first
+  track of its page, or E in the first column.
+- The glyph names the page that the line goes on to: the piece of the
+  sheet below this one for an arrow under a column, and the piece right
+  of it for an arrow at the end of a track (`Grid.piece`). A name names
+  the piece above, or the piece to the left.
+- That page has the other end of the line in the place that faces this
+  one. For an arrow under a column, that is a name over the same column.
+  For an arrow at the end of a track, that is a name at the start of the
+  same track. The other end names this page, and it stands for the same
+  point.
+- The glyph stands for the point of its line, when the pins and the
+  names on the line have a point.
+
+So a line that a cut goes through has an arrow on the page before the cut
+and a name on the page after. A side that a cut left open with no arrow
+or name is "loose", because each page is read by itself.
 
 An end of a wire is on a net when the net has a port with that pin, or a
 name that gives the pin or the rail. A wire can come from a pin that this
@@ -62,8 +99,9 @@ The check has three limits:
   draws the device with a symbol that has a pin for the stub. The check
   reads no symbol. It reads `Glyph.stubs`, which the composer fills from
   what its caller says about each symbol.
-- The check does not ask for every name. It accepts a page without a
-  name in three cases, because the page still joins the same pins:
+- The check does not ask for every name of a rail or of an `as` point. It
+  accepts a page without such a name in three cases, because the page
+  still joins the same pins:
   - Two names of one point stand on one net.
   - A rail has a name at each of two blocks, and no row hangs on one of
     them.
@@ -73,6 +111,7 @@ The check has three limits:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ferrule.built import (
@@ -89,7 +128,7 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
 )
-from ferrule.grid.cells import BACK, SIDES, STEP, Grid, Port, Side, groups
+from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Cell, Grid, Port, Side, groups
 
 # The kinds of glyph that draw a part reference of a header or of an end.
 _ROWS = ("part", "terminal", "core", "end")
@@ -112,19 +151,44 @@ class Net:
 
 
 @dataclass(frozen=True)
+class Joined:
+    """One net of a sheet: the nets of its pages that are one net to a reader.
+
+    The names of one point join them, and so does a line that a page cut
+    goes through. `nodes` holds each node with the index of its page
+    first.
+    """
+
+    nodes: frozenset[tuple[int, Node]]
+    ports: tuple[Port, ...]
+
+    @property
+    def points(self) -> frozenset[str]:
+        """The ids of the built points of the net's ports."""
+        return frozenset(p.point for p in self.ports if p.point is not None)
+
+
+@dataclass(frozen=True)
 class Fault:
-    """One thing that `check()` found. `where` is a cell, or None for a pin or a wire that is not drawn."""
+    """One thing that `check()` found.
+
+    `where` is a cell, or None for a pin or a wire that is not drawn.
+    `page` is the label of the page that the cell is on. It is None when
+    `where` is None.
+    """
 
     kind: str
     text: str
     where: tuple[int, int] | None = None
+    page: str | None = None
 
 
 def edges(grid: Grid) -> dict[Node, set[Node]]:
     """Return, for each net of each cell, the nets that it is joined to.
 
     These are the nets of the neighbour cells, and for a name, an arrow
-    or a stub the other names, arrows and stubs of its point.
+    or a stub the other names, arrows and stubs of its point. The arrow
+    and the name of a page cut join no name of their point.
     """
     found: dict[Node, set[Node]] = {}
     for (track, column), cell in grid.cells.items():
@@ -137,6 +201,8 @@ def edges(grid: Grid) -> dict[Node, set[Node]]:
                     found[node].add(other)
     named: dict[str, list[Node]] = {}
     for (track, column), cell in sorted(grid.cells.items()):
+        if _cut(grid, cell):
+            continue
         if cell.token in ("name", "arrow") and cell.w is not None and cell.w.point is not None:
             for group in groups(cell):
                 named.setdefault(cell.w.point, []).append((track, column, group))
@@ -189,12 +255,17 @@ def nets(grid: Grid) -> list[Net]:
 
 
 def _ports(grid: Grid, node: Node) -> tuple[Port, ...]:
-    """Return the ports of *node*: those of a stub, the one of a glyph's cell, or none."""
+    """Return the ports of *node*: those of a stub, the one of a glyph's cell, or none.
+
+    The arrow and the name of a page cut have none, because they are a
+    piece of the line and no name of its point.
+    """
     track, column, group = node
     if track < 0:
         stub = grid.stubs[column]
         return (*stub.pins, stub.to)
-    at = grid.cells[track, column].port(group)
+    cell = grid.cells[track, column]
+    at = None if _cut(grid, cell) else cell.port(group)
     return (at,) if at is not None else ()
 
 
@@ -202,82 +273,282 @@ def _on(port_: Port, end: str) -> bool:
     return port_.pin == end or end in port_.names
 
 
-def _holds(net: Net, wire: BuiltWire, end: str, here: set[str]) -> bool:
-    """Say whether *net* holds *end* of *wire*.
+def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> bool:
+    """Say whether the net of *ports* holds *end* of *wire*.
 
-    The net holds a pin of *here*, the pins that the sheet names or the
-    page draws, only by a port. It holds any other pin by a name of the
+    The net holds a pin of *here*, the pins that the sheet names or its
+    pages draw, only by a port. It holds any other pin by a name of the
     wire's point too.
     """
-    if any(_on(p, end) for p in net.ports):
+    if any(_on(p, end) for p in ports):
         return True
     if end in here:
         return False
-    return any(p.pin is None and p.point == wire.point for p in net.ports)
+    return any(p.pin is None and p.point == wire.point for p in ports)
+
+
+def joined(pages: Sequence[Grid]) -> list[Joined]:
+    """Return the nets of a sheet whose pages are *pages*.
+
+    A net of one page that has a name, an arrow or a stub of a point is
+    one net with each net of another page that has one of the same point.
+    The net of an arrow of a page cut is one net with the net of the name
+    that answers it.
+    """
+    found: list[tuple[int, Net]] = [(k, net) for k, page in enumerate(pages) for net in nets(page)]
+    of = {(k, node[:2]): i for i, (k, net) in enumerate(found) for node in net.nodes}
+    parent = list(range(len(found)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first: dict[str, int] = {}
+    for i, (k, net) in enumerate(found):
+        for point in sorted(_named(pages[k], net)):
+            if point in first:
+                parent[root(i)] = root(first[point])
+            else:
+                first[point] = i
+    for k, page in enumerate(pages):
+        for at, cell in sorted(page.cells.items()):
+            other = _answer(pages, k, at) if _cut(page, cell) else None
+            if other is not None:
+                parent[root(of[k, at])] = root(of[other])
+    merged: dict[int, list[int]] = {}
+    for i in range(len(found)):
+        merged.setdefault(root(i), []).append(i)
+    return [
+        Joined(
+            frozenset((found[i][0], node) for i in each for node in found[i][1].nodes),
+            tuple(port for i in each for port in found[i][1].ports),
+        )
+        for each in merged.values()
+    ]
+
+
+def _named(grid: Grid, net: Net) -> set[str]:
+    """Return the point of each name, arrow and stub of *net*, which is a net of *grid*.
+
+    The arrow and the name of a page cut are left out.
+    """
+    found: set[str] = set()
+    for track, column, _ in net.nodes:
+        if track < 0:
+            at = grid.stubs[column].to
+        else:
+            cell = grid.cells[track, column]
+            named = cell.token in ("name", "arrow") and not _cut(grid, cell)
+            at = cell.w if named else None
+        if at is not None and at.point is not None:
+            found.add(at.point)
+    return found
 
 
 def check(grid: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[Fault]:
-    """Return what the page of *grid* draws wrong, against what *built* puts on *sheet*."""
-    found = [Fault(p.kind, p.text, (p.track, p.column)) for p in grid.problems]
-    page = nets(grid)
-    for net in page:
+    """Return what the page of *grid* draws wrong, against what *built* puts on *sheet*.
+
+    *grid* is the whole sheet. `check_pages()` checks a sheet of several
+    pages.
+    """
+    return check_pages((grid,), built, sheet)
+
+
+def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[Fault]:
+    """Return what *pages* draw wrong, against what *built* puts on *sheet*.
+
+    *pages* holds every page of the sheet, in order.
+    """
+    found = [
+        Fault(p.kind, p.text, (p.track, p.column), page.label)
+        for page in pages
+        for p in page.problems
+    ]
+    whole = joined(pages)
+    for net in whole:
         if len(net.points) > 1:
-            where = min(net.nodes)[:2]
-            found.append(Fault("short", " and ".join(sorted(net.points)), where))
-    ports = [p for cell in grid.cells.values() for p in cell.ports]
+            k, node = min(net.nodes)
+            found.append(Fault("short", " and ".join(sorted(net.points)), node[:2], pages[k].label))
+    every: list[tuple[int, tuple[int, int], Cell]] = [
+        (k, at, cell) for k, page in enumerate(pages) for at, cell in sorted(page.cells.items())
+    ]
+    stubs = [stub for page in pages for stub in page.stubs]
+    ports = [p for _, _, cell in every for p in cell.ports]
     cells = {p.pin for p in ports if p.pin is not None}
     given = {name for p in ports for name in p.names}
-    given |= {name for stub in grid.stubs for name in stub.to.names}
+    given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
     found += [Fault("undrawn", pin) for pin in sorted(asked.named - cells)]
     found += [Fault("undrawn", pin) for pin in sorted(asked.started - asked.named - cells - given)]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
-    placed = _placed(grid)
+    placed: dict[tuple[str, str | None], int] = {}
+    for page in pages:
+        for key, times in _placed(page).items():
+            placed[key] = placed.get(key, 0) + times
     for key, times in sorted(asked.parts.items(), key=str):
         if placed.get(key, 0) < times:
             found.append(Fault("undrawn", f"{key[0]}.{key[1]}" if key[1] else key[0]))
-    arrows = {c.w.point for c in grid.cells.values() if c.token == "arrow" and c.w is not None}
+    # The arrow of a page cut is no arrow to another sheet.
+    arrows = {
+        cell.w.point
+        for k, _, cell in every
+        if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
+    }
     found += [Fault("undrawn", f"the arrow of {point}") for point in sorted(asked.away - arrows)]
-    of = {node: net for net in page for node in net.nodes}
-    for (track, column), cell in sorted(grid.cells.items()):
+    of = {node: net for net in whole for node in net.nodes}
+    for k, (track, column), cell in every:
+        label = pages[k].label
         if cell.token == "part" and cell.e is not None and cell.e.pin in asked.returns:
-            net = of.get((track, column, "E"))
+            net = of.get((k, (track, column, "E")))
             point = asked.returns[cell.e.pin]
             if net is None or not any(p.pin is None and p.point == point for p in net.ports):
                 where = (track, column)
-                found.append(Fault("undrawn", f"the name that {cell.e.pin} returns to", where))
+                text = f"the name that {cell.e.pin} returns to"
+                found.append(Fault("undrawn", text, where, label))
         if cell.w is None or cell.w.pin not in asked.hung:
             continue
-        net = of.get((track, column, "W" if cell.token == "part" else cell.sides))
+        net = of.get((k, (track, column, "W" if cell.token == "part" else cell.sides)))
         points, pins = asked.hung[cell.w.pin]
         if net is None or not any(
             (p.point in points if p.pin is None else p.pin in pins) or pins.intersection(p.names)
             for p in net.ports
         ):
-            found.append(Fault("undrawn", f"the line into {cell.w.pin}", (track, column)))
+            text = f"the line into {cell.w.pin}"
+            found.append(Fault("undrawn", text, (track, column), label))
     here = asked.named | asked.started | asked.rails | cells | given
-    here |= {p.pin for stub in grid.stubs for p in stub.pins if p.pin is not None}
+    here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
     here |= asked.screws
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         if wire.sheet == sheet.number and not any(
-            _holds(n, wire, start, here) and _holds(n, wire, end, here) for n in page
+            _holds(n.ports, wire, start, here) and _holds(n.ports, wire, end, here) for n in whole
         ):
             found.append(Fault("undrawn", wire.id))
-    found += [Fault("undrawn", pin) for pin in _unstubbed(grid, built)]
-    for (track, column), cell in sorted(grid.cells.items()):
+    found += [Fault("undrawn", pin) for pin in _unstubbed(pages, built)]
+    for k, (track, column), cell in every:
+        page = pages[k]
         for group in groups(cell):
             for side in SIDES:
-                if side in group and _facing(grid, track, column, side) is None:
-                    found.append(Fault("loose", f"side {side}", (track, column)))
+                if side in group and _facing(page, track, column, side) is None:
+                    found.append(Fault("loose", f"side {side}", (track, column), page.label))
         if cell.token == "wire" and len(cell.sides) < 2:
-            found.append(Fault("loose", "a line that ends in the air", (track, column)))
+            text = "a line that ends in the air"
+            found.append(Fault("loose", text, (track, column), page.label))
         if cell.token == "wire" and len(cell.sides) == 4:
-            found.append(Fault("join", "a wire with four open sides", (track, column)))
-    for stretch, ends in stretches(grid):
+            text = "a wire with four open sides"
+            found.append(Fault("join", text, (track, column), page.label))
+    for stretch, ends in _stretches(pages):
         if not _wired(ends, built):
-            where = min(stretch)
-            found.append(Fault("false", f"a line of no wire, of {len(stretch)} cells", where))
+            k, at = min(stretch)
+            text = f"a line of no wire, of {len(stretch)} cells"
+            found.append(Fault("false", text, at, pages[k].label))
+    found += _continued(pages, whole)
+    return found
+
+
+def _cut(grid: Grid, cell: Cell) -> bool:
+    """Say whether *cell* of *grid* is an arrow or a name that a page cut put."""
+    return cell.glyph is not None and grid.glyphs[cell.glyph].kind in CUT_KINDS
+
+
+def _faces(page: Grid, at: tuple[int, int]) -> tuple[tuple[int, int], bool] | None:
+    """Return the piece that the arrow or the name of a page cut at cell *at* leads to.
+
+    The second value says whether the line runs down the sheet, between
+    two tracks. The value is None when the cell is not at the edge of
+    the page that its kind and its open side ask for.
+    """
+    cell = page.cells[at]
+    assert cell.glyph is not None
+    onward = page.glyphs[cell.glyph].kind == "onward"
+    i, j = page.piece
+    if onward:
+        down = cell.sides == "N" and at[0] == len(page.tracks) - 1
+        along = cell.sides == "W" and at[1] == page.columns - 1
+    else:
+        down = cell.sides == "S" and at[0] == 0
+        along = cell.sides == "E" and at[1] == 0
+    if cell.token != ("arrow" if onward else "name") or not (down or along):
+        return None
+    step = 1 if onward else -1
+    return ((i + step, j) if down else (i, j + step)), down
+
+
+def _answer(
+    pages: Sequence[Grid], k: int, at: tuple[int, int]
+) -> tuple[int, tuple[int, int]] | None:
+    """Return the page and the cell of the other end of the cut line at cell *at* of page *k*.
+
+    The value is None when no cell answers. The module docstring states
+    the rules.
+    """
+    page = pages[k]
+    cell = page.cells[at]
+    faces = _faces(page, at)
+    if faces is None or cell.glyph is None:
+        return None
+    piece, down = faces
+    glyph = page.glyphs[cell.glyph]
+    onward = glyph.kind == "onward"
+    for other, far in enumerate(pages):
+        if far.piece != piece or far.label != glyph.page or other == k:
+            continue
+        if onward:
+            there = (0, at[1]) if down else (at[0], 0)
+        else:
+            there = (len(far.tracks) - 1, at[1]) if down else (at[0], far.columns - 1)
+        end = far.cells.get(there)
+        if (
+            end is not None
+            and end.glyph is not None
+            and far.glyphs[end.glyph].kind == ("from" if onward else "onward")
+            and far.glyphs[end.glyph].page == page.label
+            and _faces(far, there) == (page.piece, down)
+            and end.w is not None
+            and cell.w is not None
+            and end.w.point == cell.w.point
+        ):
+            return other, there
+    return None
+
+
+def _continued(pages: Sequence[Grid], whole: Sequence[Joined]) -> list[Fault]:
+    """Return each arrow and name of a page cut that is wrong.
+
+    The other page does not answer it, or it stands for a point that its
+    line is not on. *whole* holds the nets of the sheet. The module
+    docstring states the rules.
+    """
+    labels = {page.piece: page.label for page in pages}
+    of = {(k, node[:2]): net for net in whole for k, node in net.nodes}
+    found: list[Fault] = []
+    for k, page in enumerate(pages):
+        for at, cell in sorted(page.cells.items()):
+            if not _cut(page, cell):
+                continue
+            assert cell.glyph is not None
+            glyph = page.glyphs[cell.glyph]
+            point = cell.w.point if cell.w is not None else None
+            if _answer(pages, k, at) is not None:
+                on = of[k, at].points
+                if on and point not in on:
+                    text = f"the {cell.token} stands for {point}, and its line is on {min(on)}"
+                    found.append(Fault("continued", text, at, page.label))
+                continue
+            faces = _faces(page, at)
+            if faces is None:
+                text = f"{cell.token} with the sides {cell.sides or 'none'} is no end of a cut line"
+            elif labels.get(faces[0]) != glyph.page or glyph.page is None:
+                way = "goes on to" if glyph.kind == "onward" else "comes from"
+                text = (
+                    f"the line of {point} {way} page {labels.get(faces[0])}, and its"
+                    f" {cell.token} names page {glyph.page}"
+                )
+            else:
+                text = f"page {glyph.page} has no other end of the line of {point}"
+            found.append(Fault("continued", text, at, page.label))
     return found
 
 
@@ -455,19 +726,32 @@ def _parts(item: BuiltItem) -> list[BuiltPartRef]:
             return []
 
 
-def _unstubbed(grid: Grid, built: BuiltProject) -> list[str]:
-    """Return each earth pin and each Return pin of a device on the page that nothing draws.
+def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each earth pin and each Return pin of a device on *pages* that nothing draws.
 
-    A device counts when it is not drawn as a block, and a glyph of the
-    page draws one of its parts with a symbol that has a pin for the stub
-    (`Glyph.stubs`). Its earth pins are the pins that a `.pin()` puts on
-    an earth rail. Its Return pins are those that no part holds and that
-    the build has on a point (decisions #175).
+    A device counts when it is not drawn as a block, and a glyph of one of
+    the pages draws one of its parts with a symbol that has a pin for the
+    stub (`Glyph.stubs`). Its earth pins are the pins that a `.pin()` puts
+    on an earth rail. Its Return pins are those that no part holds and
+    that the build has on a point (decisions #175). One page draws each of
+    them, and the other pages need not.
     """
     kinds = ("part", "end", "source")
-    on_page = {(g.device, name) for g in grid.glyphs if g.kind in kinds for name in g.stubs}
-    drawn = {p.pin for cell in grid.cells.values() for p in (cell.w, cell.e) if p is not None}
-    drawn |= {p.pin for stub in grid.stubs for p in stub.pins}
+    on_page = {
+        (g.device, name)
+        for grid in pages
+        for g in grid.glyphs
+        if g.kind in kinds
+        for name in g.stubs
+    }
+    drawn = {
+        p.pin
+        for grid in pages
+        for cell in grid.cells.values()
+        for p in (cell.w, cell.e)
+        if p is not None
+    }
+    drawn |= {p.pin for grid in pages for stub in grid.stubs for p in stub.pins}
     earth = {rail.name for rail in built.rails if rail.earth}
     found: list[str] = []
     for device in built.devices:
@@ -489,29 +773,48 @@ def _unstubbed(grid: Grid, built: BuiltProject) -> list[str]:
 
 def stretches(grid: Grid) -> list[tuple[set[tuple[int, int]], list[Port]]]:
     """Return each stretch of line: wire cells joined with no pin between them, and the ports at its ends."""
-    joined = edges(grid)
-    seen: set[Node] = set()
+    return [({at for _, at in cells}, ports) for cells, ports in _stretches((grid,))]
+
+
+def _stretches(pages: Sequence[Grid]) -> list[tuple[set[tuple[int, tuple[int, int]]], list[Port]]]:
+    """Return each stretch of line of a sheet whose pages are *pages*, and the ports at its ends.
+
+    A stretch goes on through the arrow and the name of a page cut, so
+    it is the stretch that the sheet has as one page. Each cell has the
+    index of its page first.
+    """
+    joined = [edges(page) for page in pages]
+    seen: set[tuple[int, Node]] = set()
     found = []
-    for start in sorted(joined):
-        if start in seen or start[0] < 0:
-            continue
-        if grid.cells[start[0], start[1]].token not in ("wire", "hop"):
-            continue
-        seen.add(start)
-        todo = [start]
-        cells: set[tuple[int, int]] = set()
-        ports: list[Port] = []
-        while todo:
-            node = todo.pop()
-            cells.add(node[:2])
-            for other in sorted(joined[node]):
-                at = grid.cells[other[0], other[1]].port(other[2])
-                if at is not None:
-                    ports.append(at)
-                elif other not in seen:
-                    seen.add(other)
-                    todo.append(other)
-        found.append((cells, ports))
+    for k, page in enumerate(pages):
+        for start in sorted(joined[k]):
+            if (k, start) in seen or start[0] < 0:
+                continue
+            if page.cells[start[0], start[1]].token not in ("wire", "hop"):
+                continue
+            seen.add((k, start))
+            todo = [(k, start)]
+            cells: set[tuple[int, tuple[int, int]]] = set()
+            ports: list[Port] = []
+            while todo:
+                on, node = todo.pop()
+                here = pages[on].cells[node[0], node[1]]
+                around = [(on, other) for other in sorted(joined[on][node])]
+                if _cut(pages[on], here):
+                    far = _answer(pages, on, node[:2])
+                    if far is not None:
+                        around.append((far[0], (*far[1], pages[far[0]].cells[far[1]].sides)))
+                else:
+                    cells.add((on, node[:2]))
+                for to, other in around:
+                    cell = pages[to].cells[other[0], other[1]]
+                    at = None if _cut(pages[to], cell) else cell.port(other[2])
+                    if at is not None:
+                        ports.append(at)
+                    elif (to, other) not in seen:
+                        seen.add((to, other))
+                        todo.append((to, other))
+            found.append((cells, ports))
     return found
 
 
