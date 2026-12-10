@@ -49,15 +49,20 @@ RECORDER = {
 # its sizes from the style and the form of a reference from the xref module. It puts the
 # stubs and the jumpers of a page's figures on a board. The layout reads the built project
 # and places each sheet. It imports findings for the finding of a block that it sets aside
-# (#154). It imports quantities to read the rating that a part prints under its symbol,
-# because the pages count that line. The ladder sheet draws the placements as a scene. The scene imports nothing. The style reads only the
-# scene's role names, and the SVG writer reads only the scene and the style. The fonts
-# module measures text from a data file, for the layout and the ladder sheet.
+# (#154). The under module reads the rating and the description that a part prints under
+# its symbol. It imports quantities for the rating. The layout reads it because the pages
+# count those lines. The ladder sheet draws the placements as a scene. The scene imports
+# nothing. The style reads only the scene's role names, and the SVG writer reads only the
+# scene and the style. The fonts module measures text from a data file, for the layout and
+# the ladder sheet.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
-# modules is listed by its dotted name, and an import of a sibling counts as "grid". No
-# module of the package may import the style or the symbols, so the composer and the check
-# reach neither through a sibling. `GRID` lists the siblings that each module may import.
+# modules is listed by its dotted name, and an import of a sibling counts as "grid". The
+# cells, the pen, the screws, the composer, the check and the text form import neither the
+# style nor the symbols. The layers, the placement and the sheet module import both. The
+# drawing imports neither, and it reads the placement. `GRID` lists every ferrule module
+# that each module of the package imports. It shows that none of the first six imports the
+# layers, the placement, the drawing or the sheet module.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -80,13 +85,14 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "fonts",
         "graph",
         "pages",
-        "quantities",
         "rungs",
         "scene",
         "style",
         "symbols",
+        "under",
         "xref",
     },
+    "under": {"built", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style", "symbols"},
     "ladder": {
         "built",
@@ -96,6 +102,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "scene",
         "style",
         "symbols",
+        "under",
         "xref",
     },
     "grid": set(),
@@ -105,6 +112,10 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.text": {"grid"},
+    "grid.layers": {"built", "grid", "style", "symbols", "under"},
+    "grid.place": {"fonts", "grid", "scene", "style", "symbols"},
+    "grid.draw": {"grid", "scene"},
+    "grid.sheet": {"built", "grid", "scene", "style", "symbols"},
 }
 
 
@@ -229,6 +240,33 @@ GRID = {
     },
     "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
+    "grid.layers": {
+        "ferrule.built",
+        "ferrule.grid.cells",
+        "ferrule.grid.screws",
+        "ferrule.style",
+        "ferrule.symbols",
+        "ferrule.under",
+    },
+    "grid.place": {
+        "ferrule.fonts",
+        "ferrule.grid.cells",
+        "ferrule.grid.layers",
+        "ferrule.scene",
+        "ferrule.style",
+        "ferrule.symbols",
+    },
+    "grid.draw": {"ferrule.grid.cells", "ferrule.grid.place", "ferrule.scene"},
+    "grid.sheet": {
+        "ferrule.built",
+        "ferrule.grid.compose",
+        "ferrule.grid.draw",
+        "ferrule.grid.layers",
+        "ferrule.grid.place",
+        "ferrule.scene",
+        "ferrule.style",
+        "ferrule.symbols",
+    },
 }
 
 

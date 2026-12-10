@@ -138,7 +138,6 @@ from ferrule.built import (
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.graph import Cycle, Graph, NoPlace
-from ferrule.quantities import AmpRange, Amps
 from ferrule.rungs import Anchor as RungAnchor
 from ferrule.rungs import (
     Break,
@@ -159,6 +158,7 @@ from ferrule.rungs import (
 )
 from ferrule.scene import Anchor, Box, Font
 from ferrule.style import STYLE, Style
+from ferrule.under import PRINTED, RATED, Under
 from ferrule.xref import reference as reference
 from ferrule.xref import zone as zone
 
@@ -1038,59 +1038,6 @@ def ref_lines(
     return [(slot.x, top + k * step) for k in range(n)]
 
 
-# The slots that a part prints its texts in on a level sheet, by where its symbol prints its
-# pins' names. A terminal prints only its marking. A box prints no description.
-PRINTED: dict[symbols.Names, frozenset[symbols.SlotName]] = {
-    "outside": frozenset({"tag", "pin", "description", "rail"}),
-    "inside": frozenset({"tag", "pin"}),
-    "marking": frozenset({"screw"}),
-}
-
-# The symbols that print a rating above their description, such as "5 A".
-RATED = frozenset({"fuse", "breaker", "overload"})
-
-
-class Under:
-    """The rating and the description that each part of a built project prints under its symbol."""
-
-    def __init__(self, built: BuiltProject, style: Style) -> None:
-        self.style = style
-        self.devices = {d.tag: d for d in built.devices}
-        self.ratings = {(p.device, p.part): p.rating for p in built.protections}
-
-    def texts(self, ref: BuiltPartRef, symbol: str) -> tuple[str, ...]:
-        """Return the lines that the part *ref* prints under *symbol*: its rating, then its description.
-
-        A box and a terminal print neither.
-        """
-        if "description" not in PRINTED[symbols.symbol(symbol, style=self.style).names]:
-            return ()
-        device = self.devices.get(ref.device)
-        under = (self.rating(ref, symbol), device.description if device else None)
-        return tuple(text for text in under if text)
-
-    def rating(self, ref: BuiltPartRef, symbol: str) -> str | None:
-        """Return the rating to print at a fuse, a breaker or an overload, such as "5 A".
-
-        An overload prints the range that it can be set to, such as "2.5..4 A".
-        """
-        if symbol not in RATED or ref.part is None:
-            return None
-        amps = self.ratings.get((ref.device, ref.part))
-        if amps is not None:
-            return f"{amps:g} A"
-        device = self.devices.get(ref.device)
-        for value in device.values if device is not None else ():
-            if ref.part not in value.parts:
-                continue
-            match value.quantity:
-                case Amps(amps=float() | int() as stated) if value.kind == "rating":
-                    return f"{stated:g} A"
-                case AmpRange() as setting if value.kind == "setting":
-                    return str(setting)
-        return None
-
-
 def pin_name(pin: str) -> str:
     """Return the pin's name without its device's tag, such as "95" for "OL1:95"."""
     return pin.split(":", 1)[1] if ":" in pin else pin
@@ -1359,7 +1306,7 @@ def _earth_reach(built: BuiltProject, glyph: Glyph, earth: Earth, style: Style) 
     pin = sym.pin("earth", 0)
     assert sym.earth is not None and pin is not None
     described = sym.earth.description.x + fonts.text_width(text, "description", style)
-    mark = pin.x + style.earth_half
+    mark = pin.x + style.earth_extent[1]
     name = _earth_text(earth)
     if name:
         mark += style.label_gap + fonts.text_width(name, "rail", style)
@@ -1398,7 +1345,7 @@ def _glyph_bottom(
     pin = placed.pin("earth", 0)
     if earth and pin is not None:
         # The mark's lowest bar, and the lower half of a text beside the mark.
-        mark = pin.y + st.earth_stub + 2 * st.earth_step
+        mark = pin.y + st.earth_stub + st.earth_extent[0]
         bottom = max(bottom, mark + st.types["rail"].size / 2)
     shown = PRINTED[placed.names]
     for slot in placed.slots_for(placed.ret if ret else None):
@@ -3124,8 +3071,9 @@ def _draw(
                     )
                     text = _earth_text(earth)
                     if text:
-                        beside = end + st.earth_step + st.types["rail"].size / 3
-                        at = ex + st.earth_half + st.label_gap
+                        reach, half = st.earth_extent
+                        beside = end + reach / 2 + st.types["rail"].size / 3
+                        at = ex + half + st.label_gap
                         labels.append(LabelPlace(text, "rail", earth.point, at, beside))
             case "label":
                 label = found.labels[i]

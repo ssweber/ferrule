@@ -58,10 +58,10 @@ The check has three limits:
   has a wire between any two ports of the stretch, the check accepts
   every leg of the stretch. It does not ask for a wire along each leg.
 - The check asks for a stub by the rule of `ferrule.grid.compose`: each
-  earth pin and each Return pin of a device that a glyph of the page
-  draws. It does not know which symbols have an earth port, because it
-  reads no symbol. The step that places stubs under symbols must give
-  the check that rule as data.
+  earth pin and each Return pin of a device, when a glyph of the page
+  draws the device with a symbol that has a pin for the stub. The check
+  reads no symbol. It reads `Glyph.stubs`, which the composer fills from
+  what its caller says about each symbol.
 - The check does not ask for every name. It accepts a page without a
   name in three cases, because the page still joins the same pins:
   - Two names of one point stand on one net.
@@ -458,27 +458,31 @@ def _parts(item: BuiltItem) -> list[BuiltPartRef]:
 def _unstubbed(grid: Grid, built: BuiltProject) -> list[str]:
     """Return each earth pin and each Return pin of a device on the page that nothing draws.
 
-    A device is on the page when a glyph draws one of its parts, and it is
-    not drawn as a block. Its earth pins are the pins that a `.pin()` puts
-    on an earth rail. Its Return pins are those that no part holds and
-    that the build has on a point (decisions #175).
+    A device counts when it is not drawn as a block, and a glyph of the
+    page draws one of its parts with a symbol that has a pin for the stub
+    (`Glyph.stubs`). Its earth pins are the pins that a `.pin()` puts on
+    an earth rail. Its Return pins are those that no part holds and that
+    the build has on a point (decisions #175).
     """
     kinds = ("part", "end", "source")
-    on_page = {g.device for g in grid.glyphs if g.kind in kinds and g.device is not None}
+    on_page = {(g.device, name) for g in grid.glyphs if g.kind in kinds for name in g.stubs}
     drawn = {p.pin for cell in grid.cells.values() for p in (cell.w, cell.e) if p is not None}
     drawn |= {p.pin for stub in grid.stubs for p in stub.pins}
     earth = {rail.name for rail in built.rails if rail.earth}
     found: list[str] = []
     for device in built.devices:
-        if device.tag not in on_page or device.drawn_as == "block":
+        if device.drawn_as == "block":
             continue
-        pins = [
-            pin
-            for entry in device.pinned
-            if isinstance(entry.target, BuiltRailRef) and entry.target.name in earth
-            for pin in entry.pins
-        ]
-        pins += [pin for pin in device.returns if device.points.get(pin) is not None]
+        pins: list[str] = []
+        if (device.tag, "earth") in on_page:
+            pins += [
+                pin
+                for entry in device.pinned
+                if isinstance(entry.target, BuiltRailRef) and entry.target.name in earth
+                for pin in entry.pins
+            ]
+        if (device.tag, "return") in on_page:
+            pins += [pin for pin in device.returns if device.points.get(pin) is not None]
         found += [f"{device.tag}:{pin}" for pin in pins if f"{device.tag}:{pin}" not in drawn]
     return found
 

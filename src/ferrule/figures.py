@@ -460,8 +460,9 @@ def _figure(
             else:
                 outside.append((ex, y))
                 if earth:
-                    outside.append((ex + dx * 2 * st.earth_step, y - st.earth_half))
-                    outside.append((ex + dx * 2 * st.earth_step, y + st.earth_half))
+                    reach, half = st.earth_extent
+                    outside.append((ex + dx * reach, y - half))
+                    outside.append((ex + dx * reach, y + half))
                 else:
                     name = name_of(pin)
                     assert name is not None
@@ -499,9 +500,10 @@ def _figure(
                 outside.append((x, ey))
                 at = ey + dy * st.label_gap
                 if earth:
-                    at = ey + dy * (2 * st.earth_step + st.label_gap)
-                    outside.append((x - st.earth_half, at))
-                    outside.append((x + st.earth_half, at))
+                    reach, half = st.earth_extent
+                    at = ey + dy * (reach + st.label_gap)
+                    outside.append((x - half, at))
+                    outside.append((x + half, at))
                 else:
                     name = name_of(pin)
                     assert name is not None

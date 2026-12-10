@@ -175,6 +175,12 @@ class SymbolSizes:
     junction_inset: float = _units(6)
     junction_radius: float = _units(1.5)
 
+    # An earth mark: three bars across the end of a stub from an earth pin. The first bar
+    # reaches `earth_half` to each side. Each bar after it is `earth_step` further on, and
+    # shorter by `earth_step` at each end.
+    earth_half: float = _units(6)
+    earth_step: float = _units(2)
+
 
 @dataclass(frozen=True)
 class Pitch:
@@ -213,6 +219,10 @@ class Pitch:
     figure_stub: int = 2
     figure_body: int = 6
     figure_band: int = 3
+    # The grid of `ferrule.grid.place`: the width of a column that an upright line runs in,
+    # and the least room for the labels that stand beside a symbol on an upright path.
+    lane: int = 2
+    label_room: int = 8
 
 
 @dataclass(frozen=True)
@@ -285,11 +295,6 @@ class Style:
     # Half the base of an arrow. The arrow is twice this long (decisions #157).
     arrow: float = 4
     hop: float = 3
-    # An earth mark: three level bars at the end of a stub from an earth pin. The first
-    # bar reaches `earth_half` to each side. Each bar after it is `earth_step` lower, and
-    # shorter by `earth_step` at each end.
-    earth_half: float = 6
-    earth_step: float = 2
     # The shortest straight run that a wire number is written over.
     number_run: float = 10
 
@@ -396,6 +401,35 @@ class Style:
     def earth_stub(self) -> float:
         """The length of the stub from an earth pin to its earth mark."""
         return self.pitch.stub * self.pitch.unit
+
+    @property
+    def earth_half(self) -> float:
+        """How far the first bar of an earth mark reaches to each side of its stub."""
+        return self.sizes.earth_half
+
+    @property
+    def earth_step(self) -> float:
+        """The space between two bars of an earth mark. Each bar is this much shorter at each end than the bar before it."""
+        return self.sizes.earth_step
+
+    @property
+    def earth_extent(self) -> tuple[float, float]:
+        """How far an earth mark reaches past the end of its stub, and how far to each side of the stub.
+
+        The last bar of the mark stands the first number past the end of
+        the stub. The first bar reaches the second number to each side.
+        """
+        return 2 * self.earth_step, self.earth_half
+
+    @property
+    def lane(self) -> float:
+        """The width of a column of the grid that an upright line runs in."""
+        return self.pitch.lane * self.pitch.unit
+
+    @property
+    def label_room(self) -> float:
+        """The least room for the labels that stand beside a symbol on an upright path."""
+        return self.pitch.label_room * self.pitch.unit
 
     @property
     def figure_pitch(self) -> float:

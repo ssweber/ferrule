@@ -185,8 +185,10 @@ def scaled_symbol(sym: Symbol, s: float) -> Symbol:
             return None
         lead = scaled_shape(found.lead, s)
         assert isinstance(lead, Line)
-        name = None if found.name is None else slot(found.name)
-        return Stub(lead, slot(found.description), slot(found.refs), name)
+        rest = (
+            None if each is None else slot(each) for each in (found.name, found.pin, found.mark)
+        )
+        return Stub(lead, slot(found.description), slot(found.refs), *rest)
 
     box = sym.box
     return replace(
@@ -844,3 +846,162 @@ def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
                 or box_b.y + box_b.h <= box_a.y
             )
             assert apart, (a, b)
+
+
+# ── Stubs and names ───────────────────────────────────────────────────
+
+
+def test_the_earth_mark_has_its_size_in_grid_units() -> None:
+    reach, half = STYLE.earth_extent
+    assert (reach, half) == (2 * STYLE.earth_step, STYLE.earth_half)
+    wide = replace(STYLE, pitch=replace(STYLE.pitch, unit=2 * STYLE.pitch.unit))
+    assert wide.earth_extent == (2 * reach, 2 * half)
+    bars = [s for s in symbols.earth_mark(0, 0, STYLE, 1, 0) if isinstance(s, Line)]
+    assert max(s.x1 for s in bars) == pytest.approx(reach)
+    assert max(abs(s.y1) for s in bars) == pytest.approx(half)
+
+
+@pytest.mark.parametrize("upright", [False, True])
+def test_a_stub_has_a_slot_for_the_names_of_its_pins_and_an_earth_stub_one_beside_its_mark(
+    upright: bool,
+) -> None:
+    motor = symbols.symbol("motor", 3, upright=upright)
+    assert motor.earth is not None and motor.earth.pin is not None and motor.earth.mark is not None
+    pin = motor.pin("earth", 0)
+    assert pin is not None
+    assert (motor.earth.pin.name, motor.earth.pin.pin) == ("pin", "earth")
+    assert motor.earth.mark.name == "rail"
+    reach, half = STYLE.earth_extent
+    dx, dy = (0, 1) if pin.side == "bottom" else (1, 0)
+    end = pin.x + dx * STYLE.earth_stub, pin.y + dy * STYLE.earth_stub
+    mark = symbols.ink(symbols.earth_mark(*end, STYLE, dx, dy), STYLE)
+    for slot in (motor.earth.pin, motor.earth.mark):
+        box = text_box(slot.x, slot.y, "PE", slot.font, slot.anchor, STYLE)
+        assert not (
+            box.x < mark.x + mark.w
+            and mark.x < box.x + box.w
+            and box.y < mark.y + mark.h
+            and mark.y < box.y + box.h
+        )
+    prox = symbols.symbol("prox", 1, upright=upright)
+    assert prox.ret is not None and prox.ret.pin is not None and prox.ret.mark is None
+    assert prox.ret.pin.pin == "return"
+
+
+def test_stubs_names_the_stubs_that_a_symbol_has_a_pin_for() -> None:
+    assert symbols.stubs("motor", 3, STYLE) == {"earth"}
+    assert symbols.stubs("prox", 1, STYLE) == {"return"}
+    assert symbols.stubs("contact", 1, STYLE) == frozenset()
+    for name, lines in itertools.product(NAMES, LINES):
+        try:
+            found = symbols.symbol(name, lines)
+        except ValueError:
+            continue
+        has = {n for n, stub in (("earth", found.earth), ("return", found.ret)) if stub}
+        assert symbols.stubs(name, lines, STYLE) == has
+
+
+NAME_SIDES = [
+    ((), "top"),
+    (("bottom",), "top"),
+    (("left", "right"), "top"),
+    (("left",), "right"),
+    (("right",), "left"),
+    (("top",), "left"),
+    (("top", "bottom"), "left"),
+    (("top", "left"), "right"),
+    (("top", "left", "right"), "bottom"),
+]
+
+
+@pytest.mark.parametrize(("sides", "text"), NAME_SIDES)
+@pytest.mark.parametrize("mark", ["name", "arrow", "return"])
+def test_the_text_of_a_name_stands_clear_of_its_lines_and_its_mark(
+    sides: tuple[symbols.Side, ...], text: str, mark: symbols.Mark
+) -> None:
+    found = symbols.name_mark(frozenset(sides), mark=mark)
+    assert {s.name for s in found.slots} == {"rail", "refs"}
+    (pin,) = found.pins
+    assert (pin.name, pin.x, pin.y) == ("in", 0.0, 0.0)
+    counts: dict[symbols.SlotName, int] = {"rail": 1, "refs": 2}
+    boxes = []
+    for slot in found.slots:
+        y = found.baseline(slot, counts, STYLE)
+        step = STYLE.types[slot.font].size + STYLE.text_gap
+        rows = counts[slot.name]
+        for k in range(rows):
+            at = y - (rows - 1 - k) * step if slot.grow == "up" else y + k * step
+            boxes.append(text_box(slot.x, at, "2.4", slot.font, slot.anchor, STYLE))
+    for box in boxes:
+        match text:
+            case "top":
+                assert box.y + box.h <= found.box.y
+            case "bottom":
+                assert box.y >= found.box.y + found.box.h
+            case "left":
+                assert box.x + box.w <= found.box.x
+            case "right":
+                assert box.x >= found.box.x + found.box.w
+    for a, b in itertools.combinations(boxes, 2):
+        assert a.y + a.h <= b.y + 1e-6 or b.y + b.h <= a.y + 1e-6
+
+
+def test_an_arrow_at_a_name_points_right_or_down() -> None:
+    def arrow(sides: tuple[symbols.Side, ...]) -> tuple[tuple[float, float], ...]:
+        (found,) = symbols.name_mark(frozenset(sides), mark="arrow").shapes
+        assert isinstance(found, Polygon)
+        return found.points
+
+    a = STYLE.arrow
+    assert arrow(("left",))[-1] == (2 * a, 0)
+    assert arrow(("right",))[-1] == (0, 0)
+    assert arrow(("top",))[-1] == (0, 2 * a)
+    assert arrow(("bottom",))[-1] == (0, 0)
+    for sides in (("left",), ("right",), ("top",), ("bottom",)):
+        first, second, end = arrow(sides)
+        middle = ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)
+        assert (end[0] - middle[0], end[1] - middle[1]) in ((2 * a, 0), (0, 2 * a))
+
+
+def test_a_name_of_three_lines_side_by_side_has_a_bracket() -> None:
+    ends = ((0.0, 0.0), (14.4, 0.0), (28.8, 0.0))
+    found = symbols.name_mark(frozenset({"bottom"}), ends)
+    (bracket,) = found.shapes
+    assert isinstance(bracket, Polyline)
+    assert [x for x, _ in bracket.points] == [0.0, 0.0, 28.8, 28.8]
+    assert all(y < 0 for _, y in bracket.points)
+    assert [(p.line, p.x) for p in found.pins] == [(0, 0.0), (1, 14.4), (2, 28.8)]
+    assert all(slot.x == 14.4 for slot in found.slots)
+    assert len(symbols.name_mark(frozenset({"right"}), ((0.0, 0.0), (0.0, 14.4))).shapes) == 1
+
+
+def test_a_symbol_returns_its_stub_and_the_slots_of_a_sheet_that_draws_it() -> None:
+    motor = symbols.symbol("motor", 3)
+    assert motor.stub("earth") is motor.earth and motor.stub("return") is None
+    assert motor.earth is not None
+    assert motor.slots_at(None) == motor.slots
+    assert motor.slots_at("return") == motor.slots
+    beside = (motor.earth.pin, motor.earth.mark)
+    assert motor.slots_at("earth") == motor.slots_for(motor.earth) + beside
+    prox = symbols.symbol("prox", 1)
+    assert prox.stub("return") is prox.ret and prox.ret is not None
+    assert prox.slots_at("return") == (*prox.slots_for(prox.ret), prox.ret.pin)
+
+
+@pytest.mark.parametrize("upright", [False, True])
+def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_pin(
+    upright: bool,
+) -> None:
+    motor = symbols.symbol("motor", 3, upright=upright)
+    pin = motor.pin("earth", 0)
+    assert pin is not None
+    dx, dy = (0, 1) if pin.side == "bottom" else (1, 0)
+    end = pin.x + dx * STYLE.earth_stub, pin.y + dy * STYLE.earth_stub
+    line, *mark = symbols.stub_mark(pin, STYLE)
+    assert line == Line(pin.x, pin.y, *end, "line")
+    assert mark == symbols.earth_mark(*end, STYLE, dx, dy)
+    prox = symbols.symbol("prox", 1, upright=upright)
+    back = prox.pin("return", 0)
+    assert back is not None
+    (only,) = symbols.stub_mark(back, STYLE)
+    assert isinstance(only, Line) and (only.x1, only.y1) == (back.x, back.y)

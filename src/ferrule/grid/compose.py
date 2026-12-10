@@ -53,6 +53,7 @@ again until every such line starts at the cell that the walk put.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -80,15 +81,34 @@ _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltPartRef
 # The cell that draws a pin: its track, its column and the side that the pin is on.
 _Where = tuple[int, int, Literal["W", "E"]]
+Carries = Callable[[str, int], frozenset[str]]
+"""A function that says which stubs a symbol has a pin for.
+
+It takes the name of the symbol and its number of lines. It returns a set
+that holds "earth", "return", both or neither. `ferrule.symbols.stubs`
+answers this for the symbol set of a style.
+"""
+_ANY = frozenset({"earth", "return"})
 
 
-def grids(built: BuiltProject) -> list[Grid]:
+def grids(built: BuiltProject, carries: Carries | None = None) -> list[Grid]:
     """Return the grid of each sheet of *built* that has power blocks."""
-    return [grid(built, sheet) for sheet in built.sheets if sheet.blocks]
+    return [grid(built, sheet, carries) for sheet in built.sheets if sheet.blocks]
 
 
-def grid(built: BuiltProject, sheet: BuiltSheet) -> Grid:
+def grid(built: BuiltProject, sheet: BuiltSheet, carries: Carries | None = None) -> Grid:
     """Return the grid of *sheet*.
+
+    *carries* says which stubs each symbol has a pin for. The composer
+    hangs a stub only under a glyph whose symbol has the pin, and the
+    glyph lists it in `Glyph.stubs`.
+
+    Without *carries*, every part can have every stub. Such a grid is for
+    the check of `ferrule.grid.nets` and for reading as text. It can hang
+    a stub under a symbol that has no pin for it, and `ferrule.grid.place`
+    raises `LookupError` for that stub. `ferrule.grid.sheet.placed`
+    composes the grid that a page is drawn from, with the symbols of one
+    style.
 
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
@@ -109,7 +129,7 @@ def grid(built: BuiltProject, sheet: BuiltSheet) -> Grid:
     names: frozenset[str] = frozenset()
     walks = 0
     while True:
-        composer = _Composer(built, sheet, known, names)
+        composer = _Composer(built, sheet, known, names, carries)
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
         if not moved:
@@ -207,6 +227,8 @@ class _Composer:
     known: dict[str, _Where] = field(default_factory=dict)
     # The pins of headers that a line cannot run from. A line starts at a name of such a pin.
     names: frozenset[str] = frozenset()
+    # The stubs that each symbol has a pin for, or None when every part can have every stub.
+    carries: Carries | None = None
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -832,6 +854,11 @@ class _Composer:
                 None if strip else self.described.get(ref.device),
                 ref.device,
                 ref.part,
+                stubs=frozenset()
+                if strip
+                else _ANY
+                if self.carries is None
+                else self.carries(symbol, n),
             )
         )
         return outs
@@ -1007,7 +1034,8 @@ class _Composer:
         rail is one stub, for the pins that no cell draws. The Return pins
         that no part holds are one stub for each point that the build has
         them on (decisions #175). A stub hangs under the topmost glyph of
-        its device.
+        its device whose symbol has a pin for it (`Glyph.stubs`). A device
+        with no such glyph on the page has no stub here.
         """
         earth = {rail.name for rail in self.built.rails if rail.earth}
         drawn = {
@@ -1016,29 +1044,35 @@ class _Composer:
             for port in (cell.w, cell.e)
             if port is not None and port.pin is not None
         }
-        first: dict[str, int] = {}
+        first: dict[tuple[str, str], int] = {}
         order = sorted(range(len(self.glyphs)), key=lambda i: (self.glyphs[i].track, i))
         for i in order:
             glyph = self.glyphs[i]
             if glyph.kind in ("part", "end", "source") and glyph.device is not None:
-                first.setdefault(glyph.device, i)
+                for name in glyph.stubs:
+                    first.setdefault((glyph.device, name), i)
         found: list[Stub] = []
         for device in self.built.devices:
-            if device.tag not in first or device.drawn_as == "block":
+            if device.drawn_as == "block":
                 continue
+            earthed, returned = first.get((device.tag, "earth")), first.get((device.tag, "return"))
             for entry in device.pinned:
+                if earthed is None:
+                    break
                 if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
                     continue
                 ports = self._ports(device.tag, entry.pins, device.points, drawn)
                 if ports:
                     to = Port(None, self.rails.get(entry.target.name), (entry.target.name,))
-                    found.append(Stub(first[device.tag], "earth", ports, to))
+                    found.append(Stub(earthed, "earth", ports, to))
+            if returned is None:
+                continue
             returns = self._ports(device.tag, device.returns, device.points, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands([p.pin for p in ports if p.pin], None)
                 to = Port(None, point, tuple(screws))
-                found.append(Stub(first[device.tag], "return", ports, to))
+                found.append(Stub(returned, "return", ports, to))
         return tuple(found)
 
     def _ports(
