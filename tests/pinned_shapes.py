@@ -2030,4 +2030,208 @@ with Sheet("S"):
                 with wire(T8):
                     load(MTR6)
 """,
+    "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(Or(T1, CB2)) as Z1: ...
+        with wire(Or(CB3, And(T1, CB4), CB5)) as Z2: ...
+    with power(L1, L2, L3):
+        load(MTR3)
+    with power(Z1): load(MTR1)
+    with power(Z2): load(MTR2)
+""",
+    "an Or that lists a name of three points twice": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(Or(T1, T1)) as Z1: ...
+    with power(Z1): load(MTR2)
+""",
+    "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(Or(Or(And(T1, CB2), CB3, CB4), CB5, Or(CB6, And(T1, CB7), CB8))) as Z1: ...
+        load(MTR2)
+    with power(L1, L2, L3):
+        load(MTR3)
+    with power(Z1): load(MTR1)
+""",
+    "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": """\nfrom ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    R9 = ControlRelay("R9").unused("contact")
+    TB = Strip("TB", [Terminals(1, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1, X1), TB[1]) as Z1:
+            load(R2)
+            load(R3)
+        with wire(R1.contact) as Z2:
+            load(R5)
+            load(R6)
+    with power(P, ret=N1):
+        load(R8)
+        load(R9)
+    with power(Z1, ret=N1): load(R4)
+    with power(Z2, ret=N1): load(R7)
+""",
+    "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": """\nfrom ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    CB2 = Breaker("CB2", poles=3)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    MTR5 = Motor("MTR5").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB2) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB1, TB[1, 2, 3]) as Z1: ...
+        load(MTR2)
+        load(MTR3)
+    with power(L1, L2, L3):
+        with wire(Or(T1, T1, T1)) as Z2:
+            load(MTR4)
+    with power(Z1): load(MTR1)
+    with power(Z2): load(MTR5)
+""",
+    "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(TB[1, 2, 3], TB[4, 5, 6])) as Z1:
+            load(MTR3)
+    with power(Z1): load(MTR4)
+""",
+    "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    LS1 = LimitSwitch("LS1")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(And(CB1, TB[1, 2, 3]), LS1)):
+            load(MTR1)
+            load(MTR2)
+""",
+    "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    TB = Strip("TB", [Terminals(2, wires=4)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(And(X1, TB[1]), R1.contact)):
+            with wire(TB[2]): load(R2)
+""",
+    "a name of several points in a header beside terminals in series, which joined the line into TB-1 to a line that shows TB-4, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+EARTH2 = Rail("EARTH2", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(T1):
+        with wire(Or(And(TB[1, 2, 3], TB[4, 5, 6]), T1)):
+            load(MTR1)
+""",
 }

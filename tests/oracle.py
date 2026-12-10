@@ -21,6 +21,7 @@ leaves some pins open. It may have none of the other problems.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -43,7 +44,7 @@ from ferrule.built import (
     BuiltSheet,
 )
 from ferrule.fonts import text_box
-from ferrule.layout import MarkPlace, Placements, SheetPlan
+from ferrule.layout import MarkPlace, PartPlace, Placements, SheetPlan
 from ferrule.rungs import row_ends
 from ferrule.scene import (
     Arc,
@@ -579,6 +580,19 @@ def reference_problems(
 # ── Rail arrows at a page break (decisions #157) ──────────────────────
 
 
+def _drawn_for_a_name(place: PartPlace, starts: set[str | None]) -> bool:
+    """Say whether *place* is a terminal or a core that a page draws again for a block.
+
+    A page that starts a block from a name draws a terminal or a core on the
+    name's point again, where the wires of the block start. That drawing
+    belongs to the block that the name starts, *starts* being the points of
+    the page's arrows that start one.
+    """
+    return place.kind in ("terminal", "core") and any(
+        pin.point in starts for pins in place.ref.pins for pin in pins
+    )
+
+
 def break_problems(built: BuiltProject, placements: Placements, style: Style = STYLE) -> list[str]:
     """Return a line for each rail arrow at a page break that the order of the pages contradicts.
 
@@ -681,12 +695,17 @@ def break_problems(built: BuiltProject, placements: Placements, style: Style = S
                 taken.add((page.label, top.x, top.y))
         found += _start_problems(plans, style)
         sheet = next(s for s in built.sheets if s.number == number)
+        starts = [{m.point for m in plan.marks if m.kind == "from"} for plan in plans]
+
         for block in sheet.blocks:
             parts = {(ref.device, ref.part) for ref in _part_refs(block)}
             drawn = [
                 k
                 for k, plan in enumerate(plans)
-                if any((p.ref.device, p.ref.part) in parts for p in plan.parts)
+                if any(
+                    (p.ref.device, p.ref.part) in parts and not _drawn_for_a_name(p, starts[k])
+                    for p in plan.parts
+                )
             ]
             if len(drawn) < 2:
                 continue
@@ -951,6 +970,10 @@ def taller_than_a_page(built: BuiltProject, file: str, line: int, style: Style =
       another sheet, so the row ends at arrows below its header.
     - A block keeps its sources and the load that its body starts with.
     - A load goes on from the lines of the row that it is in.
+    - When the block or the row that holds the item has more items after
+      it, a page break splits that block below the item, and its rails end
+      at arrows down (decisions #157). The measurement adds the room for
+      those arrows below the lowest shape.
 
     That block goes on a sheet of its own. The sheet's other blocks, and
     the block that held the item, go on another sheet, so every name from
@@ -986,8 +1009,13 @@ def taller_than_a_page(built: BuiltProject, file: str, line: int, style: Style =
             piece = replace(node, body=first)
         case _:
             piece = node
+    # The block or row that the measured block stands for, and the item of its body that holds
+    # *node*, or None when the measured block is *node* itself.
+    top: BuiltPower | BuiltRow | BuiltEnd = node
+    under: BuiltPower | BuiltRow | BuiltEnd | None = None
     child: BuiltPower | BuiltRow | BuiltEnd = node
     for parent in reversed(chain[:-1]):
+        top, under = parent, child
         if isinstance(parent, BuiltRow):
             names = _names(row_ends(built, sheet)[id(parent)])
             piece = BuiltPower(names, ret, (piece,), None, node.file, node.line)
@@ -1000,6 +1028,13 @@ def taller_than_a_page(built: BuiltProject, file: str, line: int, style: Style =
         piece = replace(parent, sources=_again(built, parent.sources), body=(piece,))
         break
     assert isinstance(piece, BuiltPower)
+    # When more of that block or row comes after the measured piece, a page break splits the
+    # block below the piece, and its rails end at arrows down (decisions #157).
+    if under is None:
+        goes_on = len(piece.body) < len(node.body) if isinstance(node, BuiltPower) else False
+    else:
+        assert not isinstance(top, BuiltEnd)
+        goes_on = next(i for i, item in enumerate(top.body) if item is under) < len(top.body) - 1
     # Give the moved blocks sheet numbers that no sheet of the package uses.
     free = max(s.number for s in built.sheets) + 1
     alone = replace(sheet, number=free + 1, blocks=(piece,))
@@ -1019,9 +1054,35 @@ def taller_than_a_page(built: BuiltProject, file: str, line: int, style: Style =
     plan = next(p for p in placed.sheets if p.number == alone.number)
     assert plan.parts or plan.wires, f"the tall layout draws nothing of {file}:{line}"
     lowest = max(_ys(shape, tall)[1] for shape in _flat(draw_sheet(apart, plan, tall).items))
+    if goes_on:
+        lowest = _arrows_down(plan, lowest, style)
     inner = style.margin + style.zone_band
     bottom = style.page_height - inner - style.title_height - style.row_clear
     return lowest > bottom + EPS
+
+
+def _arrows_down(plan: SheetPlan, lowest: float, style: Style) -> float:
+    """Return the lowest y of *plan* with arrows down under its rails, as a page break draws them.
+
+    *lowest* is the lowest y that the page prints without the arrows. The
+    arrows stand on the first grid line that is `row_clear` below that, and
+    at least two poles below the lowest level line (decisions #157). The
+    zones of the other page stand under each arrow, `label_gap` below its
+    tip.
+    """
+    unit = style.pitch.unit
+    level = max(
+        a[1] for wire in plan.wires for a, b in pairwise(wire.points) if abs(a[1] - b[1]) < EPS
+    )
+    y = max(
+        level + style.pitch.pole * unit,
+        math.ceil(round((lowest + style.row_clear) / unit, 9)) * unit,
+    )
+    ascent = -text_box(0, 0, "", "xref", style=style).y
+    zone = text_box(
+        0, y + 2 * style.arrow + style.label_gap + ascent, "(1-A-1)", "xref", style=style
+    )
+    return max(lowest, zone.y + zone.h)
 
 
 def _names(points: tuple[str | None, ...]) -> tuple[BuiltPointRef, ...]:
@@ -1862,6 +1923,26 @@ def _block_sources(built: BuiltProject) -> list[BuiltPinAt]:
     return walk(built.sheets)
 
 
+def _lines_by_number(built: BuiltProject) -> dict[tuple[str, str], int]:
+    """Return the index of each line of each name of several lines, by the name and the line's number.
+
+    `as` gives a name to the points of a row's lines in order. The number
+    of a line is the name of its point, which the sheet prints on the line.
+    """
+    names = {p.id: p.name for p in built.points if p.name is not None}
+    found: dict[tuple[str, str], int] = {}
+    for item in _rows_and_blocks(built.sheets):
+        if not isinstance(item, BuiltRow):
+            continue
+        for ref in item.points:
+            if ref.name is None or len(ref.points) < 2:
+                continue
+            for k, point in enumerate(ref.points):
+                if point in names:
+                    found[(ref.name, names[point])] = k
+    return found
+
+
 def undrawn_wires(
     built: BuiltProject,
     placements: Placements,
@@ -1887,8 +1968,17 @@ def undrawn_wires(
       a rail over the top of an upright line, a name beside an arrow or a
       mark at the end of a line, a name in a header, and a name at the end
       of a stub of a figure. Only the first word of a name counts. A wire
-      number joins nothing. An earth mark with no name is the name of the
-      project's earth rail, when the project has one.
+      number joins nothing. A name of several points, such as T1 of a
+      breaker's three poles, stands for one line at each drawing. A bracket
+      gives its k-th arrow the k-th point of the name. A name in a header
+      gives its line the point whose wire number its branch prints. A
+      header can also be read as giving the bare name to each of its lines,
+      as it was before names were read by line, and a wire is drawn when
+      either reading draws it. The bare reading never joins a header to a
+      bracket. So a line into a terminal stays apart from a line that shows
+      another terminal of the point through the name. An earth mark with
+      no name is the name of the project's earth rail, when the project
+      has one.
     - A name such as "R1 / P" touches the pin of R1 on the point P, when
       R1 has one pin there. "T1 / 24vac-A" also joins the name 24vac-A,
       when the build has a wire from that pin of T1 to the name. When the
@@ -1932,6 +2022,32 @@ def undrawn_wires(
     a wire of a block set aside has that end, because the outline stands for
     the parts of the block.
     """
+    # The check reads the drawing twice and reports a missing path only when both readings
+    # miss it. By line, the name of several points at a header gives each of its lines its
+    # own point, so the line into TB-1 does not meet a line that shows TB-4. A block that
+    # starts from that name elsewhere is still read by the bare name, so in this reading it
+    # meets no line of the header. The bare reading joins every line of the name and misses
+    # the screw rule's split instead. Keying those blocks by line too broke the check of the
+    # screw rule (tests/test_drawn.py, "or"), so both readings stay until it is redone.
+    found = _undrawn(built, placements, scenes, style, by_line=True)
+    if not any(_NO_PATH in line for line in found):
+        return found
+    bare = set(_undrawn(built, placements, scenes, style, by_line=False))
+    return [line for line in found if _NO_PATH not in line or line in bare]
+
+
+_NO_PATH = ": no drawn path joins "
+
+
+def _undrawn(
+    built: BuiltProject,
+    placements: Placements,
+    scenes: Mapping[str, Scene] | None,
+    style: Style,
+    *,
+    by_line: bool,
+) -> list[str]:
+    """Return what `undrawn_wires` reports, reading each name in a header by line or bare."""
     if scenes is None:
         from ferrule.ladder import draw_sheet
 
@@ -1963,6 +2079,10 @@ def undrawn_wires(
     # name's.
     claims: list[tuple[str, str, list[object], set[str]]] = []
     wrong: list[str] = []
+    # The line of each name of several lines, by the name and the number of the line's point.
+    # A bracket joins its k-th arrow to ("name", name, k), and a name in a header joins the
+    # same, found by the wire number that its branch prints.
+    line_of = _lines_by_number(built) if by_line else {}
     for plan in placements.sheets:
         lines = [line.points for line in plan.wires]
         nodes: list[object] = [("line", plan.label, i) for i in range(len(lines))]
@@ -2066,6 +2186,8 @@ def undrawn_wires(
                 continue
             words = _name_words(text.text)
             top = False
+            # The line of a name of several lines that a name in a header stands for.
+            line: int | None = None
             if text.role == "number" and text.anchor == "middle":
                 # A wire number, centred over its line, joins only through a branch that starts
                 # from a name. See below.
@@ -2087,6 +2209,9 @@ def undrawn_wires(
                 if after:
                     number = min(after, key=lambda other: other.x).text
                     heads.append((words[0] if words else text.text, number, named))
+                    # A name of several lines prints on each of its lines in a header. The
+                    # number after it says which line it stands for.
+                    line = line_of.get((words[0], number)) if words else None
             elif text.anchor == "middle" and (stub := _stub_over(marks, text)) is not None:
                 # The name of a return stands centred under the stub from its Return pin.
                 named = ending(stub)
@@ -2147,7 +2272,7 @@ def undrawn_wires(
                 # end on each. No wire passes the rail from one of those lines to another.
                 for node in named:
                     for word in words:
-                        joins.join(("name", word), node)
+                        joins.join(("name", word) if line is None else ("name", word, line), node)
                 for word in words:
                     rail_ends.setdefault(word, set()).update(meets)
                     passes.append((("name", word), meets))
@@ -2391,7 +2516,7 @@ def undrawn_wires(
             and not crosses(*({shapes.find(n) for n in joins.screws.get(end, ())} for end in ends))
             and wire.point not in named
         ):
-            found.append(f"{wire.id}: no drawn path joins {ends[0]} to {ends[1]}")
+            found.append(f"{wire.id}{_NO_PATH}{ends[0]} to {ends[1]}")
     return found
 
 

@@ -144,12 +144,12 @@ def test_a_block_taller_than_a_sheet_breaks_between_its_rows(tmp_path: Path) -> 
     built, placements = lay(tmp_path, text)
     assert labels(placements) == ["2", "2.1", "3"]
     one, more = placements.sheet(2), placements.sheet(2, 1)
-    # The tall block starts below the first block with rows 3 to 8, and rows 9 to 17 go on at
+    # The tall block starts below the first block with rows 3 to 9, and rows 10 to 17 go on at
     # the top of 2.1.
     drawn = devices(one) + devices(more)
     assert sorted(drawn) == sorted(f"{t}{n}" for t in ("LS", "R") for n in range(1, 18))
-    assert [d for d in devices(one) if d.startswith("LS")] == [f"LS{n}" for n in range(1, 9)]
-    assert [d for d in devices(more) if d.startswith("LS")] == [f"LS{n}" for n in range(9, 18)]
+    assert [d for d in devices(one) if d.startswith("LS")] == [f"LS{n}" for n in range(1, 10)]
+    assert [d for d in devices(more) if d.startswith("LS")] == [f"LS{n}" for n in range(10, 18)]
     # Each rail ends on sheet 2 at an arrow down, and starts again on 2.1 under an arrow with
     # its name. Each arrow names the zone of the other (decisions #157).
     assert names(more, "rail")[:2] == ["P", "N1"]
@@ -258,6 +258,23 @@ def test_check_fails_on_a_rail_arrow_that_the_page_order_contradicts(
     assert oracle.break_problems(built, placements, ZONES) != []
     with pytest.raises(AssertionError):
         shapes.check_text(text)
+
+
+def test_check_fails_on_a_part_of_a_split_block_drawn_on_the_next_page_too(
+    tmp_path: Path,
+) -> None:
+    # The check sets aside only a terminal or a core that a page draws again where it starts a
+    # block from a name on its point. A contact drawn on both pages still splits the block.
+    built, placements = lay(tmp_path, panel(block(1, 6) + block(7, 8), HORN))
+    assert oracle.break_problems(built, placements, ZONES) == []
+    one, more = placements.sheet(2), placements.sheet(2, 1)
+    copy = next(p for p in one.parts if p.ref.device == "LS1")
+    planted = replace(more, parts=(*more.parts, copy))
+    sheets = tuple(planted if plan is more else plan for plan in placements.sheets)
+    assert oracle.break_problems(built, replace(placements, sheets=sheets), ZONES) == [
+        "the rail LS1:1 goes on from sheet 2 to sheet 2.1, and sheet 2 has no arrow down on it",
+        "the rail LS1:1 goes on from sheet 2 to sheet 2.1, and sheet 2.1 has no arrow over it",
+    ]
 
 
 def test_a_block_from_a_supply_output_ends_its_rails_at_arrows_before_the_break(
