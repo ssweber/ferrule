@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import assert_never
 
 from ferrule.built import (
+    BOX,
     BuiltBond,
     BuiltChain,
     BuiltDevice,
@@ -59,6 +60,7 @@ from ferrule.protection import (
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
 from ferrule.sheets import Drawing, built_cables
+from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
 
@@ -170,7 +172,7 @@ def built_project(model: Model) -> BuiltProject:
             for node in (col.pin(rec, name),)
         }
         parts = tuple(
-            BuiltPart(name, part.role, part.pin_names, part.symbol)
+            BuiltPart(name, part.role, part.pin_names, _listed(part.symbol))
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
         # A device whose listings are in error has no hosts.
@@ -305,8 +307,16 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         pins = part.pin_names
         if owner.shown_on is not rec:
             pins = tuple(f"{owner.tag}:{pin}" for pin in pins)
-        out.append(BuiltPart(name, part.role, pins, part.symbol))
+        out.append(BuiltPart(name, part.role, pins, _listed(part.symbol)))
     return out
+
+
+def _listed(symbol: str) -> str:
+    """Return *symbol* when every symbol set lists it, and `BOX` otherwise.
+
+    The check `symbol-unknown` reports the name that the device type writes.
+    """
+    return symbol if symbol in NAMES else BOX
 
 
 def _gauge(entries: list[tuple[str, str]]) -> str | None:

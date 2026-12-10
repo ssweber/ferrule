@@ -122,6 +122,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - Layout derives from the rows, never from coordinates. [engine]
 - A sheet is a scene of plain shapes, and symbols are keyed by `symbol=`. [engine]
+- The build gives every part a symbol that the sets list. A `symbol=` that they do not list becomes `box`, with the `symbol-unknown` warning, and `box` is a name that a type can write (#182). [engine]
 - The layout draws a line only where the build joins both ends. [engine]
 - A block that the layout cannot draw is set aside, and the rest draws. The error is `block-not-drawn` for a bug in the layout, `row-not-drawn` for a row taller than a sheet, and `block-too-tall` for a block whose sources and first load are taller than a sheet (#154, #156). [engine]
 - Page breaks are decided from heights alone. [engine]

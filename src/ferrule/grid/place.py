@@ -71,7 +71,9 @@ and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
 lead, a cell, the room after a track or the end of a track, which this
 module finds. `Placed.at()` returns the place of any anchor. `place()`
 raises `LookupError` for an anchor that the page does not have, such as
-a slot that the glyph's symbol lacks.
+a slot that the glyph's symbol lacks. It raises `LookupError` too for a
+glyph whose symbol the set of the style does not list. The build gives
+every part a listed symbol, so only a grid made by hand can hold one.
 """
 
 from __future__ import annotations
@@ -502,6 +504,8 @@ class _Placer:
         st = self.st
         if glyph.kind not in NAME_KINDS:
             assert glyph.symbol is not None
+            if glyph.symbol not in symbols.SYMBOLS[st.symbol_set]:
+                raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
             return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, st, self.upright)
         if offsets is None:
             offsets = tuple(

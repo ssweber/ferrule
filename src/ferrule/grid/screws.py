@@ -63,16 +63,19 @@ class Screws:
             return None
         return end if start == pin else start
 
-    def wire_to(self, pin: str, point: str | None) -> str | None:
+    def wire_to(self, pin: str, point: str | None, skip: str | None = None) -> str | None:
         """Return the id of the wire that a line from *pin* on *point* draws, or None.
 
         A wire that a row asks for comes before a wire that only a
-        declaration asks for, and then the lowest id comes first.
+        declaration asks for, and then the lowest id comes first. The
+        wire with the id *skip* does not count.
         """
         found = [
             wire
             for wire in self.built.wires
-            if wire.point == point and pin in (wire.drawn or (wire.start, wire.end))
+            if wire.point == point
+            and wire.id != skip
+            and pin in (wire.drawn or (wire.start, wire.end))
         ]
         if not found:
             return None

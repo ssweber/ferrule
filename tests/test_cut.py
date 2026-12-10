@@ -266,9 +266,21 @@ def _text(text: str) -> tuple[BuiltProject, BuiltSheet]:
     return built, sheet
 
 
+# The shapes with contacts on the return side of a load (decisions #166).
+ODD_RETURNS = {"odd return to a terminal", "odd return to the right rail"}
 # The usual run cuts the drawings of `USUAL`: the ones that a test here names, the shapes
-# that the layout cannot draw, and one shape in 12. `make test-hypothesis` cuts every shape.
-USUAL = {SHORT_1_3, SHORT_2_1, LONG, WIDE, HEADER, *shapes.CANNOT, *sorted(SHAPES)[::12]}
+# that the layout cannot draw, the shapes of `ODD_RETURNS` and one shape in 12. `make
+# test-hypothesis` cuts every shape.
+USUAL = {
+    SHORT_1_3,
+    SHORT_2_1,
+    LONG,
+    WIDE,
+    HEADER,
+    *shapes.CANNOT,
+    *ODD_RETURNS,
+    *sorted(SHAPES)[::12],
+}
 
 
 def sweep(names: Iterable[str], usual: Collection[str]) -> list[ParameterSet]:
@@ -754,8 +766,6 @@ DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.ite
 ROOMIER = "roomier"
 # TIGHTER: the layout gives the rows less room, so that page holds fewer rows here.
 TIGHTER = "tighter"
-# RETURN: the grid does not draw the parts of a return path yet.
-RETURN = "return"
 # NOT_DRAWN: the layout leaves a row or a block out, and returns a finding for it.
 NOT_DRAWN = "not drawn"
 DIFFERS = {
@@ -798,8 +808,6 @@ DIFFERS = {
     "an or of names after a part, seed 180": ROOMIER,
     "an or of names after a part, seed 640": ROOMIER,
     "names that start an or inside a branch of an or, seed 71": ROOMIER,
-    "odd return to a terminal": RETURN,
-    "odd return to the right rail": RETURN,
     "rows in rows that end at one place, seed 11": ROOMIER,
     "rows in rows that end at one place, seed 112": ROOMIER,
     "rows in rows that end at one place, seed 412": ROOMIER,
@@ -835,8 +843,6 @@ def test_the_cut_puts_each_part_on_the_page_of_the_layout(tmp_path: Path, name: 
         assert here == there
         return
     assert here != there
-    if cause == RETURN:
-        return
     one, other = next((a, b) for a, b in zip(there, here, strict=False) if a != b)
     assert bool(set(one) - set(other)) == (cause == TIGHTER)
 

@@ -205,7 +205,9 @@ class BuiltPart:
 
     `symbol` is the `symbol=` that the device type writes on the part, such
     as "coil" or "plc_input". A part whose type writes none has the default
-    of its role, such as "path" for a Through part.
+    of its role, such as "path" for a Through part. It is always a name
+    that every symbol set lists (`ferrule.symbols.NAMES`). The build turns
+    any other name into `BOX`, and reports it (`symbol-unknown`).
     """
 
     name: str
@@ -948,6 +950,55 @@ class BuiltProject:
         data = asdict(self)
         data["findings"] = [finding_dict(f) for f in self.findings]
         return data
+
+
+BOX = "box"
+"""The symbol of a part whose `symbol=` no symbol set lists. Every set lists it."""
+
+
+@dataclass(frozen=True)
+class OddReturn:
+    """The odd return of one Return pin, as in `LT1.pin("X2", And(~K1, DC_0V))` (decisions #166).
+
+    `items` holds what the pin writes before the point, in order.
+    `contacts` holds the part references in `items`, in the same order.
+    `after` is the point that the last contact leads to.
+    """
+
+    items: tuple[BuiltItem, ...]
+    contacts: tuple[BuiltPartRef, ...]
+    after: BuiltItem
+
+
+def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
+    """Return the odd return of each Return pin of *built* that has one, by the pin, such as "LT1:X2".
+
+    Every reader of the return side of a load takes the contacts from
+    here: the sheet, the grid and its check.
+    """
+    found: dict[str, OddReturn] = {}
+    for device in built.devices:
+        for entry in device.pinned:
+            if not isinstance(entry.target, BuiltBranches):
+                continue
+            *items, after = entry.target.items
+            contacts = tuple(ref for item in items for ref in _part_refs(item))
+            for pin in entry.pins:
+                found[f"{device.tag}:{pin}"] = OddReturn(tuple(items), contacts, after)
+    return found
+
+
+def _part_refs(item: BuiltItem) -> list[BuiltPartRef]:
+    """Return each part reference in *item*, at any depth."""
+    match item:
+        case BuiltPartRef():
+            return [item]
+        case BuiltLines():
+            return list(item.places)
+        case BuiltBranches():
+            return [ref for each in item.items for ref in _part_refs(each)]
+        case _:
+            return []
 
 
 def finding_dict(finding: Finding) -> dict[str, Any]:

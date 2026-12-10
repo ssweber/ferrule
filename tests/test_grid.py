@@ -7,6 +7,9 @@ of the build. The tests run both over Tumbler, the pump, the drawings of
 drawings that Hypothesis composes. `flaws()` adds the rules that the
 check does not read from the cells. `unreported()` takes each glyph away
 and asks the check to report it.
+`left_out()` lists each part and each screw that today's layout draws and
+the grid does not. `tests/test_grid_return.py` holds the tests of the
+return side of a load.
 
 The usual run composes a fixed set of Hypothesis drawings. `make
 test-hypothesis` composes many more, and other ones on each run.
@@ -41,11 +44,14 @@ from ferrule.built import (
     BuiltProject,
     BuiltRow,
     BuiltSheet,
+    OddReturn,
+    odd_returns,
 )
 from ferrule.grid.cells import BACK, CUT_KINDS, NAME_KINDS, SIDES, STEP, GlyphKind, Grid, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
 from ferrule.layout import SheetPlan, layout
+from ferrule.rungs import rungs
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -70,11 +76,24 @@ def _refs(item: BuiltItem) -> list[BuiltPartRef]:
             return []
 
 
-def _named(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltPartRef]:
-    """Return each part reference that a row or an end under *item* names, at any depth."""
+def _named(
+    item: BuiltPower | BuiltRow | BuiltEnd, switched: dict[str, OddReturn]
+) -> list[BuiltPartRef]:
+    """Return each part reference that a row or an end under *item* names, at any depth.
+
+    The contacts of the odd return of a load follow the load. *switched*
+    holds each odd return by its Return pin. A load that has the pin on
+    two lines names the contacts once.
+    """
     if isinstance(item, BuiltEnd):
-        return _refs(item.item)
-    found = [ref for each in item.body for ref in _named(each)]
+        found = _refs(item.item)
+        for ref in found if item.kind == "load" else ():
+            returns = dict.fromkeys(line[-1].pin for line in ref.pins if len(line) > 1)
+            for pin in returns:
+                if pin in switched:
+                    found = found + list(switched[pin].contacts)
+        return found
+    found = [ref for each in item.body for ref in _named(each, switched)]
     if isinstance(item, BuiltRow):
         found += [ref for each in item.items for ref in _refs(each)]
     return found
@@ -106,7 +125,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - A glyph names the pin of each port of its cells, and no other pin.
     - No wire cell has four open sides.
     - A row or an end draws each part reference as one glyph: the same
-      device, part, form and pins.
+      device, part, form and pins. So does each contact of the odd
+      return of a load.
     - The page draws a pin once. A pin that the rows name several times
       is drawn that many times.
     """
@@ -129,7 +149,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for at, cell in found.cells.items()
         if cell.token == "wire" and len(cell.sides) == 4
     ]
-    refs = [ref for block in sheet.blocks for ref in _named(block)]
+    switched = odd_returns(built)
+    refs = [ref for block in sheet.blocks for ref in _named(block, switched)]
     named = sorted((ref.device, ref.part or "", ref.nc, _cells(ref, strips)) for ref in refs)
     placed = sorted(
         (
@@ -232,17 +253,58 @@ def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
     return holes, spare
 
 
+def left_out(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
+    """Return each part and each screw that today's layout draws on *sheet* and *found* does not.
+
+    `ferrule.rungs.rungs` lists the glyphs of today's layout. A cell of
+    the grid must hold a glyph of the same device, part and form for
+    each part among them. It must print each screw among them, at a
+    cell or in a name. The count and the place are not compared, because
+    today's layout draws some screws once for each line and the grid
+    draws each once. `check()` says whether each glyph stands on the
+    right line.
+
+    This rule goes when `ferrule.rungs` goes. The guarantee then rests on
+    two rules that read the build alone. `flaws()` asks for one glyph for
+    each part reference of a row, an end and an odd return
+    (`ferrule.built.odd_returns`). `check()` asks for a cell at each
+    screw that a wire of the sheet ends on.
+    """
+    strips = _strips(built)
+    held = {cell.glyph for cell in found.cells.values() if cell.glyph is not None}
+    parts = {(g.device, g.part, g.nc) for g in map(found.glyphs.__getitem__, held)}
+    printed = _printed(found, strips)
+    out: list[str] = []
+    for glyph in rungs(built, sheet).glyphs:
+        ref = glyph.ref
+        if ref is None:
+            continue
+        if glyph.kind == "part" and ref.device not in strips and ref.part is not None:
+            if (ref.device, ref.part, ref.nc) not in parts:
+                out.append(f"sheet {sheet.number}: today's layout draws {ref.text}")
+            continue
+        for line in filter(None, ref.pins):
+            tag, _, pin = line[0].pin.partition(":")
+            text = f"{tag}-{pin}" if tag in strips else f"{tag} {pin}"
+            if text not in printed:
+                out.append(f"sheet {sheet.number}: today's layout draws {text}")
+    # Today's layout can draw one screw at two places.
+    return list(dict.fromkeys(out))
+
+
 def problems(built: BuiltProject, removals: bool = True) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
-    With *removals*, the list holds each glyph that the check must miss
-    and does not, too. That part takes most of the time.
+    The list holds each part and each screw of today's layout that the
+    grid leaves out. With *removals*, it holds each glyph that the check
+    must miss and does not, too. That part takes most of the time.
     """
     out: list[object] = []
     for sheet in ladders(built):
         found = grid(built, sheet)
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
+        out += left_out(found, built, sheet)
     return out + silent(built)[0] if removals else out
 
 
@@ -554,18 +616,6 @@ def _printed(found: Grid, strips: set[str]) -> set[str]:
     return out
 
 
-# The texts of `SHOWN` in tests/test_drawn.py that the grid does not have, with the cause.
-NOT_IN_THE_GRID = {
-    "screws, an odd return through a contact to a bank": (
-        {"TB-2"},
-        "The Return pin of LT1 lands on TB-2 through a contact of K1 (design section 4, "
-        '"Switching on the return side"). Today\'s layout draws that contact and the terminal '
-        "after the load. The grid ends the line at the name of the contact's pin, and draws "
-        "neither.",
-    ),
-}
-
-
 @pytest.mark.parametrize("name", sorted(drawn.SHOWN))
 def test_the_grid_has_each_text_that_the_layout_of_today_shows_for_a_screw(
     tmp_path: Path, name: str
@@ -576,8 +626,7 @@ def test_the_grid_has_each_text_that_the_layout_of_today_shows_for_a_screw(
     printed = set().union(
         *(_printed(grid(built, sheet), _strips(built)) for sheet in ladders(built))
     )
-    missing = NOT_IN_THE_GRID.get(name, (set(), ""))[0]
-    assert set(drawn.SHOWN[name][1]) - printed == missing
+    assert set(drawn.SHOWN[name][1]) <= printed
 
 
 # ── The rules of a grid ───────────────────────────────────────────────

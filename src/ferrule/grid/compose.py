@@ -13,6 +13,9 @@ The composer reads a row's header as series-parallel boxes
 - The first item of a row's body goes on the row's own tracks. Each later
   item goes below, and its lines drop from lanes right of the header.
 - Every load, sense, feed and arrow stands in one column, `Grid.end`.
+- The contacts of an odd return stand right of their load, on the line of
+  its Return pin, one column each (decisions #166, #175). The right rails
+  stand right of the longest such run of the sheet.
 
 Columns come in groups: lanes for upright lines, then one column for
 symbols. A split, a join or a drop takes the lanes of the next free group,
@@ -38,7 +41,8 @@ not depend on the order of the rows:
   stands right of that cell.
 - A load, a sense or a feed draws each pin that it names. The rows end in
   one column, so nothing can stand right of such a cell. A line that
-  starts at such a pin starts at a name that gives the pin.
+  starts at such a pin starts at a name that gives the pin. The same
+  holds for a pin of a contact of an odd return.
 - When the line leaves the cell of its screw, or a rail whose name gives
   the screw, the line draws nothing more.
 - The topmost line that starts at any other screw draws it, as a glyph of
@@ -62,6 +66,7 @@ from typing import Literal
 
 from ferrule.boxes import Box, box, header
 from ferrule.built import (
+    BOX,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -75,6 +80,7 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRow,
     BuiltSheet,
+    odd_returns,
 )
 from ferrule.grid.cells import Cell, Glyph, GlyphKind, Grid, Port, Span, Stub, Track, TrackKind
 from ferrule.grid.pen import Column, Pen
@@ -101,6 +107,9 @@ def grids(built: BuiltProject, carries: Carries | None = None) -> list[Grid]:
 
 def grid(built: BuiltProject, sheet: BuiltSheet, carries: Carries | None = None) -> Grid:
     """Return the grid of *sheet*.
+
+    Each glyph of a part has the symbol that the build gives the part
+    (`BuiltPart.symbol`), which every symbol set lists.
 
     *carries* says which stubs each symbol has a pin for. The composer
     hangs a stub only under a glyph whose symbol has the pin, and the
@@ -263,10 +272,20 @@ class _Composer:
             for block in other.blocks:
                 for name in _started(block):
                     self.starts[name] = self.starts.get(name, 0) + 1
-        # The pins that the loads, senses and feeds of the sheet draw, and those that its
-        # headers draw.
-        self.ending = {
-            pin.pin for block in self.sheet.blocks for end in _ends(block) for pin in pins(end.item)
+        # The odd return of each Return pin that has one, by the pin (decisions #166).
+        self.switched = odd_returns(built)
+        # The pins that the loads, senses and feeds of the sheet draw, with the pins of the
+        # contacts of their odd returns, and the pins that its headers draw.
+        ends = [end for block in self.sheet.blocks for end in _ends(block)]
+        self.ending = {pin.pin for end in ends for pin in pins(end.item)}
+        self.ending |= {
+            pin
+            for end in ends
+            if end.kind == "load"
+            for ref in _parts(end.item)
+            for line in ref.pins
+            for contact in self._contacts(line)
+            for pin in self._cell_pins(contact)
         }
         self.headed = {
             pin
@@ -318,9 +337,9 @@ class _Composer:
             if cell is not None:
                 self.places[pin] = cell
         end = self._symbol_column(max(self.cursor, self.group - 1))
-        depth = self._ends(end)
+        land, depth = self._ends(end)
         stubs = self._stubs()
-        done = self.pen.finish(end + 3 + depth)
+        done = self.pen.finish(land + 2 + depth)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         return Grid(
             label=str(self.sheet.number),
@@ -585,7 +604,10 @@ class _Composer:
         """Return the terminal or core that the line from *feed* into *found* starts at, or None.
 
         It is the far end of the wire that the row draws to each pin of
-        the first item of *found* on the line's point. The value is None
+        the first item of *found* on the line's point. Only a pin that a
+        line enters a part at counts. The pin that the line leaves the
+        part at can be on the same point, when a load has one point on
+        both sides, and its wire belongs to the return. The value is None
         when those wires start at no terminal or core, or at several, or at
         one that *feed* leaves.
         """
@@ -593,10 +615,13 @@ class _Composer:
             found = found.boxes[0]
         first = pins(found.item) if found.item is not None else []
         own = {pin.pin for pin in first}
+        refs = _parts(found.item) if found.item is not None else []
+        left = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
         screws = {
             far
             for pin in first
             if _same(pin.point, feed.point)
+            and pin.pin not in left
             and (far := self.screws.far(pin.wire, pin.pin)) is not None
             and far not in own
             and self.screws.terminal(far)
@@ -958,15 +983,21 @@ class _Composer:
 
     # ── The end column and the right rails ─────────────────────────────
 
-    def _ends(self, end: int) -> int:
+    def _ends(self, end: int) -> tuple[int, int]:
         """Put every waiting load, sense, feed and arrow in column *end*, and draw the right rails.
 
-        Return the number of right rails that stand side by side.
+        The contacts of an odd return stand in the columns right of
+        *end*. Return the column right of the longest run of contacts,
+        and the number of right rails that stand side by side. A line
+        lands in that column, and the right rails stand right of it.
         """
+        loads = [w for w in self.pending if isinstance(w, _Ending) and w.load]
+        runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
+        land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
         for ret, text in self.rets:
             names = tuple(sorted(ret.names))
-            self._put_name(ret.head, end + 2 + ret.depth, "rail", text, ret.point, names)
+            self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
         for waiting in self.pending:
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
@@ -974,14 +1005,55 @@ class _Composer:
             outs = self._part(waiting.item, waiting.ats, waiting.track, end, "end")
             if not waiting.load:
                 continue
-            for i, at in enumerate(outs):
-                line = waiting.item.pins[i] if i < len(waiting.item.pins) else ()
-                if at is not None and at.point is not None and len(line) > 1:
-                    self._land(line[-1], at, waiting.ret, end)
-        return deepest + 1
+            # The track of the first contact of each odd return of the load, by its pin.
+            switches: dict[str, int] = {}
+            for i, line in enumerate(waiting.item.pins):
+                if len(line) < 2:
+                    continue
+                at = outs[i] if i < len(outs) else None
+                track = waiting.track + i
+                pin = line[-1]
+                if pin.pin in switches:
+                    # A second line of the load ends on the same Return pin. It joins the
+                    # line into the first contact, which the page draws once.
+                    if at is not None:
+                        first = switches[pin.pin]
+                        beside = self.pen.tap(first, end + 1, "W", at.point)
+                        self.pen.level(track, end, beside, at.point)
+                        self.pen.upright(beside, first, track, at.point)
+                    continue
+                contacts = self._contacts(line)
+                if contacts:
+                    switches[pin.pin] = track
+                for j, contact in enumerate(contacts):
+                    # Every contact gets a glyph. A contact that the build left off the
+                    # line gets no line into it and none out of it.
+                    at = self._part(contact, (at,), track, end + 1 + j, "part")[0]
+                    into = contact.pins[0] if contact.pins else ()
+                    if at is not None and into:
+                        # The wire that leaves the contact is not the wire that enters it, so look up
+                        # the wire at this pin and skip the entering wire.
+                        leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
+                        pin = replace(into[-1], wire=leaves)
+                if at is not None and at.point is not None:
+                    self._land(pin, at, waiting.ret, land)
+        return land, deepest + 1
 
-    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, end: int) -> None:
-        """Draw the line from Return pin *pin* of a load, at *at*, to where the build lands its wire.
+    def _contacts(self, line: tuple[BuiltPinAt, ...]) -> tuple[BuiltPartRef, ...]:
+        """Return the contacts that the Return pin at the end of *line* runs through.
+
+        The value is empty when the line has no Return pin, and when the
+        Return pin has no odd return.
+        """
+        switched = self.switched.get(line[-1].pin) if len(line) > 1 else None
+        return () if switched is None else switched.contacts
+
+    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int) -> None:
+        """Draw the line from *pin*, at *at*, to where the build lands its wire.
+
+        *pin* is the Return pin of a load, or the pin that the line leaves
+        the last contact of an odd return at. *land* is the column that a
+        line lands in, left of the right rails.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
@@ -995,29 +1067,29 @@ class _Composer:
         point, track = at.point, at.track
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
         if ret is not None and _same(point, ret.point):
-            lane = end + 2 + ret.depth
+            lane = land + 1 + ret.depth
             if far is None or far in ret.names or self.screws.text(far) is None:
-                self.pen.level(track, end, lane, point)
+                self.pen.level(track, at.column, lane, point)
                 self.pen.upright(lane, ret.head, track, point)
                 return
-            cell = self.pen.find(far, end + 1)
+            cell = self.pen.find(far, land)
             if cell is not None:
-                beside = self.pen.tap(cell[0], end + 1, "W", point)
-                self.pen.level(track, end, beside, point)
+                beside = self.pen.tap(cell[0], land, "W", point)
+                self.pen.level(track, at.column, beside, point)
                 self.pen.upright(beside, cell[0], track, point)
                 return
             if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
-                self._screw(far, point, track, end + 1, at)
-                self.pen.level(track, end + 1, lane, point)
+                self._screw(far, point, track, land, at)
+                self.pen.level(track, land, lane, point)
                 self.pen.upright(lane, ret.head, track, point)
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or point or "?"
         text = ", ".join(self.screws.text(s) or s for s in screws)
         self._put_name(
-            track, end + 1, "return", f"{text} / {name}" if text else name, point, tuple(screws)
+            track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
         )
-        self.pen.level(track, end, end + 1, point)
+        self.pen.level(track, at.column, land, point)
 
     def _arrow(self, waiting: _Going, end: int) -> None:
         """Put the arrows of one name in column *end*, as one glyph with a line for each point."""
@@ -1139,7 +1211,7 @@ class _Composer:
     def _symbol(self, ref: BuiltPartRef) -> str:
         if ref.device in self.strips or ref.part is None:
             return "terminal"
-        return self.symbols.get((ref.device, ref.part), "box")
+        return self.symbols.get((ref.device, ref.part), BOX)
 
     def _number(self, point: str | None) -> str | None:
         found = self.points.get(point) if point is not None else None

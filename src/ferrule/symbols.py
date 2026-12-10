@@ -27,8 +27,8 @@ is "ansi". Both levels are read-only, so a symbol that `symbol()` drew
 and cached always matches its entry. `Style.symbol_set` names the set that a sheet draws. Some
 symbols, such as a contact, repeat a pole on each line, with a dashed link
 between the poles of one device. Others, such as a motor, span all the
-lines. A symbol that the set does not list is drawn as a box. `boxed()` says
-whether a set draws a name as a box.
+lines. Every set lists the symbol "box". A name that the set does not list
+is drawn as that symbol. `boxed()` says whether a set draws a name as a box.
 
 The symbols are built from a small kit of pieces that several symbols share:
 the leads, the posts of a switch or a breaker, a contact's plates and the
@@ -327,8 +327,8 @@ def symbol(
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
     *nc* is True for the normally closed form of a contact or a switch. A
-    name that the set does not list returns a box. With *upright*, the
-    symbol stands on an upright path.
+    name that the set does not list returns the set's symbol "box". With
+    *upright*, the symbol stands on an upright path.
     """
     found = entry(name, style.symbol_set)
     level = found.draw(max(lines, 1), nc and found.nc, style)
@@ -336,8 +336,9 @@ def symbol(
 
 
 def entry(name: str, symbol_set: SymbolSet = "ansi") -> Entry:
-    """Return the entry of symbol *name* in *symbol_set*, or the entry of a box if the set does not list it."""
-    return SYMBOLS[symbol_set].get(name, _BOX)
+    """Return the entry of symbol *name* in *symbol_set*, or the entry of "box" if the set does not list it."""
+    entries = SYMBOLS[symbol_set]
+    return entries.get(name) or entries["box"]
 
 
 def stubs(name: str, lines: int, style: Style) -> frozenset[StubName]:
@@ -1258,6 +1259,8 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "horn": Entry(_spans(_horn), per_line=False),
         "transformer": Entry(_transformer, per_line=False),
         "thermocouple": Entry(_spans(_thermocouple), per_line=False),
+        # The symbol of a part whose `symbol=` the set does not list (`ferrule.built.BOX`).
+        "box": _BOX,
         # The default of a role that has no drawing of its own, and the parts of a module.
         # Step 4 draws a module's parts with the module's block.
         **dict.fromkeys(
