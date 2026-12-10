@@ -18,7 +18,7 @@ import pytest
 import test_shapes as shapes
 from hypothesis import given, settings
 from return_shapes import RETURNS, drawing, return_sides
-from test_cut import SMALL, cut_clean
+from test_cut import COUNTED, SMALL, cut_clean
 from test_grid import (
     PUMP,
     TUMBLER,
@@ -37,7 +37,6 @@ from ferrule import symbols
 from ferrule.built import BOX, BuiltProject, BuiltSheet
 from ferrule.grid.cells import Glyph, Grid
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import FIXED
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, nets
 from ferrule.grid.place import place
@@ -59,8 +58,11 @@ def holds(built: BuiltProject, removals: bool = True) -> None:
     assert ladders(built)
     assert problems(built, removals) == []
     for sheet in ladders(built):
-        for sizes in (FIXED, SMALL):
-            cut_clean(built, sheet, sizes)
+        cut_clean(built, sheet)
+        cut_clean(built, sheet, over=COUNTED)
+        # The small page cuts most of these drawings, between tracks and between columns.
+        cut_clean(built, sheet, SMALL)
+        cut_clean(built, sheet, SMALL, upright=True)
     for upright in (False, True):
         for found in pages(built, upright):
             sound(found)

@@ -63,7 +63,8 @@ RECORDER = {
 # drawing imports neither, and it reads the placement. `GRID` lists every ferrule module
 # that each module of the package imports. It shows that none of the first seven imports the
 # layers, the placement, the drawing or the sheet module. The cut
-# imports findings for the finding of a row that is taller or wider than a page.
+# imports findings for the finding of a row that is taller or wider than a page. It asks
+# its caller whether a page fits, and the sheet module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -268,7 +269,9 @@ GRID = {
     "grid.draw": {"ferrule.grid.cells", "ferrule.grid.place", "ferrule.scene"},
     "grid.sheet": {
         "ferrule.built",
+        "ferrule.grid.cells",
         "ferrule.grid.compose",
+        "ferrule.grid.cut",
         "ferrule.grid.draw",
         "ferrule.grid.layers",
         "ferrule.grid.place",

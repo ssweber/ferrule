@@ -144,7 +144,8 @@ RETURNS = {
             "        with wire(LS3): load(R2)\n"
             "    R3.pin(Return, And(LS3, TB[2], TB.N))\n"
         ),
-        # Enough loads for three pages. A page cut leaves each contact beside its load.
+        # Enough loads for three pages of the style. A cut between two tracks leaves each
+        # contact beside its load.
         "thirty loads, every second one through a contact": _BLOCK
         + "".join(f"        load(R{n})\n" for n in range(1, 31))
         + "".join(f"    R{n}.pin(Return, And(LS{n}, N1))\n" for n in range(1, 31, 2)),
