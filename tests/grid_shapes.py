@@ -1,0 +1,207 @@
+"""Drawings that Hypothesis composed, for `tests/test_grid.py`.
+
+The layout joined two poles of a breaker in each drawing of `SHORTS`, and it sets a block of
+each aside so that it draws no short (decisions #154). Hypothesis found each drawing of
+`FOUND` when its grid did not check clean. The grid of every drawing here must check clean.
+
+`ORDERS` holds drawings in which a block starts at a pin that a row of the same sheet draws.
+Each entry is the drawing with the block above the row, and then with the block below it.
+The grid must draw the same in both.
+
+In each drawing of `RINGS`, a block starts at a terminal that stands right of the block's own
+line, in its row or in a row that the block feeds through another block. The build reports
+errors in each. The grid must still compose and check clean.
+"""
+
+SHORTS = {
+    "a short on two poles of a breaker, Hypothesis run n3_1_3": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    CB2 = Breaker("CB2", poles=3)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    CB3 = Breaker("CB3", poles=3)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    MTR5 = Motor("MTR5", "BlowerMotorDrive").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(6, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB3) as T2: ...
+    with power(T1):
+        load(MTR1)
+    with power(T1):
+        load(MTR2)
+        with wire(CB2):
+            load(MTR3)
+            with wire(Or(And(T2, TB[1, 2, 3]), TB[4, 5, 6])):
+                load(MTR4)
+                load(MTR5)
+""",
+    "a short on two poles of a breaker, Hypothesis run n3_2_1": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+EARTH2 = Rail("EARTH2", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    CB5 = Breaker("CB5", poles=3)
+    CB6 = Breaker("CB6", poles=3)
+    CB7 = Breaker("CB7", poles=3)
+    CB8 = Breaker("CB8", poles=3)
+    CB9 = Breaker("CB9", poles=3)
+    CB10 = Breaker("CB10", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    CB11 = Breaker("CB11", poles=3)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+    MTR4 = Motor("MTR4").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(3, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB2) as T2: ...
+    with power(L1, L2, L3):
+        with wire(CB6) as T3: ...
+    with power(L1, L2, L3):
+        with wire(CB9) as T4: ...
+    with power(L1, L2, L3):
+        with wire(CB11) as T5: ...
+    with power(L1, L2, L3):
+        with wire(Or(Or(T1, And(T2, CB3)), And(Or(CB4, CB5, T3), CB7)), Or(CB8, T4)):
+            with wire(T1, TB[1, 2, 3]):
+                with wire(CB10) as Z1: ...
+                with wire(T5):
+                    load(MTR2)
+                    load(MTR3)
+    with power(L1, L2, L3):
+        load(MTR4)
+    with power(Z1): load(MTR1)
+""",
+}
+
+FOUND = {
+    "an Or with a branch of no pins before an Or that takes its line in on no branch": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    R3 = ControlRelay("R3").unused("contact")
+    CB1 = Breaker("CB1", poles=3)
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(LS3) as X3: load(R4)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1)) as Z1: ...
+    with power(P, ret=N1):
+        with wire(Or(X2, CB1), Or(X3, X1)) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R5)
+""",
+}
+
+_HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+MAIN = Location("Main")
+P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+"""
+_MODULE = (
+    _HEAD
+    + """\
+with MAIN:
+    F1 = Fuse("F1")
+    R5 = RelayModule("R5", part="RS4N-DE")
+    R5.unused("1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R5.pin("13..16", R1["A1"], jumpered=True)
+with Sheet("S"):
+    with power(P): feed(F1)
+"""
+)
+_FROM_THE_PIN = '    with power(R5["14"], ret=N1): load(R1)\n'
+_ROW_OF_THE_PIN = "    with power(F1, ret=N1):\n        with wire(R5.ch[2]): load(R2)\n"
+_STRIP = (
+    _HEAD
+    + """\
+with MAIN:
+    TB = Strip("TB", [Terminals(4)])
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+"""
+)
+_FROM_THE_TERMINAL = "    with power(TB[1], ret=N1): load(R2)\n"
+_ROW_OF_THE_TERMINAL = "    with power(P, ret=N1):\n        with wire(LS1, TB[1]): load(R1)\n"
+
+ORDERS = {
+    "a block from a pin of a relay module": (
+        _MODULE + _FROM_THE_PIN + _ROW_OF_THE_PIN,
+        _MODULE + _ROW_OF_THE_PIN + _FROM_THE_PIN,
+    ),
+    "a block from a terminal": (
+        _STRIP + _FROM_THE_TERMINAL + _ROW_OF_THE_TERMINAL,
+        _STRIP + _ROW_OF_THE_TERMINAL + _FROM_THE_TERMINAL,
+    ),
+}
+
+_RING = (
+    _HEAD
+    + """\
+with MAIN:
+    TB = Strip("TB", [Terminals(8)])
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+with Sheet("S"):
+"""
+)
+
+
+def _from(start: int, switch: int, end: int) -> str:
+    return (
+        f"    with power(TB[{start}], ret=N1):\n"
+        f"        with wire(LS{switch}, TB[{end}]): load(R{switch})\n"
+    )
+
+
+RINGS = {
+    "a block from a terminal of its own row": _RING + _from(1, 1, 1),
+    "two blocks, each from a terminal of the other's row": _RING + _from(1, 1, 2) + _from(2, 2, 1),
+    "three blocks in a ring": _RING + _from(1, 1, 2) + _from(2, 2, 3) + _from(3, 3, 1),
+}

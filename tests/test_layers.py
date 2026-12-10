@@ -53,6 +53,11 @@ RECORDER = {
 # because the pages count that line. The ladder sheet draws the placements as a scene. The scene imports nothing. The style reads only the
 # scene's role names, and the SVG writer reads only the scene and the style. The fonts
 # module measures text from a data file, for the layout and the ladder sheet.
+#
+# The grid package reads a sheet of the built project a second time, as cells. Each of its
+# modules is listed by its dotted name, and an import of a sibling counts as "grid". No
+# module of the package may import the style or the symbols, so the composer and the check
+# reach neither through a sibling. `GRID` lists the siblings that each module may import.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -93,6 +98,13 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "symbols",
         "xref",
     },
+    "grid": set(),
+    "grid.cells": set(),
+    "grid.pen": {"grid"},
+    "grid.screws": {"built"},
+    "grid.compose": {"boxes", "built", "grid"},
+    "grid.nets": {"built", "grid"},
+    "grid.text": {"grid"},
 }
 
 
@@ -185,13 +197,47 @@ def test_the_core_has_no_dependencies(path: Path) -> None:
 
 @pytest.mark.parametrize("name", sorted(LAYERS))
 def test_a_layered_module_imports_only_what_its_layer_allows(name: str) -> None:
-    path = SRC / f"{name}.py"
+    path = SRC / f"{name.replace('.', '/')}.py"
     if not path.exists():
         path = SRC / name / "__init__.py"
     beyond = ferrule_imports(path) - LAYERS[name]
     assert not beyond, (
         f"{name} may import only {sorted(LAYERS[name])}, but imports {sorted(beyond)}"
     )
+
+
+def test_every_module_of_the_grid_package_is_layered() -> None:
+    found = {module_name(path) for path in (SRC / "grid").glob("*.py")}
+    assert found == {name for name in LAYERS if name.split(".")[0] == "grid"}
+    assert found == set(GRID)
+
+
+# Every ferrule module that each module of the grid package imports. The check reads the built
+# project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
+# composer. The cells import nothing.
+GRID = {
+    "grid": set(),
+    "grid.cells": set(),
+    "grid.pen": {"ferrule.grid.cells"},
+    "grid.screws": {"ferrule.built"},
+    "grid.compose": {
+        "ferrule.boxes",
+        "ferrule.built",
+        "ferrule.grid.cells",
+        "ferrule.grid.pen",
+        "ferrule.grid.screws",
+    },
+    "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
+    "grid.text": {"ferrule.grid.cells"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(GRID))
+def test_a_module_of_the_grid_package_imports_exactly_its_list(name: str) -> None:
+    path = SRC / f"{name.replace('.', '/')}.py"
+    if not path.exists():
+        path = SRC / name / "__init__.py"
+    assert {n for n in runtime_imports(path) if n.split(".")[0] == "ferrule"} == GRID[name]
 
 
 FORMS = {

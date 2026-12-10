@@ -1,0 +1,1210 @@
+"""Compose the grid of each ladder sheet from the built project.
+
+`grid(built, sheet)` returns one `Grid` for the whole sheet. It breaks no
+pages.
+
+The composer reads a row's header as series-parallel boxes
+(`ferrule.boxes`) and gives every box a rectangle of cells:
+
+- A part takes one cell on each of its lines, in a symbol column.
+- The items of a header or of an `And` stand side by side.
+- The branches of an `Or` are stacked. Lanes left of them split each line,
+  and lanes right of them join it on the point that the build states.
+- The first item of a row's body goes on the row's own tracks. Each later
+  item goes below, and its lines drop from lanes right of the header.
+- Every load, sense, feed and arrow stands in one column, `Grid.end`.
+
+Columns come in groups: lanes for upright lines, then one column for
+symbols. A split, a join or a drop takes the lanes of the next free group,
+so an upright line never shares a column with a symbol.
+
+The composer joins two places only by drawing a line between them, and it
+draws that line only when the build has both places on one point (`_same`).
+Each function returns where its lines end, and the caller hands that to
+the next function. Whatever needs the whole page waits until every row is
+composed: the column where the rows end, how far down each right rail
+runs, and the earth and return stubs.
+
+A line starts at the screw that the build starts its wire at (decisions
+#179), and a page draws that screw once. The cell that draws a pin does
+not depend on the order of the rows:
+
+- A header draws each pin that it names. A line that starts at such a pin
+  runs from the pin's cell, in a lane of its own beside it (`Pen.tap`).
+  The header may stand above the line or below it. What the line feeds
+  stands right of that cell.
+- A load, a sense or a feed draws each pin that it names. The rows end in
+  one column, so nothing can stand right of such a cell. A line that
+  starts at such a pin starts at a name that gives the pin.
+- When the line leaves the cell of its screw, or a rail whose name gives
+  the screw, the line draws nothing more.
+- The topmost line that starts at any other screw draws it, as a glyph of
+  kind "derived". A lower line runs from that cell.
+
+A block that starts at a pin follows the same rules. When no header and
+no end draws the pin, the topmost block that starts at it draws the part,
+as a glyph of kind "source". A Return pin lands the same way, on the far
+side of its load.
+
+A header can stand below a line that starts at one of its pins, so one
+walk over the sheet cannot know every cell. `grid()` walks the sheet
+again until every such line starts at the cell that the walk put.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Literal
+
+from ferrule.boxes import Box, box, header
+from ferrule.built import (
+    BuiltBranches,
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPinAt,
+    BuiltPoint,
+    BuiltPointRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRailRef,
+    BuiltRow,
+    BuiltSheet,
+)
+from ferrule.grid.cells import Cell, Glyph, GlyphKind, Grid, Port, Stub, Track, TrackKind
+from ferrule.grid.pen import Column, Pen
+from ferrule.grid.screws import Screws, pins
+
+_Body = BuiltPower | BuiltRow | BuiltEnd
+_Ref = BuiltRailRef | BuiltPointRef | BuiltPartRef
+# The cell that draws a pin: its track, its column and the side that the pin is on.
+_Where = tuple[int, int, Literal["W", "E"]]
+
+
+def grids(built: BuiltProject) -> list[Grid]:
+    """Return the grid of each sheet of *built* that has power blocks."""
+    return [grid(built, sheet) for sheet in built.sheets if sheet.blocks]
+
+
+def grid(built: BuiltProject, sheet: BuiltSheet) -> Grid:
+    """Return the grid of *sheet*.
+
+    A line that starts at a pin of a header runs from the cell of that
+    pin, and the header may stand below the line. One walk over the
+    sheet puts each cell where it meets it, so the walk does not know a
+    cell further down. Each walk therefore reads where the walk before
+    it put the cells, and the walks end when no cell that a line asked
+    for has moved. Only columns move, because a walk gives every row the
+    same tracks.
+
+    The cells keep moving when a header stands right of a line that
+    starts at one of its own pins, since the line then pushes the header
+    further right on each walk. Such a line starts at a name of the pin
+    after as many walks as the sheet has pins in headers. Each such
+    round can name as few as one pin, so the worst case is the square of
+    that number of walks.
+    """
+    known: dict[str, _Where] = {}
+    names: frozenset[str] = frozenset()
+    walks = 0
+    while True:
+        composer = _Composer(built, sheet, known, names)
+        found = composer.compose()
+        moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
+        if not moved:
+            return found
+        walks += 1
+        if walks > len(composer.places) + 1:
+            names |= moved
+            walks = 0
+        known = composer.places
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    """Say whether the build has two places on one point. A place on no point joins nothing."""
+    return a is not None and a == b
+
+
+@dataclass(frozen=True)
+class _At:
+    """Where a line can be picked up.
+
+    `point` is the line's point, and `track` and `column` are its cell.
+    `lane` is the column that the line may run up or down in, or None.
+    `keep` is True for a rail and for a line from a cell that the page
+    already draws. Such a line keeps its lane, and any other line takes a
+    lane beside what it feeds. `pins` holds the screws that the line
+    leaves: the pin of its cell, the screws of the branches that it joins,
+    or the screws that the name of its rail gives.
+    """
+
+    point: str | None
+    track: int
+    column: Column
+    lane: Column | None = None
+    keep: bool = False
+    pins: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class _Pin:
+    """A pin that a block starts at, when a load, a sense or a feed of the sheet draws it."""
+
+    pin: str
+
+
+@dataclass(frozen=True)
+class _Ret:
+    """The right rail of a block with `ret=`.
+
+    `head` is the track of its name and `depth` picks its lane. `names`
+    holds the screws that its name gives.
+    """
+
+    point: str | None
+    head: int
+    depth: int
+    names: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """A load, a sense or a feed, which waits for the column where the rows end."""
+
+    item: BuiltPartRef
+    ats: tuple[_At | None, ...]
+    track: int
+    ret: _Ret | None
+    load: bool
+
+
+@dataclass(frozen=True)
+class _Going:
+    """The arrows of one name, which wait for the column where the rows end."""
+
+    name: BuiltPointRef
+    ats: tuple[_At | None, ...]
+    track: int
+
+
+@dataclass(frozen=True)
+class _Arrows:
+    """The names of a row that a block outside the row starts from. The row ends at their arrows."""
+
+    names: tuple[BuiltPointRef, ...]
+
+    @property
+    def lines(self) -> int:
+        return sum(max(len(name.points), 1) for name in self.names)
+
+
+@dataclass
+class _Composer:
+    built: BuiltProject
+    sheet: BuiltSheet
+    # Where the walk before this one put the topmost header cell of each pin.
+    known: dict[str, _Where] = field(default_factory=dict)
+    # The pins of headers that a line cannot run from. A line starts at a name of such a pin.
+    names: frozenset[str] = frozenset()
+    pen: Pen = field(default_factory=Pen)
+    glyphs: list[Glyph] = field(default_factory=list)
+    kinds: dict[int, TrackKind] = field(default_factory=dict)
+    # The pins that a line looked up in `known`, and where this walk put each pin of a header.
+    asked: set[str] = field(default_factory=set)
+    places: dict[str, _Where] = field(default_factory=dict)
+    pending: list[_Ending | _Going] = field(default_factory=list)
+    rets: list[tuple[_Ret, str]] = field(default_factory=list)
+    cursor: int = 0
+
+    def __post_init__(self) -> None:
+        built = self.built
+        self.screws = Screws(built)
+        self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
+        self.rails: dict[str, str] = {}
+        for point in built.points:
+            for name in point.rails:
+                self.rails.setdefault(name, point.id)
+        self.symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
+        self.described = {d.tag: d.description for d in built.devices}
+        self.cables = self.screws.cables
+        self.strips = self.screws.strips
+        # How many times the blocks of the project start from each `as` name.
+        self.starts: dict[str, int] = {}
+        for other in built.sheets:
+            for block in other.blocks:
+                for name in _started(block):
+                    self.starts[name] = self.starts.get(name, 0) + 1
+        # The pins that the loads, senses and feeds of the sheet draw, and those that its
+        # headers draw.
+        self.ending = {
+            pin.pin for block in self.sheet.blocks for end in _ends(block) for pin in pins(end.item)
+        }
+        self.headed = {
+            pin
+            for block in self.sheet.blocks
+            for row in _rows(block)
+            for item in row.items
+            for ref in _parts(item)
+            for pin in self._cell_pins(ref)
+        }
+        # The `as` names of the sheet's rows, and how many blocks of the sheet start from each.
+        self.named = {
+            name.name for block in self.sheet.blocks for row in _rows(block) for name in row.points
+        }
+        self.here: dict[str, int] = {}
+        for block in self.sheet.blocks:
+            for name in _started(block):
+                self.here[name] = self.here.get(name, 0) + 1
+        lines = max((self._widest(block) for block in self.sheet.blocks), default=1)
+        self.group = lines + 1
+
+    # ── Columns ────────────────────────────────────────────────────────
+
+    def _symbol_column(self, column: int) -> int:
+        """Return the first symbol column at or right of *column*."""
+        g = self.group
+        return column + (g - 1 - column % g)
+
+    def _lanes(self, column: int) -> int:
+        """Return the first lane of the first group that starts at or right of *column*."""
+        g = self.group
+        return -(-column // g) * g
+
+    # ── The sheet ──────────────────────────────────────────────────────
+
+    def compose(self) -> Grid:
+        top = 0
+        shared: dict[str, _At] = {}
+        names: tuple[str, ...] = ()
+        for block in self.sheet.blocks:
+            rails = _rail_names(block)
+            if rails is None or set(rails) != set(names) or block.ret is not None:
+                shared = {}
+            names = rails or ()
+            top = self._power(block, (), top, self.group - 1, None, 0, shared)
+        for pin in sorted(self.headed):
+            cell = self.pen.find(pin)
+            if cell is not None:
+                self.places[pin] = cell
+        end = self._symbol_column(max(self.cursor, self.group - 1))
+        depth = self._ends(end)
+        stubs = self._stubs()
+        done = self.pen.finish(end + 3 + depth)
+        tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
+        return Grid(
+            str(self.sheet.number),
+            self.sheet.title or "",
+            tracks,
+            len(done.numbers),
+            done.cells,
+            tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
+            done.column(end),
+            stubs,
+            done.problems,
+        )
+
+    # ── Blocks ─────────────────────────────────────────────────────────
+
+    def _power(
+        self,
+        block: BuiltPower,
+        feeds: tuple[_At | None, ...],
+        top: int,
+        column: int,
+        ret: _Ret | None,
+        depth: int,
+        shared: dict[str, _At] | None = None,
+    ) -> int:
+        """Compose *block* from track *top* down, and return the first track below it.
+
+        Each line of the block starts in one of five ways. It goes on from
+        a line of *feeds* on its point. It taps a rail that the block
+        before it shares. It starts at a name over a lane: a rail, a point
+        or the output of a supply. It runs from the cell that already
+        draws its pin, or at a name of the pin when no line can run from
+        that cell. Or it starts at a part that the block draws on its first
+        tracks.
+        """
+        inherited: dict[str | None, _At] = {
+            at.point: at for at in feeds if at is not None and at.point is not None
+        }
+        # What starts each line: a line that is there already, a name to put, or a part to draw.
+        lines: list[_At | tuple[object, _Ref | _Pin, str | None] | None] = []
+        parts: list[tuple[int, Box]] = []
+        after = column
+        for k, source in enumerate(block.sources):
+            found = box(source, self.rails)
+            named = isinstance(source, BuiltRailRef | BuiltPointRef) or (
+                isinstance(source, BuiltPartRef) and self._supply(source) is not None
+            )
+            if named:
+                assert isinstance(source, _Ref)
+                for point in found.outs:
+                    if point in inherited:
+                        lines.append(inherited[point])
+                    elif shared and _key(source, point) in shared:
+                        lines.append(shared[_key(source, point)])
+                    else:
+                        lines.append((k, source, point))
+                continue
+            for place in found.boxes if found.kind == "group" else (found,):
+                if place.outs and all(point in inherited for point in place.outs):
+                    lines += [inherited[point] for point in place.outs]
+                    continue
+                taps = self._taps(place)
+                if taps is not None:
+                    for pin, where in taps:
+                        if where == "name":
+                            lines.append(((k, pin.pin), _Pin(pin.pin), pin.point))
+                        elif where == "wait":
+                            # This walk does not know the cell yet. The next walk does.
+                            lines.append(_At(pin.point, top, 0, None, True, frozenset({pin.pin})))
+                        else:
+                            lines.append(self._tap(pin.pin, pin.point, where, top))
+                            after = max(after, self._symbol_column(where[1] + 1))
+                    continue
+                parts.append((len(lines), place))
+                lines += [None] * max(self._height(place), place.lines)
+        fresh = [i for i, line in enumerate(lines) if isinstance(line, tuple)]
+        head = top
+        if fresh or block.ret is not None:
+            self.kinds[top] = "head"
+            top += 1
+        elif shared:
+            self.kinds[top] = "block"
+        base = self._lanes(column) if depth else 0
+        ats: list[_At | None] = []
+        given: frozenset[str] = frozenset()
+        for i, line in enumerate(lines):
+            if not isinstance(line, tuple):
+                ats.append(line)
+                continue
+            k, source, point = line
+            lane = base + fresh.index(i)
+            if not _again(lines[i - 1] if i else None, k):
+                # A name of several points is one glyph across the lanes of its rails.
+                run: list[str | None] = []
+                for each in lines[i:]:
+                    if not isinstance(each, tuple) or each[0] != k:
+                        break
+                    run.append(each[2])
+                given = self._name(source, head, lane, tuple(run), block.body, across=True)
+            at = _At(point, head, lane, lane, True, given)
+            ats.append(at)
+            if shared is not None:
+                shared[_key(source, point)] = at
+        if depth and fresh:
+            column = self._symbol_column(base + len(fresh))
+        column = max(column, after)
+        tall = 0
+        if parts:
+            g = self._symbol_column(column)
+            for first, place in parts:
+                outs, _ = self._box(place, tuple([None] * place.lines), top + first, g, "source")
+                tall = first + max(self._height(place), place.lines)
+                ats[first : first + len(outs)] = outs
+            column = g + 1
+        if block.ret is not None:
+            text, given = self._ret_name(block.ret, block.body)
+            ret = _Ret(self._point_of(block.ret), head, depth, given)
+            self.rets.append((ret, text))
+        return self._under(block.body, ats, top, tall, column, ret, depth, None)
+
+    def _taps(self, place: Box) -> list[tuple[BuiltPinAt, _Where | Literal["name", "wait"]]] | None:
+        """Return the pin that each line of *place* leaves, with where the page draws it.
+
+        *place* is a part that starts a block. The value is None when
+        the page draws one of those pins nowhere else. The block draws the
+        part then.
+        """
+        ref = place.item
+        if place.kind != "part" or not isinstance(ref, BuiltPartRef) or not all(ref.pins):
+            return None
+        strip = ref.device in self.strips or ref.part is None
+        leaves = [line[0] if strip else line[-1] for line in ref.pins]
+        found: list[tuple[BuiltPinAt, _Where | Literal["name", "wait"]]] = []
+        for pin in leaves:
+            where = self._drawn(pin.pin)
+            if where == "draw":
+                return None
+            found.append((pin, where))
+        return found or None
+
+    def _drawn(self, pin: str) -> _Where | Literal["name", "wait", "draw"]:
+        """Return where the page draws *pin*, for a line that starts at it.
+
+        The value is the cell to run the line from, or one of three
+        words. "name" says that the line starts at a name of the pin. That
+        is the case when a load, a sense or a feed draws the pin, because
+        nothing stands right of the column where the rows end. "wait" says
+        that a header draws the pin and this walk does not know its cell
+        yet. "draw" says that no cell draws the pin, so the line draws it.
+
+        A pin that a header draws is drawn there, whichever row the walk
+        reaches first. Any other pin is drawn by the topmost line that
+        starts at it.
+        """
+        if pin in self.names:
+            return "name"
+        if pin in self.headed:
+            cell = self.pen.find(pin)
+            if cell is None:
+                self.asked.add(pin)
+                cell = self.known.get(pin)
+            return cell or "wait"
+        if pin in self.ending:
+            return "name"
+        return self.pen.find(pin) or "draw"
+
+    def _tap(self, pin: str, point: str | None, cell: _Where, to: int) -> _At:
+        """Return a line of *point* from the cell that draws *pin*, in a lane of its own.
+
+        *to* is the first track that the line feeds.
+        """
+        track, column, side = cell
+        lane = self.pen.tap(track, column, side, point, up=to < track)
+        return _At(point, track, lane, lane, True, frozenset({pin}))
+
+    # ── Rows ───────────────────────────────────────────────────────────
+
+    def _item(
+        self,
+        item: _Body,
+        feeds: tuple[_At | None, ...],
+        top: int,
+        column: int,
+        ret: _Ret | None,
+        depth: int,
+    ) -> int:
+        """Compose one item of a body from track *top* down, and return the first track below it."""
+        match item:
+            case BuiltPower():
+                return self._power(item, feeds, top, column, ret, depth + 1)
+            case BuiltRow():
+                found = header(item.items, self.rails)
+                if not item.items:
+                    # The build left nothing in the header, so each line goes on to the body.
+                    return self._under(item.body, list(feeds), top, 0, column, ret, depth, item)
+                self.kinds.setdefault(top, "row")
+                ats, column = self._start(feeds, found, top, column)
+                outs, column = self._box(found, ats, top, column, "part")
+                tall = max(self._height(found), found.lines)
+                return self._under(item.body, outs, top, tall, column, ret, depth, item)
+            case BuiltEnd():
+                self.kinds.setdefault(top, "row")
+                found = box(item.item, self.rails)
+                ats, column = self._start(feeds, found, top, column)
+                self.cursor = max(self.cursor, column)
+                places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
+                taken = 0
+                for place in places:
+                    n = max(len(place.pins), 1)
+                    self.pending.append(
+                        _Ending(
+                            place, ats[taken : taken + n], top + taken, ret, item.kind == "load"
+                        )
+                    )
+                    taken += n
+                return top + found.lines
+
+    def _start(
+        self, feeds: tuple[_At | None, ...], found: Box, top: int, column: int
+    ) -> tuple[tuple[_At | None, ...], int]:
+        """Bring line i of *feeds* to track *top* + i, for each line that *found* takes it in on.
+
+        Return the lines, and the first column that *found* may stand in.
+        A line runs down only to a pin that the build has on its point. A
+        line that the build starts at a terminal or a core starts there
+        (see the module docstring).
+        """
+        starts: list[_At | None] = []
+        for i in range(found.lines):
+            feed = feeds[i] if i < len(feeds) else None
+            if feed is None or feed.point not in _enters(found, i):
+                starts.append(None)
+                continue
+            screw = self._starts_at(found, feed)
+            cell = self._drawn(screw) if screw is not None else None
+            if screw is None or cell is None:
+                starts.append(self._drop(feed, top + i))
+            elif cell == "wait":
+                # This walk does not know the cell yet. The next walk does.
+                starts.append(None)
+            elif cell == "name" or cell == "draw":
+                g = self._symbol_column(column)
+                at = self._drop(feed, top + i)
+                if cell == "name":
+                    text = self.screws.text(screw) or screw
+                    self._put_name(top + i, g, "rail", text, feed.point, (screw,))
+                    if at is not None:
+                        self.pen.level(top + i, at.column, g, feed.point)
+                else:
+                    self._screw(screw, feed.point, top + i, g, at)
+                starts.append(_At(feed.point, top + i, g, pins=frozenset({screw})))
+            else:
+                starts.append(self._drop(self._tap(screw, feed.point, cell, top + i), top + i))
+                column = max(column, self._symbol_column(cell[1] + 1))
+        column = max(
+            [column, *(at.column + 1 for at in starts if at and isinstance(at.column, int))]
+        )
+        return tuple(starts), column
+
+    def _starts_at(self, found: Box, feed: _At) -> str | None:
+        """Return the terminal or core that the line from *feed* into *found* starts at, or None.
+
+        It is the far end of the wire that the row draws to each pin of
+        the first item of *found* on the line's point. The value is None
+        when those wires start at no terminal or core, or at several, or at
+        one that *feed* leaves.
+        """
+        while found.kind == "series" and found.boxes:
+            found = found.boxes[0]
+        first = pins(found.item) if found.item is not None else []
+        own = {pin.pin for pin in first}
+        screws = {
+            far
+            for pin in first
+            if _same(pin.point, feed.point)
+            and (far := self.screws.far(pin.wire, pin.pin)) is not None
+            and far not in own
+            and self.screws.terminal(far)
+        }
+        if len(screws) != 1 or screws & feed.pins:
+            return None
+        return screws.pop()
+
+    def _screw(self, pin: str, point: str | None, track: int, column: int, at: _At | None) -> None:
+        """Put terminal or core *pin*, which no row names, and join the line at *at* to it."""
+        tag = pin.partition(":")[0]
+        index = len(self.glyphs)
+        self.pen.put(track, column, Cell("screw", "", index, 0, Port(pin, point)))
+        self.glyphs.append(
+            Glyph(
+                "derived",
+                "terminal",
+                track,
+                column,
+                1,
+                self.screws.text(pin) or pin,
+                pins=((_pin_name(pin), None),),
+                device=tag,
+                part=self.screws.part(pin),
+            )
+        )
+        if at is not None:
+            self.pen.level(track, at.column, column, point)
+
+    def _under(
+        self,
+        body: tuple[_Body, ...],
+        outs: list[_At | None],
+        top: int,
+        tall: int,
+        column: int,
+        ret: _Ret | None,
+        depth: int,
+        row: BuiltRow | None,
+    ) -> int:
+        """Compose the body of a block or a row whose lines are at *outs*, and return the first track below it.
+
+        The header of a row, or the parts that start a block, take *tall*
+        tracks from *top*. The first item goes on those tracks unless it
+        is a block. Each later item goes below, and its lines drop from a
+        lane right of the header. A row that a block outside it starts
+        from ends at arrows. The arrow of a row of one line with no body
+        stands on the row's line. Any other row has a track under it for
+        each arrow.
+        """
+        items: list[_Body | _Arrows] = list(body)
+        if row is not None:
+            named = tuple(name for name in row.points if self._goes_on(name, row))
+            if named:
+                items.append(_Arrows(named))
+        first = items[0] if items else None
+        inline = (
+            first is not None
+            and not isinstance(first, BuiltPower)
+            and not (isinstance(first, _Arrows) and first.lines > 1)
+            and all(at is None or at.keep or at.track == top + i for i, at in enumerate(outs))
+        )
+        if len(items) > 1 or (items and not inline):
+            base = self._lanes(column)
+            n = len(outs)
+            # A line takes a lane right of the header when it leaves the header, or when it has
+            # no lane yet. A line from further up drops in the lane that it has, because a line
+            # from its cell to another lane would run through the rows between.
+            moved = [
+                at is not None and not at.keep and (at.lane is None or top <= at.track < top + tall)
+                for at in outs
+            ]
+            # Line 1 drops in the rightmost lane, so that the lines nest (decisions #147).
+            outs = [
+                replace(at, lane=base + n - 1 - i) if at is not None and moved[i] else at
+                for i, at in enumerate(outs)
+            ]
+            if any(moved):
+                column = self._symbol_column(base + n)
+        self.cursor = max(self.cursor, column)
+        feeds = tuple(outs)
+        below = top + tall
+        for j, item in enumerate(items):
+            at = top if inline and j == 0 else below
+            if isinstance(item, _Arrows):
+                self.kinds.setdefault(at, "row")
+                track = at
+                for name in item.names:
+                    points = name.points or (None,)
+                    ats = tuple(
+                        self._drop(
+                            next((f for f in feeds if f and _same(f.point, p)), None), track + i
+                        )
+                        for i, p in enumerate(points)
+                    )
+                    self.pending.append(_Going(name, ats, track))
+                    track += len(points)
+                end = track
+            else:
+                end = self._item(item, feeds, at, column, ret, depth)
+            below = max(below, end)
+        return below
+
+    def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
+        """Say whether a block outside *row* starts from *name*, so that the row ends at an arrow."""
+        if name.name is None:
+            return False
+        inside = sum(found == name.name for item in row.body for found in _started(item))
+        return self.starts.get(name.name, 0) > inside
+
+    # ── Boxes ──────────────────────────────────────────────────────────
+
+    def _height(self, found: Box) -> int:
+        """Return the number of tracks that *found* takes."""
+        match found.kind:
+            case "parallel":
+                return sum(self._height(b) for b in found.boxes) or found.lines
+            case "series":
+                return max((self._height(b) for b in found.boxes), default=1)
+            case _:
+                return found.lines
+
+    def _box(
+        self, found: Box, ats: tuple[_At | None, ...], top: int, column: int, kind: GlyphKind
+    ) -> tuple[list[_At | None], int]:
+        """Compose *found* from (*top*, *column*), fed by *ats*.
+
+        Return where each line leaves the box, and the first free column
+        right of it.
+        """
+        match found.kind:
+            case "part":
+                assert isinstance(found.item, BuiltPartRef)
+                g = self._symbol_column(column)
+                return self._part(found.item, ats, top, g, kind), g + 1
+            case "group":
+                g = self._symbol_column(column)
+                outs: list[_At | None] = []
+                for i, place in enumerate(found.boxes):
+                    assert isinstance(place.item, BuiltPartRef)
+                    outs += self._part(place.item, ats[i : i + 1], top + i, g, kind)[:1]
+                return outs, g + 1
+            case "name":
+                g = self._symbol_column(column)
+                assert isinstance(found.item, BuiltRailRef | BuiltPointRef)
+                given = self._name(found.item, top, g, tuple(found.outs), ())
+                outs = []
+                for i, point in enumerate(found.outs):
+                    at = ats[i] if i < len(ats) else None
+                    if at is not None and _same(at.point, point):
+                        self._join(at, top + i, g)
+                    outs.append(_At(point, top + i, g, pins=given) if point is not None else None)
+                return outs, g + 1
+            case "series":
+                outs = list(ats)
+                for each in found.boxes:
+                    fed = tuple(outs[i] if i < len(outs) else None for i in range(each.lines))
+                    outs, column = self._box(each, fed, top, column, kind)
+                return outs, column
+            case "parallel":
+                return self._parallel(found, ats, top, column, kind)
+
+    def _parallel(
+        self, found: Box, ats: tuple[_At | None, ...], top: int, column: int, kind: GlyphKind
+    ) -> tuple[list[_At | None], int]:
+        """Compose the branches of an `Or` under each other, between the lanes that split and join its lines."""
+        n = found.lines
+        base = self._lanes(column)
+        # Line 1 splits in the rightmost lane, so that the lines nest (decisions #147).
+        split: list[_At | None] = []
+        for i in range(n):
+            at = ats[i] if i < len(ats) else None
+            # A line that no branch takes in ends where it is. It does not run to the split.
+            at = self._drop(at, top + i) if at and at.point in _enters(found, i) else None
+            lane = base + n - 1 - i
+            split.append(replace(at, lane=lane, keep=False) if at and at.point else None)
+        column = self._symbol_column(base + n)
+        ends: list[list[_At | None]] = []
+        right = column
+        track = top
+        for k in found.stack:
+            branch = found.boxes[k]
+            self.kinds.setdefault(track, "row")
+            fed, start = self._start(tuple(split), branch, track, column)
+            outs, after = self._box(branch, fed, track, start, kind)
+            ends.append(outs)
+            right = max(right, after)
+            track += self._height(branch)
+        base = self._lanes(right)
+        left: list[_At | None] = []
+        for i in range(n):
+            point = found.outs[i] if i < len(found.outs) else None
+            joined = [
+                out
+                for outs in ends
+                for out in outs[i : i + 1]
+                if out is not None and _same(out.point, point)
+            ]
+            # Line 1 joins in the leftmost lane.
+            lane = base + i
+            if not joined:
+                left.append(None)
+            elif len(joined) == 1:
+                # One branch ends on the point. Its line goes on, and no line joins it here.
+                left.append(replace(joined[0], lane=lane, keep=False))
+            else:
+                for out in joined:
+                    self.pen.level(out.track, out.column, lane, point)
+                tracks = [out.track for out in joined]
+                self.pen.upright(lane, min(tracks), max(tracks), point)
+                given = frozenset(pin for out in joined for pin in out.pins)
+                left.append(_At(point, min(tracks), lane, lane, pins=given))
+        return left, self._symbol_column(base + n)
+
+    def _part(
+        self, ref: BuiltPartRef, ats: tuple[_At | None, ...], top: int, column: int, kind: GlyphKind
+    ) -> list[_At | None]:
+        """Put the cells of *ref* in *column* from track *top*, and join each line that feeds it.
+
+        Return where each line leaves the part. That is the E side of the
+        line's cell. A line that ends in the part, such as a line of a
+        motor, leaves nowhere.
+        """
+        symbol = self._symbol(ref)
+        strip = ref.device in self.strips or ref.part is None
+        if kind == "part" and strip:
+            kind = "core" if ref.device in self.cables else "terminal"
+        n = max(len(ref.pins), 1)
+        index = len(self.glyphs)
+        names: list[tuple[str | None, str | None]] = []
+        outs: list[_At | None] = []
+        for i in range(n):
+            line = ref.pins[i] if i < len(ref.pins) else ()
+            first = line[0] if line else None
+            # A bank lists each terminal that the build picked on it. Its cell draws the first.
+            last = line[-1] if len(line) > 1 and not strip else None
+            at = ats[i] if i < len(ats) else None
+            fed = at is not None and first is not None and _same(at.point, first.point)
+            w = Port(first.pin, first.point) if first else None
+            e = Port(last.pin, last.point) if last else None
+            number = self._number(first.point) if fed and first else None
+            token = "part" if last is not None else "screw"
+            self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
+            if fed and at is not None:
+                self._join(at, top + i, column)
+            names.append(
+                (_pin_name(first.pin) if first else None, _pin_name(last.pin) if last else None)
+            )
+            leaves = last if kind == "end" else last or first
+            if leaves is None or leaves.point is None:
+                outs.append(None)
+            else:
+                outs.append(_At(leaves.point, top + i, column, pins=frozenset({leaves.pin})))
+        self.glyphs.append(
+            Glyph(
+                kind,
+                symbol,
+                top,
+                column,
+                n,
+                ref.device,
+                ref.nc,
+                tuple(names),
+                None if strip else self.described.get(ref.device),
+                ref.device,
+                ref.part,
+            )
+        )
+        return outs
+
+    def _name(
+        self,
+        source: _Ref | _Pin,
+        track: int,
+        column: int,
+        on: tuple[str | None, ...],
+        body: tuple[_Body, ...],
+        across: bool = False,
+    ) -> frozenset[str]:
+        """Put the name that the lines of points *on* start at, as one glyph.
+
+        Return the screws that the name gives. The cell of line 0 is
+        (*track*, *column*). The other lines stand below it, or right of
+        it when *across* is True. *body* holds what hangs on the rail of a
+        supply output.
+        """
+        given: frozenset[str] = frozenset()
+        match source:
+            case BuiltRailRef():
+                kind: GlyphKind = "rail"
+                text = source.name
+                points: tuple[str | None, ...] = (self.rails.get(source.name),)
+                names: tuple[str, ...] = (source.name,)
+            case BuiltPointRef():
+                kind = "point" if source.name in self.named else "arrow"
+                text = source.name or ""
+                points = on or (None,)
+                names = ()
+            case _Pin():
+                kind = "rail"
+                text = self.screws.text(source.pin) or source.pin
+                points = on or (None,)
+                names = (source.pin,)
+                given = frozenset(names)
+            case BuiltPartRef():
+                kind = "rail"
+                supply = self._supply(source)
+                label = supply.name if supply is not None and supply.name else ""
+                points = (source.pins[0][0].point if source.pins and source.pins[0] else None,)
+                text, given = self.screws.rail(source, points[0], label, body)
+                names = (label, *sorted(given)) if label else tuple(sorted(given))
+        index = len(self.glyphs)
+        for i, point in enumerate(points):
+            at = (track, column + i) if across else (track + i, column)
+            token = "arrow" if kind == "arrow" else "name"
+            number = self._number(point) if kind != "rail" else None
+            self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
+        self.glyphs.append(Glyph(kind, None, track, column, len(points), text, across=across))
+        return given
+
+    def _put_name(
+        self,
+        track: int,
+        column: int,
+        kind: GlyphKind,
+        text: str,
+        point: str | None,
+        names: tuple[str, ...] = (),
+    ) -> None:
+        """Put a name of one line that stands for *point*, and for each of *names*."""
+        cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
+        self.pen.put(track, column, cell)
+        self.glyphs.append(Glyph(kind, None, track, column, 1, text))
+
+    def _drop(self, at: _At | None, track: int) -> _At | None:
+        """Bring the line at *at* to *track* along its lane, and return where it is then."""
+        if at is None or at.point is None or at.track == track:
+            return at
+        if at.lane is None:
+            return None
+        self.pen.level(at.track, at.column, at.lane, at.point)
+        self.pen.upright(at.lane, at.track, track, at.point)
+        return _At(at.point, track, at.lane, pins=at.pins)
+
+    def _join(self, at: _At, track: int, column: int) -> None:
+        """Draw the line from *at* to the W side of the cell at (*track*, *column*)."""
+        found = self._drop(at, track)
+        if found is not None:
+            self.pen.level(track, found.column, column, found.point)
+
+    # ── The end column and the right rails ─────────────────────────────
+
+    def _ends(self, end: int) -> int:
+        """Put every waiting load, sense, feed and arrow in column *end*, and draw the right rails.
+
+        Return the number of right rails that stand side by side.
+        """
+        deepest = max((ret.depth for ret, _ in self.rets), default=-1)
+        for ret, text in self.rets:
+            names = tuple(sorted(ret.names))
+            self._put_name(ret.head, end + 2 + ret.depth, "rail", text, ret.point, names)
+        for waiting in self.pending:
+            if isinstance(waiting, _Going):
+                self._arrow(waiting, end)
+                continue
+            outs = self._part(waiting.item, waiting.ats, waiting.track, end, "end")
+            if not waiting.load:
+                continue
+            for i, at in enumerate(outs):
+                line = waiting.item.pins[i] if i < len(waiting.item.pins) else ()
+                if at is not None and at.point is not None and len(line) > 1:
+                    self._land(line[-1], at, waiting.ret, end)
+        return deepest + 1
+
+    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, end: int) -> None:
+        """Draw the line from Return pin *pin* of a load, at *at*, to where the build lands its wire.
+
+        The line runs to the right rail of the block when the rail is on
+        the pin's point and its name gives the screw that the wire lands
+        on. When the wire lands on another terminal or core, the line draws
+        it before the rail. That terminal stands once on a page, so a second
+        line joins the line into it. A line whose wire lands on a screw
+        that the page draws elsewhere, or on a pin of another part, ends at
+        a name that gives the screw. So does a line on another point than
+        the rail's.
+        """
+        point, track = at.point, at.track
+        far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
+        if ret is not None and _same(point, ret.point):
+            lane = end + 2 + ret.depth
+            if far is None or far in ret.names or self.screws.text(far) is None:
+                self.pen.level(track, end, lane, point)
+                self.pen.upright(lane, ret.head, track, point)
+                return
+            cell = self.pen.find(far, end + 1)
+            if cell is not None:
+                beside = self.pen.tap(cell[0], end + 1, "W", point)
+                self.pen.level(track, end, beside, point)
+                self.pen.upright(beside, cell[0], track, point)
+                return
+            if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
+                self._screw(far, point, track, end + 1, at)
+                self.pen.level(track, end + 1, lane, point)
+                self.pen.upright(lane, ret.head, track, point)
+                return
+        screws = self.screws.lands((pin.pin,), pin.wire)
+        name = self._number(point) or point or "?"
+        text = ", ".join(self.screws.text(s) or s for s in screws)
+        self._put_name(
+            track, end + 1, "return", f"{text} / {name}" if text else name, point, tuple(screws)
+        )
+        self.pen.level(track, end, end + 1, point)
+
+    def _arrow(self, waiting: _Going, end: int) -> None:
+        """Put the arrows of one name in column *end*, as one glyph with a line for each point."""
+        name = waiting.name
+        points = name.points or (None,)
+        index = len(self.glyphs)
+        # The name is an arrow when a block of another sheet starts from it.
+        away = name.name is not None and self.starts.get(name.name, 0) > self.here.get(name.name, 0)
+        kind: GlyphKind = "arrow" if away else "point"
+        for i, point in enumerate(points):
+            at = waiting.ats[i] if i < len(waiting.ats) else None
+            joined = at is not None and _same(at.point, point)
+            number = self._number(point) if joined else None
+            cell = Cell("arrow" if away else "name", "", index, i, Port(None, point), number=number)
+            self.pen.put(waiting.track + i, end, cell)
+            if joined and at is not None:
+                self._join(at, waiting.track + i, end)
+        self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), name.name or ""))
+
+    # ── Stubs ──────────────────────────────────────────────────────────
+
+    def _stubs(self) -> tuple[Stub, ...]:
+        """Return a stub for each earth entry and for the Return pins of each device on the page.
+
+        A device counts when a glyph of the page draws one of its parts
+        and it is not drawn as a block. Each `.pin()` entry on an earth
+        rail is one stub, for the pins that no cell draws. The Return pins
+        that no part holds are one stub for each point that the build has
+        them on (decisions #175). A stub hangs under the topmost glyph of
+        its device.
+        """
+        earth = {rail.name for rail in self.built.rails if rail.earth}
+        drawn = {
+            port.pin
+            for cell in self.pen.glyphs.values()
+            for port in (cell.w, cell.e)
+            if port is not None and port.pin is not None
+        }
+        first: dict[str, int] = {}
+        order = sorted(range(len(self.glyphs)), key=lambda i: (self.glyphs[i].track, i))
+        for i in order:
+            glyph = self.glyphs[i]
+            if glyph.kind in ("part", "end", "source") and glyph.device is not None:
+                first.setdefault(glyph.device, i)
+        found: list[Stub] = []
+        for device in self.built.devices:
+            if device.tag not in first or device.drawn_as == "block":
+                continue
+            for entry in device.pinned:
+                if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
+                    continue
+                ports = self._ports(device.tag, entry.pins, device.points, drawn)
+                if ports:
+                    to = Port(None, self.rails.get(entry.target.name), (entry.target.name,))
+                    found.append(Stub(first[device.tag], "earth", ports, to))
+            returns = self._ports(device.tag, device.returns, device.points, drawn)
+            for point in sorted({p.point for p in returns if p.point is not None}):
+                ports = tuple(p for p in returns if p.point == point)
+                screws = self.screws.lands([p.pin for p in ports if p.pin], None)
+                to = Port(None, point, tuple(screws))
+                found.append(Stub(first[device.tag], "return", ports, to))
+        return tuple(found)
+
+    def _ports(
+        self,
+        tag: str,
+        names: tuple[str, ...],
+        points: dict[str, str | None],
+        drawn: set[str],
+    ) -> tuple[Port, ...]:
+        """Return a port for each pin of *names* on device *tag* that no cell draws."""
+        return tuple(
+            Port(f"{tag}:{name}", points.get(name))
+            for name in names
+            if f"{tag}:{name}" not in drawn
+        )
+
+    # ── Lookups ────────────────────────────────────────────────────────
+
+    def _widest(self, item: _Body) -> int:
+        """Return the most lines that any box of *item* runs on."""
+        match item:
+            case BuiltPower():
+                own = sum(box(source, self.rails).lines for source in item.sources)
+                return max([own, *(self._widest(each) for each in item.body)])
+            case BuiltRow():
+                own = header(item.items, self.rails).lines
+                return max([own, *(self._widest(each) for each in item.body)])
+            case BuiltEnd():
+                return box(item.item, self.rails).lines
+
+    def _supply(self, ref: BuiltPartRef) -> BuiltPoint | None:
+        """Return the named rail that the supply output *ref* is on, or None for any other part."""
+        first = ref.pins[0][0] if ref.pins and len(ref.pins[0]) == 1 else None
+        point = self.points.get(first.point) if first and first.point else None
+        if point is not None and point.origin == "rail" and point.name:
+            return point
+        return None
+
+    def _cell_pins(self, ref: BuiltPartRef) -> list[str]:
+        """Return the pins that the cells of *ref* draw: the first and the last of each line.
+
+        A bank lists each terminal that the build picked on it, and its
+        cell draws the first.
+        """
+        strip = ref.device in self.strips or ref.part is None
+        found: list[str] = []
+        for line in ref.pins:
+            found += [pin.pin for pin in (line[:1] if strip else (line[:1] + line[1:][-1:]))]
+        return found
+
+    def _symbol(self, ref: BuiltPartRef) -> str:
+        if ref.device in self.strips or ref.part is None:
+            return "terminal"
+        return self.symbols.get((ref.device, ref.part), "box")
+
+    def _number(self, point: str | None) -> str | None:
+        found = self.points.get(point) if point is not None else None
+        return found.name if found is not None else None
+
+    def _point_of(self, ref: _Ref) -> str | None:
+        match ref:
+            case BuiltRailRef():
+                return self.rails.get(ref.name)
+            case BuiltPointRef():
+                return ref.points[0] if ref.points else None
+            case BuiltPartRef():
+                return ref.pins[0][0].point if ref.pins and ref.pins[0] else None
+
+    def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[str]]:
+        """Return the name of the right rail that `ret=` names as *ref*, and the screws that it gives."""
+        match ref:
+            case BuiltRailRef():
+                return ref.name, frozenset({ref.name})
+            case BuiltPointRef():
+                text = " ".join(t for t in (ref.name, self._number(self._point_of(ref))) if t)
+                return text, frozenset()
+            case BuiltPartRef():
+                point = self._point_of(ref)
+                name = self._number(point)
+                if not name:
+                    return ref.text, frozenset()
+                return self.screws.rail(ref, point, name, body)
+
+
+def _enters(found: Box, line: int) -> set[str]:
+    """Return the points of the pins that line *line* can enter *found* at."""
+    match found.kind:
+        case "part" | "group":
+            point = found.ins[line] if line < len(found.ins) else None
+            return {point} if point is not None else set()
+        case "name":
+            point = found.outs[line] if line < len(found.outs) else None
+            return {point} if point is not None else set()
+        case "series":
+            return _enters(found.boxes[0], line) if found.boxes else set()
+        case "parallel":
+            return {point for branch in found.boxes for point in _enters(branch, line)}
+
+
+def _again(line: object, source: object) -> bool:
+    """Say whether *line* is a name to put for source number *source* of a block."""
+    return isinstance(line, tuple) and line[0] == source
+
+
+def _key(source: _Ref | _Pin, point: str | None) -> str:
+    """Return the name that two blocks share a rail by: the rail's name, as today's layout does."""
+    return source.name if isinstance(source, BuiltRailRef) else f"point {point}"
+
+
+def _rail_names(block: BuiltPower) -> tuple[str, ...] | None:
+    """Return the names of the rails that *block* starts from, or None when it starts from anything else."""
+    if all(isinstance(source, BuiltRailRef) for source in block.sources):
+        return tuple(source.name for source in block.sources if isinstance(source, BuiltRailRef))
+    return None
+
+
+def _started(item: _Body) -> list[str]:
+    """Return the `as` name of each point that a block in *item* starts from, at any depth."""
+    if isinstance(item, BuiltEnd):
+        return []
+    found = [name for each in item.body for name in _started(each)]
+    if isinstance(item, BuiltPower):
+        found += [s.name for s in item.sources if isinstance(s, BuiltPointRef) and s.name]
+    else:
+        found += [name for each in item.items for name in _named(each)]
+    return found
+
+
+def _named(item: BuiltItem) -> list[str]:
+    """Return the `as` names in a header item, at any depth."""
+    match item:
+        case BuiltPointRef():
+            return [item.name] if item.name else []
+        case BuiltBranches():
+            return [name for each in item.items for name in _named(each)]
+        case _:
+            return []
+
+
+def _ends(item: _Body) -> list[BuiltEnd]:
+    """Return each load, sense and feed in *item*, at any depth."""
+    if isinstance(item, BuiltEnd):
+        return [item]
+    return [end for each in item.body for end in _ends(each)]
+
+
+def _rows(item: _Body) -> list[BuiltRow]:
+    """Return each row in *item*, at any depth."""
+    if isinstance(item, BuiltEnd):
+        return []
+    found = [row for each in item.body for row in _rows(each)]
+    return [item, *found] if isinstance(item, BuiltRow) else found
+
+
+def _parts(item: BuiltItem) -> list[BuiltPartRef]:
+    """Return each part reference in a header item, at any depth."""
+    match item:
+        case BuiltPartRef():
+            return [item]
+        case BuiltLines():
+            return list(item.places)
+        case BuiltBranches():
+            return [ref for each in item.items for ref in _parts(each)]
+        case _:
+            return []
+
+
+def _pin_name(pin: str) -> str:
+    return pin.partition(":")[2] or pin

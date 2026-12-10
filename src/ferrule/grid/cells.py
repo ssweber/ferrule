@@ -1,0 +1,255 @@
+"""The grid of one ladder page: cells on tracks and columns, and the rule that joins them.
+
+A `Grid` is plain data. A track is one level line, and a column is one
+upright strip. Each cell holds one token. The token and the cell's open
+sides say what the cell joins:
+
+- "wire": every open side is one net. The sides give the shape: a level
+  wire is "EW", a wire down is "NS", a corner is "ES", and a tee is "ESW".
+- "hop": the line from W to E crosses the line from N to S and does not
+  join it. The cell holds two nets.
+- "part": a part with a pin on each side, such as a contact or a coil. The
+  W side and the E side are two nets.
+- "screw": a terminal, a core or one screw of a device. The line runs
+  through it, so its sides are one net.
+- "name": the place where a line starts or ends at the name of a rail or
+  of a point. Every name cell and every arrow cell of one point on a page
+  is one net.
+- "arrow": the place where a line ends at the name of a point that a
+  block of another sheet starts from, or starts at the name of a point
+  that a row of another sheet names. A name of a point is a "name" when
+  the row and every block are on this sheet.
+
+Two cells that stand side by side are joined when each has the side that
+faces the other open. `groups()` returns the nets inside one cell. No other
+rule joins anything, so `ferrule.grid.nets` reads what a page connects from
+the cells alone.
+
+A `Glyph` says what a part, a screw, a name or an arrow draws: its symbol,
+its texts and the cells that it takes. The cells of the glyph name it by
+its index. A `Track` says how far its line stands below the line before
+it, by kind. Neither changes what the cells join.
+
+A `Stub` is the one thing that joins and is not a cell. It draws an earth
+pin or a Return pin of a device that no row draws, on a short line under
+the device's glyph, to the name of the pin's point. A cell for it would
+need a track under every load.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+Token = Literal["wire", "hop", "part", "screw", "name", "arrow"]
+GlyphKind = Literal[
+    "part", "terminal", "core", "end", "source", "derived", "rail", "point", "arrow", "return"
+]
+TrackKind = Literal["head", "row", "line", "block"]
+Side = Literal["N", "E", "S", "W"]
+
+SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
+# The kinds of glyph that draw a name and no symbol.
+NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return"})
+# The neighbour on each side as (tracks down, columns right), and the side that faces back.
+STEP: dict[Side, tuple[int, int]] = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
+BACK: dict[Side, Side] = {"N": "S", "E": "W", "S": "N", "W": "E"}
+
+
+@dataclass(frozen=True)
+class Port:
+    """What one net of a cell is in the built project.
+
+    `pin` is the pin on that side of a part, or the pin of a screw, such as
+    "LS1:2". `point` is the id of the built point that the pin or the name
+    is on, or None when the build left it on no point. `names` lists what a
+    name cell stands for: the name of its rail, and each pin that the name
+    gives, such as the output of a supply that the rail starts at or the
+    terminal in "TB-8 / N1".
+    """
+
+    pin: str | None
+    point: str | None
+    names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One cell of the grid.
+
+    `sides` holds the open sides, in the order N, E, S, W. `glyph` is the
+    index in `Grid.glyphs` of the glyph that the cell is a line of, and
+    `line` is that line. Both are None on a wire and on a hop. `w` is the
+    port of the W side of a part, and of the one net of a screw, a name or
+    an arrow. `e` is the port of the E side of a part. `number` is the text
+    that stands over the wire into the cell: a wire number or a rail's
+    name.
+    """
+
+    token: Token
+    sides: str
+    glyph: int | None = None
+    line: int | None = None
+    w: Port | None = None
+    e: Port | None = None
+    number: str | None = None
+
+    @property
+    def ports(self) -> tuple[Port, ...]:
+        """The ports of the cell: the W side's, then the E side's."""
+        return tuple(p for p in (self.w, self.e) if p is not None)
+
+    def port(self, group: str) -> Port | None:
+        """Return the port of net *group* of the cell, or None on a wire and on a hop."""
+        match self.token:
+            case "part":
+                return self.e if group == "E" else self.w
+            case "screw" | "name" | "arrow":
+                return self.w
+            case "wire" | "hop":
+                return None
+
+
+@dataclass(frozen=True)
+class Glyph:
+    """What one part, screw, name or arrow draws, on one track for each of its lines.
+
+    `kind` says what the glyph is:
+
+    - "part", "terminal" or "core": a part of a device, a terminal of a
+      strip or a core of a cable, in a header.
+    - "end": the load, the sense or the feed where a row ends.
+    - "source": a part that a block starts from.
+    - "derived": a terminal or a core that no row names, where the build
+      starts or lands the wire of a line.
+    - "rail": the name over a rail, or over a line that starts at a
+      screw that the page draws in another place.
+    - "point": the name of a point where a line starts or ends, when the
+      row that names the point and every block that starts from it are
+      on this sheet.
+    - "arrow": the name of a point where a line goes on to another sheet
+      or comes from one.
+    - "return": the name where a Return pin ends on another point than
+      its block's `ret=`.
+
+    `symbol` is the `symbol=` of the part in its device type, such as
+    "coil", and "terminal" on a strip or a cable. A symbol set draws a
+    box for a name that it does not list, and the build reports that
+    name. `symbol` is None on each kind of `NAME_KINDS`, which draws its
+    text only. `track` and
+    `column` are the cell of line 0. Line i is the cell i tracks below it.
+    When `across` is True, line i is the cell i columns right of it. That
+    is the name of several points over the rails of a block, which the
+    sheet writes once over a bracket. `text` is the tag of a part, or the
+    words of a name. `pins` holds the name of the pin on the W side and on
+    the E side of each line, as `Symbol.pin("in", line)` and
+    `Symbol.pin("out", line)` place them. `description` is the device's
+    description. `device` and `part` name the part in the built project.
+    """
+
+    kind: GlyphKind
+    symbol: str | None
+    track: int
+    column: int
+    lines: int
+    text: str
+    nc: bool = False
+    pins: tuple[tuple[str | None, str | None], ...] = ()
+    description: str | None = None
+    device: str | None = None
+    part: str | None = None
+    across: bool = False
+
+
+@dataclass(frozen=True)
+class Stub:
+    """A pin of a device that no row draws, on a short line from a glyph to a name.
+
+    `glyph` is the index of the glyph that the stub hangs under. `name` is
+    the pin of the symbol that the stub leaves, "earth" or "return", as
+    `ferrule.symbols` names it. `pins` holds a port for each pin of the
+    device that the stub draws. `to` is the port of the name at the end of
+    the stub: the earth rail, or the point of the Return pins with each
+    screw that their wires land on.
+
+    The pins and the name are one net. That net is joined to every name
+    and arrow of its point on the page, as an arrow is.
+    """
+
+    glyph: int
+    name: Literal["earth", "return"]
+    pins: tuple[Port, ...]
+    to: Port
+
+
+@dataclass(frozen=True)
+class Track:
+    """How far a track stands from the track before it.
+
+    - "head": the names over the rails of a block.
+    - "row": the first line of a row, of a branch of an `Or` or of a load.
+    - "line": a further line of the same row, such as L2 under L1.
+    - "block": the first line of a block that shares the rails of the
+      block before it.
+    """
+
+    kind: TrackKind
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Something that the grid cannot show. `kind` is "collision" when two things need one cell."""
+
+    kind: str
+    track: int
+    column: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Grid:
+    """One page as cells.
+
+    `cells` holds each cell that is not blank, by (track, column). `end`
+    is the column where the rows end. `title` and `label` are the page's
+    title and its number as the title band prints them. `stubs` holds the
+    earth and return stubs of the page.
+    """
+
+    label: str
+    title: str
+    tracks: tuple[Track, ...]
+    columns: int
+    cells: Mapping[tuple[int, int], Cell]
+    glyphs: tuple[Glyph, ...]
+    end: int
+    stubs: tuple[Stub, ...] = ()
+    problems: tuple[Problem, ...] = ()
+
+
+def groups(cell: Cell) -> tuple[str, ...]:
+    """Return the nets inside *cell*, each as the open sides that it joins.
+
+    This is the whole rule of what a token joins. A part keeps its W side
+    apart from its E side. A hop keeps the level line apart from the
+    upright line. Every other token joins all its open sides. A name and
+    an arrow are a net with no side open too, because the name alone joins
+    them to the other names of their point.
+    """
+    match cell.token:
+        case "part":
+            return tuple(side for side in "WE" if side in cell.sides)
+        case "hop":
+            return ("EW", "NS")
+        case "name" | "arrow":
+            return (cell.sides,)
+        case "wire" | "screw":
+            return (cell.sides,) if cell.sides else ()
+
+
+def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
+    """Return the cell of each line of *glyph*, as (track, column)."""
+    if glyph.across:
+        return tuple((glyph.track, glyph.column + i) for i in range(glyph.lines))
+    return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
