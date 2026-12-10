@@ -12,10 +12,14 @@ and weight. A writer reads the sizes from here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
+from functools import cache
 from typing import Literal
 
 from ferrule.scene import Font, Stroke
+
+SymbolSet = Literal["ansi"]
+"""The name of each set of symbols that `ferrule.symbols.SYMBOLS` lists."""
 
 
 @dataclass(frozen=True)
@@ -34,116 +38,142 @@ class Type:
     bold: bool = False
 
 
-def _pens() -> dict[Stroke, Pen]:
-    return {
-        "line": Pen(0.8),
-        "symbol": Pen(0.8),
-        "link": Pen(0.5, 2.5),
-        "outline": Pen(1.2),
-        "grid": Pen(0.5),
-    }
+@dataclass(frozen=True)
+class Pens:
+    """The pen of each stroke role. `style.pens["link"]` returns the pen of role "link"."""
+
+    line: Pen = Pen(0.8)
+    symbol: Pen = Pen(0.8)
+    link: Pen = Pen(0.5, 2.5)
+    outline: Pen = Pen(1.2)
+    grid: Pen = Pen(0.5)
+
+    def __getitem__(self, role: Stroke) -> Pen:
+        return getattr(self, role)
+
+    def items(self) -> tuple[tuple[Stroke, Pen], ...]:
+        """Return each stroke role and its pen, in the order of the fields."""
+        return tuple((f.name, getattr(self, f.name)) for f in fields(self))  # ty: ignore[invalid-explicit-return]
 
 
-def _types() -> dict[Font, Type]:
-    return {
-        "tag": Type(8.5, bold=True),
-        "description": Type(6.5),
-        "pin": Type(5),
-        "number": Type(6.5),
-        "rail": Type(7),
-        "mark": Type(10),
-        "note": Type(7),
-        "zone": Type(6),
-        "title": Type(12, bold=True),
-        "caption": Type(7),
-        "xref": Type(6.5),
-    }
+@dataclass(frozen=True)
+class Types:
+    """The type of each text role. `style.types["tag"]` returns the type of role "tag"."""
+
+    tag: Type = Type(8.5, bold=True)
+    description: Type = Type(6.5)
+    pin: Type = Type(5)
+    number: Type = Type(6.5)
+    rail: Type = Type(7)
+    mark: Type = Type(10)
+    note: Type = Type(7)
+    zone: Type = Type(6)
+    title: Type = Type(12, bold=True)
+    caption: Type = Type(7)
+    xref: Type = Type(6.5)
+
+    def __getitem__(self, role: Font) -> Type:
+        return getattr(self, role)
+
+    def items(self) -> tuple[tuple[Font, Type], ...]:
+        """Return each text role and its type, in the order of the fields."""
+        return tuple((f.name, getattr(self, f.name)) for f in fields(self))  # ty: ignore[invalid-explicit-return]
+
+
+def _units(points: float) -> float:
+    """Return *points* as a count of grid units of 0.1 inch.
+
+    The sizes of the ANSI symbols were chosen in points on that grid.
+    """
+    return points / 7.2
 
 
 @dataclass(frozen=True)
 class SymbolSizes:
-    """The sizes of the pieces that symbols are built from.
+    """The sizes of the pieces that symbols are built from, in grid units (`Pitch.unit`).
 
-    A size named "half" is from the middle of the piece to its edge.
+    A size named "half" is from the middle of the piece to its edge. A
+    preset with another unit scales the bodies of the symbols with their
+    pins. `Style.sizes` returns these sizes in points.
     """
 
     # Every symbol along the row, except a terminal and a round symbol that grows.
-    width: float = 24
+    width: float = _units(24)
     # The dashed link between the poles of one device reaches this far past the first and last line.
-    link_reach: float = 3
+    link_reach: float = _units(3)
     # A box: a module's part, or a symbol with no drawing of its own.
-    box_half_height: float = 6
+    box_half_height: float = _units(6)
 
     # The small contact before a cross-reference under a coil: two plates with a short
     # lead on each side, about as tall as the text, and the slash of a normally closed one.
-    ref_lead: float = 2
-    ref_half_gap: float = 1.25
-    ref_half_height: float = 2.5
-    ref_slash_reach: float = 1.25
+    ref_lead: float = _units(2)
+    ref_half_gap: float = _units(1.25)
+    ref_half_height: float = _units(2.5)
+    ref_slash_reach: float = _units(1.25)
 
     # A contact: two plates across the line.
-    plate_half_gap: float = 4
-    plate_half_height: float = 6
+    plate_half_gap: float = _units(4)
+    plate_half_height: float = _units(6)
     # The slash of a normally closed contact reaches this far past the plates on each side.
-    slash_reach: float = 3
+    slash_reach: float = _units(3)
 
     # A switch: a blade between two posts.
-    post: float = 8
-    post_radius: float = 1.5
-    blade_rise: float = 8
-    blade_drop: float = 3
+    post: float = _units(8)
+    post_radius: float = _units(1.5)
+    blade_rise: float = _units(8)
+    blade_drop: float = _units(3)
     # An actuator mark hangs this far below a limit switch's line, or below a contact's plates,
     # on a stem from the middle of the blade or the contact.
-    hang: float = 4
+    hang: float = _units(4)
     # The wedge of a limit switch.
-    wedge_half: float = 2.5
-    wedge_height: float = 4
+    wedge_half: float = _units(2.5)
+    wedge_height: float = _units(4)
     # The zigzag of a temperature switch, about as tall as a contact's plates.
-    zigzag_half: float = 3
-    zigzag_step: float = 2.5
+    zigzag_half: float = _units(3)
+    zigzag_step: float = _units(2.5)
     zigzag_turns: int = 3
 
     # A proximity switch: a diamond, with a contact's plates inside it.
-    diamond_half: float = 10
-    inner_half_gap: float = 3
-    inner_half_height: float = 5
+    diamond_half: float = _units(10)
+    inner_half_gap: float = _units(3)
+    inner_half_height: float = _units(5)
 
     # A fuse.
-    fuse_half_width: float = 8
-    fuse_half_height: float = 3
+    fuse_half_width: float = _units(8)
+    fuse_half_height: float = _units(3)
     # A breaker: an arc over the two posts.
-    breaker_radius: float = 10
-    breaker_rise: float = 2
+    breaker_radius: float = _units(10)
+    breaker_rise: float = _units(2)
     # An overload: a thermal element as two half loops.
-    loop_radius: float = 3
+    loop_radius: float = _units(3)
 
     # A terminal: a circle with a slash.
-    terminal_radius: float = 3
+    terminal_radius: float = _units(3)
 
     # A round symbol: a coil, a lamp or a motor. It grows to reach every line.
-    coil_radius: float = 10.5
-    motor_radius: float = 13
-    round_margin: float = 4
-    round_pad: float = 1.5
+    coil_radius: float = _units(10.5)
+    motor_radius: float = _units(13)
+    round_margin: float = _units(4)
+    round_pad: float = _units(1.5)
 
     # A solenoid valve: a box with a diagonal.
-    valve_half_width: float = 8
-    valve_pad: float = 5
+    valve_half_width: float = _units(8)
+    valve_pad: float = _units(5)
     # A horn: a body and a flare.
-    horn_half_width: float = 8
-    horn_body: float = 5
-    horn_flare: float = 5
-    horn_pad: float = 4
+    horn_half_width: float = _units(8)
+    horn_body: float = _units(5)
+    horn_flare: float = _units(5)
+    horn_pad: float = _units(4)
     # A transformer: half loops for each winding, and a core of two lines between them.
-    winding_lead: float = 6
+    winding_lead: float = _units(6)
     winding_loops: int = 4
-    winding_pad: float = 6
-    core_gap: float = 6
-    core_width: float = 2
-    winding_gap: float = 14
+    winding_pad: float = _units(6)
+    core_gap: float = _units(6)
+    core_width: float = _units(2)
+    winding_gap: float = _units(14)
     # A thermocouple: a junction dot, with a lead from it to each line.
-    junction_inset: float = 6
-    junction_radius: float = 1.5
+    junction_inset: float = _units(6)
+    junction_radius: float = _units(1.5)
 
 
 @dataclass(frozen=True)
@@ -290,9 +320,17 @@ class Style:
     # The grid unit and the gaps of the layout, each a whole number of units (decisions #176).
     pitch: Pitch = field(default_factory=Pitch)
 
+    # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
+    # the sizes that its symbols are built from.
+    symbol_set: SymbolSet = "ansi"
     symbols: SymbolSizes = field(default_factory=SymbolSizes)
-    pens: dict[Stroke, Pen] = field(default_factory=_pens)
-    types: dict[Font, Type] = field(default_factory=_types)
+    pens: Pens = Pens()
+    types: Types = Types()
+
+    @property
+    def sizes(self) -> SymbolSizes:
+        """The sizes of `symbols` in points: each size times the grid unit."""
+        return _in_points(self.symbols, self.pitch.unit)
 
     def on_grid(self, x: float) -> float:
         """Return *x*, or the grid line that *x* is on but for a rounding error.
@@ -383,6 +421,14 @@ class Style:
     def figure_band(self) -> float:
         """The depth of the band of a figure's body that a face on the top or the bottom takes."""
         return self.pitch.figure_band * self.pitch.unit
+
+
+@cache
+def _in_points(sizes: SymbolSizes, unit: float) -> SymbolSizes:
+    """Return *sizes* with each length times *unit*. A count, such as `zigzag_turns`, stays."""
+    return replace(
+        sizes, **{f.name: getattr(sizes, f.name) * unit for f in fields(sizes) if f.type == "float"}
+    )
 
 
 STYLE = Style()

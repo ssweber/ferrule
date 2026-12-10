@@ -13,7 +13,7 @@ from types import ModuleType
 import pytest
 from test_symbols import variants
 
-from ferrule.symbols import SYMBOLS
+from ferrule.symbols import ANSI
 
 SCRIPT = Path(__file__).parent.parent / "devtools" / "specimen.py"
 
@@ -35,9 +35,12 @@ def test_the_page_draws_each_variant_that_the_rule_tests_check(
     names = {cell.name for cell in cells}
     for name, lines, nc in variants():
         # Symbols that share an entry share a row, and its cells take the first name.
-        first = min(n for n in SYMBOLS if SYMBOLS[n] is SYMBOLS[name])
-        assert f"{first}-{lines}" + ("-nc" if nc else "") in names
-    assert {"motor-1-earth", "prox-1-ret", "ref_mark", "ref_mark-nc"} <= names
+        first = min(n for n in ANSI if ANSI[n] is ANSI[name])
+        drawn = f"{first}-{lines}" + ("-nc" if nc else "")
+        # Each is drawn on a level path and on an upright path.
+        assert {drawn, f"{drawn}-up"} <= names
+    stubs = {"motor-1-earth", "prox-1-ret", "motor-1-earth-up", "prox-1-ret-up"}
+    assert stubs | {"ref_mark", "ref_mark-nc"} <= names
     specimen.write(cells, tmp_path)
     ET.parse(tmp_path / "symbols.svg")
     assert len(list((tmp_path / "cells").glob("*.svg"))) == len(cells)

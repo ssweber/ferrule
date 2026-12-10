@@ -18,7 +18,7 @@ import pytest
 from pinned_shapes import PINNED
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
-from test_symbols import whole_units
+from test_symbols import use_flipped, whole_units
 
 import ferrule
 import ferrule.layout as layout_module
@@ -536,8 +536,8 @@ def test_the_svg_writer_draws_each_shape() -> None:
 
 def test_one_style_block_sizes_every_role_from_the_style() -> None:
     style = Style(
-        pens={**STYLE.pens, "link": Pen(0.25, 3)},
-        types={**STYLE.types, "tag": Type(9, bold=True)},
+        pens=replace(STYLE.pens, link=Pen(0.25, 3)),
+        types=replace(STYLE.types, tag=Type(9, bold=True)),
     )
     root = ET.fromstring(svg(Scene(10, 10), style))
     (block,) = root.iter(f"{SVG}style")
@@ -545,8 +545,8 @@ def test_one_style_block_sizes_every_role_from_the_style() -> None:
     assert ".link{stroke-width:0.25;stroke-dasharray:3}" in rules
     assert "text.tag{font-size:9px;font-weight:bold}" in rules
     assert ".line{stroke-width:0.8}" in rules
-    assert len([r for r in rules if r.startswith("text.")]) == len(STYLE.types)
-    assert len([r for r in rules if r.startswith(".") and "stroke" in r]) == len(STYLE.pens)
+    assert len([r for r in rules if r.startswith("text.")]) == len(STYLE.types.items())
+    assert len([r for r in rules if r.startswith(".") and "stroke" in r]) == len(STYLE.pens.items())
 
 
 def test_a_wire_number_keeps_line_clear_from_the_line_above_its_own() -> None:
@@ -643,9 +643,9 @@ def test_the_row_after_a_load_with_more_return_pins_than_lines_goes_below_them(
     (end,) = [m for m in plan.marks if m.kind == "end"]
     (relay,) = [p for p in plan.parts if p.ref.device == "R1"]
     placed = symbols.place(symbols.symbol(relay.symbol, len(relay.ys)), relay.x, relay.ys[0])
-    (tag,) = [s for s in placed.slots if s.role == "tag"]
+    (tag,) = [s for s in placed.slots if s.name == "tag"]
     top = text_box(tag.x, tag.y, relay.ref.device, "tag", tag.anchor).y
-    assert top >= end.y + STYLE.symbols.terminal_radius + STYLE.row_clear
+    assert top >= end.y + STYLE.sizes.terminal_radius + STYLE.row_clear
 
 
 def test_a_core_of_a_cable_is_drawn_as_a_core(tmp_path: Path) -> None:
@@ -679,7 +679,7 @@ def test_every_tumbler_sheet_renders_and_parses(tumbler: BuiltProject, tmp_path:
 
 def test_text_is_measured_in_helvetica_or_helvetica_bold_by_its_role() -> None:
     # Adobe's Helvetica: "!" is 278 wide, and 333 in the bold. The tag is bold.
-    style = replace(STYLE, types={**STYLE.types, "tag": Type(10, bold=True), "pin": Type(10)})
+    style = replace(STYLE, types=replace(STYLE.types, tag=Type(10, bold=True), pin=Type(10)))
     assert text_width("!!", "pin", style) == pytest.approx(5.56)
     assert text_width("!!", "tag", style) == pytest.approx(6.66)
     # A character that the table does not list counts as an em.
@@ -1728,7 +1728,7 @@ def test_no_dot_sits_on_a_pin(probe: tuple[BuiltProject, Placements]) -> None:
 
 
 def test_a_transformer_on_two_lines_is_about_as_tall_as_a_coil() -> None:
-    assert symbols.symbol("transformer", 2).box.h >= 2 * STYLE.symbols.coil_radius
+    assert symbols.symbol("transformer", 2).box.h >= 2 * STYLE.sizes.coil_radius
 
 
 def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject) -> None:
@@ -1768,7 +1768,7 @@ def test_the_layout_gives_each_part_its_lines_and_the_box_of_its_ink(
     coil = parts["R4.coil"]
     assert (coil.kind, coil.symbol) == ("part", "coil")
     (y,) = coil.ys
-    r = STYLE.symbols.coil_radius
+    r = STYLE.sizes.coil_radius
     assert (coil.box.y, coil.box.h) == (y - r, 2 * r)
     assert coil.box.x == coil.x
     assert {p.kind for p in plan.parts if p.name.startswith("TB4:")} == {"terminal"}
@@ -1804,3 +1804,16 @@ def test_tumbler_draws_v1_of_plc1_once_on_sheet_4(tumbler: BuiltProject) -> None
         "PLC1.y[3]": (0,),
         "PLC1.y[4]": (0,),
     }
+
+
+def test_the_style_picks_the_set_that_says_which_parts_print_as_a_box(
+    small: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The flipped set draws a limit switch as a box, and a box prints no description.
+    flipped = use_flipped(monkeypatch)
+    number = small.sheets[0].number
+    assert ">Door<" in svg(ladder_sheet(small, number))
+    assert ">Door<" not in svg(ladder_sheet(small, number, flipped))
+    plan = layout(small, flipped).sheet(number)
+    (ls1,) = [p for p in plan.parts if p.kind == "part" and p.ref.device == "LS1"]
+    assert symbols.boxed(ls1.symbol, flipped)

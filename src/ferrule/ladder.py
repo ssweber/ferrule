@@ -75,7 +75,7 @@ from ferrule.scene import (
 from ferrule.style import STYLE, Style
 from ferrule.xref import XRef
 
-# A text slot of a symbol, by its role, its pin and its line (`symbols.Slot`).
+# A text slot of a symbol, by its name, its pin and its line (`symbols.Slot`).
 _Key = tuple[str, str | None, int]
 
 
@@ -103,7 +103,7 @@ class _Draw:
         self.st = style
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         self.wire_points = {w.id: w.point for w in built.wires}
-        self.under = Under(built)
+        self.under = Under(built, style)
 
     def scene(self) -> Scene:
         st = self.st
@@ -331,11 +331,7 @@ class _Draw:
             case "name" | "stub":
                 return []
             case "earth":
-                half, step = st.earth_half, st.earth_step
-                return [
-                    Line(x - half + i * step, y + i * step, x + half - i * step, y + i * step)
-                    for i in range(3)
-                ]
+                return symbols.earth_mark(x, y, st)
 
     def _label(self, label: LabelPlace) -> Text:
         return Text(label.x, label.y, label.text, label.role, label.anchor)
@@ -352,23 +348,23 @@ class _Draw:
         if slice_of(self.plan.slices, place) is not None:
             return self._in_slice(place)
         shapes: list[Shape] = list(sym.shapes)
-        texts = self._texts(place, symbols.entry(symbol).box)
+        texts = self._texts(place, sym.names == "inside")
         size = st.types["description"].size
-        slots = list(sym.slots)
+        stub = None
         if place.earth and sym.earth is not None:
             # A stub to an earth mark leaves the bottom, so the description goes beside.
-            slots = [s for s in slots if s.role != "description"] + [sym.earth.description]
-            shapes.append(sym.earth.lead)
+            stub = sym.earth
         elif place.ret and sym.ret is not None:
             # A stub to the name of a return leaves the bottom, so the description goes under
             # the name, which the layout places (decisions #175).
-            slots = [s for s in slots if s.role != "description"] + [sym.ret.description]
-            shapes.append(sym.ret.lead)
-        for slot in slots:
+            stub = sym.ret
+        if stub is not None:
+            shapes.append(stub.lead)
+        for slot in sym.slots_for(stub):
             # A slot can hold several lines, such as a rating with a description under it.
-            for i, text in enumerate(texts.get((slot.role, slot.pin, slot.line), ())):
+            for i, text in enumerate(texts.get((slot.name, slot.pin, slot.line), ())):
                 y = slot.y + i * (size + st.text_gap)
-                shapes.append(Text(slot.x, y, text, slot.role, slot.anchor))
+                shapes.append(Text(slot.x, y, text, slot.font, slot.anchor))
         above = len(texts.get(("description", None, 0), ()))
         lines = ref_lines(sym, place.earth, above, len(place.refs), st, ret=place.ret)
         for ref, (x, y) in zip(place.refs, lines, strict=True):
@@ -423,7 +419,7 @@ class _Draw:
         box = figure.box
         items: list[Item] = [Rect(box.x, box.y, box.w, box.h)]
         items += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in figure.texts]
-        r = st.symbols.terminal_radius
+        r = st.sizes.terminal_radius
         half = st.figure_pitch / 2
         for terminal in figure.terminals:
             dx, dy = {"west": (-1, 0), "east": (1, 0), "north": (0, -1), "south": (0, 1)}[
@@ -440,12 +436,7 @@ class _Draw:
                 ex, ey = terminal.end(st)
                 shapes.append(Line(x + dx * r, y + dy * r, ex, ey, "line"))
                 if terminal.earth:
-                    for i in range(3):
-                        reach = st.earth_half - i * st.earth_step
-                        bx, by = ex + dx * i * st.earth_step, ey + dy * i * st.earth_step
-                        shapes.append(
-                            Line(bx - dy * reach, by - dx * reach, bx + dy * reach, by + dx * reach)
-                        )
+                    shapes += symbols.earth_mark(ex, ey, st, dx, dy)
             zone = terminal.zone
             if zone is not None and zone.text:
                 shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))
@@ -512,7 +503,7 @@ class _Draw:
         ]
 
     def _texts(self, place: PartPlace, box: bool) -> dict[_Key, tuple[str, ...]]:
-        """Return the lines of text for each slot of a part, by the slot's role, pin and line.
+        """Return the lines of text for each slot of a part, by the slot's name, pin and line.
 
         A box with one pin name prints the tag and the name once, such as
         "PLC1:X1", and no description.
@@ -520,7 +511,7 @@ class _Draw:
         ref = place.ref
         if place.kind in ("terminal", "core"):
             # The walk names the screw, such as "TB-8" or "PS1 -2" (decisions #179).
-            return {("pin", None, 0): (place.text or place.name,)}
+            return {("screw", None, 0): (place.text or place.name,)}
         names = {_short(pin.pin) for line in ref.pins for pin in line}
         if box and len(names) == 1:
             return {("tag", None, 0): (f"{ref.device}:{names.pop()}",)}

@@ -479,7 +479,7 @@ def _figure(
                     outside.append((at + dx * zone_w, y + size / 2))
         else:
             # The name of the terminal stands inside the body, past the circle.
-            inner_y = y - dy * (st.symbols.terminal_radius + st.pin_gap)
+            inner_y = y - dy * (st.sizes.terminal_radius + st.pin_gap)
             base = inner_y + (_ascent("pin", st) if dy < 0 else 0.0)
             texts.append(TextPlace(pin, "pin", x, base, "middle"))
             half = name_room / 2
