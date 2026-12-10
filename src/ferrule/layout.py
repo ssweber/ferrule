@@ -1245,8 +1245,11 @@ def _lines(found: Rungs, style: Style, room: Mapping[int, float] | None = None) 
                     continue
                 if band.kind == "down":
                     # The arrows under the rails of a block that a page break splits. No tag
-                    # stands over them (decisions #157).
-                    top = max(next_n, line(floor + st.row_clear))
+                    # stands over them (decisions #157). They stand below what the page prints.
+                    # The layout leaves room under each part for a rating and a description,
+                    # even when the part prints neither, and the arrows may stand in it,
+                    # because no row follows them.
+                    top = max(next_n, line(ink + st.row_clear))
                 elif band.on is not None:
                     top = units[found.bands[band.on].tracks[0]]
                 else:

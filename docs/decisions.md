@@ -108,6 +108,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A check that depends on contact state only warns. [engine]
 - `.pin()`s that disagree with each other connect nothing. [engine]
 - An empty `power()` block is a warning (#162). [engine]
+- An `Or` with one point or rail as two branches warns (`branch-twice`), and so does an `Or` whose every branch is only terminals or cores (`or-always-closed`). Both build and draw as written. A branch of terminals beside a branch with a part stays the error `bypassed` (#96, #181). [engine]
 
 ## T13 Calculations and data
 

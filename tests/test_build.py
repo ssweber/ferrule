@@ -214,6 +214,92 @@ def test_check_fires_with_line_and_hint(
     assert hint in finding.hint, finding.hint
 
 
+def test_an_or_that_lists_one_point_twice_builds_with_a_warning(tmp_path: Path) -> None:
+    # Sam ruled on 2026-12-09 that a drawing may show one point as two branches, and that the
+    # build warns in case it is a slip. The check reads an Or inside another Or too.
+    path, built = build_text(
+        tmp_path,
+        """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(Or(X1, X1)): load(R2)
+    with power(P, ret=N1):
+        with wire(Or(LS2, Or(X1, X1))): load(R3)
+""",
+        "panel.py",
+    )
+    assert not built.errors, [str(f) for f in built.errors]
+    twice = [(f.level, f.where.line) for f in built.findings if f.code == "branch-twice"]
+    assert twice == [("warning", 14), ("warning", 16)]
+    finding = found(built.findings, "branch-twice", path, 14)
+    assert finding.message == "X1 is two branches of this Or"
+    assert caret_text(finding) == "Or(X1, X1)"
+    assert "write it in place of one X1" in finding.hint
+    # A branch that starts from a named point brings in that point, so it is not always closed.
+    assert "or-always-closed" not in [f.code for f in built.findings]
+
+
+OR_ALWAYS_CLOSED = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    TB = Strip("TB", [Terminals(12, wires=4)])
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(TB[1, 2, 3], TB[4, 5, 6])): load(MTR1)
+    with power(P, ret=N1):
+        with wire(Or(And(TB[7], Or(TB[8], TB[9])), TB[10])): load(R1)
+    with power(P, ret=N1):
+        with wire({header}): load(R2)
+"""
+
+
+def test_an_or_that_never_opens_builds_with_a_warning(tmp_path: Path) -> None:
+    # Sam ruled on 2026-12-10, after pyrung's RUNG_TAUTOLOGY, that an Or whose every branch is
+    # only terminals or cores builds and draws as written, with a warning (decisions #181).
+    path, built = build_text(tmp_path, OR_ALWAYS_CLOSED.format(header="LS1"), "panel.py")
+    assert not built.errors, [str(f) for f in built.errors]
+    closed = [(f.level, f.where.line) for f in built.findings if f.code == "or-always-closed"]
+    # The Or inside the second one is part of its warning.
+    assert closed == [("warning", 14), ("warning", 16)]
+    finding = found(built.findings, "or-always-closed", path, 14)
+    assert finding.message == (
+        "(TB[1], TB[2], TB[3]) and (TB[4], TB[5], TB[6]) are always closed, so this Or never opens"
+    )
+    assert caret_text(finding) == "Or(TB[1, 2, 3], TB[4, 5, 6])"
+    assert "Put a contact in each branch" in finding.hint
+    nested = found(built.findings, "or-always-closed", path, 16)
+    assert nested.message.startswith("And(TB[7], Or(TB[8], TB[9])) and TB[10] are always closed")
+
+
+def test_a_branch_of_terminals_beside_a_part_is_bypassed_and_gets_no_warning(
+    tmp_path: Path,
+) -> None:
+    # The branch is the error `bypassed` (decisions #96), which the warning does not repeat.
+    path, built = build_text(
+        tmp_path, OR_ALWAYS_CLOSED.format(header="Or(LS1, TB[11])"), "panel.py"
+    )
+    assert found(built.findings, "bypassed", path, 18).level == "error"
+    assert [f.where.line for f in built.findings if f.code == "or-always-closed"] == [14, 16]
+
+
 def test_two_numbers_on_one_point(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,

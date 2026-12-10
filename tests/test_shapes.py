@@ -32,11 +32,12 @@ from pathlib import Path
 import oracle
 import pytest
 import test_ladder as ladder
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from pinned_shapes import PINNED
 from random_shapes import drawings
 
 import ferrule
+from ferrule.built import BuiltBranches, BuiltLines, BuiltPartRef, BuiltPointRef, BuiltRow
 from ferrule.ladder import draw_sheet
 from ferrule.layout import SheetPlan, layout
 from ferrule.scene import Scene
@@ -644,7 +645,103 @@ class Undrawn(AssertionError):
 # The shapes that the layout draws wrong: the name of each, with the reason and the error that
 # `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
 # `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
-CANNOT: dict[str, tuple[str, type[BaseException]]] = {}
+ALL_TERMINALS = "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis"
+ONE_POLE = (
+    "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis"
+)
+POINT_AND_TERMINAL = (
+    "an Or with a branch from a named point through a terminal, over a row that starts at a "
+    "terminal, Hypothesis"
+)
+CANNOT: dict[str, tuple[str, type[BaseException]]] = {
+    ALL_TERMINALS: (
+        "terminals keep the point that they are on, so the name of the Or names the rails. "
+        "The layout draws the terminals again where the wires to the load start, and the line "
+        "down to the later block runs through one of them",
+        SetAside,
+    ),
+    ONE_POLE: (
+        "a part of one pole on a row of three lines is a line-count error. The lines that the "
+        "part does not take end on the lines of the other branch, past its terminals",
+        SetAside,
+    ),
+    POINT_AND_TERMINAL: (
+        "the oracle is wrong. The sheet draws the path from the contact of the other branch "
+        "to TB-2 of the row inside, through the join of the Or. The oracle's screw rule drops "
+        "it, because the line into TB-2 is not one that it reads as showing TB-2",
+        Undrawn,
+    ),
+}
+
+
+def _terminals(item: object, strips: set[str]) -> bool:
+    """Say whether *item* names only terminals of the strips *strips*."""
+    match item:
+        case BuiltPartRef():
+            return item.device in strips
+        case BuiltLines():
+            return all(_terminals(place, strips) for place in item.places)
+        case BuiltBranches():
+            return all(_terminals(inner, strips) for inner in item.items)
+    return False
+
+
+def _known(text: str) -> bool:
+    """Say whether *text* draws a shape of `CANNOT`, so that the composed drawings skip it.
+
+    Each shape is an `Or` of a row:
+    - whose branches are all terminals, with a name that a later block
+      starts from;
+    - with an `And` of a part and then terminals of several lines, on a
+      row with a `line-count` error;
+    - that is the whole header, with an `And` of a named point and
+      terminals, over a row of terminals only.
+    """
+    built = ferrule.build(_record(text))
+    strips = {strip.tag for strip in built.strips}
+    started = {
+        ref.name
+        for sheet in built.sheets
+        for block in sheet.blocks
+        for ref in block.sources
+        if isinstance(ref, BuiltPointRef)
+    }
+    poles = {f.where.line for f in built.findings if f.code == "line-count"}
+    for row in oracle._rows_and_blocks(built.sheets):
+        if not isinstance(row, BuiltRow):
+            continue
+        ors = [item for item in row.items if isinstance(item, BuiltBranches) and item.kind == "or"]
+        ands = [
+            b.items
+            for o in ors
+            for b in o.items
+            if isinstance(b, BuiltBranches) and b.kind == "and" and b.items
+        ]
+        named = {ref.name for ref in row.points} & started
+        if named and any(all(_terminals(b, strips) for b in o.items) for o in ors):
+            return True
+        if row.line in poles and any(
+            isinstance(items[-1], BuiltLines)
+            and len(items[-1].places) > 1
+            and _terminals(items[-1], strips)
+            and any(isinstance(i, BuiltPartRef) and not _terminals(i, strips) for i in items)
+            for items in ands
+        ):
+            return True
+        # The Or is the whole header, and the row inside is only terminals.
+        inside = [item for item in row.body if isinstance(item, BuiltRow) and item.items]
+        if (
+            len(row.items) == len(ors) == 1
+            and any(
+                isinstance(items[0], BuiltPointRef)
+                and len(items) > 1
+                and all(_terminals(i, strips) for i in items[1:])
+                for items in ands
+            )
+            and any(all(_terminals(i, strips) for i in item.items) for item in inside)
+        ):
+            return True
+    return False
 
 
 def _cases() -> list[object]:
@@ -875,6 +972,7 @@ def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_li
     )
     @given(drawings())
     def run(text: str) -> None:
+        assume(not _known(text))
         check_text(text)
 
     run()
@@ -886,6 +984,7 @@ def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_li
 def test_every_composed_drawing_lays_out_with_no_short_and_no_false_line(
     shard: int, text: str
 ) -> None:
+    assume(not _known(text))
     check_text(text)
 
 

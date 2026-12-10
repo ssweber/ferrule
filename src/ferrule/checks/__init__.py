@@ -14,6 +14,7 @@ from ferrule.checks.capacity import capacity
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.devices import device_rules, unguarded
+from ferrule.checks.headers import branch_twice, or_always_closed
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
 from ferrule.checks.motors import contactor_hp, overload_range
 from ferrule.checks.names import (
@@ -76,6 +77,8 @@ CHECKS: tuple[Check, ...] = (
     fitted_location,
     device_rules,
     contact_twice,
+    branch_twice,
+    or_always_closed,
     rows_joined,
     paths_meet,
     not_started,
