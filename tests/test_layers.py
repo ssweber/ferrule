@@ -58,11 +58,12 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
 # modules is listed by its dotted name, and an import of a sibling counts as "grid". The
-# cells, the pen, the screws, the composer, the check and the text form import neither the
+# cells, the pen, the screws, the composer, the check, the cut and the text form import neither the
 # style nor the symbols. The layers, the placement and the sheet module import both. The
 # drawing imports neither, and it reads the placement. `GRID` lists every ferrule module
-# that each module of the package imports. It shows that none of the first six imports the
-# layers, the placement, the drawing or the sheet module.
+# that each module of the package imports. It shows that none of the first seven imports the
+# layers, the placement, the drawing or the sheet module. The cut
+# imports findings for the finding of a row that is taller or wider than a page.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -111,6 +112,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.screws": {"built"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
+    "grid.cut": {"built", "findings", "grid"},
     "grid.text": {"grid"},
     "grid.layers": {"built", "grid", "style", "symbols", "under"},
     "grid.place": {"fonts", "grid", "scene", "style", "symbols"},
@@ -225,7 +227,8 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 
 # Every ferrule module that each module of the grid package imports. The check reads the built
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
-# composer. The cells import nothing.
+# composer. The cells import nothing. The cut reads the cells and the nets, and nothing of the
+# composer either.
 GRID = {
     "grid": set(),
     "grid.cells": set(),
@@ -239,6 +242,12 @@ GRID = {
         "ferrule.grid.screws",
     },
     "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
+    "grid.cut": {
+        "ferrule.built",
+        "ferrule.findings",
+        "ferrule.grid.cells",
+        "ferrule.grid.nets",
+    },
     "grid.text": {"ferrule.grid.cells"},
     "grid.layers": {
         "ferrule.built",

@@ -25,6 +25,9 @@ the next function. Whatever needs the whole page waits until every row is
 composed: the column where the rows end, how far down each right rail
 runs, and the earth and return stubs.
 
+The composer notes the tracks of each block, row and end in `Grid.spans`.
+`ferrule.grid.cut` reads them to find the tracks that a page may end at.
+
 A line starts at the screw that the build starts its wire at (decisions
 #179), and a page draws that screw once. The cell that draws a pin does
 not depend on the order of the rows:
@@ -73,7 +76,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
 )
-from ferrule.grid.cells import Cell, Glyph, GlyphKind, Grid, Port, Stub, Track, TrackKind
+from ferrule.grid.cells import Cell, Glyph, GlyphKind, Grid, Port, Span, Stub, Track, TrackKind
 from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
 
@@ -238,6 +241,9 @@ class _Composer:
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     cursor: int = 0
+    # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
+    spans: list[Span] = field(default_factory=list)
+    level: int = 0
 
     def __post_init__(self) -> None:
         built = self.built
@@ -304,7 +310,9 @@ class _Composer:
             if rails is None or set(rails) != set(names) or block.ret is not None:
                 shared = {}
             names = rails or ()
+            start = top
             top = self._power(block, (), top, self.group - 1, None, 0, shared)
+            self.spans.append(Span("block", start, top, 0, block.file, block.line))
         for pin in sorted(self.headed):
             cell = self.pen.find(pin)
             if cell is not None:
@@ -315,15 +323,16 @@ class _Composer:
         done = self.pen.finish(end + 3 + depth)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         return Grid(
-            str(self.sheet.number),
-            self.sheet.title or "",
-            tracks,
-            len(done.numbers),
-            done.cells,
-            tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
-            done.column(end),
-            stubs,
-            done.problems,
+            label=str(self.sheet.number),
+            title=self.sheet.title or "",
+            tracks=tracks,
+            columns=len(done.numbers),
+            cells=done.cells,
+            glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
+            end=done.column(end),
+            stubs=stubs,
+            problems=done.problems,
+            spans=tuple(sorted(self.spans, key=lambda span: (span.track, span.depth))),
         )
 
     # ── Blocks ─────────────────────────────────────────────────────────
@@ -687,7 +696,11 @@ class _Composer:
                     track += len(points)
                 end = track
             else:
+                self.level += 1
                 end = self._item(item, feeds, at, column, ret, depth)
+                self.level -= 1
+                kind = _KINDS[item.kind]
+                self.spans.append(Span(kind, at, end, self.level + 1, item.file, item.line))
             below = max(below, end)
         return below
 
@@ -1155,6 +1168,16 @@ class _Composer:
                 if not name:
                     return ref.text, frozenset()
                 return self.screws.rail(ref, point, name, body)
+
+
+# The kind of `Span` that each kind of block, row and end is.
+_KINDS: dict[str, Literal["block", "row", "end"]] = {
+    "power": "block",
+    "wire": "row",
+    "load": "end",
+    "sense": "end",
+    "feed": "end",
+}
 
 
 def _enters(found: Box, line: int) -> set[str]:

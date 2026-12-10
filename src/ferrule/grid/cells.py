@@ -30,6 +30,14 @@ its texts and the cells that it takes. The cells of the glyph name it by
 its index. A `Track` says how far its line stands below the line before
 it, by kind. Neither changes what the cells join.
 
+A sheet that does not fit on one page is cut into pages, and each page is
+a `Grid` of its own (`ferrule.grid.cut`). A line that a cut goes through
+ends at an arrow on the page before the cut, and it starts at a name on
+the page after. Both stand for the line's point. Their glyphs are of the
+kinds "onward" and "from", and each names the page that holds the other.
+The arrows of a cut between two tracks stand on a track of the kind
+"arrows", and the names on a track of the kind "names".
+
 A `Stub` is the one thing that joins and is not a cell. It draws an earth
 pin or a Return pin of a device that no row draws, on a short line under
 the device's glyph, to the name of the pin's point. A cell for it would
@@ -44,14 +52,27 @@ from typing import Literal
 
 Token = Literal["wire", "hop", "part", "screw", "name", "arrow"]
 GlyphKind = Literal[
-    "part", "terminal", "core", "end", "source", "derived", "rail", "point", "arrow", "return"
+    "part",
+    "terminal",
+    "core",
+    "end",
+    "source",
+    "derived",
+    "rail",
+    "point",
+    "arrow",
+    "return",
+    "onward",
+    "from",
 ]
-TrackKind = Literal["head", "row", "line", "block"]
+TrackKind = Literal["head", "row", "line", "block", "names", "arrows"]
 Side = Literal["N", "E", "S", "W"]
 
 SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
 # The kinds of glyph that draw a name and no symbol.
-NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return"})
+NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return", "onward", "from"})
+# The kinds of glyph that a page cut puts where it goes through a line.
+CUT_KINDS: frozenset[GlyphKind] = frozenset({"onward", "from"})
 # The neighbour on each side as (tracks down, columns right), and the side that faces back.
 STEP: dict[Side, tuple[int, int]] = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
 BACK: dict[Side, Side] = {"N": "S", "E": "W", "S": "N", "W": "E"}
@@ -132,6 +153,10 @@ class Glyph:
       or comes from one.
     - "return": the name where a Return pin ends on another point than
       its block's `ret=`.
+    - "onward": the arrow where a line goes on to another page of its
+      sheet. Its cell is an "arrow".
+    - "from": the name where a line comes from another page of its
+      sheet. Its cell is a "name".
 
     `symbol` is the `symbol=` of the part in its device type, such as
     "coil", and "terminal" on a strip or a cable. A symbol set draws a
@@ -150,6 +175,9 @@ class Glyph:
     "return", both or none. The composer is told this for each symbol,
     because it reads no symbol set. A stub hangs only under a glyph that
     lists it.
+    `page` is the label of the page that holds the other end of the line,
+    such as "4.1", on a glyph of kind "onward" or "from". It is None on
+    every other kind.
     """
 
     kind: GlyphKind
@@ -165,6 +193,7 @@ class Glyph:
     part: str | None = None
     across: bool = False
     stubs: frozenset[str] = frozenset()
+    page: str | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +232,26 @@ class Track:
 
 
 @dataclass(frozen=True)
+class Span:
+    """The tracks of one block, row, load, sense or feed of a sheet.
+
+    `kind` is "end" for a load, a sense or a feed. The span takes the
+    tracks from `track` up to `stop`, and `stop` is not one of them. Its
+    arrows and everything in its body are among them. `depth` counts the
+    blocks and rows that the span is inside, so a block of the sheet
+    itself has depth 0. `file` and `line` are the place of the block, the
+    row or the end in the drawing file.
+    """
+
+    kind: Literal["block", "row", "end"]
+    track: int
+    stop: int
+    depth: int
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Problem:
     """Something that the grid cannot show. `kind` is "collision" when two things need one cell."""
 
@@ -219,7 +268,14 @@ class Grid:
     `cells` holds each cell that is not blank, by (track, column). `end`
     is the column where the rows end. `title` and `label` are the page's
     title and its number as the title band prints them. `stubs` holds the
-    earth and return stubs of the page.
+    earth and return stubs of the page. `spans` holds the tracks of each
+    block, row and end of the sheet, for the page cut. A page that a cut
+    made has none.
+
+    `piece` says which piece of its sheet a page is. A sheet that is cut
+    between tracks and between columns is a table of pieces, and `piece`
+    holds the row and the column of the page in that table. The sheet
+    itself, and its first page, is (0, 0).
     """
 
     label: str
@@ -231,6 +287,8 @@ class Grid:
     end: int
     stubs: tuple[Stub, ...] = ()
     problems: tuple[Problem, ...] = ()
+    spans: tuple[Span, ...] = ()
+    piece: tuple[int, int] = (0, 0)
 
 
 def groups(cell: Cell) -> tuple[str, ...]:

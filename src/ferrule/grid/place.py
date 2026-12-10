@@ -92,7 +92,12 @@ from ferrule.style import STYLE, Style
 # The side of the page that each side of a cell faces, on a level page and on an upright one.
 _LEVEL: dict[str, symbols.Side] = {"N": "top", "E": "right", "S": "bottom", "W": "left"}
 _UPRIGHT: dict[str, symbols.Side] = {"N": "left", "E": "bottom", "S": "right", "W": "top"}
-_MARKS: dict[str, symbols.Mark] = {"arrow": "arrow", "return": "return"}
+_MARKS: dict[str, symbols.Mark] = {
+    "arrow": "arrow",
+    "return": "return",
+    "onward": "arrow",
+    "from": "name",
+}
 
 
 @dataclass(frozen=True)

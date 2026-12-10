@@ -141,6 +141,9 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
             number = cells[0].number if alone else None
             text = " ".join(t for t in (glyph.text, number) if t)
             found.append(Entry("labels", AtSlot(index, "rail"), text))
+            if glyph.page is not None:
+                # The arrow and the name of a page cut print the page of the other end.
+                found.append(Entry("references", AtSlot(index, "refs"), glyph.page))
         else:
             into = [True] * len(cells)
             found += _part(index, glyph, under, style)

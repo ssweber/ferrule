@@ -42,7 +42,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
 )
-from ferrule.grid.cells import BACK, NAME_KINDS, SIDES, STEP, GlyphKind, Grid, cells_of
+from ferrule.grid.cells import BACK, CUT_KINDS, NAME_KINDS, SIDES, STEP, GlyphKind, Grid, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
 from ferrule.layout import SheetPlan, layout
@@ -510,7 +510,8 @@ def test_the_usual_run_takes_a_glyph_of_each_kind_away(tumbler, tmp_path: Path) 
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
     builds += [build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1] for name in PROBES]
     kinds = {g.kind for b in builds for sheet in ladders(b) for g in grid(b, sheet).glyphs}
-    assert kinds == set(get_args(GlyphKind))
+    # A cut adds the other two kinds, and `tests/test_cut.py` takes those away.
+    assert kinds == set(get_args(GlyphKind)) - CUT_KINDS
 
 
 def test_the_shapes_that_the_layout_cannot_draw_are_among_the_shapes() -> None:
