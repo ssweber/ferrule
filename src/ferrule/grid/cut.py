@@ -1,8 +1,8 @@
 """Cut the grid of a sheet into the pages that fit.
 
-`cut(grid, built)` returns the pages of one sheet, each as a `Grid`. A
-sheet that fits is one page, and that page is *grid* itself. `splice()`
-makes the pages once the places of the cuts are known.
+`cut(grid, built, over)` returns the pages of one sheet, each as a
+`Grid`. A sheet that fits is one page, and that page is *grid* itself.
+`splice()` makes the pages once the places of the cuts are known.
 
 A cut runs between two tracks or between two columns. A page keeps every
 cell of the sheet that stands on its tracks and columns, with the sides
@@ -35,68 +35,121 @@ the tracks follow each other from left to right, and then the pieces
 below them follow. The first page keeps the sheet's number, and the
 others print as 4.1, 4.2 and so on (decisions #156).
 
+When a page fits
+----------------
+
+The cut has no sizes of its own. It makes a page and asks *over*, the
+measure of the caller, whether the page reaches past its frame along its
+rows or across them. `ferrule.grid.sheet.measure` places the page with
+`ferrule.grid.place` and compares the placed page with the frame of the
+style. The page has the arrows and the names that the cut adds, and each
+of them prints the number of the page at the other end of its line. So
+the measure reads the page as it is drawn, with its wrapped texts and
+its wire numbers, level or upright.
+
+The cut asks about each page once. It keeps the answer for a page that
+it makes again.
+
 Where the tracks are cut
 ------------------------
 
-A page ends only where a block, a row, a load, a sense or a feed starts
-(`Grid.spans`). It never ends between the lines of a part or between the
-branches of an `Or`. The blocks of the sheet go onto the pages in order,
-by the rules of `ferrule.pages`:
+An end is a load, a sense or a feed. A page ends only where a block, a
+row or an end starts (`Grid.spans`). It never ends between the lines of
+a part or between the branches of an `Or`. The blocks of the sheet go
+onto the pages in order, by the rules of `ferrule.pages`:
 
 - A block that fits below the blocks before it goes there.
 - A block that does not fit there, and that fits on a page of its own,
   starts the next page.
-- A block taller than a page starts below the blocks before it when one
-  of the rows and ends in it fits there. The page ends after the last
-  one that fits, and the rest of the block starts the next page. The
-  rest then goes onto the pages by these rules, as a block does.
+- A block that fits on no page of its own is cut between the rows and
+  the ends in it. They go below the blocks before it one at a time, and
+  the first one that does not fit ends the page. The cut tries no later
+  one, although a later one can fit: a page that ends lower can end at
+  fewer arrows. The rest of the block starts the next page, and it goes
+  onto the pages by these rules, as a block does.
+- When not even the first row or end of the block fits below the blocks
+  before it, the block starts the next page.
 - When nothing in the block fits on an empty page, the page ends inside
   the first row of the block, by the same rule.
 - A row whose body starts below its header can end at arrows below the
   header. It does when nothing of the first thing in its body fits below
   the header on an empty page. The body then starts the next page.
-- A run of tracks that no rule can cut, and that is taller than a page,
-  gets a page of its own and reaches past the foot of that page. `cut()`
-  returns a `row-not-drawn` error that points at the row. The error is
+- A run of tracks that no rule can cut, and that does not fit on a page,
+  gets a page of its own and reaches past the frame of that page. When
+  the page is too long across its rows, `cut()` returns a
+  `row-not-drawn` error that points at the row. The error is
   `block-too-tall` when the run holds no row.
+
+So each page fits, or a finding names what reaches past its frame. Each
+page that ends at a cut is also full: `Cut.refused` names, for each cut
+between two tracks, the track that the page before the cut would end
+before with the next block, row or end. The page that ends there does
+not fit.
+
+A row's first load stands on the track of the row's header, so no cut
+between two tracks parts the two. `ferrule.layout` can draw that load on
+the next page. No drawing of the tests that `ferrule.layout` draws needs
+such a cut on the page of the default style.
 
 Where the columns are cut
 -------------------------
 
-A sheet that is too wide ends its first page right of the last column of
-symbols that fits. Every row that reaches past that column goes on at the
-left of the next page. `cut()` returns a `row-too-wide` info for each such
-row, which says to name a point in the row with `as`. A page that is
-still too wide, because no column of symbols is left to cut after, gets
-a `row-too-wide` error.
+A cut between two columns sends each row that it goes through on to
+another page, so the cut makes one only for a row that fits on no page
+otherwise. The pages one below the other have the same columns, so the
+columns are cut for the whole sheet.
 
-Sizes
------
+A page may end right of a column that holds a part or a screw, and left
+of the column where the rows end. Every row that reaches past the cut
+goes on at the left of the next page. `cut()` returns a `row-too-wide`
+info for each such row, which says to name a point in the row with `as`.
+A page that is too long along its rows, and that has no such column to
+end after, reaches past its frame, and `cut()` returns a `row-too-wide`
+error for it.
 
-`Sizes` holds a few sizes in grid units, fitted to where
-`ferrule.layout` breaks the sheets of Tumbler and of the drawings in the
-tests. They are not the sizes of that layout, and they are not the sizes
-that `ferrule.grid.place` gives a page:
+The order of the steps
+----------------------
 
-- That layout places a row where its texts clear the texts of the row
-  above. Here a row has one of a few sizes, by whether it and the row
-  above end at a load.
-- That layout can draw the load of a row on the next page, away from the
-  row's header. Here the first load of a row stands on the header's
-  track, and no cut can part them.
+The arrows and the names of a cut take room, and that room can move a
+cut. The steps run in an order that ends:
 
-So a sheet of plain rows breaks where `ferrule.pages` breaks it, and
-another sheet can break a row earlier or later. `tests/test_cut.py`
-compares the two on every drawing and lists each one that differs, with
-the cause.
+1. Ask about the sheet. When it fits, it is the one page.
+2. Cut the tracks, from the top down, with the columns cut so far, which
+   are none at first. Each test asks about a page from the last cut to a
+   track further down. A page that is too long either way does not fit,
+   so a page can end early to stay narrow.
+3. Find the pages of step 2 that are too long along their rows and that
+   hold a column that a page may end after. When there are none, the
+   pages of step 2 are the pages of the sheet.
+4. Otherwise cut the columns of each such page, from left to right, and
+   keep every cut made before. A page may end right of a column when the
+   columns from the last cut up to it fit with the tracks of each page
+   of step 2. The arrows and the names there print the longest number
+   that a page of the sheet can have, because no number is known yet.
+   When each such test fits, the page ends right of the last column that
+   it may end after. Then go back to step 2.
+
+Step 4 adds a cut each time, and it never takes one away. A sheet has
+only so many columns that a page may end after, so the steps end. They
+end only at step 3, so no page of the sheet is too long along its rows
+while it holds a column that it may end after.
+
+A test in step 2 knows the number of each page above the page and beside
+it. On a sheet whose columns are not cut, it knows the number of the
+page below too. On a sheet whose columns are cut, a piece that holds no
+cell makes no page, so the number of the page below depends on where the
+pages below end. The test then asks about the page once for each number
+that the page below can get, and the page fits when it fits each time.
+
+No step reads the order of the cells or of the glyphs of the grid.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from itertools import pairwise
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, replace
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from ferrule.built import BuiltProject
@@ -117,58 +170,14 @@ from ferrule.grid.cells import (
 from ferrule.grid.nets import nets
 
 
-@dataclass(frozen=True)
-class Sizes:
-    """The size of a page and of each kind of track and column, in grid units.
+class Over(NamedTuple):
+    """Whether a page reaches past its frame along its rows, and whether it does across them."""
 
-    `tall` is how far the lowest line of a page may stand below the top
-    of the page, and `wide` is how far the last column may reach right
-    of the first.
-
-    `line` is how far a track of the kind "line" stands below the track
-    before it. `row` says the same for the first track of a row below a
-    row of one line, and `after` for one below a row of several lines.
-    `load` is added when both rows end at a load of several lines or of
-    two pins, because the texts under the load above need the room.
-    `bare` is the size of a track of the kind "row" that holds no part
-    and no screw, such as the arrows of a row's name. It is 0, because
-    `ferrule.layout` prints those arrows on the lines of the row. `head`
-    is how far the names of a block's rails stand below the track before
-    them. `block` is the same for a block that starts in line with its
-    rails.
-
-    `top` says how far the first row of a page stands below the top of
-    the page, and how far a row stands below the header over it. A header
-    that starts a page stands at the top. `under` is the room under the
-    last track of a page, for the texts of its parts and for the arrows
-    of a cut. The room is the same with arrows and without, so a row that
-    is added below a row never moves that row to the next page.
-
-    `symbol` is the width of a column that holds a part, and `screw` is
-    the width of one that holds a screw and no part. `label` is the width
-    of a column whose widest cell is a name or an arrow at the start or
-    the end of a level line. `lane` is the width of any other column that
-    the sheet uses. A column that the sheet does not use has no width.
-    """
-
-    tall: int = 88
-    wide: int = 180
-    line: int = 2
-    row: int = 7
-    after: int = 8
-    load: int = 2
-    bare: int = 0
-    head: int = 6
-    block: int = 10
-    top: int = 6
-    under: int = 2
-    symbol: int = 8
-    screw: int = 4
-    label: int = 2
-    lane: int = 1
+    along: bool
+    across: bool
 
 
-FIXED = Sizes()
+Measure = Callable[[Grid], Over]
 
 
 @dataclass(frozen=True)
@@ -178,67 +187,119 @@ class Cut:
     `pages` holds the grid of each page, in order. `tracks` holds the
     track of the sheet's grid that each cut between two tracks runs over,
     and `columns` holds the column that each cut between two columns runs
-    left of. `findings` holds an error for each row or block that is
-    taller than a page, an info for each row that a cut between two
-    columns goes through, and an error for each page that is still too
-    wide.
+    left of. `findings` holds an error for each row or block that is too
+    long for a page across its rows, an info for each row that a cut
+    between two columns goes through, and an error for each page that is
+    still too long along its rows.
+
+    `refused` holds one entry for each track of `tracks`: the track that
+    the page before that cut would end before with one more block, row
+    or end. That longer page does not fit. The entry is None when the
+    page before the cut holds a run that no rule can cut, which reaches
+    past the frame.
     """
 
     pages: tuple[Grid, ...]
     findings: tuple[Finding, ...] = ()
     tracks: tuple[int, ...] = ()
     columns: tuple[int, ...] = ()
+    refused: tuple[int | None, ...] = ()
 
 
-def cut(grid: Grid, built: BuiltProject, sizes: Sizes = FIXED) -> Cut:
-    """Return the pages of the sheet of *grid*, which `ferrule.grid.compose` made."""
-    tracks, tall = _tracks(grid, sizes)
-    columns, over = _columns(grid, sizes)
-    if not tracks and not columns and not tall and not over:
+def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
+    """Return the pages of the sheet of *grid*, which `ferrule.grid.compose` made.
+
+    *over* says whether a page reaches past its frame, and
+    `ferrule.grid.sheet.measure` makes one. It must give the same answer
+    for the same page each time.
+    """
+    over = kept(over)
+    if not any(over(grid)):
         return Cut((grid,))
-    pages = splice(grid, built, tracks, columns) if tracks or columns else (grid,)
-    labels = _labels(grid, tracks, columns)
-    found: list[Finding] = []
-    for run in tall:
-        span = _span(grid, run)
-        band = bisect_right(tracks, run.first)
-        label = labels[min(piece for piece in labels if piece[0] == band)]
-        if span.kind == "row":
-            found.append(
-                finding(
-                    "row-not-drawn",
-                    Where(span.file, span.line),
-                    problem=(
-                        "this row is taller than a sheet, so it reaches past the foot of"
-                        f" sheet {label}"
-                    ),
-                    hint="split the row into shorter rows, so that each one fits on a sheet",
-                )
-            )
-        else:
-            found.append(
-                finding(
-                    "block-too-tall",
-                    Where(span.file, span.line),
-                    problem=(
-                        "the rails of this block, with the first load below them, are taller"
-                        f" than a sheet, so they reach past the foot of sheet {label}"
-                    ),
-                    hint=(
-                        "split the sources, or the load below them, into several power()"
-                        " blocks, so that each one fits on a sheet"
-                    ),
-                )
-            )
+    splicer = _Splicer(grid, built)
+    stops = _stops(grid)
+    columns: list[int] = []
+    while True:
+        found = _tracks(grid, _Pager(grid, splicer, over, columns))
+        pages = _splice(splicer, found.cuts, columns) if found.cuts or columns else (grid,)
+        wide = {page.piece[1] for page in pages if over(page).along}
+        more = _columns(grid, splicer, over, stops, found.cuts, columns, wide)
+        if more == columns:
+            break
+        # Each pass adds a cut between two columns, and a sheet has only so many places for one.
+        assert set(more) > set(columns), f"the cut of sheet {grid.label} makes no progress"
+        columns = more
+    findings = _findings(grid, pages, over, found, columns)
+    return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
+
+
+def kept(over: Measure) -> Measure:
+    """Return *over* as a measure that asks about each page once."""
+    known: dict[object, Over] = {}
+
+    def kept(page: Grid) -> Over:
+        # The key holds what a page draws. `title`, `piece` and `problems` are left out:
+        # the title is the same on every page of a sheet, and no size depends on the
+        # other two.
+        key = (
+            page.label,
+            page.tracks,
+            page.columns,
+            page.end,
+            page.glyphs,
+            page.stubs,
+            tuple(sorted(page.cells.items())),
+        )
+        if key not in known:
+            known[key] = over(page)
+        return known[key]
+
+    return kept
+
+
+def _findings(
+    grid: Grid, pages: Sequence[Grid], over: Measure, found: _Tracks, columns: Sequence[int]
+) -> tuple[Finding, ...]:
+    """Return the finding for each page of *pages* that reaches past its frame, and for each row that a cut between two columns goes through."""
+    labels = _labels(grid, found.cuts, columns)
+    findings: list[Finding] = []
     hint = (
         "name a point in the row with `as`, and start a block from the name with power()."
         " Each of the two then fits on a sheet"
     )
+    bands = _pieces(len(grid.tracks), found.cuts)
+    strips = _pieces(grid.columns, columns)
+    high: set[int] = set()
+    for page in pages:
+        along, across = over(page)
+        band, strip = page.piece
+        (top, foot), (left, right) = bands[band], strips[strip]
+        if across and band not in high:
+            # The finding names the first page of the pages side by side, once.
+            high.add(band)
+            run = next((r for r in found.tall if top <= r.first < foot), Run(top, foot, 0))
+            first = labels[min(piece for piece in labels if piece[0] == band)]
+            findings.append(_too_tall(_span(grid, run), first))
+        if along:
+            span = _furthest(grid, top, foot, left, right)
+            if span is not None:
+                findings.append(
+                    finding(
+                        "row-too-wide",
+                        Where(span.file, span.line),
+                        problem=(
+                            "this row has a stretch with no symbol that a sheet can end"
+                            " after, and the stretch is too wide for a sheet, so it reaches"
+                            f" past the right edge of sheet {page.label}"
+                        ),
+                        hint=hint,
+                    )
+                )
     for span, track, column in _wide(grid, columns):
-        band = bisect_right(tracks, track)
+        band = bisect_right(found.cuts, track)
         here = labels[band, bisect_right(columns, column - 1)]
         there = labels[band, bisect_right(columns, column)]
-        found.append(
+        findings.append(
             finding(
                 "row-too-wide",
                 Where(span.file, span.line),
@@ -250,20 +311,32 @@ def cut(grid: Grid, built: BuiltProject, sizes: Sizes = FIXED) -> Cut:
                 level="info",
             )
         )
-    for span, track, column in _past(grid, columns, over):
-        label = labels[bisect_right(tracks, track), bisect_right(columns, column)]
-        found.append(
-            finding(
-                "row-too-wide",
-                Where(span.file, span.line),
-                problem=(
-                    "this row is too wide for a sheet, and it has no symbol that a sheet can"
-                    f" end after, so it reaches past the right edge of sheet {label}"
-                ),
-                hint=hint,
-            )
+    return tuple(findings)
+
+
+def _too_tall(span: Span, label: str) -> Finding:
+    """Return the error for the row or the block of *span*, which is taller than the page *label*."""
+    if span.kind == "row":
+        return finding(
+            "row-not-drawn",
+            Where(span.file, span.line),
+            problem=(
+                f"this row is taller than a sheet, so it reaches past the foot of sheet {label}"
+            ),
+            hint="split the row into shorter rows, so that each one fits on a sheet",
         )
-    return Cut(pages, tuple(found), tuple(tracks), tuple(columns))
+    return finding(
+        "block-too-tall",
+        Where(span.file, span.line),
+        problem=(
+            "the rails of this block, with the first load below them, are taller"
+            f" than a sheet, so they reach past the foot of sheet {label}"
+        ),
+        hint=(
+            "split the sources, or the load below them, into several power()"
+            " blocks, so that each one fits on a sheet"
+        ),
+    )
 
 
 # ── The splice ─────────────────────────────────────────────────────────
@@ -294,94 +367,157 @@ def splice(
     *grid* makes no page. The module docstring states what a cut adds.
     A cut must not run through a glyph.
     """
+    return _splice(_Splicer(grid, built), tracks, columns)
+
+
+def _splice(splicer: _Splicer, tracks: Sequence[int], columns: Sequence[int]) -> tuple[Grid, ...]:
+    grid = splicer.grid
     bands = _pieces(len(grid.tracks), tracks)
     strips = _pieces(grid.columns, columns)
-    tops = [top for top, _ in bands]
-    lefts = [left for left, _ in strips]
-
-    def piece(track: int, column: int) -> tuple[int, int]:
-        return bisect_right(tops, track) - 1, bisect_right(lefts, column) - 1
-
     labels = _labels(grid, tracks, columns)
-    through = _through(grid, built, set(tops[1:]), set(lefts[1:]))
-    # The first track or column after each cut that a line goes through. Every piece beside
-    # such a cut gets the track or the column, so that the pieces side by side keep their
-    # tracks level, and the pieces one below the other keep their columns in line.
-    down = {t.track + 1 for t in through if t.side == "S"}
-    along = {t.column + 1 for t in through if t.side == "E"}
-    # The cells, the glyphs and the cut lines of each piece.
-    cells: dict[tuple[int, int], dict[tuple[int, int], Cell]] = {at: {} for at in labels}
-    for (track, column), cell in grid.cells.items():
-        cells[piece(track, column)][track, column] = cell
-    glyphs: dict[tuple[int, int], list[int]] = {at: [] for at in labels}
-    for index, glyph in enumerate(grid.glyphs):
-        on = {piece(t, c) for t, c in cells_of(glyph) if (t, c) in grid.cells}
-        if len(on) > 1:
-            raise ValueError(f"a cut runs through {glyph.kind} {glyph.text}")
-        for at in on:
-            glyphs[at].append(index)
-    leaves: dict[tuple[int, int], list[_Through]] = {at: [] for at in labels}
-    enters: dict[tuple[int, int], list[_Through]] = {at: [] for at in labels}
-    for line in sorted(through, key=lambda t: (t.track, t.column, t.side)):
-        step = STEP[line.side]
-        leaves[piece(line.track, line.column)].append(line)
-        enters[piece(line.track + step[0], line.column + step[1])].append(line)
-    pages: list[Grid] = []
-    for (i, j), label in sorted(labels.items()):
-        (top, foot), (left, right) = bands[i], strips[j]
-        dt = (1 if top in down else 0) - top
-        dc = (1 if left in along else 0) - left
-        moved = {index: k for k, index in enumerate(glyphs[i, j])}
+    return tuple(
+        splicer.page(
+            bands[i],
+            strips[j],
+            label,
+            {
+                "N": labels.get((i - 1, j)),
+                "E": labels.get((i, j + 1)),
+                "S": labels.get((i + 1, j)),
+                "W": labels.get((i, j - 1)),
+            },
+            (i, j),
+        )
+        for (i, j), label in sorted(labels.items())
+    )
+
+
+class _Splicer:
+    """Makes any page of a sheet.
+
+    A page holds the cells of some tracks and columns, and the arrows and
+    the names of the cuts around them.
+    """
+
+    def __init__(self, grid: Grid, built: BuiltProject) -> None:
+        self.grid = grid
+        count = len(grid.tracks)
+        # The cells of each track, and the lines through a cut before each track and column.
+        self.rows: list[list[tuple[int, Cell]]] = [[] for _ in range(count)]
+        for (track, column), cell in grid.cells.items():
+            self.rows[track].append((column, cell))
+        # The cells of each glyph that the sheet holds, and the glyphs with a cell on each track.
+        self.cells = [[at for at in cells_of(glyph) if at in grid.cells] for glyph in grid.glyphs]
+        self.glyphs: list[list[tuple[int, int]]] = [[] for _ in range(count)]
+        for index, held in enumerate(self.cells):
+            for track, column in held:
+                self.glyphs[track].append((column, index))
+        self.down: dict[int, list[_Through]] = {}
+        self.along: dict[int, list[_Through]] = {}
+        every = _through(grid, built, set(range(1, count)), set(range(1, grid.columns)))
+        for line in sorted(every, key=_order):
+            if line.side == "S":
+                self.down.setdefault(line.track + 1, []).append(line)
+            else:
+                self.along.setdefault(line.column + 1, []).append(line)
+
+    def page(
+        self,
+        band: tuple[int, int],
+        strip: tuple[int, int],
+        label: str,
+        beside: Mapping[Side, str | None],
+        piece: tuple[int, int],
+    ) -> Grid:
+        """Return the page of the tracks of *band* and the columns of *strip*.
+
+        *band* and *strip* each hold the first track or column and the one
+        after the last. *beside* holds the label of the page on each side
+        that a line goes through. Raise `ValueError` when a side of the
+        page runs through a glyph.
+        """
+        grid = self.grid
+        (top, foot), (left, right) = band, strip
+        # The first track or column after each cut that a line goes through, anywhere on the
+        # sheet. Every piece beside such a cut gets the track or the column, so that the
+        # pieces side by side keep their tracks level, and the pieces one below the other
+        # keep their columns in line.
+        dt = (1 if top in self.down else 0) - top
+        dc = (1 if left in self.along else 0) - left
+        held = {
+            (track, column): cell
+            for track in range(top, foot)
+            for column, cell in self.rows[track]
+            if left <= column < right
+        }
+        kept = sorted(
+            {
+                index
+                for track in range(top, foot)
+                for column, index in self.glyphs[track]
+                if left <= column < right
+            }
+        )
+        for index in kept:
+            if any(at not in held for at in self.cells[index]):
+                glyph = grid.glyphs[index]
+                raise ValueError(f"a cut runs through {glyph.kind} {glyph.text}")
+        moved = {index: k for k, index in enumerate(kept)}
         drawn = [
             replace(glyph, track=glyph.track + dt, column=glyph.column + dc)
-            for glyph in (grid.glyphs[index] for index in glyphs[i, j])
+            for glyph in (grid.glyphs[index] for index in kept)
         ]
         page: dict[tuple[int, int], Cell] = {}
-        for (track, column), cell in cells[i, j].items():
+        for (track, column), cell in held.items():
             if cell.glyph is not None:
                 cell = replace(cell, glyph=moved[cell.glyph])
             page[track + dt, column + dc] = cell
-        for line in leaves[i, j]:
+        leaves = [t for t in self.down.get(foot, ()) if left <= t.column < right]
+        leaves += [t for t in self.along.get(right, ()) if top <= t.track < foot]
+        enters = [t for t in self.down.get(top, ()) if left <= t.column < right]
+        enters += [t for t in self.along.get(left, ()) if top <= t.track < foot]
+        for line in sorted(leaves, key=_order):
             # The line leaves this page, and it goes on in the piece below or beside.
             step = STEP[line.side]
             at = (line.track + step[0] + dt, line.column + step[1] + dc)
-            other = labels[(i + 1, j) if line.side == "S" else (i, j + 1)]
+            other = beside[line.side]
+            assert other is not None
             page[at] = Cell("arrow", BACK[line.side], len(drawn), 0, Port(None, line.point))
             drawn.append(Glyph("onward", None, at[0], at[1], 1, line.text, page=other))
-        for line in enters[i, j]:
+        for line in sorted(enters, key=_order):
             at = (line.track + dt, line.column + dc)
-            other = labels[(i - 1, j) if line.side == "S" else (i, j - 1)]
+            other = beside[BACK[line.side]]
+            assert other is not None
             page[at] = Cell("name", line.side, len(drawn), 0, Port(None, line.point))
             drawn.append(Glyph("from", None, at[0], at[1], 1, line.text, page=other))
         kinds = list(grid.tracks[top:foot])
-        if top in down:
+        if top in self.down:
             kinds.insert(0, Track("names"))
-        if foot in down:
+        if foot in self.down:
             kinds.append(Track("arrows"))
-        width = right + dc + (1 if right in along else 0)
-        pages.append(
-            Grid(
-                label=label,
-                title=grid.title,
-                tracks=tuple(kinds),
-                columns=width,
-                cells=page,
-                glyphs=tuple(drawn),
-                end=grid.end + dc if left <= grid.end < right else width - 1,
-                stubs=tuple(
-                    replace(stub, glyph=moved[stub.glyph])
-                    for stub in grid.stubs
-                    if stub.glyph in moved
-                ),
-                problems=tuple(
-                    replace(p, track=p.track + dt, column=p.column + dc)
-                    for p in grid.problems
-                    if piece(p.track, p.column) == (i, j)
-                ),
-                piece=(i, j),
-            )
+        width = right + dc + (1 if right in self.along else 0)
+        return Grid(
+            label=label,
+            title=grid.title,
+            tracks=tuple(kinds),
+            columns=width,
+            cells=page,
+            glyphs=tuple(drawn),
+            end=grid.end + dc if left <= grid.end < right else width - 1,
+            stubs=tuple(
+                replace(stub, glyph=moved[stub.glyph]) for stub in grid.stubs if stub.glyph in moved
+            ),
+            problems=tuple(
+                replace(p, track=p.track + dt, column=p.column + dc)
+                for p in grid.problems
+                if top <= p.track < foot and left <= p.column < right
+            ),
+            piece=piece,
         )
-    return tuple(pages)
+
+
+def _order(line: _Through) -> tuple[int, int, str]:
+    return line.track, line.column, line.side
 
 
 def _pieces(size: int, cuts: Sequence[int]) -> list[tuple[int, int]]:
@@ -468,59 +604,116 @@ class _Split:
     """Where a page ends inside a run, and what follows.
 
     The page ends before track `stop`. `rest` holds the runs that go onto
-    the next pages. `tall` is the run on the page that is taller than a
-    page, when the page holds one.
+    the next pages. `tall` is the run on the page that does not fit on a
+    page, when the page holds one. `refused` is the track that the page
+    would have ended before with one more run, which did not fit. It is
+    None when the page holds `tall`.
     """
 
     stop: int
+    _: KW_ONLY
     rest: tuple[Run, ...] = ()
     tall: Run | None = None
+    refused: int | None = None
 
 
-class _Heights:
-    """How far each track of a sheet stands below the track before it, by `Sizes`."""
+@dataclass(frozen=True)
+class _Tracks:
+    """Where the tracks of a sheet are cut.
 
-    def __init__(self, grid: Grid, sizes: Sizes) -> None:
-        self.grid = grid
-        self.sizes = sizes
-        symbols: set[int] = set()
-        loads: set[int] = set()
-        for (track, _), cell in grid.cells.items():
-            if cell.token in ("part", "screw"):
-                symbols.add(track)
-            glyph = None if cell.glyph is None else grid.glyphs[cell.glyph]
-            if glyph is not None and glyph.kind == "end":
-                if glyph.lines > 1 or any(e for _, e in glyph.pins):
-                    loads.add(glyph.track)
-        # The first track of the part or the row that each track is a line of.
-        start = 0
-        self.gaps: list[int] = []
-        for t, track in enumerate(grid.tracks):
-            above = start
-            if track.kind != "line":
-                start = t
-            loaded = sizes.load if above in loads else 0
-            match track.kind:
-                case "line":
-                    gap = sizes.line
-                case "head":
-                    gap = sizes.head + loaded
-                case "block":
-                    gap = sizes.block + loaded
-                case _ if t and grid.tracks[t - 1].kind == "head":
-                    gap = sizes.top
-                case _ if t not in symbols:
-                    gap = sizes.bare
-                case _:
-                    gap = sizes.row if above == t - 1 else sizes.after
-                    gap += loaded if t in loads else 0
-            self.gaps.append(gap)
+    `cuts` holds the first track of each page after the first, and
+    `refused` holds what `Cut.refused` states for each of them. `tall`
+    holds each run that fits on no page.
+    """
+
+    cuts: list[int]
+    refused: list[int | None]
+    tall: list[Run]
+
+
+class _Pager:
+    """Says whether the tracks from one track up to another fit on a page, with the columns already cut.
+
+    `cuts` holds the first track of each page that is settled, and the
+    caller adds to it. A test may start at the last of them, or at a
+    track further down, which then counts as one more cut.
+    """
+
+    def __init__(
+        self, grid: Grid, splicer: _Splicer, over: Measure, columns: Sequence[int]
+    ) -> None:
+        self.grid, self.splicer, self.over = grid, splicer, over
+        self.strips = _pieces(grid.columns, columns)
+        lefts = [left for left, _ in self.strips]
+        # The strips that hold a cell on each track.
+        self.on: list[set[int]] = [set() for _ in grid.tracks]
+        for track, column in grid.cells:
+            self.on[track].add(bisect_right(lefts, column) - 1)
+        # Each track that a page can end before.
+        self.feet = sorted({span.track for span in grid.spans} | {len(grid.tracks)})
+        self.cuts: list[int] = []
+        self.known: dict[tuple[int, int, int], bool] = {}
 
     def fits(self, first: int, stop: int) -> bool:
-        """Say whether the tracks from *first* up to *stop* fit on one page."""
-        tall = 0 if self.grid.tracks[first].kind == "head" else self.sizes.top
-        tall += sum(self.gaps[first + 1 : stop])
-        return tall + self.sizes.under <= self.sizes.tall
+        """Say whether a page of the tracks from *first* up to *stop* fits, for each strip of columns."""
+        above = max((c for c in self.cuts if c < first), default=0)
+        key = (above, first, stop)
+        if key not in self.known:
+            self.known[key] = all(not any(self.over(page)) for page in self.pages(first, stop))
+        return self.known[key]
+
+    def used(self, first: int, stop: int) -> list[int]:
+        """Return each strip that makes a page of the tracks from *first* up to *stop*."""
+        found = set().union(*self.on[first:stop])
+        if first == 0:
+            # The first piece of a sheet is a page even when it holds nothing.
+            found.add(0)
+        return sorted(found)
+
+    def below(self, stop: int) -> list[list[int]]:
+        """Return each set of strips that can make the pages of the tracks from *stop* down.
+
+        The set depends on where those pages end, which no test knows yet.
+        """
+        if len(self.strips) == 1:
+            return [[0]]
+        found: list[list[int]] = []
+        for foot in self.feet:
+            if foot > stop:
+                strips = self.used(stop, foot)
+                if strips not in found:
+                    found.append(strips)
+        return found or [[]]
+
+    def pages(self, first: int, stop: int) -> Iterator[Grid]:
+        """Yield each page of the tracks from *first* up to *stop*, with each number that its arrows down can print."""
+        label = self.grid.label
+        tops = [c for c in self.cuts if c < first]
+        if first:
+            tops = [0, *tops]
+        bands = list(pairwise([*tops, first]))
+        count = sum(len(self.used(*band)) for band in bands)
+        over = self.used(*bands[-1]) if bands else []
+        north = {j: _label(label, count - len(over) + k) for k, j in enumerate(over)}
+        here = self.used(first, stop)
+        own = {j: _label(label, count + k) for k, j in enumerate(here)}
+        for under in self.below(stop):
+            south = {j: _label(label, count + len(here) + k) for k, j in enumerate(under)}
+            for j in here:
+                beside: dict[Side, str | None] = {
+                    "N": north.get(j),
+                    "E": own.get(j + 1),
+                    "S": south.get(j),
+                    "W": own.get(j - 1),
+                }
+                yield self.splicer.page(
+                    (first, stop), self.strips[j], own[j], beside, (len(bands), j)
+                )
+
+
+def _label(sheet: str, page: int) -> str:
+    """Return the label of page *page* of the sheet *sheet*, such as "4.1". Page 0 is the sheet itself."""
+    return f"{sheet}.{page}" if page else sheet
 
 
 def _parts(spans: Sequence[Span], run: Run) -> tuple[list[Run], bool]:
@@ -549,50 +742,48 @@ def _parts(spans: Sequence[Span], run: Run) -> tuple[list[Run], bool]:
     return [run], False
 
 
-def _split(
-    spans: Sequence[Span], heights: _Heights, run: Run, start: int, empty: bool
-) -> _Split | None:
-    """Return where the page that starts at track *start* ends inside *run*.
+def _split(spans: Sequence[Span], pager: _Pager, run: Run, start: int, empty: bool) -> _Split:
+    """Return where the page that starts at track *start* ends inside *run*, which does not fit on it.
 
-    The value is None when nothing of *run* fits below what the page
-    holds, so that *run* starts the next page. *empty* says whether the
-    page holds nothing yet. The module docstring states the rules.
+    *empty* says whether the page holds nothing yet. When nothing of
+    *run* fits below what the page holds, the page ends before *run*,
+    and *run* is the rest. The module docstring states the rules.
     """
     runs, header = _parts(spans, run)
     if len(runs) == 1:
-        return _Split(run.stop, tall=run) if empty else None
+        if empty:
+            return _Split(run.stop, tall=run)
+        return _Split(run.first, rest=(run,), refused=run.stop)
     inner = runs[0].depth
     # The runs that must fit before the page can end: none, or the header of a row.
     least = 1 if header else 0
-    if header and not heights.fits(start, runs[0].stop):
-        return _Split(run.stop, tall=run) if empty else None
+    if header and not pager.fits(start, runs[0].stop):
+        if empty:
+            return _Split(run.stop, tall=run)
+        return _Split(run.first, rest=(run,), refused=runs[0].stop)
     fit = least
-    while fit < len(runs) and heights.fits(start, runs[fit].stop):
+    while fit < len(runs) and pager.fits(start, runs[fit].stop):
         fit += 1
     if fit == len(runs):
         return _Split(run.stop)
     rest = Run(runs[fit].first, run.stop, inner - 1)
     if fit > least:
-        return _Split(runs[fit - 1].stop, (rest,))
+        return _Split(runs[fit - 1].stop, rest=(rest,), refused=runs[fit].stop)
     if not empty:
-        return None
-    found = _split(spans, heights, runs[least], start, True)
-    assert found is not None
+        return _Split(run.first, rest=(run,), refused=runs[fit].stop)
+    found = _split(spans, pager, runs[least], start, True)
     after = (Run(runs[least + 1].first, run.stop, inner - 1),) if least + 1 < len(runs) else ()
     if header and found.tall is not None:
         # Nothing of the body fits below the header, so the row ends at arrows below it.
-        return _Split(runs[0].stop, (rest,))
-    return _Split(found.stop, (*found.rest, *after), found.tall)
+        return _Split(runs[0].stop, rest=(rest,), refused=runs[least].stop)
+    return _Split(found.stop, rest=(*found.rest, *after), tall=found.tall, refused=found.refused)
 
 
-def _tracks(grid: Grid, sizes: Sizes) -> tuple[list[int], list[Run]]:
-    """Return the first track of each page after the first, and each run of tracks taller than a page.
-
-    The module docstring states the rules.
-    """
-    heights = _Heights(grid, sizes)
+def _tracks(grid: Grid, pager: _Pager) -> _Tracks:
+    """Return where the tracks of *grid* are cut, by the rules of the module docstring."""
     count = len(grid.tracks)
-    cuts: list[int] = []
+    cuts = pager.cuts
+    refused: list[int | None] = []
     tall: list[Run] = []
     start = 0
     seen: tuple[int, int] | None = None
@@ -602,25 +793,22 @@ def _tracks(grid: Grid, sizes: Sizes) -> tuple[list[int], list[Run]]:
         assert (start, len(queue)) != seen, f"the cut of sheet {grid.label} makes no progress"
         seen = (start, len(queue))
         run = queue.pop(0)
-        if heights.fits(start, run.stop):
+        if pager.fits(start, run.stop):
             continue
-        if run.first > start and heights.fits(run.first, run.stop):
+        if run.first > start and pager.fits(run.first, run.stop):
             cuts.append(run.first)
+            refused.append(run.stop)
             start = run.first
             continue
-        found = _split(grid.spans, heights, run, start, run.first == start)
-        if found is None:
-            cuts.append(run.first)
-            start = run.first
-            queue.insert(0, run)
-            continue
+        found = _split(grid.spans, pager, run, start, run.first == start)
         if found.tall is not None:
             tall.append(found.tall)
         if found.stop < count:
             cuts.append(found.stop)
+            refused.append(found.refused)
             start = found.stop
         queue[0:0] = found.rest
-    return cuts, tall
+    return _Tracks(list(cuts), refused, tall)
 
 
 def _span(grid: Grid, run: Run) -> Span:
@@ -637,47 +825,78 @@ def _span(grid: Grid, run: Run) -> Span:
 # ── Where the columns are cut ──────────────────────────────────────────
 
 
-def _columns(grid: Grid, sizes: Sizes) -> tuple[list[int], list[int]]:
-    """Return the first column of each page after the first, and of each page that is too wide.
+def _stops(grid: Grid) -> list[int]:
+    """Return each column that a page of *grid* may start at, after the first.
 
     A page may end right of a column that holds a part or a screw, and
-    left of the column where the rows end. Each page ends right of the
-    last such column that fits. When none fits, it ends right of the
-    first one, and it is too wide. So is a last page that no such column
-    is left to cut.
+    left of the column where the rows end. It never ends inside a glyph
+    that lies across the columns.
     """
-    widths = [0] * grid.columns
     stops: set[int] = set()
     for (_, column), cell in grid.cells.items():
-        if cell.token == "part":
-            wide = sizes.symbol
-        elif cell.token == "screw":
-            wide = sizes.screw
-        elif cell.token in ("name", "arrow") and ("W" in cell.sides or "E" in cell.sides):
-            wide = sizes.label
-        else:
-            wide = sizes.lane
-        widths[column] = max(widths[column], wide)
         if cell.token in ("part", "screw") and column < grid.end:
             stops.add(column + 1)
     for glyph in grid.glyphs:
         if glyph.across:
             stops -= set(range(glyph.column + 1, glyph.column + glyph.lines))
-    cuts: list[int] = []
-    over: list[int] = []
-    start = 0
-    # A page has a column for the names of a cut on its left, and one for its arrows.
-    while sum(widths[start:]) + (sizes.label if start else 0) > sizes.wide:
-        ahead = sorted(stop for stop in stops if stop > start)
-        room = sizes.wide - sizes.label - (sizes.label if start else 0)
-        fit = [stop for stop in ahead if sum(widths[start:stop]) <= room]
-        if not fit:
-            over.append(start)
-        if not ahead:
-            break
-        start = fit[-1] if fit else ahead[0]
-        cuts.append(start)
-    return cuts, over
+    return sorted(stops)
+
+
+def _columns(
+    grid: Grid,
+    splicer: _Splicer,
+    over: Measure,
+    stops: Sequence[int],
+    tracks: Sequence[int],
+    columns: Sequence[int],
+    wide: set[int],
+) -> list[int]:
+    """Return *columns* with the cuts that the pages of the strips *wide* need.
+
+    *columns* holds the first column of each page after the first, and
+    *wide* holds each strip between them with a page that is too long
+    along its rows. Each such strip is cut from left to right: a page
+    ends right of the last column of *stops* that fits, and right of the
+    first one when none fits. The columns from one column up to another
+    fit when they fit with the tracks of each page that the cuts over
+    *tracks* make. When the whole strip fits by that test, it is cut at
+    its last column of *stops*. A strip that holds no column of *stops*
+    stays as it is.
+    """
+    bands = _pieces(len(grid.tracks), tracks)
+    # The arrows and the names of a cut print the number of another page. No number is
+    # known here, so each prints the longest that a page of the sheet can have.
+    most = (len({span.track for span in grid.spans}) + 1) * (len(stops) + 1)
+    label = _label(grid.label, most)
+    beside: dict[Side, str | None] = dict.fromkeys(("N", "E", "S", "W"), label)
+
+    def fits(start: int, stop: int) -> bool:
+        for band in bands:
+            if any(start <= column < stop for column, _ in chain(*splicer.rows[slice(*band)])):
+                if over(splicer.page(band, (start, stop), label, beside, (0, 0))).along:
+                    return False
+        return True
+
+    cuts = list(columns)
+    for index, (left, right) in enumerate(_pieces(grid.columns, columns)):
+        inside = [stop for stop in stops if left < stop < right]
+        if index not in wide or not inside:
+            continue
+        start = left
+        while not fits(start, right):
+            ahead = [stop for stop in inside if stop > start]
+            if not ahead:
+                break
+            end = ahead[0]
+            for stop in ahead[1:]:
+                if not fits(start, stop):
+                    break
+                end = stop
+            cuts.append(end)
+            start = end
+        if start == left:
+            cuts.append(inside[-1])
+    return sorted(cuts)
 
 
 def _row(grid: Grid, track: int) -> Span | None:
@@ -702,20 +921,11 @@ def _wide(grid: Grid, columns: Sequence[int]) -> list[tuple[Span, int, int]]:
     return [found[key] for key in sorted(found)]
 
 
-def _past(grid: Grid, columns: Sequence[int], over: Sequence[int]) -> list[tuple[Span, int, int]]:
-    """Return the row that reaches furthest right on each page that starts at a column of *over*.
-
-    The value holds the row, the track of its last cell and the first
-    column of the page.
-    """
-    found: list[tuple[Span, int, int]] = []
-    for left in over:
-        right = min((c for c in columns if c > left), default=grid.columns)
-        inside = [(column, -track) for track, column in grid.cells if left <= column < right]
-        if not inside:
-            continue
-        track = -max(inside)[1]
-        span = _row(grid, track)
-        if span is not None:
-            found.append((span, track, left))
-    return found
+def _furthest(grid: Grid, top: int, foot: int, left: int, right: int) -> Span | None:
+    """Return the row that reaches furthest right on the page of those tracks and columns."""
+    inside = [
+        (column, -track)
+        for track, column in grid.cells
+        if top <= track < foot and left <= column < right
+    ]
+    return _row(grid, -max(inside)[1]) if inside else None

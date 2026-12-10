@@ -2,7 +2,9 @@
 
 `placed()` is the one way to a drawn page. The composer, the layers and
 the placement each read the symbols of a style, and `placed()` gives all
-three the same style.
+three the same style. `composed()` is the one way to a grid that the
+placement takes, and `measure()` is the one place that states the frame
+of a page, for `ferrule.grid.cut`.
 
 No output of ferrule calls this yet. `ferrule.ladder` draws every sheet
 that ferrule writes.
@@ -12,24 +14,54 @@ from __future__ import annotations
 
 from ferrule import symbols
 from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.grid.cells import Grid
 from ferrule.grid.compose import grid
+from ferrule.grid.cut import Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, place
 from ferrule.scene import Scene
 from ferrule.style import STYLE, Style
 
+# A placed page may reach this far past its frame, in points, so that a sum of sizes that
+# rounds up moves no cut.
+_SLACK = 0.01
 
-def placed(
-    built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
-) -> Placed:
-    """Return the placed grid of *sheet*, with its labels, pins, numbers and stubs.
+
+def composed(built: BuiltProject, sheet: BuiltSheet, style: Style = STYLE) -> Grid:
+    """Return the grid of *sheet* that the placement of *style* takes.
 
     A stub hangs under a glyph only when the symbol that *style* draws
     for it has a pin for the stub.
     """
-    found = grid(built, sheet, lambda name, lines: symbols.stubs(name, lines, style))
+    return grid(built, sheet, lambda name, lines: symbols.stubs(name, lines, style))
+
+
+def placed(
+    built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
+) -> Placed:
+    """Return the placed grid of *sheet*, with its labels, pins, numbers and stubs."""
+    found = composed(built, sheet, style)
     return place(found, layers(found, built, style), upright, style)
+
+
+def measure(built: BuiltProject, upright: bool = False, style: Style = STYLE) -> Measure:
+    """Return the measure that says whether a placed page of *built* reaches past its frame.
+
+    The frame is as wide as the page of *style*. It ends `row_clear`
+    above the title band, as the frame of `ferrule.layout` does. The size
+    of a placed page counts the margin and the zone band on every side.
+    """
+    wide = style.page_width + _SLACK
+    tall = style.page_height - style.title_height - style.row_clear + _SLACK
+
+    def over(page: Grid) -> Over:
+        put = place(page, layers(page, built, style), upright, style)
+        if upright:
+            return Over(along=put.height > tall, across=put.width > wide)
+        return Over(along=put.width > wide, across=put.height > tall)
+
+    return over
 
 
 def scene(
