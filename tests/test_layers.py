@@ -54,7 +54,7 @@ RECORDER = {
 # count those lines. The ladder sheet draws the placements as a scene. The scene imports
 # nothing. The style reads only the scene's role names, and the SVG writer reads only the
 # scene and the style. The fonts module measures text from a data file, for the layout and
-# the ladder sheet.
+# the ladder sheet, and the symbols module measures the text inside a symbol with it.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
 # modules is listed by its dotted name, and an import of a sibling counts as "grid". The
@@ -72,7 +72,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "style": {"scene"},
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
-    "symbols": {"scene", "style"},
+    "symbols": {"fonts", "scene", "style"},
     "boxes": {"built"},
     "rungs": {"boxes", "built"},
     "pages": {"built", "rungs"},

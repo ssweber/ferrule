@@ -1739,4 +1739,4 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
     - Splitting one block across sheets, and per-sheet revision and author data.
   - **Out.**
     - Panel layouts and DIN-rail pictorials (§1). A layout tool would read the BOM and the terminal list.
-    - Connector face views, DIP switch charts and point-to-point drawings. IEC symbols and vertical current paths are drawing style settings under #159, not out of scope, and are not built.
+    - Connector face views, DIP switch charts and point-to-point drawings. IEC symbols and vertical current paths are drawing style settings under #159, not out of scope. The IEC symbol set is built (`Style.symbol_set = "iec"`, [symbols.md](symbols.md)), and no preset uses it yet. Vertical current paths are not built.

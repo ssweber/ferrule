@@ -1,16 +1,20 @@
 # Symbols
 
 ```python
+from dataclasses import replace
+
 from ferrule import symbols
+from ferrule.style import STYLE
 
 coil = symbols.symbol("coil", lines=2)
 upright = symbols.symbol("coil", lines=2, upright=True)
 refs = coil.slot("refs")
+iec = symbols.symbol("coil", lines=2, style=replace(STYLE, symbol_set="iec"))
 ```
 
-Each symbol of a set is a function in `src/ferrule/symbols.py` that returns the symbol in its own coordinates (decisions #139). `SYMBOLS[set][name]` holds the entry of each symbol. ANSI is the only set, and `Style.symbol_set` names the set that a style draws with. `symbol()` returns the symbol on a level path. With `upright=True`, it returns the same symbol turned to stand on an upright path. The layout and the ladder find the tag, the references and the stubs of a symbol through its named slots. `boxed()` says whether the set of a style draws a symbol as a box. Every set lists the symbol `box`. When a device type writes a `symbol=` that the sets do not list, the build warns about the name (`symbol-unknown`) and gives the part the symbol `box` (`BuiltPart.symbol`, decisions #182). So every symbol that a sheet draws is an entry of the set. A type can also write `symbol="box"` itself, and gets no warning.
+Each symbol of a set is a function in `src/ferrule/symbols.py` that returns the symbol in its own coordinates (decisions #139). `SYMBOLS[set][name]` holds the entry of each symbol. There are two sets, "ansi" and "iec", and `Style.symbol_set` names the set that a style draws with. The default is "ansi". Neither preset of `PRESETS` sets "iec" yet, so you set it yourself, as the example does. The set and the direction of a path are two settings: each set draws on a level path and on an upright one. `symbol()` returns the symbol on a level path. With `upright=True`, it returns the same symbol turned to stand on an upright path. The layout and the ladder find the tag, the references and the stubs of a symbol through its named slots. `boxed()` says whether the set of a style draws a symbol as a box. Every set lists the symbol `box`. When a device type writes a `symbol=` that the sets do not list, the build warns about the name (`symbol-unknown`) and gives the part the symbol `box` (`BuiltPart.symbol`, decisions #182). So every symbol that a sheet draws is an entry of the set. A type can also write `symbol="box"` itself, and gets no warning.
 
-This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of the ANSI set on one to four lines, in its normally open form and, when it has one, its normally closed form.
+This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of each set on one to four lines, in its normally open form and, when it has one, its normally closed form.
 
 ## See the whole set
 
@@ -25,7 +29,7 @@ The second command also draws the set with the code of `main`, and it writes `di
 
 ## The rules
 
-The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style.
+The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style. The ink of a symbol includes each text that it draws, such as the "M" of a motor, measured as its box in the drawing's font.
 
 **Pins**
 
@@ -59,7 +63,7 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 **Sets and paths**
 
 18. Every set lists the same symbols. (`test_every_set_lists_the_same_symbols`)
-19. The style picks the set. `symbol()`, `boxed()`, the layout and the ladder each draw from the set that `Style.symbol_set` names. The tests list a second set beside ANSI. It draws each symbol that ANSI draws as a box as a coil, and each other symbol as a box. (`test_the_style_picks_the_set_that_draws_each_symbol`, and `test_the_style_picks_the_set_that_says_which_parts_print_as_a_box` in `tests/test_ladder.py`)
+19. The style picks the set. `symbol()`, `boxed()`, the layout and the ladder each draw from the set that `Style.symbol_set` names. The tests also list a third set, for the tests only. It draws each symbol that ANSI draws as a box as a coil, and each other symbol as a box. (`test_the_style_picks_the_set_that_draws_each_symbol`, and `test_the_style_picks_the_set_that_says_which_parts_print_as_a_box` in `tests/test_ladder.py`)
 20. The sets can't be changed after import. So a symbol that `symbol()` drew and cached always matches its entry. (`test_the_sets_are_read_only_so_a_drawn_symbol_matches_its_entry`)
 21. A symbol of either set has the same pins and the same slot names on both paths. Every symbol has the slots `tag`, `description`, `refs` and `pin`. (`test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths`)
 22. The upright symbol is the level symbol with x and y swapped. One function turns every symbol, so no symbol is drawn twice by hand. A pin on the left goes to the top, a pin on the right goes to the bottom, and a pin on the bottom goes to the right. (`test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped`)
@@ -81,13 +85,52 @@ These rules hold for what the grid of `ferrule.grid` reads from a symbol. Today'
 33. The arrow of a line that goes on to another sheet lies along the line and points right or down, the way the current runs. (`test_an_arrow_at_a_name_points_right_or_down`)
 34. A name of several lines that stand side by side has a bracket between the lines and the text. (`test_a_name_of_three_lines_side_by_side_has_a_bracket`)
 
+## The IEC set
+
+The IEC set draws each symbol in the form of IEC 60617. A sheet drawn with it should look as if the hand that drew the ANSI set drew it too. The IEC set uses the same strokes, the same grid, the same line gap and the same rules for slots as the ANSI set. Its symbols are built from the same kit of pieces. A pole of an IEC contact, switch or breaker is as wide as the ANSI pole, and its pins are in the same places. The temperature switch is the one exception. Every size is a field of `SymbolSizes`.
+
+No drawing copies the geometry of another library. Each one follows the look of these public drawings:
+
+- The QElectroTech element library, at `github.com/qelectrotech/qelectrotech-elements`, in `10_electric/10_allpole`. The list names each element by its file.
+- The OpenECraft example "Pump P1 – direct-on-line starter", at `github.com/nilres/OpenECraft`. Its control page is `docs/launch/ai/demo/control.svg`.
+
+| Symbol | The IEC drawing | Looks like |
+|---|---|---|
+| `contact`, `overload_contact`, `speed_switch` | A blade that leans off the line. Normally closed: a hook at the fixed end, and the blade across it. | `con_simple`, `con_simple_nf`. OpenECraft's contacts 13-14 and 21-22 |
+| `power_contact` | The contact with a half circle at its fixed end | `com_puiss1`, `com_puiss_nf1` |
+| `breaker` | The contact with a cross at its fixed end | `disjoncteur2` |
+| `limit_switch` | The contact with a flag on its blade | `fin_de_course_no`, `fin_de_course_nf` |
+| `temp_switch` | The contact with the mark θ over its fixed lead, on the side of its blade | `thermostat_nc` |
+| `prox` | The contact with a dashed link to a diamond with two bars in it | `capteur_inductif_no`, `capteur_inductif_nc` |
+| `overload` | A box with a step in the line through it | `relais_mono` |
+| `terminal` | A circle | `borne_2`. OpenECraft's terminals of strip X2 |
+| `coil`, `relay_coil` | A box | `bobine3`. OpenECraft's coil K1 |
+| `transformer` | Two rings that overlap | `transfo_mono` |
+
+The IEC set draws these symbols with the drawing of the ANSI set:
+
+- `fuse`, `lamp`, `motor`, `valve`, `horn` and `thermocouple`. The ANSI drawing already has the IEC form: a box on the line for a fuse (`pojistka1p`), a circle with a cross for a lamp (`lampe2`), a circle with an M for a motor (`moteur_tri`), a box with a diagonal for a solenoid (`electrovanne`), a body and a flare for a horn (`avertisseur`), and two leads from a junction for a thermocouple (`thermocouple`).
+- `box`, and each name drawn as one, such as `plc_input`. IEC draws a module as a box too.
+- `speed_switch` and `overload_contact` are the IEC contact, with no mark. IEC has a mark for each of them. QElectroTech draws them as `con_centrifuge_no` and `act_thermique_nf_esclave`. The ANSI set draws both as a plain contact, so the IEC set does too.
+
+The small contact before a cross-reference (`ref_mark()`) draws the ANSI contact in both sets.
+
+### Where IEC needs another proportion
+
+- A pole of an IEC contact is about half as tall as an ANSI one. Its blade stands 6 pt off the line on one side. The plates of an ANSI contact reach 6 pt to each side.
+- An IEC coil is a box 12 pt along the line. An ANSI coil is a ring 21 pt across. Across the line, both are as tall.
+- An IEC transformer is two rings 14 pt across. The rings keep their size on any number of lines, and the transformer is 4 grid units wide, as the ANSI one is. On two lines or more, the lead from each line bends to meet its ring. The windings of the ANSI transformer reach every line.
+- The diamond of an IEC proximity switch reaches 3 pt to each side. The ANSI diamond reaches 10 pt. The IEC diamond hangs under the contact, and its pin "return" is where the ANSI one is.
+- The mark θ of an IEC temperature switch stands over the fixed lead of the contact. The ANSI zigzag hangs under the contact, and under an IEC contact it would make the pole too tall for the gap between two lines. The fixed lead is long enough to hold the mark, so the IEC switch is 6 grid units wide. The ANSI one is 4.
+- The width table has no width for θ, because Adobe's metrics for Helvetica do not list it. The layout counts θ as one em, 10 pt, and the switch leaves room for that.
+
 ## Where the set breaks a rule
 
 The tests mark each of these as a strict expected failure. When you fix a symbol, its case passes, and pytest fails the run until you remove the mark.
 
-- Rule 5: the thermocouple has no lead to pin "in" on any number of lines. Its ink starts at the junction dot, 4.5 pt right of the pin.
-- Rule 5: the transformer on two lines or more has no lead to pin "out". Its second winding ends 8.8 pt left of the pin.
-- Rule 13: one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next.
+- Rule 5: the thermocouple has no lead to pin "in" on any number of lines, in both sets. Its ink starts at the junction dot, 4.5 pt right of the pin.
+- Rule 5: the ANSI transformer on two lines or more has no lead to pin "out". Its second winding ends 8.8 pt left of the pin.
+- Rule 13: in the ANSI set, one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next.
 
 This is not tested:
 
