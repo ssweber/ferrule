@@ -1,0 +1,192 @@
+"""Find the screw that the build starts or lands each wire on (decisions #179).
+
+A sheet names a screw only where the build lands a wire on it. `Screws`
+answers that from the built project alone: the far end of a wire, whether
+a pin is a terminal or a core, the screws that the lines under a rail
+start at, and how a sheet writes a screw. `ferrule.grid.compose` asks it
+where a line starts and where a Return pin lands.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import assert_never
+
+from ferrule.built import (
+    BuiltBranches,
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPinAt,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+)
+
+Body = BuiltPower | BuiltRow | BuiltEnd
+
+
+def pins(item: BuiltItem) -> list[BuiltPinAt]:
+    """Return every pin of the parts in *item*, at any depth."""
+    match item:
+        case BuiltPartRef():
+            return [pin for line in item.pins for pin in line]
+        case BuiltLines():
+            return [pin for place in item.places for pin in pins(place)]
+        case BuiltBranches():
+            return [pin for each in item.items for pin in pins(each)]
+        case _:
+            return []
+
+
+class Screws:
+    """Answer what a sheet asks about a screw, from the wires, strips and cables of a build."""
+
+    def __init__(self, built: BuiltProject) -> None:
+        self.built = built
+        self.points = {p.id: p for p in built.points}
+        self.wires = {w.id: w for w in built.wires}
+        self.cables = {c.tag for c in built.cables}
+        self.strips = {s.tag for s in built.strips} | self.cables
+        self.markings = {s.tag: {t.marking for t in s.terminals} for s in built.strips}
+        self.banks = {s.tag: {t.bank for t in s.terminals if t.bank} for s in built.strips}
+        self.terminals = {s.tag: s.terminals for s in built.strips}
+
+    def far(self, wire: str | None, pin: str) -> str | None:
+        """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
+        found = self.wires.get(wire) if wire is not None else None
+        if found is None:
+            return None
+        start, end = found.drawn or (found.start, found.end)
+        if pin not in (start, end) or start == end:
+            return None
+        return end if start == pin else start
+
+    def wire_to(self, pin: str, point: str | None) -> str | None:
+        """Return the id of the wire that a line from *pin* on *point* draws, or None.
+
+        A wire that a row asks for comes before a wire that only a
+        declaration asks for, and then the lowest id comes first.
+        """
+        found = [
+            wire
+            for wire in self.built.wires
+            if wire.point == point and pin in (wire.drawn or (wire.start, wire.end))
+        ]
+        if not found:
+            return None
+        return min(found, key=lambda wire: (wire.sheet is None, wire.id)).id
+
+    def text(self, pin: str) -> str | None:
+        """Return how a sheet writes *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
+
+        A rail, a supply name, a bare strip and a bank are not screws.
+        """
+        tag, colon, name = pin.partition(":")
+        if not colon:
+            return None
+        if tag in self.cables:
+            return f"{tag}-{name}"
+        if tag in self.strips:
+            if name in self.banks[tag] and name not in self.markings[tag]:
+                return None
+            return f"{tag}-{name}"
+        return f"{tag} {name}"
+
+    def terminal(self, pin: str) -> bool:
+        """Say whether *pin* is a terminal of a strip or a core of a cable."""
+        return pin.partition(":")[0] in self.strips and self.text(pin) is not None
+
+    def part(self, pin: str) -> str:
+        """Return the name that a row gives terminal or core *pin*, such as "[3]"."""
+        tag, _, name = pin.partition(":")
+        return next((t.part for t in self.terminals.get(tag, ()) if t.marking == name), name)
+
+    def landed(self, pin: str) -> bool:
+        """Say whether a wire of the build starts or ends at *pin*."""
+        return any(pin in (w.drawn or (w.start, w.end)) for w in self.built.wires)
+
+    def on(self, tag: str, point: str | None) -> set[str]:
+        """Return the screws of device, strip or cable *tag* that are on *point*."""
+        found = self.points.get(point) if point is not None else None
+        if found is None:
+            return set()
+        screws = {p for p in found.pins if p.partition(":")[0] == tag and self.text(p)}
+        for terminal in self.terminals.get(tag, ()):
+            if terminal.point == point:
+                screws.add(f"{tag}:{terminal.marking}")
+        return screws
+
+    def joined(self, tag: str, point: str | None, body: Sequence[Body]) -> set[str]:
+        """Return the screws of *tag* that a wire joins to a pin on *point* of a part in *body*.
+
+        The parts of nested blocks and of the bodies of rows count. Each pin
+        counts the wire that its line draws.
+        """
+        found: set[str] = set()
+        for item in body:
+            match item:
+                case BuiltPower():
+                    found |= self.joined(tag, point, item.body)
+                    continue
+                case BuiltRow():
+                    found |= self.joined(tag, point, item.body)
+                    parts: list[BuiltItem] = list(item.items)
+                case BuiltEnd():
+                    parts = [item.item]
+                case _:
+                    assert_never(item)
+            for pin in (pin for part in parts for pin in pins(part)):
+                if pin.point is None or pin.point != point:
+                    continue
+                far = self.far(pin.wire or self.wire_to(pin.pin, point), pin.pin)
+                if far is not None and far.partition(":")[0] == tag:
+                    found.add(far)
+        return found
+
+    def rail(
+        self, ref: BuiltPartRef, point: str | None, name: str, body: Sequence[Body]
+    ) -> tuple[str, frozenset[str]]:
+        """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
+
+        *name* is the name of the point, and *body* holds what hangs on
+        the rail. The rail of a strip or a cable gives a screw only when
+        every line of *body* that a wire joins to one of its screws uses
+        that one screw, as in "TB-8 / N1". Otherwise it gives the tag alone,
+        such as "TB / P". The rail of a device gives the pin that *ref*
+        lists, when a wire lands on it and the device has more screws on
+        the point, such as "PS1 -2 / 0V".
+        """
+        tag = ref.device
+        if tag in self.strips and body:
+            screws = self.joined(tag, point, body)
+        else:
+            screws = {p.pin for line in ref.pins for p in line if self.landed(p.pin)}
+        one = next(iter(screws)) if len(screws) == 1 else None
+        text = self.text(one) if one is not None else None
+        on = self.on(tag, point)
+        if tag in self.strips and text is not None and one is not None:
+            return f"{text} / {name}", frozenset({one})
+        if len(on) > 1:
+            if text is None or one is None:
+                return f"{tag} / {name}", frozenset()
+            return f"{text} / {name}", frozenset({one})
+        return f"{tag} / {name}", frozenset(on)
+
+    def lands(self, pins: Sequence[str], wire: str | None) -> list[str]:
+        """Return the screws that the wires from *pins* land on, sorted.
+
+        These are the far end of *wire*, and the far end of each wire at
+        one of *pins* that only a declaration asks for. No row draws such a
+        wire, so the sheet names its far end where the pin's line ends.
+        """
+        found: set[str] = set()
+        for each in self.built.wires:
+            if each.id != wire and each.sheet is not None:
+                continue
+            for pin in pins:
+                far = self.far(each.id, pin)
+                if far is not None and far not in pins and self.text(far) is not None:
+                    found.add(far)
+        return sorted(found)
