@@ -146,6 +146,10 @@ class Glyph:
     the E side of each line, as `Symbol.pin("in", line)` and
     `Symbol.pin("out", line)` place them. `description` is the device's
     description. `device` and `part` name the part in the built project.
+    `stubs` holds each stub that the glyph's symbol has a pin for: "earth",
+    "return", both or none. The composer is told this for each symbol,
+    because it reads no symbol set. A stub hangs only under a glyph that
+    lists it.
     """
 
     kind: GlyphKind
@@ -160,6 +164,7 @@ class Glyph:
     device: str | None = None
     part: str | None = None
     across: bool = False
+    stubs: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

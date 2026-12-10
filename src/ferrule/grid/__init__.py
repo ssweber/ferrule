@@ -2,6 +2,12 @@
 
 `compose` returns the grid of a sheet. `nets` reads what the grid connects
 and compares it with the wires of the build. `text` writes the grid for a
-person to read. The layout in `ferrule.layout` does not use this package,
-and no output reads it yet.
+person to read. `layers` lists the labels, the pin names, the wire numbers
+and the stubs of a grid, each on a named anchor. `place` gives each
+column, each track and each of those entries a place, on a level page or an
+upright one. `draw` turns the result into a scene, and `sheet` runs all of
+them for one sheet.
+
+The layout in `ferrule.layout` does not use this package, and no output
+reads it yet.
 """

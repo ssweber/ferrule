@@ -70,6 +70,17 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 27. A slot that stacks under another slot moves down one line for each line that the slot above prints. (`test_the_references_follow_the_lines_of_the_slots_above_them`)
 28. When every slot prints a text of a usual length, no two texts overlap, on either path. The middle of a line of a box counts in place of the names of its two pins. (`test_no_two_slots_of_a_symbol_overlap_when_each_prints`)
 
+## Stubs and names
+
+These rules hold for what the grid of `ferrule.grid` reads from a symbol. Today's sheets do not read it yet.
+
+29. `Stub.pin` is the slot for the names of the pins that a stub draws. `Stub.mark` is the slot for the name of the rail beside an earth mark, and a return stub has none. On a level path, both slots are where today's sheets print those texts. (`test_a_stub_has_a_slot_for_the_names_of_its_pins_and_an_earth_stub_one_beside_its_mark`, and `test_the_slots_of_a_stub_are_where_the_layout_of_today_prints` in `tests/test_place.py`)
+30. `stubs()` returns the stubs that a symbol has a pin for. The grid hangs an earth stub or a return stub only under a symbol that has the pin. (`test_stubs_names_the_stubs_that_a_symbol_has_a_pin_for`)
+31. The sizes of the earth mark are counts of grid units, in `SymbolSizes`. `Style.earth_extent` returns how far the mark reaches past the end of its stub and to each side. The symbols, the layout and the figures all read the size from there. (`test_the_earth_mark_has_its_size_in_grid_units`)
+32. A name has no symbol in a set. `name_mark()` returns what stands at a name: the slots `rail` and `refs` for its text, clear of each line that leaves the name, and pin "in" at the end of each line. (`test_the_text_of_a_name_stands_clear_of_its_lines_and_its_mark`)
+33. The arrow of a line that goes on to another sheet lies along the line and points right or down, the way the current runs. (`test_an_arrow_at_a_name_points_right_or_down`)
+34. A name of several lines that stand side by side has a bracket between the lines and the text. (`test_a_name_of_three_lines_side_by_side_has_a_bracket`)
+
 ## Where the set breaks a rule
 
 The tests mark each of these as a strict expected failure. When you fix a symbol, its case passes, and pytest fails the run until you remove the mark.

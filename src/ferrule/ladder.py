@@ -49,7 +49,6 @@ from ferrule.layout import (
     PartPlace,
     SheetPlan,
     SlicePlace,
-    Under,
     WirePlace,
     evenly_spaced,
     layout,
@@ -73,6 +72,7 @@ from ferrule.scene import (
     Text,
 )
 from ferrule.style import STYLE, Style
+from ferrule.under import Under
 from ferrule.xref import XRef
 
 # A text slot of a symbol, by its name, its pin and its line (`symbols.Slot`).

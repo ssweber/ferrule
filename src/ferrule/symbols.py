@@ -68,6 +68,8 @@ from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes
 
 Side = Literal["left", "right", "top", "bottom"]
 PinName = Literal["in", "out", "earth", "return"]
+StubName = Literal["earth", "return"]
+"""A stub that a sheet can draw from a pin on the bottom of a symbol, by the name of that pin."""
 SlotName = Literal["tag", "description", "refs", "pin", "strip", "screw", "rail"]
 Names = Literal["outside", "inside", "marking"]
 """Where a symbol prints the names of its pins.
@@ -131,11 +133,19 @@ class Slot:
     its strip and of its screw. "rail" is the name of a return, at the end
     of the stub from pin "return".
 
-    `grow` says which way a second line of text goes. `after` names the
-    slot above this one in a stack of texts, or None. Then `y` is this
-    slot's first baseline when the slot above prints no line. Each line
-    that the slot above prints moves this slot down by the size of that
-    slot's font and `Style.text_gap`. `into` names the slot that prints
+    `grow` says which way a second line of text goes. A slot that grows
+    down has its first line at `y`, and a slot that grows up has its last
+    line there.
+
+    `after` names the slot that this one follows in a stack of texts, or
+    None. A slot that grows down stands under the slot that it follows.
+    Each line that the other slot prints moves it down by the size of
+    that slot's font and `Style.text_gap`. A slot that grows up stands
+    over the slot that it follows, and each of those lines moves it up by
+    as much. `y` is where the slot stands when the other slot prints no
+    line.
+
+    `into` names the slot that prints
     this slot's text joined to its own, or None. A level terminal prints
     its strip and its screw as one text, such as "TB4-1". A slot with
     `into` prints nothing itself.
@@ -178,22 +188,35 @@ class Stub:
     `name` is the slot of the return's name, at the end of the stub, which
     is `earth_stub` from the pin. An earth stub has no name slot, because
     the earth mark shows what the stub connects to.
+
+    `pin` is the slot of the names of the pins that the stub draws, beside
+    the stub. `mark` is the slot of a text beside the earth mark, such as
+    the name of the earth rail when a project has two. A return stub has
+    no `mark`. Neither slot is among `Symbol.slots_for()`.
     """
 
     lead: Line
     description: Slot
     refs: Slot
     name: Slot | None = None
+    pin: Slot | None = None
+    mark: Slot | None = None
 
     def moved(self, dx: float, dy: float) -> Stub:
         """Return the stub moved by (dx, dy)."""
-        lead = _move(self.lead, dx, dy)
+        lead = move(self.lead, dx, dy)
         assert isinstance(lead, Line)
+
+        def slot(found: Slot | None) -> Slot | None:
+            return None if found is None else found.moved(dx, dy)
+
         return Stub(
             lead,
             self.description.moved(dx, dy),
             self.refs.moved(dx, dy),
-            None if self.name is None else self.name.moved(dx, dy),
+            slot(self.name),
+            slot(self.pin),
+            slot(self.mark),
         )
 
 
@@ -232,6 +255,22 @@ class Symbol:
                 return slot
         return None
 
+    def stub(self, name: StubName) -> Stub | None:
+        """Return the stub from pin *name*, or None if the symbol has no such pin."""
+        return self.earth if name == "earth" else self.ret
+
+    def slots_at(self, name: StubName | None) -> tuple[Slot, ...]:
+        """Return every slot of the symbol when the sheet draws stub *name*, or no stub when it is None.
+
+        That is `slots_for()` of the stub, and then the slots beside the
+        stub: `Stub.pin` and `Stub.mark`.
+        """
+        stub = None if name is None else self.stub(name)
+        if stub is None:
+            return self.slots
+        beside = tuple(slot for slot in (stub.pin, stub.mark) if slot is not None)
+        return self.slots_for(stub) + beside
+
     def slots_for(self, stub: Stub | None) -> tuple[Slot, ...]:
         """Return the slots of the symbol when the sheet draws *stub*, or no stub when it is None.
 
@@ -248,14 +287,17 @@ class Symbol:
         """Return the first baseline of *slot* when each slot above it prints the lines that *lines* counts.
 
         The slots above *slot* are the ones that its `after` names, in turn.
-        A slot that *lines* leaves out prints no line.
+        A slot that *lines* leaves out prints no line. A slot that grows up
+        stands over the slot that its `after` names, and each line of that
+        slot moves it up.
         """
         y = slot.y
         named = {each.name: each for each in self.slots}
         found = slot
+        way = -1 if slot.grow == "up" else 1
         while found.after is not None:
             above = found.after
-            y += lines.get(above, 0) * (style.types[FONTS[above]].size + style.text_gap)
+            y += way * lines.get(above, 0) * (style.types[FONTS[above]].size + style.text_gap)
             found = named[above]
         return y
 
@@ -298,6 +340,13 @@ def entry(name: str, symbol_set: SymbolSet = "ansi") -> Entry:
     return SYMBOLS[symbol_set].get(name, _BOX)
 
 
+def stubs(name: str, lines: int, style: Style) -> frozenset[StubName]:
+    """Return the stubs that symbol *name* on *lines* lines has a pin for: "earth", "return", both or none."""
+    found = symbol(name, lines, style=style)
+    names: tuple[StubName, ...] = ("earth", "return")
+    return frozenset(pin for pin in names if found.stub(pin) is not None)
+
+
 def boxed(name: str, style: Style) -> bool:
     """Say whether the set that *style* names draws symbol *name* as a box, with each pin's name inside."""
     return symbol(name, style=style).names == "inside"
@@ -319,7 +368,7 @@ def ref_mark(x: float, y: float, nc: bool, style: Style = STYLE) -> list[Shape]:
     c = x + k.ref_lead + k.ref_half_gap
     small = replace(k, slash_reach=k.ref_slash_reach)
     shapes = _leads(y, ref_mark_width(style), c - x - k.ref_half_gap, c - x + k.ref_half_gap)
-    shapes = [_move(shape, x, 0) for shape in shapes]
+    shapes = [move(shape, x, 0) for shape in shapes]
     return shapes + _plates(c, y, k.ref_half_gap, k.ref_half_height, nc, small)
 
 
@@ -339,6 +388,43 @@ def earth_mark(x: float, y: float, style: Style = STYLE, dx: int = 0, dy: int = 
     return shapes
 
 
+def _stub_end(pin: Pin, style: Style) -> tuple[float, float]:
+    """Return where the stub that leaves *pin* ends: `Style.earth_stub` from the pin, away from the symbol."""
+    dx, dy = _WAY[pin.side]
+    return pin.x + dx * style.earth_stub, pin.y + dy * style.earth_stub
+
+
+def stub_mark(pin: Pin, style: Style = STYLE) -> list[Shape]:
+    """Return the stub that leaves *pin*, and the earth mark at its end when the pin is "earth"."""
+    dx, dy = _WAY[pin.side]
+    ex, ey = _stub_end(pin, style)
+    shapes: list[Shape] = [Line(pin.x, pin.y, ex, ey, "line")]
+    if pin.name == "earth":
+        shapes += earth_mark(ex, ey, style, dx, dy)
+    return shapes
+
+
+def _stub_slots(pin: Pin, style: Style) -> tuple[Slot, Slot]:
+    """Return the two slots beside the stub that leaves *pin*, on a level path or an upright one.
+
+    The first holds the names of the pins that the stub draws. On a level
+    path it stands left of the stub, under the pin. On an upright path it
+    stands over the stub. The second holds a text beside an earth mark at
+    the end of the stub: right of the mark on a level path, and past it on
+    an upright path.
+    """
+    reach, half = style.earth_extent
+    pin_size, rail = style.types["pin"].size, style.types["rail"].size
+    ex, ey = _stub_end(pin, style)
+    if pin.side == "bottom":
+        names = Slot("pin", pin.x - style.line_clear, pin.y + pin_size + style.pin_gap, "end")
+        mark = Slot("rail", ex + half + style.label_gap, ey + reach / 2 + rail / 3, "start")
+    else:
+        names = Slot("pin", pin.x + style.pin_gap, pin.y - style.pin_gap, "start")
+        mark = Slot("rail", ex + reach + style.label_gap, ey + rail / 3, "start")
+    return replace(names, pin=pin.name), mark
+
+
 def place(sym: Symbol, x: float, y: float, style: Style = STYLE) -> Symbol:
     """Return *sym* moved so that pin "in" of line 0 is at (x, y).
 
@@ -349,7 +435,7 @@ def place(sym: Symbol, x: float, y: float, style: Style = STYLE) -> Symbol:
     on = style.on_grid
     return replace(
         sym,
-        shapes=tuple(_move(shape, x, y) for shape in sym.shapes),
+        shapes=tuple(move(shape, x, y) for shape in sym.shapes),
         box=Box(sym.box.x + x, sym.box.y + y, sym.box.w, sym.box.h),
         pins=tuple(replace(p, x=on(p.x + x), y=on(p.y + y)) for p in sym.pins),
         slots=tuple(s.moved(x, y) for s in sym.slots),
@@ -358,7 +444,7 @@ def place(sym: Symbol, x: float, y: float, style: Style = STYLE) -> Symbol:
     )
 
 
-def _move(shape: Shape, dx: float, dy: float) -> Shape:
+def move(shape: Shape, dx: float, dy: float) -> Shape:
     """Return *shape* moved by (dx, dy)."""
     match shape:
         case Line():
@@ -371,6 +457,163 @@ def _move(shape: Shape, dx: float, dy: float) -> Shape:
             return replace(shape, cx=shape.cx + dx, cy=shape.cy + dy)
         case Rect() | Text():
             return replace(shape, x=shape.x + dx, y=shape.y + dy)
+
+
+# ── Names ──────────────────────────────────────────────────────────────
+
+Mark = Literal["name", "arrow", "return"]
+"""What stands at a name: nothing, an arrow for a line that goes on to another sheet, or a terminal for a Return pin."""
+
+_ACROSS: dict[Side, Side] = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
+_WAY: dict[Side, tuple[int, int]] = {
+    "left": (-1, 0),
+    "right": (1, 0),
+    "top": (0, -1),
+    "bottom": (0, 1),
+}
+
+
+def _name_side(sides: frozenset[Side]) -> Side:
+    """Return the side of a name's line that its text stands on.
+
+    The text stands over a line that leaves down, over a level line that
+    passes through and over a name with no line. It stands right of a line
+    that comes from the left, and left of a line that leaves to the right
+    or passes through upright. It stands under a line that comes from
+    above.
+    """
+    if "top" not in sides and ("bottom" in sides or {"left", "right"} <= sides or not sides):
+        return "top"
+    for side in ("right", "left"):
+        if side not in sides and _ACROSS[side] in sides:
+            return side
+    if "left" not in sides:
+        return "left"
+    return "bottom" if "bottom" not in sides else "top"
+
+
+@cache
+def name_mark(
+    sides: frozenset[Side],
+    offsets: tuple[tuple[float, float], ...] = ((0.0, 0.0),),
+    mark: Mark = "name",
+    style: Style = STYLE,
+) -> Symbol:
+    """Return what the grid draws at a name: an arrow or a terminal on each line, a bracket, and the slots of the text.
+
+    A name has no symbol in a set. *offsets* holds where each line of the
+    name ends, from the end of line 0 at (0, 0). *sides* holds each side
+    on which a line leaves those places. Pin "in" of each line is at its
+    place.
+
+    Slot "rail" holds the name and slot "refs" its references. They stand
+    on the side that `_name_side()` picks, clear of every line. The
+    references follow the name. Over a line, the name stands over the
+    references, so that it grows away from the line.
+
+    A name of several lines has a bracket between its lines and its
+    text, when the lines stand side by side along the text's side. With
+    *mark* "arrow", each line has an arrow along it that points the way
+    the current runs, which is to the right or down the page. With
+    "return", each line has a terminal.
+    """
+    side = _name_side(sides)
+    dx, dy = _WAY[side]
+    a, gap = style.arrow, style.label_gap
+    shapes: list[Shape] = []
+    # How far the marks reach from the ends of the lines towards the text.
+    reach = 0.0
+    # An arrow lies along its line, and points the way the current runs: to the right, or
+    # down the page. It starts at the end of a line that comes from the left or from above,
+    # and it ends there otherwise. `slide` moves the text beside an arrow that lies along
+    # the text's edge to the middle of the arrow.
+    ax, ay = (1, 0) if sides & {"left", "right"} else (0, 1)
+    out = ("left" if ax else "top") in sides
+    slide = (0.0, 0.0)
+    for x, y in offsets:
+        if mark == "arrow":
+            base = (x, y) if out else (x - ax * 2 * a, y - ay * 2 * a)
+            tip = (base[0] + ax * 2 * a, base[1] + ay * 2 * a)
+            shapes.append(
+                Polygon(
+                    (
+                        (base[0] - ay * a, base[1] - ax * a),
+                        (base[0] + ay * a, base[1] + ax * a),
+                        tip,
+                    ),
+                    "line",
+                    fill=True,
+                )
+            )
+            if (ax, ay) in ((dx, dy), (-dx, -dy)):
+                reach = 2 * a
+            else:
+                reach = a
+                way = a if out else -a
+                slide = (ax * way, ay * way)
+        elif mark == "return":
+            r = style.sizes.terminal_radius
+            shapes.append(Circle(x + dx * r, y + dy * r, r))
+            reach = 2 * r
+    xs, ys = [x for x, _ in offsets], [y for _, y in offsets]
+    level = side in ("top", "bottom")
+    spread = (max(xs) - min(xs)) if level else (max(ys) - min(ys))
+    if len(offsets) > 1 and spread > 0:
+        # A bracket across the lines, with a tick back towards each end of it.
+        reach += gap
+        tick = style.text_gap
+        if level:
+            at = (min(ys) if side == "top" else max(ys)) + dy * reach
+            shapes.append(
+                Polyline(
+                    (
+                        (min(xs), at - dy * tick),
+                        (min(xs), at),
+                        (max(xs), at),
+                        (max(xs), at - dy * tick),
+                    ),
+                    "symbol",
+                )
+            )
+        else:
+            at = (min(xs) if side == "left" else max(xs)) + dx * reach
+            shapes.append(
+                Polyline(
+                    (
+                        (at - dx * tick, min(ys)),
+                        (at, min(ys)),
+                        (at, max(ys)),
+                        (at - dx * tick, max(ys)),
+                    ),
+                    "symbol",
+                )
+            )
+    rail, xref = style.types["rail"].size, style.types["xref"].size
+    cx, cy = (min(xs) + max(xs)) / 2 + slide[0], (min(ys) + max(ys)) / 2 + slide[1]
+    slots: list[Slot]
+    match side:
+        case "top":
+            y = min(ys) - reach - gap
+            slots = [
+                Slot("refs", cx, y, "middle", grow="up"),
+                Slot("rail", cx, y, "middle", grow="up", after="refs"),
+            ]
+        case "bottom":
+            y = max(ys) + reach + gap
+            slots = [
+                Slot("rail", cx, y + rail, "middle"),
+                Slot("refs", cx, y + xref, "middle", after="rail"),
+            ]
+        case "left" | "right":
+            x = (min(xs) - reach - gap) if side == "left" else (max(xs) + reach + gap)
+            anchor: Anchor = "end" if side == "left" else "start"
+            slots = [
+                Slot("rail", x, cy + rail / 3, anchor),
+                Slot("refs", x, cy + rail / 3 + style.text_gap + xref, anchor, after="rail"),
+            ]
+    pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
+    drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
+    return Symbol(tuple(shapes), ink(list(drawn), style), 0.0, pins, tuple(slots))
 
 
 # ── Upright ────────────────────────────────────────────────────────────
@@ -397,7 +640,11 @@ def _upright(sym: Symbol, style: Style) -> Symbol:
             # The name of the return stands right of the end of the stub.
             x, y = lead.x2 + style.earth_stub + style.label_gap, lead.y2
             name = Slot("rail", x, y + style.types["rail"].size / 3, "start")
-        return Stub(lead, stack["description"], stack["refs"], name)
+        pin = next(p for p in pins if p.name == ("return" if named else "earth"))
+        beside, mark = _stub_slots(pin, style)
+        return Stub(
+            lead, stack["description"], stack["refs"], name, beside, None if named else mark
+        )
 
     return replace(
         sym,
@@ -547,7 +794,7 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
     return shapes, cy
 
 
-def _ink(shapes: list[Shape], style: Style) -> Box:
+def ink(shapes: list[Shape], style: Style) -> Box:
     """Return the box of the ink of *shapes*."""
     xs: list[float] = []
     ys: list[float] = []
@@ -678,7 +925,7 @@ def _finish(
     shapes: list[Shape], w: float, pins: list[Pin], style: Style, names: Names = "outside"
 ) -> Symbol:
     """Return a level symbol, with the box of its ink and its slots worked out from *shapes* and *pins*."""
-    box = _ink(shapes, style)
+    box = ink(shapes, style)
     slots = _level_slots(box, w, pins, style, names)
     return Symbol(tuple(shapes), box, w, tuple(pins), tuple(slots), names=names)
 
@@ -762,9 +1009,9 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
         size = style.types["description"].size
         beside = Slot("description", c + r + style.label_gap, cy + size / 3, "start")
         # The references go under the earth mark at the end of the stub.
-        mark = earth.y + style.earth_stub + 2 * style.earth_step
+        mark = earth.y + style.earth_stub + style.earth_extent[0]
         under = Slot("refs", c, mark + style.text_gap + style.types["xref"].size, "middle")
-        stub = Stub(Line(c, cy + r, c, earth.y), beside, under)
+        stub = Stub(Line(c, cy + r, c, earth.y), beside, under, None, *_stub_slots(earth, style))
         return replace(found, pins=(*found.pins, earth), earth=stub)
 
     return draw
@@ -835,6 +1082,7 @@ def _returned(draw: Draw, bottom: Callable[[SymbolSizes], float]) -> Draw:
             Slot("description", c, below, "middle"),
             Slot("refs", c, below, "middle", after="description"),
             Slot("rail", c, name, "middle"),
+            _stub_slots(pin, style)[0],
         )
         return replace(found, pins=(*found.pins, pin), ret=stub)
 

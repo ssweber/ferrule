@@ -46,6 +46,7 @@ from ferrule.grid.cells import BACK, NAME_KINDS, SIDES, STEP, GlyphKind, Grid, c
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
 from ferrule.layout import SheetPlan, layout
+from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
@@ -259,6 +260,11 @@ SHAPES = {
     **SHORTS,
     **FOUND,
 }
+
+
+def carries(name: str, lines: int) -> frozenset[str]:
+    """Return the stubs that the symbol of the default style has a pin for."""
+    return symbols.stubs(name, lines, STYLE)
 
 
 def _one(rows: str) -> tuple[BuiltProject, Grid]:
@@ -793,17 +799,6 @@ def _drawn_sets(built: BuiltProject, plan: SheetPlan) -> set[frozenset[str]]:
     return {frozenset(pins) for pins in held.values()}
 
 
-# The pins that the grid of a Tumbler sheet draws and today's layout does not, with the cause.
-ONLY_IN_THE_GRID = {
-    8: (
-        {"MTR2:E"},
-        "The grid hangs the earth stub of MTR2 under its thermal switch. Today's layout draws "
-        "an earth stub only under a symbol that has a place for an earth pin, and the contact "
-        "has none. `ferrule.grid.compose` does not read symbols, so it cannot tell.",
-    ),
-}
-
-
 def test_each_sheet_of_tumbler_joins_the_pins_that_the_layout_of_today_joins(tumbler) -> None:
     placements = layout(tumbler)
     for sheet in ladders(tumbler):
@@ -812,12 +807,19 @@ def test_each_sheet_of_tumbler_joins_the_pins_that_the_layout_of_today_joins(tum
         today = {pins for plan in plans for pins in _drawn_sets(tumbler, plan)}
         found = {
             frozenset(port.pin for port in net.ports if port.pin)
-            for net in nets(grid(tumbler, sheet))
+            for net in nets(grid(tumbler, sheet, carries))
         } - {frozenset()}
-        extra = ONLY_IN_THE_GRID.get(sheet.number, (set(), ""))[0]
-        assert set().union(*found) - set().union(*today) == extra, sheet.number
-        assert not set().union(*today) - set().union(*found), sheet.number
-        assert {pins - extra for pins in found} - {frozenset()} == today, sheet.number
+        assert found == today, sheet.number
+
+
+def test_a_grid_that_is_told_nothing_of_the_symbols_hangs_a_stub_under_any_part(tumbler) -> None:
+    sheet = next(s for s in tumbler.sheets if s.number == 8)
+    found = grid(tumbler, sheet)
+    assert [(found.glyphs[s.glyph].text, s.name) for s in found.stubs] == [("MTR2", "earth")]
+    assert check(found, tumbler, sheet) == []
+    told = grid(tumbler, sheet, carries)
+    assert told.stubs == ()
+    assert check(told, tumbler, sheet) == []
 
 
 # ── Composed drawings ─────────────────────────────────────────────────

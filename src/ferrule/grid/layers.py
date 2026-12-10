@@ -1,0 +1,221 @@
+"""The layers of a ladder page: what each glyph of a grid prints, as entries on named anchors.
+
+A page is its grid and its layers. The grid says what connects. A layer is
+a list of entries (`Entry`). An entry states a text, or a mark, and the anchor that
+it hangs on. It states no place. `ferrule.grid.place` finds each anchor
+after it has sized the grid, so one list serves a level page and an
+upright one.
+
+The anchors:
+
+- `AtSlot`: a named text slot of a glyph's symbol, such as "tag" or the
+  name of pin "in" of line 0. `ferrule.symbols` states the slots.
+- `AtPort`: a pin of a glyph's symbol, such as "earth".
+- `AtLead`: the stretch of line into one line of a glyph.
+- `AtCell`: the middle of a cell.
+- `AtRoom`: the band between a track and the next track.
+- `AtEnd`: the band past the last column, beside a track.
+
+The layers:
+
+- "labels": the tag, the rating and the description of a part, and the
+  words of a name.
+- "pins": the name of each pin, and the strip and the screw of a
+  terminal.
+- "numbers": the wire number over the line into a glyph.
+- "references": the cross-references under a part. `layers()` returns
+  none, because a reference names a place on a page, and no page of the
+  grid has zones yet.
+- "stubs": the stub from an earth pin to an earth mark or from a Return
+  pin to the name of its point, with the names of the stub's pins.
+- "links": a dashed line between two cells. `layers()` returns none.
+
+`layers(grid, built, style)` returns the entries that the glyphs and the
+stubs of a grid print. It reads the style only for the symbol set, which
+says whether a part is drawn as a box.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from ferrule import symbols
+from ferrule.built import BuiltProject
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.screws import Screws
+from ferrule.style import Style
+from ferrule.under import PRINTED, Under
+
+Layer = Literal["labels", "pins", "numbers", "references", "stubs", "links"]
+RefMark = Literal["no", "nc", "figure"]
+
+
+@dataclass(frozen=True)
+class AtSlot:
+    """Slot *name* of the symbol of glyph *glyph*. A "pin" slot is the one of pin *pin* on line *line*."""
+
+    glyph: int
+    name: symbols.SlotName
+    pin: symbols.PinName | None = None
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class AtPort:
+    """Pin *pin* of line *line* of the symbol of glyph *glyph*, where a line meets the symbol."""
+
+    glyph: int
+    pin: symbols.StubName
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class AtLead:
+    """The stretch of line into line *line* of glyph *glyph*, from the start of its column."""
+
+    glyph: int
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class AtCell:
+    """The middle of the cell at (*track*, *column*)."""
+
+    track: int
+    column: int
+
+
+@dataclass(frozen=True)
+class AtRoom:
+    """The band between track *track* and the next track."""
+
+    track: int
+
+
+@dataclass(frozen=True)
+class AtEnd:
+    """The band past the last column of the grid, beside track *track*."""
+
+    track: int
+
+
+Anchor = AtSlot | AtPort | AtLead | AtCell | AtRoom | AtEnd
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One thing that a layer puts on the page, at anchor `at`.
+
+    `text` is one text. Placement breaks it into lines when `wrap` is
+    True and the text is too long for its place. Two entries at one slot
+    print one under the other, in the order of the list.
+
+    `mark` is the small symbol before a reference: a contact that is
+    normally open ("no") or closed ("nc"), or the box of a figure. `stub`
+    is the index in `Grid.stubs` of the stub that an entry of layer "stubs"
+    draws at a port. `to` is the second anchor of a link.
+    """
+
+    layer: Layer
+    at: Anchor
+    text: str = ""
+    wrap: bool = False
+    mark: RefMark | None = None
+    stub: int | None = None
+    to: Anchor | None = None
+
+
+def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
+    """Return the entries of the labels, pins, numbers and stubs of *grid*."""
+    under = Under(built, style)
+    found: list[Entry] = []
+    for index, glyph in enumerate(grid.glyphs):
+        cells = [grid.cells[at] for at in cells_of(glyph)]
+        if glyph.kind in NAME_KINDS:
+            # A line into a name has its number over it. A name of one line prints the
+            # number after its words too, such as "CALL_HEAT 15", when it is an arrow or
+            # no line runs into it.
+            into = ["W" in cell.sides for cell in cells]
+            alone = len(cells) == 1 and (glyph.kind == "arrow" or not into[0])
+            number = cells[0].number if alone else None
+            text = " ".join(t for t in (glyph.text, number) if t)
+            found.append(Entry("labels", AtSlot(index, "rail"), text))
+        else:
+            into = [True] * len(cells)
+            found += _part(index, glyph, under, style)
+        for line, cell in enumerate(cells):
+            if cell.number and into[line]:
+                found.append(Entry("numbers", AtLead(index, line), cell.number))
+    found += _stubs(grid, built)
+    return tuple(found)
+
+
+def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
+    """Return what a part, a terminal or a core prints.
+
+    A symbol that prints a marking, such as a terminal, prints its strip
+    and its screw. A box whose pins have one
+    name prints its tag and that name as one text, such as "PLC1:X1". A
+    box prints one name in the middle of a line whose two pins have one
+    name. Any other symbol prints its tag, the name of each pin, and its
+    rating and its description when the symbol prints a description.
+    """
+    assert glyph.symbol is not None
+    names = symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style).names
+    if "screw" in PRINTED[names]:
+        screws = ", ".join(w for w, _ in glyph.pins if w)
+        return [
+            Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text),
+            Entry("pins", AtSlot(index, "screw"), screws),
+        ]
+    box = names == "inside"
+    named = {name for line in glyph.pins for name in line if name}
+    if box and len(named) == 1:
+        return [Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}")]
+    found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
+    for line, (first, last) in enumerate(glyph.pins):
+        if first is None:
+            continue
+        if box and last in (None, first):
+            found.append(Entry("pins", AtSlot(index, "pin", None, line), first))
+            continue
+        found.append(Entry("pins", AtSlot(index, "pin", "in", line), first))
+        if last is not None and last != first:
+            found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
+    if "description" in PRINTED[names] and glyph.device is not None:
+        rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
+        if rating:
+            found.append(Entry("labels", AtSlot(index, "description"), rating))
+        if glyph.description:
+            found.append(
+                Entry("labels", AtSlot(index, "description"), glyph.description, wrap=True)
+            )
+    return found
+
+
+def _stubs(grid: Grid, built: BuiltProject) -> list[Entry]:
+    """Return the entries of each stub: the stub at its port, the names of its pins, and its name.
+
+    A return stub ends at the name of its point, with each screw that its
+    wires land on before it, such as "TB-2 / 0V". An earth stub ends at an
+    earth mark. The mark has the name of its rail beside it only when the
+    project has several earth rails.
+    """
+    screws = Screws(built)
+    points = {p.id: p.name for p in built.points}
+    earths = [rail.name for rail in built.rails if rail.earth]
+    found: list[Entry] = []
+    for index, stub in enumerate(grid.stubs):
+        found.append(Entry("stubs", AtPort(stub.glyph, stub.name), stub=index))
+        pins = ", ".join(p.pin.partition(":")[2] for p in stub.pins if p.pin)
+        found.append(Entry("pins", AtSlot(stub.glyph, "pin", stub.name), pins))
+        if stub.name == "earth":
+            text = ", ".join(stub.to.names) if len(earths) > 1 else ""
+        else:
+            lands = ", ".join(screws.text(s) or s for s in stub.to.names)
+            name = points.get(stub.to.point or "") or stub.to.point or ""
+            text = f"{lands} / {name}" if lands and name else lands or name
+        if text:
+            found.append(Entry("stubs", AtSlot(stub.glyph, "rail"), text))
+    return found
