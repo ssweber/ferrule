@@ -33,7 +33,10 @@ def test_the_page_draws_each_variant_that_the_rule_tests_check(
 ) -> None:
     cells = specimen.draw()
     names = {cell.name for cell in cells}
-    for name, lines, nc in variants():
+    for symbol_set, name, lines, nc in variants():
+        if symbol_set != "ansi":
+            # The page draws the ANSI set.
+            continue
         # Symbols that share an entry share a row, and its cells take the first name.
         first = min(n for n in ANSI if ANSI[n] is ANSI[name])
         drawn = f"{first}-{lines}" + ("-nc" if nc else "")

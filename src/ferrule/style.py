@@ -18,7 +18,7 @@ from typing import Literal
 
 from ferrule.scene import Font, Stroke
 
-SymbolSet = Literal["ansi"]
+SymbolSet = Literal["ansi", "iec"]
 """The name of each set of symbols that `ferrule.symbols.SYMBOLS` lists."""
 
 
@@ -174,6 +174,37 @@ class SymbolSizes:
     # A thermocouple: a junction dot, with a lead from it to each line.
     junction_inset: float = _units(6)
     junction_radius: float = _units(1.5)
+
+    # The IEC set. Its contacts and switches have a blade that leans off the line, between
+    # the same two places as the posts of an ANSI switch (`post`). The free end of the blade
+    # of a normally open contact stands `blade_tilt` off the line. A normally closed contact
+    # has a hook as long as `blade_tilt` at the end of its fixed lead, and its blade reaches
+    # `blade_over` past the hook.
+    blade_tilt: float = _units(6)
+    blade_over: float = _units(1.5)
+    # The half circle at the fixed end of an IEC power contact, and the cross at the fixed
+    # end of an IEC breaker.
+    contactor_radius: float = _units(2)
+    cross_half: float = _units(2)
+    # An IEC overload: a box with a step in the line through it.
+    thermal_half_width: float = _units(8)
+    thermal_half_height: float = _units(5)
+    thermal_step: float = _units(3)
+    # An IEC proximity switch: a small diamond with two bars in it, on a dashed link from the
+    # middle of the blade. The top of the diamond is `sensor_gap` below the lowest point of
+    # the contact.
+    sensor_gap: float = _units(1.5)
+    sensor_half: float = _units(3)
+    sensor_bar_gap: float = _units(1)
+    sensor_bar_half: float = _units(1.5)
+    # An IEC coil: a box `coil_half_along` from its middle along the line. Across the line,
+    # it is as tall as the ring of an ANSI coil.
+    coil_half_along: float = _units(6)
+    # An IEC transformer: two rings that overlap by `transformer_overlap` along the line. The
+    # rings keep their size on any number of lines, and the lead of each line bends to meet
+    # its ring.
+    transformer_radius: float = _units(7)
+    transformer_overlap: float = _units(5)
 
     # An earth mark: three bars across the end of a stub from an earth pin. The first bar
     # reaches `earth_half` to each side. Each bar after it is `earth_step` further on, and

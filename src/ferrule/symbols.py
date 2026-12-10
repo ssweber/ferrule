@@ -1,8 +1,10 @@
 """The symbols for the parts of a ladder row, drawn as scene shapes.
 
 A part's `symbol=` names its symbol, such as "coil" or "limit_switch". The
-symbols of the ANSI set were drawn for ferrule in the usual ANSI form. None
-is copied from another symbol library.
+symbols of the ANSI set were drawn for ferrule in the usual ANSI form, and
+those of the IEC set in the form of IEC 60617. None is copied from another
+symbol library. docs/symbols.md lists the drawings that each IEC symbol
+looks like.
 
 `symbol(name, lines, nc)` returns a `Symbol` in its own coordinates, on a
 level path. Pin "in" of line 0 is at (0, 0), and line i runs at y = i *
@@ -22,13 +24,16 @@ terminal "strip" and "screw". A level symbol and an upright symbol state
 their slots by different rules (`_level_slots` and `_upright_slots`). Both
 have the same slot names.
 
-`SYMBOLS[set][name]` is the `Entry` of each symbol of each set. The one set
-is "ansi". Both levels are read-only, so a symbol that `symbol()` drew
-and cached always matches its entry. `Style.symbol_set` names the set that a sheet draws. Some
-symbols, such as a contact, repeat a pole on each line, with a dashed link
-between the poles of one device. Others, such as a motor, span all the
-lines. Every set lists the symbol "box". A name that the set does not list
-is drawn as that symbol. `boxed()` says whether a set draws a name as a box.
+`SYMBOLS[set][name]` is the `Entry` of each symbol of each set. The sets
+are "ansi" and "iec". Where IEC 60617 draws a symbol as the ANSI set
+does, the IEC set lists the ANSI entry. Both levels of `SYMBOLS` are
+read-only, so a symbol that `symbol()` drew and cached always matches its
+entry. `Style.symbol_set` names the set that a sheet draws with.
+
+Some symbols, such as a contact, repeat a pole on each line, with a dashed
+link between the poles of one device. Others, such as a motor, span all
+the lines. Every set lists the symbol "box". A name that the set does not
+list is drawn as a box. `boxed()` says whether a set draws a name as a box.
 
 The symbols are built from a small kit of pieces that several symbols share:
 the leads, the posts of a switch or a breaker, a contact's plates and the
@@ -51,6 +56,7 @@ from functools import cache
 from types import MappingProxyType
 from typing import Literal
 
+from ferrule import fonts
 from ferrule.scene import (
     Anchor,
     Arc,
@@ -796,7 +802,10 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
 
 
 def ink(shapes: list[Shape], style: Style) -> Box:
-    """Return the box of the ink of *shapes*."""
+    """Return the box of the ink of *shapes*.
+
+    A text counts as its box in the drawing's font (`fonts.text_box`).
+    """
     xs: list[float] = []
     ys: list[float] = []
     for shape in shapes:
@@ -819,8 +828,9 @@ def ink(shapes: list[Shape], style: Style) -> Box:
                 xs += [shape.cx + shape.r * math.cos(math.radians(a)) for a in angles]
                 ys += [shape.cy + shape.r * math.sin(math.radians(a)) for a in angles]
             case Text():
-                xs.append(shape.x)
-                ys += [shape.y - style.types[shape.role].size, shape.y]
+                box = fonts.text_box(shape.x, shape.y, shape.text, shape.role, shape.anchor, style)
+                xs += [box.x, box.x + box.w]
+                ys += [box.y, box.y + box.h]
     return Box(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
 
 
@@ -1061,10 +1071,11 @@ def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     )
 
 
-def _returned(draw: Draw, bottom: Callable[[SymbolSizes], float]) -> Draw:
+def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
     """Return *draw* with pin "return" under the middle of its body, on one line (decisions #175).
 
-    *bottom* returns how far below the line the body ends. The pin is on
+    *bottom* returns how far below the line the body ends, from the sizes
+    and whether the contact is normally closed. The pin is on
     the grid below that. When the pin is used, the return's name goes
     under the end of the stub, and the description and the references
     under the name.
@@ -1074,7 +1085,7 @@ def _returned(draw: Draw, bottom: Callable[[SymbolSizes], float]) -> Draw:
         found = draw(lines, nc, style)
         if lines != 1:
             return found
-        c, low = found.width / 2, bottom(style.sizes)
+        c, low = found.width / 2, bottom(style.sizes, nc)
         pin = Pin("return", 0, c, _snap(low, style), "bottom")
         name = pin.y + style.earth_stub + style.label_gap + style.types["rail"].size
         below = name + style.text_gap + style.types["description"].size
@@ -1128,12 +1139,14 @@ def _overload(y: float, w: float, style: Style) -> list[Shape]:
     return shapes
 
 
-def _terminal(y: float, w: float, style: Style) -> list[Shape]:
-    """Return a terminal, a circle with a slash."""
+def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shape]:
+    """Return a terminal: a circle, with a slash when *slash* is True."""
     r = style.sizes.terminal_radius
     c = w / 2
     d = r / math.sqrt(2)
-    shapes: list[Shape] = [Circle(c, y, r), Line(c - d, y + d, c + d, y - d)]
+    shapes: list[Shape] = [Circle(c, y, r)]
+    if slash:
+        shapes.append(Line(c - d, y + d, c + d, y - d))
     if c > r:
         # The grid made the terminal wider than its circle.
         shapes += _leads(y, w, c - r, c + r)
@@ -1225,6 +1238,196 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
     return shapes
 
 
+# ── The IEC pieces ─────────────────────────────────────────────────────
+#
+# The IEC set draws a switching contact as a blade that leans off the line, in the form
+# of IEC 60617. Each drawing below follows the look of the QElectroTech element library
+# and of the OpenECraft pump starter (docs/symbols.md lists the source of each). Every
+# size comes from `SymbolSizes`, and the blade spans the same width as the posts of an
+# ANSI switch.
+
+
+def _blade_low(nc: bool, k: SymbolSizes) -> float:
+    """Return how far below the line an IEC contact reaches.
+
+    Only the blade of a normally closed contact reaches below the line.
+    """
+    span = 2 * k.post
+    return k.blade_tilt * (span + k.blade_over) / span if nc else 0
+
+
+def _lean(
+    y: float, w: float, nc: bool, k: SymbolSizes
+) -> tuple[list[Shape], tuple[float, float], tuple[float, float]]:
+    """Return an IEC contact on the line at y, with the middle and the free end of its blade.
+
+    The middle of the blade is where it crosses the middle of the width.
+    The fixed lead ends `post` left of the middle, and the blade leaves
+    the moving lead `post` right of it. A normally open blade leans up and
+    ends `blade_tilt` above the end of the fixed lead. A normally closed
+    contact has a hook down from the end of the fixed lead, and its blade
+    leans down across the end of the hook and ends `blade_over` past it.
+    """
+    c = w / 2
+    fixed, moving = c - k.post, c + k.post
+    shapes = _leads(y, w, fixed, moving)
+    if nc:
+        shapes.append(Line(fixed, y, fixed, y + k.blade_tilt))
+        tip = (fixed - k.blade_over, y + _blade_low(nc, k))
+    else:
+        tip = (fixed, y - k.blade_tilt)
+    shapes.append(Line(moving, y, *tip))
+    t = (moving - c) / (moving - tip[0])
+    return shapes, (c, y + t * (tip[1] - y)), tip
+
+
+def _iec_contact(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    return _lean(y, w, nc, style.sizes)[0]
+
+
+def _iec_power(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC contact with the half circle of a contactor's main contact at its fixed end."""
+    k = style.sizes
+    r = k.contactor_radius
+    fixed = w / 2 - k.post
+    return _iec_contact(y, w, nc, style) + [Arc(fixed - r, y, r, 180, 360)]
+
+
+def _iec_breaker(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC contact with a cross at its fixed end."""
+    k = style.sizes
+    a = k.cross_half
+    fixed = w / 2 - k.post
+    return _iec_contact(y, w, False, style) + [
+        Line(fixed - a, y - a, fixed + a, y + a),
+        Line(fixed - a, y + a, fixed + a, y - a),
+    ]
+
+
+def _iec_limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC contact with a flag on its blade, between the middle of the blade and its free end.
+
+    The flag points away from the line, `wedge_height` past the free end.
+    """
+    k = style.sizes
+    shapes, (mx, my), (tx, ty) = _lean(y, w, nc, k)
+    way = 1 if nc else -1
+    return shapes + [Polygon(((mx, my), (tx, ty), (mx, ty + way * k.wedge_height)))]
+
+
+def _iec_temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC contact with the mark θ over the middle of its fixed lead, on the side of its blade.
+
+    The box of the mark stands `text_gap` off the line.
+    """
+    gap = style.text_gap
+    mark = fonts.text_box(0, 0, "θ", "mark", "middle", style)
+    base = y + gap - mark.y if nc else y - gap - (mark.y + mark.h)
+    fixed = w / 2 - style.sizes.post
+    return _iec_contact(y, w, nc, style) + [Text(fixed / 2, base, "θ", "mark", "middle")]
+
+
+def _iec_temp_switch(lines: int, nc: bool, style: Style) -> Symbol:
+    """Return an IEC temperature switch, wide enough for the mark θ on its fixed lead.
+
+    The fixed lead is as long as the mark is wide, and `text_gap` longer.
+    The grid rounds the width up.
+    """
+    room = style.sizes.post + fonts.text_width("θ", "mark", style) + style.text_gap
+    return _poles(lambda y, w, st: _iec_temp(y, w, nc, st), width=lambda k: 2 * room)(
+        lines, nc, style
+    )
+
+
+def _sensor_top(nc: bool, k: SymbolSizes) -> float:
+    """Return how far below the line the diamond of an IEC proximity switch starts."""
+    return _blade_low(nc, k) + k.sensor_gap
+
+
+def _iec_prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC contact with a dashed link from its blade down to a diamond with two bars in it."""
+    k = style.sizes
+    shapes, (mx, my), _ = _lean(y, w, nc, k)
+    c, d = w / 2, k.sensor_half
+    cy = y + _sensor_top(nc, k) + d
+    g, b = k.sensor_bar_gap, k.sensor_bar_half
+    return shapes + [
+        Line(mx, my, mx, cy - d, "link"),
+        Polygon(((c, cy - d), (c + d, cy), (c, cy + d), (c - d, cy))),
+        Line(c - b, cy - g, c + b, cy - g),
+        Line(c - b, cy + g, c + b, cy + g),
+    ]
+
+
+def _iec_overload(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC thermal overload: a box, with a step in the line through it."""
+    k = style.sizes
+    c, hw, hh, s = w / 2, k.thermal_half_width, k.thermal_half_height, k.thermal_step
+    step = ((c - hw, y), (c - s, y), (c - s, y - s), (c + s, y - s), (c + s, y), (c + hw, y))
+    return _leads(y, w, c - hw, c + hw) + [
+        Rect(c - hw, y - hh, 2 * hw, 2 * hh),
+        Polyline(step, "symbol"),
+    ]
+
+
+def _iec_terminal(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC terminal, a circle."""
+    return _terminal(y, w, style, slash=False)
+
+
+def _iec_coil(lines: int, nc: bool, style: Style) -> Symbol:
+    """Return an IEC coil: a box across the lines, with a lead from each line to each side.
+
+    Across the lines, the box is as tall as the ring of an ANSI coil on as
+    many lines.
+    """
+    k = style.sizes
+    ys = _ys(lines, style)
+    half = max(k.coil_radius, (ys[-1] - ys[0]) / 2 + k.round_margin)
+    a = k.coil_half_along
+    w = _snap(max(k.width, 2 * (a + k.round_pad)), style)
+    c, cy = w / 2, (ys[0] + ys[-1]) / 2
+    shapes: list[Shape] = []
+    for y in ys:
+        shapes += _leads(y, w, c - a, c + a)
+    shapes.append(Rect(c - a, cy - half, 2 * a, 2 * half))
+    return _finish(shapes, w, _pins(lines, w, style), style)
+
+
+def _iec_transformer(lines: int, nc: bool, style: Style) -> Symbol:
+    """Return an IEC transformer: two rings that overlap, with a lead from each line to each ring.
+
+    The rings keep their size on any number of lines, so the transformer
+    is as wide as an ANSI one. Each lead runs `round_pad` along its line,
+    then bends to meet its ring. The leads meet each ring at most 60°
+    above or below its middle, in the order of the lines. At 60°, the lead
+    of the first line of four passes well clear of the pin of the second.
+    """
+    k = style.sizes
+    ys = _ys(lines, style)
+    r = k.transformer_radius
+    d = r - k.transformer_overlap / 2
+    w = _snap(max(k.width, 2 * (d + r + k.round_pad)), style)
+    c, cy = w / 2, (ys[0] + ys[-1]) / 2
+    reach = (ys[-1] - ys[0]) / 2
+    fit = min(1, r * math.sin(math.radians(60)) / reach) if reach else 1
+    shapes: list[Shape] = []
+    for y in ys:
+        meet = y if fit == 1 else cy + (y - cy) * fit
+        dx = math.sqrt(r * r - (meet - cy) ** 2)
+        left, right = c - d - dx, c + d + dx
+        if meet == y:
+            shapes += _leads(y, w, left, right)
+            continue
+        pad = k.round_pad
+        shapes += [
+            Polyline(((0, y), (pad, y), (left, meet)), "symbol"),
+            Polyline(((w, y), (w - pad, y), (right, meet)), "symbol"),
+        ]
+    shapes += [Circle(c - d, cy, r), Circle(c + d, cy, r)]
+    return _finish(shapes, w, _pins(lines, w, style), style)
+
+
 # ── The table ──────────────────────────────────────────────────────────
 
 _BOX = Entry(_spans(_rect, names="inside"), per_line=False)
@@ -1242,7 +1445,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
         "prox": Entry(
-            _returned(_poles_nc(_prox), lambda k: k.diamond_half), per_line=True, nc=True
+            _returned(_poles_nc(_prox), lambda k, nc: k.diamond_half), per_line=True, nc=True
         ),
         "fuse": Entry(_poles(_fuse, link=False), per_line=True),
         "breaker": Entry(_poles(_breaker), per_line=True),
@@ -1285,7 +1488,43 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
 )
 """Every symbol of the ANSI set, by the name that a part's `symbol=` gives."""
 
-SYMBOLS: Mapping[SymbolSet, Mapping[str, Entry]] = MappingProxyType({"ansi": ANSI})
+_IEC_CONTACT = Entry(_poles_nc(_iec_contact), per_line=True, nc=True)
+_IEC_COIL = Entry(_iec_coil, per_line=False)
+
+IEC: Mapping[str, Entry] = MappingProxyType(
+    {
+        # The IEC set draws the ANSI drawing of each symbol that it does not list below.
+        # docs/symbols.md says why for each: the drawing is the same in IEC 60617 (a fuse,
+        # a lamp, a motor, a solenoid valve, a horn, a thermocouple and a box), or the ANSI
+        # set draws no mark for it either (a speed switch and an overload's contact).
+        **ANSI,
+        "contact": _IEC_CONTACT,
+        "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
+        "overload_contact": _IEC_CONTACT,
+        "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
+        "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
+        "speed_switch": _IEC_CONTACT,
+        "prox": Entry(
+            _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),
+            per_line=True,
+            nc=True,
+        ),
+        "breaker": Entry(_poles(_iec_breaker), per_line=True),
+        "overload": Entry(_poles(_iec_overload), per_line=True),
+        "terminal": Entry(
+            _poles(
+                _iec_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"
+            ),
+            per_line=True,
+        ),
+        "coil": _IEC_COIL,
+        "relay_coil": _IEC_COIL,
+        "transformer": Entry(_iec_transformer, per_line=False),
+    }
+)
+"""Every symbol of the IEC set, by the name that a part's `symbol=` gives."""
+
+SYMBOLS: Mapping[SymbolSet, Mapping[str, Entry]] = MappingProxyType({"ansi": ANSI, "iec": IEC})
 """Every set of symbols, by its name. `Style.symbol_set` names the set that a sheet draws."""
 
 NAMES = frozenset.intersection(*(frozenset(entries) for entries in SYMBOLS.values()))
