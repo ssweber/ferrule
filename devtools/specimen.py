@@ -2,13 +2,15 @@
 
     uv run python devtools/specimen.py [--ref REF] [--out DIR]
 
-The script draws each symbol with the code in `src/ferrule/symbols.py`, on
-one to four lines, in its normally open form and, when it has one, its
-normally closed form. A symbol with a pin on its bottom is drawn once more
-with the stub that the sheet draws when that pin is used. Each pin is
-marked with a red dot. Each text slot is marked with a blue cross at its
-anchor, and its text names the slot. A grey grid of 0.1 inch sits behind
-each symbol, with pin "in" of line 0 on a grid line.
+The script draws each symbol of the ANSI set with the code in
+`src/ferrule/symbols.py`, on one to four lines, in its normally open form
+and, when it has one, its normally closed form. A symbol with a pin on its
+bottom is drawn once more with the stub that the sheet draws when that pin
+is used. Each of these drawings is made on a level path and again on an
+upright path. Each pin is marked with a red dot. Each text slot is marked
+with a blue cross at its anchor, and its text names the slot. A grey grid
+of 0.1 inch sits behind each symbol, with pin "in" of line 0 on a grid
+line.
 
 The script writes `symbols.svg`, the whole set on one page, and one SVG for
 each drawing in `cells/`. With `--ref`, it also draws the set with the code
@@ -38,11 +40,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "specimen"
 SVG_NS = "http://www.w3.org/2000/svg"
 
-# The size of one drawing, and the place of pin "in" of line 0 in it, in grid units.
+# The size of one drawing, and the place of pin "in" of line 0 in it, in grid units. An
+# upright drawing leaves more room on the left, for the texts that stack there.
 CELL_W, CELL_H = 14, 18
 LEFT, TOP = 4, 5
+UPRIGHT_LEFT, UPRIGHT_TOP = 7, 4
 # The page: a column for each number of lines, normally open then normally closed, then
-# a column for each stub. A row heading over each row of drawings.
+# a column for each stub, on a level path and then on an upright path. A row heading over
+# each row of drawings.
 LINES = (1, 2, 3, 4)
 HEADING = 3
 
@@ -108,30 +113,39 @@ def draw() -> list[Cell]:
     from ferrule.style import STYLE
 
     cells: list[Cell] = []
+    # The code of a commit before the symbol sets has one table, and no upright path.
+    entries: Any = getattr(symbols, "ANSI", None) or symbols.SYMBOLS
+    paths = (False, True) if hasattr(symbols, "ANSI") else (False,)
     # Symbols that share an entry draw the same. They share a row, named after them all.
     rows: dict[int, list[str]] = {}
-    for name in sorted(symbols.SYMBOLS):
-        rows.setdefault(id(symbols.SYMBOLS[name]), []).append(name)
+    for name in sorted(entries):
+        rows.setdefault(id(entries[name]), []).append(name)
     for row, names in enumerate(rows.values()):
-        entry = symbols.SYMBOLS[names[0]]
+        entry = entries[names[0]]
         label = " = ".join(names)
         column = 0
-        for nc in (False, True) if entry.nc else (False,):
-            for lines in LINES:
-                sym = symbols.symbol(names[0], lines, nc)
-                name = f"{names[0]}-{lines}" + ("-nc" if nc else "")
-                caption = f"{lines} line" + ("s" if lines > 1 else "") + (", NC" if nc else "")
-                cells.append(Cell(name, row, column, _cell(sym, caption, label, None, STYLE)))
-                column += 1
-        for stub in ("earth", "ret"):
-            for lines in LINES:
-                sym = symbols.symbol(names[0], lines)
-                if getattr(sym, stub, None) is None:
-                    continue
-                name = f"{names[0]}-{lines}-{stub}"
-                caption = f"{lines} line" + ("s" if lines > 1 else "") + f", {stub} stub"
-                cells.append(Cell(name, row, column, _cell(sym, caption, label, stub, STYLE)))
-                column += 1
+        for upright in paths:
+            up = "-up" if upright else ""
+            way = ", upright" if upright else ""
+            kw = {"upright": True} if upright else {}
+            for nc in (False, True) if entry.nc else (False,):
+                for lines in LINES:
+                    sym = symbols.symbol(names[0], lines, nc, **kw)
+                    name = f"{names[0]}-{lines}" + ("-nc" if nc else "") + up
+                    caption = f"{lines} line" + ("s" if lines > 1 else "") + (", NC" if nc else "")
+                    svg = _cell(sym, caption + way, label, None, STYLE, upright)
+                    cells.append(Cell(name, row, column, svg))
+                    column += 1
+            for stub in ("earth", "ret"):
+                for lines in LINES:
+                    sym = symbols.symbol(names[0], lines, **kw)
+                    if getattr(sym, stub, None) is None:
+                        continue
+                    name = f"{names[0]}-{lines}-{stub}{up}"
+                    caption = f"{lines} line" + ("s" if lines > 1 else "") + f", {stub} stub"
+                    svg = _cell(sym, caption + way, label, stub, STYLE, upright)
+                    cells.append(Cell(name, row, column, svg))
+                    column += 1
     row = len(rows)
     for column, nc in enumerate((False, True)):
         shapes = symbols.ref_mark(0, 0, nc)
@@ -140,33 +154,44 @@ def draw() -> list[Cell]:
     return cells
 
 
-def _cell(sym: Any, caption: str, label: str, stub: str | None, style: Any) -> str:
+def _cell(
+    sym: Any, caption: str, label: str, stub: str | None, style: Any, upright: bool = False
+) -> str:
     """Return the SVG of one symbol, with its slots filled and its pins and anchors marked."""
     from ferrule import symbols
     from ferrule.scene import Group, Line, Text
 
     unit = style.grid
-    placed = symbols.place(sym, LEFT * unit, TOP * unit)
+    left, top = (UPRIGHT_LEFT, UPRIGHT_TOP) if upright else (LEFT, TOP)
+    placed = symbols.place(sym, left * unit, top * unit)
     shapes: list[Any] = list(placed.shapes)
-    slots = list(placed.slots)
     found = getattr(placed, stub) if stub else None
+    if hasattr(placed, "slots_for"):
+        # The sheet moves the texts out of the stub's way, as ladder.py does.
+        slots: list[Any] = list(placed.slots_for(found))
+    else:
+        slots = list(placed.slots)
+        if found is not None:
+            slots = [s for s in slots if _name(s) != "description"] + [found.description]
+            if getattr(found, "name", None) is not None:
+                slots.append(found.name)
     if found is not None:
-        # The sheet moves the description out of the stub's way, as ladder.py does.
-        slots = [s for s in slots if s.role != "description"] + [found.description]
-        if getattr(found, "name", None) is not None:
-            slots.append(found.name)
         shapes.append(found.lead)
     texts: list[Any] = []
     anchors: list[Any] = []
     a = 1.5
-    named = any(s.role == "pin" and s.pin is not None for s in slots)
+    named = any(_name(s) == "pin" and s.pin is not None for s in slots)
+    # A slot of a stack stands under one line of each slot above it.
+    one: dict[Any, int] = {_name(slot): 1 for slot in slots}
     for slot in slots:
+        y = placed.baseline(slot, one, style) if hasattr(placed, "baseline") else slot.y
         text = _slot_text(slot, named)
         if text:
-            texts.append(Text(slot.x, slot.y, text, slot.role, slot.anchor))
+            font = getattr(slot, "font", None) or slot.role
+            texts.append(Text(slot.x, y, text, font, slot.anchor))
         anchors += [
-            Line(slot.x - a, slot.y - a, slot.x + a, slot.y + a),
-            Line(slot.x - a, slot.y + a, slot.x + a, slot.y - a),
+            Line(slot.x - a, y - a, slot.x + a, y + a),
+            Line(slot.x - a, y + a, slot.x + a, y - a),
         ]
     pins = [_pin(pin) for pin in placed.pins]
     items = [
@@ -198,27 +223,36 @@ def _mark(shapes: list[Any], caption: str) -> str:
     return _svg(items, "ref_mark")
 
 
+def _name(slot: Any) -> str:
+    """Return the name of a slot. The code of a commit before the slot names calls it the role."""
+    return getattr(slot, "name", None) or slot.role
+
+
 def _slot_text(slot: Any, named: bool) -> str:
-    """Return the text that names a slot: its role, or for a pin's name, the pin and the line.
+    """Return the text that names a slot: its name, or for a pin's name, the pin and the line.
 
     *named* is True for a symbol with a slot for each pin's name. Its slots
     with no pin are the middles of the lines of a box, and they get no text,
-    so that they do not cover the names of the pins.
+    so that they do not cover the names of the pins. A slot whose text
+    another slot prints, such as the strip of a level terminal, gets none.
     """
-    if slot.role == "pin":
+    if getattr(slot, "into", None) is not None:
+        return ""
+    name = _name(slot)
+    if name == "pin":
         if slot.pin is None:
             return "" if named else "mark"
         return f"{slot.pin}{slot.line}"
-    return {"tag": "TAG", "description": "description", "rail": "RAIL"}.get(slot.role, slot.role)
+    return {"tag": "TAG", "rail": "RAIL"}.get(name, name)
 
 
 def _pin(pin: Any) -> tuple[Any, ...]:
     from ferrule.scene import Circle, Text
 
     dot = Circle(pin.x, pin.y, 1.2, "symbol", fill=True)
-    if pin.side != "bottom":
+    if pin.name in ("in", "out"):
         return (dot,)
-    # A pin on the bottom has no slot for its name, so the mark names it.
+    # Pin "earth" and pin "return" have no slot for their names, so the mark names them.
     return dot, Text(pin.x + 3, pin.y + 2, pin.name, "pin")
 
 

@@ -1,6 +1,6 @@
 """The rules that every ANSI symbol follows, from docs/symbols.md.
 
-Each rule is one test, run over every symbol of `SYMBOLS` on one to four
+Each rule is one test, run over every symbol of the ANSI set on one to four
 lines, in its normally open form and, when it has one, its normally closed
 form. `VARIANTS` lists them. A test that names a few symbols checks one
 symbol's own drawing.
@@ -8,12 +8,14 @@ symbol's own drawing.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable
 from dataclasses import astuple, fields, is_dataclass, replace
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import Any, cast
 
 import pytest
 
@@ -22,8 +24,8 @@ from ferrule import symbols
 from ferrule.fonts import text_box
 from ferrule.layout import layout
 from ferrule.scene import Arc, Circle, Line, Polygon, Polyline, Rect, Shape, Text
-from ferrule.style import STYLE, Pitch, Style, SymbolSizes
-from ferrule.symbols import NAMES, SYMBOLS, Pin, Stub, Symbol
+from ferrule.style import STYLE, Pitch, Style, SymbolSet, SymbolSizes
+from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -37,7 +39,7 @@ def variants() -> list[tuple[str, int, bool]]:
         (name, lines, nc)
         for name in sorted(NAMES)
         for lines in LINES
-        for nc in ((False, True) if SYMBOLS[name].nc else (False,))
+        for nc in ((False, True) if symbols.entry(name).nc else (False,))
     ]
 
 
@@ -84,7 +86,7 @@ def touching(name: str, lines: int, nc: bool) -> bool:
 
 
 def per_line(name: str, lines: int, nc: bool) -> bool:
-    return SYMBOLS[name].per_line
+    return symbols.entry(name).per_line
 
 
 # Each fuse opens alone, and each terminal is a terminal of its own, so no link joins them.
@@ -137,23 +139,24 @@ def touches(shape: Shape, x: float, y: float) -> bool:
             if abs(math.hypot(x - shape.cx, y - shape.cy) - shape.r) >= 1e-6:
                 return False
             angle = math.degrees(math.atan2(y - shape.cy, x - shape.cx)) % 360
-            return any(shape.start <= a <= shape.end for a in (angle, angle + 360))
+            # An end of the arc, computed back from x and y, can miss it by a rounding error.
+            return any(shape.start - 1e-9 <= a <= shape.end + 1e-9 for a in (angle, angle + 360))
         case Text():
             return False
 
 
 def scaled_style(style: Style, s: float) -> Style:
-    """Return *style* with every size multiplied by *s*: the grid unit, each gap and each text size."""
+    """Return *style* with every size multiplied by *s*: the grid unit, each gap and each text size.
 
-    def times(record: Style | SymbolSizes) -> dict[str, float]:
-        return {f.name: getattr(record, f.name) * s for f in fields(record) if f.type == "float"}
-
+    The sizes of the symbols are in grid units, so the unit scales them.
+    """
     return replace(
         style,
-        **times(style),
+        **{f.name: getattr(style, f.name) * s for f in fields(style) if f.type == "float"},
         pitch=replace(style.pitch, unit=style.pitch.unit * s),
-        symbols=replace(style.symbols, **times(style.symbols)),
-        types={role: replace(t, size=t.size * s) for role, t in style.types.items()},
+        types=replace(
+            style.types, **{role: replace(t, size=t.size * s) for role, t in style.types.items()}
+        ),
     )
 
 
@@ -174,28 +177,27 @@ def scaled_shape(shape: Shape, s: float) -> Shape:
 
 
 def scaled_symbol(sym: Symbol, s: float) -> Symbol:
+    def slot(found: Slot) -> Slot:
+        return replace(found, x=found.x * s, y=found.y * s)
+
     def stub(found: Stub | None) -> Stub | None:
         if found is None:
             return None
         lead = scaled_shape(found.lead, s)
         assert isinstance(lead, Line)
-        name = (
-            None
-            if found.name is None
-            else replace(found.name, x=found.name.x * s, y=found.name.y * s)
-        )
-        slot = found.description
-        return Stub(lead, replace(slot, x=slot.x * s, y=slot.y * s), name)
+        name = None if found.name is None else slot(found.name)
+        return Stub(lead, slot(found.description), slot(found.refs), name)
 
     box = sym.box
-    return Symbol(
-        tuple(scaled_shape(shape, s) for shape in sym.shapes),
-        replace(box, x=box.x * s, y=box.y * s, w=box.w * s, h=box.h * s),
-        sym.width * s,
-        tuple(replace(p, x=p.x * s, y=p.y * s) for p in sym.pins),
-        tuple(replace(slot, x=slot.x * s, y=slot.y * s) for slot in sym.slots),
-        stub(sym.earth),
-        stub(sym.ret),
+    return replace(
+        sym,
+        shapes=tuple(scaled_shape(shape, s) for shape in sym.shapes),
+        box=replace(box, x=box.x * s, y=box.y * s, w=box.w * s, h=box.h * s),
+        width=sym.width * s,
+        pins=tuple(replace(p, x=p.x * s, y=p.y * s) for p in sym.pins),
+        slots=tuple(slot(found) for found in sym.slots),
+        earth=stub(sym.earth),
+        ret=stub(sym.ret),
     )
 
 
@@ -331,8 +333,10 @@ def test_the_scaled_style_scales_every_size_that_a_symbol_reads() -> None:
     big = scaled_style(STYLE, 2)
     assert big.grid == 2 * STYLE.grid and big.line_gap == 2 * STYLE.line_gap
     assert big.earth_stub == 2 * STYLE.earth_stub and big.label_gap == 2 * STYLE.label_gap
-    assert big.symbols.width == 2 * STYLE.symbols.width
-    assert big.symbols.zigzag_turns == STYLE.symbols.zigzag_turns
+    # The symbols' sizes are in grid units, so a style with another unit scales the bodies.
+    assert big.symbols == STYLE.symbols
+    assert big.sizes.width == 2 * STYLE.sizes.width
+    assert big.sizes.zigzag_turns == STYLE.sizes.zigzag_turns
     assert big.types["pin"].size == 2 * STYLE.types["pin"].size
     assert isinstance(big.pitch, Pitch) and isinstance(big.symbols, SymbolSizes)
 
@@ -383,7 +387,7 @@ def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_one_link(
         assert rest == []
         return
     (link,) = rest
-    c, reach = symbols.symbol(name, lines, nc).width / 2, STYLE.symbols.link_reach
+    c, reach = symbols.symbol(name, lines, nc).width / 2, STYLE.sizes.link_reach
     expected = Line(c, -reach, c, (lines - 1) * STYLE.line_gap + reach, "link")
     assert same(link, expected)
 
@@ -402,30 +406,39 @@ def test_the_poles_of_a_symbol_do_not_touch(name: str, lines: int, nc: bool) -> 
 
 
 @pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
-def test_the_tag_stands_over_the_ink_and_the_description_under_it_both_centred(
+def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred(
     name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc)
     box = sym.box
-    if name == "terminal":
-        # A terminal has one slot, over it, for its marking.
-        (marking,) = sym.slots
-        assert (marking.role, marking.pin, marking.anchor) == ("pin", None, "middle")
-        assert marking.x == sym.width / 2 and marking.y < box.y
-        return
-    (tag,) = [s for s in sym.slots if s.role == "tag"]
-    assert (tag.x, tag.anchor) == (sym.width / 2, "middle") and tag.y < box.y
-    descriptions = [s for s in sym.slots if s.role == "description"]
-    if SYMBOLS[name].box:
-        assert descriptions == []
-        return
-    (description,) = descriptions
-    assert (description.x, description.anchor) == (sym.width / 2, "middle")
+    (tag,) = [s for s in sym.slots if s.name == "tag"]
+    assert (tag.x, tag.anchor, tag.grow) == (sym.width / 2, "middle", "up") and tag.y < box.y
+    (description,) = [s for s in sym.slots if s.name == "description"]
+    (refs,) = [s for s in sym.slots if s.name == "refs"]
     size = STYLE.types["description"].size
-    assert description.y - size > box.y + box.h
+    for under in (description, refs):
+        assert (under.x, under.anchor) == (sym.width / 2, "middle")
+        assert under.y - size > box.y + box.h
+    # The references follow the lines of the description.
+    assert refs.after == "description"
+    if sym.names != "outside":
+        # A box and a terminal print no description, so their references start under the ink.
+        return
+    assert refs.y == description.y
     for slot in sym.slots:
-        if slot.role == "pin":
+        if slot.name == "pin":
             assert description.y - size > slot.y, slot
+
+
+@pytest.mark.parametrize("lines", LINES)
+def test_a_terminal_prints_its_strip_and_its_screw_as_one_marking_over_it(lines: int) -> None:
+    sym = symbols.symbol("terminal", lines)
+    (screw,) = [s for s in sym.slots if s.name == "screw"]
+    (strip,) = [s for s in sym.slots if s.name == "strip"]
+    assert (screw.x, screw.anchor, screw.into) == (sym.width / 2, "middle", None)
+    assert screw.y < sym.box.y
+    # The strip prints with the screw, such as "TB4-1".
+    assert (strip.x, strip.y, strip.into) == (screw.x, screw.y, "screw")
 
 
 @pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
@@ -433,10 +446,8 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc)
-    if name == "terminal":
-        return
-    inside = SYMBOLS[name].box
-    named = {(s.pin, s.line): s for s in sym.slots if s.role == "pin" and s.pin is not None}
+    inside = sym.names == "inside"
+    named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     side = [p for p in sym.pins if p.side != "bottom"]
     assert set(named) == {(p.name, p.line) for p in side}
     for pin in side:
@@ -449,7 +460,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
             assert slot.x < 0 if left else slot.x > sym.width
             assert slot.anchor == ("end" if left else "start")
             assert slot.y > pin.y
-    middles = [s for s in sym.slots if s.role == "pin" and s.pin is None]
+    middles = [s for s in sym.slots if s.name == "pin" and s.pin is None]
     if inside:
         # Each line of a box has a slot in the middle, for a line whose pins have one name.
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
@@ -465,7 +476,7 @@ def test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol(
     sym = symbols.symbol(name, lines, nc)
     ys = sorted({pin.y for pin in sym.pins if pin.side != "bottom"})
     for slot in sym.slots:
-        if slot.role != "pin":
+        if slot.name != "pin":
             continue
         box = text_box(slot.x, slot.y, "8", "pin", slot.anchor)
         for line, y in enumerate(ys):
@@ -492,7 +503,7 @@ def test_a_name_that_the_set_does_not_have_draws_a_box() -> None:
 
 
 def test_only_a_symbol_with_a_normally_closed_form_draws_one() -> None:
-    for name, entry in symbols.SYMBOLS.items():
+    for name, entry in symbols.SYMBOLS["ansi"].items():
         closed = symbols.symbol(name, nc=True)
         assert (closed != symbols.symbol(name)) == entry.nc, name
 
@@ -509,21 +520,22 @@ def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
 
 def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> None:
     contact = symbols.symbol("contact", 2)
-    pins = {(s.pin, s.line): s for s in contact.slots if s.role == "pin"}
+    pins = {(s.pin, s.line): s for s in contact.slots if s.name == "pin"}
     # A pin's name goes outside the symbol, under its line, anchored away from it.
     assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
-    # A box puts each pin's name inside, and has no description.
+    # A box puts each pin's name inside. The sheet prints nothing in its description slot.
     box = symbols.symbol("plc_input")
-    assert {s.role for s in box.slots} == {"tag", "pin"}
+    assert {s.name for s in box.slots} == {"tag", "pin", "description", "refs"}
+    assert box.names == "inside"
     # A transformer on one line is drawn as a box, but it is not a module.
     transformer = symbols.symbol("transformer")
-    assert "description" in {s.role for s in transformer.slots}
-    assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.role == "pin")
+    assert transformer.names == "outside"
+    assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.name == "pin")
 
 
 def test_an_actuator_mark_hangs_under_the_contact() -> None:
-    k = STYLE.symbols
+    k = STYLE.sizes
     contact = symbols.symbol("contact")
     for name in ("limit_switch", "temp_switch"):
         sym = symbols.symbol(name)
@@ -550,3 +562,285 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
     one, two = symbols.symbol("prox", 1), symbols.symbol("prox", 2)
     assert one.ret is not None and one.ret.name is not None
     assert two.ret is None and two.pin("return", 0) is None
+
+
+# ── The registry and the two paths ─────────────────────────────────────
+
+REQUIRED = {"tag", "description", "refs", "pin"}
+"""The slots that every symbol of every set states, on a level path and on an upright path."""
+
+
+FLIPPED: dict[str, Entry] = {
+    name: symbols.entry("coil") if symbols.boxed(name, STYLE) else symbols.entry("plc_input")
+    for name in symbols.ANSI
+}
+"""A second set for the tests: each ANSI symbol drawn as a box is a coil, and each other symbol a box."""
+
+
+def use_flipped(monkeypatch: pytest.MonkeyPatch) -> Style:
+    """List the set `FLIPPED` beside the ANSI set for one test, and return a style that draws with it."""
+    sets = MappingProxyType({**symbols.SYMBOLS, "flipped": MappingProxyType(FLIPPED)})
+    monkeypatch.setattr(symbols, "SYMBOLS", sets)
+    return replace(STYLE, symbol_set=cast(SymbolSet, "flipped"))
+
+
+@pytest.fixture
+def flipped(monkeypatch: pytest.MonkeyPatch) -> Style:
+    return use_flipped(monkeypatch)
+
+
+def contract(sym: Symbol) -> tuple[object, ...]:
+    """Return what both paths agree on: the pins, the slots and the stubs' slots."""
+
+    def stub(found: Stub | None) -> object:
+        if found is None:
+            return None
+        named = [found.description, found.refs] + ([] if found.name is None else [found.name])
+        return sorted(slot.name for slot in named)
+
+    return (
+        sorted((p.name, p.line) for p in sym.pins),
+        sorted((s.name, s.pin or "", s.line) for s in sym.slots),
+        stub(sym.earth),
+        stub(sym.ret),
+    )
+
+
+def test_every_set_lists_the_same_symbols() -> None:
+    for set_name, entries in symbols.SYMBOLS.items():
+        assert set(entries) == NAMES, set_name
+
+
+def test_the_sets_are_read_only_so_a_drawn_symbol_matches_its_entry() -> None:
+    with pytest.raises(TypeError):
+        symbols.SYMBOLS["ansi"]["coil"] = symbols.entry("plc_input")  # ty: ignore[invalid-assignment]
+    with pytest.raises(TypeError):
+        symbols.SYMBOLS["iec"] = {}  # ty: ignore[invalid-assignment]
+
+
+@pytest.mark.parametrize("in_flipped", [False, True])
+@pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
+def test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths(
+    name: str, lines: int, nc: bool, in_flipped: bool, flipped: Style
+) -> None:
+    style = flipped if in_flipped else STYLE
+    level = symbols.symbol(name, lines, nc, style)
+    upright = symbols.symbol(name, lines, nc, style, upright=True)
+    assert contract(level) == contract(upright)
+    assert (level.upright, upright.upright) == (False, True)
+    for sym in (level, upright):
+        assert REQUIRED <= {slot.name for slot in sym.slots}
+
+
+def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
+    for name in NAMES:
+        drawn = symbols.symbol(name, style=flipped)
+        assert (
+            symbols.boxed(name, flipped) == (drawn.names == "inside") != symbols.boxed(name, STYLE)
+        )
+
+
+def swapped(x: float, y: float) -> tuple[float, float]:
+    return y, x
+
+
+def ink_points(shape: Shape) -> list[tuple[float, float]]:
+    """Return points that the ink of *shape* passes through: its ends, and points on a curve."""
+    match shape:
+        case Line():
+            return [(shape.x1, shape.y1), (shape.x2, shape.y2)]
+        case Polyline() | Polygon():
+            return list(shape.points)
+        case Circle():
+            return [(shape.cx + shape.r, shape.cy), (shape.cx, shape.cy - shape.r)]
+        case Arc():
+            return [
+                (
+                    shape.cx + shape.r * math.cos(math.radians(a)),
+                    shape.cy + shape.r * math.sin(math.radians(a)),
+                )
+                for a in (shape.start, (shape.start + shape.end) / 2, shape.end)
+            ]
+        case Rect():
+            return [(shape.x, shape.y), (shape.x + shape.w, shape.y + shape.h)]
+        case Text():
+            return []
+
+
+@pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
+def test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped(
+    name: str, lines: int, nc: bool
+) -> None:
+    level = symbols.symbol(name, lines, nc)
+    upright = symbols.symbol(name, lines, nc, upright=True)
+    assert upright.width == level.width
+    box = level.box
+    assert same(upright.box, replace(box, x=box.y, y=box.x, w=box.h, h=box.w))
+    sides: dict[str, str] = {"left": "top", "right": "bottom", "bottom": "right"}
+    expected = [replace(p, x=p.y, y=p.x, side=sides[p.side]) for p in level.pins]
+    assert same(list(upright.pins), expected)
+    for a, b in zip(level.shapes, upright.shapes, strict=True):
+        assert type(a) is type(b) and a.role == b.role
+        for x, y in ink_points(a):
+            assert touches(b, *swapped(x, y)), (a, b)
+    for a, b in ((level.earth, upright.earth), (level.ret, upright.ret)):
+        assert (a is None) == (b is None)
+        if a is not None and b is not None:
+            lead = a.lead
+            assert same(b.lead, replace(lead, x1=lead.y1, y1=lead.x1, x2=lead.y2, y2=lead.x2))
+
+
+def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
+    level, upright = symbols.symbol("motor"), symbols.symbol("motor", upright=True)
+    (a,) = [s for s in level.shapes if isinstance(s, Text)]
+    (b,) = [s for s in upright.shapes if isinstance(s, Text)]
+    third = STYLE.types["mark"].size / 3
+    assert (a.anchor, b.anchor, b.text) == ("middle", "middle", "M")
+    assert same((b.x, b.y - third), swapped(a.x, a.y - third))
+
+
+@pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
+def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink(
+    name: str, lines: int, nc: bool
+) -> None:
+    sym = symbols.symbol(name, lines, nc, upright=True)
+    stack = {s.name: s for s in sym.slots if s.name in ("tag", "description", "refs")}
+    assert [stack[n].after for n in ("tag", "description", "refs")] == [None, "tag", "description"]
+    for slot in stack.values():
+        # Right-aligned to the line: each text ends left of the ink, and more lines go down.
+        assert (slot.anchor, slot.grow) == ("end", "down")
+        assert slot.x < sym.box.x and sym.box.y < slot.y
+    for stub in (sym.earth, sym.ret):
+        if stub is not None:
+            # A stub leaves the right side, so the stack stays where it is.
+            assert (stub.description, stub.refs) == (stack["description"], stack["refs"])
+
+
+@pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
+def test_upright_each_pin_name_stands_right_of_its_line_by_its_pin(
+    name: str, lines: int, nc: bool
+) -> None:
+    sym = symbols.symbol(name, lines, nc, upright=True)
+    named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
+    ends = [p for p in sym.pins if p.side in ("top", "bottom")]
+    assert set(named) == {(p.name, p.line) for p in ends}
+    size = STYLE.types["pin"].size
+    for pin in ends:
+        slot = named[pin.name, pin.line]
+        assert slot.anchor == "start" and slot.x > pin.x
+        top = pin.side == "top"
+        if sym.names == "inside":
+            # Inside the box, by the pin.
+            assert pin.y < slot.y - size if top else slot.y < pin.y
+            assert sym.box.y < slot.y - size and slot.y < sym.box.y + sym.box.h
+        else:
+            # Outside the symbol: over pin "in", and under pin "out".
+            assert slot.y < pin.y if top else slot.y - size > pin.y
+
+
+@pytest.mark.parametrize("lines", LINES)
+def test_upright_a_terminal_has_its_strip_left_and_its_screw_right(lines: int) -> None:
+    sym = symbols.symbol("terminal", lines, upright=True)
+    (strip,) = [s for s in sym.slots if s.name == "strip"]
+    (screw,) = [s for s in sym.slots if s.name == "screw"]
+    assert (strip.anchor, strip.into, screw.anchor, screw.into) == ("end", None, "start", None)
+    assert strip.x < sym.box.x and screw.x > sym.box.x + sym.box.w and strip.y == screw.y
+
+
+def test_upright_the_name_of_a_return_stands_right_of_the_end_of_its_stub() -> None:
+    sym = symbols.symbol("prox", upright=True)
+    pin = sym.pin("return", 0)
+    assert pin is not None and pin.side == "right" and sym.ret is not None
+    name = sym.ret.name
+    assert name is not None and (name.name, name.anchor) == ("rail", "start")
+    assert name.x > pin.x + STYLE.earth_stub
+
+
+def test_the_references_follow_the_lines_of_the_slots_above_them() -> None:
+    step = STYLE.types["description"].size + STYLE.text_gap
+    coil = symbols.symbol("coil")
+    refs = coil.slot("refs")
+    assert refs is not None
+    assert coil.baseline(refs, {"description": 2}) == refs.y + 2 * step
+    # Upright, the references follow the tag and the description.
+    upright = symbols.symbol("coil", upright=True)
+    refs = upright.slot("refs")
+    assert refs is not None
+    tag = STYLE.types["tag"].size + STYLE.text_gap
+    found = upright.baseline(refs, {"tag": 1, "description": 2})
+    assert found == pytest.approx(refs.y + tag + 2 * step)
+
+
+def test_a_stub_moves_the_description_and_the_references() -> None:
+    motor = symbols.symbol("motor")
+    assert motor.earth is not None
+    moved = [s for s in motor.slots_for(motor.earth) if s.name in ("description", "refs")]
+    assert moved == [motor.earth.description, motor.earth.refs]
+    assert motor.slots_for(None) == motor.slots
+
+
+@pytest.mark.parametrize(("dx", "dy"), [(0, 1), (0, -1), (1, 0), (-1, 0)])
+def test_the_earth_mark_is_three_bars_across_its_stub_each_shorter(dx: int, dy: int) -> None:
+    bars = symbols.earth_mark(10, 20, STYLE, dx, dy)
+    assert len(bars) == 3
+    half, step = STYLE.earth_half, STYLE.earth_step
+    for i, bar in enumerate(bars):
+        assert isinstance(bar, Line)
+        # Across the stub, i steps on from its end, and `earth_step` shorter at each end.
+        middle = ((bar.x1 + bar.x2) / 2, (bar.y1 + bar.y2) / 2)
+        assert same(middle, (10 + dx * i * step, 20 + dy * i * step))
+        assert same(math.hypot(bar.x2 - bar.x1, bar.y2 - bar.y1), 2 * (half - i * step))
+        assert same((bar.x2 - bar.x1) * dx + (bar.y2 - bar.y1) * dy, 0)
+
+
+def test_a_symbol_is_drawn_once_for_each_style() -> None:
+    # The style is frozen and hashable, so an equal style finds the symbol already drawn.
+    first = symbols.symbol("coil", 2, False, STYLE)
+    assert symbols.symbol("coil", 2, False, replace(STYLE)) is first
+
+
+SAMPLES = {
+    "tag": "CR10",
+    "description": "Door open",
+    "refs": "4.12",
+    "pin": "13",
+    "strip": "TB10",
+    "screw": "12",
+    "rail": "0V",
+}
+"""A text of a usual length for each slot."""
+
+
+def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
+    """Return each slot of *sym* that prints, with *stub*, and the box of its sample text."""
+    slots = sym.slots_for(stub)
+    named = any(s.name == "pin" and s.pin is not None for s in slots)
+    one: dict[Any, int] = {s.name: 1 for s in slots}
+    found = []
+    for slot in slots:
+        if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
+            # The strip of a level terminal prints in its screw. The middle of a line of a
+            # box holds a name in place of the names of its two pins.
+            continue
+        y = sym.baseline(slot, one)
+        found.append((slot, text_box(slot.x, y, SAMPLES[slot.name], slot.font, slot.anchor)))
+    return found
+
+
+@pytest.mark.parametrize("upright", [False, True])
+@pytest.mark.parametrize(("name", "lines", "nc"), VARIANTS)
+def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
+    name: str, lines: int, nc: bool, upright: bool
+) -> None:
+    sym = symbols.symbol(name, lines, nc, upright=upright)
+    for stub in (None, sym.earth, sym.ret):
+        if stub is None and sym.slots_for(stub) != sym.slots:
+            continue
+        for (a, box_a), (b, box_b) in itertools.combinations(filled(sym, stub), 2):
+            apart = (
+                box_a.x + box_a.w <= box_b.x
+                or box_b.x + box_b.w <= box_a.x
+                or box_a.y + box_a.h <= box_b.y
+                or box_b.y + box_b.h <= box_a.y
+            )
+            assert apart, (a, b)

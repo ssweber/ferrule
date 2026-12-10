@@ -1,6 +1,16 @@
 # Symbols
 
-Each symbol of the ANSI set is a function in `src/ferrule/symbols.py` that returns the symbol in its own coordinates (decisions #139). This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of `SYMBOLS` on one to four lines, in its normally open form and, when it has one, its normally closed form.
+```python
+from ferrule import symbols
+
+coil = symbols.symbol("coil", lines=2)
+upright = symbols.symbol("coil", lines=2, upright=True)
+refs = coil.slot("refs")
+```
+
+Each symbol of a set is a function in `src/ferrule/symbols.py` that returns the symbol in its own coordinates (decisions #139). `SYMBOLS[set][name]` holds the entry of each symbol. ANSI is the only set, and `Style.symbol_set` names the set that a style draws with. `symbol()` returns the symbol on a level path. With `upright=True`, it returns the same symbol turned to stand on an upright path. The layout and the ladder find the tag, the references and the stubs of a symbol through its named slots. `boxed()` says whether the set of a style draws a symbol as a box.
+
+This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of the ANSI set on one to four lines, in its normally open form and, when it has one, its normally closed form.
 
 ## See the whole set
 
@@ -9,13 +19,13 @@ make specimen
 make specimen SPECIMEN_ARGS="--ref main"
 ```
 
-The first command writes `dist/specimen/symbols.svg`. The page draws each symbol on one to four lines, in each of its forms, and once more with each stub that it has, with a grid of 0.1 inch behind it. A red dot marks each pin. A blue cross marks the anchor of each text slot, and the slot's text names it: `TAG`, `description`, or a pin and its line, such as `in0`. Git ignores `dist/`.
+The first command writes `dist/specimen/symbols.svg`. The page draws each symbol on one to four lines, in each of its forms, and once more with each stub that it has, with a grid of 0.1 inch behind it. Each row draws these on a level path first, and then on an upright path. A red dot marks each pin. A blue cross marks the anchor of each text slot, and the slot's text names it: `TAG`, `description`, `refs`, `strip`, `screw`, `RAIL`, or a pin and its line, such as `in0`. A slot that stacks under another slot stands under one line of it. Git ignores `dist/`.
 
 The second command also draws the set with the code of `main`, and it writes `dist/specimen/compare.html`. For each drawing that differs, the page shows three pictures: the drawing at `main`, the drawing in your tree, and both on top of each other. The drawing at `main` is red and yours is green. The overlay draws the grid, the anchor crosses and the caption once, from your tree. You can pass any commit that git knows. The script draws with the code in `src/ferrule` at that commit. If that code lacks a function that the script calls, the script prints the commit's error and writes no compare page.
 
 ## The rules
 
-The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`.
+The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style.
 
 **Pins**
 
@@ -41,9 +51,24 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 
 **Text slots**
 
-14. The tag stands over the ink, and the description stands under the ink and under the pin names. Both are centred on the width. A box has no description. A terminal has one slot, over it, for its marking. (`test_the_tag_stands_over_the_ink_and_the_description_under_it_both_centred`)
-15. Each pin's name stands under its line, just outside its pin. A name on the left ends at its pin, and a name on the right starts at its pin. A box puts each name inside, on the line of its pin. A box also has a slot in the middle of each line, for a line whose two pins have one name. (`test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box`)
-16. A pin's name keeps `Style.line_clear` from every other line of its symbol. (`test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol`)
+14. The tag stands over the ink. The description stands under the ink and under the pin names, and the references stand under the description. All three are centred on the width. A box and a terminal print no description on a sheet. Their description and their references stand under the ink. (`test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred`)
+15. A terminal prints its strip and its screw as one marking over it, such as `TB4-1`. Its tag stands over the marking. (`test_a_terminal_prints_its_strip_and_its_screw_as_one_marking_over_it`)
+16. Each pin's name stands under its line, just outside its pin. A name on the left ends at its pin, and a name on the right starts at its pin. A box puts each name inside, on the line of its pin. A box also has a slot in the middle of each line, for a line whose two pins have one name. (`test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box`)
+17. A pin's name keeps `Style.line_clear` from every other line of its symbol. (`test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol`)
+
+**Sets and paths**
+
+18. Every set lists the same symbols. (`test_every_set_lists_the_same_symbols`)
+19. The style picks the set. `symbol()`, `boxed()`, the layout and the ladder each draw from the set that `Style.symbol_set` names. The tests list a second set beside ANSI. It draws each symbol that ANSI draws as a box as a coil, and each other symbol as a box. (`test_the_style_picks_the_set_that_draws_each_symbol`, and `test_the_style_picks_the_set_that_says_which_parts_print_as_a_box` in `tests/test_ladder.py`)
+20. The sets can't be changed after import. So a symbol that `symbol()` drew and cached always matches its entry. (`test_the_sets_are_read_only_so_a_drawn_symbol_matches_its_entry`)
+21. A symbol of either set has the same pins and the same slot names on both paths. Every symbol has the slots `tag`, `description`, `refs` and `pin`. (`test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths`)
+22. The upright symbol is the level symbol with x and y swapped. One function turns every symbol, so no symbol is drawn twice by hand. A pin on the left goes to the top, a pin on the right goes to the bottom, and a pin on the bottom goes to the right. (`test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped`)
+23. Upright, the tag, the description and the references stack left of the ink, in that order. Each ends `Style.label_gap` left of the ink. A terminal's stack starts under its strip. (`test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink`)
+24. Upright, each pin's name stands right of its line, by its pin. (`test_upright_each_pin_name_stands_right_of_its_line_by_its_pin`)
+25. Upright, a terminal has its strip on the left and its screw on the right. (`test_upright_a_terminal_has_its_strip_left_and_its_screw_right`)
+26. Upright, the name of a return stands right of the end of its stub. (`test_upright_the_name_of_a_return_stands_right_of_the_end_of_its_stub`)
+27. A slot that stacks under another slot moves down one line for each line that the slot above prints. (`test_the_references_follow_the_lines_of_the_slots_above_them`)
+28. When every slot prints a text of a usual length, no two texts overlap, on either path. The middle of a line of a box counts in place of the names of its two pins. (`test_no_two_slots_of_a_symbol_overlap_when_each_prints`)
 
 ## Where the set breaks a rule
 
@@ -53,7 +78,6 @@ The tests mark each of these as a strict expected failure. When you fix a symbol
 - Rule 5: the transformer on two lines or more has no lead to pin "out". Its second winding ends 8.8 pt left of the pin.
 - Rule 13: one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next.
 
-These are not tested:
+This is not tested:
 
-- The sizes in `SymbolSizes` are in points, not in grid units. Only the width and the pins snap to the grid. A preset with another unit, such as IEC's 2.5 mm, would scale the pins and not the bodies.
 - The small contact before a cross-reference (`ref_mark()`) is 6.5 pt wide. It has no pins, so it is off the grid.

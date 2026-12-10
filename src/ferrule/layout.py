@@ -664,7 +664,9 @@ def _room(built: BuiltProject, style: Style) -> _Room:
         if part.role == "Source"
         for pin in part.pins
     )
-    return _Room(xref.Moves(built), named, [], wide, Under(built), frozenset(blocks), outputs)
+    return _Room(
+        xref.Moves(built), named, [], wide, Under(built, style), frozenset(blocks), outputs
+    )
 
 
 def _end(found: Rungs, label: Label, spot: xref.Spot | None = None) -> xref.End | None:
@@ -902,7 +904,7 @@ def _fused(
         return (
             place.kind == "part"
             and place.ref.device in blocks
-            and symbols.entry(place.symbol).box
+            and symbols.boxed(place.symbol, st)
             and len(place.refs) == 1
             and place.refs[0].figure
         )
@@ -1017,28 +1019,32 @@ def ref_lines(
 ) -> list[tuple[float, float]]:
     """Return the middle and the baseline of each of *n* lines of references under the placed *sym*.
 
-    The lines go under the *above* lines of text that the symbol prints
-    under it, such as a rating and a description. With *earth*, a stub to
-    an earth mark leaves the symbol's bottom, and the lines go under the
-    mark. With *ret*, a stub to a return's name leaves it, and the lines go
-    under the description, which is under the name. A symbol with no
-    description slot, such as a box, has them under its ink.
+    The lines start at the symbol's "refs" slot, under the *above* lines of
+    the description slot when the refs slot follows it, such as a rating
+    and a description. With *earth*, a stub to an earth mark leaves the
+    symbol's bottom, and the stub's refs slot is under the mark. With
+    *ret*, a stub to a return's name leaves it, and the stub's refs slot is
+    under the description, which is under the name.
     """
     st = style
-    size = st.types["xref"].size
-    step = size + st.text_gap
-    pin = sym.pin("earth", 0)
-    slot = sym.slot("description")
-    if ret and sym.ret is not None:
-        slot = sym.ret.description
-    if earth and pin is not None:
-        x, top = pin.x, pin.y + st.earth_stub + 2 * st.earth_step + st.text_gap + size
-    elif slot is not None:
-        x, top = slot.x, slot.y + above * (st.types["description"].size + st.text_gap)
-    else:
-        x, top = sym.box.x + sym.box.w / 2, sym.box.y + sym.box.h + st.label_gap + size
-    return [(x, top + k * step) for k in range(n)]
+    step = st.types["xref"].size + st.text_gap
+    stub = sym.earth if earth and sym.earth is not None else sym.ret if ret else None
+    slot = next(found for found in sym.slots_for(stub) if found.name == "refs")
+    # A box and a terminal print no description, so their references start at the slot.
+    printed: dict[symbols.SlotName, int] = (
+        {"description": above} if "description" in PRINTED[sym.names] else {}
+    )
+    top = sym.baseline(slot, printed, st)
+    return [(slot.x, top + k * step) for k in range(n)]
 
+
+# The slots that a part prints its texts in on a level sheet, by where its symbol prints its
+# pins' names. A terminal prints only its marking. A box prints no description.
+PRINTED: dict[symbols.Names, frozenset[symbols.SlotName]] = {
+    "outside": frozenset({"tag", "pin", "description", "rail"}),
+    "inside": frozenset({"tag", "pin"}),
+    "marking": frozenset({"screw"}),
+}
 
 # The symbols that print a rating above their description, such as "5 A".
 RATED = frozenset({"fuse", "breaker", "overload"})
@@ -1047,16 +1053,17 @@ RATED = frozenset({"fuse", "breaker", "overload"})
 class Under:
     """The rating and the description that each part of a built project prints under its symbol."""
 
-    def __init__(self, built: BuiltProject) -> None:
+    def __init__(self, built: BuiltProject, style: Style) -> None:
+        self.style = style
         self.devices = {d.tag: d for d in built.devices}
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
 
     def texts(self, ref: BuiltPartRef, symbol: str) -> tuple[str, ...]:
         """Return the lines that the part *ref* prints under *symbol*: its rating, then its description.
 
-        A box prints neither.
+        A box and a terminal print neither.
         """
-        if symbols.entry(symbol).box:
+        if "description" not in PRINTED[symbols.symbol(symbol, style=self.style).names]:
             return ()
         device = self.devices.get(ref.device)
         under = (self.rating(ref, symbol), device.description if device else None)
@@ -1104,13 +1111,18 @@ def part_id(ref: BuiltPartRef) -> str:
 
 
 def _head(style: Style) -> float:
-    """Return how far above its first line a row prints: the top of the tallest symbol's tag."""
+    """Return how far above its first line a row prints: the top of the tallest symbol's tag.
+
+    A terminal prints no tag, only its marking.
+    """
     ascent = -fonts.text_box(0, 0, "", "tag", style=style).y
+    drawn = [symbols.symbol(name, style=style) for name in sorted(symbols.NAMES)]
     return max(
         ascent - slot.y
-        for name in sorted(symbols.NAMES)
-        for slot in symbols.symbol(name, style=style).slots
-        if slot.role == "tag"
+        for sym in drawn
+        if "tag" in PRINTED[sym.names]
+        for slot in sym.slots
+        if slot.name == "tag"
     )
 
 
@@ -1388,16 +1400,13 @@ def _glyph_bottom(
         # The mark's lowest bar, and the lower half of a text beside the mark.
         mark = pin.y + st.earth_stub + 2 * st.earth_step
         bottom = max(bottom, mark + st.types["rail"].size / 2)
-    slots = list(placed.slots)
-    if ret and placed.ret is not None and placed.ret.name is not None:
-        slots = [s for s in slots if s.role != "description"]
-        slots += [placed.ret.name, placed.ret.description]
-    for slot in slots:
-        if earth and slot.role == "description":
+    shown = PRINTED[placed.names]
+    for slot in placed.slots_for(placed.ret if ret else None):
+        if slot.name not in shown or (earth and slot.name == "description"):
             continue
-        text = fonts.text_box(slot.x, slot.y, "", slot.role, slot.anchor, st)
+        text = fonts.text_box(slot.x, slot.y, "", slot.font, slot.anchor, st)
         low = text.y + text.h
-        if slot.role == "description":
+        if slot.name == "description":
             if printed and not glyph.under:
                 continue
             # A rating prints above the description.
@@ -1740,7 +1749,7 @@ class _Xs:
         found = self.found.glyphs[glyph]
         st = self.st
         if found.kind == "arrow":
-            return st.symbols.width
+            return st.sizes.width
         nc = found.ref.nc if found.ref is not None else False
         return symbols.symbol(found.symbol, len(found.tracks), nc, st).width
 
@@ -1900,7 +1909,7 @@ class _Xs:
             runs, pins = self._into(glyphs)
             first = glyphs[0]
             if first.kind == "arrow":
-                w = st.symbols.width
+                w = st.sizes.width
                 symbol = None
                 pins = [None] * len(pins)
             elif first.kind != "part":
@@ -2177,7 +2186,7 @@ class _Xs:
         pins = glyph.ref.pins[anchor.line] if anchor.line < len(glyph.ref.pins) else ()
         if glyph.symbol == "terminal":
             return _near("terminal", _first(glyph, anchor.line), self.st)
-        if _shows_last(glyph.symbol, pins):
+        if _shows_last(glyph.symbol, pins, self.st):
             return fonts.text_width(pin_name(pins[-1].pin), "pin", self.st)
         return 0.0
 
@@ -2210,7 +2219,7 @@ class _Xs:
         if self.found.columns[glyph.column].kind == "sources":
             near = _near(glyph.symbol, pins[-1] if pins else None, st)
             return st.pin_gap + near if near else 0.0
-        if _shows_last(glyph.symbol, pins):
+        if _shows_last(glyph.symbol, pins, st):
             return st.pin_gap + fonts.text_width(pin_name(pins[-1].pin), "pin", st)
         return 0.0
 
@@ -2726,13 +2735,13 @@ def _first(glyph: Glyph, line: int) -> BuiltPinAt | None:
     return ref.pins[line][0]
 
 
-def _shows_last(symbol: str, pins: Sequence[BuiltPinAt]) -> bool:
+def _shows_last(symbol: str, pins: Sequence[BuiltPinAt], style: Style) -> bool:
     """Say whether a part prints the name of the pin that its line leaves from.
 
     A box prints its names inside, and a line whose last pin is its first
     leaves from where it came in.
     """
-    return not symbols.entry(symbol).box and len(pins) > 1 and pins[-1].pin != pins[0].pin
+    return not symbols.boxed(symbol, style) and len(pins) > 1 and pins[-1].pin != pins[0].pin
 
 
 def _near(symbol: str | None, pin: BuiltPinAt | None, style: Style) -> float:
@@ -2748,7 +2757,7 @@ def _near(symbol: str | None, pin: BuiltPinAt | None, style: Style) -> float:
     if symbol == "terminal":
         marking = fonts.text_width(pin.pin.replace(":", "-"), "pin", st)
         return max(0.0, (marking - symbols.symbol("terminal", style=st).width) / 2)
-    if symbols.entry(symbol).box:
+    if symbols.boxed(symbol, st):
         return 0.0
     return fonts.text_width(pin_name(pin.pin), "pin", st)
 
