@@ -79,6 +79,8 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRow,
     BuiltSheet,
+    OddReturn,
+    odd_returns,
 )
 
 # ── What the walk returns ─────────────────────────────────────────────
@@ -792,14 +794,8 @@ class _Walk:
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         # The tag of each device that is drawn as a block.
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
-        # The contacts and the point of each odd return, by its pin (decisions #166).
-        self.switched: dict[str, BuiltBranches] = {
-            f"{d.tag}:{pin}": entry.target
-            for d in built.devices
-            for entry in d.pinned
-            if isinstance(entry.target, BuiltBranches)
-            for pin in entry.pins
-        }
+        # The odd return of each Return pin that has one, by the pin (decisions #166).
+        self.switched = odd_returns(built)
         # The id of the point of each rail, by the rail's name.
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -1599,7 +1595,7 @@ class _Walk:
         self._label("beside", landing.name, point, glyph=end)
 
     def _switch(
-        self, switched: BuiltBranches, end: _End
+        self, switched: OddReturn, end: _End
     ) -> tuple[Anchor, str | None, str | None, str | None]:
         """Walk the contacts of an odd return from *end*, and return where the last run starts.
 
@@ -1607,9 +1603,9 @@ class _Walk:
         the point after the contacts, the id of the wire from that pin to the
         point, and the pin itself.
         """
-        *contacts, after = switched.items
+        contacts, after = switched.items, switched.after
         before = len(self.columns)
-        ends = self._box(box(BuiltBranches("and", tuple(contacts)), self.rails), [end])
+        ends = self._box(box(BuiltBranches("and", contacts), self.rails), [end])
         last = ends[0]
         for column in self.columns[before:]:
             # A contact on one line stands a fixed lead past the pin before it, so that the

@@ -158,10 +158,11 @@ class Glyph:
     - "from": the name where a line comes from another page of its
       sheet. Its cell is a "name".
 
-    `symbol` is the `symbol=` of the part in its device type, such as
-    "coil", and "terminal" on a strip or a cable. A symbol set draws a
-    box for a name that it does not list, and the build reports that
-    name. `symbol` is None on each kind of `NAME_KINDS`, which draws its
+    `symbol` is the symbol that the build gives the part
+    (`BuiltPart.symbol`), such as "coil", and "terminal" on a strip or a
+    cable. Every symbol set lists it. It is "box" when the device type
+    writes a `symbol=` that no set lists, and for a reference to a part
+    that the device does not have. `symbol` is None on each kind of `NAME_KINDS`, which draws its
     text only. `track` and
     `column` are the cell of line 0. Line i is the cell i tracks below it.
     When `across` is True, line i is the cell i columns right of it. That

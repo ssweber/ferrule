@@ -46,6 +46,17 @@ A sheet asks its pages for each of these:
   starts from.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
+- For a Return pin with an odd return, such as
+  `.pin("X2", And(~K1, DC_0V))`:
+  - A glyph and a cell for each contact, as for a part of a header. A
+    load that has the Return pin on two lines draws the contacts once.
+  - A net that holds both ends of the wire into each contact.
+  - A net that joins the pin after the last contact with a name of that
+    pin's point. It holds both ends of each wire that a declaration lands
+    on that pin. The page has such a net at one cell of that pin for
+    each odd return that ends on it, right of the column where the rows
+    end. A drawing can name the same contact a second time, which the
+    build reports, and those other cells of the pin need no such net.
 - A net that joins the first pin of each line of a block's body with the
   pin or the name that the block starts that line from. This holds for
   the blocks of the sheet itself, and not for a block inside a row.
@@ -120,6 +131,7 @@ from ferrule.built import (
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
+    BuiltPinAt,
     BuiltPointRef,
     BuiltPower,
     BuiltProject,
@@ -127,6 +139,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    odd_returns,
 )
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Cell, Grid, Port, Side, groups
 
@@ -398,15 +411,29 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     }
     found += [Fault("undrawn", f"the arrow of {point}") for point in sorted(asked.away - arrows)]
     of = {node: net for net in whole for node in net.nodes}
+    # The cells right of the loads that draw the pin after the last contact of an odd return,
+    # by the pin: those whose net has a name of the pin's point, and the others.
+    landed: dict[str, int] = {}
+    open_cells: dict[str, list[Fault]] = {}
     for k, (track, column), cell in every:
         label = pages[k].label
-        if cell.token == "part" and cell.e is not None and cell.e.pin in asked.returns:
-            net = of.get((k, (track, column, "E")))
-            point = asked.returns[cell.e.pin]
-            if net is None or not any(p.pin is None and p.point == point for p in net.ports):
-                where = (track, column)
-                text = f"the name that {cell.e.pin} returns to"
-                found.append(Fault("undrawn", text, where, label))
+        # The line leaves a part on its E side. A terminal that ends an odd return is one net.
+        leaves = cell.e if cell.token == "part" else cell.w if cell.token == "screw" else None
+        if leaves is not None and leaves.pin in asked.returns:
+            net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
+            point = asked.returns[leaves.pin]
+            lands = net is not None and any(p.pin is None and p.point == point for p in net.ports)
+            fault = Fault(
+                "undrawn", f"the name that {leaves.pin} returns to", (track, column), label
+            )
+            if leaves.pin not in asked.switched:
+                if not lands:
+                    found.append(fault)
+            elif column > pages[k].end:
+                if lands:
+                    landed[leaves.pin] = landed.get(leaves.pin, 0) + 1
+                else:
+                    open_cells.setdefault(leaves.pin, []).append(fault)
         if cell.w is None or cell.w.pin not in asked.hung:
             continue
         net = of.get((k, (track, column, "W" if cell.token == "part" else cell.sides)))
@@ -417,12 +444,19 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         ):
             text = f"the line into {cell.w.pin}"
             found.append(Fault("undrawn", text, (track, column), label))
+    # A drawing can name a contact of an odd return a second time, which the build reports:
+    # in a header, or among the contacts of another odd return. So the page must land as
+    # many cells of the pin, right of the loads, as odd returns end on it.
+    for name, count in sorted(asked.switched.items()):
+        if landed.get(name, 0) < count:
+            found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
     here = asked.named | asked.started | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
     here |= asked.screws
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        if wire.sheet == sheet.number and not any(
+        asks = wire.sheet == sheet.number or wire.id in asked.wires
+        if asks and not any(
             _holds(n.ports, wire, start, here) and _holds(n.ports, wire, end, here) for n in whole
         ):
             found.append(Fault("undrawn", wire.id))
@@ -570,8 +604,15 @@ class _Asked:
     `named` holds the pins of the headers and the ends, and `started` the
     pins that the blocks start at. `rails` holds the name of each rail
     that a block starts from or returns to. `parts` counts the part
-    references of the headers and the ends, by device and part. `returns`
-    holds the Return pin of each line of each load, with its point. `away`
+    references of the headers and the ends, by device and part. The
+    contacts of an odd return count in `named` and in `parts`. `returns`
+    holds the Return pin of each line of each load, with its point. For a
+    Return pin with an odd return, it holds the pin that the line leaves
+    the last contact at, and `switched` counts the odd returns that end
+    on that pin. `wires` holds
+    the id of each wire of an odd return that no sheet asks for: the wire
+    into each contact, and each wire that a declaration lands on the pin
+    after the last contact. `away`
     holds the points of each `as` name that a block of another sheet
     starts from. `screws` holds each terminal and each core that a wire of
     the sheet ends on. `hung` holds the first pin of each line that the
@@ -585,6 +626,8 @@ class _Asked:
     rails: set[str] = field(default_factory=set)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
     returns: dict[str, str] = field(default_factory=dict)
+    switched: dict[str, int] = field(default_factory=dict)
+    wires: set[str] = field(default_factory=set)
     away: set[str] = field(default_factory=set)
     screws: set[str] = field(default_factory=set)
     hung: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
@@ -602,7 +645,43 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         for name in _starts(block)
     }
     rails = {name: p.id for p in built.points for name in p.rails}
+    # The odd return of each Return pin that has one, by the pin (decisions #166).
+    switched = odd_returns(built)
     found = _Asked()
+
+    def returns(ref: BuiltPartRef) -> list[BuiltPartRef]:
+        """Note where each Return pin of load *ref* ends, and return the contacts of its odd returns.
+
+        The line of a Return pin with an odd return ends at the last pin
+        of the last contact.
+        """
+        contacts: list[BuiltPartRef] = []
+        seen: set[str] = set()
+        for line in ref.pins:
+            if len(line) < 2 or line[-1].pin in seen:
+                continue
+            last: BuiltPinAt | None = line[-1]
+            seen.add(line[-1].pin)
+            chain = switched.get(line[-1].pin)
+            for contact in chain.contacts if chain else ():
+                contacts.append(contact)
+                into = contact.pins[0] if contact.pins else ()
+                last = into[-1] if into else None
+                if into and into[0].wire is not None:
+                    found.wires.add(into[0].wire)
+            if last is None or last.point is None:
+                continue
+            found.returns[last.pin] = last.point
+            if chain is not None:
+                found.switched[last.pin] = found.switched.get(last.pin, 0) + 1
+                found.wires.update(
+                    wire.id
+                    for wire in built.wires
+                    if wire.sheet is None
+                    and wire.point == last.point
+                    and last.pin in (wire.drawn or (wire.start, wire.end))
+                )
+        return contacts
 
     def starts(block: BuiltPower) -> list[tuple[str | None, str | None]]:
         """Return the point and the pin that each line of *block* starts from."""
@@ -648,9 +727,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             case BuiltEnd():
                 heads: tuple[BuiltItem, ...] = (item.item,)
                 for ref in _parts(item.item) if item.kind == "load" else ():
-                    for line in ref.pins:
-                        if len(line) > 1 and line[-1].point is not None:
-                            found.returns[line[-1].pin] = line[-1].point
+                    heads += tuple(returns(ref))
             case BuiltRow():
                 heads = item.items
                 for name in item.points:
@@ -684,7 +761,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         for each in block.body:
             hang(each, starts(block))
     for wire in built.wires:
-        if wire.sheet == sheet.number:
+        if wire.sheet == sheet.number or wire.id in found.wires:
             ends = wire.drawn or (wire.start, wire.end)
             found.screws.update(end for end in ends if end.partition(":")[0] in strips)
     return found
