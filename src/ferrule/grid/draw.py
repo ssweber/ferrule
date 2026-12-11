@@ -53,7 +53,7 @@ def draw(placed: Placed) -> Scene:
                 if grid.glyphs[owner].device is not None:
                     data += (("device", grid.glyphs[owner].device),)
             items.append(Group(("layer", entry.layer), (*put.shapes, *put.texts), data))
-    return Scene(placed.width, placed.height, tuple(items))
+    return Scene(placed.width, placed.height, tuple(items), fit_dashes=True)
 
 
 def cell(placed: Placed, track: int, column: int) -> list[Shape]:

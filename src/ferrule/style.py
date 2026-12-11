@@ -8,6 +8,13 @@ decision settles yet.
 A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
 and weight. A writer reads the sizes from here.
+
+A `Look` holds the relations that the eight principles of docs/symbols.md
+state: the line gap in grid units, the pen as a share of it, and three text
+sizes. `looked()` returns a style whose pens, text sizes and symbol sizes
+are worked out from a look (decisions #184). `GRID_PRESETS` are the presets
+with the look, for the grid of `ferrule.grid`. The default style has no
+look, and the layout that draws the package today draws with its values.
 """
 
 from __future__ import annotations
@@ -20,6 +27,12 @@ from ferrule.scene import Font, Stroke
 
 SymbolSet = Literal["ansi", "iec"]
 """The name of each set of symbols that `ferrule.symbols.SYMBOLS` lists."""
+
+Cap = Literal["butt", "round", "square"]
+"""How the writer ends a line: the values of SVG's `stroke-linecap`."""
+
+Join = Literal["miter", "round", "bevel"]
+"""How the writer joins two lines at a corner: the values of SVG's `stroke-linejoin`."""
 
 
 @dataclass(frozen=True)
@@ -138,16 +151,18 @@ class SymbolSizes:
     inner_half_gap: float = _units(3)
     inner_half_height: float = _units(5)
 
-    # A fuse.
+    # A fuse. In a style with a look, the ANSI fuse is a capped box: a bar across it
+    # `fuse_bar` in from each end, and no line inside it.
     fuse_half_width: float = _units(8)
     fuse_half_height: float = _units(3)
+    fuse_bar: float = _units(2.4)
     # A breaker: an arc over the two posts.
     breaker_radius: float = _units(10)
     breaker_rise: float = _units(2)
     # An overload: a thermal element as two half loops.
     loop_radius: float = _units(3)
 
-    # A terminal: a circle with a slash.
+    # A terminal: a circle, with a slash when the style has no look.
     terminal_radius: float = _units(3)
 
     # A round symbol: a coil, a lamp or a motor. It grows to reach every line.
@@ -324,6 +339,134 @@ class Texts:
 
 
 @dataclass(frozen=True)
+class Look:
+    """The relations that the pens, the text sizes and the symbol sizes of a style come from (decisions #184).
+
+    Each of the first fields states a relation of the principles in
+    docs/symbols.md. A module is a quarter of the line gap, and a pen is the
+    line gap over `strokes`. `looked()` works out every size from these and
+    from `LOOK_SIZES`. `ferrule.principles.broken()` measures a style
+    against the principles, and the grid warns about each principle that a
+    size breaks.
+
+    `line_gap` is the rung spacing that the principles measure against. It
+    sizes the symbols, the pens and the marks, and it places no line. The
+    lines of one part stand `Pitch.pole` apart, 2 units, and
+    `Style.line_gap` returns that gap (Sam, 2026-12-11).
+
+    `texts` are points, and no relation ties them to the line gap. If you
+    change `line_gap` or `strokes`, change `texts` too. Otherwise the stroke
+    of a letter can stop matching the pen, which breaks principle 3.
+
+    `cap` and `join` say how the writer ends and joins every line.
+    `wire_cap` says how it ends a solid line in the role "line", such as a
+    wire. A square end reaches half a pen past the end of the line. So two
+    wires that meet at a corner, and a wire and the arc of a hop, join with
+    no notch at the outside of the corner. A dashed line keeps `cap`, so
+    that its dashes keep the lengths that the writer fits.
+    """
+
+    # Principle 1: the line gap, in grid units. A module is a quarter of it.
+    line_gap: int = 3
+    # Principle 3: the pen is the line gap over this number.
+    strokes: int = 30
+    # Principle 5: an open round mark (a post, a terminal), in pens across.
+    open_mark: float = 5
+    # Principle 5: a filled round mark (a dot where lines join, a junction), in pens across.
+    # A filled mark reads heavier than an open one, so it is smaller (Sam, 2026-12-11).
+    filled_mark: float = 4
+    # Principle 6: the three text sizes of the drawing, in points, the smallest first.
+    texts: tuple[float, float, float] = (6, 7, 8)
+    # The title of the title band, in points and bold. The title band is not the drawing.
+    title: float = 10
+    cap: Cap = "butt"
+    join: Join = "miter"
+    wire_cap: Cap = "square"
+
+
+Measure = Literal["M", "U", "P", "O", "F"]
+"""A measure of `LOOK_SIZES`.
+
+"M" is a module, "U" a grid unit and "P" a pen. "O" is the width of an
+open round mark, `Look.open_mark` pens, and "F" the width of a filled round
+mark, `Look.filled_mark` pens.
+"""
+
+LOOK_SIZES: dict[str, tuple[float, Measure]] = {
+    "width": (4, "U"),
+    "link_reach": (1 / 2, "M"),
+    "box_half_height": (1, "M"),
+    "ref_lead": (1 / 3, "M"),
+    "ref_half_gap": (1 / 4, "M"),
+    "ref_half_height": (1 / 2, "M"),
+    "ref_slash_reach": (1 / 4, "M"),
+    "plate_half_gap": (1 / 2, "M"),
+    "plate_half_height": (1, "M"),
+    "slash_reach": (1 / 2, "M"),
+    "post": (1, "U"),
+    "post_radius": (1 / 2, "O"),
+    "blade_rise": (3 / 2, "M"),
+    "blade_drop": (1 / 2, "M"),
+    "hang": (1 / 3, "M"),
+    "wedge_half": (1 / 3, "M"),
+    "wedge_height": (2 / 3, "M"),
+    "zigzag_half": (1 / 2, "M"),
+    "zigzag_step": (1 / 4, "M"),
+    "diamond_half": (3 / 2, "M"),
+    "inner_half_gap": (1 / 3, "M"),
+    "inner_half_height": (2 / 3, "M"),
+    "fuse_half_width": (1, "U"),
+    "fuse_half_height": (1 / 2, "M"),
+    "fuse_bar": (1 / 3, "U"),
+    "breaker_radius": (2, "M"),
+    "breaker_rise": (1 / 2, "M"),
+    "loop_radius": (1 / 2, "M"),
+    "terminal_radius": (1 / 2, "O"),
+    "coil_radius": (3 / 2, "M"),
+    "motor_radius": (3, "M"),
+    "round_margin": (1 / 2, "M"),
+    "round_pad": (1 / 4, "M"),
+    "valve_half_width": (1, "U"),
+    "valve_pad": (1, "M"),
+    "horn_half_width": (1, "U"),
+    "horn_body": (2 / 3, "U"),
+    "horn_flare": (1 / 2, "M"),
+    "horn_pad": (2 / 3, "M"),
+    "winding_lead": (1, "M"),
+    "winding_pad": (1, "M"),
+    "core_gap": (13 / 12, "M"),
+    "core_width": (1 / 3, "M"),
+    "winding_gap": (5 / 2, "M"),
+    "junction_inset": (1, "M"),
+    "junction_radius": (1 / 2, "F"),
+    "blade_tilt": (1, "M"),
+    "blade_over": (1 / 4, "M"),
+    "contactor_radius": (1 / 3, "M"),
+    "cross_half": (1 / 3, "M"),
+    "thermal_half_width": (1, "U"),
+    "thermal_half_height": (1, "M"),
+    "thermal_step": (1 / 2, "M"),
+    "sensor_gap": (1 / 4, "M"),
+    "sensor_half": (1 / 2, "M"),
+    "sensor_bar_gap": (1 / 6, "M"),
+    "sensor_bar_half": (1 / 4, "M"),
+    "coil_half_along": (1, "M"),
+    "transformer_radius": (5 / 4, "M"),
+    "transformer_overlap": (1, "M"),
+    "earth_half": (1, "M"),
+    "earth_step": (1 / 3, "M"),
+}
+"""Each size of `SymbolSizes` in a style with a look, as a count of one measure.
+
+A size across the line is a count of modules, so that it keeps its place on
+the ladder of principle 1. A length along the line that a pin binds, such
+as the width or the fuse's body, is a count of grid units, because every
+pin stands on the grid. The radius of a small round mark is half the width
+of an open or a filled mark (principle 5).
+"""
+
+
+@dataclass(frozen=True)
 class Style:
     """The sizes of one drawing style, in points."""
 
@@ -402,8 +545,12 @@ class Style:
     texts: Texts = Texts()
 
     # Which code places the rows of a sheet: `ferrule.layout`, or the grid of
-    # `ferrule.grid.page`. No preset and no output asks for the grid.
+    # `ferrule.grid.page`. Only `GRID_PRESETS` ask for the grid, and no output does.
     placer: Literal["layout", "grid"] = "layout"
+
+    # The relations that the sizes above come from, or None for sizes that no relation
+    # ties. `looked()` sets it, with every size that it works out.
+    look: Look | None = None
 
     @property
     def sizes(self) -> SymbolSizes:
@@ -538,10 +685,83 @@ def _in_points(sizes: SymbolSizes, unit: float) -> SymbolSizes:
     )
 
 
+def module(look: Look) -> float:
+    """Return the module of *look* in grid units: a quarter of its line gap."""
+    return look.line_gap / 4
+
+
+def pen(look: Look) -> float:
+    """Return the pen of *look* in grid units: its line gap over `Look.strokes`."""
+    return look.line_gap / look.strokes
+
+
+def looked(style: Style, look: Look = Look()) -> Style:
+    """Return *style* with *look*, and with every pen, text size and symbol size worked out from it.
+
+    Every wire, every line of a symbol and the dot take one pen. The dashed
+    link and the thin lines of the border take two thirds of a pen, and the
+    outer frame a pen and a half. The texts take the three sizes of
+    `Look.texts`: a pin name, a zone and a caption the smallest, a tag and
+    a mark the largest, and every other text the middle one. No text on the drawing is bold. The gaps between
+    a text and what it labels are shares of the smallest size. A size of a
+    symbol is its count in `LOOK_SIZES`. The grid unit, the pole pitch and
+    every other gap of `Pitch` stay as *style* has them.
+    """
+    unit = style.pitch.unit
+    per: dict[Measure, float] = {
+        "M": module(look),
+        "U": 1.0,
+        "P": pen(look),
+        "O": look.open_mark * pen(look),
+        "F": look.filled_mark * pen(look),
+    }
+    counts = {name: count * per[measure] for name, (count, measure) in LOOK_SIZES.items()}
+    p = pen(look) * unit
+    m = module(look) * unit
+    small, middle, large = look.texts
+    return replace(
+        style,
+        look=look,
+        symbols=replace(style.symbols, **counts),
+        pens=Pens(
+            line=Pen(p),
+            symbol=Pen(p),
+            link=Pen(2 / 3 * p, m / 2),
+            outline=Pen(3 / 2 * p),
+            grid=Pen(2 / 3 * p),
+        ),
+        types=Types(
+            tag=Type(large),
+            description=Type(middle),
+            pin=Type(small),
+            number=Type(middle),
+            rail=Type(middle),
+            mark=Type(large),
+            note=Type(middle),
+            zone=Type(small),
+            title=Type(look.title, bold=True),
+            caption=Type(small),
+            xref=Type(middle),
+        ),
+        dot=look.filled_mark / 2 * p,
+        hop=m / 2,
+        label_gap=small / 2,
+        line_clear=small / 2,
+        text_gap=small / 3,
+        pin_gap=small / 6,
+    )
+
+
 STYLE = Style()
 
 # The styles that ferrule ships, by name (decisions #180, #183).
 PRESETS: dict[str, Style] = {
     "us": Style(border=US),
     "iec": Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split")),
+}
+
+# Each preset with the look of decisions #184, drawn by the grid. The layout that draws the
+# package today draws `PRESETS`, so its pages do not change.
+GRID_PRESETS: dict[str, Style] = {
+    name: looked(replace(preset, placer="grid")) for name, preset in PRESETS.items()
 }

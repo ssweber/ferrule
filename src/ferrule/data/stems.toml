@@ -1,0 +1,22 @@
+# The stem of a letter of the drawing's font, as a share of the font size: the width of
+# the capital I. ferrule measures text in Helvetica (helvetica.toml). Liberation Sans
+# has Helvetica's advance widths, and its outlines are published, so its stems stand in
+# for Helvetica's. devtools/stems.py wrote the rows from the two font files of the
+# source below. Nobody typed them. The font files are not in this repo.
+#
+# Liberation Sans is licensed under the SIL Open Font License, Version 1.1. This file
+# holds only measurements of its glyphs.
+
+[sources.liberation-sans]
+publisher = "Liberation Fonts project"
+title = "Liberation Sans 2.1.5: LiberationSans-Regular.ttf and LiberationSans-Bold.ttf"
+page = "glyph I, glyf table; unitsPerEm, head table"
+retrieved = 2026-12-10
+url = "https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5"
+
+[stems]
+columns = ["font", "stem", "em", "source"]
+rows = [
+    ["regular", 191, 2048, "liberation-sans"],
+    ["bold", 295, 2048, "liberation-sans"],
+]

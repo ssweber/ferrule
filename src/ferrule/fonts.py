@@ -2,7 +2,9 @@
 
 The SVG writer names Helvetica as the first font. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-The layout uses them to keep each text clear of the others.
+The layout uses them to keep each text clear of the others. `stem()`
+returns the width of the stroke of a letter. Principle 3 of
+docs/symbols.md compares that width with the pen.
 """
 
 from __future__ import annotations
@@ -29,6 +31,22 @@ def _widths() -> dict[str, tuple[int, int]]:
 def _extents() -> dict[str, tuple[int, int]]:
     """Return the ascent and descent of each font, in thousandths of the size."""
     return {row["font"]: (row["ascent"], row["descent"]) for row in rows("helvetica", "extents")}
+
+
+@cache
+def _stems() -> dict[str, float]:
+    """Return the stem of each font, as a share of the size."""
+    return {row["font"]: row["stem"] / row["em"] for row in rows("stems", "stems")}
+
+
+def stem(role: Font, style: Style = STYLE) -> float:
+    """Return the width of the stem of a letter set in the size of *role*, in points.
+
+    The stem is that of Liberation Sans, from `data/stems.toml`, which
+    stands in for Helvetica's.
+    """
+    kind = style.types[role]
+    return _stems()["bold" if kind.bold else "regular"] * kind.size
 
 
 def text_width(text: str, role: Font, style: Style = STYLE) -> float:

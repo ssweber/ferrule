@@ -177,11 +177,17 @@ Item: TypeAlias = Shape | Group
 
 @dataclass(frozen=True)
 class Scene:
-    """One sheet: its size in points and what is drawn on it, in drawing order."""
+    """One sheet: its size in points and what is drawn on it, in drawing order.
+
+    `fit_dashes` is True when the writer fits the dashes of each dashed line
+    to the length of the line, so that the line starts and ends on a dash
+    (`ferrule.svg`). The grid of `ferrule.grid` sets it.
+    """
 
     width: float
     height: float
     items: tuple[Item, ...] = field(default_factory=tuple)
+    fit_dashes: bool = False
 
 
 def refs(item: Scene | Group) -> list[tuple[str, str]]:

@@ -27,6 +27,62 @@ The first command writes `dist/specimen/symbols.svg`. The page draws each symbol
 
 The second command also draws the set with the code of `main`, and it writes `dist/specimen/compare.html`. For each drawing that differs, the page shows three pictures: the drawing at `main`, the drawing in your tree, and both on top of each other. The drawing at `main` is red and yours is green. The overlay draws the grid, the anchor crosses and the caption once, from your tree. You can pass any commit that git knows. The script draws with the code in `src/ferrule` at that commit. If that code lacks a function that the script calls, the script prints the commit's error and writes no compare page.
 
+## The look
+
+```python
+from ferrule.principles import broken
+from ferrule.style import GRID_PRESETS, Look, looked
+
+style = GRID_PRESETS["us"]
+assert broken(style) == []
+smaller = looked(style, Look(filled_mark=3.5))
+assert broken(smaller) == []
+```
+
+Eight principles set how big each part of a drawing is and which pen draws it (decisions #184). `Look` in `src/ferrule/style.py` holds the relations that they state. `looked(style, look)` returns the style with every pen, text size and symbol size worked out from the look. `GRID_PRESETS` holds each preset of `PRESETS` with the default `Look()`, for the grid. The presets of `PRESETS` have no look. The layout draws the package with them, so the pages of the package do not change.
+
+A module is a quarter of the line gap of the look. A pen is the line gap over 30. `LOOK_SIZES` gives each size of a symbol as a count of modules, of grid units or of pens. Each principle below names its test in `tests/test_look.py`. Each test runs over each grid preset.
+
+1. **One module on a ladder.** The gap of a contact is 1 module. Its plate is 2 modules, a coil 3 and the line gap 4. (`test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and_4_modules`)
+2. **A symbol leaves a quarter of its line gap empty.** No symbol on one line is taller than 0.85 of the line gap. A motor is the one exception. It is 6 modules across, and it reaches across the three lines of its phases. When the ring does not reach each line within 60° of its middle, the lead of each outer line bends in to meet the ring. (`test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap`)
+3. **One stroke.** The pen is between 3% and 4% of the line gap. The stroke of a letter is 0.75 to 1.1 pens. The stroke of a letter is the stem of the capital I of Liberation Sans, from `src/ferrule/data/stems.toml`. Liberation Sans has the widths of Helvetica, and its outlines are published. (`test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_pen`)
+4. **One weight.** Every wire and every line of a symbol draw in the same pen. On a page, only the outer frame of the border draws heavier. No text on the drawing is bold. Only the title in the title band is. (`test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the_drawing_is_bold`)
+5. **A small round mark is 4 or 5 pens across.** A filled mark, a dot where lines join or a junction, is 4 pens across (3.5 to 4.5). An open mark, a post or a terminal, is 5 pens across (4.5 to 5.5). A filled mark reads heavier than an open one, so it is smaller (Sam, 2026-12-11). With the look, an ANSI terminal is an open circle with no slash, the same as a post and the IEC terminal (Sam, 2026-12-11). With no look, the layout keeps the slash. (`test_principle_5_a_filled_mark_is_four_pens_across_and_an_open_mark_five`, `test_principle_5_a_terminal_with_the_look_is_an_open_circle_with_no_slash`)
+6. **At most three text sizes.** The drawing has at most three text sizes. The largest is at most 1.4 times the smallest. (`test_principle_6_the_drawing_has_three_text_sizes_and_the_largest_is_at_most_1_4_times_the_smallest`)
+7. **A text belongs to one symbol, and its place shows which.** A text of a symbol stands at most half its size from the ink of the symbol, from another text of the symbol, or from the pin that it names. Every other symbol, and every text of another symbol, stands at least twice as far from it. Each symbol drawn alone places its tag and its pin names within half their size of its ink or their pin. (`test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_their_size_off_its_ink`) On the grid pages of Tumbler and the pump, every tag, rail name and terminal marking meets both sentences. (`test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by_its_symbol`) Some references, descriptions and pin names do not. See "Where the set breaks a rule". A wire number is not measured. It belongs to its wire, and principle 8 tests it.
+8. **A line breaks only at a device or a contact.** A text never stands on a wire. Every wire of the built project runs whole between its pins on the page. (`test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_on_it`)
+
+With the default look, the grid presets draw with these values:
+
+| Value | Size | From |
+|---|---|---|
+| Line gap | 3 units, 21.6 pt | Principle 1. The rung spacing that sizes the symbols, pens and marks. It places no line |
+| Pole pitch | 2 units, 14.4 pt | `Pitch.pole`, the gap between two lines of one part. `Style.line_gap` returns it |
+| Module | 5.4 pt | Principle 1 |
+| Pen of a wire and a symbol | 0.72 pt | Principles 3 and 4 |
+| Dashed link, thin lines of the border | 0.48 pt | Two thirds of a pen |
+| Outer frame | 1.08 pt | A pen and a half |
+| Dot, junction | 2.88 pt across | Principle 5, filled |
+| Post, terminal | 3.6 pt across | Principle 5, open |
+| Tag, mark | 8 pt | Principle 6 |
+| Description, wire number, rail, note, reference | 7 pt | Principle 6 |
+| Pin name, zone, caption | 6 pt | Principle 6 |
+| Title | 10 pt bold | The title band is not the drawing |
+| Gap from a label to its symbol | 3 pt | Principle 7 |
+| Fuse | 14.4 pt by 5.4 pt | 2 units by 1 module. The pins must land on whole units |
+| Line ends and joins | butt, mitre | `Look.cap`, `Look.join` |
+| Wire ends | square | `Look.wire_cap`. A corner and the joint of a wire and a hop have no notch |
+
+On the grid, each dashed line starts and ends on a full dash. The SVG writer counts the dashes of a line as `round((length + gap) / (dash + gap))`, at least 1. Then it stretches or shrinks the dash so that the dashes and the gaps fill the line. `ferrule.svg.fitted()` returns the dash and the gap. The writer prints the gap rounded to two decimals, then the dash rounded up from the printed gap, so the last dash reaches the end of the line. This holds with the look and without it, because each scene of the grid asks for it with `Scene.fit_dashes`. The layout draws each dashed line with the dash of its pen. (`test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash`)
+
+The grid warns with `look-principle` about each principle that a project's style breaks. `ferrule.principles.broken()` measures the style. The pages still draw (decisions #174).
+
+A description prints as it is typed (Sam, 2026-12-11).
+
+The pole pitch stays 2 units (Sam, 2026-12-11). So two lines of one part stand 14.4 pt apart, closer than the line gap of the look. If you measure a page, the line gap of the look is not the gap between the poles of a breaker.
+
+`Look.texts` are points. If you change `Look.line_gap` or `Look.strokes`, change `Look.texts` too. Otherwise the stroke of a letter can stop matching the pen, and the grid warns that the style breaks principle 3.
+
 ## The rules
 
 The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style. The ink of a symbol includes each text that it draws, such as the "M" of a motor, measured as its box in the drawing's font.
@@ -43,8 +99,8 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 
 **Sizes, strokes and text**
 
-8. Every size comes from `style.py`. No number in `symbols.py` is a length. The test doubles every size of the style and expects every place in the symbol to double. Then it halves them and expects every place to halve. The small contact before a cross-reference follows the rule too. (`test_every_size_of_a_symbol_comes_from_the_style`, `test_every_size_of_the_small_contact_before_a_reference_comes_from_the_style`)
-9. A symbol draws in the `symbol` stroke. The dashed link between poles draws in the `link` stroke, and it is upright. The only text inside a symbol is a `mark`, such as the "M" of a motor. (`test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke`)
+8. Every size comes from `style.py`. No number in `symbols.py` is a length. The test doubles every size of the style and expects every place in the symbol to double. Then it halves them and expects every place to halve. It does so with the style of today and with the grid preset of each set. The small contact before a cross-reference follows the rule too. (`test_every_size_of_a_symbol_comes_from_the_style`, `test_every_size_of_the_small_contact_before_a_reference_comes_from_the_style`)
+9. A symbol draws in the `symbol` stroke. The dashed link between poles draws in the `link` stroke, and it is upright. The only text inside a symbol is a `mark`, such as the "M" of a motor. (`test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke`, `test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke`)
 10. No text is turned. (`test_no_text_of_a_symbol_is_turned`)
 
 **Lines and poles**
@@ -102,6 +158,7 @@ No drawing copies the geometry of another library. Each one follows the look of 
 | `limit_switch` | The contact with a flag on its blade | `fin_de_course_no`, `fin_de_course_nf` |
 | `temp_switch` | The contact with the mark θ over its fixed lead, on the side of its blade | `thermostat_nc` |
 | `prox` | The contact with a dashed link to a diamond with two bars in it | `capteur_inductif_no`, `capteur_inductif_nc` |
+| `fuse` | A box with the line through it | `pojistka1p` |
 | `overload` | A box with a step in the line through it | `relais_mono` |
 | `terminal` | A circle | `borne_2`. OpenECraft's terminals of strip X2 |
 | `coil`, `relay_coil` | A box | `bobine3`. OpenECraft's coil K1 |
@@ -109,11 +166,13 @@ No drawing copies the geometry of another library. Each one follows the look of 
 
 The IEC set draws these symbols with the drawing of the ANSI set:
 
-- `fuse`, `lamp`, `motor`, `valve`, `horn` and `thermocouple`. The ANSI drawing already has the IEC form: a box on the line for a fuse (`pojistka1p`), a circle with a cross for a lamp (`lampe2`), a circle with an M for a motor (`moteur_tri`), a box with a diagonal for a solenoid (`electrovanne`), a body and a flare for a horn (`avertisseur`), and two leads from a junction for a thermocouple (`thermocouple`).
+- `lamp`, `motor`, `valve`, `horn` and `thermocouple`. The ANSI drawing already has the IEC form: a circle with a cross for a lamp (`lampe2`), a circle with an M for a motor (`moteur_tri`), a box with a diagonal for a solenoid (`electrovanne`), a body and a flare for a horn (`avertisseur`), and two leads from a junction for a thermocouple (`thermocouple`).
 - `box`, and each name drawn as one, such as `plc_input`. IEC draws a module as a box too.
 - `speed_switch` and `overload_contact` are the IEC contact, with no mark. IEC has a mark for each of them. QElectroTech draws them as `con_centrifuge_no` and `act_thermique_nf_esclave`. The ANSI set draws both as a plain contact, so the IEC set does too.
 
 The small contact before a cross-reference (`ref_mark()`) draws the ANSI contact in both sets.
+
+The fuse is an entry of each set. In a style with no look, the ANSI set draws the IEC fuse, a box with the line through it. In a style with a look, the ANSI fuse is a capped box: the line stops at the box, and a bar crosses the box a third of a unit in from each end. Nothing else is inside it. With the look, both fuses are 2 units long and 1 module high. (`test_with_the_look_a_fuse_is_two_units_long_and_one_module_high`)
 
 ### Where IEC needs another proportion
 
@@ -130,7 +189,8 @@ The tests mark each of these as a strict expected failure. When you fix a symbol
 
 - Rule 5: the thermocouple has no lead to pin "in" on any number of lines, in both sets. Its ink starts at the junction dot, 4.5 pt right of the pin.
 - Rule 5: the ANSI transformer on two lines or more has no lead to pin "out". Its second winding ends 8.8 pt left of the pin.
-- Rule 13: in the ANSI set, one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next.
+- Rule 13: in the ANSI set, one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next. With the look, a prox is 16.2 pt tall and a temperature switch 18 pt, and the gap between two poles stays 14.4 pt. A normally open limit switch is 13.5 pt tall with the look, and it fits. The pole pitch stays 2 units (Sam, 2026-12-11), so the prox and the temperature switch on two lines or more stay known failures. (`test_with_the_look_the_poles_of_a_symbol_do_not_touch`)
+- Principle 7: on the grid pages of Tumbler and the pump, with each grid preset, some references, descriptions and pin names stand more than half their size from their symbol. They break the first sentence of the principle. The test checks the second sentence only for a text that meets the first. (`test_principle_7_on_a_page_each_reference_description_and_pin_name_stands_by_its_symbol`)
 
 This is not tested:
 

@@ -852,6 +852,33 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
     return shapes, cy
 
 
+def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape], float]:
+    """Return a ring of radius *r* centred on the lines, with a lead from the left of each line, and its centre's y.
+
+    When the ring reaches each line within 60° above or below its middle,
+    each lead runs level to the ring. Otherwise each lead that is off the
+    middle runs *pad* along its line and then bends to meet the ring. The
+    outer leads meet the ring 60° above and 60° below its middle. The leads
+    between them meet the ring in the order of the lines, at heights spread
+    evenly between those two. The leads of an IEC transformer bend the same
+    way. The ring has no pin on its right.
+    """
+    c = w / 2
+    cy = (ys[0] + ys[-1]) / 2
+    reach = (ys[-1] - ys[0]) / 2
+    fit = min(1, r * math.sin(math.radians(60)) / reach) if reach else 1
+    shapes: list[Shape] = []
+    for y in ys:
+        meet = y if fit == 1 else cy + (y - cy) * fit
+        left = c - math.sqrt(r * r - (meet - cy) ** 2)
+        if meet == y:
+            shapes.append(Line(0, y, left, y))
+        else:
+            shapes.append(Polyline(((0, y), (pad, y), (left, meet)), "symbol"))
+    shapes.append(Circle(c, cy, r))
+    return shapes, cy
+
+
 def ink(shapes: list[Shape], style: Style) -> Box:
     """Return the box of the ink of *shapes*.
 
@@ -1088,15 +1115,20 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
     "earth" on its bottom, and a slot on its right for the description when
     that pin is used. Its width is an even number of grid steps, so that
     the pin, under the middle of the ring, is on the grid.
+
+    In a style with a look, a symbol with no pin on its right keeps its
+    smallest ring on any number of lines. The lead of each line that the
+    ring does not reach bends in to meet it (`_bent`).
     """
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
         k = style.sizes
         ys = _ys(lines, style)
-        r = max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
+        bends = style.look is not None and not right
+        r = smallest(k) if bends else max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
         w = max(k.width, 2 * (r + k.round_pad))
         w = _snap(w, style) if right else 2 * _snap(w / 2, style)
-        shapes, cy = _ring(ys, w, r, right)
+        shapes, cy = _bent(ys, w, r, k.round_pad) if bends else _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
         found = _finish(shapes, w, _pins(lines, w, style, out=right), style)
         if right:
@@ -1198,10 +1230,23 @@ def _prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 
 
 def _fuse(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an ANSI fuse: a box on the line.
+
+    With no look, the line runs through the box. In a style with a look,
+    the fuse is a capped box, a cartridge seen from the side. The line
+    stops at the box, a bar crosses the box `fuse_bar` in from each end,
+    and nothing else is inside it.
+    """
+    if style.look is None:
+        return _iec_fuse(y, w, style)
     k = style.sizes
     c = w / 2
-    hw, hh = k.fuse_half_width, k.fuse_half_height
-    return [Line(0, y, w, y), Rect(c - hw, y - hh, 2 * hw, 2 * hh)]
+    hw, hh, bar = k.fuse_half_width, k.fuse_half_height, k.fuse_bar
+    return _leads(y, w, c - hw, c + hw) + [
+        Rect(c - hw, y - hh, 2 * hw, 2 * hh),
+        Line(c - hw + bar, y - hh, c - hw + bar, y + hh),
+        Line(c + hw - bar, y - hh, c + hw - bar, y + hh),
+    ]
 
 
 def _breaker(y: float, w: float, style: Style) -> list[Shape]:
@@ -1226,7 +1271,11 @@ def _overload(y: float, w: float, style: Style) -> list[Shape]:
 
 
 def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shape]:
-    """Return a terminal: a circle, with a slash when *slash* is True."""
+    """Return a terminal: a circle, with a slash when *slash* is True and the style has no look.
+
+    In a style with a look, a terminal is an open round mark (decisions #184).
+    """
+    slash = slash and style.look is None
     r = style.sizes.terminal_radius
     c = w / 2
     d = r / math.sqrt(2)
@@ -1456,6 +1505,17 @@ def _iec_overload(y: float, w: float, style: Style) -> list[Shape]:
     ]
 
 
+def _iec_fuse(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a fuse as IEC 60617 draws it: a box with the line through it.
+
+    The ANSI set draws this fuse too, in a style with no look.
+    """
+    k = style.sizes
+    c = w / 2
+    hw, hh = k.fuse_half_width, k.fuse_half_height
+    return [Line(0, y, w, y), Rect(c - hw, y - hh, 2 * hw, 2 * hh)]
+
+
 def _iec_terminal(y: float, w: float, style: Style) -> list[Shape]:
     """Return an IEC terminal, a circle."""
     return _terminal(y, w, style, slash=False)
@@ -1580,9 +1640,9 @@ _IEC_COIL = Entry(_iec_coil, per_line=False)
 IEC: Mapping[str, Entry] = MappingProxyType(
     {
         # The IEC set draws the ANSI drawing of each symbol that it does not list below.
-        # docs/symbols.md says why for each: the drawing is the same in IEC 60617 (a fuse,
-        # a lamp, a motor, a solenoid valve, a horn, a thermocouple and a box), or the ANSI
-        # set draws no mark for it either (a speed switch and an overload's contact).
+        # docs/symbols.md says why for each: the drawing is the same in IEC 60617 (a lamp,
+        # a motor, a solenoid valve, a horn, a thermocouple and a box), or the ANSI set
+        # draws no mark for it either (a speed switch and an overload's contact).
         **ANSI,
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
@@ -1595,6 +1655,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
             nc=True,
         ),
+        "fuse": Entry(_poles(_iec_fuse, link=False), per_line=True),
         "breaker": Entry(_poles(_iec_breaker), per_line=True),
         "overload": Entry(_poles(_iec_overload), per_line=True),
         "terminal": Entry(
