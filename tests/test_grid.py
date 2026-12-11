@@ -27,6 +27,7 @@ import oracle
 import pytest
 import test_drawn as drawn
 import test_shapes as shapes
+from crossed import HYPOTHESIS
 from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
 from hypothesis import given, settings
 from random_shapes import drawings
@@ -323,6 +324,17 @@ SHAPES = {
     **FOUND,
 }
 
+SAMPLED_SHAPES = [
+    pytest.param(name, id=name, marks=() if shapes.usual(name) else HYPOTHESIS)
+    for name in sorted(SHAPES)
+]
+"""A case for each shape, for a test that samples the shapes.
+
+The usual run takes each named shape and the generated ones of
+`GENERATED_USUAL` in tests/test_shapes.py. Each other case has the
+`hypothesis` mark, so `make test-hypothesis` runs it.
+"""
+
 
 def carries(name: str, lines: int) -> frozenset[str]:
     """Return the stubs that the symbol of the default style has a pin for."""
@@ -555,7 +567,14 @@ def test_a_line_from_a_pin_of_a_header_to_its_right_starts_at_a_name(
 REMOVALS = {*SHORTS, *FOUND, *sorted(set(SHAPES) - {*SHORTS, *FOUND})[::12]}
 
 
-@pytest.mark.parametrize("name", sorted(SHAPES))
+# The usual run composes each shape that `SAMPLED_SHAPES` takes and each shape of `REMOVALS`.
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(name, marks=() if shapes.usual(name) or name in REMOVALS else HYPOTHESIS)
+        for name in sorted(SHAPES)
+    ],
+)
 def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
     assert problems(built, removals=name in REMOVALS) == []

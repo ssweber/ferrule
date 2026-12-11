@@ -16,6 +16,10 @@ the built project has the pins on. A drawing with an error finding must
 still lay out with no short, no false join and no false line, so that the
 user sees the findings on the sheet.
 
+The usual run lays out the generated drawings of `GENERATED_USUAL` and
+every named drawing. `make test-hypothesis` lays out the other generated
+drawings.
+
 The usual run lays out a fixed set of composed drawings. `make
 test-hypothesis` lays out many more, and other ones on each run. When it
 finds a drawing that fails, add the drawing to `SHAPES` under a name that
@@ -32,6 +36,7 @@ from pathlib import Path
 import oracle
 import pytest
 import test_ladder as ladder
+from crossed import HYPOTHESIS, covering
 from hypothesis import HealthCheck, assume, given, settings
 from pinned_shapes import PINNED
 from random_shapes import drawings
@@ -155,14 +160,41 @@ ITEMS: dict[str, dict[int, str]] = {
 POSITIONS = ("on the block", "first", "later", "only")
 
 
+def _combinations() -> list[tuple[str, str, str, int]]:
+    """Return the source, the item, the position and the number of lines of each drawing."""
+    return [
+        (source, item, position, n)
+        for source, item, position, n in itertools.product(SOURCES, ITEMS, POSITIONS, (1, 3))
+        if n in ITEMS[item] and n in SOURCES[source]
+    ]
+
+
+def _name(source: str, item: str, position: str, n: int) -> str:
+    return f"{source}, {item}, {position}, {n} lines"
+
+
 def generated() -> dict[str, str]:
     """Return every drawing of the generator, by a name that says what it combines."""
-    found = {}
-    for source, item, position, n in itertools.product(SOURCES, ITEMS, POSITIONS, (1, 3)):
-        if n not in ITEMS[item] or n not in SOURCES[source]:
-            continue
-        found[f"{source}, {item}, {position}, {n} lines"] = _drawing(source, item, position, n)
-    return found
+    return {_name(*each): _drawing(*each) for each in _combinations()}
+
+
+_GENERATED_NAMES = frozenset(_name(*each) for each in _combinations())
+
+GENERATED_USUAL = frozenset(_name(*each) for each in covering(_combinations()))
+"""The generated drawings that the usual run takes where a test samples them.
+
+Together they have every pair of values from any two of these lists:
+the source, the item, the position and the number of lines. `make test-hypothesis` takes the other
+generated drawings.
+"""
+
+
+def usual(name: str) -> bool:
+    """Say whether the usual run takes the drawing *name* where a test samples the drawings.
+
+    It takes each drawing that the generator does not make.
+    """
+    return name in GENERATED_USUAL or name not in _GENERATED_NAMES
 
 
 def _drawing(source: str, item: str, position: str, n: int) -> str:
@@ -752,6 +784,8 @@ def _cases() -> list[object]:
         if name in CANNOT:
             reason, error = CANNOT[name]
             marks = [pytest.mark.xfail(strict=True, raises=error, reason=reason)]
+        elif not usual(name):
+            marks = [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))
     return cases
 

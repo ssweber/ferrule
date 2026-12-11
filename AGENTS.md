@@ -28,6 +28,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 - **Parse once, at the edge.** Each input becomes a typed object, or a finding, where the recorder takes it in. Code past that point trusts the type and never checks the value again. Parsing goes all the way to the type that a calculation reads. `None` means only "not stated". A stated value that a calculation can't use is an `Unusable` with the reason, and each caller handles it with `match` and `assert_never` (#124).
 - **No runtime dependencies in the core.** Rendering and exports can have optional extras.
 - **Split a file when part of it can stand alone as a module with one job.** `chain.py` is one step of the resolve pass, in a file of its own. A long file alone is not a reason to split.
+- **Sample a cross product in `make test`.** When a test runs on hundreds of combinations of several lists of cases, `make test` runs it on a fixed sample of the combinations. The sample has each value of a long list, such as a list of drawings, at least once. It has every pair of values of two short lists. The other combinations run under the `hypothesis` marker (`make test-hypothesis`). Build the cases with `cross()` in `tests/crossed.py`, or pick the sample with `covering()` there.
 
 ## Milestones
 

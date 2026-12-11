@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from crossed import cross
 from test_bank_terminal import GOOD as BANK_TERMINAL_GOOD
 from test_bank_terminal import OR_ENDS as BANK_TERMINAL_OR
 from test_banks import GOOD as BANKS_GOOD
@@ -569,8 +570,8 @@ def test_the_order_of_rows_and_declarations_changes_nothing(forward: Forward, te
     assert first == resolved(backward)
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3])
-@pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))
+# The usual run shuffles each drawing with one seed. `make test-hypothesis` runs the other seeds.
+@pytest.mark.parametrize(("text", "seed"), cross(ORDERS, {str(n): n for n in (1, 2, 3)}))
 def test_shuffling_rows_across_sheets_changes_nothing(
     forward: Forward, text: str, seed: int
 ) -> None:

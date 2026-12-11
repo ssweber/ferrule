@@ -137,8 +137,9 @@ import-not-found = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The usual run leaves out the long Hypothesis run. `make test-hypothesis` runs it.
+# The usual run leaves out the long Hypothesis run and the cases that a sample of a cross
+# product leaves out (tests/crossed.py). `make test-hypothesis` runs them.
 addopts = "-m 'not hypothesis'"
 markers = [
-    "hypothesis: lays out many composed drawings (slow, run it with `make test-hypothesis`)",
+    "hypothesis: lays out many composed drawings, or is a case that the usual run does not sample (slow, run it with `make test-hypothesis`)",
 ]

@@ -4,13 +4,17 @@ Each rule is one test, run over every symbol of each set on one to four
 lines, in its normally open form and, when it has one, its normally closed
 form. `VARIANTS` lists them. A test that names a few symbols checks one
 symbol's own drawing.
+
+`make test` runs each rule on a fixed sample of the variants, and `make
+test-hypothesis` runs it on the rest. `params()` says what the sample
+has.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import astuple, fields, is_dataclass, replace
 from itertools import pairwise
 from pathlib import Path
@@ -18,6 +22,7 @@ from types import MappingProxyType
 from typing import Any, cast
 
 import pytest
+from crossed import HYPOTHESIS, covering
 
 import ferrule
 from ferrule import symbols
@@ -61,25 +66,62 @@ def variants() -> list[Variant]:
 def params(
     keep: Pick = lambda symbol_set, name, lines, nc: True,
     broken: Pick = lambda symbol_set, name, lines, nc: False,
+    *extras: Mapping[str, Any],
 ) -> list[Any]:
-    """Return a test's cases: each variant that *keep* accepts.
+    """Return a test's cases: each variant that *keep* accepts, with each value of *extras*.
 
-    Each variant that *broken* accepts is a strict expected failure.
+    Each of *extras* maps the id of each value of one more argument to the
+    value. Each variant that *broken* accepts is a strict expected failure.
     docs/symbols.md lists each symbol that breaks a rule. When a fix makes
     the symbol follow the rule, its case passes, and pytest fails the run
     until you remove the mark.
+
+    `covering()` picks the sample of the cases that the usual run takes. The
+    sample has each symbol of each set in each of its forms at least once.
+    It has each pair of values of the set, the number of lines and each of
+    *extras*. The usual run also takes every expected failure, because the
+    run must fail when a fix makes one pass. Every other case has the
+    `hypothesis` mark.
     """
     mark = pytest.mark.xfail(strict=True, reason="the symbol breaks the rule (docs/symbols.md)")
-    return [
-        pytest.param(
-            *v,
-            id=f"{v[0]}-{v[1]}-{v[2]}" + ("-nc" if v[3] else ""),
-            marks=[mark] if broken(*v) else [],
-        )
-        for v in variants()
-        if keep(*v)
+    kept = {v for v in variants() if keep(*v)}
+    tails: list[tuple[int, tuple[str, ...]]] = [
+        (lines, keys) for lines in LINES for keys in itertools.product(*extras)
     ]
+    assert tails, "each of *extras* needs at least one value"
+    forms = list(dict.fromkeys((v[0], v[1], v[3]) for v in variants()))
+    # Each symbol tries the numbers of lines and the extras from its own place in the list,
+    # so that the sample does not draw most symbols on one line.
+    candidates = [
+        (form, form[0], lines, *keys)
+        for f, form in enumerate(forms)
+        for lines, keys in tails[f % len(tails) :] + tails[: f % len(tails)]
+        if (v := _variant(form, lines)) in kept and not broken(*v)
+    ]
+    sample = set(covering(candidates, long={0}))
+    cases = []
+    for v in variants():
+        if v not in kept:
+            continue
+        for keys in itertools.product(*extras):
+            ids = "-".join([f"{v[0]}-{v[1]}-{v[2]}" + ("-nc" if v[3] else ""), *keys])
+            values = [extra[key] for extra, key in zip(extras, keys, strict=True)]
+            if broken(*v):
+                marks = [mark]
+            else:
+                taken = ((v[0], v[1], v[3]), v[0], v[2], *keys) in sample
+                marks = [] if taken else [HYPOTHESIS]
+            cases.append(pytest.param(*v, *values, id=ids, marks=marks))
+    return cases
 
+
+def _variant(form: tuple[SymbolSet, str, bool], lines: int) -> Variant:
+    symbol_set, name, nc = form
+    return symbol_set, name, lines, nc
+
+
+ANY: Pick = lambda symbol_set, name, lines, nc: True
+NONE: Pick = lambda symbol_set, name, lines, nc: False
 
 VARIANTS = params()
 
@@ -330,8 +372,9 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
 # ── Sizes, strokes and text ────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("s", [0.5, 2])
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(
+    ("symbol_set", "name", "lines", "nc", "s"), params(ANY, NONE, {"0.5": 0.5, "2": 2})
+)
 def test_every_size_of_a_symbol_comes_from_the_style(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, s: float
 ) -> None:
@@ -687,10 +730,9 @@ def test_the_sets_are_read_only_so_a_drawn_symbol_matches_its_entry() -> None:
 
 FLIPPED_VARIANTS = [
     pytest.param(
-        "flipped", *v[1:], id="flipped-" + "-".join(map(str, v[1:3])) + ("-nc" if v[3] else "")
+        "flipped", *case.values[1:], id=f"flipped-{case.id[len('ansi-') :]}", marks=case.marks
     )
-    for v in variants()
-    if v[0] == "ansi"
+    for case in params(lambda symbol_set, name, lines, nc: symbol_set == "ansi")
 ]
 """The cases of the set `FLIPPED`: the names, lines and forms of the ANSI set."""
 
@@ -799,8 +841,10 @@ SIDES = pytest.mark.parametrize("side", ["left", "right"])
 """Each value of `Texts.upright_pins`."""
 
 
-@SIDES
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(
+    ("symbol_set", "name", "lines", "nc", "side"),
+    params(ANY, NONE, {"left": "left", "right": "right"}),
+)
 def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
@@ -833,8 +877,10 @@ def test_the_default_style_prints_upright_pin_names_on_the_left() -> None:
     assert {s.anchor for s in slots if s.name == "pin"} == {"end"}
 
 
-@SIDES
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(
+    ("symbol_set", "name", "lines", "nc", "side"),
+    params(ANY, NONE, {"left": "left", "right": "right"}),
+)
 def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
@@ -1020,9 +1066,15 @@ TEXTS: tuple[dict[str, str], ...] = (
 """The text settings that change where a slot stands."""
 
 
-@pytest.mark.parametrize("texts", TEXTS, ids=lambda t: " ".join(t.values()) or "default")
-@pytest.mark.parametrize("upright", [False, True])
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(
+    ("symbol_set", "name", "lines", "nc", "upright", "texts"),
+    params(
+        ANY,
+        NONE,
+        {"False": False, "True": True},
+        {" ".join(texts.values()) or "default": texts for texts in TEXTS},
+    ),
+)
 def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, upright: bool, texts: dict[str, str]
 ) -> None:
