@@ -421,9 +421,8 @@ def test_a_name_beside_a_name_that_says_the_same_is_spare() -> None:
     )
     holes, spare = silent(built)
     assert holes == []
-    # The rail of the last block is spare too, because no row hangs on it.
+    # The three blocks share one rail P, and the rows of the first two hang on it.
     assert [text.split(" at ")[0] for text in spare] == [
-        "sheet 2: rail P",
         "sheet 2: point X2",
         "sheet 2: point X3",
     ]

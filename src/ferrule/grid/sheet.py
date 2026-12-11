@@ -6,20 +6,27 @@ three the same style. `composed()` is the one way to a grid that the
 placement takes, and `measure()` is the one place that states the frame
 of a page, for `ferrule.grid.cut`.
 
+`ferrule.grid.page` draws whole pages from the same steps, with the
+border, the figures and the cross-references.
+
 No output of ferrule calls this yet. `ferrule.ladder` draws every sheet
 that ferrule writes.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ferrule import symbols
 from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.frame import Frame
 from ferrule.grid.cells import Grid
 from ferrule.grid.compose import grid
 from ferrule.grid.cut import Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, place
+from ferrule.grid.refs import Room, entries
 from ferrule.scene import Scene
 from ferrule.style import STYLE, Style
 
@@ -45,18 +52,34 @@ def placed(
     return place(found, layers(found, built, style), upright, style)
 
 
-def measure(built: BuiltProject, upright: bool = False, style: Style = STYLE) -> Measure:
+def measure(
+    built: BuiltProject,
+    upright: bool = False,
+    style: Style = STYLE,
+    room: Room | None = None,
+    taken: Mapping[str, float] | None = None,
+) -> Measure:
     """Return the measure that says whether a placed page of *built* reaches past its frame.
 
-    The frame is as wide as the page of *style*. It ends `row_clear`
-    above the title band, as the frame of `ferrule.layout` does. The size
-    of a placed page counts the margin and the zone band on every side.
+    The frame is the room for the rows, `ferrule.frame.Frame.rows`. It
+    reaches to the inner rectangle of the border on the right, and it
+    ends `row_clear` above the title band, as the frame of
+    `ferrule.layout` does.
+
+    With *room*, the page is placed with a stand-in for each of its
+    cross-references (`ferrule.grid.refs`). *taken* holds the width that
+    the figures of a page take at its right edge, by the number of the
+    page as it prints. The frame of that page is that much narrower.
     """
-    wide = style.page_width + _SLACK
-    tall = style.page_height - style.title_height - style.row_clear + _SLACK
+    rows = Frame(style).rows
+    # The size of a placed page counts the margin and the zone band past its ink.
+    edge = style.margin + style.zone_band
+    tall = rows.y + rows.h + edge + _SLACK
 
     def over(page: Grid) -> Over:
-        put = place(page, layers(page, built, style), upright, style)
+        found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
+        put = place(page, found, upright, style)
+        wide = rows.x + rows.w + edge - (taken or {}).get(page.label, 0.0) + _SLACK
         if upright:
             return Over(along=put.height > tall, across=put.width > wide)
         return Over(along=put.width > wide, across=put.height > tall)

@@ -37,12 +37,10 @@ the data `device` (decisions #158).
 from __future__ import annotations
 
 from itertools import pairwise
-from string import ascii_uppercase
-from typing import assert_never
 
-from ferrule import fonts, symbols, xref
+from ferrule import figures, fonts, frame, pages, symbols
 from ferrule.built import BuiltPoint, BuiltProject
-from ferrule.figures import FigurePlace, JumperPlace
+from ferrule.grid import page
 from ferrule.layout import (
     LabelPlace,
     MarkPlace,
@@ -58,12 +56,10 @@ from ferrule.layout import (
 )
 from ferrule.layout import pin_name as _short
 from ferrule.scene import (
-    Arc,
     Box,
     Circle,
     Group,
     Item,
-    Line,
     Polygon,
     Polyline,
     Rect,
@@ -84,8 +80,11 @@ def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: 
 
     *extra* picks an extra page that the sheet's rows go on to: 1 for
     sheet 4.1 (decisions #156). Raise KeyError when *built* has no such
-    sheet.
+    sheet. With `Style.placer` "grid", the scene is the page of
+    `ferrule.grid.page` that prints the same number.
     """
+    if style.placer == "grid":
+        return page.draw(built, page.package(built, style).page(pages.label(number, extra)), style)
     return draw_sheet(built, layout(built, style).sheet(number, extra), style)
 
 
@@ -126,7 +125,7 @@ class _Draw:
             for (kind, device, name), (shapes, box) in parts.items()
         ]
         items += [self._slice(found) for found in self.plan.slices]
-        items += [self._figure(figure) for figure in self.plan.figures]
+        items += [figures.draw(figure, st) for figure in self.plan.figures]
         notes = [self._label(label) for label in self.plan.labels if label.role == "note"]
         if notes:
             items.append(Group(("notes",), tuple(notes)))
@@ -141,107 +140,16 @@ class _Draw:
 
     def _border(self) -> list[Shape]:
         """Return the frame, what its bands print as `Style.border` says, and the title band (decisions #180)."""
-        st = self.st
-        border = st.border
-        m, w, h = st.margin, st.page_width, st.page_height
-        inner = m + st.zone_band
-        shapes: list[Shape] = [
-            Rect(m, m, w - 2 * m, h - 2 * m, "outline"),
-            Rect(inner, inner, w - 2 * inner, h - 2 * inner, "grid"),
-        ]
-        size = st.types["zone"].size
-        col_w = (w - 2 * m) / st.zone_columns
-        for i in range(st.zone_columns if border.columns is not None else 0):
-            x = m + i * col_w
-            if i:
-                shapes += [Line(x, m, x, inner, "grid"), Line(x, h - inner, x, h - m, "grid")]
-            label = str(i + 1) if border.columns == "numbers" else _letters(i)
-            cx = x + col_w / 2
-            shapes += [
-                Text(cx, m + st.zone_band / 2 + size / 3, label, "zone", "middle"),
-                Text(cx, h - m - st.zone_band / 2 + size / 3, label, "zone", "middle"),
-            ]
-        match border.rows:
-            case "letters":
-                row_h = (h - 2 * m) / len(st.zone_rows)
-                for i, letter in enumerate(st.zone_rows):
-                    y = m + i * row_h
-                    if i:
-                        shapes += [
-                            Line(m, y, inner, y, "grid"),
-                            Line(w - inner, y, w - m, y, "grid"),
-                        ]
-                    cy = y + row_h / 2 + size / 3
-                    shapes += [
-                        Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
-                        Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
-                    ]
-            case "lines":
-                shapes += self._lines(m + st.zone_band / 2, inner, -1)
-                shapes += self._lines(w - m - st.zone_band / 2, w - inner, 1)
-            case None:
-                pass
-            case _:
-                assert_never(border.rows)
-        if border.rail_lines:
-            # A column of line numbers inside the frame, left of the left rail.
-            edge = inner + st.zone_band
-            shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
-            shapes += self._lines(inner + st.zone_band / 2, edge, -1)
-        shapes += self._title()
-        return shapes
-
-    def _lines(self, cx: float, edge: float, side: int) -> list[Shape]:
-        """Return the line numbers of a band or column centred on *cx*, with a tick at each line.
-
-        Each tick runs from *edge* into the band: left of it when *side* is
-        -1, and right of it when *side* is 1. A number prints at each line
-        that a reference names (`SheetPlan.lines`). It also prints at every
-        `line_every`th line, unless a line beside that one prints its number,
-        so that two numbers stand a line apart only when references name
-        both lines.
-        """
-        st = self.st
-        every = max(1, st.border.line_every)
-        size = st.types["zone"].size
-        tick = st.text_gap
-        first, last = line_span(st)
-        cited = self.plan.lines
-        shapes: list[Shape] = []
-        for n in range(first, last + 1):
-            y = xref.line_y(n, st)
-            shapes.append(Line(edge, y, edge + side * tick, y, "grid"))
-            counted = n % every == 0 and n - 1 not in cited and n + 1 not in cited
-            if n in cited or counted:
-                shapes.append(Text(cx, y + size / 3, f"{n:02d}", "zone", "middle"))
-        return shapes
-
-    def _title(self) -> list[Shape]:
-        """Return the title band: the project, the sheet's title and "Sheet n" (decisions #132)."""
-        st = self.st
-        inner = st.margin + st.zone_band
-        left, right, bottom = inner, st.page_width - inner, st.page_height - inner
-        top = bottom - st.title_height
-        split1 = left + (right - left) * st.title_split
-        split2 = right - st.title_sheet_width
-        base = top + st.title_height / 2 + st.types["title"].size / 3
-        caption = top + st.types["caption"].size + st.caption_gap
-        inset = st.title_inset
-        title = self.plan.title or ""
-        if self.plan.extra:
-            # An extra page of a sheet goes on from the sheet before it (decisions #156).
-            title = f"{title} (continued)".lstrip()
-        return [
-            Line(left, top, right, top, "outline"),
-            Line(split1, top, split1, bottom, "grid"),
-            Line(split2, top, split2, bottom, "grid"),
-            Text(left + inset, caption, "PROJECT", "caption"),
-            Text(left + inset, base, self.built.project, "title"),
-            Text(split1 + inset, caption, "TITLE", "caption"),
-            Text(split1 + inset, base, title, "title"),
-            Text(split2 + inset, caption, "SHEET", "caption"),
-            Text(split2 + inset, base, f"Sheet {self.plan.label}", "title"),
-        ]
+        plan = self.plan
+        return frame.border(
+            self.built.project,
+            plan.title,
+            plan.label,
+            bool(plan.extra),
+            plan.lines,
+            line_span(self.st),
+            self.st,
+        )
 
     # ── Wires and points ───────────────────────────────────────────────
 
@@ -411,73 +319,6 @@ class _Draw:
             shapes += self._ref(found.ref, middle, y)
         return Group(("slice",), tuple(shapes), (("device", found.device),), box=box)
 
-    # ── Figures ────────────────────────────────────────────────────────
-
-    def _figure(self, figure: FigurePlace) -> Group:
-        """Return the figure of a device drawn as a block (decisions #158)."""
-        st = self.st
-        box = figure.box
-        items: list[Item] = [Rect(box.x, box.y, box.w, box.h)]
-        items += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in figure.texts]
-        r = st.sizes.terminal_radius
-        half = st.figure_pitch / 2
-        for terminal in figure.terminals:
-            dx, dy = {"west": (-1, 0), "east": (1, 0), "north": (0, -1), "south": (0, 1)}[
-                terminal.side
-            ]
-            x, y = terminal.x, terminal.y
-            shapes: list[Shape] = [Circle(x, y, r)]
-            fx, fy = terminal.face(st)
-            if terminal.here:
-                # The second line just inside the face, beside a terminal of this page's rows.
-                ix, iy = fx - dx * st.figure_here, fy - dy * st.figure_here
-                shapes.append(Line(ix - dy * half, iy - dx * half, ix + dy * half, iy + dx * half))
-            if terminal.point is not None:
-                ex, ey = terminal.end(st)
-                shapes.append(Line(x + dx * r, y + dy * r, ex, ey, "line"))
-                if terminal.earth:
-                    shapes += symbols.earth_mark(ex, ey, st, dx, dy)
-            zone = terminal.zone
-            if zone is not None and zone.text:
-                shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))
-            data = [("pin", f"{figure.device}:{terminal.pin}")]
-            if terminal.point is not None:
-                data.append(("point", terminal.point))
-            items.append(Group(("pin",), tuple(shapes), tuple(data)))
-        for jumper in figure.jumpers:
-            on = (("point", jumper.point),) if jumper.point is not None else ()
-            items.append(Group(("jumper",), tuple(self._jumper(jumper)), on))
-        note = figure.note
-        if note is not None and note.text:
-            items.append(Text(note.x, note.y, note.text, note.role, note.anchor))
-        ink = figure.ink
-        return Group(
-            ("figure",),
-            tuple(items),
-            (("figure", figure.device),),
-            box=Box(ink.x, ink.y, ink.w, ink.h),
-        )
-
-    def _jumper(self, jumper: JumperPlace) -> list[Shape]:
-        """Return a jumper's link, with a dot at each terminal it joins and a hop over each other stub."""
-        st = self.st
-        (x1, y1), (x2, y2) = jumper.ends
-        upright = x1 == x2
-        shapes: list[Shape] = []
-        x, y = x1, y1
-        for hx, hy in jumper.hops:
-            if upright:
-                shapes.append(Line(x, y, x, hy - st.hop, "line"))
-                shapes.append(Arc(hx, hy, st.hop, 90, 270, "line"))
-                y = hy + st.hop
-            else:
-                shapes.append(Line(x, y, hx - st.hop, y, "line"))
-                shapes.append(Arc(hx, hy, st.hop, 180, 360, "line"))
-                x = hx + st.hop
-        shapes.append(Line(x, y, x2, y2, "line"))
-        shapes += [Circle(dx, dy, st.dot, "line", fill=True) for dx, dy in jumper.dots]
-        return shapes
-
     def _ref(self, ref: XRef, x: float, y: float) -> list[Shape]:
         """Return one line of references under a part, with its middle at x and its baseline at y.
 
@@ -534,12 +375,6 @@ class _Draw:
         if under:
             texts["description", None, 0] = under
         return texts
-
-
-def _letters(i: int) -> str:
-    """Return the letters of zone column *i*, counted from 0: A to Z, then AA, AB and on."""
-    head, tail = divmod(i, 26)
-    return (_letters(head - 1) if head else "") + ascii_uppercase[tail]
 
 
 def _union(a: Box, b: Box) -> Box:

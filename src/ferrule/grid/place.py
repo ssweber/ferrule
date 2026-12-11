@@ -85,6 +85,7 @@ from itertools import combinations
 from typing import assert_never
 
 from ferrule import fonts, symbols
+from ferrule.frame import Frame
 from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.scene import Anchor as TextAnchor
@@ -157,8 +158,10 @@ class Placed:
     (`ferrule.symbols.name_mark`). `stubs` names the stub that a glyph
     draws, by the glyph's index. `leads` holds where the wire number of
     each line into a glyph stands, by the glyph's index and the line.
-    `puts` holds each entry's texts and shapes. `width` and `height` are
-    the size of what the page draws, with the margin of the style around
+    `puts` holds each entry's texts and shapes. The first column and the
+    first track start at the corner of the room for the rows
+    (`ferrule.frame.Frame.rows`). `width` and `height` are where the ink
+    of the page ends, with the margin and the zone band of the style past
     it.
     """
 
@@ -250,17 +253,23 @@ class Placed:
 
 @dataclass(frozen=True)
 class Overlap:
-    """A text of a placed page that stands on another text, or on the symbol or the stub of another glyph.
+    """A text of a placed page that stands on another text, on the symbol or the stub of another glyph, or on a line.
 
     `over` is the other text, or None. `glyph` is the index of the glyph
-    whose symbol or stub the text stands on, or None. `tight` says that
-    the two stand at lines one line gap apart, where no room can grow.
+    whose symbol or stub the text stands on, or None. `wire` is the track
+    and the column of the cell whose line the text stands on, or None.
+    `tight` says that the two stand at lines one line gap apart, where no
+    room can grow. `entry` is the index of the entry that prints `text`,
+    and `other` the index of the entry that prints `over`.
     """
 
     text: Text
     over: Text | None
     glyph: int | None
     tight: bool
+    entry: int
+    other: int | None = None
+    wire: tuple[int, int] | None = None
 
 
 def place(
@@ -275,10 +284,12 @@ def place(
 
 
 def overlaps(placed: Placed) -> list[Overlap]:
-    """Return each text of *placed* that stands on another text, or on the ink of another glyph.
+    """Return each text of *placed* that stands on another text, on the ink of another glyph, or on a line.
 
     The ink of a glyph is the box of its symbol and the box of its stub.
     A text may stand on the ink of its own glyph, where its slot puts it.
+    The lines are those of `wires()`. A text may stand on none of them,
+    not even on a line of its own glyph.
     """
     st = placed.style
     grid = placed.grid
@@ -322,14 +333,132 @@ def overlaps(placed: Placed) -> list[Overlap]:
             (glyph, one, single), (same, two, alone) = lines(first), lines(second)
             # Two texts of one glyph are apart only when each names a line of its own.
             apart = tight(one, two) and (glyph != same or (single and alone))
-            found.append(Overlap(a, b, None, apart))
+            found.append(Overlap(a, b, None, apart, first, second))
+    drawn = wires(placed)
     for text, box, index in texts:
         glyph, one, _ = lines(index)
         for other, owner in inks:
             if owner != glyph and _overlap(box, other):
                 apart = tight(one, frozenset(_tracks_of(grid.glyphs[owner])))
-                found.append(Overlap(text, None, owner, apart))
+                found.append(Overlap(text, None, owner, apart, index))
+        # One overlap for a text, whatever number of lines it stands on.
+        at = next((at for line, _, at in drawn if _overlap(box, line)), None)
+        if at is not None:
+            # A line of the text's own glyph is one line gap from the line that the text names.
+            near = frozenset({at[0]})
+            apart = tight(one, near) or (near <= one and len(one) > 1)
+            found.append(Overlap(text, None, None, apart, index, wire=at))
     return found
+
+
+def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
+    """Return each straight line that the cells of *placed* draw, as a box with no width or no height.
+
+    Each line comes with the index of the glyph whose cell draws it, or
+    None for a cell of bare wire, and with the track and the column of
+    the cell. A line of a glyph runs from the side of its cell to a pin
+    of the symbol. `ferrule.grid.draw` draws the same lines. The arc of a
+    hop is left out.
+    """
+    found: list[tuple[Box, int | None, tuple[int, int]]] = []
+    for at, cell in sorted(placed.grid.cells.items()):
+        ends: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        if cell.token == "hop":
+            ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
+            ends.append((placed.side(*at, "W"), placed.side(*at, "E")))
+        elif cell.glyph is None:
+            ends += [
+                (placed.side(*at, side), placed.middle(*at)) for side in SIDES if side in cell.sides
+            ]
+        else:
+            glyph = placed.grid.glyphs[cell.glyph]
+            sym = placed.glyphs[cell.glyph]
+            for side in SIDES:
+                name = "in" if glyph.kind in NAME_KINDS or side != "E" else "out"
+                pin = sym.pin(name, cell.line or 0)
+                if side in cell.sides and pin is not None:
+                    ends.append((placed.side(*at, side), (pin.x, pin.y)))
+        for a, b in ends:
+            if a != b:
+                box = Box(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1]))
+                found.append((box, cell.glyph, at))
+    return found
+
+
+def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
+    """Return *placed* with each entry of *entries* in the place of the entry of its index.
+
+    A reference names a place on a page, so its text is known only when
+    every page is placed. `place()` takes a stand-in that is as wide as
+    the widest text that the entry can print, and this function puts the
+    entry there. The new entry hangs on the anchor of the stand-in. Its
+    text and its mark can differ, and they take the place and the
+    alignment of the stand-in. An entry with no text prints nothing. No
+    band changes its size. Raise `ValueError` for a stand-in that printed
+    more than one line.
+    """
+    st = placed.style
+    held = list(placed.entries)
+    puts = list(placed.puts)
+    for k, put in enumerate(puts):
+        new = entries.get(put.entry)
+        if new is None:
+            continue
+        old = held[put.entry]
+        if new.at != old.at:
+            raise ValueError(f"{new.at}: the entry hangs on another anchor than {old.at}")
+        held[put.entry] = new
+        if not put.texts:
+            continue
+        if len(put.texts) != 1:
+            raise ValueError(f"{old.at}: only an entry of one line can get another text")
+        (text,) = put.texts
+        x, anchor = text.x, text.anchor
+        if old.mark is not None:
+            # The mark and the text are one block, which the slot aligns.
+            anchor = placed.slot(old.at).anchor if isinstance(old.at, AtSlot) else "start"
+            wide = _mark_width(old.mark, st)
+            whole = wide + st.text_gap + fonts.text_width(text.text, text.role, st)
+            left = text.x - wide - st.text_gap
+            x = {"start": left, "middle": left + whole / 2, "end": left + whole}[anchor]
+        if not new.text:
+            puts[k] = Put(put.entry)
+            continue
+        texts, shapes, _ = _marked(new.mark, x, text.y, new.text, text.role, anchor, st)
+        puts[k] = Put(put.entry, texts, shapes)
+    return replace(placed, entries=tuple(held), puts=tuple(puts))
+
+
+def _mark_width(mark: str, style: Style) -> float:
+    return style.figure_mark if mark == "figure" else symbols.ref_mark_width(style)
+
+
+def _marked(
+    mark: str | None,
+    x: float,
+    y: float,
+    text: str,
+    font: fonts.Font,
+    anchor: TextAnchor,
+    style: Style,
+) -> tuple[tuple[Text, ...], tuple[Shape, ...], Box]:
+    """Return one line of text at (x, y) with *mark* before it: the text, the shapes of the mark, and the box of both."""
+    st = style
+    if mark is None:
+        box = fonts.text_box(x, y, text, font, anchor, st)
+        return (Text(x, y, text, font, anchor),), (), box
+    wide = _mark_width(mark, st)
+    whole = wide + st.text_gap + fonts.text_width(text, font, st)
+    left = {"start": x, "middle": x - whole / 2, "end": x - whole}[anchor]
+    middle = y - st.types[font].size / 3
+    if mark == "figure":
+        tall = st.figure_mark_height
+        shapes: list[Shape] = [Rect(left, middle - tall / 2, wide, tall)]
+    else:
+        shapes = symbols.ref_mark(left, middle, mark == "nc", st)
+    placed = Text(left + wide + st.text_gap, y, text, font)
+    box = fonts.text_box(left, y, text, font, "start", st)
+    return (placed,), tuple(shapes), replace(box, w=whole)
 
 
 def _overlap(a: Box, b: Box, eps: float = 0.01) -> bool:
@@ -683,23 +812,8 @@ class _Placer:
         self, index: int, x: float, y: float, text: str, font: fonts.Font, anchor: TextAnchor
     ) -> _Laid:
         """Return one line of entry *index* at (x, y), with the mark of a reference before it."""
-        st = self.st
-        mark = self.entries[index].mark
-        if mark is None:
-            box = fonts.text_box(x, y, text, font, anchor, st)
-            return _Laid(index, (Text(x, y, text, font, anchor),), (), (box,))
-        wide = st.figure_mark if mark == "figure" else symbols.ref_mark_width(st)
-        whole = wide + st.text_gap + fonts.text_width(text, font, st)
-        left = {"start": x, "middle": x - whole / 2, "end": x - whole}[anchor]
-        middle = y - st.types[font].size / 3
-        if mark == "figure":
-            tall = st.figure_mark_height
-            shapes: list[Shape] = [Rect(left, middle - tall / 2, wide, tall)]
-        else:
-            shapes = symbols.ref_mark(left, middle, mark == "nc", st)
-        placed = Text(left + wide + st.text_gap, y, text, font)
-        box = fonts.text_box(left, y, text, font, "start", st)
-        return _Laid(index, (placed,), tuple(shapes), (replace(box, w=whole),))
+        texts, shapes, box = _marked(self.entries[index].mark, x, y, text, font, anchor, self.st)
+        return _Laid(index, texts, shapes, (box,))
 
     def _room(self, index: int, slot: symbols.Slot) -> float:
         """Return the width that a text at *slot* of glyph *index* may take in the bands of its glyph.
@@ -835,9 +949,13 @@ class _Placer:
             need = self._snap(hi - (bottom - first) * gap + pad)
             self.below[bottom] = max(self.below[bottom], need)
 
-    def _starts(self, sizes: list[float]) -> list[float]:
-        st = self.st
-        at = self._snap(st.margin + st.zone_band) + st.grid
+    def _starts(self, sizes: list[float], along: bool) -> list[float]:
+        """Return where each band of *sizes* starts, from the corner of the room for the rows (`Frame.rows`).
+
+        *along* says that the bands are the columns.
+        """
+        rows = Frame(self.st).rows
+        at = rows.y if along == self.upright else rows.x
         found = []
         for size in sizes:
             found.append(at)
@@ -855,7 +973,7 @@ class _Placer:
             return
         sizes = [self._full(c) for c in range(self.grid.columns)]
         half = (st.page_height if self.upright else st.page_width) / 2
-        short = half - (self._starts(sizes)[end] + sizes[end])
+        short = half - (self._starts(sizes, True)[end] + sizes[end])
         if short > 0:
             self.before[end] += self._snap(short)
 
@@ -901,13 +1019,12 @@ class _Placer:
             self.before, self.body, self.after, self.above, self.below = (list(a) for a in sized)
             found = self._rest()
             # A text that got more room and then stands on something goes back to its own.
-            owner = {text: put.entry for put in found.puts for text in put.texts}
             bad = {
-                owner[text]
+                index
                 for each in overlaps(found)
                 if not each.tight
-                for text in (each.text, each.over)
-                if text is not None and owner[text] in self.wide
+                for index in (each.entry, each.other)
+                if index in self.wide
             }
             if not bad:
                 break
@@ -920,20 +1037,20 @@ class _Placer:
                 continue
             if each.over is not None:
                 what = f'"{each.over.text}"'
-            else:
-                assert each.glyph is not None
+            elif each.glyph is not None:
                 what = f"the symbol of {grid.glyphs[each.glyph].text}"
+            else:
+                what = "a line"
             text = f'"{each.text.text}" stands on {what}: their lines are one line gap apart'
-            problems.append(Problem("crowded", *self._cell(found, each.text), text))
+            problems.append(Problem("crowded", *self._cell(each.entry), text))
         return replace(found, problems=tuple(problems))
 
-    def _cell(self, found: Placed, text: Text) -> tuple[int, int]:
-        """Return the track and the column of the glyph that prints *text*, or (0, 0)."""
-        for put in found.puts:
-            at = self.entries[put.entry].at
-            if text in put.texts and isinstance(at, AtSlot | AtPort | AtLead):
-                glyph = self.grid.glyphs[at.glyph]
-                return glyph.track, glyph.column
+    def _cell(self, index: int) -> tuple[int, int]:
+        """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0)."""
+        at = self.entries[index].at
+        if isinstance(at, AtSlot | AtPort | AtLead):
+            glyph = self.grid.glyphs[at.glyph]
+            return glyph.track, glyph.column
         return 0, 0
 
     def _rest(self) -> Placed:
@@ -952,13 +1069,13 @@ class _Placer:
         columns = tuple(
             Band(start, b, w, a)
             for start, b, w, a in zip(
-                self._starts(sizes), self.before, self.body, self.after, strict=True
+                self._starts(sizes, True), self.before, self.body, self.after, strict=True
             )
         )
         sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
         tracks = tuple(
             Band(start, a, 0.0, b)
-            for start, a, b in zip(self._starts(sizes), self.above, self.below, strict=True)
+            for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
         )
         # A name over several columns has a line in the middle of each.
         kept = self.syms

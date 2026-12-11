@@ -37,10 +37,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from ferrule import fonts, xref
+from ferrule import fonts, symbols, xref
 from ferrule.board import Board, Line, crossings
 from ferrule.built import BuiltDevice, BuiltProject
-from ferrule.scene import Anchor, Box, Font
+from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text
+from ferrule.scene import Line as Stroke
 from ferrule.style import STYLE, Style
 
 if TYPE_CHECKING:
@@ -648,6 +649,76 @@ def board(figures: Iterable[FigurePlace], style: Style = STYLE) -> Board:
             for dot in jumper.dots:
                 found.pin(dot, jumper.point)
     return found
+
+
+def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
+    """Return the group that draws *figure* (decisions #158).
+
+    The group has the classes ("figure",) and the data `figure`, the
+    device's tag. Each terminal is a group inside it with the classes
+    ("pin",), and each jumper a group with the classes ("jumper",).
+    """
+    st = style
+    box = figure.box
+    items: list[Item] = [Rect(box.x, box.y, box.w, box.h)]
+    items += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in figure.texts]
+    r = st.sizes.terminal_radius
+    half = st.figure_pitch / 2
+    for terminal in figure.terminals:
+        dx, dy = _OUT[terminal.side]
+        x, y = terminal.x, terminal.y
+        shapes: list[Shape] = [Circle(x, y, r)]
+        fx, fy = terminal.face(st)
+        if terminal.here:
+            # The second line just inside the face, beside a terminal of this page's rows.
+            ix, iy = fx - dx * st.figure_here, fy - dy * st.figure_here
+            shapes.append(Stroke(ix - dy * half, iy - dx * half, ix + dy * half, iy + dx * half))
+        if terminal.point is not None:
+            ex, ey = terminal.end(st)
+            shapes.append(Stroke(x + dx * r, y + dy * r, ex, ey, "line"))
+            if terminal.earth:
+                shapes += symbols.earth_mark(ex, ey, st, dx, dy)
+        zone = terminal.zone
+        if zone is not None and zone.text:
+            shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))
+        data = [("pin", f"{figure.device}:{terminal.pin}")]
+        if terminal.point is not None:
+            data.append(("point", terminal.point))
+        items.append(Group(("pin",), tuple(shapes), tuple(data)))
+    for jumper in figure.jumpers:
+        on = (("point", jumper.point),) if jumper.point is not None else ()
+        items.append(Group(("jumper",), tuple(_jumper_shapes(jumper, st)), on))
+    note = figure.note
+    if note is not None and note.text:
+        items.append(Text(note.x, note.y, note.text, note.role, note.anchor))
+    ink = figure.ink
+    return Group(
+        ("figure",),
+        tuple(items),
+        (("figure", figure.device),),
+        box=Box(ink.x, ink.y, ink.w, ink.h),
+    )
+
+
+def _jumper_shapes(jumper: JumperPlace, style: Style) -> list[Shape]:
+    """Return a jumper's link, with a dot at each terminal it joins and a hop over each other stub."""
+    st = style
+    (x1, y1), (x2, y2) = jumper.ends
+    upright = x1 == x2
+    shapes: list[Shape] = []
+    x, y = x1, y1
+    for hx, hy in jumper.hops:
+        if upright:
+            shapes.append(Stroke(x, y, x, hy - st.hop, "line"))
+            shapes.append(Arc(hx, hy, st.hop, 90, 270, "line"))
+            y = hy + st.hop
+        else:
+            shapes.append(Stroke(x, y, hx - st.hop, y, "line"))
+            shapes.append(Arc(hx, hy, st.hop, 180, 360, "line"))
+            x = hx + st.hop
+    shapes.append(Stroke(x, y, x2, y2, "line"))
+    shapes += [Circle(dx, dy, st.dot, "line", fill=True) for dx, dy in jumper.dots]
+    return shapes
 
 
 def _shift(figure: FigurePlace, dx: float, dy: float, style: Style) -> FigurePlace:

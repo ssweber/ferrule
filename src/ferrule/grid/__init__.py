@@ -7,8 +7,11 @@ person to read. `layers` lists the labels, the pin names, the wire numbers
 and the stubs of a grid, each on a named anchor. `place` gives each
 column, each track and each of those entries a place, on a level page or an
 upright one. `draw` turns the result into a scene, and `sheet` runs all of
-them for one sheet.
+them for one sheet. `refs` lists the cross-references of a page, and
+`page` draws every sheet of a project as whole pages: the rows, the
+border, the figures and the references.
 
-The layout in `ferrule.layout` does not use this package, and no output
-reads it yet.
+The layout in `ferrule.layout` does not use this package. `ferrule.ladder`
+draws a sheet from it only when `Style.placer` is "grid", and no preset
+and no output sets that.
 """
