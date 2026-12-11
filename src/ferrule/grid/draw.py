@@ -1,9 +1,8 @@
 """Draw a placed grid as a scene: each cell, then each layer entry.
 
-`draw(placed)` returns a `Scene`, which `ferrule.svg.svg` writes. It
-decides no place. `ferrule.grid.place` gave every cell its box and every
-layer entry its texts and shapes. The group of an entry that hangs on a
-glyph names the glyph and its device.
+`draw(placed, built)` returns a `Scene`, which `ferrule.svg.svg` writes.
+It decides no place. `ferrule.grid.place` gave every cell its box and
+every layer entry its texts and shapes.
 
 `cell(placed, track, column)` returns the shapes of one cell. A line of
 role "line" runs from the middle of each open side to what the cell
@@ -20,63 +19,262 @@ holds:
 The cell of a glyph's first line also holds the glyph's symbol. So the
 lines of a page reach the edge of a cell only at the middle of an open
 side, and two cells that are joined in the grid are joined on the page.
+
+The shapes of a cell are a group with the classes ("cell", token) and the
+data `cell`, as "track,column". A cell whose lines belong to several
+owners has a group for each owner. The texts and shapes of a layer entry
+are a group with the classes ("layer", layer).
+
+Those groups sit in the groups of what they draw in the built project
+(decisions #136):
+
+- a part has the classes ("part",) and the data `device`, its tag, and
+  `part`, such as "OL1.trip";
+- a terminal of a strip has ("terminal",), `device`, the strip's tag, and
+  `terminal`, such as "TB4:2";
+- a core of a cable has ("core",), `cable`, the cable's tag, and `core`,
+  such as "CBL2:1";
+- a point has ("point",) and `point`, its `BuiltPoint.id`, such as "OL1:96";
+- a wire has ("wire",) and `wire`, its `BuiltWire.id`, such as
+  "OL1:96>C1:A1". A wire's group sits inside the group of its point.
+
+A glyph's group holds its symbol and the texts that hang on it. The group
+of a point holds the lines of its wires, the names of the point, and
+each line, number and stub that belongs to no single wire.
+`ferrule.grid.owners` says which wire and which point each line draws. A
+part that a page draws twice is one group. The groups carry no state at
+rest. A live session adds "live" to the points and wires that have power,
+and "on" to the parts that are on.
 """
 
 from __future__ import annotations
 
-from ferrule.grid.cells import NAME_KINDS, SIDES, Cell
+from ferrule.built import BuiltProject, BuiltWire
+from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Side, cells_of, groups
+from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
+from ferrule.grid.owners import Owners, owners
 from ferrule.grid.place import Placed
 from ferrule.scene import Arc, Circle, Group, Item, Line, Scene, Shape
 
+Owner = tuple[str, str] | None
+"""What a group of a page sits in: ("wire", id), ("point", id), ("glyph", index), or nothing."""
 
-def draw(placed: Placed) -> Scene:
-    """Return the scene of *placed*: a group for each cell, then a group for each layer entry."""
+
+def draw(placed: Placed, built: BuiltProject) -> Scene:
+    """Return the scene of *placed*, with each line, text and mark in the group of what it draws."""
     grid = placed.grid
-    items: list[Item] = []
+    owned = owners(grid, built)
+    pieces: list[tuple[Owner, Item]] = []
     for (track, column), found in sorted(grid.cells.items()):
-        shapes = cell(placed, track, column)
-        if not shapes:
-            continue
         data: tuple[tuple[str, str], ...] = (("cell", f"{track},{column}"),)
         if found.glyph is not None:
             glyph = grid.glyphs[found.glyph]
             if glyph.device is not None:
                 data += (("device", glyph.device),)
-        items.append(Group(("cell", found.token), tuple(shapes), data))
+        for owner, shapes in _owned(placed, owned, track, column):
+            if shapes:
+                pieces.append((owner, Group(("cell", found.token), tuple(shapes), data)))
+    stubs = _stub_owners(grid, built)
     for put in placed.puts:
         if put.texts or put.shapes:
             entry = placed.entries[put.entry]
-            data = ()
-            owner = getattr(entry.at, "glyph", None)
-            if owner is not None:
-                data = (("glyph", str(owner)),)
-                if grid.glyphs[owner].device is not None:
-                    data += (("device", grid.glyphs[owner].device),)
-            items.append(Group(("layer", entry.layer), (*put.shapes, *put.texts), data))
-    return Scene(placed.width, placed.height, tuple(items), fit_dashes=True)
+            data, owner = _entry(placed, owned, stubs, entry)
+            pieces.append((owner, Group(("layer", entry.layer), (*put.shapes, *put.texts), data)))
+    return Scene(placed.width, placed.height, tuple(_grouped(grid, built, pieces)), fit_dashes=True)
+
+
+def _owned(
+    placed: Placed, owned: Owners, track: int, column: int
+) -> list[tuple[Owner, list[Shape]]]:
+    """Return the shapes of a cell, split by what each one draws."""
+    found = placed.grid.cells[track, column]
+
+    def of(key: str) -> Owner:
+        wire = owned.cells.get((track, column, key))
+        if wire is not None:
+            return ("wire", wire)
+        point = owned.points.get((track, column, key))
+        return None if point is None else ("point", point)
+
+    if found.token == "hop":
+        across, along = _hop(placed, track, column)
+        return [(of("NS"), across), (of("EW"), along)]
+    if found.glyph is None:
+        return [(of(found.sides), _wire(placed, track, column, found))]
+    pieces: list[tuple[Owner, list[Shape]]] = []
+    for side, shapes in _leads(placed, track, column):
+        wire = owned.leads.get((track, column, side))
+        group = next(g for g in groups(found) if side in g or not g)
+        pieces.append((("wire", wire) if wire is not None else of(group), shapes))
+    glyph = placed.grid.glyphs[found.glyph]
+    if (found.line or 0) == 0:
+        symbol = list(placed.glyphs[found.glyph].shapes)
+        if glyph.kind in NAME_KINDS:
+            pieces.append((_named(placed.grid, owned, track, column), symbol))
+        else:
+            pieces.append((("glyph", str(found.glyph)), symbol))
+    return pieces
+
+
+def _entry(
+    placed: Placed, owned: Owners, stubs: dict[int, Owner], entry: Entry
+) -> tuple[tuple[tuple[str, str], ...], Owner]:
+    """Return the data of the group of *entry*, and what the group sits in."""
+    grid = placed.grid
+    at = entry.at
+    if isinstance(at, AtCell):
+        return (("cell", f"{at.track},{at.column}"),), None
+    if isinstance(at, (AtRoom, AtEnd)):
+        return (("track", str(at.track)),), None
+    index = at.glyph
+    glyph = grid.glyphs[index]
+    data: tuple[tuple[str, str], ...] = (("glyph", str(index)),)
+    if glyph.device is not None:
+        data += (("device", glyph.device),)
+    if entry.stub is not None:
+        return data, stubs.get(entry.stub)
+    if entry.layer == "stubs":
+        # The name at the end of a stub belongs where the stub belongs.
+        under = [i for i, stub in enumerate(grid.stubs) if stub.glyph == index]
+        return data, stubs.get(under[0]) if len(under) == 1 else ("glyph", str(index))
+    if entry.layer == "numbers" and isinstance(at, AtLead):
+        track, column = cells_of(glyph)[at.line]
+        wire = owned.leads.get((track, column, "W"))
+        if wire is not None:
+            return data, ("wire", wire)
+    if glyph.kind in NAME_KINDS or entry.layer == "numbers":
+        line = at.line if isinstance(at, AtLead) else 0
+        return data, _named(grid, owned, *cells_of(glyph)[line], entry.layer != "numbers")
+    return data, ("glyph", str(index))
+
+
+def _named(grid: Grid, owned: Owners, track: int, column: int, wire: bool = True) -> Owner:
+    """Return what the name in a cell belongs to: the wire that it draws, or its point.
+
+    With *wire* False, only the point counts.
+    """
+    nets = [(track, column, group) for group in groups(grid.cells[track, column])]
+    if wire:
+        drawn = next((owned.names[net] for net in nets if net in owned.names), None)
+        if drawn is not None:
+            return ("wire", drawn)
+    point = _point(grid, owned, track, column)
+    return None if point is None else ("point", point)
+
+
+def _point(grid: Grid, owned: Owners, track: int, column: int) -> str | None:
+    """Return the point of the first net of a cell that is on one, or None."""
+    nets = [(track, column, group) for group in groups(grid.cells[track, column])]
+    return next((owned.points[net] for net in nets if net in owned.points), None)
+
+
+def _stub_owners(grid: Grid, built: BuiltProject) -> dict[int, Owner]:
+    """Return what each stub of *grid* sits in: the wire to one of its pins, or its point."""
+    found: dict[int, Owner] = {}
+    on: dict[str | None, list[BuiltWire]] = {}
+    for wire in built.wires if grid.stubs else ():
+        on.setdefault(wire.point, []).append(wire)
+    for index, stub in enumerate(grid.stubs):
+        pins = {port.pin for port in stub.pins if port.pin}
+        wires = sorted(
+            w.id for w in on.get(stub.to.point, ()) if pins & set(w.drawn or (w.start, w.end))
+        )
+        if wires:
+            found[index] = ("wire", wires[0])
+        elif stub.to.point is not None:
+            found[index] = ("point", stub.to.point)
+    return found
+
+
+def _grouped(grid: Grid, built: BuiltProject, pieces: list[tuple[Owner, Item]]) -> list[Item]:
+    """Return the points, with their wires, then the parts, terminals and cores, then the rest."""
+    point_of = {w.id: w.point for w in built.wires}
+    cables = {cable.tag for cable in built.cables}
+    strips = {strip.tag for strip in built.strips}
+    wires: dict[str, dict[str | None, list[Item]]] = {}
+    glyphs: dict[tuple[str, str, str], list[Item]] = {}
+    loose: list[Item] = []
+    for owner, item in pieces:
+        match owner:
+            case ("wire", wire):
+                wires.setdefault(point_of[wire], {}).setdefault(wire, []).append(item)
+            case ("point", point):
+                wires.setdefault(point, {}).setdefault(None, []).append(item)
+            case ("glyph", index):
+                glyph = grid.glyphs[int(index)]
+                key = _part_key(grid, glyph, strips, cables)
+                if key is None:
+                    loose.append(item)
+                else:
+                    glyphs.setdefault(key, []).append(item)
+            case _:
+                loose.append(item)
+    found: list[Item] = []
+    for point, held in wires.items():
+        items: list[Item] = [
+            Group(("wire",), tuple(shapes), (("wire", wire),))
+            for wire, shapes in held.items()
+            if wire is not None
+        ]
+        items += held.get(None, [])
+        found.append(Group(("point",), tuple(items), (("point", point),)))
+    for (kind, tag, name), items in glyphs.items():
+        owner = "cable" if kind == "core" else "device"
+        found.append(Group((kind,), tuple(items), ((owner, tag), (kind, name))))
+    return found + loose
+
+
+def _part_key(
+    grid: Grid, glyph: Glyph, strips: set[str], cables: set[str]
+) -> tuple[str, str, str] | None:
+    """Return the kind, the tag and the name of the part, terminal or core that *glyph* draws."""
+    tag = glyph.device
+    if tag is None:
+        return None
+    if tag in strips or tag in cables:
+        # The build gives each terminal or core of a row its own part, such as
+        # each of TB[1, 2, 3], so the glyph of one draws one line (#136).
+        assert glyph.lines == 1, f"{tag} draws {glyph.lines} terminals as one glyph"
+        port = grid.cells[glyph.track, glyph.column].w
+        name = port.pin if port is not None and port.pin else tag
+        return ("core" if tag in cables else "terminal", tag, name)
+    if glyph.part is None:
+        return ("part", tag, tag)
+    # The box of a span draws several parts, and its group names each.
+    names = [tag + p if p.startswith("[") else f"{tag}.{p}" for p in glyph.parts or (glyph.part,)]
+    return ("part", tag, " ".join(names))
 
 
 def cell(placed: Placed, track: int, column: int) -> list[Shape]:
     """Return the shapes of the cell at (*track*, *column*)."""
     found = placed.grid.cells[track, column]
     if found.token == "hop":
-        return _hop(placed, track, column)
+        across, along = _hop(placed, track, column)
+        return across + along
     if found.glyph is None:
         return _wire(placed, track, column, found)
+    shapes = [shape for _, lead in _leads(placed, track, column) for shape in lead]
+    if (found.line or 0) == 0:
+        shapes += placed.glyphs[found.glyph].shapes
+    return shapes
+
+
+def _leads(placed: Placed, track: int, column: int) -> list[tuple[Side, list[Shape]]]:
+    """Return the line from each open side of a glyph's cell to its pin, by side."""
+    found = placed.grid.cells[track, column]
+    assert found.glyph is not None
     glyph = placed.grid.glyphs[found.glyph]
     sym = placed.glyphs[found.glyph]
     line = found.line or 0
-    shapes: list[Shape] = []
+    leads: list[tuple[Side, list[Shape]]] = []
     for side in SIDES:
         if side not in found.sides:
             continue
         name = "in" if glyph.kind in NAME_KINDS or side != "E" else "out"
         pin = sym.pin(name, line)
         if pin is not None:
-            shapes += _line(placed.side(track, column, side), (pin.x, pin.y))
-    if line == 0:
-        shapes += sym.shapes
-    return shapes
+            leads.append((side, _line(placed.side(track, column, side), (pin.x, pin.y))))
+    return leads
 
 
 def _line(a: tuple[float, float], b: tuple[float, float]) -> list[Shape]:
@@ -95,19 +293,20 @@ def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
     return shapes
 
 
-def _hop(placed: Placed, track: int, column: int) -> list[Shape]:
-    """Return a hop: the line across the row runs straight, and the line along the row arcs over it."""
+def _hop(placed: Placed, track: int, column: int) -> tuple[list[Shape], list[Shape]]:
+    """Return a hop: the line across the row, which runs straight, and the line along the row, which arcs over it."""
     st = placed.style
     x, y = placed.middle(track, column)
     north, south = placed.side(track, column, "N"), placed.side(track, column, "S")
     west, east = placed.side(track, column, "W"), placed.side(track, column, "E")
-    shapes: list[Shape] = [Line(*north, *south, "line")]
+    across: list[Shape] = [Line(*north, *south, "line")]
+    along: list[Shape] = []
     if placed.upright:
-        shapes += _line(west, (x, y - st.hop))
-        shapes.append(Arc(x, y, st.hop, 270, 450, "line"))
-        shapes += _line((x, y + st.hop), east)
+        along += _line(west, (x, y - st.hop))
+        along.append(Arc(x, y, st.hop, 270, 450, "line"))
+        along += _line((x, y + st.hop), east)
     else:
-        shapes += _line(west, (x - st.hop, y))
-        shapes.append(Arc(x, y, st.hop, 180, 360, "line"))
-        shapes += _line((x + st.hop, y), east)
-    return shapes
+        along += _line(west, (x - st.hop, y))
+        along.append(Arc(x, y, st.hop, 180, 360, "line"))
+        along += _line((x + st.hop, y), east)
+    return across, along

@@ -1,15 +1,21 @@
 """The `ferrule` command: `ferrule check FILE` and `ferrule build FILE`.
 
-Both commands record the drawing file and run the full build. `check` writes
-nothing. `build` then writes the wire list. When the build finds no error,
-`build` also adds new wire numbers to `ferrule.lock`. When the build finds an
-error, `build` leaves the lock alone, and the wire list starts with a line
-that says it is not clean and counts the errors (#174). Each command prints
-every finding as a diagnostic with its source line and caret, then a count.
-`--concise` prints one line per finding instead,
+Both commands record the drawing file, run the full build and draw every
+page of the package in the `us` preset (`ferrule.grid.page`). Drawing the
+pages adds their findings, such as a text with no room of its own. Neither
+command writes a page. `check` writes nothing. `build` then writes the wire
+list. When the build finds no error, `build` also adds new wire numbers to
+`ferrule.lock`. When the build finds an error, `build` leaves the lock
+alone, and the wire list starts with a line that says it is not clean and
+counts the errors (#174). An error that drawing a page finds, such as
+`row-not-drawn`, changes neither the lock nor the wire list, because
+neither reads the pages.
+
+Each command prints every finding as a diagnostic with its source line and
+caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
-structure. The exit code is 1 when there are
-errors, or warnings with `--strict`, 2 when the file does not exist, and 0
+structure. The exit code is 1 when there are errors, page errors included,
+or warnings with `--strict`. It is 2 when the file does not exist, and 0
 otherwise. An info never changes it.
 """
 
@@ -25,6 +31,7 @@ from pathlib import Path
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.findings import Finding, RecordError, count
+from ferrule.grid.page import package
 from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
 from ferrule.record import record
 from ferrule.wirelist import wire_list_csv
@@ -55,11 +62,13 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project)
-    _print_findings(built.findings, args.form)
+    findings = [*built.findings, *package(built).findings]
+    _print_findings(findings, args.form)
     if args.command == "build":
         _write_outputs(built, file, args.out, quiet=args.form == "json")
-    failed = built.errors or (args.strict and built.warnings)
-    return 1 if failed else 0
+    errors = any(f.level == "error" for f in findings)
+    warnings = any(f.level == "warning" for f in findings)
+    return 1 if errors or (args.strict and warnings) else 0
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -10,6 +10,7 @@ and the check must then report that wire. `check()` of
 
 from __future__ import annotations
 
+import re
 import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
@@ -466,21 +467,36 @@ def test_each_child_of_a_block_from_a_bank_shows_its_terminal(tmp_path: Path) ->
 def bank_blocks(draw: st.DrawFn) -> str:
     """Return a drawing with one block from a bank, made of children that Hypothesis picks.
 
-    Each child is a row, a load, a sense or a feed with no row, an `Or` row, or a nested
-    block with or without a `ret=` of its own. An `Or` has two or three branches, and a
-    branch may be an `And` of two switches. A nested block holds children of the same kinds,
-    up to two levels deep. Up to 30 children make some blocks run onto more pages.
+    Each child is one of these:
+
+    - a row, or a load, a sense or a feed with no row
+    - a row that starts from an output of the PLC
+    - a row that runs from a terminal of TB2 into an output of the PLC, which brings a wire
+      of its own into V1
+    - an `Or` row, with two or three branches, where a branch may be an `And` of two
+      switches
+    - a nested block, with or without a `ret=` of its own, that holds children of the same
+      kinds, up to two levels deep
+
+    Up to 30 children make some blocks run onto more pages.
     """
-    counts = {"R": 0, "LS": 0, "X": 0, "TB2": 0}
+    counts = {"R": 0, "LS": 0, "X": 0, "Y": 0, "TB2": 0}
 
     def next_tag(kind: str) -> str:
         counts[kind] += 1
         return f"{kind}{counts[kind]}"
 
     def child(depth: int) -> list[str]:
-        kinds = ["load", "row", "or", "sense", "feed"] + (["power", "power ret"] if depth else [])
-        kind = draw(st.sampled_from(kinds))
-        if kind == "sense" and counts["X"] >= 8 or kind == "feed" and counts["TB2"] >= 8:
+        kinds = ["load", "row", "or", "sense", "output", "terminal output", "feed"]
+        kind = draw(st.sampled_from(kinds + (["power", "power ret"] if depth else [])))
+        if (
+            kind == "sense"
+            and counts["X"] >= 8
+            or kind in ("output", "terminal output")
+            and counts["Y"] >= 6
+            or kind in ("feed", "terminal output")
+            and counts["TB2"] >= 8
+        ):
             kind = "load"
         match kind:
             case "load":
@@ -497,6 +513,11 @@ def bank_blocks(draw: st.DrawFn) -> str:
                 return [f"with wire(Or({', '.join(branches)})): load({next_tag('R')})"]
             case "sense":
                 return [f"sense(PLC1.x[{next_tag('X')[1:]}])"]
+            case "output":
+                return [f"with wire(PLC1.y[{next_tag('Y')[1:]}]): load({next_tag('R')})"]
+            case "terminal output":
+                terminal, output = next_tag("TB2")[3:], next_tag("Y")[1:]
+                return [f"with wire(TB2[{terminal}], PLC1.y[{output}]): load({next_tag('R')})"]
             case "feed":
                 return [f"feed(TB2[{next_tag('TB2')[3:]}])"]
             case _:
@@ -505,16 +526,28 @@ def bank_blocks(draw: st.DrawFn) -> str:
                 return [f"with power(TB.P{ret}):", *(f"    {line}" for line in body)]
 
     body = [line for _ in range(draw(st.integers(1, 30))) for line in child(2)]
+    return bank("".join(f"{line}\n" for line in body))
+
+
+def bank(children: str) -> str:
+    """Return a drawing with one block from a bank, as `bank_blocks()` makes it, that holds *children*.
+
+    *children* are the lines of the block, each indented as at the top
+    of a file. The drawing declares each relay and each switch that they
+    name.
+    """
+    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", children)), default=0)
+    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", children)), default=0)
     devices = (
         'TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n'
         'TB2 = Strip("TB2", [Terminals(8)])\n'
         'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
-        + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, counts["R"] + 1))
-        + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, counts["LS"] + 1))
+        + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
+        + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
     sheet = "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n"
     return "from ferrule.hardware.automationdirect import *\n" + panel(
-        devices, sheet + "".join(f"    {line}\n" for line in body)
+        devices, sheet + "".join(f"    {line}\n" for line in children.splitlines())
     )
 
 

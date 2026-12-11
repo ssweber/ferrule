@@ -139,6 +139,29 @@ with Sheet("S"):
     with power(P, ret=N1): load(R1)
     with power(P): load(R2)
 """,
+    # The build leaves the header of the row under the Or empty, because a named point stands
+    # in it. The loads of that row stood beside the Or's second branch, over its lines.
+    "loads of a row with an empty header under an Or of two branches": """from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+        with wire(CB2, Or(T1, CB3)):
+            with wire(T1):
+                load(MTR1)
+                load(MTR2)
+                load(MTR3)
+""",
 }
 
 _HEAD = """\

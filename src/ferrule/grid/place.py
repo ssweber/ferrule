@@ -93,8 +93,9 @@ from typing import assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
-from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
+from ferrule.grid.symbol import spread, symbol
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
@@ -493,10 +494,13 @@ def _fixed(grid: Grid) -> list[bool]:
     """Say of each track whether its line stands `Style.line_gap` under the line of the track before.
 
     That holds for a track of kind "line", and for each line of a glyph
-    after its first.
+    after its first. The lines of a span are rows, each as tall as its row
+    needs, so they hold only where the track's kind says.
     """
     fixed = [track.kind == "line" and t > 0 for t, track in enumerate(grid.tracks)]
     for glyph in grid.glyphs:
+        if glyph.parts:
+            continue
         for t in _tracks_of(glyph)[1:]:
             fixed[t] = True
     return fixed
@@ -648,7 +652,7 @@ class _Placer:
             assert glyph.symbol is not None
             if glyph.symbol not in symbols.SYMBOLS[st.symbol_set]:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
-            return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, st, self.upright, st.texts)
+            return symbol(glyph, st, self.upright)
         if offsets is None:
             offsets = tuple(
                 (i * st.lane, 0.0) if glyph.across else (0.0, i * st.line_gap)
@@ -660,7 +664,8 @@ class _Placer:
         ends = tuple(
             (across, along) if self.upright else (along, across) for along, across in offsets
         )
-        return symbols.name_mark(sides, ends, _MARKS.get(glyph.kind, "name"), st)
+        mark = _MARKS.get(glyph.kind, "name")
+        return symbols.name_mark(sides, ends, mark, st, glyph.kind in CUT_KINDS)
 
     def _stub(self, at: AtPort) -> None:
         """Note the stub that an entry draws at port *at*, when the glyph's symbol has the pin."""
@@ -752,10 +757,10 @@ class _Placer:
 
         The numbers of the lines of one glyph stand one over the other,
         so each stands on the shortest of their runs. A name over several
-        columns has a run of its own for each line.
+        columns, and a span, has a run of its own for each line.
         """
         glyph = self.grid.glyphs[index]
-        lines = (line,) if glyph.across else range(glyph.lines)
+        lines = (line,) if glyph.across or glyph.parts else range(glyph.lines)
         return min(self._run(index, each) for each in lines)
 
     def _ends(self, track: int) -> tuple[int, int]:
@@ -813,12 +818,19 @@ class _Placer:
         counts: dict[symbols.SlotName, int] = {}
         for slot, held in lines.items():
             counts[slot.name] = counts.get(slot.name, 0) + len(held)
+        named = {slot.name: held for slot, held in lines.items()}
         for slot, held in lines.items():
             step = st.types[slot.font].size + st.text_gap
             first = sym.baseline(slot, counts, st)
+            x = slot.x
+            if slot.beside and slot.after in named:
+                # The slot stands past the end of the widest line of the slot that it follows.
+                font = symbols.FONTS[slot.after]
+                wide = max(fonts.text_width(text, font, st) for _, text in named[slot.after])
+                x += (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
                 y = first - (len(held) - 1 - k) * step if slot.grow == "up" else first + k * step
-                one = self._text(i, slot.x, y, text, slot.font, slot.anchor)
+                one = self._text(i, x, y, text, slot.font, slot.anchor)
                 had = out.get(i)
                 if had is not None:
                     one = _Laid(
@@ -866,6 +878,11 @@ class _Placer:
         glyph = self.grid.glyphs[index]
         middle = -self._shared(index, line) / 2
         across = line * st.line_gap
+        if glyph.parts:
+            # The lines of a span are rows, as far apart as the rows are.
+            pin = self.syms[index].pin("in", line)
+            assert pin is not None
+            across = pin.x if self.upright else pin.y
         if glyph.across:
             middle += sum(self._full(c) for c in range(glyph.column, glyph.column + line))
             across = 0.0
@@ -1118,7 +1135,8 @@ class _Placer:
             Band(start, a, 0.0, b)
             for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
         )
-        # A name over several columns has a line in the middle of each.
+        # A name over several columns has a line in the middle of each, and the box of a span
+        # has a line on each of its rows.
         kept = self.syms
         self.syms = list(kept)
         for index, glyph in enumerate(grid.glyphs):
@@ -1126,6 +1144,12 @@ class _Placer:
                 first = columns[glyph.column].mid
                 ends = tuple((columns[c].mid - first, 0.0) for c in _columns_of(glyph))
                 self.syms[index] = self._symbol(glyph, ends)
+            elif glyph.parts:
+                first = tracks[glyph.track].at
+                ys = tuple(tracks[t].at - first for t in _tracks_of(glyph))
+                self.syms[index] = spread(glyph, ys, st, self.upright)
+                if index in self.of:
+                    self.syms[index] = self._cleared(index)
         laid = self._lay(wrapped=True)
         found = Placed(grid, self.entries, self.upright, st, columns, tracks, (), (), 0.0, 0.0)
         placed: list[symbols.Symbol] = []

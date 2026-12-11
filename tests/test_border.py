@@ -21,6 +21,8 @@ from test_build import TUMBLER
 import ferrule
 from ferrule import xref
 from ferrule.built import BuiltProject
+from ferrule.grid.layers import AtSlot
+from ferrule.grid.page import package
 from ferrule.ladder import draw_sheet
 from ferrule.layout import Placements, layout, line_span
 from ferrule.scene import Group, Line, Scene, Text
@@ -150,11 +152,30 @@ def test_a_reference_by_line_names_the_sheet_and_the_line() -> None:
 
 def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProject]) -> None:
     style = PRESETS["us"]
-    sheet = layout(built["tumbler"], style).sheet(6)
-    refs = {place.name: [r.text for r in place.refs] for place in sheet.parts if place.refs}
-    # C1's coil names its contacts on the overload sheet and the PLC sheet, by line.
+    found = package(built["tumbler"], style)
+    page = found.page("6").placed
+    refs: dict[str, list[str]] = {}
+    for put in page.puts:
+        entry = page.entries[put.entry]
+        if entry.layer == "references" and isinstance(entry.at, AtSlot):
+            glyph = page.grid.glyphs[entry.at.glyph]
+            refs.setdefault(f"{glyph.text}.{glyph.part}", []).append(entry.text)
+    # C1's coil names its contacts on the overload sheet and the PLC sheet, by the first line
+    # of each, where the pages draw them.
     assert all(re.fullmatch(r"\(\d-\d\d\)", text) for texts in refs.values() for text in texts)
-    assert refs["C1.coil"] == ["(2-11)", "(4-45)"]
+    (c1,) = [d for d in built["tumbler"].devices if d.tag == "C1"]
+    lines = []
+    for part in c1.moves["coil"]:
+        for other in found.pages:
+            for glyph in other.placed.grid.glyphs:
+                if (glyph.device, glyph.part) == ("C1", part):
+                    _, y = other.placed.middle(glyph.track, glyph.column)
+                    lines.append(xref.cite(xref.Spot(other.label, 0.0, 0.0, line=y), style))
+    assert [line.split("-")[0] for line in lines] == ["(2", "(4"]
+    assert refs["C1.coil"] == lines
+    # The grid draws the contacts on line 8 of sheet 2 and line 42 of sheet 4. A change that
+    # moves them fails here first. The PDF cites zones, not lines, so it gives no literal here.
+    assert lines == ["(2-08)", "(4-42)"]
 
 
 def test_the_border_numbers_the_lines_that_references_name(built: dict[str, BuiltProject]) -> None:

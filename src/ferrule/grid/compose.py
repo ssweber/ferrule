@@ -28,15 +28,23 @@ the next function. Whatever needs the whole page waits until every row is
 composed: the column where the rows end, how far down each right rail
 runs, and the earth and return stubs.
 
-The composer notes the tracks of each block, row and end in `Grid.spans`.
+The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
 
 A line starts at the screw that the build starts its wire at (decisions
-#179), and a page draws that screw once. The cell that draws a pin does
-not depend on the order of the rows:
+#179), and a page draws that screw once. These rules say which cell
+draws a pin:
 
-- A header draws each pin that it names. A line that starts at such a pin
-  runs from the pin's cell, in a lane of its own beside it (`Pen.tap`).
+- A header draws each pin that it names, with one exception. Several
+  parts of a block device can take a line in at one pin, such as the
+  outputs of a PLC at V1. Each wire of the build into such a pin is
+  drawn once on the sheet, by the topmost row whose header brings it in
+  (`BuiltPinAt.wire`). Each lower row that brings in the same wire
+  draws no pin there and no line into it. A lower row that brings in
+  another wire draws its own (decisions #175, #189, #190). The pages
+  that the cut makes play no part in this.
+- A line that starts at a pin that a header draws runs from the pin's
+  cell, in a lane of its own beside it (`Pen.tap`).
   The header may stand above the line or below it. What the line feeds
   stands right of that cell.
 - A load, a sense or a feed draws each pin that it names. The rows end in
@@ -82,7 +90,18 @@ from ferrule.built import (
     BuiltSheet,
     odd_returns,
 )
-from ferrule.grid.cells import Cell, Glyph, GlyphKind, Grid, Port, Span, Stub, Track, TrackKind
+from ferrule.grid.cells import (
+    Cell,
+    Glyph,
+    GlyphKind,
+    Grid,
+    Port,
+    Range,
+    Stub,
+    Track,
+    TrackKind,
+    cells_of,
+)
 from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
 
@@ -99,13 +118,24 @@ answers this for the symbol set of a style.
 """
 _ANY = frozenset({"earth", "return"})
 
+Boxed = Callable[[str], bool]
+"""A function that says whether the symbol of a name draws as a box, with each pin's name inside.
+
+`ferrule.symbols.boxed` answers this for the symbol set of a style.
+"""
+
 
 def grids(built: BuiltProject, carries: Carries | None = None) -> list[Grid]:
     """Return the grid of each sheet of *built* that has power blocks."""
     return [grid(built, sheet, carries) for sheet in built.sheets if sheet.blocks]
 
 
-def grid(built: BuiltProject, sheet: BuiltSheet, carries: Carries | None = None) -> Grid:
+def grid(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    carries: Carries | None = None,
+    boxed: Boxed | None = None,
+) -> Grid:
     """Return the grid of *sheet*.
 
     Each glyph of a part has the symbol that the build gives the part
@@ -121,6 +151,11 @@ def grid(built: BuiltProject, sheet: BuiltSheet, carries: Carries | None = None)
     raises `LookupError` for that stub. `ferrule.grid.sheet.placed`
     composes the grid that a page is drawn from, with the symbols of one
     style.
+
+    *boxed* says which symbols draw as a box. Only parts drawn as a box
+    join a span (decisions #190). Without it, every part of a block
+    device can join one. The grid knows no pages. The cut splits a span
+    that a page ends in.
 
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
@@ -141,7 +176,7 @@ def grid(built: BuiltProject, sheet: BuiltSheet, carries: Carries | None = None)
     names: frozenset[str] = frozenset()
     walks = 0
     while True:
-        composer = _Composer(built, sheet, known, names, carries)
+        composer = _Composer(built, sheet, known, names, carries, boxed)
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
         if not moved:
@@ -241,6 +276,8 @@ class _Composer:
     names: frozenset[str] = frozenset()
     # The stubs that each symbol has a pin for, or None when every part can have every stub.
     carries: Carries | None = None
+    # Which symbols draw as a box, or None when every symbol may.
+    boxed: Boxed | None = None
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -251,8 +288,12 @@ class _Composer:
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
-    spans: list[Span] = field(default_factory=list)
+    ranges: list[Range] = field(default_factory=list)
     level: int = 0
+    # The glyph of the part that each row with a header starts from.
+    heads: set[int] = field(default_factory=set)
+    # Each pin of `several`, with each wire into it that a row above already draws.
+    brought: set[tuple[str, str]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         built = self.built
@@ -266,6 +307,11 @@ class _Composer:
         self.described = {d.tag: d.description for d in built.devices}
         self.cables = self.screws.cables
         self.strips = self.screws.strips
+        self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+        # The parts that move others or that another moves. They print references of their own.
+        self.moving = {
+            (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
+        }
         # How many times the blocks of the project start from each `as` name.
         self.starts: dict[str, int] = {}
         for other in built.sheets:
@@ -295,6 +341,16 @@ class _Composer:
             for ref in _parts(item)
             for pin in self._cell_pins(ref)
         }
+        # The pins of block devices that the headers of several parts take a line in at.
+        takers: dict[str, set[str | None]] = {}
+        for block in self.sheet.blocks:
+            for row in _rows(block):
+                for item in row.items:
+                    for ref in _parts(item):
+                        for line in ref.pins:
+                            if self._through(ref, line):
+                                takers.setdefault(line[0].pin, set()).add(ref.part)
+        self.several = frozenset(pin for pin, parts in takers.items() if len(parts) > 1)
         # The `as` names of the sheet's rows, and how many blocks of the sheet start from each.
         self.named = {
             name.name for block in self.sheet.blocks for row in _rows(block) for name in row.points
@@ -331,7 +387,7 @@ class _Composer:
             names = rails or ()
             start = top
             top = self._power(block, (), top, self.group - 1, None, 0, shared)
-            self.spans.append(Span("block", start, top, 0, block.file, block.line))
+            self.ranges.append(Range("block", start, top, 0, block.file, block.line))
         for pin in sorted(self.headed):
             cell = self.pen.find(pin)
             if cell is not None:
@@ -341,7 +397,7 @@ class _Composer:
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
-        return Grid(
+        found = Grid(
             label=str(self.sheet.number),
             title=self.sheet.title or "",
             tracks=tracks,
@@ -351,8 +407,96 @@ class _Composer:
             end=done.column(end),
             stubs=stubs,
             problems=done.problems,
-            spans=tuple(sorted(self.spans, key=lambda span: (span.track, span.depth))),
+            ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
         )
+        return self._spanned(found)
+
+    # ── Spans ──────────────────────────────────────────────────────────
+
+    def _spanned(self, found: Grid) -> Grid:
+        """Return *found* with each run of parts of a block device that stand one under the other as one span.
+
+        A part can join a span when it stands alone on its line, is drawn
+        as a box, prints only the reference to its figure, and hangs no
+        stub. Its track must reach the device once. It is a head when its
+        row starts from it, and an end when its row ends at it. A part in
+        the middle of a row joins no span. The parts of a run are of one
+        device and one class, in one column, on tracks that follow each
+        other. No part appears twice in a run (decisions #190). The cut
+        splits a span that a page ends in.
+        """
+        reach: dict[tuple[int, str], int] = {}
+        for glyph in found.glyphs:
+            if glyph.device is not None:
+                for track, _ in cells_of(glyph):
+                    reach[track, glyph.device] = reach.get((track, glyph.device), 0) + 1
+        hung = {stub.glyph for stub in found.stubs}
+        runs: dict[tuple[str, str, int], list[int]] = {}
+        for index, glyph in enumerate(found.glyphs):
+            kind = "end" if glyph.kind == "end" else "head" if index in self.heads else None
+            device = glyph.device
+            if (
+                kind is None
+                or device not in self.blocks
+                or glyph.lines != 1
+                or glyph.part is None
+                or (device, glyph.part) in self.moving
+                or index in hung
+                or reach[glyph.track, device] != 1
+                or (self.boxed is not None and not self.boxed(glyph.symbol or BOX))
+            ):
+                continue
+            runs.setdefault((device, kind, glyph.column), []).append(index)
+        merged: list[list[int]] = []
+        for members in runs.values():
+            members.sort(key=lambda index: found.glyphs[index].track)
+            run = [members[0]]
+            for index in members[1:]:
+                before, glyph = found.glyphs[run[-1]], found.glyphs[index]
+                taken = {found.glyphs[i].part for i in run}
+                if glyph.track == before.track + 1 and glyph.part not in taken:
+                    run.append(index)
+                    continue
+                merged.append(run)
+                run = [index]
+            merged.append(run)
+        spans = [run for run in merged if len(run) > 1]
+        if not spans:
+            return found
+        # Each glyph of a span moves to the span, which takes the place of its first part.
+        where: dict[int, tuple[int, int]] = {}
+        glyphs: list[Glyph] = []
+        firsts = {run[0]: run for run in spans}
+        joined = {index for run in spans for index in run[1:]}
+        for index, glyph in enumerate(found.glyphs):
+            if index in joined:
+                continue
+            run = firsts.get(index)
+            if run is None:
+                where[index] = (len(glyphs), 0)
+                glyphs.append(glyph)
+                continue
+            members = [found.glyphs[i] for i in run]
+            for line, member in enumerate(run):
+                where[member] = (len(glyphs), line)
+            n = len(members)
+            glyphs.append(
+                replace(
+                    glyph,
+                    lines=n,
+                    pins=tuple(pin for member in members for pin in member.pins),
+                    parts=tuple(member.part or "" for member in members),
+                    stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
+                )
+            )
+        cells = {
+            at: cell
+            if cell.glyph is None
+            else replace(cell, glyph=where[cell.glyph][0], line=where[cell.glyph][1])
+            for at, cell in found.cells.items()
+        }
+        stubs = tuple(replace(stub, glyph=where[stub.glyph][0]) for stub in found.stubs)
+        return replace(found, cells=cells, glyphs=tuple(glyphs), stubs=stubs)
 
     # ── Blocks ─────────────────────────────────────────────────────────
 
@@ -526,19 +670,33 @@ class _Composer:
         column: int,
         ret: _Ret | None,
         depth: int,
+        taken: int = 0,
     ) -> int:
-        """Compose one item of a body from track *top* down, and return the first track below it."""
+        """Compose one item of a body from track *top* down, and return the first track below it.
+
+        *taken* counts the tracks from *top* that the header outside the
+        item takes, when the item stands beside that header.
+        """
         match item:
             case BuiltPower():
                 return self._power(item, feeds, top, column, ret, depth + 1)
             case BuiltRow():
                 found = header(item.items, self.rails)
                 if not item.items:
-                    # The build left nothing in the header, so each line goes on to the body.
-                    return self._under(item.body, list(feeds), top, 0, column, ret, depth, item)
+                    # The build left nothing in the header, so each line goes on to the body. The
+                    # body stands where a body of the header outside would, below its tracks.
+                    return self._under(item.body, list(feeds), top, taken, column, ret, depth, item)
                 self.kinds.setdefault(top, "row")
                 ats, column = self._start(feeds, found, top, column)
+                before = len(self.glyphs)
                 outs, column = self._box(found, ats, top, column, "part")
+                head = _first(found)
+                if head is not None:
+                    self.heads.update(
+                        index
+                        for index, glyph in enumerate(self.glyphs[before:], before)
+                        if (glyph.device, glyph.part, glyph.track) == (head.device, head.part, top)
+                    )
                 tall = max(self._height(found), found.lines)
                 return self._under(item.body, outs, top, tall, column, ret, depth, item)
             case BuiltEnd():
@@ -566,12 +724,18 @@ class _Composer:
         Return the lines, and the first column that *found* may stand in.
         A line runs down only to a pin that the build has on its point. A
         line that the build starts at a terminal or a core starts there
-        (see the module docstring).
+        (see the module docstring). No line runs to a pin of a block
+        device whose wire a row above draws (`_drawn_above`).
         """
         starts: list[_At | None] = []
         for i in range(found.lines):
             feed = feeds[i] if i < len(feeds) else None
-            if feed is None or feed.point not in _enters(found, i):
+            entry = _entry(found, i)
+            if (
+                feed is None
+                or feed.point not in _enters(found, i)
+                or (entry is not None and self._drawn_above(*entry))
+            ):
                 starts.append(None)
                 continue
             screw = self._starts_at(found, feed)
@@ -722,10 +886,11 @@ class _Composer:
                 end = track
             else:
                 self.level += 1
-                end = self._item(item, feeds, at, column, ret, depth)
+                taken = tall if inline and j == 0 else 0
+                end = self._item(item, feeds, at, column, ret, depth, taken)
                 self.level -= 1
                 kind = _KINDS[item.kind]
-                self.spans.append(Span(kind, at, end, self.level + 1, item.file, item.line))
+                self.ranges.append(Range(kind, at, end, self.level + 1, item.file, item.line))
             below = max(below, end)
         return below
 
@@ -863,8 +1028,14 @@ class _Composer:
             # A bank lists each terminal that the build picked on it. Its cell draws the first.
             last = line[-1] if len(line) > 1 and not strip else None
             at = ats[i] if i < len(ats) else None
+            if kind == "part" and self._drawn_above(ref, line):
+                # A row above draws this wire into the pin, so this cell draws no pin there.
+                first = None
+            elif kind == "part" and self._sharing(ref, line):
+                assert line[0].wire is not None
+                self.brought.add((line[0].pin, line[0].wire))
             fed = at is not None and first is not None and _same(at.point, first.point)
-            w = Port(first.pin, first.point) if first else None
+            w = Port(first.pin, first.point, wire=first.wire) if first else None
             e = Port(last.pin, last.point) if last else None
             number = self._number(first.point) if fed and first else None
             token = "part" if last is not None else "screw"
@@ -1208,6 +1379,23 @@ class _Composer:
             found += [pin.pin for pin in (line[:1] if strip else (line[:1] + line[1:][-1:]))]
         return found
 
+    def _through(self, ref: BuiltPartRef, line: tuple[BuiltPinAt, ...]) -> bool:
+        """Say whether *line* runs through a part of a block device, in at one pin and out at another."""
+        return ref.device in self.blocks and ref.part is not None and len(line) > 1
+
+    def _sharing(self, ref: BuiltPartRef, line: tuple[BuiltPinAt, ...]) -> bool:
+        """Say whether *line* of *ref* enters at a pin of `several` and the row brings a wire into it."""
+        return self._through(ref, line) and line[0].pin in self.several and line[0].wire is not None
+
+    def _drawn_above(self, ref: BuiltPartRef, line: tuple[BuiltPinAt, ...]) -> bool:
+        """Say whether a row above draws the wire that *line* of *ref* brings into its first pin.
+
+        Only a pin that the headers of several parts of a block device
+        take a line in at counts (`several`). The walk meets the rows from
+        the top down, so the first row that it meets with the wire draws it.
+        """
+        return self._sharing(ref, line) and (line[0].pin, line[0].wire) in self.brought
+
     def _symbol(self, ref: BuiltPartRef) -> str:
         if ref.device in self.strips or ref.part is None:
             return "terminal"
@@ -1242,7 +1430,7 @@ class _Composer:
                 return self.screws.rail(ref, point, name, body)
 
 
-# The kind of `Span` that each kind of block, row and end is.
+# The kind of `Range` that each kind of block, row and end is.
 _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "power": "block",
     "wire": "row",
@@ -1250,6 +1438,38 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
+
+
+def _first(found: Box) -> BuiltPartRef | None:
+    """Return the part that the lines enter *found* at, or None when they enter a name or a split."""
+    while found.kind == "series" and found.boxes:
+        found = found.boxes[0]
+    if found.kind == "part" and isinstance(found.item, BuiltPartRef):
+        return found.item
+    return None
+
+
+def _entry(found: Box, line: int) -> tuple[BuiltPartRef, tuple[BuiltPinAt, ...]] | None:
+    """Return the part that line *line* enters *found* at, with the pins of its line, or None.
+
+    The value is None when the line enters a name or a split. It is also
+    None when a group names fewer places than *found* has lines. The
+    build reports that group as a mistake, and the grid still draws it.
+    """
+    match found.kind:
+        case "series":
+            return _entry(found.boxes[0], line) if found.boxes else None
+        case "group" if line >= len(found.boxes):
+            return None
+        case "part" | "group":
+            place = found.boxes[line] if found.kind == "group" else found
+            at = 0 if found.kind == "group" else line
+            ref = place.item
+            if isinstance(ref, BuiltPartRef) and at < len(ref.pins):
+                return ref, ref.pins[at]
+            return None
+        case _:
+            return None
 
 
 def _enters(found: Box, line: int) -> set[str]:

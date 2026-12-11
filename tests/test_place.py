@@ -16,6 +16,7 @@ and a text setting. `make test-hypothesis` runs the rest.
 from __future__ import annotations
 
 import random
+from collections.abc import Iterable
 from dataclasses import replace
 from itertools import combinations, pairwise
 from typing import Any, cast, get_args
@@ -464,24 +465,38 @@ def test_what_hangs_under_lines_one_gap_apart_gets_its_room_after_the_last_of_th
 @WAYS
 def test_a_sheet_draws_each_cell_and_each_layer_item(tumbler, upright: bool) -> None:
     found = sheet_of(tumbler, 8, upright)
-    drawn = draw(found)
-    groups = [item for item in drawn.items if isinstance(item, Group)]
+    drawn = draw(found, tumbler)
+    groups = nested(drawn.items)
     cells_ = [g for g in groups if g.classes[0] == "cell"]
     assert {dict(g.data)["cell"] for g in cells_} == {
         f"{t},{c}" for t, c in found.grid.cells if cell(found, t, c)
     }
     for (t, c), held in found.grid.cells.items():
         assert cell(found, t, c) or (held.token, held.sides) == ("wire", "EW")
+    # Each cell draws its shapes once, in the groups of what they draw.
+    for t, c in found.grid.cells:
+        shapes = [s for g in cells_ if dict(g.data)["cell"] == f"{t},{c}" for s in g.items]
+        assert sorted(map(repr, shapes)) == sorted(map(repr, cell(found, t, c))), (t, c)
     # A terminal prints its strip and its screw as one text.
     joined = sum(1 for g in found.grid.glyphs if g.symbol == "terminal")
     assert joined
     assert sum(1 for g in groups if g.classes[0] == "layer") == len(found.entries) - joined
-    split = draw(sheet_of(tumbler, 8, upright, SETTINGS["split"]))
-    layer = [g for g in split.items if isinstance(g, Group) and g.classes[0] == "layer"]
+    split = draw(sheet_of(tumbler, 8, upright, SETTINGS["split"]), tumbler)
+    layer = [g for g in nested(split.items) if g.classes[0] == "layer"]
     assert len(layer) == len(found.entries)
     eight = next(s for s in tumbler.sheets if s.number == 8)
     assert scene(tumbler, eight, upright) == drawn
     assert "<svg" in svg(drawn)
+
+
+def nested(items: Iterable[object]) -> list[Group]:
+    """Return every group of *items*, groups inside groups included."""
+    found: list[Group] = []
+    for item in items:
+        if isinstance(item, Group):
+            found.append(item)
+            found += nested(item.items)
+    return found
 
 
 def test_a_level_sheet_and_an_upright_sheet_hold_the_same_texts(tumbler) -> None:
@@ -752,13 +767,19 @@ def lines_of(found: Placed, glyph: int, name: str) -> list[str]:
 
 
 def test_a_description_stays_on_one_line_when_the_room_beside_its_glyph_is_free(tumbler) -> None:
-    found = sheet_of(tumbler, 8)
+    """With the sizes of the style with no look, sheet 8 has room for each description on one line.
+
+    The presets print a description at 7 pt, where this style prints it at
+    6.5 pt, and R3's description then wraps onto two lines.
+    """
+    style = Style()
+    found = sheet_of(tumbler, 8, style=style)
     for index, glyph in enumerate(found.grid.glyphs):
         if glyph.description and glyph.kind != "source":
             assert lines_of(found, index, "description") == [glyph.description]
     ts2 = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     column = found.columns[found.grid.glyphs[ts2].column]
-    wide = fonts.text_width("Burner Loop Overheat", "description", STYLE)
+    wide = fonts.text_width("Burner Loop Overheat", "description", style)
     assert wide > column.end - column.start
 
 
@@ -1011,7 +1032,7 @@ def test_at_returns_the_place_of_each_kind_of_anchor(tumbler, upright: bool) -> 
 
 def test_the_group_of_a_layer_entry_names_its_glyph_and_its_device(tumbler) -> None:
     found = sheet_of(tumbler, 8)
-    groups = [g for g in draw(found).items if isinstance(g, Group) and g.classes[0] == "layer"]
+    groups = [g for g in nested(draw(found, tumbler).items) if g.classes[0] == "layer"]
     held = [dict(g.data) for g in groups]
     assert all("glyph" in data for data in held)
     assert {"LS3", "R4", "SV1", "TB4"} <= {data.get("device") for data in held}

@@ -32,22 +32,26 @@ import pytest
 import test_pages as pages
 import test_shapes as shapes
 from _pytest.mark import ParameterSet
+from hypothesis import given, settings
+from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
 from test_build import build_text
+from test_drawn import bank, bank_blocks
 from test_grid import PUMP, SHAPES, TUMBLER, TURNED, _strips, ladders
 from test_place import WAYS, permuted, picture, sound
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
-from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port
+from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, cells_of
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Cut, Measure, Over, cut, kept, splice
+from ferrule.grid.cut import Cut, Measure, Over, cut, kept, splice, split
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
 from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
+from ferrule.grid.symbol import boxed
 from ferrule.layout import Placements, layout
-from ferrule.style import STYLE, Style
+from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
 SMALL = replace(STYLE, page_width=420, page_height=354)
@@ -218,16 +222,38 @@ def uncut(found: Cut, whole: Grid) -> dict[tuple[int, int], tuple[Cell, Glyph | 
                 )
             at = (track - over + top, column - before + left)
             assert at not in cells
-            cells[at] = (replace(cell, glyph=None), glyph)
+            cells[at] = _part_of(replace(cell, glyph=None), glyph)
     return cells
 
 
 def sheet_cells(whole: Grid) -> dict[tuple[int, int], tuple[Cell, Glyph | None]]:
     """Return each cell of *whole* with its glyph, as `uncut()` returns them."""
     return {
-        at: (replace(cell, glyph=None), None if cell.glyph is None else whole.glyphs[cell.glyph])
+        at: _part_of(
+            replace(cell, glyph=None), None if cell.glyph is None else whole.glyphs[cell.glyph]
+        )
         for at, cell in whole.cells.items()
     }
+
+
+def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
+    """Return *cell* of a span as the cell of a part of its own, with that part.
+
+    A cut through a span splits it (decisions #190), so the pages and the
+    sheet agree once each line of a span is a part.
+    """
+    if glyph is None or not glyph.parts:
+        return cell, glyph
+    line = cell.line or 0
+    part = replace(
+        glyph,
+        track=glyph.track + line,
+        lines=1,
+        pins=(glyph.pins[line],),
+        part=glyph.parts[line],
+        parts=(),
+    )
+    return replace(cell, line=0), part
 
 
 def paired(found: Cut) -> list[str]:
@@ -281,23 +307,34 @@ def track_stops(whole: Grid) -> set[int]:
     A block starts a page. So does a row or an end that is not the first
     one in its block or row, because the tracks over the first one go
     with it. The first one in a row starts a page too when it starts
-    below the row's header.
+    below the row's header. No page starts inside a glyph, except between
+    the lines of a span (decisions #190).
     """
     stops: set[int] = set()
-    for span in whole.spans:
-        if span.depth == 0:
-            stops.add(span.track)
+    solid = [glyph for glyph in whole.glyphs if not glyph.parts]
+    for stretch in whole.ranges:
+        if any(
+            min(track for track, _ in cells_of(glyph))
+            < stretch.track
+            <= max(track for track, _ in cells_of(glyph))
+            for glyph in solid
+        ):
+            continue
+        if stretch.depth == 0:
+            stops.add(stretch.track)
             continue
         parent = next(
-            s for s in whole.spans if s.depth == span.depth - 1 and s.track <= span.track < s.stop
+            s
+            for s in whole.ranges
+            if s.depth == stretch.depth - 1 and s.track <= stretch.track < s.stop
         )
         first = min(
             s.track
-            for s in whole.spans
-            if s.depth == span.depth and parent.track <= s.track < parent.stop
+            for s in whole.ranges
+            if s.depth == stretch.depth and parent.track <= s.track < parent.stop
         )
-        if span.track > first or (parent.kind == "row" and parent.track < span.track):
-            stops.add(span.track)
+        if stretch.track > first or (parent.kind == "row" and parent.track < stretch.track):
+            stops.add(stretch.track)
     return stops
 
 
@@ -350,22 +387,33 @@ def cut_clean(
 ) -> Cut:
     """Cut *sheet*, and assert that the pages check clean, give back the sheet and are full.
 
-    The measure is *over*, or else the one of the page of *style*.
+    The measure is *over*, or else the one of the page of *style*. Each
+    wire into a shared pin of a block device is drawn once on the
+    pages, by the topmost line that brings it in, and the pages give
+    back the sheet. The spans of the sheet are where decisions #190 puts
+    them, and the cut splits a span only where a page ends.
     """
-    whole = composed(built, sheet, style)
     over = kept(over or measure(built, upright, style))
+    whole = composed(built, sheet, style)
     found = cut(whole, built, over)
     assert check_pages(found.pages, built, sheet) == []
+    assert undrawn(found.pages, built, sheet) == []
+    assert drawn_twice(found.pages, built) == []
+    assert shared_faults(found.pages, built, sheet) == []
+    for page in found.pages:
+        assert span_faults(page) == []
+    assert unspanned(whole, built, sheet, lambda name: boxed(name, style)) == []
+    assert pieces(found.pages, whole) == []
     full(found, whole, built, over)
     assert uncut(found, whole) == sheet_cells(whole)
     assert paired(found) == []
     # A page ends only where a block, a row or an end starts.
-    assert set(found.tracks) <= {span.track for span in whole.spans}
+    assert set(found.tracks) <= {stretch.track for stretch in whole.ranges}
     assert [page.label for page in found.pages] == [
         f"{whole.label}.{k}" if k else whole.label for k in range(len(found.pages))
     ]
     if len(found.pages) == 1:
-        assert found.pages[0] is whole
+        assert found.pages[0] == whole
     return found
 
 
@@ -429,6 +477,395 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
     pump = ferrule.build(ferrule.record(PUMP))
     counts = [len(cut_clean(pump, sheet, LOW, upright).pages) for sheet in ladders(pump)]
     assert max(counts) > 1
+
+
+@WAYS
+def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(
+    tumbler, upright: bool
+) -> None:
+    # The small page breaks the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages.
+    # Each page draws its outputs as one box, or as a part when one is left. One wire runs
+    # into V1, so the first box draws V1 and the box on the next page draws no V1
+    # (decisions #190).
+    (sheet,) = [s for s in tumbler.sheets if s.number == 4]
+    found = cut_clean(tumbler, sheet, SMALL, upright)
+    outputs = [
+        [
+            (g.parts or (g.part or "",), g.pins)
+            for g in page.glyphs
+            if (g.part or "").startswith("y")
+        ]
+        for page in found.pages
+    ]
+    held = [boxes for boxes in outputs if boxes]
+    assert len(held) == 2
+    ins = [w for boxes in held for _, pins in boxes for w, _ in pins]
+    assert ins[0] == "V1"
+    assert all(w is None for w in ins[1:])
+    assert sorted(p for boxes in held for parts, _ in boxes for p in parts) == [
+        f"y[{n}]" for n in range(1, 5)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("children", "spans"),
+    [
+        (
+            "with wire(PLC1.y[1]): load(R1)\nwith wire(PLC1.y[2]): load(R2)\n"
+            "with wire(PLC1.y[1]): load(R3)\n",
+            [("y[1]", "y[2]")],
+        ),
+        ("sense(PLC1.x[1])\nsense(PLC1.x[2])\nsense(PLC1.x[1])\n", [("x[1]", "x[2]")]),
+        (
+            "with wire(PLC1.y[1]): load(R1)\nwith wire(PLC1.y[2]): load(R2)\n"
+            "with wire(PLC1.y[1]): load(R3)\nwith wire(PLC1.y[2]): load(R4)\n",
+            [("y[1]", "y[2]"), ("y[1]", "y[2]")],
+        ),
+    ],
+)
+def test_a_run_of_a_span_ends_where_a_part_would_appear_twice(
+    children: str, spans: list[tuple[str, ...]]
+) -> None:
+    # The run Y1, Y2 ends at the second Y1, which starts a run of its own (decisions #190).
+    built, sheet = _text(bank(children))
+    whole = composed(built, sheet)
+    assert [g.parts for g in whole.glyphs if g.parts] == spans
+    cut_clean(built, sheet)
+    # A span taken apart, and a span that runs on over the repeated part, are both faults.
+    index = next(i for i, g in enumerate(whole.glyphs) if g.parts)
+    glyph = whole.glyphs[index]
+    longer = replace(glyph, parts=(*glyph.parts, glyph.parts[0]), lines=glyph.lines + 1)
+    apart = split(glyph, (glyph.track + 1,))
+    assert apart is not None
+    for wrong in (apart, (longer,)):
+        glyphs = (*whole.glyphs[:index], *wrong, *whole.glyphs[index + 1 :])
+        assert unspanned(replace(whole, glyphs=glyphs), built, sheet, _boxed)
+
+
+def _boxed(name: str) -> bool:
+    return boxed(name, STYLE)
+
+
+def test_the_check_reports_a_span_split_on_its_page(tumbler) -> None:
+    # Sheet 4 of Tumbler draws X1 to X6 of PLC1 as one span on one page.
+    (sheet,) = [s for s in tumbler.sheets if s.number == 4]
+    whole = composed(tumbler, sheet)
+    (index,) = [i for i, g in enumerate(whole.glyphs) if g.parts and g.part == "x[1]"]
+    glyph = whole.glyphs[index]
+    halved = split(glyph, (glyph.track + 2,))
+    assert halved is not None
+    top, rest = halved
+    halves = (*whole.glyphs[:index], top, *whole.glyphs[index + 1 :], rest)
+    assert pieces([whole], whole) == []
+    assert pieces([replace(whole, glyphs=halves)], whole)
+
+
+# Hypothesis found a drawing like this one. The row of CB2 has one line, so the build reports
+# a line-count error, and the grid still draws the breaker on three. The end of R2 starts on
+# the second line of the breaker.
+UNSPLIT = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(CB1):
+            with wire(CB2):
+                with wire(LS1):
+                    load(R1)
+                    load(R2)
+"""
+
+
+def test_the_cut_ends_no_page_inside_a_glyph_that_cannot_split() -> None:
+    built, sheet = _text(UNSPLIT)
+    assert "line-count" in {f.code for f in built.findings}
+    whole = composed(built, sheet)
+    (breaker,) = [g for g in whole.glyphs if g.text == "CB2"]
+    (r2,) = [s for s in whole.ranges if s.kind == "end" and s.track > breaker.track]
+    assert r2.track < breaker.track + breaker.lines
+    assert split(breaker, (r2.track,)) is None
+    # A page of three tracks would end above R2, through the breaker. The cut keeps the block
+    # on one page, and reports it as too tall.
+    found = cut_clean(built, sheet, over=counted(3, 99))
+    assert found.tracks == ()
+    assert "row-not-drawn" in {f.code for f in found.findings}
+
+
+def test_a_cut_under_a_name_of_several_points_leaves_it_whole() -> None:
+    # The name T1 stands once over the three rails of the block below. Its lines stand side
+    # by side on one track, so a cut over a later track runs below it.
+    built, sheet = _text(
+        shapes.drawing(
+            "    with power(L1, L2, L3):\n"
+            "        with wire(CB1) as T1: ...\n"
+            "    with power(T1): load(MTR1)\n"
+        )
+    )
+    (name,) = [g for g in composed(built, sheet).glyphs if g.across and g.text == "T1"]
+    assert name.lines == 3
+    assert split(name, range(name.track + 1, name.track + name.lines + 1)) == (name,)
+
+
+# Two blocks from a bank that Hypothesis found, each with the style that cut it the wrong way
+# when the composer decided from the pages of an earlier cut where each shared pin is drawn.
+# On the short "us" page, upright, a row of PLC1's outputs at the top of a page drew no line
+# into V1, and the row below it drew V1. On the small page, a cut between two columns
+# made pages that the composer had not seen.
+SHORT_US = replace(PRESETS["us"], page_height=0.6 * PRESETS["us"].page_height)
+BANKS = {
+    "the outputs of a PLC on a short upright page": (
+        bank(
+            "with power(TB.P, ret=N2):\n"
+            "    sense(PLC1.x[1])\n"
+            "with power(TB.P):\n"
+            "    load(R1)\n"
+            "    load(R2)\n"
+            "    with wire(LS1): load(R3)\n"
+            "with power(TB.P):\n"
+            "    with wire(Or(And(LS2, LS3), LS4, LS5)): load(R4)\n"
+            "    load(R5)\n"
+            "    load(R6)\n"
+            "load(R7)\n"
+            "sense(PLC1.x[2])\n"
+            "sense(PLC1.x[3])\n"
+            "sense(PLC1.x[4])\n"
+            "feed(TB2[1])\n"
+            "with power(TB.P, ret=N2):\n"
+            "    sense(PLC1.x[5])\n"
+            "sense(PLC1.x[6])\n"
+            "sense(PLC1.x[7])\n"
+            "load(R8)\n"
+            "with wire(PLC1.y[1]): load(R9)\n"
+            "sense(PLC1.x[8])\n"
+            "with power(TB.P):\n"
+            "    feed(TB2[2])\n"
+            "feed(TB2[3])\n"
+            "with wire(Or(And(LS6, LS7), LS8, And(LS9, LS10))): load(R10)\n"
+            "feed(TB2[4])\n"
+            "with power(TB.P, ret=N2):\n"
+            "    with wire(LS11): load(R11)\n"
+            "    load(R12)\n"
+            "    with wire(Or(LS12, And(LS13, LS14), And(LS15, LS16))): load(R13)\n"
+            "with power(TB.P):\n"
+            "    load(R14)\n"
+            "    with power(TB.P, ret=N2):\n"
+            "        load(R15)\n"
+            "        with wire(Or(And(LS17, LS18), LS19, LS20)): load(R16)\n"
+            "    with wire(PLC1.y[2]): load(R17)\n"
+            "with wire(Or(LS21, And(LS22, LS23), LS24)): load(R18)\n"
+            "with wire(PLC1.y[3]): load(R19)\n"
+            "load(R20)\n"
+            "with power(TB.P, ret=N2):\n"
+            "    feed(TB2[5])\n"
+            "    with power(TB.P):\n"
+            "        with wire(PLC1.y[4]): load(R21)\n"
+            "    with power(TB.P):\n"
+            "        with wire(Or(LS25, LS26)): load(R22)\n"
+            "        load(R23)\n"
+            "with wire(LS27): load(R24)\n"
+            "with wire(PLC1.y[5]): load(R25)\n"
+            "load(R26)\n"
+            "with wire(LS28): load(R27)\n"
+            "with power(TB.P):\n"
+            "    feed(TB2[6])\n"
+            "    with power(TB.P):\n"
+            "        with wire(Or(LS29, LS30, And(LS31, LS32))): load(R28)\n"
+            "        with wire(PLC1.y[6]): load(R29)\n"
+            "        with wire(Or(LS33, And(LS34, LS35), LS36)): load(R30)\n"
+            "with wire(Or(And(LS37, LS38), LS39, LS40)): load(R31)\n"
+        ),
+        SHORT_US,
+        True,
+    ),
+    "a bank cut between two columns of a small page": (
+        bank(
+            "sense(PLC1.x[1])\n"
+            "load(R1)\n"
+            "with wire(PLC1.y[1]): load(R2)\n"
+            "with wire(LS1): load(R3)\n"
+            "with power(TB.P, ret=N2):\n"
+            "    feed(TB2[1])\n"
+            "    sense(PLC1.x[2])\n"
+            "with wire(Or(And(LS2, LS3), LS4, And(LS5, LS6))): load(R4)\n"
+            "with wire(LS7): load(R5)\n"
+            "with wire(Or(LS8, And(LS9, LS10), And(LS11, LS12))): load(R6)\n"
+            "with power(TB.P):\n"
+            "    with power(TB.P, ret=N2):\n"
+            "        load(R7)\n"
+            "load(R8)\n"
+            "with wire(Or(LS13, LS14)): load(R9)\n"
+            "with wire(Or(And(LS15, LS16), LS17)): load(R10)\n"
+            "with power(TB.P):\n"
+            "    feed(TB2[2])\n"
+            "with wire(LS18): load(R11)\n"
+            "feed(TB2[3])\n"
+            "with wire(PLC1.y[2]): load(R12)\n"
+            "load(R13)\n"
+            "with power(TB.P):\n"
+            "    with wire(Or(And(LS19, LS20), And(LS21, LS22))): load(R14)\n"
+            "    with power(TB.P):\n"
+            "        load(R15)\n"
+            "        feed(TB2[4])\n"
+            "    feed(TB2[5])\n"
+            "with power(TB.P):\n"
+            "    with wire(LS23): load(R16)\n"
+            "with power(TB.P):\n"
+            "    with wire(PLC1.y[3]): load(R17)\n"
+            "with wire(PLC1.y[4]): load(R18)\n"
+            "with wire(LS24): load(R19)\n"
+            "with power(TB.P, ret=N2):\n"
+            "    with power(TB.P, ret=N2):\n"
+            "        sense(PLC1.x[3])\n"
+            "    sense(PLC1.x[4])\n"
+            "with wire(LS25): load(R20)\n"
+            "sense(PLC1.x[5])\n"
+            "with power(TB.P, ret=N2):\n"
+            "    with wire(PLC1.y[5]): load(R21)\n"
+            "    with power(TB.P):\n"
+            "        with wire(PLC1.y[6]): load(R22)\n"
+            "        with wire(LS26): load(R23)\n"
+            "    load(R24)\n"
+            "with wire(Or(And(LS27, LS28), LS29, And(LS30, LS31))): load(R25)\n"
+            "load(R26)\n"
+        ),
+        SMALL,
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", BANKS)
+def test_the_pages_of_a_block_from_a_bank_draw_its_shared_pin_once(name: str) -> None:
+    text, style, upright = BANKS[name]
+    built = ferrule.build(shapes._record(text))
+    (sheet,) = ladders(built)
+    found = cut_clean(built, sheet, style, upright)
+    assert len(found.pages) > 1
+    pages = [page.placed.grid for page in package(built, style, upright).pages]
+    assert shared_faults(pages, built, sheet) == []
+    assert drawn_twice(pages, built) == []
+    assert undrawn(pages, built, sheet) == []
+
+
+@WAYS
+def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: bool) -> None:
+    # V1 of PLC1 takes two wires: one from the bank to Y1's row, and one from TB2-1 to Y2's
+    # row. Both are conductors, so the pages draw both lines into V1. The small upright page
+    # puts the two rows on two pages, and every other page holds both.
+    text = bank("with wire(PLC1.y[1]): load(R1)\nwith wire(TB2[1], PLC1.y[2]): load(R2)\n")
+    built = ferrule.build(shapes._record(text))
+    (sheet,) = ladders(built)
+    into = sorted(w.id for w in built.wires if w.end == "PLC1:V1")
+    assert into == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
+    for style in (STYLE, SMALL):
+        found = cut_clean(built, sheet, style, upright)
+        drawn = {
+            (glyph.part, cell.w.pin)
+            for page in found.pages
+            for cell in page.cells.values()
+            if cell.glyph is not None and cell.w is not None and "W" in cell.sides
+            for glyph in [page.glyphs[cell.glyph]]
+            if glyph.device == "PLC1"
+        }
+        assert drawn == {("y[1]", "PLC1:V1"), ("y[2]", "PLC1:V1")}
+        assert len(found.pages) == (2 if style is SMALL and upright else 1)
+
+
+# Blocks where several outputs of PLC1 take a line in at V1. Some rows bring in the wire from
+# the block's rail, and some bring in a wire of their own from a terminal of TB2.
+INTO_V1 = {
+    "a rail and a terminal": bank(
+        "with wire(PLC1.y[1]): load(R1)\n"
+        "with wire(TB2[1], PLC1.y[2]): load(R2)\n"
+        "with wire(PLC1.y[3]): load(R3)\n"
+        "with wire(TB2[2], PLC1.y[4]): load(R4)\n"
+    ).replace("with power(TB.P, ret=N1):", "with power(P, ret=N1):"),
+    "three terminals": bank(
+        "".join(f"with wire(TB2[{k}], PLC1.y[{k}]): load(R{k})\n" for k in (1, 2, 3))
+    ),
+    "the bank": bank("".join(f"with wire(PLC1.y[{k}]): load(R{k})\n" for k in (1, 2, 3))),
+}
+
+
+@pytest.mark.parametrize("name", INTO_V1)
+@pytest.mark.parametrize("style", [STYLE, SMALL], ids=["page", "small"])
+def test_the_checks_catch_a_missing_or_an_extra_line_into_a_shared_pin(
+    name: str, style: Style
+) -> None:
+    # Each wire into V1 is drawn by the topmost row that brings it in. Taking that row's line
+    # away undraws the wire. Giving a lower row that brings in the same wire a pin or a line of
+    # its own draws the wire twice. The checks read the wires, so they catch both, on one
+    # page or on many.
+    built = ferrule.build(shapes._record(INTO_V1[name]))
+    (sheet,) = ladders(built)
+    found = cut_clean(built, sheet, style).pages
+    lines = takes(built, sheet).lines
+    owners = 0
+    others = 0
+    for k, page in enumerate(found):
+        for at, cell in sorted(page.cells.items()):
+            glyph = None if cell.glyph is None else page.glyphs[cell.glyph]
+            if glyph is None or glyph.device != "PLC1" or glyph.kind != "part":
+                continue
+            if cell.w is not None and cell.w.pin == "PLC1:V1":
+                owners += 1
+                assert cell.w.wire is not None
+                cut_off = replace(cell, sides=cell.sides.replace("W", ""))
+                fewer = _changed(found, k, at, cut_off)
+                assert any(cell.w.wire in f for f in undrawn(fewer, built, sheet)), at
+                assert shared_faults(fewer, built, sheet) == []
+                continue
+            others += 1
+            part = glyph.parts[cell.line or 0] if glyph.parts else glyph.part
+            # The wire that the row brings into V1, which a row above draws.
+            ((_, wire),) = lines["PLC1", part, 0]
+            for extra in (
+                replace(cell, w=Port("PLC1:V1", None, wire=wire), sides="W" + cell.sides),
+                replace(cell, sides="W" + cell.sides),
+            ):
+                more = _changed(found, k, at, extra)
+                assert shared_faults(more, built, sheet), (at, extra)
+                if extra.w is not None:
+                    assert drawn_twice(more, built), (at, extra)
+    wires = {w.id for w in built.wires if w.end == "PLC1:V1"}
+    assert owners == len(wires)
+    assert others == 3 + (name == "a rail and a terminal") - len(wires)
+
+
+def _changed(found: Sequence[Grid], k: int, at: tuple[int, int], cell: Cell) -> list[Grid]:
+    """Return *found* with *cell* at *at* of page *k*."""
+    cells = dict(found[k].cells)
+    cells[at] = cell
+    return [*found[:k], replace(found[k], cells=cells), *found[k + 1 :]]
+
+
+def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean() -> None:
+    # Hypothesis's pytest plugin puts the `hypothesis` marker on every test that `given`
+    # decorates, and the usual run leaves that marker out. So `given` decorates a function
+    # inside this test.
+    @settings(
+        max_examples=6,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=shapes.SLOW,
+    )
+    @given(bank_blocks())
+    def run(text: str) -> None:
+        built = ferrule.build(shapes._record(text))
+        for style, upright in ((SMALL, False), (SMALL, True), (SHORT_US, True)):
+            for sheet in ladders(built):
+                cut_clean(built, sheet, style, upright)
+
+    run()
 
 
 @pytest.mark.parametrize("name", sweep(SHAPES, USUAL))
@@ -510,7 +947,7 @@ def _four_rows(tmp_path: Path) -> tuple[BuiltProject, BuiltSheet, Grid, int]:
     built = build_text(tmp_path, pages.panel(pages.block(1, 4)), "panel.py")[1]
     (sheet,) = ladders(built)
     whole = composed(built, sheet)
-    third = sorted(span.track for span in whole.spans if span.depth == 1)[2]
+    third = sorted(stretch.track for stretch in whole.ranges if stretch.depth == 1)[2]
     return built, sheet, whole, third
 
 
@@ -548,7 +985,7 @@ def test_a_cut_that_no_line_goes_through_adds_nothing() -> None:
     )
     built, sheet = _text(text)
     whole = grid(built, sheet)
-    tracks = [span.track for span in whole.spans if span.depth == 0][1:]
+    tracks = [stretch.track for stretch in whole.ranges if stretch.depth == 0][1:]
     found = splice(whole, built, tracks)
     assert len(found) == 3
     assert not [g for page in found for g in page.glyphs if g.kind in CUT_KINDS]
@@ -914,12 +1351,12 @@ DIFFERS = {
     "a name inside a header, seed 81": NAMES,
     "a numbered line from an Or below a break that ends in the air, Hypothesis": NAMES,
     "a rail chains past a page that draws it only under names, Hypothesis": NAMES,
-    "a rail chains past a page that starts it only under a bracket, Hypothesis": NAMES,
     "a rail that cites the first arrow of a name of three points, Hypothesis": PITCH,
     "a ret= rail that only a nested block reaches before a break, Hypothesis": PITCH,
     "a ret= rail that the head of its block never reaches, Hypothesis": PITCH,
     "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": PITCH,
     "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": COLUMNS,
+    "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": PITCH,
     "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
     "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
     "a row too long for the sheet, seed 169": COLUMNS,
@@ -941,7 +1378,9 @@ DIFFERS = {
     "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": PITCH,
     "an or of names after a part, seed 640": PITCH,
     "page case: a block from a name of the sheet before": PITCH,
+    "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": PITCH,
     "page case: an or of thirty switches": NOT_DRAWN,
+    "page case: blocks of 2 and 15 rows": PITCH,
     "page case: blocks of 20 and 20 rows": PITCH,
     "page case: blocks of 3 and 10 rows": NAMES,
     "page case: eleven rows": PITCH,
@@ -951,6 +1390,7 @@ DIFFERS = {
     "page case: sixteen rows under a fuse": PITCH,
     "page case: ten rows": PITCH,
     "page case: thirty rows": PITCH,
+    "page case: twelve motors": PITCH,
     "page case: twelve rows": PITCH,
     "rows in rows that end at one place, seed 11": PITCH,
     "rows in rows that end at one place, seed 112": NAMES,
@@ -971,12 +1411,13 @@ def test_the_cut_puts_each_part_on_the_page_of_the_layout(tmp_path: Path, name: 
     else:
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
     cause = DIFFERS.get(name)
-    drawn = layout(built)
+    # Both draw in the style with no look, whose sizes the layout was made for.
+    drawn = layout(built, Style())
     assert bool(drawn.findings) == (cause == NOT_DRAWN)
     if cause == NOT_DRAWN:
         return
     # The pages of the package print every reference and leave room for the figures.
-    whole = package(built)
+    whole = package(built, Style())
     # The layout draws the drawing, so no row and no block is taller than a sheet here.
     assert [f for f in whole.findings if f.level == "error"] == []
     there: list[list[str]] = []
@@ -1044,11 +1485,11 @@ def test_a_row_ends_at_arrows_below_its_header_when_its_body_does_not_fit_there(
     assert found.findings == ()
     # The first thing in the body of a row starts below the row's header, and a page ends there.
     below: set[int] = set()
-    for row in whole.spans:
+    for row in whole.ranges:
         body = [
-            span.track
-            for span in whole.spans
-            if span.depth == row.depth + 1 and row.track <= span.track < row.stop
+            stretch.track
+            for stretch in whole.ranges
+            if stretch.depth == row.depth + 1 and row.track <= stretch.track < row.stop
         ]
         if row.kind == "row" and body and min(body) > row.track:
             below.add(min(body))
@@ -1144,7 +1585,9 @@ def test_a_page_that_the_second_cut_of_the_tracks_makes_too_wide_ends_at_another
     # The first cut of the columns ends a page left of column 4 only. The tracks are then cut
     # again, and the names and arrows of those cuts make the page right of column 4 too wide.
     built, sheet = _shape("a name of several points as a nested source")
-    style = replace(STYLE, page_width=300, page_height=250 + STYLE.row_clear)
+    # An arrow prints its reference beside its name, so the page is wide enough for the
+    # widest arrow and its reference, and narrow enough that the first cut ends at column 4.
+    style = replace(STYLE, page_width=330, page_height=250 + STYLE.row_clear)
     found = cut_clean(built, sheet, style)
     assert found.columns == (4, 8)
     assert "row-too-wide" not in {f.code for f in found.findings if f.level == "error"}

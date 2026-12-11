@@ -524,7 +524,7 @@ def reference_problems(
         # references alone. A rail under an arrow prints its references on a line under its
         # name, centred on the rail (decisions #157).
         refs = [label for label in plan.labels if label.role == "xref"]
-        under = STYLE.types["xref"].size + STYLE.text_gap
+        under = style.types["xref"].size + style.text_gap
         for label in plan.labels:
             if label.arrow is None:
                 continue

@@ -2,9 +2,31 @@
 
 This file lists what the tests check on each drawn sheet. The limits that remain are listed in [docs/design.md](../docs/design.md) §5, under "Drawing". `tests/test_symbols.py` checks each symbol on its own, by the rules that [docs/symbols.md](../docs/symbols.md) lists.
 
+## The pages that ferrule writes
+
+Every page that ferrule writes comes from the grid (docs/grid.md, decisions #189). `grid.nets.check` compares the cells of each sheet with the wires of the build. `tests/test_grid.py` runs it on every sheet of Tumbler and of the pump, on each drawing of `tests/test_shapes.py`, and on Tumbler with each wire cell taken away and each closed side opened. `tests/test_place.py` checks that the lines of each cell reach the middles of its open sides, and that no text of a placed page stands on another text or a line. `tests/test_geometry.py` joins the lines that each Tumbler page draws by where they touch, in each preset. It fails when the pins on a set of joined lines are not the pins on one net of the grid (decisions #186).
+
+The 150 drawings that Hypothesis composes from the grammar in `tests/random_shapes.py` draw as a package. Most of them have error findings of the build, such as an `Or` whose branches bring different numbers of lines. `check_grid()` in `tests/test_shapes.py` fails on a drawing when:
+
+- the pages report an error other than a row or a block taller than a page;
+- the pages of a sheet are not numbered n, n.1, n.2 and so on;
+- the pages of a sheet, checked together, join pins that the build does not join or leave a wire undrawn;
+- a text stands on a text or on a line where the page had room to keep them apart;
+- the drawing has no error and something on a page reaches above the frame or into the title band.
+
+The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and other ones on each run.
+
+## SVG snapshots
+
+`tests/test_unbroken.py` pins the SVG of each page of Tumbler, of the pump and of each drawing of `tests/test_shapes.py` whose sheets each fit on one page. Each page is a page that the grid draws in the `us` preset.
+
+## The layout
+
+The sections below describe the checks of `ferrule.layout`. No output calls the layout. Its tests run until a later change deletes it.
+
 ## The drawings that the tests lay out
 
-The tests lay out Tumbler, the pump, every drawing of the ladder, cable, strip, bank terminal and screw tests, and blocks that start from a column of parts. On those, the sheet never draws a short: no line of one point runs along or ends on a line of another. No text covers another text, a part or a line, each crossing has a hop, each dot sits on its own point, and each pin is on the grid. `tests/test_shapes.py` also lays out about 620 generated drawings. Each one starts a block from one kind of source, such as rails, a supply output, terminals, screws or a name of several points. Each one puts one kind of body item first or later in a row of one line or three. `make test` lays out 84 of them. Together they have every pair of values from any two of these lists: the source, the item, the place in the row and the number of lines. `make test-hypothesis` lays out the rest. Some of the drawings have error findings, such as an `Or` whose branches bring different numbers of lines. It also lays out the drawings of `tests/pinned_shapes.py`, which the layout once drew wrong, and 150 drawings that Hypothesis composes from the grammar in `tests/random_shapes.py`. The composed drawings nest an `Or` in an `Or`, a name in a header and a row in a row, and most of them have error findings. The 150 are the same on every run. `make test-hypothesis` lays out 2000 more, and other ones on each run.
+The tests lay out Tumbler, the pump, every drawing of the ladder, cable, strip, bank terminal and screw tests, and blocks that start from a column of parts. On those, the sheet never draws a short: no line of one point runs along or ends on a line of another. No text covers another text, a part or a line, each crossing has a hop, each dot sits on its own point, and each pin is on the grid. `tests/test_shapes.py` also lays out about 620 generated drawings. Each one starts a block from one kind of source, such as rails, a supply output, terminals, screws or a name of several points. Each one puts one kind of body item first or later in a row of one line or three. `make test` lays out 84 of them. Together they have every pair of values from any two of these lists: the source, the item, the place in the row and the number of lines. `make test-hypothesis` lays out the rest. Some of the drawings have error findings, such as an `Or` whose branches bring different numbers of lines. It also lays out the drawings of `tests/pinned_shapes.py`, which the layout once drew wrong.
 
 `check()` runs `test_no_dot_sits_on_a_pin` of `tests/test_ladder.py` on each drawing of `tests/test_shapes.py`.
 
@@ -19,10 +41,6 @@ A test of `tests/test_pages.py` draws a row that fits a page only because a page
 ## Rail arrows at a page break
 
 `break_problems` of `tests/oracle.py` finds the pairs of the rail arrows from the pages and their order alone (#157). On each page, an arrow down ends the lowest line of its point. It cites an arrow on the same point on the first later page of the sheet that draws one, and the references under that rail's name cite the arrow down back. An arrow under the bracket of a name of several points does not count, because that name prints its zones once, beside its bracket. When the rail starts under the arrow of a row's name, they cite that row's arrows too. That page can start the rail twice, where a split row goes on and where the rest of its block goes on, and each of those arrows pairs with one arrow down only. Each rail that both pieces of a split top-level block draw has its pair of arrows, or the arrows of #156 when the break falls inside a row. The right rail of a `ret=` block needs its pair only when a part of the block on the earlier page, outside a nested block with a `ret=` of its own, has a pin on it. Each arrow over a rail's name on a later page of the sheet prints a zone, and each zone that names a page of the sheet names an arrow down that cites it back, or the arrow of a row's name. A reference to a name of several points cites the zone of the name's first arrow. So the zone can name an arrow on another point beside the same bracket. Six faults patched into the layout's pairing make `check()` fail.
-
-## SVG snapshots
-
-`tests/test_unbroken.py` pins the SVG of the pump and of each of the 394 drawings whose sheets fit on one page and print no arrow and no bracket.
 
 ## The sheet against the build
 

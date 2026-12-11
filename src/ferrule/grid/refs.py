@@ -45,7 +45,7 @@ from typing import Literal
 
 from ferrule import fonts, xref
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtSlot, Entry, layers
 from ferrule.style import STYLE, Style
 
@@ -108,8 +108,10 @@ def room(
     ends: list[xref.End] = []
     for grid in grids:
         for index, glyph in enumerate(grid.glyphs):
-            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
-                named.setdefault((glyph.device, glyph.part), []).append(glyph.nc)
+            if glyph.kind in PART_KINDS and glyph.device is not None:
+                for _, part in parts_of(glyph):
+                    if part is not None:
+                        named.setdefault((glyph.device, part), []).append(glyph.nc)
             found = end(grid, index)
             if found is not None and found.pair is None:
                 ends.append(found)

@@ -20,10 +20,12 @@ The usual run lays out the generated drawings of `GENERATED_USUAL` and
 every named drawing. `make test-hypothesis` lays out the other generated
 drawings.
 
-The usual run lays out a fixed set of composed drawings. `make
-test-hypothesis` lays out many more, and other ones on each run. When it
-finds a drawing that fails, add the drawing to `SHAPES` under a name that
-says what is special about it.
+The composed drawings go through the grid, as every page that ferrule
+writes does: `check_grid()` draws each one as a package
+(`ferrule.grid.page`) and checks its pages. The usual run checks a fixed
+set of composed drawings. `make test-hypothesis` checks many more, and
+other ones on each run. When it finds a drawing that fails, add the
+drawing to `SHAPES` under a name that says what is special about it.
 """
 
 from __future__ import annotations
@@ -36,16 +38,24 @@ from pathlib import Path
 import oracle
 import pytest
 import test_ladder as ladder
+from anchored import astray
 from crossed import HYPOTHESIS, covering
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import HealthCheck, given, settings
+from once import drawn_twice, pieces, shared_faults, span_faults, undrawn, unspanned
 from pinned_shapes import PINNED
 from random_shapes import drawings
+from test_drawn import bank_blocks
 
 import ferrule
-from ferrule.built import BuiltBranches, BuiltLines, BuiltPartRef, BuiltPointRef, BuiltRow
+from ferrule.grid.nets import check_pages
+from ferrule.grid.page import draw, package
+from ferrule.grid.place import overlaps
+from ferrule.grid.sheet import composed
+from ferrule.grid.symbol import boxed
 from ferrule.ladder import draw_sheet
 from ferrule.layout import SheetPlan, layout
 from ferrule.scene import Scene
+from ferrule.style import STYLE
 
 RAILS = """\
 from ferrule import *
@@ -706,76 +716,6 @@ CANNOT: dict[str, tuple[str, type[BaseException]]] = {
 }
 
 
-def _terminals(item: object, strips: set[str]) -> bool:
-    """Say whether *item* names only terminals of the strips *strips*."""
-    match item:
-        case BuiltPartRef():
-            return item.device in strips
-        case BuiltLines():
-            return all(_terminals(place, strips) for place in item.places)
-        case BuiltBranches():
-            return all(_terminals(inner, strips) for inner in item.items)
-    return False
-
-
-def _known(text: str) -> bool:
-    """Say whether *text* draws a shape of `CANNOT`, so that the composed drawings skip it.
-
-    Each shape is an `Or` of a row:
-    - whose branches are all terminals, with a name that a later block
-      starts from;
-    - with an `And` of a part and then terminals of several lines, on a
-      row with a `line-count` error;
-    - that is the whole header, with an `And` of a named point and
-      terminals, over a row of terminals only.
-    """
-    built = ferrule.build(_record(text))
-    strips = {strip.tag for strip in built.strips}
-    started = {
-        ref.name
-        for sheet in built.sheets
-        for block in sheet.blocks
-        for ref in block.sources
-        if isinstance(ref, BuiltPointRef)
-    }
-    poles = {f.where.line for f in built.findings if f.code == "line-count"}
-    for row in oracle._rows_and_blocks(built.sheets):
-        if not isinstance(row, BuiltRow):
-            continue
-        ors = [item for item in row.items if isinstance(item, BuiltBranches) and item.kind == "or"]
-        ands = [
-            b.items
-            for o in ors
-            for b in o.items
-            if isinstance(b, BuiltBranches) and b.kind == "and" and b.items
-        ]
-        named = {ref.name for ref in row.points} & started
-        if named and any(all(_terminals(b, strips) for b in o.items) for o in ors):
-            return True
-        if row.line in poles and any(
-            isinstance(items[-1], BuiltLines)
-            and len(items[-1].places) > 1
-            and _terminals(items[-1], strips)
-            and any(isinstance(i, BuiltPartRef) and not _terminals(i, strips) for i in items)
-            for items in ands
-        ):
-            return True
-        # The Or is the whole header, and the row inside is only terminals.
-        inside = [item for item in row.body if isinstance(item, BuiltRow) and item.items]
-        if (
-            len(row.items) == len(ors) == 1
-            and any(
-                isinstance(items[0], BuiltPointRef)
-                and len(items) > 1
-                and all(_terminals(i, strips) for i in items[1:])
-                for items in ands
-            )
-            and any(all(_terminals(i, strips) for i in item.items) for item in inside)
-        ):
-            return True
-    return False
-
-
 def _cases() -> list[object]:
     cases: list[object] = []
     texts = {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}, **PINNED}
@@ -993,7 +933,83 @@ SHARDS = 6
 SLOW = [HealthCheck.too_slow, HealthCheck.data_too_large]
 
 
-def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_line() -> None:
+# The errors of a package that a drawing may have: a row or a block taller than a page. The cut
+# measures each one on the grid and the page still draws (decisions #156).
+TOO_TALL = ("row-not-drawn", "block-too-tall")
+
+
+def check_grid(text: str) -> None:
+    """Draw *text* as a package and assert everything that must hold of its pages.
+
+    The pages of each sheet print as n, n.1, n.2 and so on, in order. The
+    pages of each sheet join the pins of the build and no other pins
+    (`check_pages`), and they draw every wire of the sheet (`undrawn`).
+    The pages of a sheet draw a pin of a block device no more often than
+    wires run into it (`drawn_twice`). Each wire into a shared pin is
+    drawn by the topmost line that brings it in, and by no other line
+    (`shared_faults`). The parts of a block device on rows that follow
+    each other on the sheet are one span, in one column, and no line
+    enters a span from above or below (`span_faults`, `unspanned`,
+    decisions #190). A span splits only where a page ends (`pieces`).
+    When the build finds no error, each reference stands by the glyph
+    that prints it (`astray`). No text of a page stands on a text or on
+    ink where the page had room to keep them apart. Each page draws, and
+    with no error nothing on it reaches above the frame or into the
+    title band.
+    """
+    built = ferrule.build(_record(text))
+    found = package(built)
+    wrong = [f for f in found.findings if f.level == "error" and f.code not in TOO_TALL]
+    assert wrong == [], "\n".join(f.concise() for f in wrong)
+    rejected = any(f.level == "error" for f in built.findings)
+    clean = not rejected and not any(f.level == "error" for f in found.findings)
+    for sheet in built.sheets:
+        pages = [page for page in found.pages if page.number == sheet.number]
+        labels = [page.label for page in pages]
+        assert labels == [
+            str(sheet.number),
+            *(f"{sheet.number}.{n}" for n in range(1, len(labels))),
+        ]
+        if sheet.blocks:
+            grids = [page.placed.grid for page in pages]
+            assert check_pages(grids, built, sheet) == [], labels
+            assert undrawn(grids, built, sheet) == [], labels
+            assert shared_faults(grids, built, sheet) == [], labels
+            assert drawn_twice(grids, built) == [], labels
+            for each in grids:
+                assert span_faults(each) == [], each.label
+            whole = composed(built, sheet, STYLE)
+            assert unspanned(whole, built, sheet, lambda name: boxed(name, STYLE)) == []
+            assert pieces(grids, whole) == [], labels
+    for page in found.pages:
+        # Where a reference stands on a drawing that the build rejects needs no layout rule.
+        if not rejected:
+            assert astray(page.placed) == [], page.label
+        assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+        scene = draw(built, page)
+        assert scene.items, page.label
+        if clean:
+            assert oracle.outside_frame(scene) == [], page.label
+
+
+def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:
+    # The blocks from a bank sense inputs of a PLC and start rows from its outputs, so their
+    # pages hold spans (decisions #190). Some run onto several pages.
+    @settings(
+        max_examples=20,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=SLOW,
+    )
+    @given(bank_blocks())
+    def run(text: str) -> None:
+        check_grid(text)
+
+    run()
+
+
+def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean() -> None:
     # Hypothesis's pytest plugin puts the `hypothesis` marker on every test that `given`
     # decorates, and the usual run leaves that marker out. So `given` decorates a function
     # inside this test.
@@ -1006,8 +1022,7 @@ def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_li
     )
     @given(drawings())
     def run(text: str) -> None:
-        assume(not _known(text))
-        check_text(text)
+        check_grid(text)
 
     run()
 
@@ -1015,11 +1030,8 @@ def test_a_fixed_set_of_composed_drawings_lays_out_with_no_short_and_no_false_li
 @pytest.mark.parametrize("shard", range(SHARDS))
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=SLOW)
 @given(text=drawings())
-def test_every_composed_drawing_lays_out_with_no_short_and_no_false_line(
-    shard: int, text: str
-) -> None:
-    assume(not _known(text))
-    check_text(text)
+def test_every_composed_drawing_draws_as_a_package_that_checks_clean(shard: int, text: str) -> None:
+    check_grid(text)
 
 
 def test_the_generator_makes_a_few_hundred_drawings() -> None:

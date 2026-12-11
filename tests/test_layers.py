@@ -60,13 +60,17 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
 # modules is listed by its dotted name, and an import of a sibling counts as "grid". The
-# cells, the pen, the screws, the composer, the check, the cut and the text form import neither the
-# style nor the symbols. The layers, the placement and the sheet module import both. The
-# drawing imports neither, and it reads the placement. `GRID` lists every ferrule module
-# that each module of the package imports. It shows that none of the first seven imports the
-# layers, the placement, the drawing or the sheet module. The cut
-# imports findings for the finding of a row that is taller or wider than a page. It asks
-# its caller whether a page fits, and the sheet module answers from the placement.
+# cells, the pen, the screws, the composer, the check, the cut and the text form import
+# neither the style nor the symbols. The symbol helper imports both, and each other module
+# of the package gets a symbol through it. The layers and the placement import both too, and
+# the sheet module imports the style. The drawing imports neither, and it reads the
+# placement. The owners module reads the nets, to tell which wire each line of a page draws.
+# The ends module reads only the scene and the style, to stop each free end of a wire.
+# `GRID` lists every ferrule module that each module of the package imports. It shows that
+# none of the first seven imports the layers, the placement, the drawing or the sheet
+# module. The cut imports findings for the finding of a row that is taller or wider
+# than a page. It asks its caller whether a page fits, and the sheet module answers from the
+# placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -122,11 +126,14 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.nets": {"built", "grid"},
     "grid.cut": {"built", "findings", "grid"},
     "grid.text": {"grid"},
+    "grid.symbol": {"grid", "style", "symbols"},
     "grid.layers": {"built", "grid", "style", "symbols", "under"},
     "grid.place": {"fonts", "frame", "grid", "scene", "style", "symbols"},
-    "grid.draw": {"grid", "scene"},
+    "grid.draw": {"built", "grid", "scene"},
+    "grid.owners": {"built", "grid"},
+    "grid.ends": {"scene", "style"},
     "grid.refs": {"built", "fonts", "grid", "style", "xref"},
-    "grid.sheet": {"built", "frame", "grid", "scene", "style", "symbols"},
+    "grid.sheet": {"built", "frame", "grid", "scene", "style"},
     "grid.page": {
         "built",
         "figures",
@@ -271,10 +278,12 @@ GRID = {
         "ferrule.grid.nets",
     },
     "grid.text": {"ferrule.grid.cells"},
+    "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
     "grid.layers": {
         "ferrule.built",
         "ferrule.grid.cells",
         "ferrule.grid.screws",
+        "ferrule.grid.symbol",
         "ferrule.style",
         "ferrule.symbols",
         "ferrule.under",
@@ -284,11 +293,21 @@ GRID = {
         "ferrule.frame",
         "ferrule.grid.cells",
         "ferrule.grid.layers",
+        "ferrule.grid.symbol",
         "ferrule.scene",
         "ferrule.style",
         "ferrule.symbols",
     },
-    "grid.draw": {"ferrule.grid.cells", "ferrule.grid.place", "ferrule.scene"},
+    "grid.draw": {
+        "ferrule.built",
+        "ferrule.grid.cells",
+        "ferrule.grid.layers",
+        "ferrule.grid.owners",
+        "ferrule.grid.place",
+        "ferrule.scene",
+    },
+    "grid.owners": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.nets"},
+    "grid.ends": {"ferrule.scene", "ferrule.style"},
     "grid.refs": {
         "ferrule.built",
         "ferrule.fonts",
@@ -307,9 +326,9 @@ GRID = {
         "ferrule.grid.layers",
         "ferrule.grid.place",
         "ferrule.grid.refs",
+        "ferrule.grid.symbol",
         "ferrule.scene",
         "ferrule.style",
-        "ferrule.symbols",
     },
     "grid.page": {
         "ferrule.built",
@@ -320,10 +339,12 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.cut",
         "ferrule.grid.draw",
+        "ferrule.grid.ends",
         "ferrule.grid.layers",
         "ferrule.grid.place",
         "ferrule.grid.refs",
         "ferrule.grid.sheet",
+        "ferrule.grid.symbol",
         "ferrule.principles",
         "ferrule.scene",
         "ferrule.style",
@@ -339,6 +360,33 @@ def test_a_module_of_the_grid_package_imports_exactly_its_list(name: str) -> Non
     if not path.exists():
         path = SRC / name / "__init__.py"
     assert {n for n in runtime_imports(path) if n.split(".")[0] == "ferrule"} == GRID[name]
+
+
+# The functions of `ferrule.symbols` that only `ferrule.grid.symbol` calls in the grid package.
+# Each passes the text settings of the page's style, which a direct call can leave out.
+DRAWN = {"symbol", "stubs"}
+
+
+@pytest.mark.parametrize("path", sorted((SRC / "grid").glob("*.py")), ids=module_name)
+def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) -> None:
+    if module_name(path) == "grid.symbol":
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    called = {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "symbols"
+    }
+    taken = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "ferrule.symbols"
+        for alias in node.names
+    }
+    assert not (called | taken) & DRAWN, f"{module_name(path)} calls ferrule.symbols directly"
 
 
 FORMS = {

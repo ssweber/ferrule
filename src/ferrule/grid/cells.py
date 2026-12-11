@@ -88,11 +88,18 @@ class Port:
     name cell stands for: the name of its rail, and each pin that the name
     gives, such as the output of a supply that the rail starts at or the
     terminal in "TB-8 / N1".
+
+    `wire` is the id of the wire of the build that the row brings into the
+    pin (`BuiltPinAt.wire`). The composer sets it on the W port of a part,
+    a terminal or a core that a row, a block or an end names. It is None
+    on the E port, on a name, on an arrow and when the row brings no wire
+    into the pin.
     """
 
     pin: str | None
     point: str | None
     names: tuple[str, ...] = ()
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +186,11 @@ class Glyph:
     `page` is the label of the page that holds the other end of the line,
     such as "4.1", on a glyph of kind "onward" or "from". It is None on
     every other kind.
+
+    `parts` is empty unless the glyph is a span: the parts of one block
+    device on tracks that follow each other, drawn as one box (decisions
+    #190). It then holds the part of each line, and `part` is the first
+    of them. The tracks of a span are rows, each as tall as its row needs.
     """
 
     kind: GlyphKind
@@ -195,6 +207,7 @@ class Glyph:
     across: bool = False
     stubs: frozenset[str] = frozenset()
     page: str | None = None
+    parts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -233,13 +246,13 @@ class Track:
 
 
 @dataclass(frozen=True)
-class Span:
+class Range:
     """The tracks of one block, row, load, sense or feed of a sheet.
 
-    `kind` is "end" for a load, a sense or a feed. The span takes the
+    `kind` is "end" for a load, a sense or a feed. The range takes the
     tracks from `track` up to `stop`, and `stop` is not one of them. Its
     arrows and everything in its body are among them. `depth` counts the
-    blocks and rows that the span is inside, so a block of the sheet
+    blocks and rows that the range is inside, so a block of the sheet
     itself has depth 0. `file` and `line` are the place of the block, the
     row or the end in the drawing file.
     """
@@ -269,7 +282,7 @@ class Grid:
     `cells` holds each cell that is not blank, by (track, column). `end`
     is the column where the rows end. `title` and `label` are the page's
     title and its number as the title band prints them. `stubs` holds the
-    earth and return stubs of the page. `spans` holds the tracks of each
+    earth and return stubs of the page. `ranges` holds the tracks of each
     block, row and end of the sheet, for the page cut. A page that a cut
     made has none.
 
@@ -288,7 +301,7 @@ class Grid:
     end: int
     stubs: tuple[Stub, ...] = ()
     problems: tuple[Problem, ...] = ()
-    spans: tuple[Span, ...] = ()
+    ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
 
 
@@ -310,6 +323,17 @@ def groups(cell: Cell) -> tuple[str, ...]:
             return (cell.sides,)
         case "wire" | "screw":
             return (cell.sides,) if cell.sides else ()
+
+
+def parts_of(glyph: Glyph) -> tuple[tuple[int, str | None], ...]:
+    """Return the first line of each part that *glyph* draws, with the part.
+
+    A span draws a part on each line. Any other glyph draws `Glyph.part`
+    on its first line.
+    """
+    if glyph.parts:
+        return tuple(enumerate(glyph.parts))
+    return ((0, glyph.part),)
 
 
 def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:

@@ -45,11 +45,14 @@ first line of a part. Under a coil, the places of a contact follow the
 order of the pages, and on one page they run from the top track down and
 then from left to right.
 
-`package()` also returns the findings of the pages: those of the cut, an
-`earth-not-drawn` warning for each earth `.pin()` of a device whose
-symbols have no earth pin, and a `look-principle` warning for each
-principle of the look that a size of the style breaks
-(`ferrule.principles`). The pages still draw.
+`package()` also returns the findings of the pages: those of the cut, a
+`page-crowded` warning for each place where the placement found a text
+or a symbol with no room of its own, an `earth-not-drawn` warning for
+each earth `.pin()` of a device whose symbols have no earth pin, and a
+`look-principle` warning for each principle of the look that a size of
+the style breaks (`ferrule.principles`), and the error
+`pages-not-settled` when the cuts of the sheets do not settle. The pages
+still draw.
 """
 
 from __future__ import annotations
@@ -62,21 +65,22 @@ from ferrule.built import BuiltProject, BuiltRailRef
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border
-from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
+from ferrule.grid.ends import free_ends
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.place import Placed, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
+from ferrule.grid.symbol import stubs
 from ferrule.scene import Group, Item, Scene
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
 # makes room for a wider figure or a longer page number, so a few passes are enough. More
-# passes than this mean a defect in `package()` and no mistake in a drawing. A finding
-# needs a line of a drawing file and a fix for it, and there is neither, so `package()`
-# raises.
+# passes than this mean a defect in `package()` and no mistake in a drawing, and the
+# package reports `pages-not-settled`.
 _PASSES = 12
 
 
@@ -122,10 +126,18 @@ class Package:
 
 
 def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) -> Package:
-    """Return every page of *built*, with its rows, its figures and its references."""
+    """Return every page of *built*, with its rows, its figures and its references.
+
+    Each sheet is composed once, with no pages, and the cut makes its
+    pages. Each page draws the spans that it holds, split where a page
+    ends (decisions #190). The sheets are cut again while a figure needs
+    more room or a page number gets longer. When that does not settle,
+    the package keeps the last pages and reports `pages-not-settled`.
+    """
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
+    settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style)
         over = measure(built, upright, style, held, taken)
@@ -143,11 +155,10 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
         }
         longer = _labels(cuts) - labels
         if not wider and not _wider(labels | longer, labels, style):
+            settled = True
             break
         taken |= wider
         labels |= longer
-    else:
-        raise RuntimeError(f"the pages of {built.project!r} did not settle in {_PASSES} passes")
     placed = [
         (number, place(grid, entries(grid, built, held, style)[0], upright, style))
         for number, found in cuts.items()
@@ -155,22 +166,46 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     ]
     pages = _refer(built, placed, drawn, held, style)
     findings = [f for found in cuts.values() for f in found.findings]
+    findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
     findings += _principles(built, style)
+    if not settled:
+        # The last pass still changed these pages.
+        changed = {label.split(".")[0] for label in [*wider, *longer]}
+        findings.append(_unsettled(built, changed))
     return Package(pages, tuple(findings))
 
 
+def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
+    """Return the error for pages that did not settle in `_PASSES` passes.
+
+    It points at the first sheet whose pages the last pass still changed,
+    by its figures or its page numbers, or else at the first sheet.
+    """
+    sheet = next((s for s in built.sheets if str(s.number) in changed), built.sheets[0])
+    return finding(
+        "pages-not-settled",
+        Where(sheet.file, sheet.line),
+        problem=f"the pages did not settle in {_PASSES} passes, and they draw as the last pass cut them",
+        hint="this is a bug in ferrule. Please report it with the drawing file",
+    )
+
+
 def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
-    """Return the scene of *page*: its border, its rows and its figures."""
+    """Return the scene of *page*: its border, its rows and its figures.
+
+    Each free end of a wire stops where the placement measured it
+    (`ferrule.grid.ends`).
+    """
     grid = page.placed.grid
     frame = Frame(style)
     edge = border(
         built.project, grid.title, grid.label, page.continued, page.lines, frame.span, style
     )
     items: list[Item] = [Group(("border",), tuple(edge))]
-    items += draw_rows(page.placed).items
+    items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
-    return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
+    return Scene(style.page_width, style.page_height, free_ends(items, style), fit_dashes=True)
 
 
 def _labels(cuts: Mapping[int, Cut]) -> set[str]:
@@ -238,12 +273,16 @@ def _refer(
         for index, glyph in _in_order(grid):
             box = put.glyphs[index].box
             cx, cy = box.x + box.w / 2, box.y + box.h / 2
-            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
-                # A reference by line names the part's first line, because the middle of
-                # its box need not be on a line.
-                first = None if put.upright else put.middle(glyph.track, glyph.column)[1]
-                spot = xref.Spot(label, cx, cy, first)
-                parts.setdefault((glyph.device, glyph.part), []).append((spot, glyph.nc))
+            if glyph.kind in PART_KINDS and glyph.device is not None:
+                for line, part in parts_of(glyph):
+                    if part is None:
+                        continue
+                    # A reference by line names the part's first line, because the middle of
+                    # its box need not be on a line. A part of a span is at its own line.
+                    mx, my = put.middle(glyph.track + line, glyph.column)
+                    at = (mx, my) if glyph.parts else (cx, cy)
+                    spot = xref.Spot(label, *at, None if put.upright else my)
+                    parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):
                     mx, my = put.middle(track, column)
@@ -359,6 +398,39 @@ def _refer(
     )
 
 
+def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
+    """Return a warning for each place on *pages* where a text or a symbol has no room of its own.
+
+    The warning points at the row, the block or the end whose tracks hold
+    the place, when the page is its whole sheet. A page that a cut made
+    points at its sheet.
+    """
+    sheets = {sheet.number: sheet for sheet in built.sheets}
+    found: list[Finding] = []
+    for page in pages:
+        grid = page.placed.grid
+        sheet = sheets[page.number]
+        for problem in page.placed.problems:
+            if problem.kind != "crowded":
+                continue
+            ranges = [s for s in grid.ranges if s.track <= problem.track < s.stop]
+            inner = max(ranges, key=lambda s: s.depth, default=None)
+            where = Where(inner.file, inner.line) if inner else Where(sheet.file, sheet.line)
+            found.append(
+                finding(
+                    "page-crowded",
+                    where,
+                    problem=f"on page {page.label}, {problem.text}",
+                    hint=(
+                        "give the text room, such as with a shorter description or a row of"
+                        " its own. The page draws either way"
+                    ),
+                    level="warning",
+                )
+            )
+    return found
+
+
 def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Finding]:
     """Return a warning for each earth `.pin()` of a device whose symbols have no earth pin.
 
@@ -425,7 +497,5 @@ def _principles(built: BuiltProject, style: Style) -> list[Finding]:
 def _earthed(style: Style) -> list[str]:
     """Return the name of each symbol of the set of *style* that has an earth pin."""
     return sorted(
-        name
-        for name in symbols.SYMBOLS[style.symbol_set]
-        if "earth" in symbols.stubs(name, 1, style)
+        name for name in symbols.SYMBOLS[style.symbol_set] if "earth" in stubs(name, 1, style)
     )

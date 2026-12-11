@@ -1,4 +1,4 @@
-"""The eight principles of the look, one test each, over each grid preset (docs/symbols.md, #184).
+"""The eight principles of the look, one test each, over each preset (docs/symbols.md, #184).
 
 Each test measures what the preset draws: its sizes, its symbols and the
 pages of Tumbler and the pump. `ferrule.principles.broken()` measures the
@@ -15,6 +15,7 @@ from dataclasses import fields, replace
 from functools import cache
 
 import pytest
+from anchored import astray
 from crossed import covering
 from test_grid import PUMP, TUMBLER
 
@@ -26,7 +27,6 @@ from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
 from ferrule.scene import Box, Circle, Group, Item, Line, Rect, Scene, Shape, Text
 from ferrule.style import (
-    GRID_PRESETS,
     LOOK_SIZES,
     PRESETS,
     STYLE,
@@ -40,7 +40,7 @@ from ferrule.style import (
 )
 from ferrule.svg import fitted, svg
 
-PRESET_NAMES = tuple(GRID_PRESETS)
+PRESET_NAMES = tuple(PRESETS)
 
 # The roles of the texts on the drawing. The title band is not the drawing.
 DRAWING = principles.DRAWING
@@ -53,7 +53,7 @@ def built(example: str) -> BuiltProject:
 
 @cache
 def pages(example: str, name: str, upright: bool) -> Package:
-    return package(built(example), GRID_PRESETS[name], upright)
+    return package(built(example), PRESETS[name], upright)
 
 
 def gap_of(style: Style) -> float:
@@ -69,13 +69,13 @@ def table(style: Style) -> Sequence[str]:
 # ── The presets ───────────────────────────────────────────────────────
 
 
-def test_the_grid_presets_are_the_presets_with_the_look_on_the_grid() -> None:
-    for name, preset in PRESETS.items():
-        assert preset.look is None and preset.placer == "layout"
-        assert GRID_PRESETS[name] == looked(replace(preset, placer="grid"))
-        assert GRID_PRESETS[name].look == Look()
-        assert GRID_PRESETS[name].symbol_set == preset.symbol_set
-    assert STYLE.look is None
+def test_each_preset_has_the_look_and_the_default_style_is_the_us_preset() -> None:
+    for preset in PRESETS.values():
+        assert preset.look == Look()
+        assert looked(preset) == preset
+    assert [p.symbol_set for p in PRESETS.values()] == ["ansi", "iec"]
+    assert STYLE == PRESETS["us"]
+    assert Style().look is None
 
 
 def test_the_look_gives_each_length_of_a_symbol_a_count_of_one_measure() -> None:
@@ -90,14 +90,13 @@ def test_the_look_gives_each_length_of_a_symbol_a_count_of_one_measure() -> None
         "O": look.open_mark * pen(look),
         "F": look.filled_mark * pen(look),
     }
-    for style in GRID_PRESETS.values():
+    for style in PRESETS.values():
         for name, (count, measure) in LOOK_SIZES.items():
             assert getattr(style.symbols, name) == pytest.approx(count * per[measure]), name
 
 
-def test_the_default_style_writes_what_it_wrote_before_the_look() -> None:
-    """No size of the default style changes, so the layout draws today's pages (tests/test_unbroken.py)."""
-    text = svg(Scene(10, 10, ()), STYLE)
+def test_a_style_with_no_look_ends_and_joins_every_line_round() -> None:
+    text = svg(Scene(10, 10, ()), Style())
     assert 'stroke-linecap="round"' in text and 'stroke-linejoin="round"' in text
     assert "stroke-linecap:" not in text
 
@@ -105,7 +104,7 @@ def test_the_default_style_writes_what_it_wrote_before_the_look() -> None:
 @pytest.mark.parametrize("name", PRESET_NAMES)
 def test_with_the_look_a_wire_ends_square_and_every_other_line_butt(name: str) -> None:
     """A square end fills the outside of a corner and the joint of a wire and a hop."""
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     text = svg(Scene(10, 10, ()), style)
     assert 'stroke-linecap="butt"' in text and 'stroke-linejoin="miter"' in text
     rules = [line for line in text.splitlines() if "stroke-linecap:" in line]
@@ -121,7 +120,7 @@ def test_with_the_look_a_wire_ends_square_and_every_other_line_butt(name: str) -
 def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and_4_modules(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     m = module(style.look) * style.pitch.unit if style.look else 0
     k = style.sizes
     assert math.isclose(gap_of(style), 4 * m)
@@ -148,7 +147,7 @@ def _forms(style: Style) -> Iterator[tuple[str, bool]]:
 @pytest.mark.parametrize("name", PRESET_NAMES)
 def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(name: str) -> None:
     """A motor is the one exception: it reaches across the three lines of its phases."""
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     for symbol, nc in _forms(style):
         high = symbols.symbol(symbol, 1, nc, style).box.h
         if symbol == "motor":
@@ -165,7 +164,7 @@ def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(n
 def test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_pen(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     width = style.pens.line.width
     assert 0.03 <= width / gap_of(style) <= 0.04
     for role in DRAWING:
@@ -179,7 +178,7 @@ def test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_
 def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the_drawing_is_bold(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     pens = style.pens
     assert pens.symbol == pens.line
     # Only the outer frame of the border draws heavier than the pen of a wire.
@@ -222,7 +221,7 @@ def slashes(sym: symbols.Symbol) -> list[Line]:
 def test_principle_5_a_filled_mark_is_four_pens_across_and_an_open_mark_five(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     assert style.look is not None
     p = pen(style.look) * style.pitch.unit
     for size in (2 * style.dot, 2 * style.sizes.junction_radius):
@@ -233,10 +232,10 @@ def test_principle_5_a_filled_mark_is_four_pens_across_and_an_open_mark_five(
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
 def test_principle_5_a_terminal_with_the_look_is_an_open_circle_with_no_slash(name: str) -> None:
-    """The layout with no look keeps the slash of an ANSI terminal."""
-    terminal = symbols.symbol("terminal", 1, False, GRID_PRESETS[name])
+    """A style with no look keeps the slash of an ANSI terminal."""
+    terminal = symbols.symbol("terminal", 1, False, PRESETS[name])
     assert [type(s) for s in terminal.shapes if not isinstance(s, Line) or s.y1 != s.y2] == [Circle]
-    assert slashes(symbols.symbol("terminal", 1, False, STYLE))
+    assert slashes(symbols.symbol("terminal", 1, False, Style()))
 
 
 # ── Principle 6: at most three text sizes, close together ────────────
@@ -246,7 +245,7 @@ def test_principle_5_a_terminal_with_the_look_is_an_open_circle_with_no_slash(na
 def test_principle_6_the_drawing_has_three_text_sizes_and_the_largest_is_at_most_1_4_times_the_smallest(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     sizes = {style.types[role].size for role in DRAWING}
     assert len(sizes) <= 3
     assert max(sizes) <= 1.4 * min(sizes)
@@ -266,7 +265,7 @@ def gap(a: Box, b: Box) -> float:
 def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_their_size_off_its_ink(
     name: str,
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     for symbol, nc in _forms(style):
         sym = symbols.symbol(symbol, 1, nc, style)
         # A terminal prints its marking in the slot "strip", and no tag.
@@ -290,13 +289,13 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
     """Return each text in a slot of *slots* that principle 7 finds out of place on a page.
 
     The pages are the grid pages of Tumbler and the pump, drawn level with
-    grid preset *name*. A text is out of place when it stands more than half
+    preset *name*. A text is out of place when it stands more than half
     its size from its own symbol and from the other texts of that symbol.
     It is out of place too when another symbol, or a text of another symbol,
     stands less than twice that distance from it. A wire number is left out.
     It belongs to its wire, and principle 8 tests it.
     """
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     found = []
     for example in ("tumbler", "pump"):
         for page in pages(example, name, False).pages:
@@ -330,6 +329,23 @@ def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by
     name: str,
 ) -> None:
     assert strays(name, frozenset({"tag", "rail", "strip", "screw"})) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "upright"), covering([(n, u) for n in PRESET_NAMES for u in (False, True)])
+)
+def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it(
+    name: str, upright: bool
+) -> None:
+    # A motor's references stand beside it and not under its earth mark. An arrow's references
+    # stand beside its name, and any other name's references under it.
+    found = [
+        f"{example}: {each}"
+        for example in ("tumbler", "pump")
+        for page in pages(example, name, upright).pages
+        for each in astray(page.placed)
+    ]
+    assert found == []
 
 
 @pytest.mark.xfail(
@@ -379,7 +395,7 @@ def crosses(box: Box, a: tuple[float, float], b: tuple[float, float]) -> bool:
 def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_on_it(
     name: str, upright: bool
 ) -> None:
-    style = GRID_PRESETS[name]
+    style = PRESETS[name]
     for example in ("tumbler", "pump"):
         found = built(example)
         drawn = pages(example, name, upright)
@@ -402,12 +418,12 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
 
 # ── Fitted dashes ─────────────────────────────────────────────────────
 # On the grid, each dashed line starts and ends on a full dash (Sam, 2026-12-11, #184). The
-# SVG writer fits the dashes of each line to its length. The layout keeps the dash of its pen.
+# SVG writer fits the dashes of each line to its length. A scene of the layout keeps the dash of its pen.
 
 SVG = "{http://www.w3.org/2000/svg}"
 
-GRID_STYLES = {**GRID_PRESETS, "us without the look": replace(PRESETS["us"], placer="grid")}
-"""Each grid preset, and the us preset on the grid with no look."""
+GRID_STYLES = {**PRESETS, "us without the look": Style()}
+"""Each preset, and the style with no look."""
 
 
 @pytest.mark.parametrize("length", [0.5, 2, 3.2, 7.2, 21.6, 30, 43.2, 100])
@@ -456,7 +472,7 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
     line = Line(0, 0, 0, 13, "link")
     for fit, expected in ((False, None), (True, "stroke-dasharray:2.54 2.7")):
         scene = Scene(20, 20, (line,), fit_dashes=fit)
-        (drawn,) = ET.fromstring(svg(scene, GRID_PRESETS["us"])).iter(f"{SVG}line")
+        (drawn,) = ET.fromstring(svg(scene, PRESETS["us"])).iter(f"{SVG}line")
         assert drawn.get("style") == expected
 
 
@@ -465,14 +481,14 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
 def test_a_grid_preset_breaks_no_principle_and_the_pages_warn_of_none(name: str) -> None:
-    assert principles.broken(GRID_PRESETS[name]) == []
+    assert principles.broken(PRESETS[name]) == []
     codes = {f.code for f in pages("pump", name, False).findings}
     assert "look-principle" not in codes
 
 
 def test_a_style_with_no_look_promises_nothing_and_gets_no_warning() -> None:
-    assert principles.broken(STYLE) == []
-    assert "look-principle" not in {f.code for f in package(built("pump"), PRESETS["us"]).findings}
+    assert principles.broken(Style()) == []
+    assert "look-principle" not in {f.code for f in package(built("pump"), Style()).findings}
 
 
 OVERRIDES = {
@@ -484,14 +500,14 @@ OVERRIDES = {
     6: lambda s: replace(s, types=replace(s.types, note=Type(12))),
     7: lambda s: replace(s, label_gap=5),
 }
-"""For each principle, a project's change to a grid preset that breaks it."""
+"""For each principle, a project's change to a preset that breaks it."""
 
 
 @pytest.mark.parametrize("principle", OVERRIDES)
 def test_a_change_that_breaks_a_principle_draws_with_a_warning_that_names_it(
     principle: int,
 ) -> None:
-    style = OVERRIDES[principle](GRID_PRESETS["us"])
+    style = OVERRIDES[principle](PRESETS["us"])
     assert principle in {b.principle for b in principles.broken(style)}
     found = package(built("pump"), style)
     assert found.pages

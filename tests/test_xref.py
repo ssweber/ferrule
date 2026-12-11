@@ -18,7 +18,8 @@ import ferrule
 import ferrule.layout as layout_module
 from ferrule import fonts, xref
 from ferrule.built import BuiltProject
-from ferrule.ladder import ladder_sheet
+from ferrule.grid.layers import AtSlot
+from ferrule.grid.page import draw, package
 from ferrule.layout import Placements, layout
 from ferrule.rungs import Rungs
 from ferrule.scene import Group, Text
@@ -26,7 +27,8 @@ from ferrule.style import IEC, PRESETS, Style
 from ferrule.xref import NOT_DRAWN, SPARE
 
 # The references that these tests read are by zone, as the Tumbler PDF prints them.
-ZONES = replace(PRESETS["us"], border=IEC)
+ZONES = Style(border=IEC)
+"""The border of the iec preset, with no look: the sizes that the layout was made for."""
 
 
 def refs(placements: Placements) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
@@ -115,15 +117,43 @@ def test_the_sheet_draws_each_line_under_its_part(
     tumbler: tuple[BuiltProject, Placements],
 ) -> None:
     built, _ = tumbler
-    scene = ladder_sheet(built, 6, ZONES)
-    texts = [
-        t.text
-        for item in scene.items
-        if isinstance(item, Group) and ("part", "C1.coil") in item.data
-        for t in item.items
-        if isinstance(t, Text)
+    found = package(built, ZONES)
+    page = found.page("6")
+    put = page.placed
+    (coil,) = [i for i, g in enumerate(put.grid.glyphs) if (g.device, g.part) == ("C1", "coil")]
+    lines = [
+        entry.text
+        for entry in (put.entries[each.entry] for each in put.puts)
+        if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.at.glyph == coil
     ]
-    assert texts[-2:] == ["(2-B-2)", "(4-E-2)"]
+    # Each line names the zone of the middle of a part that the coil moves, where a page
+    # draws it: the poles on sheet 2 and the auxiliary contact on sheet 4.
+    (c1,) = [d for d in built.devices if d.tag == "C1"]
+    zones = []
+    for part in c1.moves["coil"]:
+        for other in found.pages:
+            held = other.placed
+            for index, glyph in enumerate(held.grid.glyphs):
+                if (glyph.device, glyph.part) == ("C1", part):
+                    box = held.glyphs[index].box
+                    spot = xref.Spot(other.label, box.x + box.w / 2, box.y + box.h / 2)
+                    zones.append(xref.cite(spot, ZONES))
+    assert len(zones) == 2
+    assert lines == zones
+    # The group of the coil holds its texts in groups of their own, its references last.
+    (coil,) = [g for g in nested(draw(built, page, ZONES).items) if ("part", "C1.coil") in g.data]
+    texts = [t.text for g in nested(coil.items) for t in g.items if isinstance(t, Text)]
+    assert texts[-2:] == lines
+
+
+def nested(items: tuple[object, ...]) -> list[Group]:
+    """Return every group of *items*, groups inside groups included."""
+    found: list[Group] = []
+    for item in items:
+        if isinstance(item, Group):
+            found.append(item)
+            found += nested(item.items)
+    return found
 
 
 RELAYS = """\

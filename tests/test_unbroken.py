@@ -1,51 +1,19 @@
-"""Each sheet with no page break and no arrow draws the SVG that it drew when the hashes were recorded.
+"""Each page of a drawing whose sheets each fit on one page draws the SVG that it drew when the hashes were recorded.
 
-`unbroken_pages.json` holds, for the pump example and each drawing of `tests/test_shapes.py`
-whose sheets all fit on one page and print no arrow and no bracket, the
-first 16 hex digits of the SHA-256 of each page's SVG.
+`unbroken_pages.json` holds, for Tumbler, the pump and each drawing of
+`tests/test_shapes.py` whose sheets each fit on one page, the first 16 hex
+digits of the SHA-256 of each page's SVG. Each page is a page of the
+package that `ferrule.grid.page` draws in the default style, the `us`
+preset.
 
-The rail arrows of decisions #157 were first checked against commit
-8128b25, the base of #157, with `Style.arrow` set to 4: the drawings of
-that set drew the same SVG, byte for byte. #157 then fixed the y of each
-page's first row, which moves every sheet. The file then had 390
-entries, the pump and 389 drawings.
+Before decisions #189, the file held the pages that `ferrule.layout` drew,
+in the default style with the border of the iec preset. #189 moved every
+page to the grid, so every hash comes from the code of #189. The file
+left out Tumbler before, because the layout drew arrows and brackets on
+its sheets. The grid draws each sheet of Tumbler on one page, so the file
+holds it too.
 
-Decisions #158 added the figure of each device drawn as a block. The pump
-and the 96 drawings with a supply draw a figure now, so their hashes come
-from the code of #158. The other 293 drawings kept the hashes of #157.
-
-Decisions #176 put every line on a grid of 0.1 inch, which moves every
-sheet, so every hash comes from the code of #176. The file then had 394
-entries, the pump and 393 drawings.
-
-A wire number then moved one grid unit clear of each hop of its line,
-which changed 173 of the hashes. One more drawing fits on one page, because
-a page counts only the lines that its parts print. The file has 395
-entries, the pump and 394 drawings.
-
-Decisions #178 put each figure on the grid of the rows, which changed the
-hashes of the pump and of the 96 drawings with a supply.
-
-Decisions #180 made the us preset the default, which prints line numbers
-in the border. These sheets draw with the border of the iec preset, which
-prints zones alone, and their hashes are the hashes of #178. So the test
-also shows that this border draws each of these sheets as #178 drew it.
-#180 also keeps wide text on a rail, or the tag of a part that starts a
-block, right of the column of line numbers with every border. That moves a
-rail or a part with such text, with this border too, but none of these
-sheets has one. `tests/test_border.py` shows that each border places every
-part in the same place.
-
-Decisions #183 made the iec preset draw the IEC symbols. The style of
-these sheets is the default style with the border of the iec preset, so
-they draw the ANSI symbols. The iec preset was that style before #183.
-
-Decisions #179 prints a device's pin on a terminal symbol as the device's
-tag, a space and the pin, such as "CB4 2T1". The symbol printed "CB4-2T1"
-before. That changed the hashes of the 93 drawings with such a symbol. The
-layout places each of their parts and lines as before.
-
-A later change that moves anything on these sheets on purpose fails this
+A later change that moves anything on these pages on purpose fails this
 test. Write the file again from the code of that change, and say why in
 the commit:
 
@@ -63,12 +31,9 @@ import pytest
 import test_shapes as shapes
 
 import ferrule
-from ferrule.ladder import draw_sheet
-from ferrule.layout import layout
-from ferrule.style import IEC, Style
+from ferrule.grid.page import draw, package
 from ferrule.svg import svg
 
-ZONES = Style(border=IEC)
 PINNED = Path(__file__).with_name("unbroken_pages.json")
 
 
@@ -85,22 +50,15 @@ def texts() -> dict[str, str]:
 
 
 def hashes(text: str, folder: Path) -> tuple[list[str], bool]:
-    """Return the hash of each page of *text*, and whether every sheet is one page with no arrow."""
+    """Return the hash of each page of *text*, and whether each sheet fits on one page."""
     path = folder / "panel.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    plans = layout(built, ZONES).sheets
-    found = [
-        hashlib.sha256(svg(draw_sheet(built, plan, ZONES)).encode()).hexdigest()[:16]
-        for plan in plans
+    found = package(built)
+    pages = [
+        hashlib.sha256(svg(draw(built, page)).encode()).hexdigest()[:16] for page in found.pages
     ]
-    plain = all(
-        plan.extra == 0
-        and not plan.brackets
-        and not any(m.kind in ("from", "to", "down") for m in plan.marks)
-        for plan in plans
-    )
-    return found, plain
+    return pages, not any(page.continued for page in found.pages)
 
 
 PAGES: dict[str, list[str]] = json.loads(PINNED.read_text(encoding="utf-8"))
@@ -108,7 +66,9 @@ texts_by_id = texts()
 
 
 @pytest.mark.parametrize("name", sorted(PAGES))
-def test_a_sheet_with_no_break_and_no_arrow_draws_as_before(name: str, tmp_path: Path) -> None:
+def test_a_page_of_a_drawing_whose_sheets_each_fit_on_one_page_draws_as_before(
+    name: str, tmp_path: Path
+) -> None:
     assert hashes(texts_by_id[name], tmp_path)[0] == PAGES[name]
 
 

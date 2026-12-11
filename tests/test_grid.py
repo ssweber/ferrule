@@ -30,6 +30,7 @@ import test_shapes as shapes
 from crossed import HYPOTHESIS
 from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
 from hypothesis import given, settings
+from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
 from test_build import build_text
 
@@ -48,12 +49,24 @@ from ferrule.built import (
     OddReturn,
     odd_returns,
 )
-from ferrule.grid.cells import BACK, CUT_KINDS, NAME_KINDS, SIDES, STEP, GlyphKind, Grid, cells_of
+from ferrule.grid.cells import (
+    BACK,
+    CUT_KINDS,
+    NAME_KINDS,
+    SIDES,
+    STEP,
+    Cell,
+    Glyph,
+    GlyphKind,
+    Grid,
+    cells_of,
+    parts_of,
+)
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
 from ferrule.layout import SheetPlan, layout
 from ferrule.rungs import rungs
-from ferrule.style import STYLE
+from ferrule.style import STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
@@ -130,6 +143,15 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       return of a load.
     - The page draws a pin once. A pin that the rows name several times
       is drawn that many times.
+    - Several parts of a block device can take a line in at one pin.
+      Each wire into such a pin is drawn by the topmost line that brings
+      it in. Each lower line that brings in the same wire leaves the W
+      side of its cell empty (decisions #175, #189, #190, `drawn_twice`,
+      `shared_faults`).
+    - The grid draws every wire of the sheet (`undrawn`).
+    - The parts of a block device on rows that follow each other are one
+      span, which draws each of them on a line of its own (decisions
+      #190, `span_faults`, `unspanned`).
     """
     out: list[str] = []
     strips = _strips(built)
@@ -152,23 +174,43 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     ]
     switched = odd_returns(built)
     refs = [ref for block in sheet.blocks for ref in _named(block, switched)]
-    named = sorted((ref.device, ref.part or "", ref.nc, _cells(ref, strips)) for ref in refs)
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    # Each W pin that several parts of a block device take a line in at.
+    takers: dict[str, set[str | None]] = {}
+    for ref in refs:
+        if ref.device in blocks:
+            for w, _ in _cells(ref, strips):
+                if w is not None:
+                    takers.setdefault(w, set()).add(ref.part)
+    shared = {pin for pin, parts in takers.items() if len(parts) > 1}
+
+    def bare(pins: tuple[tuple[str | None, str | None], ...]) -> tuple[object, ...]:
+        return tuple((None if w in shared else w, e) for w, e in pins)
+
+    named = sorted((ref.device, ref.part or "", ref.nc, bare(_cells(ref, strips))) for ref in refs)
     placed = sorted(
         (
             g.device or "",
-            g.part or "",
+            part or "",
             g.nc,
-            tuple((c.w.pin if c.w else None, c.e.pin if c.e else None) for c in cells),
+            bare(tuple((c.w.pin if c.w else None, c.e.pin if c.e else None) for c in cells)),
         )
         for g in found.glyphs
         if g.kind in ("part", "terminal", "core", "end")
-        for cells in [[found.cells[at] for at in cells_of(g)]]
+        for part, cells in _drawn(found, g)
     )
     if placed != named:
         out.append(f"the rows name {named}, and the glyphs are {placed}")
+    out += drawn_twice([found], built)
+    out += shared_faults([found], built, sheet)
+    out += undrawn([found], built, sheet)
+    out += span_faults(found)
+    out += unspanned(found, built, sheet, lambda _: True)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
     asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
     for pin in sorted(set(drawn)):
+        if pin in shared:
+            continue
         if drawn.count(pin) != max(asked.count(pin), 1):
             out.append(
                 f"{pin} is drawn {drawn.count(pin)} times, and the rows name it {asked.count(pin)} times"
@@ -230,6 +272,14 @@ def joined(found: Grid) -> set[frozenset[str]]:
     return {frozenset(ends) for ends in merged}
 
 
+def _drawn(found: Grid, glyph: Glyph) -> list[tuple[str | None, list[Cell]]]:
+    """Return each part that *glyph* draws, with its cells: one line of a span, or every line."""
+    cells = [found.cells[at] for at in cells_of(glyph)]
+    if glyph.parts:
+        return [(part, [cells[line]]) for line, part in enumerate(glyph.parts)]
+    return [(glyph.part, cells)]
+
+
 def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
     """Take each glyph of each ladder sheet of *built* away, and return what the check does not report.
 
@@ -273,7 +323,11 @@ def left_out(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """
     strips = _strips(built)
     held = {cell.glyph for cell in found.cells.values() if cell.glyph is not None}
-    parts = {(g.device, g.part, g.nc) for g in map(found.glyphs.__getitem__, held)}
+    parts = {
+        (g.device, part, g.nc)
+        for g in map(found.glyphs.__getitem__, held)
+        for _, part in parts_of(g)
+    }
     printed = _printed(found, strips)
     out: list[str] = []
     for glyph in rungs(built, sheet).glyphs:
@@ -382,6 +436,19 @@ def _mutations_are_reported(built: BuiltProject) -> None:
         found = grid(built, sheet)
         assert check(found, built, sheet) == []
         for at, cell in found.cells.items():
+            # A line into a part from above or below, and a W port that loses its wire or
+            # carries another one.
+            changed: list[Cell] = []
+            if cell.token == "part":
+                changed += [
+                    replace(cell, sides="".join(s for s in SIDES if s in cell.sides + side))
+                    for side in "NS"
+                ]
+            if cell.w is not None and cell.w.wire is not None:
+                changed += [replace(cell, w=replace(cell.w, wire=w)) for w in (None, "X:1>Y:1")]
+            for other in changed:
+                more = {**found.cells, at: other}
+                assert check(replace(found, cells=more), built, sheet), (at, other)
             if cell.token != "wire":
                 continue
             fewer = {k: v for k, v in found.cells.items() if k != at}
@@ -797,7 +864,7 @@ def test_a_prox_has_a_stub_for_the_return_pin_that_no_part_holds() -> None:
 # ── Tumbler against the lines that today's layout draws ───────────────
 
 
-def _drawn_sets(built: BuiltProject, plan: SheetPlan) -> set[frozenset[str]]:
+def _drawn_sets(built: BuiltProject, plan: SheetPlan, style: Style) -> set[frozenset[str]]:
     """Return the pins that the lines of *plan* join, as one set for each group of lines.
 
     The lines that touch are one group. A pin is in the group of each line
@@ -832,8 +899,8 @@ def _drawn_sets(built: BuiltProject, plan: SheetPlan) -> set[frozenset[str]]:
     for part in plan.parts:
         if not part.earth:
             continue
-        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc)
-        at = symbols.place(sym, part.x, part.ys[0]).pin("earth", 0)
+        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc, style)
+        at = symbols.place(sym, part.x, part.ys[0], style).pin("earth", 0)
         assert at is not None
         device = next(d for d in built.devices if d.tag == part.ref.device)
         for entry in device.pinned:
@@ -868,11 +935,13 @@ def _drawn_sets(built: BuiltProject, plan: SheetPlan) -> set[frozenset[str]]:
 
 
 def test_each_sheet_of_tumbler_joins_the_pins_that_the_layout_of_today_joins(tumbler) -> None:
-    placements = layout(tumbler)
+    # The layout draws in the style with no look, whose sizes it was made for.
+    plain = Style()
+    placements = layout(tumbler, plain)
     for sheet in ladders(tumbler):
         plans = [p for p in placements.sheets if p.label.split(".")[0] == str(sheet.number)]
         assert plans
-        today = {pins for plan in plans for pins in _drawn_sets(tumbler, plan)}
+        today = {pins for plan in plans for pins in _drawn_sets(tumbler, plan, plain)}
         found = {
             frozenset(port.pin for port in net.ports if port.pin)
             for net in nets(grid(tumbler, sheet, carries))

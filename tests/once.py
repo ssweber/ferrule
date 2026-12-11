@@ -1,0 +1,508 @@
+"""Check how the pages of a sheet draw the parts and the pins of a block device.
+
+Several parts of a block device can take a line in at one pin, such as
+the outputs of a PLC at V1. Each wire of the build into such a pin is
+drawn once on the sheet, by the topmost row whose header brings it in
+(decisions #175, #189, #190). `shared_faults()` and `drawn_twice()`
+read which wire each row brings in from the build, and which wire each
+port brings in from `Port.wire`. They read no line. `undrawn()` asks that
+the pages of a sheet draw every wire of the sheet, and a wire into such
+a pin must reach the port that brings it in. The parts of a block device
+on rows that follow each other are one box, a span (decisions #190).
+`unspanned()` works out where the spans of a sheet must be from the rows
+of the build and the tracks that the composer gave them, and `pieces()`
+asks that a page cut split a span only where a page ends. The
+tests of the grid, of the cut and of the drawings that Hypothesis
+composes all read these checks, so they live in a module of their own
+and import no test.
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+
+from ferrule.boxes import Box, header
+from ferrule.built import (
+    BuiltBranches,
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    BuiltSheet,
+    BuiltWire,
+)
+from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, cells_of, groups, parts_of
+from ferrule.grid.nets import Node, edges
+
+# The kinds of glyph that draw a part reference of a row.
+PARTS = ("part", "terminal", "core", "end")
+
+
+@dataclass(frozen=True)
+class Takes:
+    """The pins that the headers of a sheet bring a wire into, at the parts of block devices.
+
+    `lines` maps each line of a part, as (device, part, line), to each
+    pin where a line enters it and the id of the wire that the row brings
+    into that pin. The id is None when the row brings in no wire. `several`
+    holds each pin that the headers of several parts take a line in at.
+    `into` maps the id of each wire into a pin of `several` to that pin.
+    """
+
+    lines: dict[tuple[str, str | None, int], set[tuple[str, str | None]]]
+    several: frozenset[str]
+    into: dict[str, str]
+
+
+def takes(built: BuiltProject, sheet: BuiltSheet) -> Takes:
+    """Return the pins that the headers of *sheet* bring a wire into, at the parts of block devices."""
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    rails = {name: point.id for point in built.points for name in point.rails}
+    lines: defaultdict[tuple[str, str | None, int], set[tuple[str, str | None]]] = defaultdict(set)
+    parts: defaultdict[str, set[str | None]] = defaultdict(set)
+    for block in sheet.blocks:
+        for row in _rows(block):
+            for ref in _refs(header(row.items, rails)) if row.items else []:
+                if ref.device not in blocks or ref.part is None:
+                    continue
+                for line, pins in enumerate(ref.pins):
+                    if len(pins) > 1:
+                        lines[ref.device, ref.part, line].add((pins[0].pin, pins[0].wire))
+                        parts[pins[0].pin].add(ref.part)
+    several = frozenset(pin for pin, each in parts.items() if len(each) > 1)
+    into = {
+        wire: pin
+        for each in lines.values()
+        for pin, wire in each
+        if pin in several and wire is not None
+    }
+    return Takes(dict(lines), several, into)
+
+
+def _part_lines(
+    pages: Sequence[Grid],
+) -> Iterator[tuple[tuple[int, int, int, int], Grid, int, Cell, str, str | None, int]]:
+    """Yield each cell of a glyph of kind "part" on *pages*, with its place and its part.
+
+    Each value holds the place of the cell on the sheet as (band of pages,
+    track, column of pages, column), the page, the track, the cell, the
+    device, the part, and the line of the part.
+    """
+    for page in pages:
+        for (track, column), cell in page.cells.items():
+            if cell.glyph is None:
+                continue
+            glyph = page.glyphs[cell.glyph]
+            if glyph.kind != "part" or glyph.device is None:
+                continue
+            line = cell.line or 0
+            part, at = (glyph.parts[line], 0) if glyph.parts else (glyph.part, line)
+            where = (page.piece[0], track, page.piece[1], column)
+            yield where, page, track, cell, glyph.device, part, at
+
+
+def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
+    """Return each wire into a shared pin of a block device that *pages* draw at the wrong row, as a sentence.
+
+    *pages* are the pages of *sheet*, in order. A pin of `Takes.several`
+    is shared. The rows of *sheet* say which wire each line of a part
+    brings into such a pin. For each wire, the topmost line that brings it
+    in draws the pin, with a port that names the wire, and no other line
+    that brings it in draws the pin or has a line into its W side. Pages
+    above or left of others hold the higher lines.
+    """
+    found = takes(built, sheet)
+    lines: defaultdict[tuple[str, str], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
+        defaultdict(list)
+    )
+    for where, page, track, cell, device, part, at in _part_lines(pages):
+        for pin, wire in found.lines.get((device, part, at), ()):
+            if pin in found.several and wire is not None:
+                lines[pin, wire].append((where, page, track, cell))
+    out: list[str] = []
+    tops = {pair: min(held, key=lambda each: each[0]) for pair, held in lines.items()}
+    owners = {top[0] for top in tops.values()}
+    for (pin, wire), (_, page, track, cell) in sorted(tops.items()):
+        if cell.w is None or (cell.w.pin, cell.w.wire) != (pin, wire):
+            out.append(
+                f"{pin} is not drawn for {wire} on track {track} of page {page.label}, the"
+                " topmost line that brings that wire in"
+            )
+    for (pin, wire), held in sorted(lines.items()):
+        _, top, high, _ = tops[pin, wire]
+        for where, page, track, cell in sorted(held, key=lambda each: each[0]):
+            if where in owners:
+                continue
+            if (cell.w is not None and cell.w.pin == pin) or "W" in cell.sides:
+                out.append(
+                    f"{pin} is drawn for {wire} again on track {track} of page {page.label},"
+                    f" below track {high} of page {top.label}"
+                )
+    return out
+
+
+def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each pin of a block device that *pages* draw more often than the wires into it, as a sentence.
+
+    *pages* are the pages of one sheet. A pin may be drawn once for each
+    wire that a port of it brings in (`Port.wire`), and once when no port
+    brings one in. Two ports that bring in the same wire are one too many.
+    A part that the rows name more than once draws its pins each time, so
+    its pins do not count.
+    """
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    named = Counter(
+        (g.device, part)
+        for page in pages
+        for g in page.glyphs
+        if g.kind in PARTS
+        for _, part in parts_of(g)
+    )
+    cells: defaultdict[str, list[str]] = defaultdict(list)
+    wires: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    for page in pages:
+        for (track, _), cell in page.cells.items():
+            if cell.glyph is None:
+                continue
+            glyph = page.glyphs[cell.glyph]
+            part = glyph.parts[cell.line or 0] if glyph.parts else glyph.part
+            if glyph.device not in blocks or named[glyph.device, part] > 1:
+                continue
+            for port in cell.ports:
+                if port.pin is not None:
+                    cells[port.pin].append(f"track {track} of page {page.label}")
+                    if port.wire is not None:
+                        wires[port.pin][port.wire] += 1
+    out: list[str] = []
+    for pin, on in sorted(cells.items()):
+        if len(on) > max(1, len(wires[pin])):
+            out.append(f"{pin} is drawn on {', '.join(on)}")
+        out += [f"{pin} is drawn {n} times for {wire}" for wire, n in wires[pin].items() if n > 1]
+    return out
+
+
+def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
+    """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
+
+    The wires of a sheet are those that its rows ask for. The pages draw a
+    wire when a reader can follow it from a port of one end to a port of
+    the other. The reader follows lines, the names and the stubs of a
+    point to the other names and stubs of that point on the page, and the
+    arrow and the name of a cut to the other page. A port holds an end by
+    its pin, by its names, or as a name or an arrow of the wire's point on
+    a page that does not draw the end's pin.
+
+    A wire that a row brings into a shared pin of a block device
+    (`Takes.into`) ends only at the port that names the wire
+    (`Port.wire`). Another port of the same pin, or a name of its point,
+    does not hold that end.
+    """
+    into = takes(built, sheet).into
+    here = [{port.pin for cell in page.cells.values() for port in cell.ports} for page in pages]
+    rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
+    joined = [edges(page) for page in pages]
+    index = {page.label: k for k, page in enumerate(pages)}
+    # The nodes of each arrow and name of a cut, by its page, the other page and its point.
+    cuts: defaultdict[tuple[int, int, str], list[tuple[int, Node]]] = defaultdict(list)
+    for k, page in enumerate(pages):
+        for glyph in page.glyphs:
+            if glyph.kind in CUT_KINDS and glyph.page in index:
+                cell = page.cells[glyph.track, glyph.column]
+                assert cell.w is not None and cell.w.point is not None
+                for group in groups(cell):
+                    cuts[k, index[glyph.page], cell.w.point].append(
+                        (k, (glyph.track, glyph.column, group))
+                    )
+
+    def holds(k: int, port: Port | None, wire: BuiltWire, end: str) -> bool:
+        # A name or an arrow of the wire's point stands for an end that its page does not draw.
+        if port is None:
+            return False
+        if into.get(wire.id) == end:
+            return port.pin == end and port.wire == wire.id
+        if port.pin == end or end in port.names:
+            return True
+        if port.pin is not None:
+            return False
+        return rails.get(port.point or "") == end or (
+            end not in here[k] and port.point == wire.point
+        )
+
+    def ends(wire: BuiltWire, end: str) -> set[tuple[int, Node]]:
+        return {
+            (k, (track, column, group))
+            for k, page in enumerate(pages)
+            for (track, column), cell in page.cells.items()
+            if cell.token not in ("wire", "hop")
+            for group in groups(cell)
+            if holds(k, cell.port(group), wire, end)
+        }
+
+    def reaches(starts: set[tuple[int, Node]], stops: set[tuple[int, Node]]) -> bool:
+        if starts & stops:
+            return True
+        seen = set(starts)
+        todo = deque(sorted(starts))
+        while todo:
+            k, node = todo.popleft()
+            nexts = [(k, other) for other in joined[k].get(node, ())]
+            cell = pages[k].cells.get(node[:2])
+            glyph = None if cell is None or cell.glyph is None else pages[k].glyphs[cell.glyph]
+            if glyph is not None and glyph.kind in CUT_KINDS and glyph.page in index:
+                assert cell is not None and cell.w is not None and cell.w.point is not None
+                nexts += cuts[index[glyph.page], k, cell.w.point]
+            for other in nexts:
+                if other in seen:
+                    continue
+                seen.add(other)
+                if other in stops:
+                    return True
+                # A line goes on through line cells, names, arrows and stubs, and stops at a
+                # part or a screw.
+                there = pages[other[0]].cells.get(other[1][:2])
+                if there is None or there.token in ("wire", "hop", "name", "arrow"):
+                    todo.append(other)
+        return False
+
+    out = []
+    for wire in sorted(built.wires, key=lambda w: w.id):
+        if wire.sheet != sheet.number:
+            continue
+        start, end = wire.drawn or (wire.start, wire.end)
+        if not reaches(ends(wire, start), ends(wire, end)):
+            out.append(f"{wire.id} of sheet {sheet.number} is drawn on no page")
+    return out
+
+
+def _refs(found: Box) -> list[BuiltPartRef]:
+    """Return each part that *found* or a box inside it draws."""
+    if found.kind == "part" and isinstance(found.item, BuiltPartRef):
+        return [found.item]
+    return [ref for box in found.boxes for ref in _refs(box)]
+
+
+def span_faults(found: Grid) -> list[str]:
+    """Return each span of *found* that breaks a rule of decisions #190, as a sentence.
+
+    - A span has a line for each of its parts, two or more, and no part
+      appears twice.
+    - Each of its cells is on the page, so no span reaches past a page.
+    - No line enters a cell of a span from above or below.
+    """
+    out: list[str] = []
+    for index, glyph in enumerate(found.glyphs):
+        if not glyph.parts:
+            continue
+        name = f"the span {glyph.text} at track {glyph.track} of page {found.label}"
+        if glyph.lines != len(glyph.parts) or glyph.lines < 2:
+            out.append(f"{name} has {glyph.lines} lines and the parts {glyph.parts}")
+        if len(set(glyph.parts)) != len(glyph.parts):
+            out.append(f"{name} draws a part twice: {glyph.parts}")
+        for line, at in enumerate(cells_of(glyph)):
+            cell = found.cells.get(at)
+            if cell is None or cell.glyph != index or cell.line != line:
+                out.append(f"{name} has no cell of its own at {at}")
+            elif set(cell.sides) & {"N", "S"}:
+                out.append(f"a line enters {name} at {at} from {cell.sides}")
+    return out
+
+
+# One span: its device, its column, its first track and its parts from the top down.
+Span = tuple[str, int, int, tuple[str, ...]]
+
+
+def unspanned(
+    found: Grid, built: BuiltProject, sheet: BuiltSheet, boxed: Callable[[str], bool]
+) -> list[str]:
+    """Return each run of parts that decisions #190 makes a span and *found* does not, as a sentence.
+
+    *found* is the grid of *sheet* that the composer made, with its
+    `Grid.ranges`. The ranges say which track each row and each end of
+    the sheet starts on. The rows say which part a row starts from, and
+    the ends which part a row ends at. Nothing else here comes from the
+    composer.
+
+    A part can join a run when it is a part of a block device, alone on
+    its line and on a track that reaches the device once, drawn as a box
+    (*boxed* says which symbols are), printing only the reference to the
+    figure, and hanging no stub. Each part of a run is a head, which its
+    row starts from, or each is an end, where its row ends. The parts of
+    a run stand on tracks that follow each other, in one column. A run
+    ends where a part would appear in it a second time, and the next run
+    starts there. No part moves to line up with another, so two such
+    parts in two columns are two boxes. Each run of two parts or more
+    must be one span, and each span must be such a run.
+    """
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    moving = {(d.tag, p) for d in built.devices for k, v in d.moves.items() for p in (k, *v)}
+    hung = {stub.glyph for stub in found.stubs}
+    reach: Counter[tuple[int, str]] = Counter()
+    lines: dict[tuple[int, str, str], tuple[int, Glyph]] = {}
+    for index, glyph in enumerate(found.glyphs):
+        if glyph.device is None:
+            continue
+        for track, _ in cells_of(glyph):
+            reach[track, glyph.device] += 1
+        for line, part in parts_of(glyph):
+            if part is not None:
+                lines[glyph.track + line, glyph.device, part] = (index, glyph)
+    # Each part that can join a run, by its device, its kind and its column.
+    can: defaultdict[tuple[str, str, int], list[tuple[int, str]]] = defaultdict(list)
+    for track, kind, ref in _starts_and_ends(found, sheet):
+        if ref.device not in blocks or ref.part is None or (ref.device, ref.part) in moving:
+            continue
+        held = lines.get((track, ref.device, ref.part))
+        if held is None:
+            continue
+        index, glyph = held
+        if (
+            glyph.kind == ("end" if kind == "end" else "part")
+            and (glyph.parts or glyph.lines == 1)
+            and index not in hung
+            and boxed(glyph.symbol or "box")
+            and reach[track, ref.device] == 1
+        ):
+            can[ref.device, kind, glyph.column].append((track, ref.part))
+    runs: set[Span] = set()
+    for (device, _, column), parts in can.items():
+        found_runs: list[list[tuple[int, str]]] = []
+        for track, part in sorted(parts):
+            run = found_runs[-1] if found_runs else []
+            if run and track == run[-1][0] + 1 and part not in {p for _, p in run}:
+                run.append((track, part))
+            else:
+                found_runs.append([(track, part)])
+        runs |= {
+            (device, column, run[0][0], tuple(p for _, p in run))
+            for run in found_runs
+            if len(run) > 1
+        }
+    spans = {(g.device, g.column, g.track, g.parts) for g in found.glyphs if g.parts and g.device}
+    out = [
+        f"{device}.{parts[0]} to {device}.{parts[-1]} from track {track} of page {found.label}"
+        " are not one span"
+        for device, _, track, parts in sorted(runs - spans)
+    ]
+    out += [
+        f"the span of {device} {', '.join(parts)} at track {track} of page {found.label}"
+        " is no run of decisions #190"
+        for device, _, track, parts in sorted(spans - runs)
+    ]
+    return out
+
+
+def pieces(pages: Sequence[Grid], whole: Grid) -> list[str]:
+    """Return each span of *pages* that is no piece of a span of *whole*, as a sentence.
+
+    *pages* are the pages that the cut made of *whole*. A cut splits a
+    span only where a page ends (decisions #190). So each span of a page
+    holds parts that follow each other in a span of *whole*. Two pieces of
+    one span that stand one under the other on a page are one piece too
+    many.
+    """
+    runs = [(g.device, g.parts) for g in whole.glyphs if g.parts]
+
+    def inside(device: str | None, parts: tuple[str | None, ...]) -> bool:
+        n = len(parts)
+        return any(
+            device == d and any(each[i : i + n] == parts for i in range(len(each)))
+            for d, each in runs
+        )
+
+    out: list[str] = []
+    for page in pages:
+        for glyph in page.glyphs:
+            if glyph.parts and not inside(glyph.device, glyph.parts):
+                out.append(
+                    f"the span of {glyph.device} {', '.join(glyph.parts)} at track {glyph.track}"
+                    f" of page {page.label} is no piece of a span of the sheet"
+                )
+        # Each piece of a span on the page, by the cell of its first line.
+        held = {
+            (g.track, g.column): g
+            for g in page.glyphs
+            if g.kind in ("part", "end") and g.device is not None and not g.across
+        }
+        for (track, column), glyph in sorted(held.items()):
+            below = held.get((track + glyph.lines, column))
+            if below is None or below.device != glyph.device or below.kind != glyph.kind:
+                continue
+            joined = tuple(p for _, p in parts_of(glyph)) + tuple(p for _, p in parts_of(below))
+            if len(joined) == glyph.lines + below.lines and inside(glyph.device, joined):
+                out.append(
+                    f"{glyph.device} {', '.join(map(str, joined))} from track {track} of page"
+                    f" {page.label} is one span of the sheet split on its page"
+                )
+    return out
+
+
+def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, BuiltPartRef]]:
+    """Return each part of *sheet* that a row starts from or ends at, with its track in *found*.
+
+    Each value holds the track, "head" or "end", and the part. The track
+    of each row and each end is that of its range (`Grid.ranges`). Rows
+    and ends on one line of the file take its ranges from the top down,
+    in the order of the file.
+    """
+    tracks: defaultdict[tuple[str, str, int], deque[int]] = defaultdict(deque)
+    for each in sorted(found.ranges, key=lambda r: r.track):
+        tracks[each.kind, each.file, each.line].append(each.track)
+    out: list[tuple[int, str, BuiltPartRef]] = []
+    for block in sheet.blocks:
+        for item in _walk(block):
+            match item:
+                case BuiltRow():
+                    queue = tracks["row", item.file, item.line]
+                    track = queue.popleft() if queue else None
+                    ref = _head(item.items[0]) if item.items else None
+                    if track is not None and ref is not None:
+                        out.append((track, "head", ref))
+                case BuiltEnd():
+                    queue = tracks["end", item.file, item.line]
+                    track = queue.popleft() if queue else None
+                    places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
+                    for place in places:
+                        if track is not None:
+                            out.append((track, "end", place))
+                            track += max(len(place.pins), 1)
+    return out
+
+
+def _walk(item: BuiltPower | BuiltRow | BuiltEnd) -> Iterator[BuiltRow | BuiltEnd]:
+    """Yield each row and each end in *item*, at any depth, in the order of the file."""
+    if isinstance(item, BuiltEnd):
+        yield item
+        return
+    if isinstance(item, BuiltRow):
+        yield item
+    for each in item.body:
+        yield from _walk(each)
+
+
+def _rows(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltRow]:
+    """Return each row in *item*, at any depth."""
+    return [each for each in _walk(item) if isinstance(each, BuiltRow)]
+
+
+def _head(item: BuiltItem) -> BuiltPartRef | None:
+    """Return the part that the lines of a row enter *item* at, or None.
+
+    The value is None when the lines enter a name, places in parentheses
+    or an `Or`. An `And` is entered at its first item.
+
+    This reads the first item directly, where compose goes through
+    `header()`. The two can differ only on a header that `header()` drops
+    an item of, which the recorder rejects (`point-in-header`).
+    """
+    match item:
+        case BuiltPartRef():
+            return item
+        case BuiltBranches(kind="and"):
+            return _head(item.items[0]) if item.items else None
+        case _:
+            return None

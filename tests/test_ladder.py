@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
+from collections import Counter
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -25,6 +26,8 @@ import ferrule.layout as layout_module
 from ferrule import symbols
 from ferrule.built import BuiltProject
 from ferrule.fonts import text_box, text_width
+from ferrule.grid.layers import AtSlot
+from ferrule.grid.page import package
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, SheetPlan, layout, reference, zone
 from ferrule.scene import (
@@ -148,13 +151,32 @@ def sheet_wires(built: BuiltProject, number: int) -> set[str]:
     return {w.id for w in built.wires if w.sheet == number}
 
 
+KINDS = ("part", "terminal", "core", "point", "wire")
+"""The classes of the groups of what a sheet draws in the built project (decisions #136)."""
+
+
+def texts_in(group: Group) -> list[Text]:
+    """Return the texts of *group*, in the groups of its cells and of its texts too.
+
+    The grid puts each cell and each text of a page in a group of its own
+    inside the group of what it draws (`ferrule.grid.draw`).
+    """
+    found = []
+    for item in group.items:
+        if isinstance(item, Text):
+            found.append(item)
+        elif isinstance(item, Group) and item.classes[0] not in KINDS:
+            found += texts_in(item)
+    return found
+
+
 def text_in(group: Group) -> list[str]:
-    return [t.text for t in group.items if isinstance(t, Text)]
+    return [t.text for t in texts_in(group)]
 
 
 def all_text(group: Group) -> list[str]:
     """Return the text in *group* and in the groups inside it."""
-    return text_in(group) + [t for g in groups(group) for t in text_in(g)]
+    return text_in(group) + [t for g in groups(group) if g.classes[0] in KINDS for t in text_in(g)]
 
 
 def test_each_part_terminal_wire_and_point_of_a_small_sheet_has_one_group(
@@ -183,8 +205,9 @@ def test_a_wire_group_sits_inside_the_group_of_its_point(small: BuiltProject) ->
     point_of = {w.id: w.point for w in small.wires}
     for point, group in by_ref(scene, "point").items():
         for wire in groups(group):
-            assert wire.classes == ("wire",)
-            assert point_of[dict(wire.data)["wire"]] == point
+            if wire.classes[0] not in ("cell", "layer"):
+                assert wire.classes == ("wire",)
+                assert point_of[dict(wire.data)["wire"]] == point
 
 
 def test_a_group_with_no_data_carries_no_kind_class(small: BuiltProject) -> None:
@@ -260,14 +283,28 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     joins = {w.id for w in built.wires if w.id.endswith(">LS1:2")}
     assert joins == {"LS2:2>LS1:2", "LS3:2>LS1:2"}
     # The line into CR1.contact ends where its symbol starts, and it is in the wire's group.
-    left = next(s for s in by_ref(scene, "part")["CR1.contact"].items if isinstance(s, Line))
-    ends = {s.points[-1] for s in wires[leaves.id].items if isinstance(s, Polyline)}
-    assert (left.x1, left.y1) in ends
+    part = lines_in(by_ref(scene, "part")["CR1.contact"])
+    starts = {end for line in part for end in ((line.x1, line.y1), (line.x2, line.y2))}
+    into = lines_in(wires[leaves.id])
+    assert starts & {(line.x2, line.y2) for line in into}
+    top = min(line.y1 for line in into)
     for wire in joins:
-        drawn = [s for s in wires[wire].items if isinstance(s, Polyline)]
+        drawn = lines_in(wires[wire])
         assert drawn, wire
-        # A join stub runs right, from its branch's end to the join, below the first branch.
-        assert all(s.points[0][1] == s.points[-1][1] > left.y1 for s in drawn)
+        # A join runs from its branch's end, below the first branch, up to the line of the Or.
+        assert min(min(line.y1, line.y2) for line in drawn) >= top
+        assert max(max(line.y1, line.y2) for line in drawn) > top
+
+
+def lines_in(group: Group) -> list[Line]:
+    """Return the lines of *group*, in the groups of its cells and of its texts too."""
+    found = []
+    for item in group.items:
+        if isinstance(item, Line):
+            found.append(item)
+        elif isinstance(item, Group) and item.classes[0] not in KINDS:
+            found += lines_in(item)
+    return found
 
 
 OR_HEAD = """\
@@ -297,13 +334,17 @@ ORS = {
 }
 
 
-def whole(built: BuiltProject) -> Placements:
-    """Lay out *built*, and fail when the layout set a block aside.
+PLAIN = Style()
+"""The style with no look, whose sizes the layout was made for. A preset has the look."""
+
+
+def whole(built: BuiltProject, style: Style = STYLE) -> Placements:
+    """Lay out *built* in *style*, and fail when the layout set a block aside.
 
     Only a bug in the layout sets a block aside (decisions #154), and the
     sheet then draws nothing of the block for a test to find wrong.
     """
-    placements = layout(built)
+    placements = layout(built, style)
     assert placements.findings == (), [found.concise() for found in placements.findings]
     return placements
 
@@ -407,14 +448,22 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
-    # Under the coil, the zone of the contact that it moves (decisions #155).
-    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "(2-C-3)"]
+    # Under the coil, the zone of the contact that it moves (decisions #155): the zone of the
+    # middle of the contact's lines.
+    contact = lines_in(parts["CR1.contact"])
+    xs = [x for line in contact for x in (line.x1, line.x2)]
+    ys = [y for line in contact for y in (line.y1, line.y2)]
+    middle = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    zone = reference(small.sheets[0].number, *middle, replace(STYLE, border=IEC))
+    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", f"({zone})"]
+    # The grid draws the contact in row C, column 2. A change that moves it fails here first.
+    assert zone == "2-C-2"
 
 
 def test_a_box_centres_the_one_pin_name_of_each_line() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     group = by_ref(ladder_sheet(built, 2), "part")["PWS1.input"]
-    texts = [t for t in group.items if isinstance(t, Text) and t.role == "pin"]
+    texts = [t for t in texts_in(group) if t.role == "pin"]
     assert [(t.text, t.anchor) for t in texts] == [(n, "middle") for n in ("L1", "L2", "L3")]
     assert len({t.x for t in texts}) == 1
 
@@ -536,8 +585,8 @@ def test_the_svg_writer_draws_each_shape() -> None:
 
 def test_one_style_block_sizes_every_role_from_the_style() -> None:
     style = Style(
-        pens=replace(STYLE.pens, link=Pen(0.25, 3)),
-        types=replace(STYLE.types, tag=Type(9, bold=True)),
+        pens=replace(Style().pens, link=Pen(0.25, 3)),
+        types=replace(Style().types, tag=Type(9, bold=True)),
     )
     root = ET.fromstring(svg(Scene(10, 10), style))
     (block,) = root.iter(f"{SVG}style")
@@ -658,6 +707,28 @@ def test_a_core_of_a_cable_is_drawn_as_a_core(tmp_path: Path) -> None:
     assert {g.classes for g in cores.values()} == {("core",)}
     assert {dict(g.data)["cable"] for g in cores.values()} == {"CBL2"}
     assert "terminal" not in {key for g in groups(scene) for key, _ in g.data}
+
+
+def test_each_terminal_that_a_row_names_on_several_lines_has_a_group_of_its_own(
+    tmp_path: Path,
+) -> None:
+    text = (
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        'MAIN = Location("Main")\n'
+        'L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")\n'
+        'PE = Rail("PE", earth=True)\n'
+        "with MAIN:\n"
+        '    TB = Strip("TB", [Terminals(3)])\n'
+        '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
+        'with Sheet("Motor"):\n'
+        "    with power(L1, L2, L3):\n"
+        "        with wire(TB[1, 2, 3]):\n"
+        "            load(MTR1)\n"
+    )
+    built = build_text(tmp_path, text, "panel.py")[1]
+    terminals = by_ref(ladder_sheet(built, built.sheets[0].number), "terminal")
+    assert set(terminals) == {"TB:1", "TB:2", "TB:3"}
 
 
 @pytest.fixture(scope="module")
@@ -1380,7 +1451,7 @@ def test_a_name_of_three_lines_is_written_once_beside_a_bracket_over_its_lines(
 
 
 def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) -> None:
-    plan = whole(tumbler).sheet(2)
+    plan = whole(tumbler, PLAIN).sheet(2)
     motors = [p for p in plan.parts if p.ref.device in ("MTR1", "MTR2")]
     assert [p.earth for p in motors] == [True, True]
     assert [p.earth for p in plan.parts if p.ref.device not in ("MTR1", "MTR2")].count(True) == 0
@@ -1399,7 +1470,7 @@ def test_a_motors_earth_pin_gets_a_stub_to_an_earth_mark(tumbler: BuiltProject) 
     assert [label.text for label in plan.labels if label.role == "pin"] == ["E", "E"]
     assert not [label for label in plan.labels if label.text == "PE"]
     # The description stands right of the motor, clear of the stub.
-    scene = ladder_sheet(tumbler, 2)
+    scene = draw_sheet(tumbler, plan, PLAIN)
     part = by_ref(scene, "part")[motors[0].name]
     (text,) = [t for t in part.items if isinstance(t, Text) and t.text == "RotateMotor"]
     assert text.x > motors[0].box.x + motors[0].box.w
@@ -1458,7 +1529,7 @@ def test_the_drops_of_a_row_and_the_split_of_an_or_put_line_one_rightmost(tmp_pa
 def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_one_column(
     tumbler: BuiltProject,
 ) -> None:
-    plan = whole(tumbler).sheet(4)
+    plan = whole(tumbler, PLAIN).sheet(4)
     xs: dict[str, set[float]] = {}
     for part in plan.parts:
         xs.setdefault(part.name, set()).add(part.x)
@@ -1472,7 +1543,7 @@ def test_the_first_symbols_of_the_rows_that_start_from_the_same_lines_stand_in_o
 
 
 def number_xs(built: BuiltProject, number: int) -> dict[str, set[float]]:
-    """Return the x of each wire number on the rows of sheet *number*, by the text of the number.
+    """Return the x of each wire number that the layout puts on the rows of sheet *number*, by its text.
 
     The figure of a block prints the names of its points beside its own
     terminals, and those are left out.
@@ -1480,7 +1551,7 @@ def number_xs(built: BuiltProject, number: int) -> dict[str, set[float]]:
     found: dict[str, set[float]] = {}
     rows = tuple(
         item
-        for item in ladder_sheet(built, number).items
+        for item in draw_sheet(built, whole(built, PLAIN).sheet(number), PLAIN).items
         if not (isinstance(item, Group) and item.classes == ("figure",))
     )
     for _, _, t in labelled_texts(rows):
@@ -1515,11 +1586,11 @@ def numbered(plan: SheetPlan) -> dict[tuple[float, float], tuple[float, float]]:
     return found
 
 
-def between(start: float, left: str, end: float, right: str) -> float:
+def between(start: float, left: str, end: float, right: str, style: Style = STYLE) -> float:
     """Return the middle of a line between the pin names *left* and *right* at its two ends."""
-    gap = 2 * STYLE.text_gap
-    lo = start + (text_width(left, "pin", STYLE) if left else 0.0) + gap
-    hi = end - (text_width(right, "pin", STYLE) if right else 0.0) - gap
+    gap = 2 * style.text_gap
+    lo = start + (text_width(left, "pin", style) if left else 0.0) + gap
+    hi = end - (text_width(right, "pin", style) if right else 0.0) - gap
     return (lo + hi) / 2
 
 
@@ -1527,19 +1598,19 @@ def test_a_wire_number_with_no_line_beside_it_stands_in_the_middle_between_the_t
     tmp_path: Path,
 ) -> None:
     rows = "    with power(P):\n        with wire(LS1, LS2): load(R1)\n"
-    plan = whole(build_text(tmp_path, OR_HEAD + rows, "panel.py")[1]).sheets[0]
+    plan = whole(build_text(tmp_path, OR_HEAD + rows, "panel.py")[1], PLAIN).sheets[0]
     box = {p.ref.device: p.box for p in plan.parts}
     lines = numbered(plan)
     y = box["LS1"].y + box["LS1"].h / 2
     # From the rail, which prints nothing beside the line, to pin 1 of LS1.
     start, at = lines[(box["LS1"].x, y)]
-    assert at == pytest.approx(between(start, "", box["LS1"].x, "1"))
+    assert at == pytest.approx(between(start, "", box["LS1"].x, "1", PLAIN))
     # From pin 2 of LS1 to pin 1 of LS2.
     start, at = lines[(box["LS2"].x, y)]
-    assert at == pytest.approx(between(start, "2", box["LS2"].x, "1"))
+    assert at == pytest.approx(between(start, "2", box["LS2"].x, "1", PLAIN))
     # From pin 2 of LS2 to pin A1 of R1.
     start, at = lines[(box["R1"].x, y)]
-    assert at == pytest.approx(between(start, "2", box["R1"].x, "A1"))
+    assert at == pytest.approx(between(start, "2", box["R1"].x, "A1", PLAIN))
 
 
 def test_the_wire_numbers_of_the_lines_into_one_join_stand_in_one_column(tmp_path: Path) -> None:
@@ -1749,13 +1820,11 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
     assert {"R5-8:11", "R4:A1", "T1:24v-3", "R3:2"} <= set(by_ref(scene, "point"))
 
 
-def test_the_layout_places_every_sheet_and_the_draw_pass_reads_only_its_placements(
+def test_the_layout_places_every_sheet(
     tumbler: BuiltProject,
 ) -> None:
-    placements = whole(tumbler)
+    placements = whole(tumbler, PLAIN)
     assert [p.number for p in placements.sheets] == [s.number for s in tumbler.sheets]
-    for plan in placements.sheets:
-        assert svg(draw_sheet(tumbler, plan)) == svg(ladder_sheet(tumbler, plan.number))
     with pytest.raises(KeyError):
         placements.sheet(99)
 
@@ -1779,7 +1848,7 @@ def test_the_layout_gives_each_part_its_lines_and_the_box_of_its_ink(
 def test_tumbler_draws_the_blue_lead_of_ls4_as_a_stub_to_0vdc(tumbler: BuiltProject) -> None:
     # LS4's BU is pinned to 0vdc. The prox draws it as a stub under the symbol, ending at
     # the name 0vdc, and no line crosses the rung (decisions #175).
-    plan = next(s for s in layout(tumbler).sheets if s.number == 4)
+    plan = next(s for s in layout(tumbler, PLAIN).sheets if s.number == 4)
     ls4 = next(p for p in plan.parts if p.ref.device == "LS4")
     assert ls4.ret
     point = next(p.id for p in tumbler.points if "LS4:BU" in p.pins)
@@ -1793,17 +1862,28 @@ def test_tumbler_draws_the_blue_lead_of_ls4_as_a_stub_to_0vdc(tumbler: BuiltProj
     assert [t.text for t in plan.labels if t.role == "pin" and t.text == "BU"] == ["BU"]
 
 
-def test_tumbler_draws_v1_of_plc1_once_on_sheet_4(tumbler: BuiltProject) -> None:
-    # Y1 to Y4 share V1. The row of Y1 draws it, and the rows after it draw no name or
-    # line to it (decisions #175).
-    plan = next(s for s in layout(tumbler).sheets if s.number == 4)
-    outputs = {p.name: p.hidden for p in plan.parts if p.name.startswith("PLC1.y")}
-    assert outputs == {
-        "PLC1.y[1]": (),
-        "PLC1.y[2]": (0,),
-        "PLC1.y[3]": (0,),
-        "PLC1.y[4]": (0,),
+def test_tumbler_draws_plc1_on_sheet_4_as_two_boxes_and_v1_once(tumbler: BuiltProject) -> None:
+    # The inputs X1 to X6 end six rows that follow each other, and the outputs Y1 to Y4
+    # start four. Each run is one box, a span. The row of Y1 draws V1, which Y1 to Y4 share,
+    # and the rows after it draw no name or line to it (decisions #175, #189, #190).
+    (page,) = [p for p in package(tumbler).pages if p.label == "4"]
+    found = page.placed.grid
+    boxes = {g.parts: g.pins for g in found.glyphs if g.device == "PLC1"}
+    assert boxes == {
+        ("x[1]", "x[2]", "x[3]", "x[4]", "x[5]", "x[6]"): tuple(
+            (f"X{n}", None) for n in range(1, 7)
+        ),
+        ("y[1]", "y[2]", "y[3]", "y[4]"): (("V1", "Y1"), (None, "Y2"), (None, "Y3"), (None, "Y4")),
     }
+    v1 = [at for at, cell in found.cells.items() for p in cell.ports if p.pin == "PLC1:V1"]
+    assert len(v1) == 1
+    # Each box prints the line to its figure once, under its last row.
+    refs = Counter(
+        e.at.glyph
+        for e in page.placed.entries
+        if e.layer == "references" and e.text and isinstance(e.at, AtSlot)
+    )
+    assert sorted(refs[i] for i, g in enumerate(found.glyphs) if g.device == "PLC1") == [1, 1]
 
 
 def test_the_style_picks_the_set_that_says_which_parts_print_as_a_box(

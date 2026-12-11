@@ -11,7 +11,7 @@ them for one sheet. `refs` lists the cross-references of a page, and
 `page` draws every sheet of a project as whole pages: the rows, the
 border, the figures and the references.
 
-The layout in `ferrule.layout` does not use this package. `ferrule.ladder`
-draws a sheet from it only when `Style.placer` is "grid", and no preset
-and no output sets that.
+Every ladder sheet that ferrule draws comes from this package, through
+`page`. The layout in `ferrule.layout` does not use it, and no output
+calls that layout.
 """
