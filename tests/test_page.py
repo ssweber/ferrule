@@ -37,7 +37,7 @@ from ferrule.grid.sheet import composed, placed
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, layout, line_span
 from ferrule.scene import Group, Item, Text
-from ferrule.style import IEC, STYLE, US, Border, Style, SymbolSet
+from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
 from ferrule.svg import svg
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -425,6 +425,45 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
                 assert right <= rows.x + rows.w - taken + 1e-6
                 assert bottom <= rows.y + rows.h + 1e-6
             assert edge.items
+
+
+TEXTS = {
+    "us": PRESETS["us"],
+    "iec": PRESETS["iec"],
+    "level numbers": replace(STYLE, texts=Texts(upright_numbers="level")),
+    "pins right": replace(STYLE, texts=Texts(upright_pins="right")),
+    "split": replace(STYLE, texts=Texts(terminals="split")),
+}
+"""Each preset, and a style for each value of a text setting that the default does not have."""
+
+
+@pytest.mark.parametrize("name", TEXTS)
+@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+def test_every_page_draws_with_each_preset_and_each_text_setting(
+    tumbler: BuiltProject, pump: BuiltProject, upright: bool, name: str
+) -> None:
+    """Each page draws, and the placement reports each text that stands on another thing."""
+    style = TEXTS[name]
+    turned = 0
+    for built in (tumbler, pump):
+        found = package(built, style, upright)
+        assert [page.number for page in found.pages if not page.continued] == [
+            sheet.number for sheet in built.sheets
+        ]
+        for page in found.pages:
+            put = page.placed
+            assert [each for each in overlaps(put) if not each.tight] == []
+            tight = [p for p in put.problems if p.kind == "crowded" and " stands on " in p.text]
+            assert len(tight) == sum(1 for each in overlaps(put) if each.tight)
+            if not upright:
+                assert not put.problems
+            numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
+            turns = upright and style.texts.upright_numbers == "turned"
+            assert {t.angle for t in numbers} <= ({-90} if turns else {0})
+            drawn = svg(draw(built, page, style))
+            assert drawn.count("rotate(-90") >= len(numbers) * turns
+            turned += len(numbers) * turns
+    assert (turned > 0) == (upright and style.texts.upright_numbers == "turned")
 
 
 def test_the_border_of_a_page_is_the_border_that_the_layout_draws(

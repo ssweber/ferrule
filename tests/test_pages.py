@@ -27,7 +27,7 @@ from ferrule.built import BuiltPower, BuiltProject
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, SheetPlan, layout
 from ferrule.scene import Group, Item, Text
-from ferrule.style import PRESETS, STYLE
+from ferrule.style import IEC, STYLE
 
 HEAD = """\
 from ferrule import *
@@ -37,8 +37,8 @@ Project("Pages")
 P, N1 = Rail("P"), Rail("N1")
 """
 
-# These tests read references by zone, so they lay out and draw with the iec preset.
-ZONES = PRESETS["iec"]
+# These tests read references by zone, so they lay out and draw with the border of the iec preset.
+ZONES = replace(STYLE, border=IEC)
 
 
 def panel(one: str, two: str = "") -> str:

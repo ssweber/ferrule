@@ -57,6 +57,13 @@ into a glyph, back to the pin, the corner or the hop where it starts.
 The numbers of the lines of one glyph stand one over the other, at the
 middle of the shortest of those runs.
 
+`Style.texts` sets where three texts stand. On an upright page a wire
+number is turned to read up its line, and it stands on the side of the
+line that the pin names are not on. A turned text is a `Text` with an
+angle, and `fonts.box()` returns its box on the page. The placement
+sizes the bands from that box, and `overlaps()` checks it. `ferrule.svg`
+draws the text at the same angle.
+
 Two lines of one glyph stand `Style.line_gap` apart, as the symbol draws
 them, and so do the tracks of kind "line". The room between two such
 lines never grows. What reaches past them gets its room before the first
@@ -95,6 +102,8 @@ from ferrule.style import STYLE, Style
 # The side of the page that each side of a cell faces, on a level page and on an upright one.
 _LEVEL: dict[str, symbols.Side] = {"N": "top", "E": "right", "S": "bottom", "W": "left"}
 _UPRIGHT: dict[str, symbols.Side] = {"N": "left", "E": "bottom", "S": "right", "W": "top"}
+# The angle of a text that reads from the bottom up.
+_UP = -90.0
 _MARKS: dict[str, symbols.Mark] = {
     "arrow": "arrow",
     "return": "return",
@@ -215,11 +224,12 @@ class Placed:
         """Return the place of *anchor* on the page, or raise `LookupError`.
 
         A slot is where its first line of text stands when no slot before
-        it in its stack prints. A port is the pin. A lead is where the
-        wire number of the line stands. A cell is its middle. The room
-        after a track is the corner where the first column starts and the
-        track ends, or the last of the tracks that stand one line gap
-        apart after it. The end of a track is where its line meets the
+        it in its stack prints. A port is the pin. A lead is the place
+        that the wire number of the line is anchored at, which is the
+        middle of the baseline of a turned number. A cell is its middle.
+        The room after a track is the corner where the first column
+        starts and the track ends, or the last of the tracks that stand
+        one line gap apart after it. The end of a track is where its line meets the
         end of the last column.
         """
         match anchor:
@@ -317,11 +327,7 @@ def overlaps(placed: Placed) -> list[Overlap]:
             for two in b
         )
 
-    texts = [
-        (text, fonts.text_box(text.x, text.y, text.text, text.role, text.anchor, st), put.entry)
-        for put in placed.puts
-        for text in put.texts
-    ]
+    texts = [(text, fonts.box(text, st), put.entry) for put in placed.puts for text in put.texts]
     inks = [(sym.box, index) for index, sym in enumerate(placed.glyphs)]
     for put in placed.puts:
         entry = placed.entries[put.entry]
@@ -394,8 +400,9 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     entry there. The new entry hangs on the anchor of the stand-in. Its
     text and its mark can differ, and they take the place and the
     alignment of the stand-in. An entry with no text prints nothing. No
-    band changes its size. Raise `ValueError` for a stand-in that printed
-    more than one line.
+    band changes its size. A turned text stays turned. Raise
+    `ValueError` for a stand-in that printed more than one line, and for
+    a mark on a turned text.
     """
     st = placed.style
     held = list(placed.entries)
@@ -425,6 +432,10 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
             puts[k] = Put(put.entry)
             continue
         texts, shapes, _ = _marked(new.mark, x, text.y, new.text, text.role, anchor, st)
+        if text.angle:
+            if old.mark is not None or new.mark is not None:
+                raise ValueError(f"{old.at}: a turned text takes no mark")
+            texts = tuple(replace(each, angle=text.angle) for each in texts)
         puts[k] = Put(put.entry, texts, shapes)
     return replace(placed, entries=tuple(held), puts=tuple(puts))
 
@@ -520,7 +531,7 @@ def _wrap(text: str, role: fonts.Font, width: float, style: Style) -> tuple[str,
 
 def _around(texts: tuple[Text, ...], style: Style) -> Box:
     """Return the box around *texts*."""
-    boxes = [fonts.text_box(t.x, t.y, t.text, t.role, t.anchor, style) for t in texts]
+    boxes = [fonts.box(t, style) for t in texts]
     x, y = min(b.x for b in boxes), min(b.y for b in boxes)
     return Box(x, y, max(b.x + b.w for b in boxes) - x, max(b.y + b.h for b in boxes) - y)
 
@@ -561,6 +572,8 @@ class _Placer:
         for entry in entries:
             if entry.layer == "stubs" and isinstance(entry.at, AtPort):
                 self._stub(entry.at)
+        for index in self.of:
+            self.syms[index] = self._cleared(index)
         columns, tracks = grid.columns, len(grid.tracks)
         half = st.lane / 2
         # The room before the body of each column, of the body and after it. Then the same
@@ -635,7 +648,7 @@ class _Placer:
             assert glyph.symbol is not None
             if glyph.symbol not in symbols.SYMBOLS[st.symbol_set]:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
-            return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, st, self.upright)
+            return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, st, self.upright, st.texts)
         if offsets is None:
             offsets = tuple(
                 (i * st.lane, 0.0) if glyph.across else (0.0, i * st.line_gap)
@@ -662,6 +675,20 @@ class _Placer:
 
     def _slot(self, at: AtSlot) -> symbols.Slot:
         return _slot(self.grid, self.syms[at.glyph], self.stubs.get(at.glyph), at)
+
+    def _cleared(self, index: int) -> symbols.Symbol:
+        """Return the symbol of glyph *index* with each slot clear of the texts that it names.
+
+        `Slot.clear` names them.
+        """
+        boxes: dict[symbols.SlotName, list[Box]] = {}
+        for i in self.of[index]:
+            at, text = self.entries[i].at, self.entries[i].text
+            if isinstance(at, AtSlot) and text:
+                slot = self._slot(at)
+                box = fonts.text_box(slot.x, slot.y, text, slot.font, slot.anchor, self.st)
+                boxes.setdefault(slot.name, []).append(box)
+        return self.syms[index].cleared(boxes, self.st)
 
     # ── Along and across ───────────────────────────────────────────────
 
@@ -801,8 +828,8 @@ class _Placer:
         for i in found:
             at = self.entries[i].at
             if isinstance(at, AtLead):
-                x, y, anchor = self._lead(index, at.line)
-                out[i] = self._text(i, x, y, self.entries[i].text, "number", anchor)
+                number = self._lead(index, at.line, self.entries[i].text)
+                out[i] = _Laid(i, (number,), (), (fonts.box(number, st),))
             elif isinstance(at, AtPort) and self.entries[i].layer == "stubs":
                 shapes = self._stub_shapes(index, at)
                 out[i] = _Laid(i, (), tuple(shapes), (symbols.ink(shapes, st),))
@@ -826,12 +853,14 @@ class _Placer:
         left, right = slot.x + before - pad, after - slot.x - pad
         return {"start": right, "end": left, "middle": 2 * min(left, right)}[slot.anchor]
 
-    def _lead(self, index: int, line: int) -> tuple[float, float, TextAnchor]:
-        """Return where the wire number of the line into line *line* of glyph *index* stands, and its anchor.
+    def _lead(self, index: int, line: int, text: str = "") -> Text:
+        """Return wire number *text* of the line into line *line* of glyph *index*, at its place.
 
-        The place counts from pin "in" of line 0. On a level page the
-        number stands over the middle of the run. On an upright page it
-        stands left of that middle.
+        The place counts from pin "in" of line 0. The number stands at
+        the middle of its run. On a level page it stands over the line.
+        On an upright page it stands beside the line, on the side that
+        the pin names are not on. It reads up the line, or from left to
+        right when `Style.texts.upright_numbers` is "level".
         """
         st = self.st
         glyph = self.grid.glyphs[index]
@@ -840,9 +869,21 @@ class _Placer:
         if glyph.across:
             middle += sum(self._full(c) for c in range(glyph.column, glyph.column + line))
             across = 0.0
-        if self.upright:
-            return across - st.label_gap, middle + st.types["number"].size / 3, "end"
-        return middle, across - st.label_gap, "middle"
+        if not self.upright:
+            return Text(middle, across - st.label_gap, text, "number", "middle")
+        right = st.texts.upright_pins == "left"
+        if st.texts.upright_numbers == "level":
+            # The middle of a text is about a third of its size above its baseline.
+            y = middle + st.types["number"].size / 3
+            if right:
+                return Text(across + st.label_gap, y, text, "number", "start")
+            return Text(across - st.label_gap, y, text, "number", "end")
+        # A turned text reaches from its ascent left of its baseline to its descent right of it.
+        tall = fonts.text_box(0, 0, "", "number", "middle", st, _UP)
+        if right:
+            return Text(across + st.label_gap - tall.x, middle, text, "number", "middle", _UP)
+        x = across - st.label_gap - (tall.x + tall.w)
+        return Text(x, middle, text, "number", "middle", _UP)
 
     def _stub_shapes(self, index: int, at: AtPort) -> list[Shape]:
         """Return the stub from pin *at*: the symbol's lead to the pin, the stub, and an earth mark."""
@@ -1094,8 +1135,8 @@ class _Placer:
             x, y = found.xy(columns[glyph.column].at + self.off[index], tracks[glyph.track].at)
             placed.append(symbols.place(self.syms[index], x, y, st))
             for line in range(glyph.lines):
-                lx, ly, _ = self._lead(index, line)
-                leads[index, line] = (lx + x, ly + y)
+                lead = self._lead(index, line)
+                leads[index, line] = (lead.x + x, lead.y + y)
             for each in laid.get(index, ()):
                 puts[each.entry] = Put(
                     each.entry,
@@ -1112,7 +1153,7 @@ class _Placer:
         )
         for put in puts.values():
             for text in put.texts:
-                box = fonts.text_box(text.x, text.y, text.text, text.role, text.anchor, st)
+                box = fonts.box(text, st)
                 right, bottom = max(right, box.x + box.w), max(bottom, box.y + box.h)
         edge = st.margin + st.zone_band
         return replace(

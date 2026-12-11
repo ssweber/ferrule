@@ -17,7 +17,7 @@ from typing import Any, cast, get_args
 import pytest
 import test_shapes as shapes
 from test_build import build_text
-from test_grid import PUMP, SHAPES, TUMBLER, carries, flaws, ladders
+from test_grid import PUMP, SHAPES, TUMBLER, flaws, ladders
 
 import ferrule
 from ferrule import fonts, symbols
@@ -27,11 +27,11 @@ from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
 from ferrule.grid.nets import check
-from ferrule.grid.place import Overlap, Placed, overlaps, place, wires
+from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.layout import layout
 from ferrule.scene import Box, Group, Line, Text
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
 
 WAYS = pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
@@ -42,12 +42,34 @@ def tumbler() -> BuiltProject:
     return ferrule.build(ferrule.record(TUMBLER))
 
 
-def sheet_of(built: BuiltProject, number: int, upright: bool = False) -> Placed:
-    return placed(built, next(s for s in built.sheets if s.number == number), upright)
+def sheet_of(
+    built: BuiltProject, number: int, upright: bool = False, style: Style = STYLE
+) -> Placed:
+    return placed(built, next(s for s in built.sheets if s.number == number), upright, style)
 
 
-def pages(built: BuiltProject, upright: bool) -> list[Placed]:
-    return [placed(built, sheet, upright) for sheet in ladders(built)]
+def pages(built: BuiltProject, upright: bool, style: Style = STYLE) -> list[Placed]:
+    return [placed(built, sheet, upright, style) for sheet in ladders(built)]
+
+
+def texts(**settings: str) -> Style:
+    """Return the default style with *settings* as its text settings."""
+    return replace(STYLE, texts=Texts(**cast(Any, settings)))
+
+
+SETTINGS: dict[str, Style] = {
+    "level numbers": texts(upright_numbers="level"),
+    "pins right": texts(upright_pins="right"),
+    "split": texts(terminals="split"),
+    "every other value": texts(upright_numbers="level", upright_pins="right", terminals="split"),
+    "iec": PRESETS["iec"],
+}
+"""A style for each value of a text setting that the default style does not have.
+
+The iec preset is one more.
+"""
+
+STYLES = pytest.mark.parametrize("style", SETTINGS.values(), ids=list(SETTINGS))
 
 
 def close(a: tuple[float, float], b: tuple[float, float]) -> bool:
@@ -192,7 +214,7 @@ def sound(found: Placed) -> None:
         assert start - 1e-6 <= low and high <= end + 1e-6, glyph
     for put in found.puts:
         for text in put.texts:
-            box = fonts.text_box(text.x, text.y, text.text, text.role, text.anchor, st)
+            box = fonts.box(text, st)
             assert box.x >= 0 and box.y >= 0, text
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
     assert loose(found) == [], found.grid.label
@@ -226,6 +248,30 @@ def test_the_shape_places_soundly_and_no_text_stands_on_a_text_or_on_ink(
 ) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
     for found in pages(built, upright):
+        sound(found)
+
+
+@STYLES
+@WAYS
+def test_each_sheet_of_tumbler_and_of_the_pump_places_soundly_with_each_text_setting(
+    tumbler, upright: bool, style: Style
+) -> None:
+    pump = ferrule.build(ferrule.record(PUMP))
+    for built in (tumbler, pump):
+        for found in pages(built, upright, style):
+            sound(found)
+            if not upright:
+                assert found.problems == (), found.grid.label
+
+
+@STYLES
+@WAYS
+@pytest.mark.parametrize("name", sorted(SHAPES))
+def test_the_shape_places_soundly_with_each_text_setting(
+    name: str, upright: bool, style: Style
+) -> None:
+    built = ferrule.build(shapes._record(SHAPES[name]))
+    for found in pages(built, upright, style):
         sound(found)
 
 
@@ -266,7 +312,9 @@ def picture(found: Placed) -> tuple:
 
     bands = tuple((round(b.start, 4), round(b.end, 4)) for b in (*found.columns, *found.tracks))
     texts = sorted(
-        (t.text, t.role, round(t.x, 3), round(t.y, 3)) for put in found.puts for t in put.texts
+        (t.text, t.role, round(t.x, 3), round(t.y, 3), t.anchor, t.angle)
+        for put in found.puts
+        for t in put.texts
     )
     boxes = sorted(
         (glyph.track, glyph.column, glyph.kind, rounded(sym.box))
@@ -282,13 +330,13 @@ def picture(found: Placed) -> tuple:
     return bands, tuple(texts), tuple(boxes), tuple(inks), tuple(lines), size
 
 
-def same_in_any_order(built: BuiltProject, upright: bool) -> None:
+def same_in_any_order(built: BuiltProject, upright: bool, style: Style = STYLE) -> None:
     for sheet in ladders(built):
-        base = compose(built, sheet, carries)
-        want = picture(place(base, layers(base, built, STYLE), upright))
+        base = compose(built, sheet, lambda name, lines: symbols.stubs(name, lines, style))
+        want = picture(place(base, layers(base, built, style), upright, style))
         for seed in (1, 2, 3):
             other = permuted(base, seed)
-            got = picture(place(other, layers(other, built, STYLE), upright))
+            got = picture(place(other, layers(other, built, style), upright, style))
             assert got == want, (base.label, seed)
 
 
@@ -300,6 +348,15 @@ def test_a_page_of_tumbler_or_of_the_pump_is_the_same_in_any_order_of_its_glyphs
     same_in_any_order(ferrule.build(ferrule.record(PUMP)), upright)
 
 
+@STYLES
+@WAYS
+def test_a_page_is_the_same_in_any_order_of_its_glyphs_with_each_text_setting(
+    tumbler, upright: bool, style: Style
+) -> None:
+    same_in_any_order(tumbler, upright, style)
+    same_in_any_order(ferrule.build(ferrule.record(PUMP)), upright, style)
+
+
 @WAYS
 @pytest.mark.parametrize("name", sorted(SHAPES))
 def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(
@@ -309,8 +366,8 @@ def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(
 
 
 def test_an_upright_power_sheet_reports_each_pair_of_pin_names_that_overlap(tumbler) -> None:
-    """Job 13 places the texts of an upright part of several lines. Until then each pair is a problem."""
-    found = sheet_of(tumbler, 2, upright=True)
+    """A long pin name on the right of its line stands on the name and the line beside it."""
+    found = sheet_of(tumbler, 2, upright=True, style=SETTINGS["pins right"])
     tight = [each for each in overlaps(found) if each.tight]
     assert [(each.text.text, each.over.text) for each in tight if each.over] == [("480v-3", "H1")]
     # The name of the pin also stands on the line of the pin beside it.
@@ -321,6 +378,9 @@ def test_an_upright_power_sheet_reports_each_pair_of_pin_names_that_overlap(tumb
         '"480v-3" stands on a line: their lines are one line gap apart',
     ]
     for number in (6, 8):
+        assert sheet_of(tumbler, number, True, SETTINGS["pins right"]).problems == ()
+    # On the left, the name of the first line has the room of its track.
+    for number in (2, 6, 8):
         assert sheet_of(tumbler, number, upright=True).problems == ()
 
 
@@ -338,12 +398,26 @@ def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
     assert found.grid.cells[cast(tuple[int, int], hit[0].wire)].glyph is None
 
 
-def test_the_upright_page_with_a_number_on_a_line_reports_it() -> None:
-    """A wire number of an upright row of three lines stands on the line beside its own. No code places this number clear of the line yet."""
+def test_the_upright_page_with_a_level_number_on_a_line_reports_it() -> None:
+    """A level wire number of an upright row of three lines can stand on the line beside its own.
+
+    With the pin names on the right, the number stands left of its line,
+    where the first line of the row is, and the page reports it. With the
+    pin names on the left, the number of this row has room on its right.
+    A turned number stands on no line.
+    """
     built = ferrule.build(shapes._record(SHAPES["terminals and a supply, rows of three lines"]))
-    (found,) = pages(built, True)
-    on_line = [p.text for p in found.problems if " stands on a line: " in p.text]
-    assert on_line == ['"24vdc" stands on a line: their lines are one line gap apart'] * 2
+    reported = {}
+    for side in ("left", "right"):
+        (found,) = pages(built, True, texts(upright_numbers="level", upright_pins=side))
+        reported[side] = [p.text for p in found.problems if " stands on a line: " in p.text]
+        assert len(reported[side]) == sum(1 for each in overlaps(found) if each.wire is not None)
+        (turned,) = pages(built, True, texts(upright_pins=side))
+        assert [each for each in overlaps(turned) if each.wire is not None] == []
+    assert reported == {
+        "left": [],
+        "right": ['"24vdc" stands on a line: their lines are one line gap apart'] * 2,
+    }
     (level,) = pages(built, False)
     assert [each for each in overlaps(level) if each.wire is not None] == []
 
@@ -394,9 +468,13 @@ def test_a_sheet_draws_each_cell_and_each_layer_item(tumbler, upright: bool) -> 
     }
     for (t, c), held in found.grid.cells.items():
         assert cell(found, t, c) or (held.token, held.sides) == ("wire", "EW")
-    # A terminal on a level page prints its strip and its screw as one text.
-    joined = 0 if upright else sum(1 for g in found.grid.glyphs if g.symbol == "terminal")
+    # A terminal prints its strip and its screw as one text.
+    joined = sum(1 for g in found.grid.glyphs if g.symbol == "terminal")
+    assert joined
     assert sum(1 for g in groups if g.classes[0] == "layer") == len(found.entries) - joined
+    split = draw(sheet_of(tumbler, 8, upright, SETTINGS["split"]))
+    layer = [g for g in split.items if isinstance(g, Group) and g.classes[0] == "layer"]
+    assert len(layer) == len(found.entries)
     eight = next(s for s in tumbler.sheets if s.number == 8)
     assert scene(tumbler, eight, upright) == drawn
     assert "<svg" in svg(drawn)
@@ -419,7 +497,7 @@ def test_a_level_sheet_and_an_upright_sheet_hold_the_same_texts(tumbler) -> None
         assert words(level) == words(upright)
 
 
-# ── Where an upright page prints (answer 7) ───────────────────────────
+# ── Where an upright page prints ──────────────────────────────────────
 
 
 def put_of(found: Placed, glyph: int, name: str) -> Text:
@@ -430,26 +508,191 @@ def put_of(found: Placed, glyph: int, name: str) -> Text:
     raise AssertionError(name)
 
 
-def test_an_upright_part_prints_its_tag_left_and_its_pins_right(tumbler) -> None:
+def number_of(found: Placed, glyph: int, line: int = 0) -> Text:
+    (number,) = (
+        put.texts[0] for put in found.puts if found.entries[put.entry].at == AtLead(glyph, line)
+    )
+    return number
+
+
+def test_an_upright_part_prints_its_tag_then_its_pins_then_its_line_then_its_number(
+    tumbler,
+) -> None:
     found = sheet_of(tumbler, 8, upright=True)
+    st = found.style
+    index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
+    line = found.tracks[found.grid.glyphs[index].track].at
+    tag, description, pin = (put_of(found, index, n) for n in ("tag", "description", "pin"))
+    assert tag.anchor == description.anchor == pin.anchor == "end"
+    assert tag.y < description.y
+    # The stack ends one label gap left of the ink and of the widest pin name, and each pin
+    # name ends left of the line.
+    names = [
+        fonts.box(put.texts[0], st)
+        for put in found.puts
+        for at in [found.entries[put.entry].at]
+        if isinstance(at, AtSlot) and (at.glyph, at.name) == (index, "pin") and put.texts
+    ]
+    assert len(names) == 2 and fonts.box(pin, st) in names
+    left = min(found.glyphs[index].box.x, *(b.x for b in names))
+    assert tag.x == description.x == pytest.approx(left - st.label_gap)
+    assert all(name.x + name.w < line for name in names)
+    # The number reads up the line, one label gap right of it.
+    number = number_of(found, index)
+    box = fonts.box(number, st)
+    assert (number.anchor, number.angle) == ("middle", -90)
+    assert box.x == pytest.approx(line + st.label_gap)
+    assert (box.w, box.h) == pytest.approx(
+        (fonts.text_box(0, 0, "", "number").h, fonts.text_width(number.text, "number"))
+    )
+
+
+def test_an_upright_part_with_its_pins_on_the_right_prints_its_number_on_the_left(tumbler) -> None:
+    found = sheet_of(tumbler, 8, upright=True, style=SETTINGS["pins right"])
+    st = found.style
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
     tag, description, pin = (put_of(found, index, n) for n in ("tag", "description", "pin"))
     assert tag.anchor == description.anchor == "end"
     assert tag.x < line and description.x < line and tag.y < description.y
+    # No pin name stands between the stack and the symbol, so the stack ends at the ink.
+    assert tag.x == pytest.approx(found.glyphs[index].box.x - st.label_gap)
     assert pin.anchor == "start" and pin.x > line
-    number = next(
-        put.texts[0] for put in found.puts if found.entries[put.entry].at == AtLead(index, 0)
-    )
-    assert number.anchor == "end" and number.x < line
+    number = number_of(found, index)
+    box = fonts.box(number, st)
+    assert (number.anchor, number.angle) == ("middle", -90)
+    assert box.x + box.w == pytest.approx(line - st.label_gap)
 
 
-def test_an_upright_terminal_prints_its_strip_left_and_its_screw_right(tumbler) -> None:
-    found = sheet_of(tumbler, 8, upright=True)
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_a_level_number_of_an_upright_line_stands_on_the_side_that_the_pins_are_not_on(
+    tumbler, side: str
+) -> None:
+    style = texts(upright_numbers="level", upright_pins=side)
+    found = sheet_of(tumbler, 8, upright=True, style=style)
+    index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
+    line = found.tracks[found.grid.glyphs[index].track].at
+    number = number_of(found, index)
+    assert number.angle == 0
+    if side == "left":
+        assert (number.anchor, number.x) == ("start", pytest.approx(line + style.label_gap))
+    else:
+        assert (number.anchor, number.x) == ("end", pytest.approx(line - style.label_gap))
+
+
+def test_an_upright_terminal_prints_one_text_on_the_side_of_the_pin_names(tumbler) -> None:
+    for side, style in (("left", STYLE), ("right", SETTINGS["pins right"])):
+        found = sheet_of(tumbler, 8, upright=True, style=style)
+        index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
+        line = found.tracks[found.grid.glyphs[index].track].at
+        one = put_of(found, index, "screw")
+        assert one.text == "TB4-1"
+        assert (one.anchor, one.x < line) == (("end", True) if side == "left" else ("start", False))
+        with pytest.raises(AssertionError):
+            put_of(found, index, "strip")
+
+
+def test_an_upright_split_terminal_prints_its_strip_left_and_its_screw_right(tumbler) -> None:
+    found = sheet_of(tumbler, 8, upright=True, style=SETTINGS["split"])
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
     line = found.tracks[found.grid.glyphs[index].track].at
     strip, screw = put_of(found, index, "strip"), put_of(found, index, "screw")
+    assert (strip.text, screw.text) == ("TB4", "1")
     assert strip.x < line < screw.x and (strip.anchor, screw.anchor) == ("end", "start")
+
+
+def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(tumbler) -> None:
+    found = sheet_of(tumbler, 8, style=SETTINGS["split"])
+    st = found.style
+    index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
+    ink = found.glyphs[index].box
+    strip, screw = (fonts.box(put_of(found, index, n), st) for n in ("strip", "screw"))
+    assert (put_of(found, index, "strip").text, put_of(found, index, "screw").text) == ("TB4", "1")
+    # The strip stands on the line that the joined text stands on, and the screw under the ink.
+    assert put_of(found, index, "strip").y < ink.y and screw.y >= ink.y + ink.h
+    middle = ink.x + ink.w / 2
+    assert strip.x + strip.w / 2 == pytest.approx(middle) == screw.x + screw.w / 2
+    joined = sheet_of(tumbler, 8)
+    assert put_of(joined, index, "screw").text == "TB4-1"
+
+
+def test_the_presets_set_the_symbol_set_and_the_text_settings() -> None:
+    us, iec = PRESETS["us"], PRESETS["iec"]
+    assert us == STYLE
+    assert us.texts == Texts("turned", "left", "joined")
+    assert (iec.symbol_set, iec.texts) == ("iec", Texts("turned", "left", "split"))
+
+
+# ── Turned text ───────────────────────────────────────────────────────
+
+
+def test_the_box_of_a_turned_text_is_the_level_box_turned_about_its_anchor() -> None:
+    level = fonts.text_box(0, 0, "L10", "number", "middle")
+    up = fonts.text_box(100, 50, "L10", "number", "middle", STYLE, -90)
+    # The text runs up from its anchor, with its ascent on the left of the baseline.
+    assert (up.x, up.y) == pytest.approx((100 + level.y, 50 - level.w / 2))
+    assert (up.w, up.h) == pytest.approx((level.h, level.w))
+    start = fonts.text_box(100, 50, "L10", "number", "start", STYLE, -90)
+    assert (start.y, start.y + start.h) == pytest.approx((50 - level.w, 50))
+    down = fonts.text_box(100, 50, "L10", "number", "start", STYLE, 90)
+    assert (down.x + down.w, down.y) == pytest.approx((100 - level.y, 50))
+    text = Text(100, 50, "L10", "number", "middle", -90)
+    assert fonts.box(text) == up
+    inked = symbols.ink([text], STYLE)
+    assert (inked.x, inked.y, inked.w, inked.h) == pytest.approx((up.x, up.y, up.w, up.h))
+    assert fonts.box(replace(text, angle=0)) == fonts.text_box(100, 50, "L10", "number", "middle")
+    # The level box is the box that every sheet of today measures.
+    moved = fonts.text_box(100, 50, "L10", "number", "middle", STYLE, 0)
+    assert (moved.x, moved.y, moved.w, moved.h) == pytest.approx(
+        (level.x + 100, level.y + 50, level.w, level.h)
+    )
+
+
+def test_a_turned_number_is_measured_as_turned(tumbler) -> None:
+    """The run is as long as the turned number needs, and the overlaps read the turned box."""
+    built = ferrule.build(shapes._record(SHAPES["terminals and a supply, rows of three lines"]))
+    (found,) = pages(built, True)
+    st = found.style
+    turned = [
+        (k, put.texts[0])
+        for k, put in enumerate(found.puts)
+        if isinstance(found.entries[put.entry].at, AtLead) and put.texts
+    ]
+    assert turned and all(text.angle == -90 for _, text in turned)
+    drawn = [box for box, _, _ in wires(found)]
+    for _, text in turned:
+        box = fonts.box(text, st)
+        # The line beside the number is longer than the number, by a label gap at each end.
+        beside = [
+            line for line in drawn if line.w < 1e-6 and 0 < box.x - line.x <= st.label_gap + 1e-6
+        ]
+        low, high = min(b.y for b in beside), max(b.y + b.h for b in beside)
+        assert low <= box.y - st.label_gap + 1e-6 and box.y + box.h + st.label_gap <= high + 1e-6
+    assert loose(found) == []
+    # The same text as a level box would stand on its own line.
+    k, text = next((k, text) for k, text in turned if text.text == "24vdc")
+    level = replace(found.puts[k], texts=(replace(text, angle=0),))
+    moved = replace(found, puts=(*found.puts[:k], level, *found.puts[k + 1 :]))
+    assert [each.text.text for each in overlaps(moved) if each.wire is not None] == ["24vdc"]
+
+
+# ── Another text for an entry ─────────────────────────────────────────
+
+
+def test_a_turned_number_stays_turned_when_it_gets_another_text(tumbler) -> None:
+    found = sheet_of(tumbler, 8, upright=True)
+    index, put = next(
+        (k, put)
+        for k, put in enumerate(found.puts)
+        if isinstance(found.entries[put.entry].at, AtLead) and put.texts
+    )
+    entry = found.entries[put.entry]
+    (old,) = put.texts
+    again = reworded(found, {put.entry: replace(entry, text="L123456")})
+    (new,) = again.puts[index].texts
+    assert new == replace(old, text="L123456") and new.angle == -90
+    with pytest.raises(ValueError, match="a turned text takes no mark"):
+        reworded(found, {put.entry: replace(entry, mark="figure")})
 
 
 # ── Wrapping ──────────────────────────────────────────────────────────
@@ -606,10 +849,10 @@ def test_a_wire_number_stands_at_the_middle_of_its_run(tumbler, upright: bool) -
     assert number.text == "17"
     x, y = found.at(AtLead(c1, 0))
     assert (number.x, number.y) == (x, y)
-    box = fonts.text_box(x, y, "17", "number", number.anchor, STYLE)
+    box = fonts.box(number, STYLE)
     if upright:
-        assert box.y + box.h / 2 == pytest.approx((start.y + end.y) / 2, abs=1.0)
-        assert box.x + box.w < start.x
+        assert box.y + box.h / 2 == pytest.approx((start.y + end.y) / 2)
+        assert box.x > start.x
     else:
         assert x == pytest.approx((start.x + end.x) / 2)
         assert box.y + box.h <= start.y
