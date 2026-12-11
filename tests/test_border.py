@@ -24,7 +24,8 @@ from ferrule.built import BuiltProject
 from ferrule.ladder import draw_sheet
 from ferrule.layout import Placements, layout, line_span
 from ferrule.scene import Group, Line, Scene, Text
-from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style
+from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, Texts
+from ferrule.svg import svg
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
 
@@ -72,6 +73,34 @@ def border_texts(scene: Scene) -> list[Text]:
 def test_the_presets_are_these_options() -> None:
     assert PRESETS["iec"].border == IEC == OPTIONS["zones"]
     assert PRESETS["us"].border == US == OPTIONS["zones and lines"]
+
+
+EVERY_TEXTS = [
+    Texts(upright_numbers, upright_pins, terminals)
+    for upright_numbers in ("turned", "level")
+    for upright_pins in ("left", "right")
+    for terminals in ("joined", "split")
+]
+"""Every value of `Style.texts`."""
+
+
+@pytest.mark.parametrize("preset", sorted(PRESETS))
+@pytest.mark.parametrize("name", ["tumbler", "pump"])
+def test_the_layout_draws_the_same_pages_for_every_text_setting(
+    built: dict[str, BuiltProject], name: str, preset: str
+) -> None:
+    """Only the grid reads `Style.texts` (decisions #183)."""
+    assert len(set(EVERY_TEXTS)) == 8 and PRESETS["iec"].texts != Texts()
+    project = built[name]
+
+    def pages(style: Style) -> dict[str, str]:
+        placements = layout(project, style)
+        return {label: svg(scene) for label, scene in scenes(project, placements, style).items()}
+
+    usual = pages(replace(PRESETS[preset], texts=Texts()))
+    assert len(usual) >= len(project.sheets)
+    for texts in EVERY_TEXTS:
+        assert pages(replace(PRESETS[preset], texts=texts)) == usual, texts
 
 
 @pytest.mark.parametrize("name", ["tumbler", "pump"])

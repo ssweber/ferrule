@@ -27,13 +27,13 @@ from ferrule.figures import FigurePlace, TerminalPlace, board, spot
 from ferrule.ladder import draw_sheet
 from ferrule.layout import Placements, layout
 from ferrule.scene import Circle, Group, Rect, Text
-from ferrule.style import PRESETS, STYLE
+from ferrule.style import IEC, STYLE
 from ferrule.xref import NOT_DRAWN, cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
 
-# These tests read references by zone, so they lay out and draw with the iec preset.
-ZONES = PRESETS["iec"]
+# These tests read references by zone, so they lay out and draw with the border of the iec preset.
+ZONES = replace(STYLE, border=IEC)
 
 
 @pytest.fixture(scope="module")

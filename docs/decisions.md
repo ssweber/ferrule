@@ -2,7 +2,7 @@
 
 What is decided or built now, by topic. A rule marked "(not built)" is decided but not yet in the code. The numbered entries that code and docs cite, with what each rejected and why, are in [decisions-history.md](decisions-history.md).
 
-Tags: [engine] holds for every style. [style] is a drawing choice that is to become a setting of a style preset, and the word after the colon names that setting. Only `border` is a setting today. The two presets in code, `us` and `iec`, differ only in it (#180). [dsl] is the language, and [process] is how we work.
+Tags: [engine] holds for every style. [style] is a drawing choice that is to become a setting of a style preset, and the word after the colon names that setting. `border`, `symbol_set` and `texts` are settings today. The two presets in code, `us` and `iec`, differ in each of them (#180, #183). [dsl] is the language, and [process] is how we work.
 
 ## T1 Principles and scope
 
@@ -137,7 +137,9 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - `ferrule init` is to ask a few questions, preview each style in the terminal and write the preset into pyproject.toml or ferrule.toml. A build with no preset is to say that it drew `us` (#173, not built). [engine]
 - Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record, and the layout places every line a whole number of units below the top rail and right of the left rail (#176). The figure of a device drawn as a block is on the same grid, and its sizes are counts of the same record (#178). Only the ANSI unit and the normal density are built. [engine]
 - Where two lines cross, one rule says which hops, on rows and on the jumpers of a figure. A rail never hops (#176). [engine]
-- Two presets are in code. `us` prints the zones and numbers the lines beside the left rail, and a reference names a line, `(6-06)`. `iec` prints the zones alone, and a reference names a zone, `(6-B-3)`. No place on a sheet depends on the preset (#180). [style: border]
+- Two presets are in code. `us` prints the zones and numbers the lines beside the left rail, and a reference names a line, `(6-06)`. `iec` prints the zones alone, and a reference names a zone, `(6-B-3)`. No place on a sheet depends on the border (#180). [style: border]
+- `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
+- `Style.texts` sets where the grid prints three texts (#183). A wire number stands over the middle of its run, and no setting puts it in a break of the line. An upright wire number is turned to read up its line (`upright_numbers="turned"`), or stays level (`"level"`). An upright pin name stands left of its line (`upright_pins="left"`), after the tag and before the line, or right of it (`"right"`), and the wire number stands on the other side. A terminal prints its strip and its screw as one text, `X2-1` (`terminals="joined"`), or the strip and the screw apart (`"split"`). `us` has the first value of each. `iec` differs in `terminals="split"`. A text that a setting crowds draws, and the placement reports it. The layout that draws the package today reads none of these settings, and draws the same pages for every value. [style: texts]
 - Coil cross-references under the coil (#60, #155). [style: cross_reference]
 - Horizontal rungs, L1 L2 L3 from the left. [style: orientation]
 - "Sheet n", with no "of N" (#132), and "Sheet 4.1" for an extra page (#156, #172). [style: sheet_label]

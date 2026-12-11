@@ -7,10 +7,11 @@ The layout uses them to keep each text clear of the others.
 
 from __future__ import annotations
 
+import math
 from functools import cache
 
 from ferrule.data import rows
-from ferrule.scene import Anchor, Box, Font
+from ferrule.scene import Anchor, Box, Font, Text
 from ferrule.style import STYLE, Style
 
 # The width of a character that the table does not list, in thousandths of the size.
@@ -43,16 +44,43 @@ def text_width(text: str, role: Font, style: Style = STYLE) -> float:
 
 
 def text_box(
-    x: float, y: float, text: str, role: Font, anchor: Anchor = "start", style: Style = STYLE
+    x: float,
+    y: float,
+    text: str,
+    role: Font,
+    anchor: Anchor = "start",
+    style: Style = STYLE,
+    angle: float = 0,
 ) -> Box:
     """Return the box of *text* with its baseline at y and its *anchor* at x.
 
     The box reaches from the font's ascent above the baseline to its
-    descent below it.
+    descent below it. With *angle*, the text is turned about (x, y),
+    clockwise in degrees, and the box is the upright box around the turned
+    text. A text at -90 reads from the bottom up.
     """
     kind = style.types[role]
     ascent, descent = _extents()["Helvetica-Bold" if kind.bold else "Helvetica"]
     w = text_width(text, role, style)
-    left = {"start": x, "middle": x - w / 2, "end": x - w}[anchor]
-    top = y - ascent * kind.size / 1000
-    return Box(left, top, w, (ascent - descent) * kind.size / 1000)
+    if not angle:
+        left = {"start": x, "middle": x - w / 2, "end": x - w}[anchor]
+        top = y - ascent * kind.size / 1000
+        return Box(left, top, w, (ascent - descent) * kind.size / 1000)
+    left = {"start": 0.0, "middle": -w / 2, "end": -w}[anchor]
+    top, bottom = -ascent * kind.size / 1000, -descent * kind.size / 1000
+    turn = math.radians(angle)
+    # Rounding gives a quarter turn a sine and a cosine of exactly 0 and 1, so the box of a
+    # text turned 90 degrees is as exact as a level box.
+    cos, sin = round(math.cos(turn), 12), round(math.sin(turn), 12)
+    corners = [
+        (dx * cos - dy * sin, dx * sin + dy * cos)
+        for dx in (left, left + w)
+        for dy in (top, bottom)
+    ]
+    xs, ys = [cx for cx, _ in corners], [cy for _, cy in corners]
+    return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def box(text: Text, style: Style = STYLE) -> Box:
+    """Return the box of *text* on the page, turned as the text is turned."""
+    return text_box(text.x, text.y, text.text, text.role, text.anchor, style, text.angle)

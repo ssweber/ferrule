@@ -22,7 +22,7 @@ The layers:
   words of a name.
 - "pins": the name of each pin, and the strip and the screw of a
   terminal.
-- "numbers": the wire number over the line into a glyph.
+- "numbers": the wire number of the line into a glyph.
 - "references": the cross-references under a part and after a name.
   `layers()` returns only the page that an arrow of a page cut goes on
   to. `ferrule.grid.refs` lists every reference of a page, because a
@@ -166,7 +166,7 @@ def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
     rating and its description when the symbol prints a description.
     """
     assert glyph.symbol is not None
-    names = symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style).names
+    names = symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, texts=style.texts).names
     if "screw" in PRINTED[names]:
         screws = ", ".join(w for w, _ in glyph.pins if w)
         return [

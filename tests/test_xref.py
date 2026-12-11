@@ -22,11 +22,11 @@ from ferrule.ladder import ladder_sheet
 from ferrule.layout import Placements, layout
 from ferrule.rungs import Rungs
 from ferrule.scene import Group, Text
-from ferrule.style import PRESETS, Style
+from ferrule.style import IEC, PRESETS, Style
 from ferrule.xref import NOT_DRAWN, SPARE
 
 # The references that these tests read are by zone, as the Tumbler PDF prints them.
-ZONES = PRESETS["iec"]
+ZONES = replace(PRESETS["us"], border=IEC)
 
 
 def refs(placements: Placements) -> dict[tuple[int, str], list[tuple[str | None, str]]]:

@@ -289,6 +289,41 @@ US = Border(rail_lines=True, cites="line")
 
 
 @dataclass(frozen=True)
+class Texts:
+    """Where the grid of `ferrule.grid` prints wire numbers, pin names and terminals.
+
+    `ferrule.layout` and `ferrule.ladder` read none of these settings, and
+    the pages that they draw are the same for every value
+    (`ferrule.symbols.symbol`).
+
+    A wire number stands at the middle of its run of line, beside the
+    line: over a level line, and left or right of an upright one.
+
+    `upright_numbers` says how a wire number on an upright line reads.
+    "turned" reads from the bottom up, along the line. "level" reads from
+    left to right. A level number that is wider than the room between two
+    lines stands on the next line, and the placement reports it.
+
+    `upright_pins` says which side of an upright line the pin names of a
+    part stand on. With "left", the tag and the description stand left of
+    the pin names, and a wire number stands right of its line. With
+    "right", a wire number stands left of its line. One setting moves both
+    texts, because a pin name and a wire number cannot share a side.
+
+    `terminals` says how a terminal prints its strip and its screw.
+    "joined" is one text, such as "X2-1": over a level terminal, and
+    beside an upright one, on the side of the pin names. "split" is two
+    texts. The strip stands over a level terminal and the screw under it.
+    The strip stands left of an upright terminal and the screw right of
+    it.
+    """
+
+    upright_numbers: Literal["turned", "level"] = "turned"
+    upright_pins: Literal["left", "right"] = "left"
+    terminals: Literal["joined", "split"] = "joined"
+
+
+@dataclass(frozen=True)
 class Style:
     """The sizes of one drawing style, in points."""
 
@@ -362,6 +397,9 @@ class Style:
     symbols: SymbolSizes = field(default_factory=SymbolSizes)
     pens: Pens = Pens()
     types: Types = Types()
+
+    # Where the grid prints wire numbers, pin names and terminals.
+    texts: Texts = Texts()
 
     # Which code places the rows of a sheet: `ferrule.layout`, or the grid of
     # `ferrule.grid.page`. No preset and no output asks for the grid.
@@ -502,5 +540,8 @@ def _in_points(sizes: SymbolSizes, unit: float) -> SymbolSizes:
 
 STYLE = Style()
 
-# The styles that ferrule ships, by name (decisions #180).
-PRESETS: dict[str, Style] = {"us": Style(border=US), "iec": Style(border=IEC)}
+# The styles that ferrule ships, by name (decisions #180, #183).
+PRESETS: dict[str, Style] = {
+    "us": Style(border=US),
+    "iec": Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split")),
+}

@@ -50,7 +50,7 @@ add symbols of its own.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from types import MappingProxyType
@@ -70,7 +70,7 @@ from ferrule.scene import (
     Shape,
     Text,
 )
-from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes
+from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes, Texts
 
 Side = Literal["left", "right", "top", "bottom"]
 PinName = Literal["in", "out", "earth", "return"]
@@ -152,9 +152,16 @@ class Slot:
     line.
 
     `into` names the slot that prints
-    this slot's text joined to its own, or None. A level terminal prints
-    its strip and its screw as one text, such as "TB4-1". A slot with
-    `into` prints nothing itself.
+    this slot's text joined to its own, or None. A terminal can print its
+    strip and its screw as one text, such as "TB4-1". A slot with `into`
+    prints nothing itself.
+
+    `clear` names the slots whose texts stand between this slot and the
+    symbol, or None. Only a slot that is anchored at its end has a
+    `clear`. A symbol does not hold the texts, so `x` is where the slot
+    stands when none of them prints. `Symbol.cleared()` takes the boxes
+    of the texts and moves the slot left, until it ends
+    `Style.label_gap` left of the leftmost box.
     """
 
     name: SlotName
@@ -166,6 +173,7 @@ class Slot:
     grow: Literal["up", "down"] = "down"
     after: SlotName | None = None
     into: SlotName | None = None
+    clear: SlotName | None = None
 
     @property
     def font(self) -> Font:
@@ -289,6 +297,37 @@ class Symbol:
         moved = {slot.name for slot in found}
         return tuple(slot for slot in self.slots if slot.name not in moved) + tuple(found)
 
+    def cleared(self, texts: Mapping[SlotName, Sequence[Box]], style: Style = STYLE) -> Symbol:
+        """Return the symbol with each slot clear of the texts that its `clear` names.
+
+        *texts* holds the box of each text that the sheet prints at the
+        slots of each name, in the symbol's coordinates. Such a slot is
+        anchored at its end. It moves left, until it ends
+        `Style.label_gap` left of the leftmost of those boxes. The slots
+        of a stub move too.
+        """
+
+        def moved(slot: Slot) -> Slot:
+            if slot.clear is None:
+                return slot
+            assert slot.anchor == "end", slot
+            held = texts.get(slot.clear)
+            if not held:
+                return slot
+            return replace(slot, x=min(slot.x, min(b.x for b in held) - style.label_gap))
+
+        def stub(found: Stub | None) -> Stub | None:
+            if found is None:
+                return None
+            return replace(found, description=moved(found.description), refs=moved(found.refs))
+
+        return replace(
+            self,
+            slots=tuple(moved(slot) for slot in self.slots),
+            earth=stub(self.earth),
+            ret=stub(self.ret),
+        )
+
     def baseline(self, slot: Slot, lines: Mapping[SlotName, int], style: Style = STYLE) -> float:
         """Return the first baseline of *slot* when each slot above it prints the lines that *lines* counts.
 
@@ -328,14 +367,26 @@ class Entry:
 
 @cache
 def symbol(
-    name: str, lines: int = 1, nc: bool = False, style: Style = STYLE, upright: bool = False
+    name: str,
+    lines: int = 1,
+    nc: bool = False,
+    style: Style = STYLE,
+    upright: bool = False,
+    texts: Texts = STYLE.texts,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
     *nc* is True for the normally closed form of a contact or a switch. A
     name that the set does not list returns the set's symbol "box". With
     *upright*, the symbol stands on an upright path.
+
+    The slots stand where *texts* says, whatever `style.texts` holds.
+    `ferrule.grid` passes `style.texts`. `ferrule.layout` and
+    `ferrule.ladder` pass nothing, so the pages that they draw are the
+    same for every value of `Style.texts`.
     """
+    if style.texts != texts:
+        style = replace(style, texts=texts)
     found = entry(name, style.symbol_set)
     level = found.draw(max(lines, 1), nc and found.nc, style)
     return _upright(level, style) if upright else level
@@ -658,7 +709,7 @@ def _upright(sym: Symbol, style: Style) -> Symbol:
         shapes=tuple(_swap(shape, style) for shape in sym.shapes),
         box=box,
         pins=pins,
-        slots=slots,
+        slots=tuple(slots),
         earth=stub(sym.earth, named=False),
         ret=stub(sym.ret, named=True),
         upright=True,
@@ -804,7 +855,7 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
 def ink(shapes: list[Shape], style: Style) -> Box:
     """Return the box of the ink of *shapes*.
 
-    A text counts as its box in the drawing's font (`fonts.text_box`).
+    A text counts as its box in the drawing's font (`fonts.box`).
     """
     xs: list[float] = []
     ys: list[float] = []
@@ -828,7 +879,7 @@ def ink(shapes: list[Shape], style: Style) -> Box:
                 xs += [shape.cx + shape.r * math.cos(math.radians(a)) for a in angles]
                 ys += [shape.cy + shape.r * math.sin(math.radians(a)) for a in angles]
             case Text():
-                box = fonts.text_box(shape.x, shape.y, shape.text, shape.role, shape.anchor, style)
+                box = fonts.box(shape, style)
                 xs += [box.x, box.x + box.w]
                 ys += [box.y, box.y + box.h]
     return Box(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
@@ -849,9 +900,13 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
 
     With *names* "marking", as on a terminal, the strip and the screw print
     as one text over the terminal, such as "TB4-1". The tag goes over that
-    text, and the description under the ink, as on a box.
+    text, and the description under the ink, as on a box. When
+    `Style.texts.terminals` is "split", the strip prints over the terminal
+    and the screw under it, and the description and the references start
+    under the screw.
     """
     pin_size = style.types["pin"].size
+    split = names == "marking" and style.texts.terminals == "split"
     mark = box.y - style.pin_gap
     top = mark - pin_size - style.text_gap if names == "marking" else box.y - style.label_gap
     slots = [Slot("tag", w / 2, top, "middle", grow="up")]
@@ -872,9 +927,13 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
         lines = sorted({(p.line, p.y) for p in pins})
         slots += [Slot("pin", w / 2, y + pin_size / 3, "middle", None, i) for i, y in lines]
     bottom = box.y + box.h
+    # The screw of a split terminal stands under the ink, and the texts under the terminal
+    # start under the screw.
+    under = bottom + style.pin_gap + pin_size
+    foot = under if split else bottom
     size = style.types["description"].size
     if names != "outside":
-        slots.append(Slot("description", w / 2, bottom + style.label_gap + size, "middle"))
+        slots.append(Slot("description", w / 2, foot + style.label_gap + size, "middle"))
     else:
         last = max(p.y for p in pins)
         low = max(bottom, last + pin_size + style.pin_gap)
@@ -882,9 +941,12 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
     # The references follow the lines of the description. A box and a terminal print no
     # description on a sheet, so their references start under the ink.
     below = slots[-1]
-    refs = below.y if names == "outside" else bottom + style.label_gap + style.types["xref"].size
+    refs = below.y if names == "outside" else foot + style.label_gap + style.types["xref"].size
     slots.append(Slot("refs", below.x, refs, "middle", after="description"))
-    if names == "marking":
+    if split:
+        slots.append(Slot("strip", w / 2, mark, "middle"))
+        slots.append(Slot("screw", w / 2, under, "middle"))
+    elif names == "marking":
         slots.append(Slot("screw", w / 2, mark, "middle"))
         slots.append(Slot("strip", w / 2, mark, "middle", into="screw"))
     return slots
@@ -897,38 +959,62 @@ def _upright_slots(
 
     The tag, the description and the references stand in one stack left of
     the ink, right-aligned to it, from the top of the ink down. A pin's name
-    stands right of its line, just outside the pin. With *names* "inside",
-    it stands inside the box, and each line has a slot in the middle with
-    `pin` None. A terminal's strip stands left of it and its screw right of
-    it, such as "TB4 o 1". The stack of a terminal starts under its strip.
+    stands beside its line, just outside the pin, on the side that
+    `Style.texts.upright_pins` names. On the left, it stands between the
+    stack and the line, and the stack stays clear of it (`Slot.clear`).
+    With *names* "inside", the name stands inside the box, right of its
+    line, and each line has a slot in the middle with `pin` None.
+
+    A terminal prints its strip and its screw as one text beside it, such
+    as "TB4-1", on the side of the pin names. When `Style.texts.terminals`
+    is "split", its strip stands left of it and its screw right of it, such
+    as "TB4 o 1". The stack of a terminal starts under the text on its left.
     """
     pin_size = style.types["pin"].size
+    on_left = style.texts.upright_pins == "left"
+    split = style.texts.terminals == "split"
     left = box.x - style.label_gap
     middle = box.y + box.h / 2 + pin_size / 3
-    # The baseline of the strip, with the room under it that a descender takes.
-    top = middle + style.text_gap if names == "marking" else box.y
+    # The baseline of the text left of a terminal, with the room under it that a descender takes.
+    top = middle + style.text_gap if names == "marking" and (split or on_left) else box.y
+    clear: SlotName | None = "pin" if on_left else None
     slots = [
-        Slot("tag", left, top + style.types["tag"].size, "end"),
-        Slot("description", left, top + style.types["description"].size, "end", after="tag"),
-        Slot("refs", left, top + style.types["xref"].size, "end", after="description"),
+        Slot("tag", left, top + style.types["tag"].size, "end", clear=clear),
+        Slot(
+            "description",
+            left,
+            top + style.types["description"].size,
+            "end",
+            after="tag",
+            clear=clear,
+        ),
+        Slot("refs", left, top + style.types["xref"].size, "end", after="description", clear=clear),
     ]
     inside = names == "inside"
+    # A name inside a box stands right of its line, where the box has room on every line.
+    anchor: Anchor = "end" if on_left and not inside else "start"
+    beside = -style.pin_gap if anchor == "end" else style.pin_gap
     for pin in pins:
         if pin.side not in ("top", "bottom"):
             continue
-        top = pin.side == "top"
+        first = pin.side == "top"
         if inside:
-            y = pin.y + style.text_gap + pin_size if top else pin.y - style.text_gap
+            y = pin.y + style.text_gap + pin_size if first else pin.y - style.text_gap
         else:
-            y = pin.y - style.pin_gap if top else pin.y + style.pin_gap + pin_size
-        slots.append(Slot("pin", pin.x + style.pin_gap, y, "start", pin.name, pin.line))
+            y = pin.y - style.pin_gap if first else pin.y + style.pin_gap + pin_size
+        slots.append(Slot("pin", pin.x + beside, y, anchor, pin.name, pin.line))
     if inside:
         lines = sorted({(p.line, p.x) for p in pins if p.side == "top"})
-        middle = w / 2 + pin_size / 3
-        slots += [Slot("pin", x + style.pin_gap, middle, "start", None, i) for i, x in lines]
+        halfway = w / 2 + pin_size / 3
+        slots += [Slot("pin", x + beside, halfway, anchor, None, i) for i, x in lines]
     if names == "marking":
-        slots.append(Slot("screw", box.x + box.w + style.pin_gap, middle, "start"))
-        slots.append(Slot("strip", box.x - style.pin_gap, middle, "end"))
+        before = Slot("strip", box.x - style.pin_gap, middle, "end")
+        past = Slot("screw", box.x + box.w + style.pin_gap, middle, "start")
+        if split:
+            slots += [past, before]
+        else:
+            one = replace(before, name="screw") if on_left else past
+            slots += [one, replace(one, name="strip", into="screw")]
     return slots
 
 

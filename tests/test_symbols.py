@@ -25,7 +25,7 @@ from ferrule.fonts import text_box
 from ferrule.ladder import draw_sheet
 from ferrule.layout import layout
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
-from ferrule.style import STYLE, Pitch, Style, SymbolSet, SymbolSizes
+from ferrule.style import STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -38,9 +38,9 @@ SETS: tuple[SymbolSet, ...] = tuple(symbols.SYMBOLS)
 """Every set of symbols."""
 
 
-def styled(symbol_set: SymbolSet) -> Style:
-    """Return the default style with *symbol_set* as its set of symbols."""
-    return replace(STYLE, symbol_set=symbol_set)
+def styled(symbol_set: SymbolSet, **texts: str) -> Style:
+    """Return the default style with *symbol_set* as its symbols and *texts* as its text settings."""
+    return replace(STYLE, symbol_set=symbol_set, texts=Texts(**cast(Any, texts)))
 
 
 Variant = tuple[SymbolSet, str, int, bool]
@@ -476,6 +476,30 @@ def test_a_terminal_prints_its_strip_and_its_screw_as_one_marking_over_it(
     assert (strip.x, strip.y, strip.into) == (screw.x, screw.y, "screw")
 
 
+@pytest.mark.parametrize("symbol_set", SETS)
+@pytest.mark.parametrize("lines", LINES)
+def test_a_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(
+    lines: int, symbol_set: SymbolSet
+) -> None:
+    joined = symbols.symbol("terminal", lines, style=styled(symbol_set))
+    split = styled(symbol_set, terminals="split")
+    sym = symbols.symbol("terminal", lines, style=split, texts=split.texts)
+    # A caller that passes no texts gets the default slots, whatever its style holds.
+    assert symbols.symbol("terminal", lines, style=split).slots == joined.slots
+    (screw,) = [s for s in sym.slots if s.name == "screw"]
+    (strip,) = [s for s in sym.slots if s.name == "strip"]
+    assert (strip.x, strip.anchor, strip.into) == (sym.width / 2, "middle", None)
+    assert (screw.x, screw.anchor, screw.into) == (sym.width / 2, "middle", None)
+    size = STYLE.types["pin"].size
+    assert strip.y < sym.box.y and screw.y - size > sym.box.y + sym.box.h
+    # The references start under the screw, one line of pin text lower than under a joined terminal.
+    refs, before = sym.slot("refs"), joined.slot("refs")
+    assert refs is not None and before is not None
+    assert refs.y - before.y == pytest.approx(size + STYLE.pin_gap)
+    assert refs.y - STYLE.types["xref"].size > screw.y
+    assert (sym.shapes, sym.pins) == (joined.shapes, joined.pins)
+
+
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
@@ -771,38 +795,121 @@ def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_in
             assert (stub.description, stub.refs) == (stack["description"], stack["refs"])
 
 
+SIDES = pytest.mark.parametrize("side", ["left", "right"])
+"""Each value of `Texts.upright_pins`."""
+
+
+@SIDES
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
-def test_upright_each_pin_name_stands_right_of_its_line_by_its_pin(
-    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
-    sym = symbols.symbol(name, lines, nc, styled(symbol_set), upright=True)
+    style = styled(symbol_set, upright_pins=side)
+    sym = symbols.symbol(name, lines, nc, style, True, style.texts)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     ends = [p for p in sym.pins if p.side in ("top", "bottom")]
     assert set(named) == {(p.name, p.line) for p in ends}
     size = STYLE.types["pin"].size
     for pin in ends:
         slot = named[pin.name, pin.line]
-        assert slot.anchor == "start" and slot.x > pin.x
         top = pin.side == "top"
         if sym.names == "inside":
-            # Inside the box, by the pin.
+            # Inside the box, by the pin, right of the line with either setting.
+            assert slot.anchor == "start" and slot.x > pin.x
             assert pin.y < slot.y - size if top else slot.y < pin.y
             assert sym.box.y < slot.y - size and slot.y < sym.box.y + sym.box.h
+            continue
+        if side == "left":
+            assert slot.anchor == "end" and slot.x < pin.x
         else:
-            # Outside the symbol: over pin "in", and under pin "out".
-            assert slot.y < pin.y if top else slot.y - size > pin.y
+            assert slot.anchor == "start" and slot.x > pin.x
+        # Outside the symbol: over pin "in", and under pin "out".
+        assert slot.y < pin.y if top else slot.y - size > pin.y
 
 
+def test_the_default_style_prints_upright_pin_names_on_the_left() -> None:
+    assert STYLE.texts.upright_pins == "left"
+    slots = symbols.symbol("contact", upright=True).slots
+    assert {s.anchor for s in slots if s.name == "pin"} == {"end"}
+
+
+@SIDES
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
+) -> None:
+    """The stack names the pin slots only when the pin names stand on its side.
+
+    `cleared()` then moves the stack left of them.
+    """
+    style = styled(symbol_set, upright_pins=side)
+    sym = symbols.symbol(name, lines, nc, style, True, style.texts)
+    stack = [s for s in sym.slots if s.name in ("tag", "description", "refs")]
+    assert {s.clear for s in sym.slots if s not in stack} == {None}
+    assert {s.clear for s in stack} == {"pin" if side == "left" else None}
+    wide = [text_box(s.x, s.y, "2T1/L1", s.font, s.anchor) for s in sym.slots if s.name == "pin"]
+    moved = sym.cleared({"pin": wide})
+    if side == "right":
+        assert moved == sym
+        return
+    edge = min(box.x for box in wide) - STYLE.label_gap
+    for before, after in zip(sym.slots, moved.slots, strict=True):
+        if before in stack:
+            assert after == replace(before, x=min(before.x, edge))
+        else:
+            assert after == before
+    kept = {s.name: s for s in moved.slots}
+    for found, was in ((moved.earth, sym.earth), (moved.ret, sym.ret)):
+        assert (found is None) == (was is None)
+        if found is not None:
+            assert (found.description, found.refs) == (kept["description"], kept["refs"])
+    # With no pin name on the page, no slot moves.
+    assert sym.cleared({}) == sym
+    # Only a slot that is anchored at its end has a `clear`.
+    assert {s.anchor for s in stack} == {"end"}
+    other = replace(sym, slots=(replace(stack[0], anchor="start"), *sym.slots[1:]))
+    if side == "left":
+        with pytest.raises(AssertionError):
+            other.cleared({"pin": wide})
+
+
+@SIDES
 @pytest.mark.parametrize("symbol_set", SETS)
 @pytest.mark.parametrize("lines", LINES)
-def test_upright_a_terminal_has_its_strip_left_and_its_screw_right(
-    lines: int, symbol_set: SymbolSet
+def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
+    lines: int, symbol_set: SymbolSet, side: str
 ) -> None:
-    sym = symbols.symbol("terminal", lines, style=styled(symbol_set), upright=True)
+    style = styled(symbol_set, upright_pins=side)
+    sym = symbols.symbol("terminal", lines, style=style, upright=True, texts=style.texts)
+    (strip,) = [s for s in sym.slots if s.name == "strip"]
+    (screw,) = [s for s in sym.slots if s.name == "screw"]
+    # The strip prints with the screw, such as "TB4-1".
+    assert screw.into is None and strip == replace(screw, name="strip", into="screw")
+    tag = sym.slot("tag")
+    assert tag is not None
+    if side == "left":
+        assert screw.anchor == "end" and screw.x < sym.box.x
+        # The stack starts under the text.
+        assert tag.y - STYLE.types["tag"].size > screw.y
+    else:
+        assert screw.anchor == "start" and screw.x > sym.box.x + sym.box.w
+        assert tag.y - STYLE.types["tag"].size == pytest.approx(sym.box.y)
+
+
+@SIDES
+@pytest.mark.parametrize("symbol_set", SETS)
+@pytest.mark.parametrize("lines", LINES)
+def test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right(
+    lines: int, symbol_set: SymbolSet, side: str
+) -> None:
+    style = styled(symbol_set, terminals="split", upright_pins=side)
+    sym = symbols.symbol("terminal", lines, style=style, upright=True, texts=style.texts)
     (strip,) = [s for s in sym.slots if s.name == "strip"]
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     assert (strip.anchor, strip.into, screw.anchor, screw.into) == ("end", None, "start", None)
     assert strip.x < sym.box.x and screw.x > sym.box.x + sym.box.w and strip.y == screw.y
+    tag = sym.slot("tag")
+    assert tag is not None and tag.y - STYLE.types["tag"].size > strip.y
 
 
 @pytest.mark.parametrize("nc", [False, True])
@@ -876,7 +983,20 @@ SAMPLES = {
 
 
 def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
-    """Return each slot of *sym* that prints, with *stub*, and the box of its sample text."""
+    """Return each slot of *sym* that prints, with *stub*, and the box of its sample text.
+
+    A slot that stands clear of the names of the pins (`Slot.clear`) is
+    where `Symbol.cleared()` moves it for the sample names.
+    """
+    pins = [
+        text_box(slot.x, slot.y, SAMPLES["pin"], slot.font, slot.anchor)
+        for slot in sym.slots_for(stub)
+        if slot.name == "pin"
+    ]
+    moved = sym.cleared({"pin": pins})
+    if stub is not None:
+        stub = moved.earth if stub == sym.earth else moved.ret
+    sym = moved
     slots = sym.slots_for(stub)
     named = any(s.name == "pin" and s.pin is not None for s in slots)
     one: dict[Any, int] = {s.name: 1 for s in slots}
@@ -891,12 +1011,23 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     return found
 
 
+TEXTS: tuple[dict[str, str], ...] = (
+    {},
+    {"upright_pins": "right"},
+    {"terminals": "split"},
+    {"terminals": "split", "upright_pins": "right"},
+)
+"""The text settings that change where a slot stands."""
+
+
+@pytest.mark.parametrize("texts", TEXTS, ids=lambda t: " ".join(t.values()) or "default")
 @pytest.mark.parametrize("upright", [False, True])
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
-    symbol_set: SymbolSet, name: str, lines: int, nc: bool, upright: bool
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool, upright: bool, texts: dict[str, str]
 ) -> None:
-    sym = symbols.symbol(name, lines, nc, styled(symbol_set), upright=upright)
+    style = styled(symbol_set, **texts)
+    sym = symbols.symbol(name, lines, nc, style, upright, style.texts)
     for stub in (None, sym.earth, sym.ret):
         if stub is None and sym.slots_for(stub) != sym.slots:
             continue
