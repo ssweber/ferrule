@@ -5,6 +5,12 @@ a grid a place, on a level page and on an upright one. `draw()` turns the
 result into a scene. The tests run both over Tumbler, the pump and the
 drawings of `tests/test_shapes.py`, and over grids of one cell that hold
 each token with each set of open sides.
+
+`make test` runs the tests of the shapes on a fixed sample of the shapes
+(`SAMPLED_SHAPES` of tests/test_grid.py). A test that also runs each
+direction, or each text setting, takes a sample of the combinations. It
+takes each shape of the sample at least once, and each pair of a direction
+and a text setting. `make test-hypothesis` runs the rest.
 """
 
 from __future__ import annotations
@@ -16,8 +22,9 @@ from typing import Any, cast, get_args
 
 import pytest
 import test_shapes as shapes
+from crossed import cross
 from test_build import build_text
-from test_grid import PUMP, SHAPES, TUMBLER, flaws, ladders
+from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
 
 import ferrule
 from ferrule import fonts, symbols
@@ -34,7 +41,8 @@ from ferrule.scene import Box, Group, Line, Text
 from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
 
-WAYS = pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+DIRECTIONS = {"level": False, "upright": True}
+WAYS = pytest.mark.parametrize("upright", list(DIRECTIONS.values()), ids=list(DIRECTIONS))
 
 
 @pytest.fixture(scope="module")
@@ -241,8 +249,7 @@ def test_each_sheet_of_tumbler_and_of_the_pump_places_soundly(tumbler, upright: 
                 assert found.problems == (), found.grid.label
 
 
-@WAYS
-@pytest.mark.parametrize("name", sorted(SHAPES))
+@pytest.mark.parametrize(("name", "upright"), cross(SAMPLED_SHAPES, DIRECTIONS))
 def test_the_shape_places_soundly_and_no_text_stands_on_a_text_or_on_ink(
     name: str, upright: bool
 ) -> None:
@@ -264,9 +271,7 @@ def test_each_sheet_of_tumbler_and_of_the_pump_places_soundly_with_each_text_set
                 assert found.problems == (), found.grid.label
 
 
-@STYLES
-@WAYS
-@pytest.mark.parametrize("name", sorted(SHAPES))
+@pytest.mark.parametrize(("name", "upright", "style"), cross(SAMPLED_SHAPES, DIRECTIONS, SETTINGS))
 def test_the_shape_places_soundly_with_each_text_setting(
     name: str, upright: bool, style: Style
 ) -> None:
@@ -357,8 +362,7 @@ def test_a_page_is_the_same_in_any_order_of_its_glyphs_with_each_text_setting(
     same_in_any_order(ferrule.build(ferrule.record(PUMP)), upright, style)
 
 
-@WAYS
-@pytest.mark.parametrize("name", sorted(SHAPES))
+@pytest.mark.parametrize(("name", "upright"), cross(SAMPLED_SHAPES, DIRECTIONS))
 def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(
     name: str, upright: bool
 ) -> None:
@@ -1039,7 +1043,7 @@ def test_a_stub_hangs_only_under_a_symbol_that_has_a_pin_for_it(tumbler) -> None
         assert two.grid.glyphs[stub.glyph].symbol == "motor"
 
 
-@pytest.mark.parametrize("name", ["tumbler", "pump", *sorted(SHAPES)])
+@pytest.mark.parametrize("name", [pytest.param("tumbler"), pytest.param("pump"), *SAMPLED_SHAPES])
 def test_the_check_agrees_with_the_stubs_that_the_symbols_carry(name: str) -> None:
     if name in SHAPES:
         built = ferrule.build(shapes._record(SHAPES[name]))

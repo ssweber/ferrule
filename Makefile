@@ -29,7 +29,8 @@ lint:
 test:
 	uv run pytest $(PYTEST_PARALLEL)
 
-# Lay out many drawings that Hypothesis composes. `make test` leaves this run out.
+# Lay out many drawings that Hypothesis composes, and run each case of a cross product that the
+# sample of `make test` leaves out (tests/crossed.py). `make test` leaves this run out.
 test-hypothesis:
 	uv run pytest -m hypothesis $(PYTEST_PARALLEL)
 
