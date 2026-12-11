@@ -363,6 +363,10 @@ class Style:
     pens: Pens = Pens()
     types: Types = Types()
 
+    # Which code places the rows of a sheet: `ferrule.layout`, or the grid of
+    # `ferrule.grid.page`. No preset and no output asks for the grid.
+    placer: Literal["layout", "grid"] = "layout"
+
     @property
     def sizes(self) -> SymbolSizes:
         """The sizes of `symbols` in points: each size times the grid unit."""

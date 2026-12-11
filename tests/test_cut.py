@@ -15,14 +15,15 @@ A test of what the cut reads from the placed page takes the measure of
 measure that counts the tracks and the columns of a page.
 
 `test_the_cut_puts_each_part_on_the_page_of_the_layout` compares the
-pages with those of `ferrule.layout`, on every drawing of the shapes and
-on the drawings of `tests/test_pages.py`. `DIFFERS` lists each drawing
+pages of `ferrule.grid.page`, which print every cross-reference, with
+those of `ferrule.layout`, on every drawing of the shapes and on the
+drawings of `tests/test_pages.py`. `DIFFERS` lists each drawing
 that the two break at another place, with the cause.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -42,6 +43,7 @@ from ferrule.grid.compose import grid
 from ferrule.grid.cut import Cut, Measure, Over, cut, kept, splice
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
+from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
 from ferrule.layout import Placements, layout
@@ -830,15 +832,15 @@ def today(built: BuiltProject, sheet: BuiltSheet, drawn: Placements) -> list[lis
     return [page for page in found if page]
 
 
-def mine(built: BuiltProject, found: Cut) -> list[list[str]]:
-    """Return the devices that the pages of *found* draw a part of, as `today()` does.
+def mine(built: BuiltProject, found: Sequence[Grid]) -> list[list[str]]:
+    """Return the devices that the pages *found* draw a part of, as `today()` does.
 
     The pages side by side count as one, because the layout draws a row
     that is too wide past the frame of its page.
     """
     strips = _strips(built)
     bands: dict[int, set[str]] = {}
-    for page in found.pages:
+    for page in found:
         bands.setdefault(page.piece[0], set()).update(
             g.device for g in page.glyphs if g.kind in ("part", "end", "source") and g.device
         )
@@ -889,10 +891,12 @@ DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.ite
 # Why a drawing breaks at another place here than in `ferrule.layout`. Each cause is about
 # the first page that differs.
 #
-# REFERENCES: the layout leaves a line under each part for its cross-references, and two
-# under a part with no description. The grid prints no references yet, so its rows stand
-# closer and the page holds more of them.
-REFERENCES = "references"
+# PITCH: the layout puts the rows of a block a whole number of grid lines apart, with the
+# clear lines of `Style.pitch` between them, and it starts the first row lower below the
+# names of the rails. The grid makes each track as tall as what the track prints. With the
+# references printed on both, the rows of the grid still stand closer, and the page holds
+# more of them.
+PITCH = "pitch"
 # NAMES: the grid draws the names of the rails on a track above each block, and the name
 # of a row's point on a track below the row. The layout draws both on the lines of the
 # row. A block of one named row is taller here, so the page holds fewer of them.
@@ -904,57 +908,53 @@ COLUMNS = "columns"
 # NOT_DRAWN: the layout leaves a row or a block out, and returns a finding for it.
 NOT_DRAWN = "not drawn"
 DIFFERS = {
-    "page case: a block from a name of the sheet before": REFERENCES,
-    "page case: an or of thirty switches": NOT_DRAWN,
-    "page case: blocks of 2 and 15 rows": REFERENCES,
-    "page case: blocks of 20 and 20 rows": REFERENCES,
-    "page case: blocks of 3 and 10 rows": REFERENCES,
-    "page case: eleven rows": REFERENCES,
-    "page case: return rows, 29 named and 10 wired": REFERENCES,
-    "page case: return rows, 34 named and 5 wired": REFERENCES,
-    "page case: sixteen rows from a fuse that a feed lands on": REFERENCES,
-    "page case: sixteen rows under a fuse": REFERENCES,
-    "page case: ten rows": REFERENCES,
-    "page case: the guards of Tumbler and 14 more": REFERENCES,
-    "page case: thirty rows": REFERENCES,
-    "page case: twelve rows": REFERENCES,
     "a down arrow toward a page that sets the rest of its block aside, Hypothesis": NOT_DRAWN,
-    "a name inside a header, seed 13": REFERENCES,
-    "a name inside a header, seed 61": REFERENCES,
+    "a name inside a header, seed 13": NAMES,
+    "a name inside a header, seed 61": PITCH,
     "a name inside a header, seed 81": NAMES,
     "a numbered line from an Or below a break that ends in the air, Hypothesis": NAMES,
     "a rail chains past a page that draws it only under names, Hypothesis": NAMES,
-    "a rail that cites the first arrow of a name of three points, Hypothesis": REFERENCES,
-    "a ret= rail that only a nested block reaches before a break, Hypothesis": REFERENCES,
-    "a ret= rail that the head of its block never reaches, Hypothesis": REFERENCES,
-    "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": REFERENCES,
+    "a rail chains past a page that starts it only under a bracket, Hypothesis": NAMES,
+    "a rail that cites the first arrow of a name of three points, Hypothesis": PITCH,
+    "a ret= rail that only a nested block reaches before a break, Hypothesis": PITCH,
+    "a ret= rail that the head of its block never reaches, Hypothesis": PITCH,
+    "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": PITCH,
+    "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": COLUMNS,
     "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
     "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
     "a row too long for the sheet, seed 169": COLUMNS,
-    "a row too long for the sheet, seed 470": REFERENCES,
+    "a row too long for the sheet, seed 470": NAMES,
     "a row with no body that does not fit below the rows around it, from Hypothesis": COLUMNS,
     "a short on two poles of a breaker, Hypothesis run n3_1_3": NOT_DRAWN,
     "a short on two poles of a breaker, Hypothesis run n3_2_1": NOT_DRAWN,
-    "a supply output and screws, a nested and and or with a name, first, 3 lines": REFERENCES,
-    "a supply output and screws, a nested and and or with a name, later, 3 lines": REFERENCES,
-    "a supply output and screws, a nested and and or with a name, on the block, 3 lines": REFERENCES,
-    "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": REFERENCES,
-    "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": REFERENCES,
-    "a wire that the build names at two places, seed 361": REFERENCES,
-    "a wire that the build names at two places, seed 529": REFERENCES,
-    "a wire that the build names at two places, seed 716": REFERENCES,
-    "a wire that the build names at two places, seed 865": REFERENCES,
+    "a supply output and screws, a nested and and or with a name, first, 3 lines": PITCH,
+    "a supply output and screws, a nested and and or with a name, later, 3 lines": PITCH,
+    "a supply output and screws, a nested and and or with a name, on the block, 3 lines": PITCH,
+    "a wire that the build names at two places, seed 361": PITCH,
+    "a wire that the build names at two places, seed 529": PITCH,
+    "a wire that the build names at two places, seed 865": PITCH,
     "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": NOT_DRAWN,
-    "an Or that fits a page with no room for the motor below it, from Hypothesis": REFERENCES,
-    "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": REFERENCES,
+    "an Or that fits a page with no room for the motor below it, from Hypothesis": PITCH,
+    "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": PITCH,
     "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": NOT_DRAWN,
-    "an Or with a branch of no pins before an Or that takes its line in on no branch": REFERENCES,
-    "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": REFERENCES,
-    "an or of names after a part, seed 180": REFERENCES,
-    "an or of names after a part, seed 640": REFERENCES,
-    "rows in rows that end at one place, seed 11": REFERENCES,
+    "an Or with a branch of no pins before an Or that takes its line in on no branch": PITCH,
+    "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": PITCH,
+    "an or of names after a part, seed 640": PITCH,
+    "page case: a block from a name of the sheet before": PITCH,
+    "page case: an or of thirty switches": NOT_DRAWN,
+    "page case: blocks of 20 and 20 rows": PITCH,
+    "page case: blocks of 3 and 10 rows": NAMES,
+    "page case: eleven rows": PITCH,
+    "page case: return rows, 29 named and 10 wired": PITCH,
+    "page case: return rows, 34 named and 5 wired": PITCH,
+    "page case: sixteen rows from a fuse that a feed lands on": PITCH,
+    "page case: sixteen rows under a fuse": PITCH,
+    "page case: ten rows": PITCH,
+    "page case: thirty rows": PITCH,
+    "page case: twelve rows": PITCH,
+    "rows in rows that end at one place, seed 11": PITCH,
     "rows in rows that end at one place, seed 112": NAMES,
-    "rows in rows that end at one place, seed 412": REFERENCES,
+    "rows in rows that end at one place, seed 412": PITCH,
 }
 
 
@@ -975,26 +975,29 @@ def test_the_cut_puts_each_part_on_the_page_of_the_layout(tmp_path: Path, name: 
     assert bool(drawn.findings) == (cause == NOT_DRAWN)
     if cause == NOT_DRAWN:
         return
+    # The pages of the package print every reference and leave room for the figures.
+    whole = package(built)
+    # The layout draws the drawing, so no row and no block is taller than a sheet here.
+    assert [f for f in whole.findings if f.level == "error"] == []
     there: list[list[str]] = []
     here: list[list[str]] = []
-    columns: list[int] = []
+    columns = False
     for sheet in ladders(built):
-        found = cut_clean(built, sheet)
-        # The layout draws the drawing, so no row and no block is taller than a sheet here.
-        assert [f for f in found.findings if f.level == "error"] == []
+        grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
+        assert check_pages(grids, built, sheet) == []
         there += today(built, sheet, drawn)
-        here += mine(built, found)
-        columns += found.columns
+        here += mine(built, grids)
+        columns |= any(grid.piece[1] for grid in grids)
     if cause is None:
         assert here == there
         return
     assert here != there
     one, other = next((set(a), set(b)) for a, b in zip(there, here, strict=False) if a != b)
-    if cause == REFERENCES:
+    if cause == PITCH:
         assert one < other
     else:
         assert other < one
-        assert bool(columns) == (cause == COLUMNS)
+        assert columns == (cause == COLUMNS)
 
 
 @pytest.mark.parametrize("count", [12, 13, 14, 15, 26, 27, 28])

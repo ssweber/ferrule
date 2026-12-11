@@ -315,6 +315,11 @@ def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
     The width counts both forms, whatever `Style.border.cites` says, so
     that no place on a sheet depends on the form (decisions #180).
     """
+    return fonts.text_width(widest_text(sheets, style), "xref", style)
+
+
+def widest_text(sheets: Iterable[str], style: Style = STYLE) -> str:
+    """Return the widest reference to any zone or any line of *sheets*, in either form."""
     # The width of a text is the sum of the widths of its characters. So the widest reference
     # by zone joins the widest sheet number, zone row and zone column. The widest reference by
     # line joins the widest sheet number and line number. Only those two need measuring.
@@ -325,7 +330,7 @@ def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
     numbers = _widest_line(line(style.page_height, style), style)
     zones = [f"({s}-{r}-{c})" for s in widest_labels for r in rows for c in columns]
     lines = [f"({s}-{n})" for s in widest_labels for n in numbers]
-    return max(fonts.text_width(text, "xref", style) for text in (*zones, *lines))
+    return max((*zones, *lines), key=lambda text: fonts.text_width(text, "xref", style))
 
 
 def _widest_text(texts: list[str], style: Style) -> tuple[str, ...]:

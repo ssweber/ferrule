@@ -1,0 +1,411 @@
+"""Draw every sheet of a built project as whole pages, from the grid.
+
+`package(built)` returns each page of the project: the placed grid of its
+rows, the figures of its block devices, its cross-references and the line
+numbers that its border prints. `draw(built, page)` returns the scene of
+one page. A sheet with no rows is a page with its border and its figures.
+
+The steps:
+
+1. Compose the grid of each sheet (`ferrule.grid.sheet.composed`).
+2. Cut each grid into the pages that fit (`ferrule.grid.cut`). The measure
+   places a page with a stand-in for each reference, and it keeps the page
+   left of the figures that stand at the right edge of that page.
+3. Place the figures (`ferrule.figures.place`). It reads which pins the
+   rows of each page draw, and no place of a row.
+4. Place each page (`ferrule.grid.place`).
+5. Read the place of each part, each arrow and each terminal of a figure
+   from the placed pages, and give each reference its text
+   (`ferrule.xref`).
+
+Steps 2 and 3 depend on each other. The figures of a page take width that
+its rows cannot use, and the pins that the rows of a page draw say which
+figures stand on it. The pages also say how wide the widest reference is,
+because it prints the longest page number. So `package()` first cuts
+with no room for figures and with the numbers of the sheets, and then
+repeats steps 2 and 3. It stops when no page has figures wider than the
+cut left room for and no page number is longer than the cut counted. The
+room for the figures of a page and the width of the widest reference only
+grow from one pass to the next, so the passes end. A page can then keep
+room for figures that an earlier pass put on it and a later pass did not.
+
+Where things stand on a page:
+
+- The rows start at the top left corner of `Frame.rows`.
+- The figures stand in a column at the top of the right edge of that room.
+- The border, the zone bands, the line numbers and the title band are
+  those of `ferrule.frame.border`. A line number prints at each line that
+  a reference names.
+- `AtEnd(track)` is the band past the last column of the rows, beside a
+  track. No layer puts anything there yet.
+
+A reference names the middle of the symbol of a part, the end of the line
+at an arrow, and the terminal of a figure. A reference by line names the
+first line of a part. Under a coil, the places of a contact follow the
+order of the pages, and on one page they run from the top track down and
+then from left to right.
+
+`package()` also returns the findings of the pages: those of the cut, and
+an `earth-not-drawn` warning for each earth `.pin()` of a device whose
+symbols have no earth pin. The pages still draw.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
+
+from ferrule import figures, fonts, symbols, xref
+from ferrule.built import BuiltProject, BuiltRailRef
+from ferrule.figures import FigurePlace
+from ferrule.findings import Finding, Where, finding
+from ferrule.frame import Frame, border
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.cut import Cut, cut
+from ferrule.grid.draw import draw as draw_rows
+from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.place import Placed, place, reworded
+from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
+from ferrule.grid.sheet import composed, measure
+from ferrule.scene import Group, Item, Scene
+from ferrule.style import STYLE, Style
+
+# How many times `package()` cuts the sheets before it gives up. Each pass after the first
+# makes room for a wider figure or a longer page number, so a few passes are enough. More
+# passes than this mean a defect in `package()` and no mistake in a drawing. A finding
+# needs a line of a drawing file and a fix for it, and there is neither, so `package()`
+# raises.
+_PASSES = 12
+
+
+@dataclass(frozen=True)
+class Page:
+    """One page of a package.
+
+    `number` is the number of the page's sheet. `placed` holds the rows,
+    with every reference. `figures` holds the figures of the page's block
+    devices, each with its zones. `lines` holds the number of each line
+    of the page that a reference names (`xref.line_of`).
+    """
+
+    number: int
+    placed: Placed
+    figures: tuple[FigurePlace, ...] = ()
+    lines: frozenset[int] = frozenset()
+
+    @property
+    def label(self) -> str:
+        """The number of the page as it prints, such as "4.1"."""
+        return self.placed.grid.label
+
+    @property
+    def continued(self) -> bool:
+        """Whether the page goes on from another page of its sheet."""
+        return self.placed.grid.piece != (0, 0)
+
+
+@dataclass(frozen=True)
+class Package:
+    """Every page of a project, in order, and the findings of the pages."""
+
+    pages: tuple[Page, ...]
+    findings: tuple[Finding, ...] = ()
+
+    def page(self, label: str) -> Page:
+        """Return the page that prints the number *label*, or raise `KeyError`."""
+        for page in self.pages:
+            if page.label == label:
+                return page
+        raise KeyError(label)
+
+
+def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) -> Package:
+    """Return every page of *built*, with its rows, its figures and its references."""
+    grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
+    labels = {str(number) for number in grids}
+    taken: dict[str, float] = {}
+    for _ in range(_PASSES):
+        held = room(built, list(grids.values()), labels, style)
+        over = measure(built, upright, style, held, taken)
+        cuts = {
+            sheet.number: cut(grids[sheet.number], built, over)
+            if sheet.blocks
+            else Cut((grids[sheet.number],))
+            for sheet in built.sheets
+        }
+        drawn = _figures(built, cuts, held, style)
+        wider = {
+            label: wide
+            for label, found in drawn.items()
+            if (wide := figures.width(found, style)) > taken.get(label, 0.0)
+        }
+        longer = _labels(cuts) - labels
+        if not wider and not _wider(labels | longer, labels, style):
+            break
+        taken |= wider
+        labels |= longer
+    else:
+        raise RuntimeError(f"the pages of {built.project!r} did not settle in {_PASSES} passes")
+    placed = [
+        (number, place(grid, entries(grid, built, held, style)[0], upright, style))
+        for number, found in cuts.items()
+        for grid in found.pages
+    ]
+    pages = _refer(built, placed, drawn, held, style)
+    findings = [f for found in cuts.values() for f in found.findings]
+    findings += _earths(built, list(grids.values()), style)
+    return Package(pages, tuple(findings))
+
+
+def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
+    """Return the scene of *page*: its border, its rows and its figures."""
+    grid = page.placed.grid
+    frame = Frame(style)
+    edge = border(
+        built.project, grid.title, grid.label, page.continued, page.lines, frame.span, style
+    )
+    items: list[Item] = [Group(("border",), tuple(edge))]
+    items += draw_rows(page.placed).items
+    items += [figures.draw(figure, style) for figure in page.figures]
+    return Scene(style.page_width, style.page_height, tuple(items))
+
+
+def _labels(cuts: Mapping[int, Cut]) -> set[str]:
+    return {grid.label for found in cuts.values() for grid in found.pages}
+
+
+def _wider(labels: set[str], than: set[str], style: Style) -> bool:
+    """Say whether the widest reference to a page of *labels* is wider than the widest to a page of *than*."""
+    return xref.widest(labels, style) > xref.widest(than, style) + 1e-9
+
+
+def _pins(grid: Grid) -> list[str]:
+    """Return each pin that the rows of *grid* draw, from the top track down and then from left to right."""
+    found: list[str] = []
+    for _, glyph in _in_order(grid):
+        if glyph.kind in NAME_KINDS:
+            continue
+        for at in cells_of(glyph):
+            found += [port.pin for port in grid.cells[at].ports if port.pin is not None]
+    return found
+
+
+def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
+    """Yield each glyph of *grid* with its index, from the top track down and then from left to right."""
+    order = sorted(
+        range(len(grid.glyphs)), key=lambda i: (grid.glyphs[i].track, grid.glyphs[i].column, i)
+    )
+    for index in order:
+        yield index, grid.glyphs[index]
+
+
+def _figures(
+    built: BuiltProject, cuts: Mapping[int, Cut], held: Room, style: Style
+) -> dict[str, tuple[FigurePlace, ...]]:
+    """Return the figures of each page of *cuts*, by the number of the page as it prints."""
+    pages = [(grid.label, number) for number, found in cuts.items() for grid in found.pages]
+    pins = {grid.label: _pins(grid) for found in cuts.values() for grid in found.pages}
+    rows = Frame(style).rows
+    wide = fonts.text_width(held.widest, "xref", style)
+    drawn = figures.place(built, pages, pins, wide, (rows.x, rows.y), style)
+    for found in drawn.values():
+        # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
+        figures.board(found, style)
+    return drawn
+
+
+def _refer(
+    built: BuiltProject,
+    placed: list[tuple[int, Placed]],
+    drawn: Mapping[str, tuple[FigurePlace, ...]],
+    held: Room,
+    style: Style,
+) -> tuple[Page, ...]:
+    """Return the pages of *placed* with the text of each reference, and the figures with their zones."""
+    ids = figures.pin_ids(built)
+    # Where the pages draw each part, each pin of a block and each arrow, and where a figure
+    # draws each pin.
+    parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
+    rows: dict[tuple[str, str], list[xref.Spot]] = {}
+    ends: list[xref.End] = []
+    on_figure: dict[tuple[str, str], xref.Spot] = {}
+    for _, put in placed:
+        grid = put.grid
+        label = grid.label
+        for index, glyph in _in_order(grid):
+            box = put.glyphs[index].box
+            cx, cy = box.x + box.w / 2, box.y + box.h / 2
+            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
+                # A reference by line names the part's first line, because the middle of
+                # its box need not be on a line.
+                first = None if put.upright else put.middle(glyph.track, glyph.column)[1]
+                spot = xref.Spot(label, cx, cy, first)
+                parts.setdefault((glyph.device, glyph.part), []).append((spot, glyph.nc))
+            if glyph.kind not in NAME_KINDS:
+                for track, column in cells_of(glyph):
+                    mx, my = put.middle(track, column)
+                    spot = xref.Spot(label, mx, cy) if put.upright else xref.Spot(label, cx, my)
+                    for port in grid.cells[track, column].ports:
+                        if port.pin in ids:
+                            rows.setdefault(ids[port.pin], []).append(spot)
+            where = xref.Spot(label, *put.middle(glyph.track, glyph.column))
+            found = end(grid, index, where)
+            if found is not None:
+                ends.append(found)
+        for figure in drawn.get(label, ()):
+            for terminal in figure.terminals:
+                on_figure[figure.device, terminal.pin] = figures.spot(label, terminal)
+    # Each place that a reference names. The border numbers the lines of these places.
+    seen: set[xref.Spot] = set()
+
+    def on(key: tuple[str, str] | None) -> str:
+        if key is None or key not in on_figure:
+            return xref.NOT_DRAWN
+        return xref.cite(on_figure[key], style, seen)
+
+    def text(put: Placed, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]) -> Entry | None:
+        """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
+        grid = put.grid
+        glyph = grid.glyphs[cite.glyph]
+        at = AtSlot(cite.glyph, "refs")
+        match cite.kind:
+            case "part":
+                assert glyph.device is not None and glyph.part is not None
+                if cite.glyph not in under:
+                    key = (glyph.device, glyph.part)
+                    under[cite.glyph] = held.moves.refs(key, parts, held.named, style, seen)
+                lines = under[cite.glyph]
+                if cite.line >= len(lines):
+                    return None
+                ref = lines[cite.line]
+                return Entry("references", at, ref.text, mark=ref.contact)
+            case "figure":
+                pins = [
+                    ids[port.pin]
+                    for cell in cells_of(glyph)
+                    for port in grid.cells[cell].ports
+                    if port.pin in ids
+                ]
+                first = next((key for key in pins if key in on_figure), None)
+                return Entry("references", at, on(first), mark="figure")
+            case "arrow":
+                where = xref.Spot(grid.label, *put.middle(glyph.track, glyph.column))
+                own = end(grid, cite.glyph, where)
+                assert own is not None
+                named = 1 if own.pair is not None else xref.expected(own, held.ends)
+                said = xref.arrow_text(own, ends, named, style, seen)
+                return None if said is None else Entry("references", at, said)
+            case "output":
+                key = ids.get(cite.pin or "")
+                if key is None or key not in on_figure:
+                    return None
+                return Entry("references", at, on(key))
+
+    pages: list[tuple[int, Placed]] = []
+    for number, put in placed:
+        cites = entries(put.grid, built, held, style)[1]
+        under: dict[int, tuple[xref.XRef, ...]] = {}
+        new: dict[int, Entry] = {}
+        for index in sorted(cites):
+            cite = cites[index]
+            entry = text(put, cite, under)
+            new[index] = replace(put.entries[index], text="") if entry is None else entry
+        for glyph, lines in under.items():
+            count = sum(1 for cite in cites.values() if (cite.glyph, cite.kind) == (glyph, "part"))
+            if len(lines) > count:
+                name = put.grid.glyphs[glyph].text
+                raise AssertionError(f"{name} prints {len(lines)} references in room for {count}")
+        pages.append((number, reworded(put, new)))
+
+    def referred(figure: FigurePlace) -> FigurePlace:
+        """Return *figure* with the text of each zone and of its note."""
+        terminals = tuple(
+            replace(
+                t,
+                zone=replace(
+                    t.zone,
+                    text=xref.cite(places[0], style, seen)
+                    if (places := rows.get((figure.device, t.pin)))
+                    else xref.NOT_DRAWN,
+                ),
+            )
+            if t.zone is not None
+            else t
+            for t in figure.terminals
+        )
+        note = figure.note
+        if note is not None:
+            runs = [(run, on((figure.device, run.first))) for run in figure.rest]
+            note = replace(note, text=figures.note_text(runs))
+        return replace(figure, terminals=terminals, note=note)
+
+    shown = {label: tuple(referred(figure) for figure in found) for label, found in drawn.items()}
+    # A reference can name a place on a page before or after its own, so the lines of
+    # each page are known only when every page has its references.
+    lines: dict[str, set[int]] = {}
+    for spot in seen:
+        lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
+    return tuple(
+        Page(
+            number,
+            put,
+            shown.get(put.grid.label, ()),
+            frozenset(lines.get(put.grid.label, ())),
+        )
+        for number, put in pages
+    )
+
+
+def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Finding]:
+    """Return a warning for each earth `.pin()` of a device whose symbols have no earth pin.
+
+    The sheets draw an earth connection as a stub under a symbol of its
+    device. A device counts when a sheet draws one of its parts, none of
+    those symbols has an earth pin, and no row draws a pin of the entry.
+    """
+    earth = {rail.name for rail in built.rails if rail.earth}
+    drawn: set[str] = set()
+    shown: set[str] = set()
+    stubbed: set[str] = set()
+    for grid in grids:
+        for glyph in grid.glyphs:
+            if glyph.kind in PART_KINDS and glyph.device is not None:
+                shown.add(glyph.device)
+                if "earth" in glyph.stubs:
+                    stubbed.add(glyph.device)
+        drawn |= {port.pin for cell in grid.cells.values() for port in cell.ports if port.pin}
+    found: list[Finding] = []
+    for device in built.devices:
+        if device.drawn_as == "block" or device.tag not in shown or device.tag in stubbed:
+            continue
+        for entry in device.pinned:
+            if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
+                continue
+            if any(f"{device.tag}:{pin}" in drawn for pin in entry.pins):
+                continue
+            pins = ", ".join(entry.pins)
+            found.append(
+                finding(
+                    "earth-not-drawn",
+                    Where(entry.file, entry.line),
+                    problem=(
+                        f"no symbol of {device.tag} has an earth pin, so no sheet draws the"
+                        f" wire from {pins} to {entry.target.name}"
+                    ),
+                    hint=(
+                        f"give a part of the type of {device.tag} a symbol that has an earth"
+                        f" pin: {', '.join(_earthed(style))}. The wire list has the wire either way"
+                    ),
+                    level="warning",
+                )
+            )
+    return found
+
+
+def _earthed(style: Style) -> list[str]:
+    """Return the name of each symbol of the set of *style* that has an earth pin."""
+    return sorted(
+        name
+        for name in symbols.SYMBOLS[style.symbol_set]
+        if "earth" in symbols.stubs(name, 1, style)
+    )

@@ -326,7 +326,7 @@ class _Composer:
         names: tuple[str, ...] = ()
         for block in self.sheet.blocks:
             rails = _rail_names(block)
-            if rails is None or set(rails) != set(names) or block.ret is not None:
+            if rails is None or set(rails) != set(names):
                 shared = {}
             names = rails or ()
             start = top

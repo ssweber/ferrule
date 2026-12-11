@@ -127,6 +127,18 @@ with Sheet("S"):
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R5)
 """,
+    "a block with a ret= above a block that starts from the same rail": """from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R2.pin(Return, N1)
+with Sheet("S"):
+    with power(P, ret=N1): load(R1)
+    with power(P): load(R2)
+""",
 }
 
 _HEAD = """\

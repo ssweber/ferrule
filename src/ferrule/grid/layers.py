@@ -23,9 +23,10 @@ The layers:
 - "pins": the name of each pin, and the strip and the screw of a
   terminal.
 - "numbers": the wire number over the line into a glyph.
-- "references": the cross-references under a part. `layers()` returns
-  none, because a reference names a place on a page, and no page of the
-  grid has zones yet.
+- "references": the cross-references under a part and after a name.
+  `layers()` returns only the page that an arrow of a page cut goes on
+  to. `ferrule.grid.refs` lists every reference of a page, because a
+  reference names a place on a page of the whole package.
 - "stubs": the stub from an earth pin to an earth mark or from a Return
   pin to the name of its point, with the names of the stub's pins.
 - "links": a dashed line between two cells. `layers()` returns none.

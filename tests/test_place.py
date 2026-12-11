@@ -27,10 +27,10 @@ from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
 from ferrule.grid.nets import check
-from ferrule.grid.place import Overlap, Placed, overlaps, place
+from ferrule.grid.place import Overlap, Placed, overlaps, place, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.layout import layout
-from ferrule.scene import Group, Line, Text
+from ferrule.scene import Box, Group, Line, Text
 from ferrule.style import STYLE
 from ferrule.svg import svg
 
@@ -230,29 +230,56 @@ def test_the_shape_places_soundly_and_no_text_stands_on_a_text_or_on_ink(
 
 
 def permuted(found: Grid, seed: int) -> Grid:
-    """Return *found* with its glyphs in another order. The cells and the stubs name the same glyphs."""
+    """Return *found* with its glyphs, its cells and its stubs in another order.
+
+    The cells and the stubs name the same glyphs.
+    """
+    shuffle = random.Random(seed).shuffle
     order = list(range(len(found.glyphs)))
-    random.Random(seed).shuffle(order)
+    shuffle(order)
     new = {old: i for i, old in enumerate(order)}
-    cells = {
-        at: replace(held, glyph=None if held.glyph is None else new[held.glyph])
-        for at, held in found.cells.items()
-    }
+    places = list(found.cells)
+    shuffle(places)
+    cells = {}
+    for at in places:
+        held = found.cells[at]
+        cells[at] = replace(held, glyph=None if held.glyph is None else new[held.glyph])
+    stubs = [replace(stub, glyph=new[stub.glyph]) for stub in found.stubs]
+    shuffle(stubs)
     return replace(
         found,
         glyphs=tuple(found.glyphs[old] for old in order),
         cells=cells,
-        stubs=tuple(replace(stub, glyph=new[stub.glyph]) for stub in found.stubs),
+        stubs=tuple(stubs),
     )
 
 
 def picture(found: Placed) -> tuple:
-    """Return what a page shows, whatever the order of its glyphs and its entries."""
+    """Return what a page shows, whatever the order of its glyphs, its cells and its entries.
+
+    It holds the bands, each text, the box of each symbol, the box of the
+    shapes of each entry, such as a stub, and each line of a cell.
+    """
+
+    def rounded(box: Box) -> tuple[float, ...]:
+        return tuple(round(n, 3) for n in (box.x, box.y, box.w, box.h))
+
     bands = tuple((round(b.start, 4), round(b.end, 4)) for b in (*found.columns, *found.tracks))
     texts = sorted(
         (t.text, t.role, round(t.x, 3), round(t.y, 3)) for put in found.puts for t in put.texts
     )
-    return bands, tuple(texts), round(found.width, 3), round(found.height, 3)
+    boxes = sorted(
+        (glyph.track, glyph.column, glyph.kind, rounded(sym.box))
+        for glyph, sym in zip(found.grid.glyphs, found.glyphs, strict=True)
+    )
+    inks = sorted(
+        (found.entries[put.entry].layer, rounded(symbols.ink(list(put.shapes), found.style)))
+        for put in found.puts
+        if put.shapes
+    )
+    lines = sorted((at, rounded(box)) for box, _, at in wires(found))
+    size = (round(found.width, 3), round(found.height, 3))
+    return bands, tuple(texts), tuple(boxes), tuple(inks), tuple(lines), size
 
 
 def same_in_any_order(built: BuiltProject, upright: bool) -> None:
@@ -286,11 +313,39 @@ def test_an_upright_power_sheet_reports_each_pair_of_pin_names_that_overlap(tumb
     found = sheet_of(tumbler, 2, upright=True)
     tight = [each for each in overlaps(found) if each.tight]
     assert [(each.text.text, each.over.text) for each in tight if each.over] == [("480v-3", "H1")]
+    # The name of the pin also stands on the line of the pin beside it.
+    (wire,) = [each for each in tight if each.wire is not None]
+    assert (wire.text.text, wire.wire) == ("480v-3", (11, 11))
     assert [p.text for p in found.problems] == [
-        '"480v-3" stands on "H1": their lines are one line gap apart'
+        '"480v-3" stands on "H1": their lines are one line gap apart',
+        '"480v-3" stands on a line: their lines are one line gap apart',
     ]
     for number in (6, 8):
         assert sheet_of(tumbler, number, upright=True).problems == ()
+
+
+def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
+    """A text that the test moves onto a bare wire is an overlap that names the cell of the wire."""
+    found = sheet_of(tumbler, 6)
+    assert [each for each in overlaps(found) if each.wire is not None] == []
+    at = next(at for at, held in found.grid.cells.items() if held.glyph is None and held.sides)
+    x, y = found.middle(*at)
+    index, put = next((i, p) for i, p in enumerate(found.puts) if len(p.texts) == 1)
+    moved = replace(put, texts=(replace(put.texts[0], x=x, y=y + 1),))
+    puts = (*found.puts[:index], moved, *found.puts[index + 1 :])
+    hit = [each for each in overlaps(replace(found, puts=puts)) if each.wire is not None]
+    assert [(each.entry, each.tight) for each in hit] == [(put.entry, False)]
+    assert found.grid.cells[cast(tuple[int, int], hit[0].wire)].glyph is None
+
+
+def test_the_upright_page_with_a_number_on_a_line_reports_it() -> None:
+    """A wire number of an upright row of three lines stands on the line beside its own. No code places this number clear of the line yet."""
+    built = ferrule.build(shapes._record(SHAPES["terminals and a supply, rows of three lines"]))
+    (found,) = pages(built, True)
+    on_line = [p.text for p in found.problems if " stands on a line: " in p.text]
+    assert on_line == ['"24vdc" stands on a line: their lines are one line gap apart'] * 2
+    (level,) = pages(built, False)
+    assert [each for each in overlaps(level) if each.wire is not None] == []
 
 
 CROWDED = "one-line or after a three-line part"
