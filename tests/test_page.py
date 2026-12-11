@@ -37,7 +37,7 @@ from ferrule.grid.sheet import composed, placed
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, layout, line_span
 from ferrule.scene import Group, Item, Text
-from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
+from ferrule.style import GRID_PRESETS, IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
 from ferrule.svg import svg
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -433,8 +433,10 @@ TEXTS = {
     "level numbers": replace(STYLE, texts=Texts(upright_numbers="level")),
     "pins right": replace(STYLE, texts=Texts(upright_pins="right")),
     "split": replace(STYLE, texts=Texts(terminals="split")),
+    "grid us": GRID_PRESETS["us"],
+    "grid iec": GRID_PRESETS["iec"],
 }
-"""Each preset, and a style for each value of a text setting that the default does not have."""
+"""Each preset, each grid preset, and a style for each value of a text setting that the default does not have."""
 
 
 @pytest.mark.parametrize("name", TEXTS)

@@ -30,7 +30,7 @@ from ferrule.fonts import text_box
 from ferrule.ladder import draw_sheet
 from ferrule.layout import layout
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
-from ferrule.style import STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts
+from ferrule.style import GRID_PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -373,16 +373,19 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
 
 
 @pytest.mark.parametrize(
-    ("symbol_set", "name", "lines", "nc", "s"), params(ANY, NONE, {"0.5": 0.5, "2": 2})
+    ("symbol_set", "name", "lines", "nc", "s", "look"),
+    params(ANY, NONE, {"0.5": 0.5, "2": 2}, {"today": False, "look": True}),
 )
 def test_every_size_of_a_symbol_comes_from_the_style(
-    symbol_set: SymbolSet, name: str, lines: int, nc: bool, s: float
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool, s: float, look: bool
 ) -> None:
     # A size typed in symbols.py does not grow or shrink with the style, so the two
     # symbols differ. A size inside max() or min() can win at one scale only, so the
-    # test scales both ways.
-    found = symbols.symbol(name, lines, nc, scaled_style(styled(symbol_set), s))
-    assert same(found, scaled_symbol(symbols.symbol(name, lines, nc, styled(symbol_set)), s))
+    # test scales both ways. It runs with the style of today and with the grid preset of
+    # the look, which draws some symbols with code of its own.
+    style = looked(symbol_set) if look else styled(symbol_set)
+    found = symbols.symbol(name, lines, nc, scaled_style(style, s))
+    assert same(found, scaled_symbol(symbols.symbol(name, lines, nc, style), s))
 
 
 @pytest.mark.parametrize("s", [0.5, 2])
@@ -1262,7 +1265,6 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
 IEC = styled("iec")
 
 REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry("box")} | {
-    "fuse",
     "lamp",
     "motor",
     "valve",
@@ -1408,3 +1410,124 @@ def leaves(items: Sequence[Scene | Group | Shape], kind: str, inside: bool = Fal
         elif inside:
             found.append(item)
     return found
+
+
+# ── The look ───────────────────────────────────────────────────────────
+# The grid presets draw each symbol with the sizes of the look (decisions #184). The rules
+# below are those of the sections above that the look could break. Each runs over every
+# symbol of each set, with the grid preset of the set.
+
+
+def looked(symbol_set: SymbolSet) -> Style:
+    """Return the grid preset that draws *symbol_set*."""
+    return GRID_PRESETS["us" if symbol_set == "ansi" else "iec"]
+
+
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+def test_with_the_look_every_pin_is_on_the_grid_where_its_line_meets_the_symbol(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+) -> None:
+    style = looked(symbol_set)
+    sym = symbols.symbol(name, lines, nc, style)
+    unit = 2 * style.grid if bottom_pins(sym) else style.grid
+    assert whole_units(sym.width, unit), sym.width
+    for pin in sym.pins:
+        assert whole_units(pin.x) and whole_units(pin.y), pin
+    side = [p for p in sym.pins if p.side != "bottom"]
+    expected = [symbols.Pin("in", i, 0, i * style.line_gap, "left") for i in range(lines)]
+    if name != "motor":
+        expected += [
+            symbols.Pin("out", i, sym.width, i * style.line_gap, "right") for i in range(lines)
+        ]
+    assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
+
+
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=unreached))
+def test_with_the_look_the_ink_reaches_every_pin_and_stays_between_them(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+) -> None:
+    sym = symbols.symbol(name, lines, nc, looked(symbol_set))
+    for pin in sym.pins:
+        stub = stub_of(sym, pin) if pin.side == "bottom" else None
+        shapes = sym.shapes if stub is None else (stub.lead,)
+        assert any(touches(shape, pin.x, pin.y) for shape in shapes), pin
+    assert 0 <= sym.box.x and sym.box.x + sym.box.w <= sym.width + 1e-9, sym.box
+
+
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+) -> None:
+    """The look draws a lead in the symbol's own stroke, as the style with no look does."""
+    sym = symbols.symbol(name, lines, nc, looked(symbol_set))
+    leads = [s.lead for s in (sym.earth, sym.ret) if s is not None]
+    for shape in (*sym.shapes, *leads):
+        if isinstance(shape, Text):
+            assert shape.role == "mark", shape
+        elif shape.role == "link":
+            assert isinstance(shape, Line) and shape.x1 == shape.x2, shape
+        else:
+            assert shape.role == "symbol", shape
+
+
+def touching_with_the_look(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
+    """Say whether a variant's poles run into each other with the look.
+
+    A normally open limit switch fits with the look. A prox and a
+    temperature switch are taller than the gap between two poles.
+    """
+    return symbol_set == "ansi" and name in ("prox", "temp_switch") and lines > 1
+
+
+@pytest.mark.parametrize(
+    ("symbol_set", "name", "lines", "nc"),
+    params(lambda *v: per_line(*v) and v[2] > 1, touching_with_the_look),
+)
+def test_with_the_look_the_poles_of_a_symbol_do_not_touch(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+) -> None:
+    style = looked(symbol_set)
+    assert symbols.symbol(name, 1, nc, style).box.h < style.line_gap
+
+
+@pytest.mark.parametrize("symbol_set", SETS)
+def test_with_the_look_a_motor_keeps_six_modules_and_its_outer_leads_bend_in(
+    symbol_set: SymbolSet,
+) -> None:
+    style = looked(symbol_set)
+    assert style.look is not None
+    m = module(style.look) * style.pitch.unit
+    for lines in LINES:
+        sym = symbols.symbol("motor", lines, False, style)
+        (ring,) = [s for s in sym.shapes if isinstance(s, Circle)]
+        assert same(2 * ring.r, 6 * m)
+        leads = [s for s in sym.shapes if isinstance(s, Line | Polyline)]
+        assert len(leads) == lines
+        for lead in leads:
+            # Each lead ends on the ring, at most 60 degrees above or below its middle.
+            x, y = (lead.x2, lead.y2) if isinstance(lead, Line) else lead.points[-1]
+            assert same(math.hypot(x - ring.cx, y - ring.cy), ring.r)
+            assert abs(y - ring.cy) <= ring.r * math.sin(math.radians(60)) + 1e-9
+
+
+@pytest.mark.parametrize("symbol_set", SETS)
+def test_with_the_look_a_fuse_is_two_units_long_and_one_module_high(symbol_set: SymbolSet) -> None:
+    style = looked(symbol_set)
+    assert style.look is not None
+    m = module(style.look) * style.pitch.unit
+    sym = symbols.symbol("fuse", 1, False, style)
+    (body,) = [s for s in sym.shapes if isinstance(s, Rect)]
+    assert same((body.w, body.h), (2 * style.grid, m))
+    lines = [s for s in sym.shapes if isinstance(s, Line)]
+    level = sorted((s.x1, s.x2) for s in lines if s.y1 == s.y2)
+    if symbol_set == "ansi":
+        # A capped box: the line stops at the body, and a bar crosses it a third of a unit in
+        # from each end.
+        assert same(level, [(0, body.x), (body.x + body.w, sym.width)])
+        bars = sorted(s.x1 for s in lines if s.x1 == s.x2)
+        assert same(bars, [body.x + style.grid / 3, body.x + body.w - style.grid / 3])
+        assert len(lines) == 4
+    else:
+        # The IEC fuse is a box with the line through it.
+        assert same(level, [(0, sym.width)])
+        assert len(lines) == 1

@@ -54,7 +54,9 @@ RECORDER = {
 # count those lines. The ladder sheet draws the placements as a scene. The scene imports
 # nothing. The style reads only the scene's role names, and the SVG writer reads only the
 # scene and the style. The fonts module measures text from a data file, for the layout and
-# the ladder sheet, and the symbols module measures the text inside a symbol with it.
+# the ladder sheet, and the symbols module measures the text inside a symbol with it. The
+# principles module measures a style against the principles of its look (#184). It draws
+# symbols to measure them and reads the stems of the font.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
 # modules is listed by its dotted name, and an import of a sibling counts as "grid". The
@@ -73,6 +75,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
     "symbols": {"fonts", "scene", "style"},
+    "principles": {"fonts", "scene", "style", "symbols"},
     "boxes": {"built"},
     "rungs": {"boxes", "built"},
     "pages": {"built", "rungs"},
@@ -131,6 +134,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "fonts",
         "frame",
         "grid",
+        "principles",
         "scene",
         "style",
         "symbols",
@@ -320,6 +324,7 @@ GRID = {
         "ferrule.grid.place",
         "ferrule.grid.refs",
         "ferrule.grid.sheet",
+        "ferrule.principles",
         "ferrule.scene",
         "ferrule.style",
         "ferrule.symbols",

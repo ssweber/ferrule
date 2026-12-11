@@ -10,7 +10,18 @@ drawn on several sheets of one file.
 Each shape gets its role as its class, such as `class="line"` or
 `class="tag"`. One `<style>` block at the top of the file gives each role
 its stroke or its text size from the style. The same scene always gives the
-same text, byte for byte.
+same text, byte for byte. Every line ends and joins round, or as the look
+of the style says (`ferrule.style.Look`). With a look, a solid line in
+the role "line", such as a wire, ends as `Look.wire_cap` says.
+
+A scene of the grid asks for fitted dashes (`Scene.fit_dashes`). Then the
+writer fits the dashes of each dashed line to the length of the line, so
+that the line starts and ends on a full dash. `fitted()` returns the dash
+and the gap. The writer prints them in the line's own `style` attribute,
+which overrides the rule of the line's role. It rounds the gap to two
+decimals and then the dash up, from the printed gap, so that the last dash
+reaches the end of the line. A scene of the
+layout draws each dashed line with the dash of its pen.
 """
 
 from __future__ import annotations
@@ -35,8 +46,8 @@ def svg(scene: Scene, style: Style = STYLE) -> str:
             "viewBox": f"0 0 {_num(scene.width)} {_num(scene.height)}",
             "fill": "none",
             "stroke": "black",
-            "stroke-linecap": "round",
-            "stroke-linejoin": "round",
+            "stroke-linecap": style.look.cap if style.look else "round",
+            "stroke-linejoin": style.look.join if style.look else "round",
             "font-family": FONT,
         },
     )
@@ -55,7 +66,7 @@ def svg(scene: Scene, style: Style = STYLE) -> str:
         },
     )
     for item in scene.items:
-        _add(root, item)
+        _add(root, item, style if scene.fit_dashes else None)
     ET.indent(root, space=" ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
@@ -65,6 +76,8 @@ def _css(style: Style) -> str:
     rules = ["text{fill:black;stroke:none}", ".fill{fill:black}"]
     for role, pen in style.pens.items():
         dash = "" if pen.dash is None else f";stroke-dasharray:{_num(pen.dash)}"
+        if role == "line" and pen.dash is None and style.look is not None:
+            dash = f";stroke-linecap:{style.look.wire_cap}"
         rules.append(f".{role}{{stroke-width:{_num(pen.width)}{dash}}}")
     for role, kind in style.types.items():
         bold = ";font-weight:bold" if kind.bold else ""
@@ -72,7 +85,21 @@ def _css(style: Style) -> str:
     return "\n" + "\n".join(rules) + "\n"
 
 
-def _add(parent: ET.Element, item: Item) -> None:
+def fitted(length: float, dash: float) -> tuple[float, float]:
+    """Return the dash and the gap that fill *length* with whole dashes.
+
+    *dash* is the dash of a pen, and the pen leaves a gap as long. The
+    count of dashes is `round((length + dash) / (2 * dash))`, and at least
+    1. The gap stays *dash*. The dash stretches or shrinks so that the
+    dashes and the gaps between them fill *length* exactly. When the count
+    is 1, one dash fills the whole length.
+    """
+    count = max(1, round((length + dash) / (2 * dash)))
+    return (length - (count - 1) * dash) / count, dash
+
+
+def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
+    """Add *item* to *parent*, and fit the dashes of each dashed line to the pens of *fit* unless it is None."""
     match item:
         case Group():
             if item.href is not None:
@@ -99,7 +126,7 @@ def _add(parent: ET.Element, item: Item) -> None:
                     },
                 )
             for child in item.items:
-                _add(element, child)
+                _add(element, child, fit)
         case Line():
             attrs = {
                 "class": item.role,
@@ -108,6 +135,16 @@ def _add(parent: ET.Element, item: Item) -> None:
                 "x2": _num(item.x2),
                 "y2": _num(item.y2),
             }
+            dash = None if fit is None else fit.pens[item.role].dash
+            # The length of the line as the file prints it, so that the dashes fill that line.
+            x1, y1, x2, y2 = (float(attrs[k]) for k in ("x1", "y1", "x2", "y2"))
+            length = math.hypot(x2 - x1, y2 - y1)
+            if dash is not None and length > 0:
+                on, off = fitted(length, dash)
+                count = round((length + off) / (on + off))
+                gap = round(off, 2)
+                up = math.ceil((length - (count - 1) * gap) / count * 100 - 1e-6) / 100
+                attrs["style"] = f"stroke-dasharray:{_num(up)} {_num(gap)}"
             ET.SubElement(parent, "line", attrs)
         case Polyline():
             ET.SubElement(parent, "polyline", {"class": item.role, "points": _points(item.points)})

@@ -45,9 +45,11 @@ first line of a part. Under a coil, the places of a contact follow the
 order of the pages, and on one page they run from the top track down and
 then from left to right.
 
-`package()` also returns the findings of the pages: those of the cut, and
-an `earth-not-drawn` warning for each earth `.pin()` of a device whose
-symbols have no earth pin. The pages still draw.
+`package()` also returns the findings of the pages: those of the cut, an
+`earth-not-drawn` warning for each earth `.pin()` of a device whose
+symbols have no earth pin, and a `look-principle` warning for each
+principle of the look that a size of the style breaks
+(`ferrule.principles`). The pages still draw.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 
-from ferrule import figures, fonts, symbols, xref
+from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
@@ -154,6 +156,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     pages = _refer(built, placed, drawn, held, style)
     findings = [f for found in cuts.values() for f in found.findings]
     findings += _earths(built, list(grids.values()), style)
+    findings += _principles(built, style)
     return Package(pages, tuple(findings))
 
 
@@ -167,7 +170,7 @@ def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed).items
     items += [figures.draw(figure, style) for figure in page.figures]
-    return Scene(style.page_width, style.page_height, tuple(items))
+    return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
 
 
 def _labels(cuts: Mapping[int, Cut]) -> set[str]:
@@ -400,6 +403,23 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
                 )
             )
     return found
+
+
+def _principles(built: BuiltProject, style: Style) -> list[Finding]:
+    """Return a warning for each principle of the look that a size of *style* breaks (decisions #184)."""
+    return [
+        finding(
+            "look-principle",
+            Where(built.file or "", 0),
+            problem=f"the style breaks principle {each.principle} of the look: {each.text}",
+            hint=(
+                "set the size from the look with ferrule.style.looked(), or keep it if the"
+                " drawing needs it. The pages draw either way"
+            ),
+            level="warning",
+        )
+        for each in principles.broken(style)
+    ]
 
 
 def _earthed(style: Style) -> list[str]:
