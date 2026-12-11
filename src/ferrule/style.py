@@ -12,9 +12,9 @@ and weight. A writer reads the sizes from here.
 A `Look` holds the relations that the eight principles of docs/symbols.md
 state: the line gap in grid units, the pen as a share of it, and three text
 sizes. `looked()` returns a style whose pens, text sizes and symbol sizes
-are worked out from a look (decisions #184). `GRID_PRESETS` are the presets
-with the look, for the grid of `ferrule.grid`. The default style has no
-look, and the layout that draws the package today draws with its values.
+are worked out from a look (decisions #184). Both presets of `PRESETS` have
+the look, and `STYLE`, the style of a project that names no preset, is the
+`us` preset. A `Style()` built from the defaults of its fields has no look.
 """
 
 from __future__ import annotations
@@ -446,7 +446,9 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "thermal_half_width": (1, "U"),
     "thermal_half_height": (1, "M"),
     "thermal_step": (1 / 2, "M"),
-    "sensor_gap": (1 / 4, "M"),
+    # The diamond of a normally open IEC prox ends 3/2 modules below the line, where the ANSI
+    # diamond ends. So the pin "return" stands two units below the line in both sets.
+    "sensor_gap": (1 / 2, "M"),
     "sensor_half": (1 / 2, "M"),
     "sensor_bar_gap": (1 / 6, "M"),
     "sensor_bar_half": (1 / 4, "M"),
@@ -543,10 +545,6 @@ class Style:
 
     # Where the grid prints wire numbers, pin names and terminals.
     texts: Texts = Texts()
-
-    # Which code places the rows of a sheet: `ferrule.layout`, or the grid of
-    # `ferrule.grid.page`. Only `GRID_PRESETS` ask for the grid, and no output does.
-    placer: Literal["layout", "grid"] = "layout"
 
     # The relations that the sizes above come from, or None for sizes that no relation
     # ties. `looked()` sets it, with every size that it works out.
@@ -752,16 +750,11 @@ def looked(style: Style, look: Look = Look()) -> Style:
     )
 
 
-STYLE = Style()
-
-# The styles that ferrule ships, by name (decisions #180, #183).
+# The styles that ferrule ships, by name, each with the look of decisions #184 (#180, #183).
 PRESETS: dict[str, Style] = {
-    "us": Style(border=US),
-    "iec": Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split")),
+    "us": looked(Style(border=US)),
+    "iec": looked(Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"))),
 }
 
-# Each preset with the look of decisions #184, drawn by the grid. The layout that draws the
-# package today draws `PRESETS`, so its pages do not change.
-GRID_PRESETS: dict[str, Style] = {
-    name: looked(replace(preset, placer="grid")) for name, preset in PRESETS.items()
-}
+# The style of a project that names no preset (#180).
+STYLE = PRESETS["us"]

@@ -28,7 +28,7 @@ import ferrule
 import ferrule.grid.page
 from ferrule import figures, fonts, frame, symbols, xref
 from ferrule.built import BuiltProject, BuiltSheet
-from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtEnd, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import overlaps, place, reworded
@@ -37,7 +37,7 @@ from ferrule.grid.sheet import composed, placed
 from ferrule.ladder import draw_sheet, ladder_sheet
 from ferrule.layout import Placements, layout, line_span
 from ferrule.scene import Group, Item, Text
-from ferrule.style import GRID_PRESETS, IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
+from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
 from ferrule.svg import svg
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -61,9 +61,14 @@ def tumbler_pages(tumbler: BuiltProject) -> Package:
     return package(tumbler)
 
 
+PLAIN = Style()
+"""The style with no look, whose sizes the layout was made for."""
+
+
 @pytest.fixture(scope="module")
 def tumbler_today(tumbler: BuiltProject) -> Placements:
-    return layout(tumbler)
+    """Return the layout of Tumbler, in the style with no look that the layout was made for."""
+    return layout(tumbler, PLAIN)
 
 
 # ── What a reference names ────────────────────────────────────────────
@@ -243,7 +248,7 @@ def test_a_reference_names_what_the_layout_names_for_the_same_part(
     here, and `test_each_box_of_a_block_device_names_its_figure` checks
     them.
     """
-    today, _ = references_today(tumbler, tumbler_today)
+    today, _ = references_today(tumbler, tumbler_today, PLAIN)
     mine, _ = references_of(tumbler, tumbler_pages)
     sliced = {
         (plan.label, name) for plan in tumbler_today.sheets for s in plan.slices for name in s.names
@@ -265,7 +270,7 @@ def test_a_reference_names_what_the_layout_names_for_the_same_part(
 def test_the_text_after_an_arrow_names_the_arrows_that_the_layout_names(
     tumbler: BuiltProject, tumbler_pages: Package, tumbler_today: Placements
 ) -> None:
-    _, today = references_today(tumbler, tumbler_today)
+    _, today = references_today(tumbler, tumbler_today, PLAIN)
     _, mine = references_of(tumbler, tumbler_pages)
     assert today
     assert {key: sorted(found) for key, found in mine.items()} == {
@@ -300,7 +305,8 @@ def test_each_box_of_a_block_device_names_its_figure(
         for index, glyph in enumerate(grid.glyphs):
             if glyph.device not in blocks or glyph.kind in NAME_KINDS:
                 continue
-            count += 1
+            # A span draws several parts and names the figure of its first.
+            count += len(parts_of(glyph))
             if glyph.device in here:
                 continue
             pins = [
@@ -433,10 +439,9 @@ TEXTS = {
     "level numbers": replace(STYLE, texts=Texts(upright_numbers="level")),
     "pins right": replace(STYLE, texts=Texts(upright_pins="right")),
     "split": replace(STYLE, texts=Texts(terminals="split")),
-    "grid us": GRID_PRESETS["us"],
-    "grid iec": GRID_PRESETS["iec"],
+    "no look": Style(),
 }
-"""Each preset, each grid preset, and a style for each value of a text setting that the default does not have."""
+"""Each preset, a style for each value of a text setting that the default does not have, and the style with no look."""
 
 
 @pytest.mark.parametrize("name", TEXTS)
@@ -457,6 +462,11 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             assert [each for each in overlaps(put) if not each.tight] == []
             tight = [p for p in put.problems if p.kind == "crowded" and " stands on " in p.text]
             assert len(tight) == sum(1 for each in overlaps(put) if each.tight)
+            # Each crowded place is a warning of the package, which names the page.
+            crowded = [f for f in found.findings if f.code == "page-crowded"]
+            said = [f for f in crowded if f.problem.startswith(f"on page {page.label}, ")]
+            assert len(said) == len(put.problems)
+            assert {f.level for f in crowded} <= {"warning"}
             if not upright:
                 assert not put.problems
             numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
@@ -480,9 +490,9 @@ def test_the_border_of_a_page_is_the_border_that_the_layout_draws(
     span = frame.Frame(STYLE).span
     assert span[0] <= line_span(STYLE)[0] and span[1] == line_span(STYLE)[1]
     for page, plan in zip(tumbler_pages.pages, tumbler_today.sheets, strict=True):
-        (today,) = groups(draw_sheet(tumbler, plan).items, "border")
+        (today,) = groups(draw_sheet(tumbler, plan, PLAIN).items, "border")
         shared = frame.border(
-            tumbler.project, plan.title, plan.label, False, plan.lines, line_span(STYLE), STYLE
+            tumbler.project, plan.title, plan.label, False, plan.lines, line_span(PLAIN), PLAIN
         )
         assert tuple(shared) == today.items
         (mine,) = groups(draw(tumbler, page).items, "border")
@@ -519,18 +529,16 @@ def test_a_page_follows_the_settings_of_the_border(tumbler: BuiltProject, border
     assert [f.box for f in again.figures] == [f.box for f in page.figures]
 
 
-def test_the_setting_of_the_style_draws_a_sheet_from_the_grid(
+def test_a_ladder_sheet_is_the_page_that_the_grid_draws(
     tumbler: BuiltProject, pump: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """`Style.placer` picks the grid for `ladder_sheet()`. No preset sets it."""
-    assert STYLE.placer == "layout"
-    grid = replace(STYLE, placer="grid")
     for page in tumbler_pages.pages:
-        assert ladder_sheet(tumbler, page.number, grid) == draw(tumbler, page)
-    for sheet in pump.sheets:
-        assert groups(ladder_sheet(pump, sheet.number, grid).items, "border")
+        assert ladder_sheet(tumbler, page.number) == draw(tumbler, page)
+    iec = PRESETS["iec"]
+    for found in package(pump, iec).pages:
+        assert ladder_sheet(pump, found.number, iec) == draw(pump, found, iec)
     with pytest.raises(KeyError):
-        ladder_sheet(tumbler, 4, grid, extra=1)
+        ladder_sheet(tumbler, 4, extra=1)
 
 
 def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path) -> None:
@@ -574,14 +582,33 @@ def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path
 CROSSING = "a row too long for the sheet, seed 169"
 
 
+def _crossings(grid: Grid) -> dict[frozenset[str], int]:
+    """Return how many tracks of *grid* each set of points leaves the page on, at its arrows."""
+    crossing: dict[frozenset[str], int] = {}
+    for glyph in grid.glyphs:
+        if glyph.kind == "onward":
+            points = frozenset(
+                port.point for at in cells_of(glyph) for port in grid.cells[at].ports if port.point
+            )
+            crossing[points] = crossing.get(points, 0) + 1
+    return crossing
+
+
 def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
-    """A point crosses the cut after page 2.6 on three tracks. Each arrow names the arrow on its track."""
+    """A point crosses a cut on three tracks or more. Each arrow names the arrow on its track."""
     built = ferrule.build(shapes._record(SHAPES[CROSSING]))
     found = package(built)
+    labels = [page.label for page in found.pages]
+    first = next(
+        label
+        for label in labels
+        if max(_crossings(found.page(label).placed.grid).values(), default=0) >= 3
+    )
+    pair = (first, labels[labels.index(first) + 1])
     places: dict[str, dict[int, str]] = {}
     said: dict[str, dict[int, str]] = {}
     crossing: dict[frozenset[str], int] = {}
-    for label in ("2.6", "2.7"):
+    for label in pair:
         put = found.page(label).placed
         grid = put.grid
         refs = {
@@ -590,11 +617,11 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
             if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.text
         }
         for index, glyph in enumerate(grid.glyphs):
-            if glyph.kind in CUT_KINDS and glyph.page in ("2.6", "2.7"):
+            if glyph.kind in CUT_KINDS and glyph.page in pair:
                 spot = xref.Spot(label, *put.middle(glyph.track, glyph.column))
                 places.setdefault(label, {})[glyph.track] = xref.cite(spot)
                 said.setdefault(label, {})[glyph.track] = refs[index]
-                if label == "2.6":
+                if label == first:
                     points = frozenset(
                         port.point
                         for at in cells_of(glyph)
@@ -602,8 +629,9 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
                         if port.point
                     )
                     crossing[points] = crossing.get(points, 0) + 1
-    assert max(crossing.values()) == 3 and len(said["2.6"]) >= 3
-    assert said["2.6"] == places["2.7"] and said["2.7"] == places["2.6"]
+    second = pair[1]
+    assert max(crossing.values()) >= 3 and len(said[first]) >= 3
+    assert said[first] == places[second] and said[second] == places[first]
 
 
 # ── No reference outgrows its stand-in, and no text leaves the frame ──
@@ -796,3 +824,109 @@ def test_every_shape_is_a_package() -> None:
         assert found.pages, name
         for page in found.pages:
             assert draw(built, page).items, name
+
+
+def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltProject) -> None:
+    # Upright, the two names of the pins of the thermocouple on sheet 5 stand one line gap apart.
+    (found,) = [f for f in package(tumbler, STYLE, True).findings if f.code == "page-crowded"]
+    assert found.level == "warning"
+    assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 122)
+    assert found.problem.startswith("on page 5, ")
+
+
+@pytest.mark.parametrize("preset", sorted(PRESETS))
+@WAYS
+def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
+    tumbler: BuiltProject, preset: str, upright: bool
+) -> None:
+    """Sheet 2 holds the motors' power and, under it, the transformer's control row.
+
+    Both fit on one page, so the sheet is one page.
+    """
+    found = package(tumbler, PRESETS[preset], upright)
+    assert [page.label for page in found.pages] == [str(sheet.number) for sheet in tumbler.sheets]
+
+
+def test_pages_that_do_not_settle_draw_with_an_error(
+    tumbler: BuiltProject, tumbler_pages: Package, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first pass learns how wide the figures of Tumbler are, so one pass cannot settle it.
+    assert "pages-not-settled" not in {f.code for f in tumbler_pages.findings}
+    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
+    found = package(tumbler)
+    (error,) = [f for f in found.findings if f.level == "error"]
+    assert error.code == "pages-not-settled"
+    where = error.frames[0].where
+    assert (where.file, where.line) in {(s.file, s.line) for s in tumbler.sheets}
+    assert where.line > 0
+    assert [page.label for page in found.pages] == [page.label for page in tumbler_pages.pages]
+
+
+# The first sheet has no figure, so one pass settles its pages. The figure of PLC1 on the
+# second sheet changes them.
+SETTLES_SECOND = """from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("Relays"):
+    with power(P, ret=N1): load(R1)
+with Sheet("PLC"):
+    with power(P, ret=N1):
+        with wire(PLC1.y[1]): load(R2)
+"""
+
+
+def test_pages_that_do_not_settle_point_at_the_first_sheet_that_still_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = build_text(tmp_path, SETTLES_SECOND, "panel.py")[1]
+    assert "pages-not-settled" not in {f.code for f in package(built).findings}
+    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
+    (error,) = [f for f in package(built).findings if f.level == "error"]
+    assert error.code == "pages-not-settled"
+    first, second = built.sheets
+    where = error.frames[0].where
+    assert (where.file, where.line) == (second.file, second.line)
+    assert where.line != first.line
+
+
+def _mistakes() -> dict[str, str]:
+    """Return the drawing of each mistake that the tests of the build make, by a name.
+
+    The build reports each of them with a finding. The line-count cases
+    name fewer places than the row has lines, down to none.
+    """
+    import test_cables as cables
+    import test_feed as feed
+    import test_strips as strips
+
+    found = {f"cables, {name}": text for name, text in cables.MISTAKE_DRAWINGS.items()}
+    found |= {f"strips, {name}": text for name, text in strips.MISTAKE_TEXTS.items()}
+    found |= {f"feed, {name}": case[0] for name, case in feed.FEED_MISTAKES.items()}
+    two = "with PANEL: T1, T2 = (Strip(t, [Terminals(1)]) for t in ('T1', 'T2'))\n"
+    for item in ("()", "(T1[1],)", "(T1[1], T2[1], T1[1])"):
+        sheet = f"with power(L1, L2, L3):\n    with wire({item}): load(MTR1)"
+        found[f"line count, wire({item})"] = cables.drawing(cables.MOTOR1, sheet, two)
+    for item in ("feed(())", "feed(TB[()])"):
+        sheet = f"with power(P):\n    load(R1)\n    {item}"
+        found[f"line count, {item}"] = cables.drawing(cables.R1N, sheet, cables.BOARD)
+    return found
+
+
+MISTAKES = _mistakes()
+
+
+@pytest.mark.parametrize("name", MISTAKES)
+def test_the_package_draws_the_build_of_each_mistake(tmp_path: Path, name: str) -> None:
+    """`ferrule check` draws every build, so the pages of a build with errors must draw too."""
+    path = tmp_path / "panel.py"
+    path.write_text(MISTAKES[name], encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert built.findings, name
+    for page in package(built).pages:
+        draw(built, page)

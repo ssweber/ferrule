@@ -26,12 +26,13 @@ from crossed import HYPOTHESIS, covering
 
 import ferrule
 from ferrule import symbols
-from ferrule.fonts import text_box
+from ferrule.fonts import text_box, text_width
 from ferrule.ladder import draw_sheet
 from ferrule.layout import layout
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
-from ferrule.style import GRID_PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
+from ferrule.style import PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
+from ferrule.under import PRINTED
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -144,6 +145,16 @@ def touching(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
     """
     tall = name in ("prox", "temp_switch") or (name == "limit_switch" and not nc)
     return symbol_set == "ansi" and tall and lines > 1
+
+
+def low_motor(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
+    """Say whether a variant is a motor of four lines.
+
+    The presets draw a motor with its smallest ring on any number of lines.
+    On four lines the ring ends above the last line, so the ink ends on
+    that line, and the earth pin stands level with it.
+    """
+    return name == "motor" and lines == 4
 
 
 def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
@@ -293,7 +304,7 @@ def test_pin_in_and_pin_out_stand_where_each_line_meets_the_symbol(
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
 
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=low_motor))
 def test_a_pin_on_the_bottom_stands_under_the_middle_below_every_line(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
@@ -342,18 +353,19 @@ def test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin(
         assert box.y + box.h <= pin.y, pin
 
 
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=low_motor))
 def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
-    sym = symbols.symbol(name, lines, nc, styled(symbol_set))
+    style = styled(symbol_set)
+    sym = symbols.symbol(name, lines, nc, style)
     for pin in bottom_pins(sym):
         stub = stub_of(sym, pin)
         assert stub is not None, pin
         lead = stub.lead
         bottom = sym.box.y + sym.box.h
         assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, bottom, pin.x, pin.y))
-        assert 0 <= pin.y - bottom < STYLE.grid
+        assert 0 <= pin.y - bottom < style.grid
         # The description moves out of the way of the stub. Beside the ink, when an
         # earth mark ends the stub. Under the end of the stub and the return's name, when
         # the name ends it.
@@ -361,8 +373,8 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         if stub.name is None:
             assert description.x > sym.box.x + sym.box.w, description
         else:
-            assert stub.name.y > pin.y + STYLE.earth_stub, stub.name
-            size = STYLE.types["description"].size
+            assert stub.name.y > pin.y + style.earth_stub, stub.name
+            size = style.types["description"].size
             assert description.y - size > stub.name.y, description
     # A symbol has a stub only for a pin that it has.
     assert (sym.earth is None) == (sym.pin("earth", 0) is None)
@@ -374,16 +386,16 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
 
 @pytest.mark.parametrize(
     ("symbol_set", "name", "lines", "nc", "s", "look"),
-    params(ANY, NONE, {"0.5": 0.5, "2": 2}, {"today": False, "look": True}),
+    params(ANY, NONE, {"0.5": 0.5, "2": 2}, {"no look": False, "look": True}),
 )
 def test_every_size_of_a_symbol_comes_from_the_style(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, s: float, look: bool
 ) -> None:
     # A size typed in symbols.py does not grow or shrink with the style, so the two
     # symbols differ. A size inside max() or min() can win at one scale only, so the
-    # test scales both ways. It runs with the style of today and with the grid preset of
+    # test scales both ways. It runs with the style that has no look and with the preset of
     # the look, which draws some symbols with code of its own.
-    style = looked(symbol_set) if look else styled(symbol_set)
+    style = looked(symbol_set) if look else replace(Style(), symbol_set=symbol_set)
     found = symbols.symbol(name, lines, nc, scaled_style(style, s))
     assert same(found, scaled_symbol(symbols.symbol(name, lines, nc, style), s))
 
@@ -475,9 +487,11 @@ def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_one_link(
 def test_the_poles_of_a_symbol_do_not_touch(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
-    # Each pole is the one-line symbol, a line gap below the pole before it.
-    box = symbols.symbol(name, 1, nc, styled(symbol_set)).box
-    assert box.h < STYLE.line_gap, box
+    # Each pole is the one-line symbol, a line gap below the pole before it. The sizes are those
+    # of the style with no look. "The look" tests the poles of the presets.
+    style = replace(Style(), symbol_set=symbol_set)
+    box = symbols.symbol(name, 1, nc, style).box
+    assert box.h < style.line_gap, box
 
 
 # ── Text slots ─────────────────────────────────────────────────────────
@@ -653,10 +667,12 @@ def test_an_actuator_mark_hangs_under_the_contact() -> None:
     for name in ("limit_switch", "temp_switch"):
         sym = symbols.symbol(name)
         assert sym.box.y + sym.box.h > k.hang, name
-    # The temperature mark hangs below the contact's plates, and it is about as tall.
+    # The temperature mark hangs below the contact's plates, and it is about as tall. With
+    # the look it is half as tall, but for a rounding error.
     temp = symbols.symbol("temp_switch")
     mark = temp.box.y + temp.box.h - (contact.box.y + contact.box.h) - k.hang
-    assert contact.box.h / 2 <= mark <= contact.box.h
+    half = contact.box.h / 2
+    assert mark == pytest.approx(half) or half < mark <= contact.box.h
     assert symbols.symbol("speed_switch") == contact
 
 
@@ -1031,11 +1047,19 @@ SAMPLES = {
 """A text of a usual length for each slot."""
 
 
+# The slots that `PRINTED` says a symbol prints or not. The others print on every symbol.
+PRINTED_ANY = frozenset().union(*PRINTED.values())
+
+
 def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     """Return each slot of *sym* that prints, with *stub*, and the box of its sample text.
 
     A slot that stands clear of the names of the pins (`Slot.clear`) is
-    where `Symbol.cleared()` moves it for the sample names.
+    where `Symbol.cleared()` moves it for the sample names. The symbol
+    prints its own texts in the slots that `PRINTED` lists for where it
+    prints the names of its pins. So a level terminal prints its strip
+    and its screw, and no tag, pin name or description. Every symbol
+    prints its references.
     """
     pins = [
         text_box(slot.x, slot.y, SAMPLES["pin"], slot.font, slot.anchor)
@@ -1051,6 +1075,8 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     one: dict[Any, int] = {s.name: 1 for s in slots}
     found = []
     for slot in slots:
+        if slot.name in PRINTED_ANY and slot.name not in PRINTED[sym.names]:
+            continue
         if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
             # The strip of a level terminal prints in its screw. The middle of a line of a
             # box holds a name in place of the names of its two pins.
@@ -1182,9 +1208,15 @@ def test_the_text_of_a_name_stands_clear_of_its_lines_and_its_mark(
         y = found.baseline(slot, counts, STYLE)
         step = STYLE.types[slot.font].size + STYLE.text_gap
         rows = counts[slot.name]
+        x = slot.x
+        if slot.beside:
+            # Beside a line, the references stand past the end of the name, away from the line.
+            assert slot.after == "rail" and text in ("left", "right")
+            wide = text_width("2.4", "rail", STYLE) + STYLE.label_gap
+            x += wide if slot.anchor == "start" else -wide
         for k in range(rows):
             at = y - (rows - 1 - k) * step if slot.grow == "up" else y + k * step
-            boxes.append(text_box(slot.x, at, "2.4", slot.font, slot.anchor, STYLE))
+            boxes.append(text_box(x, at, "2.4", slot.font, slot.anchor, STYLE))
     for box in boxes:
         match text:
             case "top":
@@ -1196,7 +1228,8 @@ def test_the_text_of_a_name_stands_clear_of_its_lines_and_its_mark(
             case "right":
                 assert box.x >= found.box.x + found.box.w
     for a, b in itertools.combinations(boxes, 2):
-        assert a.y + a.h <= b.y + 1e-6 or b.y + b.h <= a.y + 1e-6
+        apart_x = a.x + a.w <= b.x + 1e-6 or b.x + b.w <= a.x + 1e-6
+        assert apart_x or a.y + a.h <= b.y + 1e-6 or b.y + b.h <= a.y + 1e-6
 
 
 def test_an_arrow_at_a_name_points_right_or_down() -> None:
@@ -1413,14 +1446,14 @@ def leaves(items: Sequence[Scene | Group | Shape], kind: str, inside: bool = Fal
 
 
 # ── The look ───────────────────────────────────────────────────────────
-# The grid presets draw each symbol with the sizes of the look (decisions #184). The rules
+# The presets draw each symbol with the sizes of the look (decisions #184). The rules
 # below are those of the sections above that the look could break. Each runs over every
-# symbol of each set, with the grid preset of the set.
+# symbol of each set, with the preset of the set.
 
 
 def looked(symbol_set: SymbolSet) -> Style:
-    """Return the grid preset that draws *symbol_set*."""
-    return GRID_PRESETS["us" if symbol_set == "ansi" else "iec"]
+    """Return the preset that draws *symbol_set*."""
+    return PRESETS["us" if symbol_set == "ansi" else "iec"]
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)

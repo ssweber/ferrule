@@ -1,0 +1,180 @@
+# The grid
+
+Every ladder sheet that ferrule writes is drawn from a grid of cells (decisions #189). This page says how the package in `src/ferrule/grid/` turns a built project into pages, and what each step promises.
+
+```python
+from pathlib import Path
+
+import ferrule
+from ferrule.grid.page import draw, package
+from ferrule.grid.text import dump
+from ferrule.style import PRESETS
+from ferrule.svg import svg
+
+built = ferrule.build(ferrule.record("examples/tumbler/tumbler.py"))
+pages = package(built, PRESETS["iec"])
+for finding in pages.findings:
+    print(finding.code, finding.problem)
+page = pages.page("8")
+Path("sheet-8.svg").write_text(svg(draw(built, page, PRESETS["iec"])), encoding="utf-8")
+print(dump(page.placed.grid))
+```
+
+`package()` draws every sheet of the project as pages and returns them with the findings of the pages. `draw()` returns the scene of one page, and `svg()` writes it. `dump()` writes the cells of a grid as text with box-drawing characters, for a person to read. `ladder_sheet(built, number)` in `ferrule.ladder` returns the same page as `draw()` for the page whose label is the sheet's number.
+
+`ferrule check` and `ferrule build` call `package()` too. They print the findings of the pages after the findings of the build. The findings of the pages are listed under [Findings](#findings).
+
+## The steps
+
+| Step | Function | Returns |
+| --- | --- | --- |
+| compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
+| check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire not drawn, a loose side or a false line |
+| cut | `grid.cut.cut(grid, built, over)` | the pages that fit, each a `Grid` |
+| layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
+| place | `grid.place.place(grid, entries, upright)` | a `Placed`: a place for each column, track and layer entry |
+| draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
+| page | `grid.page.package(built, style)`, `grid.page.draw(built, page, style)` | the pages, with the border, the figures and the references |
+
+What a page joins comes from its cells alone. [Order](#order) says what depends on the order of the rows.
+
+## Cells
+
+A track is one level line of a sheet. A column is one upright strip. Each cell that is not blank holds one token and a set of open sides, from `NESW`:
+
+| Token | What it is | Nets inside the cell |
+| --- | --- | --- |
+| `wire` | a piece of line: level `EW`, down `NS`, a corner `ES`, a tee `ESW` | one net of all open sides |
+| `hop` | a level line over an upright line | two nets: `EW` and `NS` |
+| `part` | a contact, a coil or any part with a pin on each side | two nets: the W side with its pin, the E side with its pin |
+| `screw` | a terminal, a cable core or one screw of a device | one net through the cell, with one pin |
+| `name` | where a line starts or ends at the name of a rail or a point | one net. Every name and arrow of one point on a page is one net |
+| `arrow` | where a line ends at a point that another sheet starts from | the same as a name |
+
+**The join rule.** Two cells side by side are joined when each has the side that faces the other open. `cells.groups(cell)` returns the nets inside one cell. Nothing else joins anything (decisions #185).
+
+**Four open sides is a hop.** A cell with all four sides open is always a hop, so four lines never join in one cell. A join of four lines is two tees in two cells.
+
+A cell names what it stands for in the build. Each open side of a part or a screw has a `Port` with the pin and the id of its built point. A name has the id of its point. So the check compares pins with pins and points with points. It reads no text and no SVG.
+
+A `Glyph` is what a part, a screw, a name or an arrow draws: its symbol, its texts and its cells. A part of several lines, such as a three-pole breaker, is one glyph with one cell on each of its tracks.
+
+A `Stub` draws an earth pin, or a Return pin that no row draws, as a short line under its glyph to the name of the pin's point. It is the one thing that joins and is not a cell, because a cell for it would need a track under every load. The check reads the ports of every stub with the ports of the cells.
+
+## Tracks and columns
+
+A track's kind says only which gap stands before it:
+
+- `head`: the names over the rails of a block.
+- `row`: the first line of a row, of a branch of an `Or` or of a load.
+- `line`: a further line of the same row, such as L2 under L1.
+- `block`: the first line of a block that shares the rails of the block before it.
+- `arrows` and `names`: the arrows and the names that a page cut adds.
+
+Columns come in groups. A group is some lanes and then one column for symbols, and a sheet has as many lanes in a group as its widest row has lines. An upright line runs only in a lane, and a symbol stands only in a symbol column. So an upright line never runs through a symbol.
+
+A column is shared by the whole sheet (decisions #187). Two parts in the same column of two rows stand one over the other, such as C1 and OL1 on sheet 2 of Tumbler. A column that nothing uses takes no width.
+
+## Compose
+
+`compose.grid(built, sheet)` reads the header of each row as series-parallel boxes from `ferrule.boxes`, and gives each box a rectangle of cells:
+
+- A part takes one cell on each of its lines, in a symbol column.
+- The items of a header, or of an `And`, stand side by side.
+- The branches of an `Or` stand one under the other. Lanes left of them split each line, and lanes right of them join each line. Line 1 splits in the rightmost lane and joins in the leftmost, so the lines nest (decisions #147).
+- Every load, sense, feed and arrow stands in one column, the column where the rows end.
+
+The composer does not write wire cells. It asks the pen (`grid.pen.Pen`) for level and upright lines, and the pen works out each wire cell from the sides that lines leave it on. The result does not depend on the order of the calls. A line through a glyph, or two points in one cell, is a `Problem` of the grid, and the check reports it.
+
+The composer draws a line between two places only when the build has both on one point. So a part that the build did not wire gets no line. When the composer decides wrong, the check reports it in the tests.
+
+**A pin that several lines start at.** A header draws each pin that it names. A line that starts at such a pin runs from the pin's cell. The topmost line that starts at any other screw draws the screw, and a lower line runs from that cell. Several parts of a block device can take a line in at one pin, such as the outputs of a PLC at V1. The build says which wire each row brings into the pin (`BuiltPinAt.wire`). The topmost row that brings a wire in draws the pin and the line into it. A lower row that brings in the same wire draws neither. A row that brings in another wire, such as one from a terminal, draws its own. So the sheet draws each wire into the pin once, and the composer decides it before the cut (decisions #189, #190). The port of the pin names the wire (`Port.wire`), and the tests read it.
+
+**Spans.** The parts of a block device on rows that follow each other on a page are one box, a span (decisions #190). A part is a head when its row starts from it, and an end when its row ends at it. A run of heads, or of ends, in one column becomes one glyph with a line on each track. `Glyph.parts` names the part of each line. A part in the middle of a row, a part on a track that reaches the device twice, and a part that prints references of its own or hangs a stub join no span. The composer never moves a part to line up a run. The tracks of a span keep the heights of their rows, and the placer draws the box over them (`symbols.spread`). The tag stands once above the box and the reference to the figure once below it. The cut can end a page between the rows of a span. It then splits the span (`cut.split()`), so that each page has its own span, or a part when one is left, with the tag above it and the reference below it. A span on a later page draws no line into a shared pin unless one of its rows is the topmost that brings a wire into the pin.
+
+**The arrows of a named row.** A row that a block outside it starts from ends at arrows. When the row has one line and nothing else ends there, its arrow stands on the row's own line. A row of several lines gets a track of its own under the row for each arrow (decisions #188).
+
+## The check
+
+`nets.check(grid, built, sheet)` reads the nets of the cells and compares them with the wires of the build:
+
+- **short**: one net holds two points.
+- **undrawn**: no net holds both ends of a wire.
+- **loose**: an open side faces nothing.
+- **false**: a stretch of line joins ports that the build has no wire, link or unwired point for.
+- **join**: a wire cell has four open sides.
+- **continued**: the arrow or the name at a cut stands for another point than its line, or names a page that has no other end of the line.
+
+The check also reports each `Problem` of the grid.
+
+`nets.check_pages(pages, built, sheet)` checks the pages of one sheet as one, joined by the names and arrows that a cut adds. The tests run the check on every sheet of Tumbler and of the pump, on the drawings of `tests/test_shapes.py`, and on Tumbler with each wire cell taken away and each closed side opened.
+
+The tests check the drawing in three parts (decisions #186):
+
+1. The check above, on the grid, joined by pin and by point id.
+2. A test per cell for `draw`, in `tests/test_place.py`: the lines of each token and each set of open sides reach the middle of each open side, and the lead of a part or a screw reaches its pin.
+3. One check of the geometry of the SVG, on Tumbler (`tests/test_geometry.py`). It joins the lines that each page draws by where they touch, and it asks that the pins on each set of joined lines are the pins on one net of the grid.
+
+## The cut
+
+`cut.cut(grid, built, over)` cuts the grid of a sheet into the pages that fit. A sheet that fits is one page. A cut runs between two tracks or between two columns. A cut between two tracks falls where a block, a row, a load, a sense or a feed starts, and never between the lines of a part or the branches of an `Or`.
+
+Where a line goes through a cut, the page before gets an arrow and the page after gets a name. Both stand for the line's point, and each names the page of the other. The first page keeps the sheet's number, and the others print as 4.1, 4.2 and so on (decisions #156).
+
+The cut takes no line away and moves none. It adds the arrows and the names where a line goes through it, and it splits each span that it runs through. `cut.split()` says how a glyph splits, and it returns pieces of that glyph only.
+
+A sheet with power rows and control rows that fit on one page is one page. A row whose header alone is taller than a page cannot be cut, and the cut reports `row-not-drawn`. A block whose sources and first load are taller than a page is `block-too-tall`. The page still draws the rest.
+
+## Layers and anchors
+
+A page is the grid plus layers. A layer item is some content and an anchor that the grid, a glyph or the page names. The item never states x or y, so one item serves a level page and an upright one.
+
+| Layer | Items | Anchor |
+| --- | --- | --- |
+| labels | tag, description, rating | a slot of the glyph's symbol |
+| pins | pin names, the strip and screw of a terminal | a slot of the symbol |
+| numbers | wire numbers | the lead into a glyph |
+| references | the reference of a contact, the list under a coil | the `refs` slot of the symbol |
+| stubs | an earth mark, a return stub | the stub of the glyph |
+
+Every symbol comes through `grid.symbol.symbol(glyph, style, upright)`. No other module of the grid calls `ferrule.symbols` for a symbol, and a test checks that.
+
+## Place
+
+`place.place(grid, entries, upright)` gives each column, track and layer entry a place. It sizes the bands that text runs along first. Each text then wraps to the room of its glyph, and the other bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
+
+## Draw
+
+`draw.draw(placed, built)` returns the shapes of each cell, then those of each layer entry. A line of a cell runs from the middle of each open side to what the cell holds. So two cells that are joined in the grid are joined on the page.
+
+The shapes sit in groups that carry ids from the built project, so a live view can find them (decisions #136). A part, a terminal and a cable core each have a group. A wire's group holds its lines, and it sits in the group of its point. `grid.owners` says which wire draws each line, from the cells alone:
+
+- A wire of the build takes the shortest run of line cells from a port of one of its ends to a port of the other.
+- A cell that several runs take belongs to the wire with the shortest run, and to the one with the smallest id of those.
+
+With the look of decisions #184, a solid wire ends square. A free end of a wire, one that touches no other line, symbol or mark, stops half a pen short of its place, so the square cap ends where the line was placed (`grid.ends.free_ends`).
+
+## The page
+
+`page.package(built, style)` composes each sheet once, cuts it, places the figures of its block devices at the top of the right edge, places each page and works out the cross-references from the placed pages. The border, the zones, the line numbers and the title band come from `ferrule.frame`. The presets `us` and `iec` of `ferrule.style.PRESETS` both have the look.
+
+## Findings
+
+`package()` returns these findings with the pages. `ferrule check` and `ferrule build` print them.
+
+| Code | Level | When |
+| --- | --- | --- |
+| `row-not-drawn` | error | A row's header alone is taller than a page. |
+| `block-too-tall` | error | A block's sources and first load are taller than a page. |
+| `pages-not-settled` | error | The sheets are cut again while a figure needs more room or a page number gets longer, and that did not settle in 12 passes. The package draws the pages of the last pass. The error points at the first sheet whose pages the last pass still changed. This is a bug in ferrule. |
+| `page-crowded` | warning | A text stands on another text or a line, and the page has no room to move it. |
+| `earth-not-drawn` | warning | An earth `.pin()` of a device whose symbols have no earth pin. |
+| `look-principle` | warning | A size of the style breaks a principle of the look. |
+
+## Order
+
+The rows of a sheet stand in the order of the file, so the place of each glyph follows that order. What a page connects does not. `tests/test_grid.py` composes each shape of `tests/test_shapes.py` that names no point with `as`, once with its blocks in the order of the file and once in reverse. It asks that both grids draw the same glyphs and join the same pins. AGENTS.md lists, under "Two passes", the results that may depend on order. Four of them are about pages: the page that a row lands on (#156), the page of the figure of a block's group that no `show=` lists, the place of each figure on its page, and the row that a terminal's zone cites (#158). Three are about the grid: the row that draws each wire into a pin of a block device that several rows share, the wire that owns a line that several runs share (the shortest run, #189), and the rows that join a span (#190).
+
+## `ferrule.layout`
+
+The code that drew each sheet before decisions #189 is still in `layout.py`, `rungs.py`, `pages.py` and `ladder.draw_sheet`. No output calls it. Its tests still run, and a later change deletes it.

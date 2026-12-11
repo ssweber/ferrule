@@ -596,6 +596,22 @@ def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
 
+def test_check_and_build_print_the_findings_of_the_pages(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from test_page import EARTH
+
+    path = tmp_path / "panel.py"
+    path.write_text(EARTH, encoding="utf-8")
+    for command in ("check", "build"):
+        assert main([command, "--concise", str(path)]) == 0
+        out = capsys.readouterr().out
+        # The page draws no symbol with an earth pin for HTR1, which the build alone does not know.
+        assert "warning[earth-not-drawn]" in out, command
+        assert main([command, "--strict", "--concise", str(path)]) == 1
+        capsys.readouterr()
+
+
 def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
     (tmp_path / "sheet2.py").write_text(
         'from panel_head import *\nwith Sheet("S"):\n    with power(DC_24V): load(R1)\n',

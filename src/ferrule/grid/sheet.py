@@ -9,15 +9,14 @@ of a page, for `ferrule.grid.cut`.
 `ferrule.grid.page` draws whole pages from the same steps, with the
 border, the figures and the cross-references.
 
-No output of ferrule calls this yet. `ferrule.ladder` draws every sheet
-that ferrule writes.
+The outputs of ferrule draw whole pages with `ferrule.grid.page`.
+`placed()` and `scene()` draw one sheet with no border and no cut.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ferrule import symbols
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.frame import Frame
 from ferrule.grid.cells import Grid
@@ -27,6 +26,7 @@ from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, place
 from ferrule.grid.refs import Room, entries
+from ferrule.grid.symbol import boxed, stubs
 from ferrule.scene import Scene
 from ferrule.style import STYLE, Style
 
@@ -35,19 +35,29 @@ from ferrule.style import STYLE, Style
 _SLACK = 0.01
 
 
-def composed(built: BuiltProject, sheet: BuiltSheet, style: Style = STYLE) -> Grid:
+def composed(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    style: Style = STYLE,
+) -> Grid:
     """Return the grid of *sheet* that the placement of *style* takes.
 
     A stub hangs under a glyph only when the symbol that *style* draws
-    for it has a pin for the stub.
+    for it has a pin for the stub. Only a part that *style* draws as a box
+    joins a span.
     """
-    return grid(built, sheet, lambda name, lines: symbols.stubs(name, lines, style))
+    return grid(
+        built,
+        sheet,
+        lambda name, lines: stubs(name, lines, style),
+        lambda name: boxed(name, style),
+    )
 
 
 def placed(
     built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
 ) -> Placed:
-    """Return the placed grid of *sheet*, with its labels, pins, numbers and stubs."""
+    """Return the placed grid of *sheet* as one page, with its labels, pins, numbers and stubs."""
     found = composed(built, sheet, style)
     return place(found, layers(found, built, style), upright, style)
 
@@ -91,4 +101,4 @@ def scene(
     built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
 ) -> Scene:
     """Return the scene of *sheet*, drawn from its grid."""
-    return draw(placed(built, sheet, upright, style))
+    return draw(placed(built, sheet, upright, style), built)

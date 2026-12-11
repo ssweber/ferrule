@@ -1,9 +1,15 @@
 """Draw one ladder sheet of a built project as a scene.
 
-`ladder_sheet(built, number)` lays out the package with `layout.layout()`,
-then draws the placements of sheet *number*: the border and title band,
-each piece of wire, each mark and label, and each part's symbol with its
-tag, pin names, rating and description.
+`ladder_sheet(built, number)` draws page *number* of the package that
+`ferrule.grid.page` draws from the grid of each sheet: the border and
+title band, the rows and the figures of the page. It keeps the package of
+the last project and style that it drew, so the pages of one project come
+from one package.
+
+`draw_sheet(built, plan)` draws a sheet that `ferrule.layout` placed. No
+output of ferrule calls `ferrule.layout` or `draw_sheet`. Both stay until
+a later change deletes them, and the tests of the layout still read them.
+The rest of this text describes the scene of `draw_sheet`.
 
 Every drawn part, terminal, wire and point is one group, with what it
 draws in the built project as `data` (decisions #136):
@@ -36,9 +42,10 @@ the data `device` (decisions #158).
 
 from __future__ import annotations
 
+import weakref
 from itertools import pairwise
 
-from ferrule import figures, fonts, frame, pages, symbols
+from ferrule import figures, fonts, frame, symbols
 from ferrule.built import BuiltPoint, BuiltProject
 from ferrule.grid import page
 from ferrule.layout import (
@@ -49,7 +56,6 @@ from ferrule.layout import (
     SlicePlace,
     WirePlace,
     evenly_spaced,
-    layout,
     line_span,
     ref_lines,
     slice_of,
@@ -76,20 +82,36 @@ _Key = tuple[str, str | None, int]
 
 
 def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: int = 0) -> Scene:
-    """Return the scene of sheet *number* of *built*: its border, its zone grid and its rows.
+    """Return the scene of sheet *number* of *built*: its border, its rows and its figures.
 
     *extra* picks an extra page that the sheet's rows go on to: 1 for
-    sheet 4.1 (decisions #156). Raise KeyError when *built* has no such
-    sheet. With `Style.placer` "grid", the scene is the page of
-    `ferrule.grid.page` that prints the same number.
+    sheet 4.1 (decisions #156). The scene is the page of
+    `ferrule.grid.page` that prints that number. Raise KeyError when
+    *built* has no such page.
     """
-    if style.placer == "grid":
-        return page.draw(built, page.package(built, style).page(pages.label(number, extra)), style)
-    return draw_sheet(built, layout(built, style).sheet(number, extra), style)
+    label = f"{number}.{extra}" if extra else str(number)
+    return page.draw(built, _package(built, style).page(label), style)
+
+
+_last: list[tuple[weakref.ref[BuiltProject], Style, page.Package]] = []
+"""The package that `ladder_sheet()` drew last, with its project and style."""
+
+
+def _package(built: BuiltProject, style: Style) -> page.Package:
+    """Return the package of *built* in *style*, drawn once for the last pair asked for."""
+    for project, kept, found in _last:
+        if project() is built and kept == style:
+            return found
+    found = page.package(built, style)
+    _last[:] = [(weakref.ref(built), style, found)]
+    return found
 
 
 def draw_sheet(built: BuiltProject, plan: SheetPlan, style: Style = STYLE) -> Scene:
-    """Return the scene of the sheet that *plan* places, from the project *built*."""
+    """Return the scene of the sheet that *plan* places, from the project *built*.
+
+    *plan* comes from `ferrule.layout`, which no output calls.
+    """
     return _Draw(built, plan, style).scene()
 
 

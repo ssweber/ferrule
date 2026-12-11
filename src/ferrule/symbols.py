@@ -151,6 +151,12 @@ class Slot:
     as much. `y` is where the slot stands when the other slot prints no
     line.
 
+    A slot `beside` the slot that it follows stands on the first baseline
+    of that slot instead, `Style.label_gap` past the end of its widest
+    line, on the side away from the anchor. The name of a point prints
+    its references so, such as "CALL_HEAT 15 (8-06)", when it is an
+    arrow or an end of a page cut, beside its line.
+
     `into` names the slot that prints
     this slot's text joined to its own, or None. A terminal can print its
     strip and its screw as one text, such as "TB4-1". A slot with `into`
@@ -174,6 +180,7 @@ class Slot:
     after: SlotName | None = None
     into: SlotName | None = None
     clear: SlotName | None = None
+    beside: bool = False
 
     @property
     def font(self) -> Font:
@@ -195,7 +202,7 @@ class Stub:
 
     `description` and `refs` are the slots that the description and the
     references move to. On a level path, an earth stub puts the description
-    beside the symbol and the references under the earth mark. A return
+    beside the symbol and the references under the description. A return
     stub puts both under the name of the return. On an upright path, they
     stay in the stack left of the symbol.
 
@@ -334,10 +341,13 @@ class Symbol:
         The slots above *slot* are the ones that its `after` names, in turn.
         A slot that *lines* leaves out prints no line. A slot that grows up
         stands over the slot that its `after` names, and each line of that
-        slot moves it up.
+        slot moves it up. A slot `beside` the slot that it follows has the
+        first baseline of that slot when that slot prints a line.
         """
-        y = slot.y
         named = {each.name: each for each in self.slots}
+        if slot.beside and slot.after is not None and lines.get(slot.after, 0):
+            return self.baseline(named[slot.after], lines, style)
+        y = slot.y
         found = slot
         way = -1 if slot.grow == "up" else 1
         while found.after is not None:
@@ -389,6 +399,30 @@ def symbol(
         style = replace(style, texts=texts)
     found = entry(name, style.symbol_set)
     level = found.draw(max(lines, 1), nc and found.nc, style)
+    return _upright(level, style) if upright else level
+
+
+@cache
+def spread(
+    name: str,
+    ys: tuple[float, ...],
+    style: Style = STYLE,
+    upright: bool = False,
+    texts: Texts = STYLE.texts,
+) -> Symbol:
+    """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
+
+    That is the box of a span, whose lines are rows of their own heights
+    (decisions #190). *ys* holds how far each line stands below the first,
+    or right of it on an upright path. Raise `LookupError` when the set
+    draws *name* as anything but its box.
+    """
+    if style.texts != texts:
+        style = replace(style, texts=texts)
+    if entry(name, style.symbol_set).draw is not entry("box", style.symbol_set).draw:
+        raise LookupError(f"the symbol set draws {name!r} as no box, so it spans no rows")
+    w = _snap(style.sizes.width, style)
+    level = _finish(_rect(list(ys), w, style), w, _pins(len(ys), w, style, ys=ys), style, "inside")
     return _upright(level, style) if upright else level
 
 
@@ -556,6 +590,7 @@ def name_mark(
     offsets: tuple[tuple[float, float], ...] = ((0.0, 0.0),),
     mark: Mark = "name",
     style: Style = STYLE,
+    cut: bool = False,
 ) -> Symbol:
     """Return what the grid draws at a name: an arrow or a terminal on each line, a bracket, and the slots of the text.
 
@@ -567,7 +602,13 @@ def name_mark(
     Slot "rail" holds the name and slot "refs" its references. They stand
     on the side that `_name_side()` picks, clear of every line. The
     references follow the name. Over a line, the name stands over the
-    references, so that it grows away from the line.
+    references, so that it grows away from the line. Beside a line, the
+    references of an arrow stand beside its name, on the side away from
+    the line, such as "CALL_HEAT 15 (8-06)". So do the references of the
+    name where a line comes from another page, which *cut* says. So each
+    end of a page cut of three lines, one pole pitch apart, keeps its
+    reference by its name. The references of any other name stand under
+    it.
 
     A name of several lines has a bracket between its lines and its
     text, when the lines stand side by side along the text's side. With
@@ -667,7 +708,7 @@ def name_mark(
             anchor: Anchor = "end" if side == "left" else "start"
             slots = [
                 Slot("rail", x, cy + rail / 3, anchor),
-                Slot("refs", x, cy + rail / 3 + style.text_gap + xref, anchor, after="rail"),
+                Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=mark == "arrow" or cut),
             ]
     pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
@@ -752,12 +793,15 @@ def _ys(lines: int, style: Style) -> list[float]:
     return [i * style.line_gap for i in range(lines)]
 
 
-def _pins(lines: int, w: float, style: Style, out: bool = True) -> list[Pin]:
+def _pins(
+    lines: int, w: float, style: Style, out: bool = True, ys: Sequence[float] | None = None
+) -> list[Pin]:
     """Return pin "in" on the left of each line and pin "out" on the right.
 
     *out* is False for a symbol with no pin on its right, such as a motor.
+    *ys* holds the y of each line, which are one line gap apart without it.
     """
-    ys = _ys(lines, style)
+    ys = _ys(lines, style) if ys is None else ys
     pins = [Pin("in", i, 0, y, "left") for i, y in enumerate(ys)]
     if out:
         pins += [Pin("out", i, w, y, "right") for i, y in enumerate(ys)]
@@ -1137,10 +1181,10 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
         earth = Pin("earth", 0, c, _snap(cy + r, style), "bottom")
         size = style.types["description"].size
         beside = Slot("description", c + r + style.label_gap, cy + size / 3, "start")
-        # The references go under the earth mark at the end of the stub.
-        mark = earth.y + style.earth_stub + style.earth_extent[0]
-        under = Slot("refs", c, mark + style.text_gap + style.types["xref"].size, "middle")
-        stub = Stub(Line(c, cy + r, c, earth.y), beside, under, None, *_stub_slots(earth, style))
+        # The references stack under the description beside the ring. The earth mark at the
+        # end of the stub prints none of them, so none stands under it (principle 7).
+        refs = Slot("refs", beside.x, beside.y, "start", after="description")
+        stub = Stub(Line(c, cy + r, c, earth.y), beside, refs, None, *_stub_slots(earth, style))
         return replace(found, pins=(*found.pins, earth), earth=stub)
 
     return draw

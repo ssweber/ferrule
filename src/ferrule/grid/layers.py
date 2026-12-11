@@ -45,6 +45,7 @@ from ferrule import symbols
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.screws import Screws
+from ferrule.grid.symbol import symbol
 from ferrule.style import Style
 from ferrule.under import PRINTED, Under
 
@@ -166,7 +167,7 @@ def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
     rating and its description when the symbol prints a description.
     """
     assert glyph.symbol is not None
-    names = symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, texts=style.texts).names
+    names = symbol(glyph, style).names
     if "screw" in PRINTED[names]:
         screws = ", ".join(w for w, _ in glyph.pins if w)
         return [
@@ -180,6 +181,9 @@ def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
     found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
     for line, (first, last) in enumerate(glyph.pins):
         if first is None:
+            # The line of a span under a pin that a line above draws names only its own pin.
+            if last is not None:
+                found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
             continue
         if box and last in (None, first):
             found.append(Entry("pins", AtSlot(index, "pin", None, line), first))

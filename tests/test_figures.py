@@ -27,13 +27,14 @@ from ferrule.figures import FigurePlace, TerminalPlace, board, spot
 from ferrule.ladder import draw_sheet
 from ferrule.layout import Placements, layout
 from ferrule.scene import Circle, Group, Rect, Text
-from ferrule.style import IEC, STYLE
+from ferrule.style import IEC, STYLE, Style
 from ferrule.xref import NOT_DRAWN, cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
 
 # These tests read references by zone, so they lay out and draw with the border of the iec preset.
-ZONES = replace(STYLE, border=IEC)
+ZONES = Style(border=IEC)
+"""The border of the iec preset, with no look: the sizes that the layout was made for."""
 
 
 @pytest.fixture(scope="module")
@@ -407,7 +408,7 @@ def test_the_sheet_draws_a_figure_as_one_group_with_a_line_beside_its_pages_term
         assert (circle.cx, circle.cy) == (terminal.x, terminal.y)
     # The oracle reads the same figure from the shapes alone.
     (plan,) = [plan for plan in placements.sheets if plan.label == "2"]
-    (drawn,) = oracle.drawn_figures(draw_sheet(built, plan, ZONES))
+    (drawn,) = oracle.drawn_figures(draw_sheet(built, plan, ZONES), ZONES)
     assert [pin.pin for pin in drawn.pins] == [f"PWS1:{t.pin}" for t in found.terminals]
     # The second line stands inside the west face, beside L1, L2 and L3, which sheet 2 draws.
     assert [pin.pin for pin in drawn.pins if pin.here] == ["PWS1:L1", "PWS1:L2", "PWS1:L3"]

@@ -22,9 +22,11 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "short": a net that holds pins or names of two points.
 - "undrawn": something that the sheet asks for and the page does not
   draw. The rules below say what a sheet asks for.
-- "loose": an open side with no open side facing it.
+- "loose": an open side with no open side facing it, or an open side
+  that no net of its cell joins, such as a line into a part from above.
 - "false": a stretch of line that the build has no wire for. A stretch
-  is the wire cells that are joined with no pin between them.
+  is the wire cells that are joined with no pin between them. A W port
+  whose wire the build does not bring into its pin is "false" too.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a hop, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
@@ -38,6 +40,12 @@ A sheet asks its pages for each of these:
   the first terminal of a bank.
 - A glyph with a cell for each part that a header or an end names. A part
   that the sheet names twice needs two glyphs.
+- For each wire that the build brings into the first pin of a line of
+  such a part, a W port of that pin whose `Port.wire` is that wire. No
+  W port of the pin names another wire. A W port of the pin names no
+  wire only when the build brings none in. The composer draws a wire
+  into a shared pin of a block device once on the sheet. The other
+  lines into that pin have no W port.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it.
@@ -141,7 +149,18 @@ from ferrule.built import (
     BuiltWire,
     odd_returns,
 )
-from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Cell, Grid, Port, Side, groups
+from ferrule.grid.cells import (
+    BACK,
+    CUT_KINDS,
+    SIDES,
+    STEP,
+    Cell,
+    Grid,
+    Port,
+    Side,
+    groups,
+    parts_of,
+)
 
 # The kinds of glyph that draw a part reference of a header or of an end.
 _ROWS = ("part", "terminal", "core", "end")
@@ -410,6 +429,20 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
     }
     found += [Fault("undrawn", f"the arrow of {point}") for point in sorted(asked.away - arrows)]
+    carried = {(p.pin, p.wire) for _, _, cell in every if (p := cell.w) is not None}
+    for pin, wires in sorted(asked.into.items()):
+        found += [
+            Fault("undrawn", f"{w} into {pin}") for w in sorted(wires) if (pin, w) not in carried
+        ]
+    for k, at, cell in every:
+        port = cell.w
+        if port is None or port.pin not in asked.into:
+            continue
+        wires = asked.into[port.pin]
+        if port.wire in wires or (port.wire is None and not wires):
+            continue
+        text = f"{port.wire or 'no wire'} into {port.pin}"
+        found.append(Fault("false", text, at, pages[k].label))
     of = {node: net for net in whole for node in net.nodes}
     # The cells right of the loads that draw the pin after the last contact of an odd return,
     # by the pin: those whose net has a name of the pin's point, and the others.
@@ -467,6 +500,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             for side in SIDES:
                 if side in group and _facing(page, track, column, side) is None:
                     found.append(Fault("loose", f"side {side}", (track, column), page.label))
+        for side in set(cell.sides).difference(*groups(cell)):
+            text = f"side {side}, which no net of the cell joins"
+            found.append(Fault("loose", text, (track, column), page.label))
         if cell.token == "wire" and len(cell.sides) < 2:
             text = "a line that ends in the air"
             found.append(Fault("loose", text, (track, column), page.label))
@@ -592,8 +628,9 @@ def _placed(grid: Grid) -> dict[tuple[str, str | None], int]:
     found: dict[tuple[str, str | None], int] = {}
     for index, glyph in enumerate(grid.glyphs):
         if index in drawn and glyph.kind in _ROWS and glyph.device is not None:
-            key = (glyph.device, glyph.part)
-            found[key] = found.get(key, 0) + 1
+            for _, part in parts_of(glyph):
+                key = (glyph.device, part)
+                found[key] = found.get(key, 0) + 1
     return found
 
 
@@ -618,7 +655,9 @@ class _Asked:
     the sheet ends on. `hung` holds the first pin of each line that the
     body of a block of the sheet starts with, when the pin is on the point
     that the block starts that line from. Its value is those points, and
-    the pins that the block starts from on them.
+    the pins that the block starts from on them. `into` holds each wire
+    that the build brings into the first pin of a line that a header or
+    an end names, by the pin.
     """
 
     named: set[str] = field(default_factory=set)
@@ -631,6 +670,7 @@ class _Asked:
     away: set[str] = field(default_factory=set)
     screws: set[str] = field(default_factory=set)
     hung: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
+    into: dict[str, set[str]] = field(default_factory=dict)
 
 
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
@@ -750,6 +790,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
                 found.named.update(pin.pin for pin in (line[:1] if strip else (line[0], line[-1])))
+                wires = found.into.setdefault(line[0].pin, set())
+                wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
             for each in item.body:
                 walk(each)
