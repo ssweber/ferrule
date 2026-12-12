@@ -631,11 +631,15 @@ def _through(
     The point and the wires of the line are those of the leg on that side
     of the cell before the cut. The text is the name of the point's rail,
     or else the point's wire number, or else its id. A line of no point
-    prints "?". *built* can be None when the caller reads no text.
+    prints the first pin of the wires that it carries, as it did when the
+    cut read the nets, and "?" when it carries none. *built* can be None
+    when the caller reads no text.
     """
     names: dict[str, str] = {}
+    ends: dict[str, tuple[str, ...]] = {}
     if built is not None:
         names = {p.id: (p.rails[0] if p.rails else p.name) or p.id for p in built.points}
+        ends = {w.id: (w.start, w.end) for w in built.wires}
     found: list[_Through] = []
     for (track, column), cell in sorted(grid.cells.items()):
         sides: list[Side] = []
@@ -652,7 +656,8 @@ def _through(
                 leg = cell.leg(side)
                 point = leg.point if leg is not None else None
                 wires = leg.wires if leg is not None else ()
-                text = names.get(point, point) if point is not None else "?"
+                pins = sorted(pin for wire in wires for pin in ends.get(wire, ()))
+                text = names.get(point, point) if point is not None else min(pins, default="?")
                 found.append(_Through(track, column, side, point, wires, text))
     return found
 
