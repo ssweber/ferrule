@@ -834,10 +834,10 @@ def check_grid(text: str) -> None:
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels
             assert drawn_twice(grids, built) == [], labels
+            whole = composed(built, sheet, STYLE)
             for each in grids:
                 assert span_faults(each) == [], each.label
-                assert leg_faults(each, built) == [], each.label
-            whole = composed(built, sheet, STYLE)
+                assert leg_faults(each, built, whole) == [], each.label
             assert unspanned(whole, built, sheet, lambda name: boxed(name, STYLE)) == []
             assert pieces(grids, whole) == [], labels
     for page in found.pages:

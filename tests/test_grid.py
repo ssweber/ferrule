@@ -26,7 +26,7 @@ import probes
 import pytest
 import test_shapes as shapes
 from crossed import HYPOTHESIS
-from grid_shapes import FOUND, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
+from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
@@ -65,7 +65,9 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
+from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
+from ferrule.grid.sheet import composed
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -394,6 +396,79 @@ def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbl
                 for at, cell in found.cells.items()
             }
             assert leg_faults(replace(found, cells=cells), tumbler), (sheet.number, wire)
+
+
+def _off_its_links(found: Grid, wire: str) -> Grid:
+    """Return *found* with *wire* taken off every link."""
+
+    def without(link: Link | None) -> Link | None:
+        return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
+
+    cells = {
+        at: replace(cell, east=without(cell.east), south=without(cell.south))
+        for at, cell in found.cells.items()
+    }
+    return replace(found, cells=cells)
+
+
+def _missed(built: BuiltProject) -> list[tuple[str, str]]:
+    """Return each page and wire whose removal from the links of the page the stamps check misses.
+
+    Each sheet counts as a page too.
+    """
+    pages = package(built).pages
+    out: list[tuple[str, str]] = []
+    for sheet in ladders(built):
+        whole = composed(built, sheet, STYLE)
+        grids = [("whole", whole, None)] + [
+            (page.label, page.placed.grid, whole) for page in pages if page.number == sheet.number
+        ]
+        for label, found, of in grids:
+            stamped = {
+                w
+                for c in found.cells.values()
+                for link in (c.east, c.south)
+                if link
+                for w in link.wires
+            }
+            out += [
+                (label, wire)
+                for wire in sorted(stamped)
+                if not leg_faults(_off_its_links(found, wire), built, of)
+            ]
+    return out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *ORDERS["a block from a pin of a relay module"],
+        ORACLE["a pin of a PLC that two sheets share, with a terminal into it"],
+    ],
+)
+def test_the_stamps_check_reports_each_wire_taken_off_the_links_of_a_shared_pin(text: str) -> None:
+    built = ferrule.build(shapes._record(text))
+    assert _missed(built) == []
+
+
+def test_the_stamps_check_reports_r5_13_of_the_relay_module_taken_off_its_links() -> None:
+    # The W side of R5:13 brings in another wire. Only a screw's W side takes one wire alone.
+    built = ferrule.build(shapes._record(ORDERS["a block from a pin of a relay module"][0]))
+    sheet = next(s for s in built.sheets if s.number == 2)
+    found = grid(built, sheet)
+    assert found.runs["R1:A1>R5:13"] > 0
+    assert leg_faults(_off_its_links(found, "R1:A1>R5:13"), built)
+
+
+def test_a_page_whose_wire_runs_to_a_cut_toward_a_shared_pin_checks_clean() -> None:
+    built = ferrule.build(
+        shapes._record(ORACLE["a wire from a terminal to a shared pin of a PLC on the next page"])
+    )
+    sheet = next(s for s in built.sheets if s.number == 2)
+    whole = composed(built, sheet, STYLE)
+    pages = [page for page in package(built).pages if page.number == 2]
+    assert "2.1" in [page.label for page in pages]
+    assert [leg_faults(page.placed.grid, built, whole) for page in pages] == [[]] * len(pages)
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):
@@ -1052,3 +1127,10 @@ def test_every_composed_drawing_composes_to_a_grid_that_checks_clean(shard: int,
 @given(text=probes.bank_blocks())
 def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str) -> None:
     _clean(text)
+    # The pages of a cut sheet hold the stamps of the sheet too.
+    built = ferrule.build(shapes._record(text))
+    pages = package(built).pages
+    for sheet in ladders(built):
+        whole = composed(built, sheet, STYLE)
+        for page in (page for page in pages if page.number == sheet.number):
+            assert leg_faults(page.placed.grid, built, whole) == [], page.label

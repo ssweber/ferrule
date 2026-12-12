@@ -9,22 +9,31 @@ of the cells alone:
   place of the other, and no link carries it off that run. A place of an
   end is a port of the pin, or a name that lists the end. The names and
   the arrows of the wire's point are one place, because they join. When
-  the sheet draws no cell of an end, each of them holds that end.
+  the sheet draws no cell of an end, each of them holds that end. On a
+  page, a name or an arrow that the cut added, whose link carries the
+  wire, is a place of either end.
 - Each net of a wire or a crossing cell that carries a wire has exactly
   two of its sides on links of it, and a link of a wire at a glyph's cell
   meets a port that is an end of the wire, a name that lists one, or a
   name of its point. So no wire is on a spur off its run that the run can
   still reach.
 - Each wire whose two ends the sheet draws is on a link. So is each wire
-  with one end at a pin of the sheet, when a line runs from that pin
-  through wire cells to a name or an arrow of its point. A name that
-  lists both ends, when the sheet draws neither as a pin, draws the wire
-  by itself, with no link. This module finds such
-  names from the ports, and does not read `Glyph.wire`, which the
-  composer writes.
+  with one end at a pin, when the whole sheet does not draw the other
+  end and a line runs from that pin through wire cells to a name or an
+  arrow of its point. The W side of a screw takes only the wire that its
+  row brings in (`Port.wire`), as in the stamper. A name that lists both
+  ends, when the sheet draws neither as a pin, draws the wire by itself,
+  with no link. This module finds such names from the ports, and does
+  not read `Glyph.wire`, which the composer writes.
 - The point of each link is the point of the net of its line.
 
-A leg here is the link on one open side of a cell, as that cell sees it.
+Check a page of a cut sheet with the grid of the whole sheet as well
+(`leg_faults(page, built, sheet)`), since only the sheet says which ends
+another page draws.
+
+A leg here is the link on one open side of a cell, as that cell sees it:
+`legs()` maps each (track, column, side) to its link, and `leg_faults()`
+checks them. The names keep the word, which this paragraph defines.
 `link_faults()` holds the cells to their links: each open side is one
 link, owned by the cell on its W or N side.
 """
@@ -34,7 +43,7 @@ from __future__ import annotations
 from heapq import heappop, heappush
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import BACK, SIDES, STEP, Grid, Link, Port, Side, groups
+from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.stamp import _Ways
 
@@ -73,8 +82,11 @@ def link_faults(found: Grid) -> list[str]:
     return out
 
 
-def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each rule of the module docstring that the links of *found* break, as a sentence."""
+def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> list[str]:
+    """Return each rule of the module docstring that the links of *found* break, as a sentence.
+
+    *found* is a sheet, or a page of *sheet*, the grid of the whole sheet.
+    """
     out: list[str] = []
     joined = edges(found)
     carried: dict[str, set[Node]] = {}
@@ -102,7 +114,10 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
                         f"the link {side} at {(track, column)} says {link.point}, and its net {point}"
                     )
     out += _spurs(found, built)
-    on = {name for port in ports.values() for name in (port.pin, *port.names) if name}
+    on = _drawn(found)
+    # The ends that the whole sheet draws, on this page or another.
+    drawn = on if sheet is None else _drawn(sheet)
+    cut = _cut_places(found, held)
     pins = {port.pin for port in ports.values() if port.pin is not None}
     rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
     # The names that each name and arrow lists, with the rail of its point, by its point.
@@ -124,7 +139,9 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
             elif wire.point in listed and any(
-                port.pin in (start, end) and _reaches_a_name(found, joined, ports, node, wire)
+                port.pin in (start, end)
+                and ({start, end} - {port.pin}).isdisjoint(drawn)
+                and _reaches_a_name(found, joined, ports, node, wire)
                 for node, port in ports.items()
             ):
                 out.append(
@@ -133,9 +150,13 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
         lines = carried.get(wire.id, set())
         if not lines:
             continue
-        starts, ends = _places(ports, wire, start, on, rails), _places(ports, wire, end, on, rails)
+        starts, ends = (_places(ports, wire, each, on, rails) for each in (start, end))
         if starts & ends:
             continue
+        # A name or an arrow that a cut added, whose link carries the wire, is a place of
+        # either end: the wire goes on to that end on another page.
+        starts |= cut.get(wire.id, set())
+        ends |= cut.get(wire.id, set())
         names = {n for n, port in ports.items() if port.pin is None and port.point == wire.point}
         allowed = lines | starts | ends | names
         seen = set(starts)
@@ -161,14 +182,15 @@ def _reaches_a_name(
     """Return whether a line runs from the pin at *node* to a name or an arrow of *wire*'s point.
 
     The line runs through wire cells and crossings only, as a wire does,
-    and stops at any other glyph. A port that names the wire its row
-    brings in (`Port.wire`), the W side of a screw or of a pin that
-    several rows share, takes only that wire, so another wire leaves a
-    screw by its E side alone, and leaves such a pin on another row.
+    and stops at any other glyph. The W side of a screw takes only the
+    wire that its row brings in (`Port.wire`), as in the stamper, so
+    another wire leaves a screw by its E side alone.
     """
     port = ports[node]
-    if port.wire is not None and port.wire != wire.id and "E" not in node[2]:
-        return False
+    cell = found.cells[node[0], node[1]]
+    if cell.token == "screw" and port.wire is not None and port.wire != wire.id:
+        if "E" not in node[2]:
+            return False
     seen = {node}
     todo = [node]
     while todo:
@@ -185,10 +207,43 @@ def _reaches_a_name(
     return False
 
 
+def _drawn(found: Grid) -> set[str]:
+    """Return the ends that *found* draws: each pin of a part or a screw, and each name that a name lists."""
+    return {
+        name
+        for cell in found.cells.values()
+        for port in cell.ports
+        for name in (port.pin, *port.names)
+        if name
+    }
+
+
+def _cut_places(found: Grid, held: dict[tuple[int, int, Side], Link]) -> dict[str, set[Node]]:
+    """Return the nets of the names and arrows that a cut added, by each wire that their link carries."""
+    out: dict[str, set[Node]] = {}
+    for (track, column), cell in found.cells.items():
+        if cell.glyph is None or found.glyphs[cell.glyph].kind not in CUT_KINDS:
+            continue
+        for group in groups(cell):
+            for side in group:
+                link = held.get((track, column, side))
+                for wire in link.wires if link is not None else ():
+                    out.setdefault(wire, set()).add((track, column, group))
+    return out
+
+
 def _places(
-    ports: dict[Node, Port], wire: BuiltWire, end: str, on: set[str], rails: dict[str, str]
+    ports: dict[Node, Port],
+    wire: BuiltWire,
+    end: str,
+    on: set[str],
+    rails: dict[str, str],
 ) -> set[Node]:
-    """Return the nets of the ports that hold *end* of *wire*: its pin, a name that lists it, or a name of the point."""
+    """Return the nets of the ports that hold *end* of *wire*: its pin, a name that lists it, or a name of the point.
+
+    An end that the page does not draw is at every name and arrow of the
+    point, which join it to the rest of the sheet.
+    """
     found = {
         node
         for node, port in ports.items()
