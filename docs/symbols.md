@@ -166,7 +166,7 @@ No drawing copies the geometry of another library. Each one follows the look of 
 
 The IEC set draws these symbols with the drawing of the ANSI set:
 
-- `lamp`, `motor`, `valve`, `horn` and `thermocouple`. The ANSI drawing already has the IEC form: a circle with a cross for a lamp (`lampe2`), a circle with an M for a motor (`moteur_tri`), a box with a diagonal for a solenoid (`electrovanne`), a body and a flare for a horn (`avertisseur`), and two leads from a junction for a thermocouple (`thermocouple`).
+- `lamp`, `motor`, `valve`, `horn` and `thermocouple`. The ANSI drawing already has the IEC form: a circle with a cross for a lamp (`lampe2`), a circle with an M for a motor (`moteur_tri`), a box with a diagonal for a solenoid (`electrovanne`), a body and a flare for a horn (`avertisseur`), and leads from a junction for a thermocouple (`thermocouple`), one to each pin.
 - `box`, and each name drawn as one, such as `plc_input`. IEC draws a module as a box too.
 - `speed_switch` and `overload_contact` are the IEC contact, with no mark. IEC has a mark for each of them. QElectroTech draws them as `con_centrifuge_no` and `act_thermique_nf_esclave`. The ANSI set draws both as a plain contact, so the IEC set does too.
 
@@ -178,7 +178,7 @@ The fuse is an entry of each set. In a style with no look, the ANSI set draws th
 
 - A pole of an IEC contact is about half as tall as an ANSI one. Its blade stands 6 pt off the line on one side. The plates of an ANSI contact reach 6 pt to each side.
 - An IEC coil is a box 12 pt along the line. An ANSI coil is a ring 21 pt across. Across the line, both are as tall.
-- An IEC transformer is two rings 14 pt across. The rings keep their size on any number of lines, and the transformer is 4 grid units wide, as the ANSI one is. On two lines or more, the lead from each line bends to meet its ring. The windings of the ANSI transformer reach every line.
+- An IEC transformer is two rings 14 pt across. The rings keep their size on any number of lines, and the transformer is 4 grid units wide, as the ANSI one is. On two lines or more, the lead from each line bends to meet its ring. The windings of the ANSI transformer reach every line, and a lead runs from each winding to each pin.
 - The diamond of an IEC proximity switch reaches 3 pt to each side. The ANSI diamond reaches 10 pt. The IEC diamond hangs under the contact, and its pin "return" is where the ANSI one is.
 - The mark θ of an IEC temperature switch stands over the fixed lead of the contact. The ANSI zigzag hangs under the contact, and under an IEC contact it would make the pole too tall for the gap between two lines. The fixed lead is long enough to hold the mark, so the IEC switch is 6 grid units wide. The ANSI one is 4.
 - The width table has no width for θ, because Adobe's metrics for Helvetica do not list it. `fonts.text_width()` counts θ as one em.
@@ -187,8 +187,6 @@ The fuse is an entry of each set. In a style with no look, the ANSI set draws th
 
 The tests mark each of these as a strict expected failure. When you fix a symbol, its case passes, and pytest fails the run until you remove the mark.
 
-- Rule 5: the thermocouple has no lead to pin "in" on any number of lines, in both sets. Its ink starts at the junction dot, 4.5 pt right of the pin.
-- Rule 5: the ANSI transformer on two lines or more has no lead to pin "out". Its second winding ends 8.8 pt left of the pin.
 - Rules 2 and 7: the presets draw a motor with its smallest ring on any number of lines, in both sets. On four lines the ring ends at 37.8 pt, above the last line at 43.2 pt. The lead of the last line ends the ink, and the earth pin stands level with that line, not below it. The stub starts at the ring, inside the ink.
 - Rule 13: in the ANSI set, one pole of a normally open limit switch is 16 pt tall, a prox is 20 pt tall and a temperature switch is 26 pt tall. The gap between two lines is 14.4 pt. On two lines or more, each pole runs into the next. With the look, a prox is 16.2 pt tall and a temperature switch 18 pt, and the gap between two poles stays 14.4 pt. A normally open limit switch is 13.5 pt tall with the look, and it fits. The pole pitch stays 2 units (Sam, 2026-12-11), so the prox and the temperature switch on two lines or more stay known failures. (`test_with_the_look_the_poles_of_a_symbol_do_not_touch`)
 - Principle 7: on the grid pages of Tumbler and the pump, with each preset, some references, descriptions and pin names stand more than half their size from their symbol. They break the first sentence of the principle. The test checks the second sentence only for a text that meets the first. (`test_principle_7_on_a_page_each_reference_description_and_pin_name_stands_by_its_symbol`)

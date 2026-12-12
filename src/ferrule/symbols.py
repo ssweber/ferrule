@@ -1428,6 +1428,8 @@ def _windings(ys: list[float], w: float, style: Style) -> list[Shape]:
         Line(core, top, core, bottom),
         Line(core + k.core_width, top, core + k.core_width, bottom),
     ]
+    # A lead from the secondary winding to each pin "out", as from each pin "in" to the primary.
+    shapes += [Line(wind + k.winding_gap, y, w, y) for y in ys]
     return shapes
 
 
@@ -1445,6 +1447,8 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
     junction = (k.junction_inset, cy)
     shapes: list[Shape] = [Circle(*junction, k.junction_radius, fill=True)]
     for y in ys:
+        # A lead from each pin "in" to the junction, and from the junction to each pin "out".
+        shapes.append(Line(0, y, *junction))
         shapes.append(Polyline((junction, (w - k.junction_inset, y), (w, y)), "symbol"))
     return shapes
 

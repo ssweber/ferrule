@@ -126,16 +126,6 @@ NONE: Pick = lambda symbol_set, name, lines, nc: False
 VARIANTS = params()
 
 
-def unreached(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
-    """Say whether a variant has a pin that no ink reaches.
-
-    The thermocouple has no lead to pin "in", in both sets. The windings of
-    the ANSI transformer have no lead to pin "out".
-    """
-    windings = symbol_set == "ansi" and name == "transformer" and lines > 1
-    return name == "thermocouple" or windings
-
-
 def touching(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
     """Say whether a variant's poles run into each other.
 
@@ -330,7 +320,7 @@ def test_the_width_is_a_whole_number_of_grid_units(
     assert whole_units(sym.width, unit), sym.width
 
 
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=unreached))
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_the_ink_of_the_symbol_reaches_every_pin(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
@@ -1476,7 +1466,7 @@ def test_with_the_look_every_pin_is_on_the_grid_where_its_line_meets_the_symbol(
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
 
-@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=unreached))
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_with_the_look_the_ink_reaches_every_pin_and_stays_between_them(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
