@@ -24,11 +24,14 @@ from heapq import heappop, heappush
 from typing import Literal
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import Glyph, Problem
+from ferrule.grid.cells import Glyph
 from ferrule.grid.pen import Course, Pen
 
 Place = tuple[Literal["name", "end"], str]
 """A place that the runs of `Stamper.meetings` join: the names of a point with one text, or an end of a wire."""
+
+# A run of lines that a wire is stamped on: its length, its course and the ids of its lines.
+_Run = tuple[int, Course, tuple[int, ...]]
 
 # The steps from each place of a point: the cost, the lines and the place that each reaches.
 _Ways = dict[Place, list[tuple[int, tuple[int, ...], Place]]]
@@ -68,8 +71,8 @@ class Stamper:
         }
         # The runs of lines between the names of each point and the ends of wires, by the point.
         self.meetings: dict[str, list[tuple[Place, Place, tuple[int, ...]]]] = {}
-        # The lines that a meeting of two trails stamped each wire on, by the wire.
-        self.met: dict[str, frozenset[int]] = {}
+        # The run of lines that the meetings of two trails stamped each wire on, by the wire.
+        self.met: dict[str, _Run] = {}
 
     def meet(self, trails: Iterable[Trail], others: Sequence[Trail]) -> None:
         """Stamp each pair of a trail of *trails* and a trail of *others* with the wires between their starts.
@@ -89,11 +92,9 @@ class Stamper:
         found: list[tuple[str, tuple[int, ...]]] = []
         for x, y in ((x, y) for x in trails for y in others):
             between = self.between(x.ends, y.ends)
-            wires = [wire for wire in between if wire not in self.met]
             lines = apart(x, y)
-            self._again([wire for wire in between if wire in self.met], lines)
-            found += [(wire, lines) for wire in wires]
-            if wires:
+            found += [(wire, lines) for wire in between]
+            if any(wire not in self.met for wire in between):
                 continue
             if x.name is not None and y.name is not None:
                 (point, text), (other, text2) = x.name, y.name
@@ -112,36 +113,25 @@ class Stamper:
     def _stamp(self, found: Iterable[tuple[str, tuple[int, ...]]]) -> None:
         """Stamp each wire of *found* on the shortest of its runs of lines.
 
-        The rows draw each wire once, so a wire meets on one set of lines.
-        A wire that meets again on other lines is a problem of the grid
-        (`_again`). Of two runs of the same length, the one whose lines
-        come first in the order of their tracks and columns counts.
+        A wire can meet on several runs, at one meeting or at several, as
+        around a ring of lines. It keeps the shortest of all of them, and
+        of two runs of the same length the one whose lines come first in
+        the order of their tracks and columns. So the stamps do not depend
+        on which meeting came first.
         """
-        best: dict[str, tuple[int, Course, tuple[int, ...]]] = {}
+        best: dict[str, _Run] = {}
         for wire, lines in found:
-            if wire in self.met:
-                continue
             ids = tuple(sorted(set(lines)))
             run = (self.pen.length(ids), self.pen.course(ids), ids)
-            if wire not in best or run < best[wire]:
+            now = best.get(wire, self.met.get(wire))
+            if now is None or run < now:
                 best[wire] = run
-        for wire, (_, _, lines) in sorted(best.items()):
-            self.pen.stamp(lines, wire)
-            self.met[wire] = frozenset(lines)
-
-    def _again(self, wires: Iterable[str], lines: Sequence[int]) -> None:
-        """Report each wire of *wires* that meets on *lines*, when a meeting before stamped it on others.
-
-        Two meetings of one wire on other lines mean that the sheet draws
-        it twice, or that two runs over it do not share their lines. The
-        stamps keep the first, and the grid says so, as a short does.
-        """
-        for wire in wires:
-            if lines and frozenset(lines) != self.met[wire]:
-                line = self.pen.lines[min(lines)]
-                column = line.column[0]
-                text = f"the lines of {wire} meet twice, on other lines"
-                self.pen.problems.append(Problem("stamp", line.track, column, text))
+        for wire, run in sorted(best.items()):
+            before = self.met.get(wire)
+            if before is not None:
+                self.pen.unstamp(before[2], wire)
+            self.pen.stamp(run[2], wire)
+            self.met[wire] = run
 
     def between(self, ends: Iterable[str], others: Iterable[str]) -> list[str]:
         """Return the ids of the wires from an end of *ends* to an end of *others*, in sorted order."""

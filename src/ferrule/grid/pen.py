@@ -133,6 +133,11 @@ class Pen:
         for line in lines:
             self.wires.setdefault(line, set()).add(wire)
 
+    def unstamp(self, lines: Iterable[int], wire: str) -> None:
+        """Take *wire* off each line of *lines*, when a shorter run of it is found."""
+        for line in lines:
+            self.wires.get(line, set()).discard(wire)
+
     def length(self, lines: Iterable[int]) -> int:
         """Return how far *lines* run, as tracks and columns crossed, each line counted once."""
         return sum(

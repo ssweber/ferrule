@@ -685,20 +685,23 @@ def test_a_contact_named_twice_draws_twice() -> None:
     assert flaws(found, built, sheet) == []
 
 
-def test_a_wire_that_meets_twice_on_other_lines_is_a_problem_of_the_grid(tumbler) -> None:
+def test_a_wire_that_meets_on_two_runs_keeps_the_shorter_whichever_meets_first(tumbler) -> None:
     from ferrule.grid.pen import Pen
     from ferrule.grid.trails import Stamper, Trail
 
     wire = next(w for w in tumbler.wires if w.start != w.end and not w.drawn)
-    pen = Pen()
-    stamper = Stamper(tumbler, pen)
-    first, second = pen.level(0, 0, 2, wire.point), pen.level(1, 0, 2, wire.point)
-    assert first is not None and second is not None
-    for line in (first, first, second):
-        stamper.meet([Trail(frozenset({wire.start}), (line,))], [Trail(frozenset({wire.end}))])
-    # The same lines again say nothing. Other lines are a problem, and the first stamps hold.
-    assert [(p.kind, p.track) for p in pen.problems] == [("stamp", 1)]
-    assert wire.id in pen.wires[first] and wire.id not in pen.wires.get(second, set())
+    for order in ((0, 1), (1, 0)):
+        pen = Pen()
+        stamper = Stamper(tumbler, pen)
+        long, short = pen.level(0, 0, 4, wire.point), pen.level(1, 0, 2, wire.point)
+        assert long is not None and short is not None
+        for line in ((long, short)[k] for k in order):
+            start = Trail(frozenset({wire.start}), (line,))
+            stamper.meet([start], [Trail(frozenset({wire.end}))])
+        # Around a ring of lines a wire meets on two runs, and the order of the meetings is
+        # the order of the rows. The shorter run holds the stamps either way.
+        assert wire.id in pen.wires[short], order
+        assert wire.id not in pen.wires.get(long, set()), order
 
 
 def test_two_lines_that_cross_are_a_hop_and_never_a_join() -> None:
