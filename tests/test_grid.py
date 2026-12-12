@@ -24,7 +24,7 @@ import probes
 import pytest
 import test_shapes as shapes
 from crossed import HYPOTHESIS
-from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
+from grid_shapes import FOUND, ORDERS, OVERLAPS, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
@@ -612,6 +612,15 @@ REMOVALS = {*SHORTS, *FOUND, *sorted(set(SHAPES) - {*SHORTS, *FOUND})[::12]}
 def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
     assert problems(built, removals=name in REMOVALS) == []
+
+
+@pytest.mark.xfail(
+    strict=True, reason="level lines drawn twice; closed by cells owning their links"
+)
+@pytest.mark.parametrize("name", sorted(OVERLAPS))
+def test_a_level_step_that_two_lines_draw_checks_clean(name: str) -> None:
+    built = ferrule.build(shapes._record(OVERLAPS[name]))
+    assert problems(built) == []
 
 
 @pytest.mark.hypothesis
