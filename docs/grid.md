@@ -151,7 +151,7 @@ Every symbol comes through `grid.symbol.symbol(glyph, style, upright)`. No other
 
 ## Draw
 
-`draw.draw(placed, built)` returns the shapes of each cell, then those of each layer entry. A line of a cell runs from the middle of each open side to what the cell holds. So two cells that are joined in the grid are joined on the page.
+`draw.draw(placed, built)` returns the shapes of each cell, then those of each layer entry. A line of a cell runs from the middle of each open side to what the cell holds. So two cells that are joined in the grid are joined on the page. A crossing draws its line along the row as an arc over the other line when `Style.crossing` is `hop`, the `us` preset, and as a straight line when it is `plain`, the `iec` preset (decisions #193). A crossing has no dot either way.
 
 The shapes sit in groups that carry ids from the built project, so a live view can find them (decisions #136). A part, a terminal and a cable core each have a group. A wire's group holds its lines, and it sits in the group of its point. `grid.owners` says which wire draws each line. It reads the links and the runs that the composer wrote, and follows no line. A line that several wires share, such as the line from a pin to the split of an `Or`, belongs to the wire with the shortest run on the sheet, and to the one with the smallest id of those.
 

@@ -484,6 +484,9 @@ class Style:
     # Half the base of an arrow. The arrow is twice this long (decisions #157).
     arrow: float = 4
     hop: float = 3
+    # How a line crosses another that it does not join (decisions #193): "hop" arcs the
+    # line along the row over the other, and "plain" draws both straight, with no dot.
+    crossing: Literal["hop", "plain"] = "hop"
 
     # The gaps between text and what it labels.
     label_gap: float = 3
@@ -724,7 +727,9 @@ def looked(style: Style, look: Look = Look()) -> Style:
 # The styles that ferrule ships, by name, each with the look of decisions #184 (#180, #183).
 PRESETS: dict[str, Style] = {
     "us": looked(Style(border=US)),
-    "iec": looked(Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"))),
+    "iec": looked(
+        Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"), crossing="plain")
+    ),
 }
 
 # The style of a project that names no preset (#180).

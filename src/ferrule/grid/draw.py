@@ -10,7 +10,8 @@ holds:
 
 - A wire: the lines meet in the middle of the cell. Three lines that meet
   have a dot.
-- A crossing: the line along the row arcs over the line across it.
+- A crossing: the line along the row arcs over the line across it, or
+  crosses it straight when the style says so (decisions #193).
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
 - A name or an arrow: the lines end where the name's line ends, in the
@@ -298,13 +299,19 @@ def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
 
 
 def _hop(placed: Placed, track: int, column: int) -> tuple[list[Shape], list[Shape]]:
-    """Return a hop: the line across the row, which runs straight, and the line along the row, which arcs over it."""
+    """Return a crossing: the line across the row, which runs straight, and the line along the row.
+
+    The line along the row arcs over the other when the style's crossing
+    is "hop", and runs straight when it is "plain" (decisions #193).
+    """
     st = placed.style
     x, y = placed.middle(track, column)
     north, south = placed.side(track, column, "N"), placed.side(track, column, "S")
     west, east = placed.side(track, column, "W"), placed.side(track, column, "E")
     across: list[Shape] = [Line(*north, *south, "line")]
     along: list[Shape] = []
+    if st.crossing == "plain":
+        return across, [Line(*west, *east, "line")]
     if placed.upright:
         along += _line(west, (x, y - st.hop))
         along.append(Arc(x, y, st.hop, 270, 450, "line"))
