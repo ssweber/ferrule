@@ -324,6 +324,25 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
         assert len({line.y1 for line in lines_in(wires[wire]) if line.y1 == line.y2}) >= 2, wire
 
 
+def test_a_wire_into_an_or_is_not_in_the_group_of_the_lane_above_its_branch(tmp_path: Path) -> None:
+    from pinned_shapes import PINNED
+
+    from ferrule.grid.owners import owners
+    from ferrule.grid.sheet import composed
+
+    # LS8:2>LS3:2 joins the lane of an Or at track 13, below the tee at track 12 where the lane
+    # turns to TB:4. Each branch ran its own upright to the top before, so the stamps put the wire
+    # on the lane above its branch too, and its group took the tee to TB:4.
+    text = PINNED["a wire that the build names at two places, seed 865"]
+    built = build_text(tmp_path, text, "seed.py")[1]
+    (sheet,) = [sheet for sheet in built.sheets if sheet.blocks]
+    found = owners(composed(built, sheet))
+    mine = [node for node, wire in found.cells.items() if wire == "LS8:2>LS3:2"]
+    assert mine
+    assert min(track for track, _, _ in mine) == 13
+    assert found.cells[12, 12, "ESW"] != "LS8:2>LS3:2"
+
+
 def lines_in(group: Group) -> list[Line]:
     """Return the lines of *group*, in the groups of its cells and of its texts too."""
     found = []
