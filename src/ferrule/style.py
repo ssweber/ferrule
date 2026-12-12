@@ -543,6 +543,22 @@ class Style:
         n = round(x / unit)
         return n * unit if abs(x - n * unit) < 1e-6 else x
 
+    @property
+    def free_end(self) -> float:
+        """How far a free end of a wire stops short of its place, so that its cap ends there.
+
+        Under a look whose solid wires end with a square cap, the cap reaches
+        half a pen past the end of the line (`Look.wire_cap`). An end that
+        touches no other line, symbol or mark is free, and it stops half a
+        pen short. With no look, a cap that is not square, or a dashed pen,
+        it stops at its place. What draws a line knows whether its end is
+        free, and draws it with `ferrule.scene.Line.stopped()`.
+        """
+        pen = self.pens["line"]
+        if self.look is None or self.look.wire_cap != "square" or pen.dash is not None:
+            return 0.0
+        return pen.width / 2
+
     # Each size below is a count of `pitch`, in points.
 
     @property

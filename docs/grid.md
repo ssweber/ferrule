@@ -153,7 +153,7 @@ Every symbol comes through `grid.symbol.symbol(glyph, style, upright)`. No other
 
 The shapes sit in groups that carry ids from the built project, so a live view can find them (decisions #136). A part, a terminal and a cable core each have a group. A wire's group holds its lines, and it sits in the group of its point. `grid.owners` says which wire draws each line. It reads the legs and the runs that the composer wrote, and follows no line. A line that several wires share, such as the line from a pin to the split of an `Or`, belongs to the wire with the shortest run on the sheet, and to the one with the smallest id of those.
 
-With the look of decisions #184, a solid wire ends square. A free end of a wire, one that touches no other line, symbol or mark, stops half a pen short of its place, so the square cap ends where the line was placed (`grid.ends.free_ends`).
+With the look of decisions #184, a solid wire ends square. A free end of a wire, one that touches no other line, symbol or mark, stops half a pen short of its place, so the square cap ends where the line was placed (`Style.free_end`). What draws the line knows that its end is free, and no step searches the page for such ends. A name with no arrow or terminal draws no ink at its pins (`Pin.bare`), so the one line into such a pin ends free. The stub of a Return pin ends free at the name of the return, and the stub of a figure's terminal ends free unless it ends at an earth mark.
 
 ## The page
 

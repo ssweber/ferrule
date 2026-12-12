@@ -117,6 +117,10 @@ class Pin:
     "return" is on the bottom of a sensor too. The stub to the name of the
     device's return leaves it (decisions #175). On an upright path, "in" is
     on the top, "out" on the bottom, and "earth" and "return" on the right.
+
+    `bare` is True when the symbol draws no ink at the pin, as a name
+    without an arrow or a terminal. A line that ends there alone ends
+    free, and stops short of the pin (`Style.free_end`).
     """
 
     name: PinName
@@ -124,6 +128,7 @@ class Pin:
     x: float
     y: float
     side: Side
+    bare: bool = False
 
 
 @dataclass(frozen=True)
@@ -485,13 +490,17 @@ def _stub_end(pin: Pin, style: Style) -> tuple[float, float]:
 
 
 def stub_mark(pin: Pin, style: Style = STYLE) -> list[Shape]:
-    """Return the stub that leaves *pin*, and the earth mark at its end when the pin is "earth"."""
+    """Return the stub that leaves *pin*, and the earth mark at its end when the pin is "earth".
+
+    The stub of any other pin ends free, at the name of a return, and stops
+    short of its end (`Style.free_end`).
+    """
     dx, dy = _WAY[pin.side]
     ex, ey = _stub_end(pin, style)
-    shapes: list[Shape] = [Line(pin.x, pin.y, ex, ey, "line")]
-    if pin.name == "earth":
-        shapes += earth_mark(ex, ey, style, dx, dy)
-    return shapes
+    stub = Line(pin.x, pin.y, ex, ey, "line")
+    if pin.name != "earth":
+        return [stub.stopped(style.free_end)]
+    return [stub, *earth_mark(ex, ey, style, dx, dy)]
 
 
 def _stub_slots(pin: Pin, style: Style) -> tuple[Slot, Slot]:
@@ -708,7 +717,8 @@ def name_mark(
                 Slot("rail", x, cy + rail / 3, anchor),
                 Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=mark == "arrow" or cut),
             ]
-    pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
+    bare = mark == "name"
+    pins = tuple(Pin("in", i, x, y, _ACROSS[side], bare) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
     return Symbol(tuple(shapes), ink(list(drawn), style), 0.0, pins, tuple(slots))
 

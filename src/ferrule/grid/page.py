@@ -70,7 +70,6 @@ from ferrule.frame import Frame, border
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.ends import free_ends
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.place import Placed, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
@@ -195,11 +194,7 @@ def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
 
 
 def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
-    """Return the scene of *page*: its border, its rows and its figures.
-
-    Each free end of a wire stops where the placement measured it
-    (`ferrule.grid.ends`).
-    """
+    """Return the scene of *page*: its border, its rows and its figures."""
     grid = page.placed.grid
     frame = Frame(style)
     edge = border(
@@ -208,7 +203,7 @@ def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
-    return Scene(style.page_width, style.page_height, free_ends(items, style), fit_dashes=True)
+    return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
 
 
 def _labels(cuts: Mapping[int, Cut]) -> set[str]:

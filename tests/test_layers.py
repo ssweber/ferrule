@@ -59,7 +59,6 @@ RECORDER = {
 # of the package gets a symbol through it. The layers and the placement import both too, and
 # the sheet module imports the style. The drawing imports neither, and it reads the
 # placement. The owners module reads only the cells, whose legs name the wire of each line.
-# The ends module reads only the scene and the style, to stop each free end of a wire.
 # `GRID` lists every ferrule module that each module of the package imports. It shows that
 # none of the first seven imports the layers, the placement, the drawing or the sheet
 # module. The cut imports findings for the finding of a row that is taller or wider
@@ -94,7 +93,6 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.place": {"fonts", "frame", "grid", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
     "grid.owners": {"grid"},
-    "grid.ends": {"scene", "style"},
     "grid.refs": {"built", "fonts", "grid", "style", "xref"},
     "grid.sheet": {"built", "frame", "grid", "scene", "style"},
     "grid.page": {
@@ -265,7 +263,6 @@ GRID = {
         "ferrule.scene",
     },
     "grid.owners": {"ferrule.grid.cells"},
-    "grid.ends": {"ferrule.scene", "ferrule.style"},
     "grid.refs": {
         "ferrule.built",
         "ferrule.fonts",
@@ -297,7 +294,6 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.cut",
         "ferrule.grid.draw",
-        "ferrule.grid.ends",
         "ferrule.grid.layers",
         "ferrule.grid.place",
         "ferrule.grid.refs",

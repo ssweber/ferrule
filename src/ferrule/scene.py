@@ -14,6 +14,7 @@ the top left corner of the sheet. An angle is in degrees, clockwise from the
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
@@ -67,6 +68,20 @@ class Line:
     x2: float
     y2: float
     role: Stroke = "symbol"
+
+    def stopped(self, by: float) -> Line:
+        """Return the line with its end at (x2, y2) moved *by* toward (x1, y1), and no further than halfway.
+
+        A free end of a wire stops short so that its cap ends where the line
+        was placed (`ferrule.style.Style.free_end`).
+        """
+        length = math.dist((self.x1, self.y1), (self.x2, self.y2))
+        if length == 0 or by == 0:
+            return self
+        t = min(by, length / 2) / length
+        x2 = self.x2 + (self.x1 - self.x2) * t
+        y2 = self.y2 + (self.y1 - self.y2) * t
+        return Line(self.x1, self.y1, x2, y2, self.role)
 
 
 @dataclass(frozen=True)

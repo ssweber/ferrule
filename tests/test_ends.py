@@ -1,25 +1,27 @@
 """The square cap of each free end of a wire ends where the placement measured the line.
 
-`ferrule.grid.ends` moves each free end back by half a pen. These tests
-draw a few lines by hand, and then every page of Tumbler and the pump in
-each preset. On a page, each line either draws as the placement put it, or
-has a free end that stops half a pen short of the placed end, so that its
-cap reaches the placed end and no further.
+What draws a line knows whether its end is free, and stops it short by
+`Style.free_end` (`ferrule.scene.Line.stopped`). These tests check that
+rule against the ink of the page: they draw every page of Tumbler and the
+pump in each preset twice, once as the preset draws it and once with wires
+that end butt, which stop no end short. Each line either draws the same
+both ways, or has one end that stops half a pen short. That end touches
+no other shape of the butt page, and each end of a wire that touches no
+other shape stops short.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from itertools import pairwise
 
 import pytest
 from test_grid import PUMP, TUMBLER
 
 import ferrule
-from ferrule import figures
-from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.ends import free_ends
+from ferrule import symbols
 from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
 from ferrule.style import PRESETS, STYLE, Style
@@ -27,27 +29,32 @@ from ferrule.style import PRESETS, STYLE, Style
 HALF = STYLE.pens["line"].width / 2
 
 
-def test_a_free_end_stops_half_a_pen_short_and_an_end_on_a_shape_stays() -> None:
-    # A wire from the edge of a terminal's circle to the right, ending in the air.
-    stub = Line(10, 0, 20, 0, "line")
-    ring = Circle(5, 0, 5)
-    assert free_ends((ring, stub), STYLE) == (ring, Line(10, 0, 20 - HALF, 0, "line"))
+def test_a_line_stops_short_at_its_end_and_no_further_than_halfway() -> None:
+    assert Line(10, 0, 20, 0, "line").stopped(HALF) == Line(10, 0, 20 - HALF, 0, "line")
+    assert Line(0, 0, 0, 1, "line").stopped(5) == Line(0, 0, 0, 0.5, "line")
+    assert Line(3, 3, 3, 3, "line").stopped(HALF) == Line(3, 3, 3, 3, "line")
 
 
-def test_a_corner_a_join_and_a_line_of_a_symbol_keep_their_ends() -> None:
-    corner = Polyline(((0, 0), (10, 0), (10, 10)), "line")
-    tee = Line(5, 0, 5, -10, "line")
-    dot = Circle(10, 10, 1, fill=True)
-    lead = Line(0, 0, 0, 5)
-    drawn = free_ends((corner, tee, dot, lead), STYLE)
-    # The corner's first end is on the tee and on the lead, its last end in the dot. The tee's
-    # first end is on the corner, and its last end is free. The lead is a line of a symbol.
-    assert drawn == (corner, Line(5, 0, 5, -10 + HALF, "line"), dot, lead)
+def test_a_style_with_no_look_stops_no_end_short() -> None:
+    assert STYLE.free_end == HALF
+    assert Style().free_end == 0
+    assert _butt(STYLE).free_end == 0
 
 
-def test_a_style_with_no_look_moves_no_end() -> None:
-    stub = Line(10, 0, 20, 0, "line")
-    assert free_ends((stub,), Style()) == (stub,)
+def test_a_name_has_bare_pins_and_an_arrow_or_a_return_has_ink_at_them() -> None:
+    sides = frozenset({"left"})
+    assert all(pin.bare for pin in symbols.name_mark(sides).pins)
+    for mark in ("arrow", "return"):
+        assert not any(pin.bare for pin in symbols.name_mark(sides, mark=mark).pins)
+
+
+def test_the_stub_of_a_return_stops_short_and_the_stub_of_an_earth_pin_ends_at_its_mark() -> None:
+    ret = symbols.Pin("return", 0, 0, 0, "bottom")
+    earth = symbols.Pin("earth", 0, 0, 0, "bottom")
+    (stub,) = symbols.stub_mark(ret, STYLE)
+    assert isinstance(stub, Line) and stub.y2 == STYLE.earth_stub - HALF
+    first = symbols.stub_mark(earth, STYLE)[0]
+    assert isinstance(first, Line) and first.y2 == STYLE.earth_stub
 
 
 def _lines(items: Sequence[Item]) -> Iterator[Shape]:
@@ -97,35 +104,89 @@ def _far(at: tuple[float, float], shape: Shape) -> float:
             return math.inf
 
 
+def _box(shape: Shape) -> tuple[float, float, float, float] | None:
+    """Return the box of the ink of *shape*, or None for a text."""
+    match shape:
+        case Line():
+            xs, ys = (shape.x1, shape.x2), (shape.y1, shape.y2)
+        case Polyline() | Polygon():
+            xs, ys = tuple(x for x, _ in shape.points), tuple(y for _, y in shape.points)
+        case Circle() | Arc():
+            xs, ys = (
+                (shape.cx - shape.r, shape.cx + shape.r),
+                (shape.cy - shape.r, shape.cy + shape.r),
+            )
+        case Rect():
+            xs, ys = (shape.x, shape.x + shape.w), (shape.y, shape.y + shape.h)
+        case _:
+            return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+class _Near:
+    """The shapes of a page sorted into squares, to find the shapes near a place."""
+
+    SIDE = 12.0
+
+    def __init__(self, shapes: Sequence[Shape]) -> None:
+        self.shapes = shapes
+        self.squares: dict[tuple[int, int], list[int]] = {}
+        for index, shape in enumerate(shapes):
+            box = _box(shape)
+            if box is None:
+                continue
+            x0, y0, x1, y1 = (v / self.SIDE for v in box)
+            for i in range(math.floor(x0 - 0.01), math.floor(x1 + 0.01) + 1):
+                for j in range(math.floor(y0 - 0.01), math.floor(y1 + 0.01) + 1):
+                    self.squares.setdefault((i, j), []).append(index)
+
+    def alone(self, at: tuple[float, float], own: int) -> bool:
+        """Say whether *at* touches no shape but the one at index *own*."""
+        key = (math.floor(at[0] / self.SIDE), math.floor(at[1] / self.SIDE))
+        near = self.squares.get(key, [])
+        return all(_far(at, self.shapes[i]) > 0.01 for i in near if i != own)
+
+
+def _butt(style: Style) -> Style:
+    """Return *style* with wires that end butt, so that no end stops short."""
+    return (
+        style if style.look is None else replace(style, look=replace(style.look, wire_cap="butt"))
+    )
+
+
 @pytest.mark.parametrize("preset", sorted(PRESETS))
 @pytest.mark.parametrize("path", [TUMBLER, PUMP], ids=["tumbler", "pump"])
-def test_each_free_end_of_a_page_stops_half_a_pen_short_of_where_it_was_placed(
+def test_each_free_end_of_a_page_and_no_other_stops_half_a_pen_short(
     path: str, preset: str
 ) -> None:
     style = PRESETS[preset]
-    half = style.pens["line"].width / 2
+    half = style.free_end
     built = ferrule.build(ferrule.record(path))
     moved = 0
-    for page in package(built, style).pages:
-        placed: list[Item] = [*draw_rows(page.placed, built).items]
-        placed += [figures.draw(figure, style) for figure in page.figures]
-        drawn = draw(built, page, style).items[1:]
-        shapes = list(_lines(placed))
-        for index, (before, after) in enumerate(zip(shapes, _lines(drawn), strict=True)):
+    butt = _butt(style)
+    pages = zip(package(built, butt).pages, package(built, style).pages, strict=True)
+    for plain, page in pages:
+        placed = list(_lines(draw(built, plain, butt).items[1:]))
+        drawn = list(_lines(draw(built, page, style).items[1:]))
+        assert len(placed) == len(drawn), page.label
+        near = _Near(placed)
+        for index, (before, after) in enumerate(zip(placed, drawn, strict=True)):
+            free: list[bool] = []
+            if isinstance(before, (Line, Polyline)) and before.role == "line" and half:
+                free = [near.alone(at, index) for at in _ends(before)]
             if before == after:
+                assert not any(free), (page.label, before)
                 continue
             assert isinstance(before, (Line, Polyline)) and isinstance(after, (Line, Polyline))
             assert before.role == after.role == "line"
             pairs = list(zip(_ends(before), _ends(after), strict=True))
             # Only an end moves, and the points between the ends stay.
             assert all(a == b for a, b in pairs[1:-1]), page.label
-            for at, now in (pairs[0], pairs[-1]):
-                if at == now:
-                    continue
-                assert math.dist(at, now) == pytest.approx(half), page.label
-                # The end that moved touched no other shape where the page placed it.
-                others = (shape for i, shape in enumerate(shapes) if i != index)
-                assert min(_far(at, shape) for shape in others) > 0.01, (page.label, at)
+            for (at, now), alone in zip((pairs[0], pairs[-1]), (free[0], free[-1]), strict=True):
+                # An end moves when it touches no other shape where the page placed it.
+                assert alone == (at != now), (page.label, at)
+                if at != now:
+                    assert math.dist(at, now) == pytest.approx(half), page.label
             moved += 1
     # Each rail top under its name and each stub of a figure has a free end.
-    assert moved
+    assert moved or not half

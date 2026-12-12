@@ -676,9 +676,12 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
             shapes.append(Stroke(ix - dy * half, iy - dx * half, ix + dy * half, iy + dx * half))
         if terminal.point is not None:
             ex, ey = terminal.end(st)
-            shapes.append(Stroke(x + dx * r, y + dy * r, ex, ey, "line"))
+            stub = Stroke(x + dx * r, y + dy * r, ex, ey, "line")
             if terminal.earth:
-                shapes += symbols.earth_mark(ex, ey, st, dx, dy)
+                shapes += [stub, *symbols.earth_mark(ex, ey, st, dx, dy)]
+            else:
+                # The stub ends free, so it stops short of its end (`Style.free_end`).
+                shapes.append(stub.stopped(st.free_end))
         zone = terminal.zone
         if zone is not None and zone.text:
             shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))

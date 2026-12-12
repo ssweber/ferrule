@@ -14,7 +14,9 @@ holds:
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
 - A name or an arrow: the lines end where the name's line ends, in the
-  middle of the cell.
+  middle of the cell. A name with no arrow or terminal draws no ink
+  there (`Pin.bare`), so the one line into it ends free and stops short
+  of it by `Style.free_end`.
 
 The cell of a glyph's first line also holds the glyph's symbol. So the
 lines of a page reach the edge of a cell only at the middle of an open
@@ -265,8 +267,17 @@ def _leads(placed: Placed, track: int, column: int) -> list[tuple[Side, list[Sha
             continue
         name = "in" if glyph.kind in NAME_KINDS or side != "E" else "out"
         pin = sym.pin(name, line)
-        if pin is not None:
-            leads.append((side, _line(placed.side(track, column, side), (pin.x, pin.y))))
+        if pin is None:
+            continue
+        start, end = placed.side(track, column, side), (pin.x, pin.y)
+        lead: list[Shape] = []
+        if start != end:
+            drawn = Line(*start, *end, "line")
+            if pin.bare and len(found.sides) == 1:
+                # The one line into a pin with no ink ends free, and stops short of it.
+                drawn = drawn.stopped(placed.style.free_end)
+            lead.append(drawn)
+        leads.append((side, lead))
     return leads
 
 
