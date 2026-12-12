@@ -78,12 +78,18 @@ class _Line:
 
 @dataclass(frozen=True)
 class Finished:
-    """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire."""
+    """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire.
+
+    `doubled` holds each open side of a cell that more than one line
+    opens, as (track, column, side). Two lines over one side are a fault
+    of the composer: it draws each step of a line once.
+    """
 
     cells: dict[tuple[int, int], Cell]
     problems: tuple[Problem, ...]
     numbers: dict[Lane, int]
     runs: dict[str, int]
+    doubled: tuple[tuple[int, int, Side], ...] = ()
 
     def column(self, column: Column) -> int:
         """Return the number of *column* in the finished grid."""
@@ -209,6 +215,8 @@ class Pen:
         points: dict[tuple[int, int, str], set[str | None]] = {}
         # For each open side of a cell: the points and the wires of the lines that open it.
         legs: dict[tuple[int, int, Side], tuple[set[str | None], set[str]]] = {}
+        # For each open side of a cell: the number of lines that open it.
+        opens: dict[tuple[int, int, Side], int] = {}
         # For each wire: the cells outside a glyph that its lines run through.
         runs: dict[str, set[tuple[int, int]]] = {}
         for index, line in enumerate(self.lines):
@@ -228,6 +236,7 @@ class Pen:
                 opened = ([first] if i < n else []) + ([last] if i > 0 else [])
                 found.update(opened)
                 for side in opened:
+                    opens[(*at, side)] = opens.get((*at, side), 0) + 1
                     on, drawn = legs.setdefault((*at, side), (set(), set()))
                     on.add(line.point)
                     drawn |= wires
@@ -250,7 +259,8 @@ class Pen:
             else:
                 cells[at] = Cell("hop" if order == "NESW" else "wire", order, legs=held)
         counts = {wire: len(held) for wire, held in runs.items()}
-        return Finished(cells, tuple(problems), numbers, counts)
+        doubled = tuple(sorted(at for at, n in opens.items() if n > 1))
+        return Finished(cells, tuple(problems), numbers, counts, doubled)
 
 
 def _leg(side: Side, points: set[str | None], wires: set[str]) -> Leg:

@@ -337,6 +337,11 @@ class Grid:
     `runs` holds the run of each wire that the legs name: the number of
     wire and hop cells of the sheet that its lines go through. Each page
     of the sheet keeps the runs of the whole sheet.
+
+    `doubled` holds each open side of a cell that two lines of the
+    composer open, as (track, column, side). Compose draws each step of a
+    line once, so a composed grid should hold none (decisions-history
+    #191). A page that a cut made has none.
     """
 
     label: str
@@ -351,6 +356,7 @@ class Grid:
     ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
     runs: Mapping[str, int] = field(default_factory=dict)
+    doubled: tuple[tuple[int, int, Side], ...] = ()
 
 
 def groups(cell: Cell) -> tuple[str, ...]:

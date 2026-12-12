@@ -203,6 +203,11 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
     out += leg_faults(found, built)
+    out += [
+        f"two lines open side {side} of cell {(track, column)}"
+        for track, column, side in found.doubled
+        if side in "NS"
+    ]
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
     asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
     for pin in sorted(set(drawn)):
@@ -364,6 +369,17 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
     built = ferrule.build(ferrule.record(PUMP))
     assert ladders(built)
     assert problems(built) == []
+
+
+def test_no_two_lines_of_tumbler_or_the_pump_open_one_side_of_a_cell(tumbler):
+    # `flaws()` holds every drawing to this for uprights. Two level lines that leave one place
+    # at different times can still overlap in drawings of `tests/test_shapes.py`, when the
+    # second runs to a lane that was not known when the first passed it.
+    pump = ferrule.build(ferrule.record(PUMP))
+    for built in (tumbler, pump):
+        assert [grid(built, sheet).doubled for sheet in ladders(built)] == [()] * len(
+            ladders(built)
+        )
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):

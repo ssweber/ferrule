@@ -109,7 +109,7 @@ from ferrule.grid.cells import (
     TrackKind,
     cells_of,
 )
-from ferrule.grid.pen import Column, Pen
+from ferrule.grid.pen import Column, Lane, Pen
 from ferrule.grid.screws import Screws, pins
 from ferrule.grid.trails import Stamper, Trail, extend, from_name, ids
 
@@ -308,6 +308,14 @@ class _Composer:
     # The lines that land on each right rail, by the track they land on: the trails of the
     # lines, each with the lines of the rail from that track up to the rail's name.
     landed: dict[_Ret, dict[int, tuple[tuple[int, ...], list[Trail]]]] = field(default_factory=dict)
+    # The lines of each drop: by where it drops from and its lane, the lines of the lane
+    # from there to each track that it reached.
+    dropped: dict[tuple[str, int, Lane, Lane], dict[int, tuple[int, ...]]] = field(
+        default_factory=dict
+    )
+    # The level lines that run from each place: by the point, the track and the column that
+    # they run from, the lines from there to each place that they reached.
+    leveled: dict[tuple[str, int, Lane], dict[Lane, tuple[int, ...]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         built = self.built
@@ -425,6 +433,7 @@ class _Composer:
             problems=done.problems,
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
             runs=done.runs,
+            doubled=done.doubled,
         )
         return self._spanned(found)
 
@@ -1036,13 +1045,21 @@ class _Composer:
                 left.append(replace(joined[0], lane=lane, keep=False))
             else:
                 top_track = min(out.track for out in joined)
+                # Each branch runs up the lane to the branch above it, and on up the lines of
+                # the branches above to the topmost. So the lane draws each step once.
+                order = sorted(range(len(joined)), key=lambda k: joined[k].track)
+                place = {k: i for i, k in enumerate(order)}
+                levels: list[int | None] = []
+                ups: list[int | None] = []
+                for k, out in enumerate(joined):
+                    above = joined[order[place[k] - 1]].track if place[k] else top_track
+                    levels.append(self.pen.level(out.track, out.column, lane, point))
+                    ups.append(self.pen.upright(lane, out.track, above, point))
                 branches: list[tuple[Trail, ...]] = []
-                for out in joined:
-                    # Each branch runs up the lane to the track of the topmost branch. The
-                    # lines of all branches make one line from the topmost to the lowest.
-                    level = self.pen.level(out.track, out.column, lane, point)
-                    up = self.pen.upright(lane, out.track, top_track, point)
-                    branches.append(extend(out.trails, level, up))
+                for k, out in enumerate(joined):
+                    # The way up from the branch is its own upright and that of each branch above.
+                    way = [ups[j] for j in order[1 : place[k] + 1]]
+                    branches.append(extend(out.trails, levels[k], *way))
                 for k, mine in enumerate(branches):
                     for theirs in branches[k + 1 :]:
                         self.stamper.meet(mine, theirs)
@@ -1199,9 +1216,45 @@ class _Composer:
             return at
         if at.lane is None:
             return None
-        level = self.pen.level(at.track, at.column, at.lane, at.point)
-        upright = self.pen.upright(at.lane, at.track, track, at.point)
-        return _At(at.point, track, at.lane, pins=at.pins, trails=extend(at.trails, level, upright))
+        # A line that drops from one place more than once runs on from where it reached before,
+        # so the lane draws each step once.
+        level = self._along(at.point, at.track, at.column, at.lane)
+        reached = self.dropped.setdefault(
+            (at.point, at.track, _lane(at.column), _lane(at.lane)), {}
+        )
+        if track not in reached:
+            way = 1 if track > at.track else -1
+            near = [t for t in reached if 0 < (t - at.track) * way < (track - at.track) * way]
+            start = max(near, key=lambda t: (t - at.track) * way, default=at.track)
+            upright = self.pen.upright(at.lane, start, track, at.point)
+            reached[track] = (*reached.get(start, ()), *ids(upright))
+        lines = (*level, *reached[track])
+        return _At(at.point, track, at.lane, pins=at.pins, trails=extend(at.trails, *lines))
+
+    def _along(
+        self, point: str, track: int, column: Column, to: Column, stop: Column | None = None
+    ) -> tuple[int, ...]:
+        """Draw the level line of *point* on *track* from *column* to *to*, and return its lines.
+
+        A level line that already runs from *column* the same way goes on
+        from the furthest place that it reached short of *to*, so the
+        track draws each step once. When *stop*, the lane of the line, is
+        on the way, the line breaks there, so that a drop down the lane
+        later runs on from it.
+        """
+        start = _lane(column)
+        stops = [_lane(stop)] if stop is not None else []
+        for end in (*stops, _lane(to)):
+            if not (start < end <= _lane(to) or _lane(to) <= end < start):
+                continue
+            reached = self.leveled.setdefault((point, track, start), {})
+            if end not in reached:
+                near = [k for k in reached if start < k < end or end < k < start]
+                key = (lambda k: k) if start < end else (lambda k: tuple(-v for v in k))
+                on = max(near, key=key, default=start)
+                line = self.pen.level(track, on, end, point)
+                reached[end] = (*reached.get(on, ()), *ids(line))
+        return self.leveled.get((point, track, start), {}).get(_lane(to), ())
 
     def _join(self, at: _At, track: int, column: int) -> tuple[Trail, ...]:
         """Draw the line from *at* to the W side of the cell at (*track*, *column*).
@@ -1210,9 +1263,10 @@ class _Composer:
         empty when no line is drawn.
         """
         found = self._drop(at, track)
-        if found is None:
+        if found is None or found.point is None:
             return ()
-        return extend(found.trails, self.pen.level(track, found.column, column, found.point))
+        lines = self._along(found.point, track, found.column, column, found.lane)
+        return extend(found.trails, *lines)
 
     # ── The end column and the right rails ─────────────────────────────
 
@@ -1563,6 +1617,11 @@ def _standing(at: _At, ends: frozenset[str]) -> _At:
     if not ends:
         return at
     return replace(at, trails=tuple(replace(t, ends=t.ends | ends) for t in at.trails))
+
+
+def _lane(column: Column) -> Lane:
+    """Return *column* as the pen orders it: a lane, or a column as a lane of its own."""
+    return (column, 0, 0) if isinstance(column, int) else column
 
 
 def _first(found: Box) -> BuiltPartRef | None:
