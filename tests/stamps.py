@@ -1,27 +1,32 @@
-"""Check the links that the composer writes on the cells of a sheet (`Grid.link`).
+"""Check the wires that the stamper puts on the links of a sheet (`Grid.link`).
 
-The composer stamps each line with the wires of the build that it draws,
-and `ferrule.grid.owners` reads only those stamps. `leg_faults()` holds
-them against what the sheet joins, which `ferrule.grid.nets` reads from
-the open sides of the cells alone:
+`ferrule.grid.stamp` puts the wires of the build on the links, and
+`ferrule.grid.owners` reads only those. `leg_faults()` holds them against
+what the sheet joins, which `ferrule.grid.nets` reads from the open sides
+of the cells alone:
 
-- The lines that carry a wire run from a place of one of its ends to a
-  place of the other, and no line carries it off that run. A place of
-  an end is a port of the pin, or a name that lists the end. The names
-  and the arrows of the wire's point are one place, because they join.
-  When the sheet draws no cell of an end, each of them holds that end.
+- The links that carry a wire run from a place of one of its ends to a
+  place of the other, and no link carries it off that run. A place of an
+  end is a port of the pin, or a name that lists the end. The names and
+  the arrows of the wire's point are one place, because they join. When
+  the sheet draws no cell of an end, each of them holds that end.
 - Each net of a wire or a crossing cell that carries a wire has exactly
-  two of its sides on links of it, and a link of a wire at a glyph's
-  cell meets a port that is an end of the wire, a name that lists one,
-  or a name of its point. So no wire is stamped on a spur off its run
-  that the run can still reach.
-- Each wire whose two ends the sheet draws is on a link, or on a name
-  that lists both ends (`Glyph.wire`).
+  two of its sides on links of it, and a link of a wire at a glyph's cell
+  meets a port that is an end of the wire, a name that lists one, or a
+  name of its point. So no wire is on a spur off its run that the run can
+  still reach.
+- Each wire whose two ends the sheet draws is on a link. So is each wire
+  with one end at a pin of the sheet, when a line runs from that pin
+  through wire cells to a name or an arrow of its point. A name that
+  lists both ends, when the sheet draws neither as a pin, draws the wire
+  by itself, with no link. This module finds such
+  names from the ports, and does not read `Glyph.wire`, which the
+  composer writes.
 - The point of each link is the point of the net of its line.
 
-A leg here is one side of a cell with the link on it. `link_faults()`
-holds the cells to their links: each open side is one link, owned by
-the cell on its W or N side.
+A leg here is the link on one open side of a cell, as that cell sees it.
+`link_faults()` holds the cells to their links: each open side is one
+link, owned by the cell on its W or N side.
 """
 
 from __future__ import annotations
@@ -69,7 +74,7 @@ def link_faults(found: Grid) -> list[str]:
 
 
 def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each rule of the module docstring that the legs of *found* break, as a sentence."""
+    """Return each rule of the module docstring that the links of *found* break, as a sentence."""
     out: list[str] = []
     joined = edges(found)
     carried: dict[str, set[Node]] = {}
@@ -98,12 +103,33 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
                     )
     out += _spurs(found, built)
     on = {name for port in ports.values() for name in (port.pin, *port.names) if name}
-    whole = {glyph.wire for glyph in found.glyphs if glyph.wire is not None}
+    pins = {port.pin for port in ports.values() if port.pin is not None}
     rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
+    # The names that each name and arrow lists, with the rail of its point, by its point.
+    listed: dict[str, list[set[str]]] = {}
+    for port in ports.values():
+        if port.pin is None and port.point is not None:
+            rail = rails.get(port.point)
+            names = {*port.names, *([rail] if rail is not None else [])}
+            listed.setdefault(port.point, []).append(names)
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        if wire.id not in legged and wire.id not in whole and {start, end} <= on:
-            out.append(f"{wire.id} has both ends on the sheet, and no leg carries it")
+        # A name that lists both ends draws the wire by itself, with no link, when the sheet
+        # draws neither end as a pin.
+        alone = start == end or (
+            not {start, end} & pins
+            and any({start, end} <= names for names in listed.get(wire.point or "", ()))
+        )
+        if wire.id not in legged and not alone:
+            if {start, end} <= on:
+                out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
+            elif wire.point in listed and any(
+                port.pin in (start, end) and _reaches_a_name(found, joined, ports, node, wire)
+                for node, port in ports.items()
+            ):
+                out.append(
+                    f"{wire.id} runs from a pin on the sheet to a name of its point, and no link carries it"
+                )
         lines = carried.get(wire.id, set())
         if not lines:
             continue
@@ -129,6 +155,38 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
     return out
 
 
+def _reaches_a_name(
+    found: Grid, joined: dict[Node, set[Node]], ports: dict[Node, Port], node: Node, wire: BuiltWire
+) -> bool:
+    """Return whether a line runs from the pin at *node* to a name or an arrow of *wire*'s point.
+
+    The line runs through wire cells and crossings only, as a wire does,
+    and stops at any other glyph. A screw's W side takes only the wire
+    that its row brings in (`Port.wire`), so another wire leaves a screw
+    by its E side alone.
+    """
+    track, column, group = node
+    cell = found.cells[track, column]
+    port = ports[node]
+    if cell.token == "screw" and port.wire is not None and port.wire != wire.id:
+        if "E" not in group:
+            return False
+    seen = {node}
+    todo = [node]
+    while todo:
+        here = todo.pop()
+        for other in joined.get(here, ()):
+            if other in seen:
+                continue
+            seen.add(other)
+            far = found.cells[other[0], other[1]]
+            if far.token in ("wire", "crossing"):
+                todo.append(other)
+            elif (at := ports.get(other)) is not None and at.pin is None and at.point == wire.point:
+                return True
+    return False
+
+
 def _places(
     ports: dict[Node, Port], wire: BuiltWire, end: str, on: set[str], rails: dict[str, str]
 ) -> set[Node]:
@@ -146,7 +204,7 @@ def _places(
 
 
 def _spurs(found: Grid, built: BuiltProject) -> list[str]:
-    """Return a sentence for each leg of a wire that is not on a path of two legs between its places."""
+    """Return a sentence for each link of a wire that is not on a path of two links between its places."""
     out: list[str] = []
     wires = {wire.id: wire for wire in built.wires}
     held: dict[str, set[tuple[int, int, Side]]] = {}
@@ -161,7 +219,7 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
             if cell.token in ("wire", "crossing"):
                 n = sum((track, column, s) in sides for s in group)
                 if n != 2:
-                    out.append(f"{wire_id} has {n} legs in the net {group} at {(track, column)}")
+                    out.append(f"{wire_id} has {n} links in the net {group} at {(track, column)}")
             elif not _holds(cell.port(group), wire):
                 out.append(f"{wire_id} is on side {side} at {(track, column)}, no place of it")
             step = STEP[side]
@@ -176,13 +234,13 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
                 or not _holds(far.port(back), wire)
             ):
                 out.append(
-                    f"{wire_id} is on side {side} at {(track, column)}, and faces no leg of it"
+                    f"{wire_id} is on side {side} at {(track, column)}, and faces no link of it"
                 )
     return out
 
 
 def _holds(port: Port | None, wire: BuiltWire) -> bool:
-    """Return whether a leg of *wire* may meet *port*: an end of it, a name that lists one, or a name of its point.
+    """Return whether a link of *wire* may meet *port*: an end of it, a name that lists one, or a name of its point.
 
     A pin of the wire's point that is no end of it is no such place. A
     page that draws the wire from the tee on the line of another wire of

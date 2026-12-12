@@ -59,6 +59,7 @@ from ferrule.grid.cells import (
     Glyph,
     GlyphKind,
     Grid,
+    Link,
     Port,
     cells_of,
 )
@@ -379,6 +380,20 @@ def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
         assert [link_faults(grid(built, sheet)) for sheet in ladders(built)] == [[]] * len(
             ladders(built)
         )
+
+
+def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbler):
+    def without(link: Link | None, wire: str) -> Link | None:
+        return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
+
+    for sheet in ladders(tumbler):
+        found = grid(tumbler, sheet)
+        for wire in sorted(w for w, n in found.runs.items() if n):
+            cells = {
+                at: replace(cell, east=without(cell.east, wire), south=without(cell.south, wire))
+                for at, cell in found.cells.items()
+            }
+            assert leg_faults(replace(found, cells=cells), tumbler), (sheet.number, wire)
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):
