@@ -162,6 +162,52 @@ with Sheet("S"):
                 load(MTR2)
                 load(MTR3)
 """,
+    # LS3:2>LS8:1 runs through the names X2 to LS8:1, the first pin of the Or's first branch.
+    # Its way went from X2 to X4 on one run and on to LS8:1 on another. The two runs share the
+    # line into the split, so the wire stood on that line as on a spur, with three legs at the
+    # split. Hypothesis seed 177316195191229221435684803104269212595.
+    "a wire from a name in a branch of an Or to the first pin of the branch above it": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R6 = ControlRelay("R6").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS6) as X4: load(R6)
+    with power(X1, ret=N1):
+        with wire(R1.contact) as Z1: ...
+        load(R3)
+    with power(X1, ret=N1):
+        with wire(LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))):
+            with wire(Or(And(LS8, LS9), X2)) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R7)
+""",
 }
 
 _HEAD = """\

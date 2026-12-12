@@ -159,6 +159,7 @@ class Stamper:
         A way from the names with one text to those with another takes a
         run that joins them where it can. When none does, the way steps
         across with no lines, as one step longer than any run of lines.
+        A way runs each line once (`_way`).
         """
         drawn: set[str] = set()
         listed: dict[str, dict[str, set[str]]] = {}
@@ -254,6 +255,13 @@ def _way(
 
     The cost of a way is the sum of the costs of its steps. Of two ways
     of one cost, the one whose *course* comes first counts.
+
+    A way runs each line once, because a wire is drawn from one end to
+    the other. A step along a line that the way already runs is no step.
+    Two runs from one name can both run back along the line that feeds
+    a split, one to each branch. A way that took one run into the name
+    and the other out of it would put the wire on that line as on a
+    spur, which ends at the name.
     """
     if start not in ways or end not in ways or start == end:
         return None
@@ -267,6 +275,8 @@ def _way(
             continue
         for more, run, other in ways[place]:
             if other[0] == "end" and other != end:
+                continue
+            if not set(run).isdisjoint(lines):
                 continue
             merged = tuple(sorted({*lines, *run}))
             found = (cost + more, course(merged), merged)
