@@ -7,7 +7,8 @@ Each wire of the build runs from one of its ends to the other along the
 links of its point. An end is a place of the sheet:
 
 - the side of a part, or a screw, that draws the end's pin;
-- a name or an arrow that lists the end (`Port.names`);
+- a name or an arrow that lists the end (`Port.names`), for a way that
+  runs along a line into it;
 - every name and arrow of the point, when no cell of the sheet draws the
   end, such as a pin on another sheet.
 
@@ -18,7 +19,8 @@ point on a sheet stand for one place, so a wire can run into one of them
 and on from another. That step costs more than any way along links, so
 a wire runs through the names only when no way along links joins its
 ends. Of the names, those with one text are nearer each other than
-those with two.
+those with two. A wire whose ends the sheet both draws runs along at
+least one link: a name that lists an end is not a way to it by itself.
 
 A wire takes the shortest way: the fewest links, and then the way whose
 links come first in the order of their tracks, columns and sides. The
@@ -196,7 +198,9 @@ class _Ways:
                 track, column, group = node
                 cell = self.cells[track, column]
                 glyph = cell.token not in ("wire", "crossing")
-                if glyph and by != "start":
+                # A glyph holds its ends for a way that runs along a line into it. A name
+                # that lists a screw drawn elsewhere is not a way to the screw by itself.
+                if glyph and by == "link":
                     for name in sorted(self.holds.get(node, ())):
                         yield (0, 0), None, ("end", name), "jump"
                 if glyph and node in self.names:

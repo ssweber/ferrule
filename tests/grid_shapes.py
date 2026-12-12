@@ -227,6 +227,34 @@ with Sheet("S"):
         load(R2)
     R1.pin(Return, And(TB[1], N1))
 """,
+    "a terminal on one Return line that the name of another lists, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        load(R1)
+        with wire(Or(LS1, LS2)): load(R2)
+        load(R3)
+    with power(P):
+        load(R5)
+    with power(P):
+        load(R8)
+    R3.pin(Return, And(LS1, N1))
+    R5.pin(Return, And(LS2, TB[1], N1))
+    R8.pin(Return, And(LS3, LS2, N1))
+""",
 }
 
 
