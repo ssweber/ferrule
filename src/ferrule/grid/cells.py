@@ -339,9 +339,11 @@ class Grid:
     of the sheet keeps the runs of the whole sheet.
 
     `doubled` holds each open side of a cell that two lines of the
-    composer open, as (track, column, side). Compose draws each step of a
-    line once, so a composed grid should hold none (decisions-history
-    #191). A page that a cut made has none.
+    composer open, as (track, column, side). Compose draws each step of
+    an upright line once, so a composed grid holds no N or S side here
+    (decisions-history #191). A level line can still run over another
+    from the same place, a known gap, so an E or W side can be here. A
+    page that a cut made has none.
     """
 
     label: str

@@ -631,9 +631,9 @@ def _through(
     The point and the wires of the line are those of the leg on that side
     of the cell before the cut. The text is the name of the point's rail,
     or else the point's wire number, or else its id. A line of no point
-    prints the first pin of the wires that it carries, as it did when the
-    cut read the nets, and "?" when it carries none. *built* can be None
-    when the caller reads no text.
+    prints the smallest pin, in sorted order, of the ends of the wires
+    that its leg carries, and "?" when the leg carries none. *built* can
+    be None when the caller reads no text.
     """
     names: dict[str, str] = {}
     ends: dict[str, tuple[str, ...]] = {}

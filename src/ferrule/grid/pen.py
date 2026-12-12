@@ -81,8 +81,10 @@ class Finished:
     """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire.
 
     `doubled` holds each open side of a cell that more than one line
-    opens, as (track, column, side). Two lines over one side are a fault
-    of the composer: it draws each step of a line once.
+    opens, as (track, column, side). Two upright lines over one side are
+    a fault of the composer, which draws each step of an upright line
+    once. Two level lines over one side are a known gap
+    (decisions-history #191).
     """
 
     cells: dict[tuple[int, int], Cell]

@@ -32,8 +32,9 @@ The composer also says which wires of the build each line draws. Each
 line carries on from a pin, a name or a split, so the composer knows
 where each run of lines starts. Where two runs meet, it stamps each wire
 between their starts on their lines (`ferrule.grid.trails`). A wire that
-runs through the names of its point takes the shortest way through them. The pen writes the stamps on the cells as legs (`Cell.legs`),
-and no later step works them out again.
+runs through the names of its point takes the shortest way through
+them. The pen writes the stamps on the cells as legs (`Cell.legs`), and
+no later step works them out again.
 
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
