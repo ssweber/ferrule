@@ -15,7 +15,9 @@ test-hypothesis` composes many more, and other ones on each run.
 
 from __future__ import annotations
 
+import random
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import get_args
@@ -60,6 +62,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
+from ferrule.grid.trails import Stamper, Trail
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -543,6 +546,69 @@ def test_a_block_that_starts_at_a_pin_of_a_row_draws_the_same_above_and_below_it
         found = grid(built, sheet)
         assert flaws(found, built, sheet) == []
         assert not [g for g in found.glyphs if g.kind in ("source", "derived")]
+
+
+# Drawings whose stamps come from several meetings of one wire, or from the names of a point:
+# the drawings that Hypothesis found, the rings and the orders, the probes, and Tumbler and
+# the pump.
+_RESTAMPED = {
+    **{f"probe {name}": probes.SOURCES[name] for name in sorted(set(probes.TEXTS) - {"ODD"})},
+    **FOUND,
+    **SHORTS,
+    **RINGS,
+    **{f"{name}, {i}": text for name, texts in ORDERS.items() for i, text in enumerate(texts)},
+}
+_EXAMPLES = {"tumbler": TUMBLER, "pump": PUMP}
+
+
+@pytest.mark.parametrize("name", sorted({*_RESTAMPED, *_EXAMPLES}))
+def test_the_stamps_do_not_depend_on_the_order_of_the_meetings(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Meeting the same trails in another order, each pair either way round, stamps the same lines.
+
+    The test notes each call that the composer makes on its stamper, and
+    then makes the meetings again in shuffled orders on a new stamper over
+    the same pen, followed by `stood()` and `through_names()`, as the
+    composer makes them after the rows.
+    """
+    calls: list[tuple[Stamper, tuple[Trail, ...], tuple[Trail, ...]]] = []
+    glyphs: dict[int, Sequence[Glyph]] = {}
+    meet, through = Stamper.meet, Stamper.through_names
+
+    def noted(self: Stamper, trails: Iterable[Trail], others: Sequence[Trail]) -> None:
+        trails, others = tuple(trails), tuple(others)
+        calls.append((self, trails, others))
+        meet(self, trails, others)
+
+    def names(self: Stamper, found: Sequence[Glyph]) -> None:
+        glyphs[id(self)] = found
+        through(self, found)
+
+    monkeypatch.setattr(Stamper, "meet", noted)
+    monkeypatch.setattr(Stamper, "through_names", names)
+    path = _EXAMPLES.get(name)
+    recorded = ferrule.record(path) if path else shapes._record(_RESTAMPED[name])
+    built = ferrule.build(recorded)
+    for number, sheet in enumerate(ladders(built)):
+        calls.clear()
+        grid(built, sheet)
+        stamper = calls[-1][0] if calls else None
+        if stamper is None:
+            continue
+        pen = stamper.pen
+        stamped = {line: wires for line, wires in pen.wires.items() if wires}
+        rng = random.Random(number)
+        for _ in range(5):
+            mine = [(trails, others) for who, trails, others in calls if who is stamper]
+            rng.shuffle(mine)
+            pen.wires = {}
+            again = Stamper(built, pen)
+            for trails, others in mine:
+                meet(again, *((trails, others) if rng.random() < 0.5 else (others, trails)))
+            again.stood()
+            through(again, glyphs[id(stamper)])
+            assert {line: wires for line, wires in pen.wires.items() if wires} == stamped
 
 
 def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin(
