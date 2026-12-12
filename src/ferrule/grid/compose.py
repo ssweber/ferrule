@@ -112,6 +112,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.pen import Column, Lane, Pen
 from ferrule.grid.screws import Screws, pins
+from ferrule.grid.stamp import stamp
 from ferrule.grid.trails import Stamper, Trail, extend, from_name, ids
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
@@ -422,19 +423,20 @@ class _Composer:
         self.stamper.through_names(self.glyphs)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
+        cells, runs = stamp(self.built, done.cells, lambda index: self.glyphs[index].text)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
             label=str(self.sheet.number),
             title=self.sheet.title or "",
             tracks=tracks,
             columns=len(done.numbers),
-            cells=done.cells,
+            cells=cells,
             glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
             end=done.column(end),
             stubs=stubs,
             problems=done.problems,
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
-            runs=done.runs,
+            runs=runs,
         )
         return self._spanned(found)
 

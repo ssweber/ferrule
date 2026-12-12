@@ -12,8 +12,8 @@ In each drawing of `RINGS`, a block starts at a terminal that stands right of th
 line, in its row or in a row that the block feeds through another block. The build reports
 errors in each. The grid must still compose and check clean.
 
-Each drawing of `OVERLAPS` draws one level step with two lines, and its check fails until
-cells own their links.
+Each drawing of `OVERLAPS` draws one level step with two lines. Each step is one link, which
+carries each wire once, so each checks clean.
 """
 
 SHORTS = {
@@ -211,14 +211,30 @@ with Sheet("S"):
     with power(Z1, ret=N1): load(R2)
     with power(Z2, ret=N1): load(R7)
 """,
+    "a Return pin through a terminal to the ret= of another block, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
+with Sheet("S"):
+    with power(P):
+        load(R1)
+    with power(P, ret=N1):
+        load(R2)
+    R1.pin(Return, And(TB[1], N1))
+""",
 }
 
 
-# Two lines of the pen draw one level step in each drawing of `OVERLAPS`, and the stamps
-# put a wire on both, so it stands on a spur with three legs where they part. The level
-# lines are drawn twice until cells own their links (decisions-history #191), so the check
-# of each is a strict expected failure. A review found them by rewriting the drawing of
-# `FOUND` that Hypothesis gave (seed 177316195191229221435684803104269212595).
+# Two lines of the pen draw one level step in each drawing of `OVERLAPS`. When the stamps
+# were put on lines, a wire stood on both, so it stood on a spur with three legs where they
+# parted. A step is now one link, set once (decisions-history #192). A review found them by
+# rewriting the drawing of `FOUND` that Hypothesis gave
+# (seed 177316195191229221435684803104269212595).
 OVERLAPS = {
     "an And of a name over an Or of an Or, an And and a name, into a block of an Or": """\
 from ferrule import *

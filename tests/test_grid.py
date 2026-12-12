@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import get_args
@@ -48,6 +48,7 @@ from ferrule.built import (
     OddReturn,
     odd_returns,
 )
+from ferrule.grid import compose
 from ferrule.grid.cells import (
     BACK,
     CUT_KINDS,
@@ -58,11 +59,12 @@ from ferrule.grid.cells import (
     Glyph,
     GlyphKind,
     Grid,
+    Port,
     cells_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
-from ferrule.grid.trails import Stamper, Trail
+from ferrule.grid.pen import Finished, Pen
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -556,53 +558,56 @@ _EXAMPLES = {"tumbler": TUMBLER, "pump": PUMP}
 
 
 @pytest.mark.parametrize("name", sorted({*_RESTAMPED, *_EXAMPLES}))
-def test_the_stamps_do_not_depend_on_the_order_of_the_meetings(
+def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """Meeting the same trails in another order, each pair either way round, stamps the same lines.
+    """Setting the same links in another order stamps each link with the same wires.
 
-    The test notes each call that the composer makes on its stamper, and
-    then makes the meetings again in shuffled orders on a new stamper over
-    the same pen, followed by `stood()` and `through_names()`, as the
-    composer makes them after the rows.
+    The test notes the pen of each sheet and what the stamper is given,
+    and then draws the pen's lines again in shuffled orders, each line
+    either way round, on a new pen with the same glyphs. Its cells and
+    their stamps must be the same.
     """
-    calls: list[tuple[Stamper, tuple[Trail, ...], tuple[Trail, ...]]] = []
-    glyphs: dict[int, Sequence[Glyph]] = {}
-    meet, through = Stamper.meet, Stamper.through_names
+    pens: list[tuple[Pen, int]] = []
+    noted_texts: list[Callable[[int], str]] = []
+    finish, stamped = Pen.finish, compose.stamp
 
-    def noted(self: Stamper, trails: Iterable[Trail], others: Sequence[Trail]) -> None:
-        trails, others = tuple(trails), tuple(others)
-        calls.append((self, trails, others))
-        meet(self, trails, others)
+    def noted(self: Pen, columns: int) -> Finished:
+        pens.append((self, columns))
+        return finish(self, columns)
 
-    def names(self: Stamper, found: Sequence[Glyph]) -> None:
-        glyphs[id(self)] = found
-        through(self, found)
+    def texts(
+        built: BuiltProject, cells: Mapping[tuple[int, int], Cell], text: Callable[[int], str]
+    ) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
+        noted_texts.append(text)
+        return stamped(built, cells, text)
 
-    monkeypatch.setattr(Stamper, "meet", noted)
-    monkeypatch.setattr(Stamper, "through_names", names)
+    monkeypatch.setattr(Pen, "finish", noted)
+    monkeypatch.setattr(compose, "stamp", texts)
     path = _EXAMPLES.get(name)
     recorded = ferrule.record(path) if path else shapes._record(_RESTAMPED[name])
     built = ferrule.build(recorded)
     for number, sheet in enumerate(ladders(built)):
-        calls.clear()
+        pens.clear()
+        noted_texts.clear()
         grid(built, sheet)
-        stamper = calls[-1][0] if calls else None
-        if stamper is None:
-            continue
-        pen = stamper.pen
-        stamped = {line: wires for line, wires in pen.wires.items() if wires}
+        pen, columns = pens[-1]
+        first = stamped(built, finish(pen, columns).cells, noted_texts[-1])
         rng = random.Random(number)
         for _ in range(5):
-            mine = [(trails, others) for who, trails, others in calls if who is stamper]
-            rng.shuffle(mine)
-            pen.wires = {}
-            again = Stamper(built, pen)
-            for trails, others in mine:
-                meet(again, *((trails, others) if rng.random() < 0.5 else (others, trails)))
-            again.stood()
-            through(again, glyphs[id(stamper)])
-            assert {line: wires for line, wires in pen.wires.items() if wires} == stamped
+            lines = list(pen.lines)
+            rng.shuffle(lines)
+            again = Pen(glyphs=dict(pen.glyphs))
+            for line in lines:
+                ends = [(line.track, line.column), (line.track2, line.column2)]
+                if rng.random() < 0.5:
+                    ends.reverse()
+                (t, c), (t2, c2) = ends
+                if t == t2:
+                    again.level(t, c, c2, line.point)
+                else:
+                    again.upright(c, t, t2, line.point)
+            assert stamped(built, finish(again, columns).cells, noted_texts[-1]) == first
 
 
 def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin(
@@ -674,9 +679,6 @@ def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     assert problems(built, removals=name in REMOVALS) == []
 
 
-@pytest.mark.xfail(
-    strict=True, reason="level lines drawn twice; closed by cells owning their links"
-)
 @pytest.mark.parametrize("name", sorted(OVERLAPS))
 def test_a_level_step_that_two_lines_draw_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(OVERLAPS[name]))
@@ -754,26 +756,31 @@ def test_a_contact_named_twice_draws_twice() -> None:
     assert flaws(found, built, sheet) == []
 
 
-def test_a_wire_that_meets_on_two_runs_keeps_the_shorter_whichever_meets_first(tumbler) -> None:
-    from ferrule.grid.pen import Pen
-    from ferrule.grid.trails import Stamper, Trail
-
+def test_a_wire_around_a_ring_keeps_the_shorter_way_whichever_line_is_drawn_first(
+    tumbler,
+) -> None:
     wire = next(w for w in tumbler.wires if w.start != w.end and not w.drawn)
+    ends = (Port(wire.start, wire.point), Port(wire.end, wire.point))
     for order in ((0, 1), (1, 0)):
         pen = Pen()
-        stamper = Stamper(tumbler, pen)
-        long, short = pen.level(0, 0, 4, wire.point), pen.level(1, 0, 2, wire.point)
-        assert long is not None and short is not None
-        for line in ((long, short)[k] for k in order):
-            start = Trail(frozenset({wire.start}), (line,))
-            stamper.meet([start], [Trail(frozenset({wire.end}))])
-        # Around a ring of lines a wire meets on two runs, and the order of the meetings is
-        # the order of the rows. The shorter run holds the stamps either way.
-        assert wire.id in pen.wires[short], order
-        assert wire.id not in pen.wires.get(long, set()), order
+        pen.put(0, 0, Cell("part", "", 0, 0, Port(None, None), ends[0]))
+        pen.put(0, 4, Cell("part", "", 1, 0, ends[1], Port(None, None)))
+        # The way along track 0 takes 4 links, and the way down to track 1 and back takes 6.
+        for k in order:
+            if k == 0:
+                pen.level(0, 0, 4, wire.point)
+            else:
+                pen.upright(1, 0, 1, wire.point)
+                pen.level(1, 1, 3, wire.point)
+                pen.upright(3, 0, 1, wire.point)
+        cells, runs = compose.stamp(tumbler, pen.finish(5).cells, lambda _: "")
+        on, off = cells[0, 2].east, cells[1, 2].east
+        assert runs[wire.id] == 4, order
+        assert on is not None and wire.id in on.wires, order
+        assert off is not None and wire.id not in off.wires, order
 
 
-def test_two_lines_that_cross_are_a_hop_and_never_a_join() -> None:
+def test_two_lines_that_cross_are_a_crossing_and_never_a_join() -> None:
     _, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
     assert [cell for cell in found.cells.values() if cell.token == "crossing"]
     assert not [c for c in found.cells.values() if c.token == "wire" and len(c.sides) == 4]
