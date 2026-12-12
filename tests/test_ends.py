@@ -3,7 +3,8 @@
 What draws a line knows whether its end is free, and stops it short by
 `Style.free_end` (`ferrule.scene.Line.stopped`). These tests check that
 rule against the ink of the page: they draw every page of Tumbler and the
-pump in each preset twice, once as the preset draws it and once with wires
+pump in each preset, and every page of the drawings whose sheets run onto
+several pages in a sample of the presets (`cross()`), twice, once as the preset draws it and once with wires
 that end butt, which stop no end short. Each line either draws the same
 both ways, or has one end that stops half a pen short. That end touches
 no other shape of the butt page, and each end of a wire that touches no
@@ -18,10 +19,14 @@ from dataclasses import replace
 from itertools import pairwise
 
 import pytest
+import test_shapes as shapes
+import test_unbroken as unbroken
+from crossed import cross
 from test_grid import PUMP, TUMBLER
 
 import ferrule
 from ferrule import symbols
+from ferrule.built import BuiltProject
 from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
 from ferrule.style import PRESETS, STYLE, Style
@@ -159,9 +164,26 @@ def _butt(style: Style) -> Style:
 def test_each_free_end_of_a_page_and_no_other_stops_half_a_pen_short(
     path: str, preset: str
 ) -> None:
-    style = PRESETS[preset]
+    moved = _stopped(ferrule.build(ferrule.record(path)), PRESETS[preset])
+    # Each rail top under its name and each stub of a figure has a free end.
+    assert moved or not PRESETS[preset].free_end
+
+
+# The drawings of `tests/test_shapes.py` whose sheets run onto several pages, which
+# `tests/unbroken_pages.json` leaves out. The usual run draws each of them in one preset.
+CUT = {name: text for name, text in unbroken.texts_by_id.items() if name not in unbroken.PAGES}
+
+
+@pytest.mark.parametrize(("text", "preset"), cross(CUT, {name: name for name in sorted(PRESETS)}))
+def test_each_free_end_of_a_page_of_a_cut_sheet_stops_half_a_pen_short(
+    text: str, preset: str
+) -> None:
+    _stopped(ferrule.build(shapes._record(text)), PRESETS[preset])
+
+
+def _stopped(built: BuiltProject, style: Style) -> int:
+    """Assert the rule of the module docstring on each page of *built* in *style*, and return the lines that moved."""
     half = style.free_end
-    built = ferrule.build(ferrule.record(path))
     moved = 0
     butt = _butt(style)
     pages = zip(package(built, butt).pages, package(built, style).pages, strict=True)
@@ -188,5 +210,4 @@ def test_each_free_end_of_a_page_and_no_other_stops_half_a_pen_short(
                 if at != now:
                     assert math.dist(at, now) == pytest.approx(half), page.label
             moved += 1
-    # Each rail top under its name and each stub of a figure has a free end.
-    assert moved or not half
+    return moved
