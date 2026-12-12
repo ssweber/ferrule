@@ -685,6 +685,22 @@ def test_a_contact_named_twice_draws_twice() -> None:
     assert flaws(found, built, sheet) == []
 
 
+def test_a_wire_that_meets_twice_on_other_lines_is_a_problem_of_the_grid(tumbler) -> None:
+    from ferrule.grid.pen import Pen
+    from ferrule.grid.trails import Stamper, Trail
+
+    wire = next(w for w in tumbler.wires if w.start != w.end and not w.drawn)
+    pen = Pen()
+    stamper = Stamper(tumbler, pen)
+    first, second = pen.level(0, 0, 2, wire.point), pen.level(1, 0, 2, wire.point)
+    assert first is not None and second is not None
+    for line in (first, first, second):
+        stamper.meet([Trail(frozenset({wire.start}), (line,))], [Trail(frozenset({wire.end}))])
+    # The same lines again say nothing. Other lines are a problem, and the first stamps hold.
+    assert [(p.kind, p.track) for p in pen.problems] == [("stamp", 1)]
+    assert wire.id in pen.wires[first] and wire.id not in pen.wires.get(second, set())
+
+
 def test_two_lines_that_cross_are_a_hop_and_never_a_join() -> None:
     _, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
     assert [cell for cell in found.cells.values() if cell.token == "hop"]

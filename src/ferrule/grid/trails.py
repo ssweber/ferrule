@@ -24,7 +24,7 @@ from heapq import heappop, heappush
 from typing import Literal
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import Glyph
+from ferrule.grid.cells import Glyph, Problem
 from ferrule.grid.pen import Course, Pen
 
 Place = tuple[Literal["name", "end"], str]
@@ -68,8 +68,8 @@ class Stamper:
         }
         # The runs of lines between the names of each point and the ends of wires, by the point.
         self.meetings: dict[str, list[tuple[Place, Place, tuple[int, ...]]]] = {}
-        # The wires that a meeting of two trails found lines for.
-        self.met: set[str] = set()
+        # The lines that a meeting of two trails stamped each wire on, by the wire.
+        self.met: dict[str, frozenset[int]] = {}
 
     def meet(self, trails: Iterable[Trail], others: Sequence[Trail]) -> None:
         """Stamp each pair of a trail of *trails* and a trail of *others* with the wires between their starts.
@@ -88,8 +88,10 @@ class Stamper:
         """
         found: list[tuple[str, tuple[int, ...]]] = []
         for x, y in ((x, y) for x in trails for y in others):
-            wires = [wire for wire in self.between(x.ends, y.ends) if wire not in self.met]
+            between = self.between(x.ends, y.ends)
+            wires = [wire for wire in between if wire not in self.met]
             lines = apart(x, y)
+            self._again([wire for wire in between if wire in self.met], lines)
             found += [(wire, lines) for wire in wires]
             if wires:
                 continue
@@ -110,11 +112,10 @@ class Stamper:
     def _stamp(self, found: Iterable[tuple[str, tuple[int, ...]]]) -> None:
         """Stamp each wire of *found* on the shortest of its runs of lines.
 
-        A wire that an earlier meeting stamped keeps the lines of that
-        meeting. The rows draw each wire once, and the first meeting is
-        the nearest, since inner blocks meet before the blocks around
-        them. Of two runs of the same length, the one whose lines come
-        first in the order of their tracks and columns counts.
+        The rows draw each wire once, so a wire meets on one set of lines.
+        A wire that meets again on other lines is a problem of the grid
+        (`_again`). Of two runs of the same length, the one whose lines
+        come first in the order of their tracks and columns counts.
         """
         best: dict[str, tuple[int, Course, tuple[int, ...]]] = {}
         for wire, lines in found:
@@ -126,7 +127,21 @@ class Stamper:
                 best[wire] = run
         for wire, (_, _, lines) in sorted(best.items()):
             self.pen.stamp(lines, wire)
-            self.met.add(wire)
+            self.met[wire] = frozenset(lines)
+
+    def _again(self, wires: Iterable[str], lines: Sequence[int]) -> None:
+        """Report each wire of *wires* that meets on *lines*, when a meeting before stamped it on others.
+
+        Two meetings of one wire on other lines mean that the sheet draws
+        it twice, or that two runs over it do not share their lines. The
+        stamps keep the first, and the grid says so, as a short does.
+        """
+        for wire in wires:
+            if lines and frozenset(lines) != self.met[wire]:
+                line = self.pen.lines[min(lines)]
+                column = line.column[0]
+                text = f"the lines of {wire} meet twice, on other lines"
+                self.pen.problems.append(Problem("stamp", line.track, column, text))
 
     def between(self, ends: Iterable[str], others: Iterable[str]) -> list[str]:
         """Return the ids of the wires from an end of *ends* to an end of *others*, in sorted order."""

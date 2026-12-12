@@ -310,7 +310,11 @@ class Range:
 
 @dataclass(frozen=True)
 class Problem:
-    """Something that the grid cannot show. `kind` is "collision" when two things need one cell."""
+    """Something that the grid cannot show.
+
+    `kind` is "collision" when two things need one cell, and "stamp" when
+    the composer meets one wire on two sets of lines (`ferrule.grid.trails`).
+    """
 
     kind: str
     track: int
