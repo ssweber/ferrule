@@ -133,7 +133,8 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A block device's figure comes from the side lists of its type. [engine]
 - Several parts of a block device can take a line in at one pin, such as V1 of a PLC's outputs. Each wire into the pin is drawn once on the sheet, by the topmost row that brings that wire in (#175, #189, #190). A row that brings in another wire draws its own. The composer decides this from the build's wires, before the cut, and no step takes a line away after it. A span on a later page draws no line into the pin unless one of its rows is the topmost that brings a wire in. [engine]
 - The parts of a block device on rows that follow each other on a page are one box, a span (#158, #190). A span is a run of heads, which rows start from, or of ends, where rows end, in one column. A part in the middle of a row never joins one. The composer makes the span in the grid, and a page break splits it. [engine]
-- The lines of a page sit in groups of part, point and wire with the ids of the build. A cell that the runs of several wires take belongs to the wire with the shortest run (#136, #189). [engine]
+- The lines of a page sit in groups of part, point and wire with the ids of the build. A cell that the runs of several wires take belongs to the wire with the shortest run on the whole sheet (#136, #189, #191). [engine]
+- The composer stamps each line with its point and the wires it draws, as legs on the cells, and no later step infers a wire or a point from where lines run. A wire that meets on several runs keeps the shortest, whichever meets first. Compose draws each step of a line once: a later branch of an `Or` runs up only to the branch above, as a right rail's landings chain (#191). [engine]
 
 ## T15 Drawing: style defaults
 
@@ -149,7 +150,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - The grid draws with the look of eight principles (#184). `Look` holds the relations: a line gap of 3 units, a pen of a thirtieth of it, a filled mark of 4 pens, an open mark of 5 pens and text sizes of 6, 7 and 8 pt. Every wire and every line of a symbol draw in that one pen, and no text on the drawing is bold. `looked()` works out each size, and both presets of `PRESETS` have the look (#189). A style that breaks a principle draws with a `look-principle` warning. With the look, an ANSI terminal is an open circle with no slash, and a description prints as it is typed. The pole pitch stays 2 units. It is a value of its own, separate from the look's line gap of 3 units. [style: look]
 - The ANSI fuse with the look is a capped box. The IEC fuse is a box with the line through it (#184). [style: symbols]
 - Each dashed line starts and ends on a full dash. The SVG writer fits the count of dashes to the length of each line (#184). [style: look]
-- A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short, so that its cap ends where the line was placed (#184, #189). [style: look]
+- A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short, so that its cap ends where the line was placed. What draws the end decides whether it is free: a symbol says whether it puts ink at its pin, and a stub's far end says the same (#184, #189, #191). [style: look]
 - Coil cross-references under the coil (#60, #155). [style: cross_reference]
 - Horizontal rungs, L1 L2 L3 from the left. [style: orientation]
 - "Sheet n", with no "of N" (#132), and "Sheet 4.1" for an extra page (#156, #172). [style: sheet_label]
