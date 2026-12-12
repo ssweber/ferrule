@@ -49,7 +49,7 @@ and "on" to the parts that are on.
 
 from __future__ import annotations
 
-from ferrule.built import BuiltProject, BuiltWire
+from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Side, cells_of, groups
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
 from ferrule.grid.owners import Owners, owners
@@ -63,7 +63,7 @@ Owner = tuple[str, str] | None
 def draw(placed: Placed, built: BuiltProject) -> Scene:
     """Return the scene of *placed*, with each line, text and mark in the group of what it draws."""
     grid = placed.grid
-    owned = owners(grid, built)
+    owned = owners(grid)
     pieces: list[tuple[Owner, Item]] = []
     for (track, column), found in sorted(grid.cells.items()):
         data: tuple[tuple[str, str], ...] = (("cell", f"{track},{column}"),)
@@ -74,7 +74,7 @@ def draw(placed: Placed, built: BuiltProject) -> Scene:
         for owner, shapes in _owned(placed, owned, track, column):
             if shapes:
                 pieces.append((owner, Group(("cell", found.token), tuple(shapes), data)))
-    stubs = _stub_owners(grid, built)
+    stubs = _stub_owners(grid)
     for put in placed.puts:
         if put.texts or put.shapes:
             entry = placed.entries[put.entry]
@@ -168,19 +168,12 @@ def _point(grid: Grid, owned: Owners, track: int, column: int) -> str | None:
     return next((owned.points[net] for net in nets if net in owned.points), None)
 
 
-def _stub_owners(grid: Grid, built: BuiltProject) -> dict[int, Owner]:
+def _stub_owners(grid: Grid) -> dict[int, Owner]:
     """Return what each stub of *grid* sits in: the wire to one of its pins, or its point."""
     found: dict[int, Owner] = {}
-    on: dict[str | None, list[BuiltWire]] = {}
-    for wire in built.wires if grid.stubs else ():
-        on.setdefault(wire.point, []).append(wire)
     for index, stub in enumerate(grid.stubs):
-        pins = {port.pin for port in stub.pins if port.pin}
-        wires = sorted(
-            w.id for w in on.get(stub.to.point, ()) if pins & set(w.drawn or (w.start, w.end))
-        )
-        if wires:
-            found[index] = ("wire", wires[0])
+        if stub.wire is not None:
+            found[index] = ("wire", stub.wire)
         elif stub.to.point is not None:
             found[index] = ("point", stub.to.point)
     return found

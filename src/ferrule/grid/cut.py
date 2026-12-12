@@ -17,10 +17,11 @@ that the cell has on the sheet. The cut adds only this:
   right of its last column. The page after the cut gets a name at the
   start of the line, in a column of its own left of its first column.
 
-The arrow and the name stand for the point of the line, which
-`ferrule.grid.nets` reads from the cells. Each of them names the page of
-the other in `Glyph.page`. Both print the same text: the name of the
-point's rail, the point's wire number, or the point's id when it has
+The arrow and the name stand for the point of the line, and they carry
+the line's leg (`Cell.legs`): the point and the wires that the composer
+wrote on the side of the cell that faces the cut. Each of them names the
+page of the other in `Glyph.page`. Both print the same text: the name of
+the point's rail, the point's wire number, or the point's id when it has
 neither. A cut that no line goes through adds nothing.
 
 On a sheet that is cut both ways, every page beside a cut between two
@@ -165,6 +166,7 @@ from ferrule.grid.cells import (
     Cell,
     Glyph,
     Grid,
+    Leg,
     Port,
     Range,
     Side,
@@ -172,7 +174,6 @@ from ferrule.grid.cells import (
     cells_of,
     groups,
 )
-from ferrule.grid.nets import nets
 
 
 class Over(NamedTuple):
@@ -351,14 +352,16 @@ def _too_tall(stretch: Range, label: str) -> Finding:
 class _Through:
     """A line that goes through a cut, from the cell at (`track`, `column`) on side `side`.
 
-    `point` is the point of the line, and `text` is what its arrow and
-    its name print.
+    `point` is the point of the line, `wires` holds the wires that the
+    composer stamped on it, and `text` is what its arrow and its name
+    print.
     """
 
     track: int
     column: int
     side: Side
     point: str | None
+    wires: tuple[str, ...]
     text: str
 
 
@@ -497,13 +500,17 @@ class _Splicer:
             at = (line.track + step[0] + dt, line.column + step[1] + dc)
             other = beside[line.side]
             assert other is not None
-            page[at] = Cell("arrow", BACK[line.side], len(drawn), 0, Port(None, line.point))
+            leg = Leg(BACK[line.side], line.point, line.wires)
+            page[at] = Cell(
+                "arrow", BACK[line.side], len(drawn), 0, Port(None, line.point), legs=(leg,)
+            )
             drawn.append(Glyph("onward", None, at[0], at[1], 1, line.text, page=other))
         for line in sorted(enters, key=_order):
             at = (line.track + dt, line.column + dc)
             other = beside[BACK[line.side]]
             assert other is not None
-            page[at] = Cell("name", line.side, len(drawn), 0, Port(None, line.point))
+            leg = Leg(line.side, line.point, line.wires)
+            page[at] = Cell("name", line.side, len(drawn), 0, Port(None, line.point), legs=(leg,))
             drawn.append(Glyph("from", None, at[0], at[1], 1, line.text, page=other))
         kinds = list(grid.tracks[top:foot])
         if top in self.down:
@@ -528,6 +535,7 @@ class _Splicer:
                 if top <= p.track < foot and left <= p.column < right
             ),
             piece=piece,
+            runs=grid.runs,
         )
 
 
@@ -620,23 +628,14 @@ def _through(
 
     A line goes through a cut when a cell before the cut has the side
     toward it open, and the cell after the cut has the facing side open.
-    The point of the line is the point of its net. The text is the name
-    of the point's rail, or else the point's wire number, or else its id.
-    A line of no point prints the first pin of its net. *built* can be
-    None when the caller reads no text.
+    The point and the wires of the line are those of the leg on that side
+    of the cell before the cut. The text is the name of the point's rail,
+    or else the point's wire number, or else its id. A line of no point
+    prints "?". *built* can be None when the caller reads no text.
     """
     names: dict[str, str] = {}
     if built is not None:
         names = {p.id: (p.rails[0] if p.rails else p.name) or p.id for p in built.points}
-    point: dict[tuple[int, int, str], str | None] = {}
-    text: dict[tuple[int, int, str], str] = {}
-    for net in nets(grid):
-        on = min(net.points, default=None)
-        pins = sorted(p.pin for p in net.ports if p.pin is not None)
-        said = names.get(on, on) if on is not None else pins[0] if pins else "?"
-        for node in net.nodes:
-            point[node] = on
-            text[node] = said
     found: list[_Through] = []
     for (track, column), cell in sorted(grid.cells.items()):
         sides: list[Side] = []
@@ -649,10 +648,12 @@ def _through(
             far = grid.cells.get((track + step[0], column + step[1]))
             if far is None or not any(BACK[side] in group for group in groups(far)):
                 continue
-            for group in groups(cell):
-                if side in group:
-                    node = (track, column, group)
-                    found.append(_Through(track, column, side, point.get(node), text[node]))
+            if any(side in group for group in groups(cell)):
+                leg = cell.leg(side)
+                point = leg.point if leg is not None else None
+                wires = leg.wires if leg is not None else ()
+                text = names.get(point, point) if point is not None else "?"
+                found.append(_Through(track, column, side, point, wires, text))
     return found
 
 

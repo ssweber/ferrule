@@ -28,6 +28,7 @@ from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
+from stamps import leg_faults
 from test_build import build_text
 
 import ferrule
@@ -145,6 +146,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The parts of a block device on rows that follow each other are one
       span, which draws each of them on a line of its own (decisions
       #190, `span_faults`, `unspanned`).
+    - The legs of the cells carry each wire along a run between its ends
+      (`leg_faults`).
     """
     out: list[str] = []
     strips = _strips(built)
@@ -199,6 +202,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += undrawn([found], built, sheet)
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
+    out += leg_faults(found, built)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
     asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
     for pin in sorted(set(drawn)):

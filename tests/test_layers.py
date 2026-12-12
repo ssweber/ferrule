@@ -58,7 +58,7 @@ RECORDER = {
 # neither the style nor the symbols. The symbol helper imports both, and each other module
 # of the package gets a symbol through it. The layers and the placement import both too, and
 # the sheet module imports the style. The drawing imports neither, and it reads the
-# placement. The owners module reads the nets, to tell which wire each line of a page draws.
+# placement. The owners module reads only the cells, whose legs name the wire of each line.
 # The ends module reads only the scene and the style, to stop each free end of a wire.
 # `GRID` lists every ferrule module that each module of the package imports. It shows that
 # none of the first seven imports the layers, the placement, the drawing or the sheet
@@ -93,7 +93,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.layers": {"built", "grid", "style", "symbols", "under"},
     "grid.place": {"fonts", "frame", "grid", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
-    "grid.owners": {"built", "grid"},
+    "grid.owners": {"grid"},
     "grid.ends": {"scene", "style"},
     "grid.refs": {"built", "fonts", "grid", "style", "xref"},
     "grid.sheet": {"built", "frame", "grid", "scene", "style"},
@@ -234,12 +234,7 @@ GRID = {
         "ferrule.grid.screws",
     },
     "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
-    "grid.cut": {
-        "ferrule.built",
-        "ferrule.findings",
-        "ferrule.grid.cells",
-        "ferrule.grid.nets",
-    },
+    "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
     "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
     "grid.layers": {
@@ -269,7 +264,7 @@ GRID = {
         "ferrule.grid.place",
         "ferrule.scene",
     },
-    "grid.owners": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.nets"},
+    "grid.owners": {"ferrule.grid.cells"},
     "grid.ends": {"ferrule.scene", "ferrule.style"},
     "grid.refs": {
         "ferrule.built",

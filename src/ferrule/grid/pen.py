@@ -28,6 +28,12 @@ lines that run down from it and one for the lines that run up. `finish()`
 numbers every column and every lane from the left, and
 `Finished.column()` returns the number of each.
 
+Each of `level()`, `upright()` and `tap()` returns the id of the line
+that it adds. `Pen.stamp()` marks a line with a wire of the build that it
+draws. `finish()` gives each cell a `Leg` for each side that a line
+opens, with the point of the line and the wires of every line that opens
+that side.
+
 Two things that need one cell are a collision: a line through the cell of
 a glyph, two glyphs on one cell, and two lines of different points that
 run along each other. `finish()` returns each one as a `Problem`. The
@@ -37,10 +43,11 @@ bug in the composer.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from ferrule.grid.cells import Cell, Problem
+from ferrule.grid.cells import SIDES, Cell, Leg, Problem, Side
 
 # A lane that `Pen.tap()` made: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
@@ -48,9 +55,16 @@ Lane = tuple[int, int, int]
 # A column of the composer, or a lane beside one.
 Column = int | Lane
 
+Course = tuple[tuple[int, Lane, int, Lane], ...]
+"""Where some lines run: the track and the column of each end of each line, in sorted order."""
+
 
 def _key(column: Column) -> Lane:
     return (column, 0, 0) if isinstance(column, int) else column
+
+
+# The side that a level line, and an upright one, leaves the cell at each of its ends by.
+_ENDS: dict[bool, tuple[Side, Side]] = {True: ("E", "W"), False: ("S", "N")}
 
 
 @dataclass(frozen=True)
@@ -64,11 +78,12 @@ class _Line:
 
 @dataclass(frozen=True)
 class Finished:
-    """The cells of a page by (track, column), the collisions, and the number of each column."""
+    """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire."""
 
     cells: dict[tuple[int, int], Cell]
     problems: tuple[Problem, ...]
     numbers: dict[Lane, int]
+    runs: dict[str, int]
 
     def column(self, column: Column) -> int:
         """Return the number of *column* in the finished grid."""
@@ -82,18 +97,51 @@ class Pen:
     lines: list[_Line] = field(default_factory=list)
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
+    # The wires of the build that each line draws, by the line's id.
+    wires: dict[int, set[str]] = field(default_factory=dict)
 
-    def level(self, track: int, column: Column, column2: Column, point: str | None) -> None:
-        """Add a level line of *point* on *track*, between two columns."""
+    def level(self, track: int, column: Column, column2: Column, point: str | None) -> int | None:
+        """Add a level line of *point* on *track*, between two columns, and return its id.
+
+        The value is None when the two columns are one, and no line is added.
+        """
         a, b = sorted((_key(column), _key(column2)))
-        if a != b:
-            self.lines.append(_Line(track, a, track, b, point))
+        if a == b:
+            return None
+        self.lines.append(_Line(track, a, track, b, point))
+        return len(self.lines) - 1
 
-    def upright(self, column: Column, track: int, track2: int, point: str | None) -> None:
-        """Add an upright line of *point* in *column*, between two tracks."""
-        if track != track2:
-            a, b = sorted((track, track2))
-            self.lines.append(_Line(a, _key(column), b, _key(column), point))
+    def upright(self, column: Column, track: int, track2: int, point: str | None) -> int | None:
+        """Add an upright line of *point* in *column*, between two tracks, and return its id.
+
+        The value is None when the two tracks are one, and no line is added.
+        """
+        if track == track2:
+            return None
+        a, b = sorted((track, track2))
+        self.lines.append(_Line(a, _key(column), b, _key(column), point))
+        return len(self.lines) - 1
+
+    def stamp(self, lines: Iterable[int], wire: str) -> None:
+        """Mark each line of *lines* as a line that draws a piece of *wire*."""
+        for line in lines:
+            self.wires.setdefault(line, set()).add(wire)
+
+    def length(self, lines: Iterable[int]) -> int:
+        """Return how far *lines* run, as tracks and columns crossed, each line counted once."""
+        return sum(
+            max(1, line.track2 - line.track + line.column2[0] - line.column[0])
+            for line in (self.lines[index] for index in set(lines))
+        )
+
+    def course(self, lines: Iterable[int]) -> Course:
+        """Return where *lines* run, as the sorted ends of each line, each line counted once.
+
+        Two pens that draw the same lines in another order give the same
+        course, and other ids.
+        """
+        found = (self.lines[index] for index in set(lines))
+        return tuple(sorted((line.track, line.column, line.track2, line.column2) for line in found))
 
     def put(self, track: int, column: int, cell: Cell) -> None:
         """Add the cell of a glyph."""
@@ -128,8 +176,8 @@ class Pen:
         side: Literal["W", "E"],
         point: str | None,
         up: bool = False,
-    ) -> Lane:
-        """Add a lane beside the glyph cell at (*track*, *column*), and return it.
+    ) -> tuple[Lane, int | None]:
+        """Add a lane beside the glyph cell at (*track*, *column*), and return it with the id of its short line.
 
         A short level line joins the lane to side *side* of the cell. The
         lane is for lines that run down from the cell, or up when *up* is
@@ -143,8 +191,7 @@ class Pen:
         """
         order = track + 1 if up else -track
         lane = (column, 1, order) if side == "E" else (column, -1, -order)
-        self.level(track, column, lane, point)
-        return lane
+        return lane, self.level(track, column, lane, point)
 
     def finish(self, columns: int) -> Finished:
         """Return the cells of the page, with at least *columns* columns."""
@@ -158,12 +205,17 @@ class Pen:
         numbers = {key: i for i, key in enumerate(sorted(keys))}
         glyphs = {(t, numbers[c, 0, 0]): cell for (t, c), cell in self.glyphs.items()}
         # For each cell: the sides that lines leave it on, and the points of the lines each way.
-        sides: dict[tuple[int, int], set[str]] = {}
+        sides: dict[tuple[int, int], set[Side]] = {}
         points: dict[tuple[int, int, str], set[str | None]] = {}
-        for line in self.lines:
+        # For each open side of a cell: the points and the wires of the lines that open it.
+        legs: dict[tuple[int, int, Side], tuple[set[str | None], set[str]]] = {}
+        # For each wire: the cells outside a glyph that its lines run through.
+        runs: dict[str, set[tuple[int, int]]] = {}
+        for index, line in enumerate(self.lines):
+            wires = self.wires.get(index, set())
             level = line.track == line.track2
             way = "level" if level else "upright"
-            first, last = ("E", "W") if level else ("S", "N")
+            first, last = _ENDS[level]
             start = numbers[line.column]
             n = (numbers[line.column2] - start) if level else (line.track2 - line.track)
             for i in range(n + 1):
@@ -173,12 +225,16 @@ class Pen:
                     problems.append(Problem("collision", *at, "a line runs into a glyph"))
                     continue
                 found = sides.setdefault(at, set())
-                if i < n:
-                    found.add(first)
-                if i > 0:
-                    found.add(last)
+                opened = ([first] if i < n else []) + ([last] if i > 0 else [])
+                found.update(opened)
+                for side in opened:
+                    on, drawn = legs.setdefault((*at, side), (set(), set()))
+                    on.add(line.point)
+                    drawn |= wires
                 if at not in glyphs:
                     points.setdefault((*at, way), set()).add(line.point)
+                    for wire in wires:
+                        runs.setdefault(wire, set()).add(at)
         for (track, column, _), on in sorted(points.items()):
             if len(on) > 1:
                 names = ", ".join(sorted(str(p) for p in on))
@@ -187,9 +243,22 @@ class Pen:
                 )
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
         for at, found in sides.items():
-            order = "".join(side for side in "NESW" if side in found)
+            order = "".join(side for side in SIDES if side in found)
+            held = tuple(_leg(side, *legs[(*at, side)]) for side in SIDES if side in found)
             if at in glyphs:
-                cells[at] = replace(glyphs[at], sides=order)
+                cells[at] = replace(glyphs[at], sides=order, legs=held)
             else:
-                cells[at] = Cell("hop" if order == "NESW" else "wire", order)
-        return Finished(cells, tuple(problems), numbers)
+                cells[at] = Cell("hop" if order == "NESW" else "wire", order, legs=held)
+        counts = {wire: len(held) for wire, held in runs.items()}
+        return Finished(cells, tuple(problems), numbers, counts)
+
+
+def _leg(side: Side, points: set[str | None], wires: set[str]) -> Leg:
+    """Return the leg of *side* of a cell, from the points and the wires of the lines that open it.
+
+    When lines of several points open the side, the leg takes the first
+    of the points in sorted order. Outside a glyph, `Pen.finish()` reports
+    such lines as a collision.
+    """
+    on = sorted(p for p in points if p is not None)
+    return Leg(side, on[0] if on else None, tuple(sorted(wires)))

@@ -25,6 +25,14 @@ faces the other open. `groups()` returns the nets inside one cell. No other
 rule joins anything, so `ferrule.grid.nets` reads what a page connects from
 the cells alone.
 
+A `Leg` is the line from one open side of a cell to the middle of the
+cell, or to the pin of its glyph. It names the built point that the line
+is on and the wires of the build that the line draws. The composer
+writes the legs of each cell, from the build's wires, as it draws the
+lines (`ferrule.grid.compose`). No later step works out a wire or a
+point from where the lines run. The legs join nothing, so the check of
+`ferrule.grid.nets` does not read them.
+
 A `Glyph` says what a part, a screw, a name or an arrow draws: its symbol,
 its texts and the cells that it takes. The cells of the glyph name it by
 its index. A `Track` says how far its line stands below the line before
@@ -47,7 +55,7 @@ need a track under every load.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 Token = Literal["wire", "hop", "part", "screw", "name", "arrow"]
@@ -103,6 +111,24 @@ class Port:
 
 
 @dataclass(frozen=True)
+class Leg:
+    """The line from one open side of a cell to the middle of the cell, or to the pin of its glyph.
+
+    `side` is the open side. `point` is the id of the built point that the
+    line is on, or None when the build left it on no point. `wires` holds
+    the id of each wire of the build that the line draws a piece of, in
+    sorted order. A line that several wires share, such as the line from a
+    pin to the place where it splits to two branches of an `Or`, has the
+    id of each. `wires` is empty when the composer met no wire of the
+    build that the line draws.
+    """
+
+    side: Side
+    point: str | None
+    wires: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Cell:
     """One cell of the grid.
 
@@ -112,7 +138,8 @@ class Cell:
     port of the W side of a part, and of the one net of a screw, a name or
     an arrow. `e` is the port of the E side of a part. `number` is the text
     that stands over the wire into the cell: a wire number or a rail's
-    name.
+    name. `legs` holds a leg for each open side that a line of the
+    composer reaches, in the order N, E, S, W.
     """
 
     token: Token
@@ -122,6 +149,11 @@ class Cell:
     w: Port | None = None
     e: Port | None = None
     number: str | None = None
+    legs: tuple[Leg, ...] = ()
+
+    def leg(self, side: Side) -> Leg | None:
+        """Return the leg of open side *side*, or None when the cell has none there."""
+        return next((leg for leg in self.legs if leg.side == side), None)
 
     @property
     def ports(self) -> tuple[Port, ...]:
@@ -191,6 +223,11 @@ class Glyph:
     device on tracks that follow each other, drawn as one box (decisions
     #190). It then holds the part of each line, and `part` is the first
     of them. The tracks of a span are rows, each as tall as its row needs.
+
+    `wire` is the id of the wire of the build that a name draws by itself,
+    because the name lists both of its ends. Such a name stands where a
+    block starts from the output of a supply, as "24vdc" for
+    `PWS1.pos("24vdc")`. `wire` is None on every other glyph.
     """
 
     kind: GlyphKind
@@ -208,6 +245,7 @@ class Glyph:
     stubs: frozenset[str] = frozenset()
     page: str | None = None
     parts: tuple[str, ...] = ()
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -223,12 +261,17 @@ class Stub:
 
     The pins and the name are one net. That net is joined to every name
     and arrow of its point on the page, as an arrow is.
+
+    `wire` is the id of a wire of the build from one of the pins to the
+    point of `to`, the smallest such id. It is None when the build has no
+    such wire.
     """
 
     glyph: int
     name: Literal["earth", "return"]
     pins: tuple[Port, ...]
     to: Port
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -290,6 +333,10 @@ class Grid:
     between tracks and between columns is a table of pieces, and `piece`
     holds the row and the column of the page in that table. The sheet
     itself, and its first page, is (0, 0).
+
+    `runs` holds the run of each wire that the legs name: the number of
+    wire and hop cells of the sheet that its lines go through. Each page
+    of the sheet keeps the runs of the whole sheet.
     """
 
     label: str
@@ -303,6 +350,7 @@ class Grid:
     problems: tuple[Problem, ...] = ()
     ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
+    runs: Mapping[str, int] = field(default_factory=dict)
 
 
 def groups(cell: Cell) -> tuple[str, ...]:

@@ -57,6 +57,8 @@ A track is one level line of a sheet. A column is one upright strip. Each cell t
 
 A cell names what it stands for in the build. Each open side of a part or a screw has a `Port` with the pin and the id of its built point. A name has the id of its point. So the check compares pins with pins and points with points. It reads no text and no SVG.
 
+A cell also names the wires that its lines draw. Each open side that a line reaches has a `Leg`, with the point of the line and the id of each wire of the build that the line draws a piece of. The composer writes the legs, and no later step works out a wire or a point from where the lines run. The legs join nothing, so the check does not read them.
+
 A `Glyph` is what a part, a screw, a name or an arrow draws: its symbol, its texts and its cells. A part of several lines, such as a three-pole breaker, is one glyph with one cell on each of its tracks.
 
 A `Stub` draws an earth pin, or a Return pin that no row draws, as a short line under its glyph to the name of the pin's point. It is the one thing that joins and is not a cell, because a cell for it would need a track under every load. The check reads the ports of every stub with the ports of the cells.
@@ -90,6 +92,8 @@ The composer draws a line between two places only when the build has both on one
 
 **A pin that several lines start at.** A header draws each pin that it names. A line that starts at such a pin runs from the pin's cell. The topmost line that starts at any other screw draws the screw, and a lower line runs from that cell. Several parts of a block device can take a line in at one pin, such as the outputs of a PLC at V1. The build says which wire each row brings into the pin (`BuiltPinAt.wire`). The topmost row that brings a wire in draws the pin and the line into it. A lower row that brings in the same wire draws neither. A row that brings in another wire, such as one from a terminal, draws its own. So the sheet draws each wire into the pin once, and the composer decides it before the cut (decisions #189, #190). The port of the pin names the wire (`Port.wire`), and the tests read it.
 
+**Which wire a line draws.** Every line that the composer asks the pen for carries on with the line before it, from a pin, a name or a split. So the composer knows the pins and the names where each run of lines starts. Where two runs meet, it stamps each wire of the build between their starts on the lines of both runs (`Pen.stamp()`). A wire that meets on several ways takes the shortest, and the first meeting of a wire holds. A run between a name of a point and a pin, or between two names of one point, has no wire of its own. Those runs are the ways through the names of the point: all names of the point stand for one place. Each wire of the point that no meeting stamped takes the shortest way from one of its ends to the other through them. So a wire that runs into one name and on from another has its lines on both sides. `Grid.runs` holds the number of wire and hop cells of the sheet that each wire's lines go through.
+
 **Spans.** The parts of a block device on rows that follow each other on a page are one box, a span (decisions #190). A part is a head when its row starts from it, and an end when its row ends at it. A run of heads, or of ends, in one column becomes one glyph with a line on each track. `Glyph.parts` names the part of each line. A part in the middle of a row, a part on a track that reaches the device twice, and a part that prints references of its own or hangs a stub join no span. The composer never moves a part to line up a run. The tracks of a span keep the heights of their rows, and the placer draws the box over them (`symbols.spread`). The tag stands once above the box and the reference to the figure once below it. The cut can end a page between the rows of a span. It then splits the span (`cut.split()`), so that each page has its own span, or a part when one is left, with the tag above it and the reference below it. A span on a later page draws no line into a shared pin unless one of its rows is the topmost that brings a wire into the pin.
 
 **The arrows of a named row.** A row that a block outside it starts from ends at arrows. When the row has one line and nothing else ends there, its arrow stands on the row's own line. A row of several lines gets a track of its own under the row for each arrow (decisions #188).
@@ -121,7 +125,7 @@ The tests check the drawing in three parts (decisions #186):
 
 Where a line goes through a cut, the page before gets an arrow and the page after gets a name. Both stand for the line's point, and each names the page of the other. The first page keeps the sheet's number, and the others print as 4.1, 4.2 and so on (decisions #156).
 
-The cut takes no line away and moves none. It adds the arrows and the names where a line goes through it, and it splits each span that it runs through. `cut.split()` says how a glyph splits, and it returns pieces of that glyph only.
+The cut takes no line away and moves none. It adds the arrows and the names where a line goes through it, and it splits each span that it runs through. The point and the wires of an arrow or a name that the cut adds are those of the leg of the line on that side. Each page keeps the runs of the whole sheet. `cut.split()` says how a glyph splits, and it returns pieces of that glyph only.
 
 A sheet with power rows and control rows that fit on one page is one page. A row whose header alone is taller than a page cannot be cut, and the cut reports `row-not-drawn`. A block whose sources and first load are taller than a page is `block-too-tall`. The page still draws the rest.
 
@@ -147,10 +151,7 @@ Every symbol comes through `grid.symbol.symbol(glyph, style, upright)`. No other
 
 `draw.draw(placed, built)` returns the shapes of each cell, then those of each layer entry. A line of a cell runs from the middle of each open side to what the cell holds. So two cells that are joined in the grid are joined on the page.
 
-The shapes sit in groups that carry ids from the built project, so a live view can find them (decisions #136). A part, a terminal and a cable core each have a group. A wire's group holds its lines, and it sits in the group of its point. `grid.owners` says which wire draws each line, from the cells alone:
-
-- A wire of the build takes the shortest run of line cells from a port of one of its ends to a port of the other.
-- A cell that several runs take belongs to the wire with the shortest run, and to the one with the smallest id of those.
+The shapes sit in groups that carry ids from the built project, so a live view can find them (decisions #136). A part, a terminal and a cable core each have a group. A wire's group holds its lines, and it sits in the group of its point. `grid.owners` says which wire draws each line. It reads the legs and the runs that the composer wrote, and follows no line. A line that several wires share, such as the line from a pin to the split of an `Or`, belongs to the wire with the shortest run on the sheet, and to the one with the smallest id of those.
 
 With the look of decisions #184, a solid wire ends square. A free end of a wire, one that touches no other line, symbol or mark, stops half a pen short of its place, so the square cap ends where the line was placed (`grid.ends.free_ends`).
 
