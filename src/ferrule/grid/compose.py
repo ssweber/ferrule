@@ -1288,7 +1288,8 @@ class _Composer:
             rails[ret] = self._put_name(
                 ret.head, land + 1 + ret.depth, "rail", text, ret.point, names
             )
-        for waiting in self.pending:
+        # From the top down, so that each line lands on a right rail below the ones before (`_rail`).
+        for waiting in sorted(self.pending, key=lambda waiting: waiting.track):
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
                 continue
@@ -1403,8 +1404,8 @@ class _Composer:
 
         The rail runs from the nearest track above that a line lands on,
         or from its name. The trails meet the name of the rail, and each
-        line that landed on the rail before. `_ends` lands the lines from
-        the top down, so each piece of the rail is drawn once, and a wire
+        line that landed on the rail before. `_ends` lands the lines in the
+        order of their tracks, so each piece of the rail is drawn once, and a wire
         between two lines that land on it takes only the pieces between
         them.
         """
