@@ -31,9 +31,8 @@ runs, and the earth and return stubs.
 The composer also says which wires of the build each line draws. Each
 line carries on from a pin, a name or a split, so the composer knows
 where each run of lines starts. Where two runs meet, it stamps each wire
-between their starts on their lines (`_meet`, `Pen.stamp`). A wire that
-runs through the names of its point takes the shortest way through them
-(`_names`). The pen writes the stamps on the cells as legs (`Cell.legs`),
+between their starts on their lines (`ferrule.grid.trails`). A wire that
+runs through the names of its point takes the shortest way through them. The pen writes the stamps on the cells as legs (`Cell.legs`),
 and no later step works them out again.
 
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
@@ -76,10 +75,8 @@ again until every such line starts at the cell that the walk put.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
-from heapq import heappop, heappush
 from typing import Literal
 
 from ferrule.boxes import Box, box, header
@@ -98,7 +95,6 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRow,
     BuiltSheet,
-    BuiltWire,
     odd_returns,
 )
 from ferrule.grid.cells import (
@@ -113,8 +109,9 @@ from ferrule.grid.cells import (
     TrackKind,
     cells_of,
 )
-from ferrule.grid.pen import Column, Course, Pen
+from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
+from ferrule.grid.trails import Stamper, Trail, extend, from_name, ids
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltPartRef
@@ -204,30 +201,6 @@ def _same(a: str | None, b: str | None) -> bool:
     return a is not None and a == b
 
 
-# A place that the runs of `_Composer.meetings` join: the names of a point with one text,
-# or an end of a wire.
-_Place = tuple[Literal["name", "end"], str]
-# The steps from each place of a point: the cost, the lines and the place that each reaches.
-_Ways = dict[_Place, list[tuple[int, tuple[int, ...], _Place]]]
-
-
-@dataclass(frozen=True)
-class _Trail:
-    """The lines that run from where a line starts to where the composer has it.
-
-    `ends` holds what the start stands for as an end of a wire of the
-    build: the pin of a part or of a screw, or each name that a name
-    lists, such as a rail's name or a screw that a rail gives. `lines`
-    holds the ids of the pen's lines from the start. `name` is the point
-    and the text of the name that the trail starts or ends at, or None
-    when it starts at a pin.
-    """
-
-    ends: frozenset[str]
-    lines: tuple[int, ...] = ()
-    name: tuple[str, str] | None = None
-
-
 @dataclass(frozen=True)
 class _At:
     """Where a line can be picked up.
@@ -249,7 +222,7 @@ class _At:
     lane: Column | None = None
     keep: bool = False
     pins: frozenset[str] = frozenset()
-    trails: tuple[_Trail, ...] = ()
+    trails: tuple[Trail, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -332,25 +305,14 @@ class _Composer:
     heads: set[int] = field(default_factory=set)
     # Each pin of `several`, with each wire into it that a row above already draws.
     brought: set[tuple[str, str]] = field(default_factory=set)
-    # The runs of lines between the names of each point and the ends of wires, by the point.
-    meetings: dict[str, list[tuple[_Place, _Place, tuple[int, ...]]]] = field(default_factory=dict)
-    # The wires that a meeting of two trails found lines for.
-    met: set[str] = field(default_factory=set)
     # The lines that land on each right rail, by the track they land on: the trails of the
     # lines, each with the lines of the rail from that track up to the rail's name.
-    landed: dict[_Ret, dict[int, tuple[tuple[int, ...], list[_Trail]]]] = field(
-        default_factory=dict
-    )
+    landed: dict[_Ret, dict[int, tuple[tuple[int, ...], list[Trail]]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
-        # The ids of the wires of the build by their two ends, as the rows draw each wire.
-        self.between: dict[frozenset[str], list[str]] = {}
-        for wire in sorted(built.wires, key=lambda w: w.id):
-            ends = frozenset(wire.drawn or (wire.start, wire.end))
-            if len(ends) == 2:
-                self.between.setdefault(ends, []).append(wire.id)
+        self.stamper = Stamper(built, self.pen)
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -447,7 +409,7 @@ class _Composer:
                 self.places[pin] = cell
         end = self._symbol_column(max(self.cursor, self.group - 1))
         land, depth = self._ends(end)
-        self._names()
+        self.stamper.through_names(self.glyphs)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
@@ -615,7 +577,7 @@ class _Composer:
                             # This walk does not know the cell yet. The next walk does.
                             pinned = frozenset({pin.pin})
                             lines.append(
-                                _At(pin.point, top, 0, None, True, pinned, (_Trail(pinned),))
+                                _At(pin.point, top, 0, None, True, pinned, (Trail(pinned),))
                             )
                         else:
                             lines.append(self._tap(pin.pin, pin.point, where, top))
@@ -651,7 +613,7 @@ class _Composer:
                 given, ends, text = self._name(
                     source, head, lane, tuple(run), block.body, across=True
                 )
-            at = _At(point, head, lane, lane, True, given, (_at_name(ends, point, text),))
+            at = _At(point, head, lane, lane, True, given, (from_name(ends, point, text),))
             ats.append(at)
             if shared is not None:
                 shared[_key(source, point)] = at
@@ -726,7 +688,7 @@ class _Composer:
         track, column, side = cell
         lane, line = self.pen.tap(track, column, side, point, up=to < track)
         pinned = frozenset({pin})
-        return _At(point, track, lane, lane, True, pinned, (_Trail(pinned, _ids(line)),))
+        return _At(point, track, lane, lane, True, pinned, (Trail(pinned, ids(line)),))
 
     # ── Rows ───────────────────────────────────────────────────────────
 
@@ -821,11 +783,11 @@ class _Composer:
                     name = self._put_name(top + i, g, "rail", text, feed.point, (screw,))
                     if at is not None:
                         line = self.pen.level(top + i, at.column, g, feed.point)
-                        self._meet(_extend(at.trails, line), [name])
+                        self.stamper.meet(extend(at.trails, line), [name])
                 else:
                     self._screw(screw, feed.point, top + i, g, at)
                 pinned = frozenset({screw})
-                starts.append(_At(feed.point, top + i, g, pins=pinned, trails=(_Trail(pinned),)))
+                starts.append(_At(feed.point, top + i, g, pins=pinned, trails=(Trail(pinned),)))
             else:
                 starts.append(self._drop(self._tap(screw, feed.point, cell, top + i), top + i))
                 column = max(column, self._symbol_column(cell[1] + 1))
@@ -884,7 +846,7 @@ class _Composer:
         )
         if at is not None:
             line = self.pen.level(track, at.column, column, point)
-            self._meet(_extend(at.trails, line), [_Trail(frozenset({pin}))])
+            self.stamper.meet(extend(at.trails, line), [Trail(frozenset({pin}))])
 
     def _under(
         self,
@@ -1011,9 +973,9 @@ class _Composer:
                 outs = []
                 for i, point in enumerate(found.outs):
                     at = ats[i] if i < len(ats) else None
-                    name = _at_name(ends, point, text)
+                    name = from_name(ends, point, text)
                     if at is not None and _same(at.point, point):
-                        self._meet(self._join(at, top + i, g), [name])
+                        self.stamper.meet(self._join(at, top + i, g), [name])
                     outs.append(
                         _At(point, top + i, g, pins=given, trails=(name,))
                         if point is not None
@@ -1074,16 +1036,16 @@ class _Composer:
                 left.append(replace(joined[0], lane=lane, keep=False))
             else:
                 top_track = min(out.track for out in joined)
-                branches: list[tuple[_Trail, ...]] = []
+                branches: list[tuple[Trail, ...]] = []
                 for out in joined:
                     # Each branch runs up the lane to the track of the topmost branch. The
                     # lines of all branches make one line from the topmost to the lowest.
                     level = self.pen.level(out.track, out.column, lane, point)
                     up = self.pen.upright(lane, out.track, top_track, point)
-                    branches.append(_extend(out.trails, level, up))
+                    branches.append(extend(out.trails, level, up))
                 for k, mine in enumerate(branches):
                     for theirs in branches[k + 1 :]:
-                        self._meet(mine, theirs)
+                        self.stamper.meet(mine, theirs)
                 given = frozenset(pin for out in joined for pin in out.pins)
                 trails = tuple(trail for branch in branches for trail in branch)
                 left.append(_At(point, top_track, lane, lane, pins=given, trails=trails))
@@ -1125,7 +1087,7 @@ class _Composer:
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
             if fed and at is not None and first is not None:
-                self._meet(self._join(at, top + i, column), [_Trail(frozenset({first.pin}))])
+                self.stamper.meet(self._join(at, top + i, column), [Trail(frozenset({first.pin}))])
             names.append(
                 (_pin_name(first.pin) if first else None, _pin_name(last.pin) if last else None)
             )
@@ -1135,7 +1097,7 @@ class _Composer:
             else:
                 pinned = frozenset({leaves.pin})
                 outs.append(
-                    _At(leaves.point, top + i, column, pins=pinned, trails=(_Trail(pinned),))
+                    _At(leaves.point, top + i, column, pins=pinned, trails=(Trail(pinned),))
                 )
         self.glyphs.append(
             Glyph(
@@ -1206,7 +1168,7 @@ class _Composer:
             token = "arrow" if kind == "arrow" else "name"
             number = self._number(point) if kind != "rail" else None
             self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
-        wire = self._whole(names, points[0]) if len(points) == 1 else None
+        wire = self.stamper.whole(names, points[0]) if len(points) == 1 else None
         self.glyphs.append(
             Glyph(kind, None, track, column, len(points), text, across=across, wire=wire)
         )
@@ -1220,16 +1182,16 @@ class _Composer:
         text: str,
         point: str | None,
         names: tuple[str, ...] = (),
-    ) -> _Trail:
+    ) -> Trail:
         """Put a name of one line that stands for *point*, and for each of *names*.
 
         Return the trail that starts at the name.
         """
         cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
-        wire = self._whole(names, point)
+        wire = self.stamper.whole(names, point)
         self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
-        return _at_name(frozenset(names), point, text)
+        return from_name(frozenset(names), point, text)
 
     def _drop(self, at: _At | None, track: int) -> _At | None:
         """Bring the line at *at* to *track* along its lane, and return where it is then."""
@@ -1239,11 +1201,9 @@ class _Composer:
             return None
         level = self.pen.level(at.track, at.column, at.lane, at.point)
         upright = self.pen.upright(at.lane, at.track, track, at.point)
-        return _At(
-            at.point, track, at.lane, pins=at.pins, trails=_extend(at.trails, level, upright)
-        )
+        return _At(at.point, track, at.lane, pins=at.pins, trails=extend(at.trails, level, upright))
 
-    def _join(self, at: _At, track: int, column: int) -> tuple[_Trail, ...]:
+    def _join(self, at: _At, track: int, column: int) -> tuple[Trail, ...]:
         """Draw the line from *at* to the W side of the cell at (*track*, *column*).
 
         Return the trails of the line, which end at that cell. The value is
@@ -1252,148 +1212,7 @@ class _Composer:
         found = self._drop(at, track)
         if found is None:
             return ()
-        return _extend(found.trails, self.pen.level(track, found.column, column, found.point))
-
-    # ── Wires ──────────────────────────────────────────────────────────
-
-    def _meet(self, trails: Iterable[_Trail], others: Sequence[_Trail]) -> None:
-        """Stamp each pair of a trail of *trails* and a trail of *others* with the wires between their starts.
-
-        The trails of the two groups meet at one place. A wire is between
-        two starts when one of its ends, as the rows draw it, is an end of
-        one start and the other end is an end of the other. The lines
-        between the starts are the lines of one trail or the other: two
-        trails that share a line both run it to the place where they meet,
-        so the way between their starts does not. A trail that starts or
-        ends at a name can draw a wire that a trail at another name of the
-        point goes on with. When such a pair has no wire between its
-        starts that an earlier meeting did not stamp, the lines of both
-        join the name to each end of the other trail, or to the other
-        name, in `meetings` (`_names`).
-        """
-        found: list[tuple[str, tuple[int, ...]]] = []
-        for x, y in ((x, y) for x in trails for y in others):
-            wires = [wire for wire in self._between(x.ends, y.ends) if wire not in self.met]
-            lines = _apart(x, y)
-            found += [(wire, lines) for wire in wires]
-            if wires:
-                continue
-            if x.name is not None and y.name is not None:
-                (point, text), (other, text2) = x.name, y.name
-                if point == other and text != text2:
-                    run = (("name", text), ("name", text2), lines)
-                    self.meetings.setdefault(point, []).append(run)
-                continue
-            for named, pin in ((x, y), (y, x)):
-                if named.name is not None:
-                    point, text = named.name
-                    for end in sorted(pin.ends):
-                        run = (("name", text), ("end", end), lines)
-                        self.meetings.setdefault(point, []).append(run)
-        self._stamp(found)
-
-    def _stamp(self, found: Iterable[tuple[str, tuple[int, ...]]]) -> None:
-        """Stamp each wire of *found* on the shortest of its runs of lines.
-
-        A wire that an earlier meeting stamped keeps the lines of that
-        meeting. The rows draw each wire once, and the first meeting is
-        the nearest, since inner blocks meet before the blocks around
-        them. Of two runs of the same length, the one whose lines come
-        first in the order of their tracks and columns counts.
-        """
-        best: dict[str, tuple[int, Course, tuple[int, ...]]] = {}
-        for wire, lines in found:
-            if wire in self.met:
-                continue
-            ids = tuple(sorted(set(lines)))
-            run = (self.pen.length(ids), self.pen.course(ids), ids)
-            if wire not in best or run < best[wire]:
-                best[wire] = run
-        for wire, (_, _, lines) in sorted(best.items()):
-            self.pen.stamp(lines, wire)
-            self.met.add(wire)
-
-    def _between(self, ends: Iterable[str], others: Iterable[str]) -> list[str]:
-        """Return the ids of the wires from an end of *ends* to an end of *others*, in sorted order."""
-        found = {
-            wire
-            for a in ends
-            for b in others
-            if a != b
-            for wire in self.between.get(frozenset((a, b)), ())
-        }
-        return sorted(found)
-
-    def _names(self) -> None:
-        """Stamp the lines of the wires that run through the names of a point.
-
-        The names of one point on a sheet stand for one place, so a wire
-        can run into one of them and on from another. For each wire of the
-        point that no meeting found lines for, this takes the shortest way
-        from one of its ends to the other along the runs of `meetings`.
-        The names with one text are one place on that way. Each name joins
-        the ends that it lists, such as the rail of a rail's name, and
-        every name of the point joins the ends of the wires of the point
-        that no cell of the sheet draws, with no lines. A way from the
-        names with one text to those with another takes a run that joins
-        them where it can. When none does, the way steps across with no
-        lines, as one step longer than any run of lines.
-        """
-        drawn: set[str] = set()
-        listed: dict[str, dict[str, set[str]]] = {}
-        for cell in self.pen.glyphs.values():
-            for port in cell.ports:
-                drawn |= {name for name in (port.pin, *port.names) if name is not None}
-                if cell.token in ("name", "arrow") and port.pin is None and port.point is not None:
-                    assert cell.glyph is not None
-                    text = self.glyphs[cell.glyph].text
-                    listed.setdefault(port.point, {}).setdefault(text, set()).update(port.names)
-        wires: dict[str | None, list[BuiltWire]] = {}
-        for wire in sorted(self.built.wires, key=lambda w: w.id):
-            wires.setdefault(wire.point, []).append(wire)
-        for point, runs in sorted(self.meetings.items()):
-            ways: _Ways = {}
-            join = partial(_link, ways)
-            for a, b, lines in runs:
-                join(a, b, self.pen.length(lines), lines)
-            names = listed.get(point, {})
-            texts = sorted({text for a, b, _ in runs for kind, text in (a, b) if kind == "name"})
-            texts = sorted({*texts, *names})
-            away = {
-                end
-                for wire in wires.get(point, ())
-                for end in wire.drawn or (wire.start, wire.end)
-                if end not in drawn
-            }
-            # Every name of the point stands for the place of the point, which `across` is.
-            across = ("name", "")
-            step = 1 + sum(self.pen.length(lines) for _, _, lines in runs)
-            for text in texts:
-                join(("name", text), across, step)
-                for end in sorted(names.get(text, ())):
-                    join(("name", text), ("end", end), 0)
-            for end in sorted(away):
-                join(across, ("end", end), 0)
-            for wire in wires.get(point, ()):
-                if wire.id in self.met:
-                    continue
-                start, end = wire.drawn or (wire.start, wire.end)
-                lines = _way(ways, ("end", start), ("end", end), self.pen.course)
-                if lines is not None:
-                    self._stamp([(wire.id, lines)])
-
-    def _whole(self, names: Iterable[str], point: str | None) -> str | None:
-        """Return the id of the wire that a name draws by itself, or None.
-
-        The name draws a wire when it lists both of its ends. The name of
-        a rail lists the rail too. The smallest such id counts.
-        """
-        found = self.points.get(point) if point is not None else None
-        listed = set(names)
-        if found is not None and found.origin == "rail" and found.name is not None:
-            listed.add(found.name)
-        wires = self._between(listed, listed)
-        return wires[0] if wires else None
+        return extend(found.trails, self.pen.level(track, found.column, column, found.point))
 
     # ── The end column and the right rails ─────────────────────────────
 
@@ -1409,7 +1228,7 @@ class _Composer:
         runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
         land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
-        rails: dict[_Ret, _Trail] = {}
+        rails: dict[_Ret, Trail] = {}
         for ret, text in self.rets:
             names = tuple(sorted(ret.names))
             rails[ret] = self._put_name(
@@ -1439,8 +1258,8 @@ class _Composer:
                         beside, short = self.pen.tap(first, end + 1, "W", at.point)
                         level = self.pen.level(track, end, beside, at.point)
                         up = self.pen.upright(beside, first, track, at.point)
-                        trails = _extend(at.trails, level, up, short)
-                        self._meet(trails, [_Trail(frozenset({into}))])
+                        trails = extend(at.trails, level, up, short)
+                        self.stamper.meet(trails, [Trail(frozenset({into}))])
                     continue
                 contacts = self._contacts(line)
                 if contacts and contacts[0].pins and contacts[0].pins[0]:
@@ -1470,7 +1289,7 @@ class _Composer:
         return () if switched is None else switched.contacts
 
     def _land(
-        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: _Trail | None
+        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: Trail | None
     ) -> None:
         """Draw the line from *pin*, at *at*, to where the build lands its wire.
 
@@ -1494,19 +1313,19 @@ class _Composer:
             lane = land + 1 + ret.depth
             if far is None or far in ret.names or self.screws.text(far) is None:
                 level = self.pen.level(track, at.column, lane, point)
-                self._rail(ret, lane, track, point, _extend(at.trails, level), rail)
+                self._rail(ret, lane, track, point, extend(at.trails, level), rail)
                 return
             cell = self.pen.find(far, land)
             if cell is not None:
                 beside, short = self.pen.tap(cell[0], land, "W", point)
                 level = self.pen.level(track, at.column, beside, point)
                 up = self.pen.upright(beside, cell[0], track, point)
-                self._meet(_extend(at.trails, level, up, short), [_Trail(frozenset({far}))])
+                self.stamper.meet(extend(at.trails, level, up, short), [Trail(frozenset({far}))])
                 return
             if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
                 self._screw(far, point, track, land, at)
                 level = self.pen.level(track, land, lane, point)
-                self._rail(ret, lane, track, point, [_Trail(frozenset({far}), _ids(level))], rail)
+                self._rail(ret, lane, track, point, [Trail(frozenset({far}), ids(level))], rail)
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or point or "?"
@@ -1515,7 +1334,7 @@ class _Composer:
             track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
         )
         level = self.pen.level(track, at.column, land, point)
-        self._meet(_extend(at.trails, level), [named])
+        self.stamper.meet(extend(at.trails, level), [named])
 
     def _rail(
         self,
@@ -1523,8 +1342,8 @@ class _Composer:
         lane: int,
         track: int,
         point: str | None,
-        trails: Sequence[_Trail],
-        rail: _Trail,
+        trails: Sequence[Trail],
+        rail: Trail,
     ) -> None:
         """Draw the right rail of *ret* in *lane* down to *track*, where *trails* land on it.
 
@@ -1542,12 +1361,12 @@ class _Composer:
             above = max((t for t in landed if t < track), default=None)
             start = ret.head if above is None else above
             line = self.pen.upright(lane, start, track, point)
-            root = (*(landed[above][0] if above is not None else ()), *_ids(line))
+            root = (*(landed[above][0] if above is not None else ()), *ids(line))
             landed[track] = (root, [])
-        here = _extend(trails, *root)
-        self._meet(here, [rail])
+        here = extend(trails, *root)
+        self.stamper.meet(here, [rail])
         for _, before in sorted(landed.items()):
-            self._meet(here, before[1])
+            self.stamper.meet(here, before[1])
         landed[track][1].extend(here)
 
     def _arrow(self, waiting: _Going, end: int) -> None:
@@ -1566,7 +1385,7 @@ class _Composer:
             self.pen.put(waiting.track + i, end, cell)
             if joined and at is not None:
                 trails = self._join(at, waiting.track + i, end)
-                self._meet(trails, [_at_name(frozenset(), point, name.name or "")])
+                self.stamper.meet(trails, [from_name(frozenset(), point, name.name or "")])
         self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), name.name or ""))
 
     # ── Stubs ──────────────────────────────────────────────────────────
@@ -1739,70 +1558,11 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
 }
 
 
-def _ids(*lines: int | None) -> tuple[int, ...]:
-    """Return the ids of *lines* that the pen drew. None stands for a line of no length."""
-    return tuple(line for line in lines if line is not None)
-
-
-def _extend(trails: Iterable[_Trail], *lines: int | None) -> tuple[_Trail, ...]:
-    """Return *trails*, each with *lines* after its own lines."""
-    more = _ids(*lines)
-    return tuple(replace(trail, lines=trail.lines + more) for trail in trails)
-
-
-def _apart(x: _Trail, y: _Trail) -> tuple[int, ...]:
-    """Return the lines between the starts of *x* and *y*: the lines of one of them and not of both."""
-    return tuple(sorted(set(x.lines) ^ set(y.lines)))
-
-
 def _standing(at: _At, ends: frozenset[str]) -> _At:
     """Return *at*, with *ends* among the ends of each of its trails."""
     if not ends:
         return at
     return replace(at, trails=tuple(replace(t, ends=t.ends | ends) for t in at.trails))
-
-
-def _at_name(ends: frozenset[str], point: str | None, text: str) -> _Trail:
-    """Return the trail that starts at a name of *point* with *text*, which lists *ends*."""
-    return _Trail(ends, (), (point, text) if point is not None else None)
-
-
-def _link(ways: _Ways, a: _Place, b: _Place, cost: int, lines: tuple[int, ...] = ()) -> None:
-    """Add a step both ways between *a* and *b* to *ways*, of cost *cost* along *lines*."""
-    ways.setdefault(a, []).append((cost, lines, b))
-    ways.setdefault(b, []).append((cost, lines, a))
-
-
-def _way(
-    ways: _Ways,
-    start: _Place,
-    end: _Place,
-    course: Callable[[tuple[int, ...]], Course],
-) -> tuple[int, ...] | None:
-    """Return the lines of the shortest way from *start* to *end* along *ways*, or None when there is none.
-
-    The cost of a way is the sum of the costs of its steps. Of two ways
-    of one cost, the one whose *course* comes first counts.
-    """
-    if start not in ways or end not in ways or start == end:
-        return None
-    best: dict[_Place, tuple[int, Course, tuple[int, ...]]] = {start: (0, (), ())}
-    todo: list[tuple[int, Course, tuple[int, ...], _Place]] = [(0, (), (), start)]
-    while todo:
-        cost, where, lines, place = heappop(todo)
-        if place == end:
-            return lines
-        if best[place] < (cost, where, lines):
-            continue
-        for more, run, other in ways[place]:
-            if other[0] == "end" and other != end:
-                continue
-            merged = tuple(sorted({*lines, *run}))
-            found = (cost + more, course(merged), merged)
-            if other not in best or found < best[other]:
-                best[other] = found
-                heappush(todo, (*found, other))
-    return None
 
 
 def _first(found: Box) -> BuiltPartRef | None:
