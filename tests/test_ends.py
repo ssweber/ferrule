@@ -28,7 +28,7 @@ import ferrule
 from ferrule import symbols
 from ferrule.built import BuiltProject
 from ferrule.grid.page import draw, package
-from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
+from ferrule.scene import Arc, Box, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
 from ferrule.style import PRESETS, STYLE, Style
 
 HALF = STYLE.pens["line"].width / 2
@@ -51,6 +51,14 @@ def test_a_name_has_bare_pins_and_an_arrow_or_a_return_has_ink_at_them() -> None
     assert all(pin.bare for pin in symbols.name_mark(sides).pins)
     for mark in ("arrow", "return"):
         assert not any(pin.bare for pin in symbols.name_mark(sides, mark=mark).pins)
+
+
+def test_a_symbol_works_out_whether_each_pin_is_bare_from_its_own_ink() -> None:
+    pins = (symbols.Pin("in", 0, 0, 0, "left", bare=True), symbols.Pin("out", 0, 9, 0, "right"))
+    sym = symbols.Symbol((Line(0, 0, 5, 0),), Box(0, 0, 5, 0), 9, pins, ())
+    assert [pin.bare for pin in sym.pins] == [False, True]
+    moved = symbols.place(sym, 10, 20)
+    assert [pin.bare for pin in moved.pins] == [False, True]
 
 
 def test_the_stub_of_a_return_stops_short_and_the_stub_of_an_earth_pin_ends_at_its_mark() -> None:

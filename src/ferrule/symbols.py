@@ -120,9 +120,11 @@ class Pin:
     on the top, "out" on the bottom, and "earth" and "return" on the right.
 
     `bare` is True when the symbol draws no ink at the pin, as a name
-    without an arrow or a terminal. The symbol works it out from its own
-    shapes (`ferrule.scene.inked`). A line that ends there alone ends
-    free, and stops short of the pin (`Style.free_end`).
+    without an arrow or a terminal. The Symbol that holds the pin works it
+    out once, when it is built, from its shapes and the leads of its stubs
+    (`ferrule.scene.inked`), so no maker of a symbol states it. A line
+    that ends there alone ends free, and stops short of the pin
+    (`Style.free_end`).
     """
 
     name: PinName
@@ -257,6 +259,11 @@ class Symbol:
     is the same for pin "return". The shapes include neither. `names` says
     where the symbol prints its pins' names. `upright` is True on an
     upright path.
+
+    Each pin's `bare` is worked out here, from whether a shape or the
+    lead of a stub puts ink at the pin, whatever the maker of the symbol
+    wrote. So a symbol that is moved or turned upright says it again for
+    the new places.
     """
 
     shapes: tuple[Shape, ...]
@@ -268,6 +275,12 @@ class Symbol:
     ret: Stub | None = None
     names: Names = "outside"
     upright: bool = False
+
+    def __post_init__(self) -> None:
+        leads = [stub.lead for stub in (self.earth, self.ret) if stub is not None]
+        ink = (*self.shapes, *leads)
+        pins = tuple(replace(p, bare=not inked(ink, p.x, p.y)) for p in self.pins)
+        object.__setattr__(self, "pins", pins)
 
     def pin(self, name: PinName, line: int) -> Pin | None:
         """Return pin *name* of line *line*, or None if the symbol has no such pin."""
@@ -729,11 +742,7 @@ def name_mark(
                 Slot("rail", x, cy + rail / 3, anchor),
                 Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=mark == "arrow" or cut),
             ]
-    # A pin is bare when no shape of the mark puts ink at it, as at a name.
-    pins = tuple(
-        Pin("in", i, x, y, _ACROSS[side], not inked(shapes, x, y))
-        for i, (x, y) in enumerate(offsets)
-    )
+    pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
     return Symbol(tuple(shapes), ink(list(drawn), style), 0.0, pins, tuple(slots))
 
