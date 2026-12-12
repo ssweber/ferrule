@@ -18,8 +18,10 @@ that the cell has on the sheet. The cut adds only this:
   start of the line, in a column of its own left of its first column.
 
 The arrow and the name stand for the point of the line, and they carry
-the line's leg (`Cell.legs`): the point and the wires that the composer
-wrote on the side of the cell that faces the cut. Each of them names the
+the line's link (`Grid.link`): the point and the wires that the composer
+wrote on the link that the cut goes through. The name owns that link on
+its page, and on the page before the cut the cell before the cut still
+owns it. Each of them names the
 page of the other in `Glyph.page`. Both print the same text: the name of
 the point's rail, the point's wire number, or the point's id when it has
 neither. A cut that no line goes through adds nothing.
@@ -166,7 +168,7 @@ from ferrule.grid.cells import (
     Cell,
     Glyph,
     Grid,
-    Leg,
+    Link,
     Port,
     Range,
     Side,
@@ -500,17 +502,22 @@ class _Splicer:
             at = (line.track + step[0] + dt, line.column + step[1] + dc)
             other = beside[line.side]
             assert other is not None
-            leg = Leg(BACK[line.side], line.point, line.wires)
-            page[at] = Cell(
-                "arrow", BACK[line.side], len(drawn), 0, Port(None, line.point), legs=(leg,)
-            )
+            page[at] = Cell("arrow", BACK[line.side], len(drawn), 0, Port(None, line.point))
             drawn.append(Glyph("onward", None, at[0], at[1], 1, line.text, page=other))
         for line in sorted(enters, key=_order):
             at = (line.track + dt, line.column + dc)
             other = beside[BACK[line.side]]
             assert other is not None
-            leg = Leg(line.side, line.point, line.wires)
-            page[at] = Cell("name", line.side, len(drawn), 0, Port(None, line.point), legs=(leg,))
+            link = Link(line.point, line.wires)
+            page[at] = Cell(
+                "name",
+                line.side,
+                len(drawn),
+                0,
+                Port(None, line.point),
+                east=link if line.side == "E" else None,
+                south=link if line.side == "S" else None,
+            )
             drawn.append(Glyph("from", None, at[0], at[1], 1, line.text, page=other))
         kinds = list(grid.tracks[top:foot])
         if top in self.down:
@@ -628,11 +635,11 @@ def _through(
 
     A line goes through a cut when a cell before the cut has the side
     toward it open, and the cell after the cut has the facing side open.
-    The point and the wires of the line are those of the leg on that side
-    of the cell before the cut. The text is the name of the point's rail,
+    The point and the wires of the line are those of the link that the
+    cell before the cut owns on that side. The text is the name of the point's rail,
     or else the point's wire number, or else its id. A line of no point
     prints the smallest pin, in sorted order, of the ends of the wires
-    that its leg carries, and "?" when the leg carries none. *built* can
+    that its link carries, and "?" when the link carries none. *built* can
     be None when the caller reads no text.
     """
     names: dict[str, str] = {}
@@ -653,9 +660,9 @@ def _through(
             if far is None or not any(BACK[side] in group for group in groups(far)):
                 continue
             if any(side in group for group in groups(cell)):
-                leg = cell.leg(side)
-                point = leg.point if leg is not None else None
-                wires = leg.wires if leg is not None else ()
+                link = cell.east if side == "E" else cell.south
+                point = link.point if link is not None else None
+                wires = link.wires if link is not None else ()
                 pins = sorted(pin for wire in wires for pin in ends.get(wire, ()))
                 text = names.get(point, point) if point is not None else min(pins, default="?")
                 found.append(_Through(track, column, side, point, wires, text))

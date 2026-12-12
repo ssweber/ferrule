@@ -4,13 +4,16 @@
 upright line with `Pen.upright()` and each cell of a glyph with
 `Pen.put()`. `Pen.finish()` then returns the cells of the page.
 
-A line runs from the middle of one cell to the middle of another. A cell
-that lines touch becomes one token by one rule, which does not depend on
-the order of the calls:
+A line runs from the middle of one cell to the middle of another. It sets
+a link on each step between two cells (`Cell.east`, `Cell.south`), and a
+link that is set twice is set once. A cell that lines touch becomes one
+token by one rule, which does not depend on the order of the calls:
 
-- The open sides of the cell are the sides that a line leaves it on.
-- A cell with all four sides open is a hop: the level line crosses the
-  upright line and does not join it.
+- The open sides of the cell are the sides of the links that it owns and
+  of the links that its W and N neighbours own toward it.
+- A cell that a level line and an upright line both run through, from
+  side to side, is a crossing: the level line crosses the upright line
+  and does not join it.
 - Any other cell is a wire, and its sides are one net. So a line that
   ends on another line joins it, and two lines that join never cross.
 
@@ -30,9 +33,8 @@ numbers every column and every lane from the left, and
 
 Each of `level()`, `upright()` and `tap()` returns the id of the line
 that it adds. `Pen.stamp()` marks a line with a wire of the build that it
-draws. `finish()` gives each cell a `Leg` for each side that a line
-opens, with the point of the line and the wires of every line that opens
-that side.
+draws. `finish()` gives each link the point of the lines that set it and
+the wires of every one of them.
 
 Two things that need one cell are a collision: a line through the cell of
 a glyph, two glyphs on one cell, and two lines of different points that
@@ -47,7 +49,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from ferrule.grid.cells import SIDES, Cell, Leg, Problem, Side
+from ferrule.grid.cells import SIDES, Cell, Link, Problem, Side
 
 # A lane that `Pen.tap()` made: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
@@ -78,20 +80,12 @@ class _Line:
 
 @dataclass(frozen=True)
 class Finished:
-    """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire.
-
-    `doubled` holds each open side of a cell that more than one line
-    opens, as (track, column, side). Two upright lines over one side are
-    a fault of the composer, which draws each step of an upright line
-    once. Two level lines over one side are a known gap
-    (decisions-history #191).
-    """
+    """The cells of a page by (track, column), the collisions, the number of each column, and the run of each wire."""
 
     cells: dict[tuple[int, int], Cell]
     problems: tuple[Problem, ...]
     numbers: dict[Lane, int]
     runs: dict[str, int]
-    doubled: tuple[tuple[int, int, Side], ...] = ()
 
     def column(self, column: Column) -> int:
         """Return the number of *column* in the finished grid."""
@@ -207,7 +201,13 @@ class Pen:
         return lane, self.level(track, column, lane, point)
 
     def finish(self, columns: int) -> Finished:
-        """Return the cells of the page, with at least *columns* columns."""
+        """Return the cells of the page, with at least *columns* columns.
+
+        Each line sets a link on each step between two cells that it runs
+        over (`Cell.east`, `Cell.south`). Setting a link twice is no
+        change, so two lines over one step draw one link. A cell that a
+        level line and an upright line both run through is a crossing.
+        """
         problems = list(self.problems)
         keys = {(c, 0, 0) for c in range(columns)}
         keys |= {(c, 0, 0) for _, c in self.glyphs}
@@ -217,20 +217,16 @@ class Pen:
         keys |= {(c, 0, 0) for c in range(whole)}
         numbers = {key: i for i, key in enumerate(sorted(keys))}
         glyphs = {(t, numbers[c, 0, 0]): cell for (t, c), cell in self.glyphs.items()}
-        # For each cell: the sides that lines leave it on, and the points of the lines each way.
-        sides: dict[tuple[int, int], set[Side]] = {}
+        # The points of the lines each way through each cell outside a glyph.
         points: dict[tuple[int, int, str], set[str | None]] = {}
-        # For each open side of a cell: the points and the wires of the lines that open it.
-        legs: dict[tuple[int, int, Side], tuple[set[str | None], set[str]]] = {}
-        # For each open side of a cell: the number of lines that open it.
-        opens: dict[tuple[int, int, Side], int] = {}
-        # For each wire: the cells outside a glyph that its lines run through.
-        runs: dict[str, set[tuple[int, int]]] = {}
+        # The points and the wires of the lines over each link, by (track, column, "E" or "S").
+        links: dict[tuple[int, int, Side], tuple[set[str | None], set[str]]] = {}
+        # The cells that a level line runs through, and those that an upright line runs through.
+        through: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
         for index, line in enumerate(self.lines):
             wires = self.wires.get(index, set())
             level = line.track == line.track2
             way = "level" if level else "upright"
-            first, last = _ENDS[level]
             start = numbers[line.column]
             n = (numbers[line.column2] - start) if level else (line.track2 - line.track)
             for i in range(n + 1):
@@ -239,43 +235,52 @@ class Pen:
                 if at in glyphs and (0 < i < n or not (level or named)):
                     problems.append(Problem("collision", *at, "a line runs into a glyph"))
                     continue
-                found = sides.setdefault(at, set())
-                opened = ([first] if i < n else []) + ([last] if i > 0 else [])
-                found.update(opened)
-                for side in opened:
-                    opens[(*at, side)] = opens.get((*at, side), 0) + 1
-                    on, drawn = legs.setdefault((*at, side), (set(), set()))
+                if i < n:
+                    on, drawn = links.setdefault((*at, "E" if level else "S"), (set(), set()))
                     on.add(line.point)
                     drawn |= wires
+                if 0 < i < n:
+                    through[level].add(at)
                 if at not in glyphs:
                     points.setdefault((*at, way), set()).add(line.point)
-                    for wire in wires:
-                        runs.setdefault(wire, set()).add(at)
         for (track, column, _), on in sorted(points.items()):
             if len(on) > 1:
                 names = ", ".join(sorted(str(p) for p in on))
                 problems.append(
                     Problem("collision", track, column, f"lines of {names} share a cell")
                 )
+        found: dict[tuple[int, int], set[Side]] = {}
+        for (track, column, side), _ in links.items():
+            far = (track, column + 1) if side == "E" else (track + 1, column)
+            found.setdefault((track, column), set()).add(side)
+            found.setdefault(far, set()).add("W" if side == "E" else "N")
+        crossings = through[True] & through[False]
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
-        for at, found in sides.items():
-            order = "".join(side for side in SIDES if side in found)
-            held = tuple(_leg(side, *legs[(*at, side)]) for side in SIDES if side in found)
+        for at, sides in found.items():
+            order = "".join(side for side in SIDES if side in sides)
+            east, south = links.get((*at, "E")), links.get((*at, "S"))
+            owned = (
+                _link(*east) if east is not None else None,
+                _link(*south) if south is not None else None,
+            )
             if at in glyphs:
-                cells[at] = replace(glyphs[at], sides=order, legs=held)
+                cells[at] = replace(glyphs[at], sides=order, east=owned[0], south=owned[1])
             else:
-                cells[at] = Cell("hop" if order == "NESW" else "wire", order, legs=held)
-        counts = {wire: len(held) for wire, held in runs.items()}
-        doubled = tuple(sorted(at for at, n in opens.items() if n > 1))
-        return Finished(cells, tuple(problems), numbers, counts, doubled)
+                token = "crossing" if at in crossings else "wire"
+                cells[at] = Cell(token, order, east=owned[0], south=owned[1])
+        runs: dict[str, int] = {}
+        for _, wires in links.values():
+            for wire in wires:
+                runs[wire] = runs.get(wire, 0) + 1
+        return Finished(cells, tuple(problems), numbers, runs)
 
 
-def _leg(side: Side, points: set[str | None], wires: set[str]) -> Leg:
-    """Return the leg of *side* of a cell, from the points and the wires of the lines that open it.
+def _link(points: set[str | None], wires: set[str]) -> Link:
+    """Return a link, from the points and the wires of the lines that set it.
 
-    When lines of several points open the side, the leg takes the first
-    of the points in sorted order. Outside a glyph, `Pen.finish()` reports
-    such lines as a collision.
+    When lines of several points set the link, it takes the first of the
+    points in sorted order. Outside a glyph, `Pen.finish()` reports such
+    lines as a collision.
     """
     on = sorted(p for p in points if p is not None)
-    return Leg(side, on[0] if on else None, tuple(sorted(wires)))
+    return Link(on[0] if on else None, tuple(sorted(wires)))

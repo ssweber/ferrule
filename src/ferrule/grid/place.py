@@ -370,7 +370,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
     found: list[tuple[Box, int | None, tuple[int, int]]] = []
     for at, cell in sorted(placed.grid.cells.items()):
         ends: list[tuple[tuple[float, float], tuple[float, float]]] = []
-        if cell.token == "hop":
+        if cell.token == "crossing":
             ends.append((placed.side(*at, "N"), placed.side(*at, "S")))
             ends.append((placed.side(*at, "W"), placed.side(*at, "E")))
         elif cell.glyph is None:
@@ -745,7 +745,7 @@ class _Placer:
         if cell is None or "E" not in cell.sides:
             return length
         if cell.glyph is None:
-            reach = self.st.hop if cell.token == "hop" else 0.0
+            reach = self.st.hop if cell.token == "crossing" else 0.0
             return length + self.after[column] + self.body[column] / 2 - reach
         if self.grid.glyphs[cell.glyph].kind in NAME_KINDS:
             return length + self.after[column] + self.body[column] / 2

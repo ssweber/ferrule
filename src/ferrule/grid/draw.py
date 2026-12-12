@@ -10,7 +10,7 @@ holds:
 
 - A wire: the lines meet in the middle of the cell. Three lines that meet
   have a dot.
-- A hop: the line along the row arcs over the line across it.
+- A crossing: the line along the row arcs over the line across it.
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
 - A name or an arrow: the lines end where the name's line ends, in the
@@ -98,7 +98,7 @@ def _owned(
         point = owned.points.get((track, column, key))
         return None if point is None else ("point", point)
 
-    if found.token == "hop":
+    if found.token == "crossing":
         across, along = _hop(placed, track, column)
         return [(of("NS"), across), (of("EW"), along)]
     if found.glyph is None:
@@ -243,7 +243,7 @@ def _part_key(
 def cell(placed: Placed, track: int, column: int) -> list[Shape]:
     """Return the shapes of the cell at (*track*, *column*)."""
     found = placed.grid.cells[track, column]
-    if found.token == "hop":
+    if found.token == "crossing":
         across, along = _hop(placed, track, column)
         return across + along
     if found.glyph is None:

@@ -4,16 +4,16 @@
 each line of a page in the group of its wire, and each wire in the group
 of its point, so that a live view can find them by their ids.
 
-`owners()` reads only what the composer wrote on the cells: the legs of
-each cell (`Cell.legs`), the point of each port, the wire that a name
+`owners()` reads only what the composer wrote on the cells: the links of
+each cell (`Grid.link`), the point of each port, the wire that a name
 draws by itself (`Glyph.wire`) and the run of each wire (`Grid.runs`).
 It does not follow the lines of the page.
 
 A line that several wires share belongs to one of them: the wire with the
 shortest run, and the one with the smallest id of those. The run of a
-wire counts the wire and hop cells of its sheet that its lines go
-through, so a page of a cut sheet ranks its wires as the whole sheet
-does. The line from a pin to the place where it splits to two branches
+wire counts the links of its sheet that it runs along, the measure by
+which the composer takes the shortest way of a wire, so a page of a cut
+sheet ranks its wires as the whole sheet does. The line from a pin to the place where it splits to two branches
 of an `Or` is such a line. So the wire into a join keeps its own short
 stretch, and the wire that goes on past the join keeps the rest.
 """
@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from ferrule.grid.cells import Grid, Side, groups
+from ferrule.grid.cells import SIDES, Grid, Link, Side, groups
 
 Node = tuple[int, int, str]
 """One net of a cell, as (track, column, the open sides that the net joins)."""
@@ -36,7 +36,7 @@ Lead = tuple[int, int, Side]
 class Owners:
     """The wire and the point of each line of a page.
 
-    `cells` maps each net of a wire or a hop cell to the id of the wire
+    `cells` maps each net of a wire or a crossing cell to the id of the wire
     that it draws, and `leads` each lead of a glyph's cell. `names` maps
     the net of a name that draws a wire by itself to that wire. `points`
     maps each net of a cell to the id of its point.
@@ -52,14 +52,24 @@ def owners(grid: Grid) -> Owners:
     """Return the wire and the point of each line of *grid*."""
     found = Owners()
     held: dict[Node, set[str]] = {}
+    links: dict[tuple[int, int, Side], Link] = {
+        (*at, side): link
+        for at, cell in grid.cells.items()
+        for side in SIDES
+        if side in cell.sides and (link := grid.link(at, side)) is not None
+    }
     for (track, column), cell in grid.cells.items():
         for group in groups(cell):
             node = (track, column, group)
-            legs = [leg for leg in cell.legs if leg.side in group]
-            if cell.token in ("wire", "hop"):
-                wires = {wire for leg in legs for wire in leg.wires}
+            held_here = [
+                links[k]
+                for side in SIDES
+                if (k := (track, column, side)) in links and side in group
+            ]
+            if cell.token in ("wire", "crossing"):
+                wires = {wire for link in held_here for wire in link.wires}
                 held[node] = wires
-                point = next((leg.point for leg in legs if leg.point is not None), None)
+                point = next((link.point for link in held_here if link.point is not None), None)
             else:
                 port = cell.port(group)
                 point = port.point if port is not None else None
@@ -75,9 +85,7 @@ def owners(grid: Grid) -> Owners:
     for node, wires in held.items():
         if wires:
             found.cells[node] = shortest(wires)
-    for (track, column), cell in grid.cells.items():
-        if cell.glyph is not None:
-            for leg in cell.legs:
-                if leg.wires:
-                    found.leads[track, column, leg.side] = shortest(leg.wires)
+    for (track, column, side), link in links.items():
+        if grid.cells[track, column].glyph is not None and link.wires:
+            found.leads[track, column, side] = shortest(link.wires)
     return found

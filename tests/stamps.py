@@ -1,4 +1,4 @@
-"""Check the legs that the composer writes on the cells of a sheet (`Cell.legs`).
+"""Check the links that the composer writes on the cells of a sheet (`Grid.link`).
 
 The composer stamps each line with the wires of the build that it draws,
 and `ferrule.grid.owners` reads only those stamps. `leg_faults()` holds
@@ -10,21 +10,59 @@ the open sides of the cells alone:
   an end is a port of the pin, or a name that lists the end. The names
   and the arrows of the wire's point are one place, because they join.
   When the sheet draws no cell of an end, each of them holds that end.
-- Each net of a wire or a hop cell that carries a wire holds exactly
-  two legs of it, and each leg of a wire faces a leg of the wire, or a
-  port that is an end of the wire, a name that lists one, or a name of
-  its point. So no wire is stamped on a spur off its run that the run
-  can still reach.
-- Each wire whose two ends the sheet draws is on a leg, or on a name
+- Each net of a wire or a crossing cell that carries a wire has exactly
+  two of its sides on links of it, and a link of a wire at a glyph's
+  cell meets a port that is an end of the wire, a name that lists one,
+  or a name of its point. So no wire is stamped on a spur off its run
+  that the run can still reach.
+- Each wire whose two ends the sheet draws is on a link, or on a name
   that lists both ends (`Glyph.wire`).
-- The point of each leg is the point of the net of its line.
+- The point of each link is the point of the net of its line.
+
+A leg here is one side of a cell with the link on it. `link_faults()`
+holds the cells to their links: each open side is one link, owned by
+the cell on its W or N side.
 """
 
 from __future__ import annotations
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import BACK, STEP, Grid, Port, Side, groups
+from ferrule.grid.cells import BACK, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
+
+
+def legs(found: Grid) -> dict[tuple[int, int, Side], Link]:
+    """Return the link on each open side of each cell of *found*, by (track, column, side)."""
+    return {
+        (*at, side): link
+        for at, cell in found.cells.items()
+        for side in SIDES
+        if side in cell.sides and (link := found.link(at, side)) is not None
+    }
+
+
+def link_faults(found: Grid) -> list[str]:
+    """Return a sentence for each open side of a cell of *found* that is not one link.
+
+    A cell owns a link on its E side and on its S side exactly where the
+    side is open. Its W side and its N side are open exactly where the
+    neighbour on that side owns a link toward it.
+    """
+    out: list[str] = []
+    for (track, column), cell in sorted(found.cells.items()):
+        owned = {"E": cell.east, "S": cell.south}
+        for side, link in owned.items():
+            if (side in cell.sides) != (link is not None):
+                out.append(f"side {side} of {(track, column)} is {cell.sides}, and its link {link}")
+        for side in "NW":
+            step = STEP[side]
+            far = found.cells.get((track + step[0], column + step[1]))
+            link = None if far is None else far.east if side == "W" else far.south
+            if (side in cell.sides) != (link is not None):
+                out.append(
+                    f"side {side} of {(track, column)} is {cell.sides}, and no link faces it"
+                )
+    return out
 
 
 def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
@@ -33,17 +71,15 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
     joined = edges(found)
     carried: dict[str, set[Node]] = {}
     ports: dict[Node, Port] = {}
-    legged: set[str] = set()
+    held = legs(found)
+    legged = {wire for link in held.values() for wire in link.wires}
     for (track, column), cell in found.cells.items():
-        for leg in cell.legs:
-            legged.update(leg.wires)
         for group in groups(cell):
             node = (track, column, group)
-            if cell.token in ("wire", "hop"):
-                for leg in cell.legs:
-                    if leg.side in group:
-                        for wire in leg.wires:
-                            carried.setdefault(wire, set()).add(node)
+            if cell.token in ("wire", "crossing"):
+                for side in (side for side in SIDES if side in group):
+                    for wire in (held.get((track, column, side)) or Link(None)).wires:
+                        carried.setdefault(wire, set()).add(node)
             elif (port := cell.port(group)) is not None:
                 ports[node] = port
     for net in nets(found):
@@ -51,11 +87,11 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
             continue
         (point,) = net.points
         for track, column, group in net.nodes:
-            cell = found.cells.get((track, column))
-            for leg in cell.legs if cell is not None else ():
-                if leg.side in group and leg.point != point:
+            for side in (side for side in SIDES if side in group):
+                link = held.get((track, column, side))
+                if link is not None and link.point != point:
                     out.append(
-                        f"the leg {leg.side} at {(track, column)} says {leg.point}, and its net {point}"
+                        f"the link {side} at {(track, column)} says {link.point}, and its net {point}"
                     )
     out += _spurs(found, built)
     on = {name for port in ports.values() for name in (port.pin, *port.names) if name}
@@ -111,17 +147,16 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
     out: list[str] = []
     wires = {wire.id: wire for wire in built.wires}
     held: dict[str, set[tuple[int, int, Side]]] = {}
-    for (track, column), cell in found.cells.items():
-        for leg in cell.legs:
-            for wire in leg.wires:
-                held.setdefault(wire, set()).add((track, column, leg.side))
-    for wire_id, legs in sorted(held.items()):
+    for (track, column, side), link in legs(found).items():
+        for wire in link.wires:
+            held.setdefault(wire, set()).add((track, column, side))
+    for wire_id, sides in sorted(held.items()):
         wire = wires[wire_id]
-        for track, column, side in sorted(legs):
+        for track, column, side in sorted(sides):
             cell = found.cells[track, column]
             group = next(group for group in groups(cell) if side in group)
-            if cell.token in ("wire", "hop"):
-                n = sum((track, column, s) in legs for s in group)
+            if cell.token in ("wire", "crossing"):
+                n = sum((track, column, s) in sides for s in group)
                 if n != 2:
                     out.append(f"{wire_id} has {n} legs in the net {group} at {(track, column)}")
             elif not _holds(cell.port(group), wire):
@@ -129,10 +164,14 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
             step = STEP[side]
             there = (track + step[0], column + step[1])
             far = found.cells.get(there)
-            if far is None or (*there, BACK[side]) in legs:
+            if far is None or (*there, BACK[side]) in sides:
                 continue
             back = next((g for g in groups(far) if BACK[side] in g), None)
-            if far.token in ("wire", "hop") or back is None or not _holds(far.port(back), wire):
+            if (
+                far.token in ("wire", "crossing")
+                or back is None
+                or not _holds(far.port(back), wire)
+            ):
                 out.append(
                     f"{wire_id} is on side {side} at {(track, column)}, and faces no leg of it"
                 )

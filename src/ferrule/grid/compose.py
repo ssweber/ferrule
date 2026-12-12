@@ -33,7 +33,7 @@ line carries on from a pin, a name or a split, so the composer knows
 where each run of lines starts. Where two runs meet, it stamps each wire
 between their starts on their lines (`ferrule.grid.trails`). A wire that
 runs through the names of its point takes the shortest way through
-them. The pen writes the stamps on the cells as legs (`Cell.legs`), and
+them. The pen writes the stamps on the links of the cells (`Grid.link`), and
 no later step works them out again.
 
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
@@ -435,7 +435,6 @@ class _Composer:
             problems=done.problems,
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
             runs=done.runs,
-            doubled=done.doubled,
         )
         return self._spanned(found)
 

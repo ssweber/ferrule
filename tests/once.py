@@ -238,7 +238,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
             (k, (track, column, group))
             for k, page in enumerate(pages)
             for (track, column), cell in page.cells.items()
-            if cell.token not in ("wire", "hop")
+            if cell.token not in ("wire", "crossing")
             for group in groups(cell)
             if holds(k, cell.port(group), wire, end)
         }
@@ -265,7 +265,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
                 # A line goes on through line cells, names, arrows and stubs, and stops at a
                 # part or a screw.
                 there = pages[other[0]].cells.get(other[1][:2])
-                if there is None or there.token in ("wire", "hop", "name", "arrow"):
+                if there is None or there.token in ("wire", "crossing", "name", "arrow"):
                     todo.append(other)
         return False
 

@@ -28,7 +28,7 @@ arrow that the sheet draws as one page. Each fault is one of these:
   is the wire cells that are joined with no pin between them. A W port
   whose wire the build does not bring into its pin is "false" too.
 - "join": a wire cell with four open sides. Where two lines cross, the
-  cell is a hop, so a reader never takes a crossing for a join.
+  cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
   where a line comes from one, that the other page does not answer. The
   rules for the two follow the list of what a sheet asks for.
@@ -909,7 +909,7 @@ def _stretches(pages: Sequence[Grid]) -> list[tuple[set[tuple[int, tuple[int, in
         for start in sorted(joined[k]):
             if (k, start) in seen or start[0] < 0:
                 continue
-            if page.cells[start[0], start[1]].token not in ("wire", "hop"):
+            if page.cells[start[0], start[1]].token not in ("wire", "crossing"):
                 continue
             seen.add((k, start))
             todo = [(k, start)]

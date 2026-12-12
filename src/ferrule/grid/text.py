@@ -1,7 +1,7 @@
 """Write a grid as text, one line for each track, for a person to read.
 
 Nothing reads this text back. A wire prints as the box-drawing character
-of its open sides, and a hop prints as `┼`, because no wire joins on all
+of its open sides, and a crossing prints as `┼`, because no wire joins on all
 four sides. A glyph's cell prints its text. A `-` before or after the text
 says that the W or the E side is open, and a `|` after it says that the S
 side is open. A wire number stands before its cell, with a colon. Each
@@ -62,7 +62,7 @@ def _cell(grid: Grid, track: int, column: int) -> str:
 
 
 def _token(grid: Grid, cell: Cell) -> str:
-    if cell.token == "hop":
+    if cell.token == "crossing":
         return "┼"
     if cell.token == "wire":
         return _WIRES.get(cell.sides, "?")

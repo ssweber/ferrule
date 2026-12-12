@@ -30,7 +30,7 @@ from grid_shapes import FOUND, ORDERS, OVERLAPS, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
-from stamps import leg_faults
+from stamps import leg_faults, link_faults
 from test_build import build_text
 
 import ferrule
@@ -206,11 +206,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
     out += leg_faults(found, built)
-    out += [
-        f"two lines open side {side} of cell {(track, column)}"
-        for track, column, side in found.doubled
-        if side in "NS"
-    ]
+    out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
     asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
     for pin in sorted(set(drawn)):
@@ -243,7 +239,7 @@ def without(found: Grid, index: int) -> Grid:
         cell = cells.get(at)
         if cell is None or back not in cell.sides:
             continue
-        if cell.token == "hop":
+        if cell.token == "crossing":
             cells[at] = replace(cell, token="wire", sides="NS" if back in "EW" else "EW")
             todo.append((at, side))
             continue
@@ -374,13 +370,11 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
     assert problems(built) == []
 
 
-def test_no_two_lines_of_tumbler_or_the_pump_open_one_side_of_a_cell(tumbler):
-    # `flaws()` holds every drawing to this for uprights. Two level lines that leave one place
-    # at different times can still overlap in drawings of `tests/test_shapes.py`, when the
-    # second runs to a lane that was not known when the first passed it.
+def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
+    # `flaws()` holds every drawing to this.
     pump = ferrule.build(ferrule.record(PUMP))
     for built in (tumbler, pump):
-        assert [grid(built, sheet).doubled for sheet in ladders(built)] == [()] * len(
+        assert [link_faults(grid(built, sheet)) for sheet in ladders(built)] == [[]] * len(
             ladders(built)
         )
 
@@ -781,13 +775,13 @@ def test_a_wire_that_meets_on_two_runs_keeps_the_shorter_whichever_meets_first(t
 
 def test_two_lines_that_cross_are_a_hop_and_never_a_join() -> None:
     _, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
-    assert [cell for cell in found.cells.values() if cell.token == "hop"]
+    assert [cell for cell in found.cells.values() if cell.token == "crossing"]
     assert not [c for c in found.cells.values() if c.token == "wire" and len(c.sides) == 4]
 
 
 def test_a_wire_cell_with_four_open_sides_is_reported() -> None:
     built, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
-    at = next(at for at, cell in found.cells.items() if cell.token == "hop")
+    at = next(at for at, cell in found.cells.items() if cell.token == "crossing")
     joined = {**found.cells, at: replace(found.cells[at], token="wire")}
     crossed = replace(found, cells=joined)
     assert "join" in {f.kind for f in check(crossed, built, ladders(built)[0])}

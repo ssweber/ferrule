@@ -95,7 +95,7 @@ def subsets(sides: str) -> list[str]:
 # that the cell holds: its kind and its symbol.
 TOKENS = [
     *(("wire", sides, None, None) for sides in subsets("NESW") if len(sides) > 1),
-    ("hop", "NESW", None, None),
+    ("crossing", "NESW", None, None),
     *(("part", sides, "part", "contact") for sides in subsets("EW")),
     *(("part", sides, "end", "coil") for sides in subsets("EW")),
     *(("screw", sides, "part", "terminal") for sides in subsets("EW")),
