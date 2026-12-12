@@ -1,10 +1,10 @@
-"""Drawings that the layout once drew wrong, each as the text of its file.
+"""Drawings that an earlier layout drew wrong, each as the text of its file.
 
 A seeded generator found most of them. The strategy in `random_shapes.py`
 has taken its place, and `make test-hypothesis` found others. A review
-found one. Each name says why the layout failed, and which seed gave the
-drawing, or that Hypothesis or a review did. `test_shapes.py` lays out
-each of them.
+found one. Each name says why that layout failed, and which seed gave the
+drawing, or that Hypothesis or a review did. `test_shapes.py` draws each
+of them on the grid.
 """
 
 PINNED = {

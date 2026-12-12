@@ -1,0 +1,119 @@
+"""Drawings of a sheet with more rows than fit on one page, for the tests of the pages.
+
+Each drawing here has a sheet "One" with more rows than fit above the
+title band. Sheet "One" is sheet 2, so its extra pages print as 2.1 and
+2.2, and sheet "Two" stays sheet 3 (decisions #156).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import test_shapes as shapes
+
+HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay, Fuse, Horn, LimitSwitch
+
+Project("Pages")
+P, N1 = Rail("P"), Rail("N1")
+"""
+
+
+def panel(one: str, two: str = "") -> str:
+    """Return a drawing file with *one* on sheet "One" and *two* on sheet "Two".
+
+    It declares each limit switch LSn and relay Rn that the rows use. A
+    relay whose contact sheet "Two" uses has it wired. Every other relay's
+    contact is unused.
+    """
+    rows = one + two
+    text = HEAD + 'with Location("Main"):\n'
+    for n in sorted({int(n) for n in re.findall(r"\bLS(\d+)\b", rows)}):
+        text += f'    LS{n} = LimitSwitch("LS{n}")\n'
+    for n in sorted({int(n) for n in re.findall(r"\bR(\d+)\b", rows)}):
+        spare = "" if f"R{n}.contact" in two else '.unused("contact")'
+        text += f'    R{n} = ControlRelay("R{n}"){spare}\n'
+    if "FU1" in rows:
+        text += '    FU1 = Fuse("FU1")\n'
+    if "H1" in rows:
+        text += '    H1 = Horn("H1")\n'
+    text += 'with Sheet("One"):\n' + one
+    if two:
+        text += 'with Sheet("Two"):\n' + two
+    return text
+
+
+def rows(first: int, count: int, indent: int = 8) -> str:
+    """Return *count* rows from LSn to the coil of Rn, from n = *first*."""
+    pad = " " * indent
+    return "".join(f"{pad}with wire(LS{n}): load(R{n})\n" for n in range(first, first + count))
+
+
+def block(first: int, count: int) -> str:
+    """Return a block from P with `ret=` N1 that holds *count* rows."""
+    return "    with power(P, ret=N1):\n" + rows(first, count)
+
+
+# Sheet "Two" draws contacts of R1 and R14, so that it shows references to the extra pages.
+HORN = "    with power(P, ret=N1):\n        with wire(R1.contact, R14.contact): load(H1)\n"
+
+
+def ret_rows(named: range, wired: range) -> str:
+    """Return a drawing whose block on "One" has a right rail N1 that only the rows *wired* reach.
+
+    The rows *named* end at an `as` name, and sheet "Two" feeds each coil from its name.
+    """
+    one = "    with power(P, ret=N1):\n" + "".join(
+        f"        with wire(LS{n}) as W{n}: ...\n"
+        if n in named
+        else f"        with wire(LS{n}): load(R{n})\n"
+        for n in sorted([*named, *wired])
+    )
+    two = "".join(f"    with power(W{n}, ret=N1): load(R{n})\n" for n in named)
+    return panel(one, two)
+
+
+def motors(count: int) -> str:
+    """Return a drawing whose block from L1, L2 and L3 feeds *count* motors, each by a breaker."""
+    return (
+        shapes.RAILS
+        + 'with Location("Main"):\n'
+        + "".join(
+            f'    CB{n} = Breaker("CB{n}", poles=3)\n    MTR{n} = Motor("MTR{n}").pin(Earth, PE)\n'
+            for n in range(1, count + 1)
+        )
+        + 'with Sheet("Motors"):\n    with power(L1, L2, L3):\n'
+        + "".join(f"        with wire(CB{n}): load(MTR{n})\n" for n in range(1, count + 1))
+    )
+
+
+def tumbler_guards(count: int) -> str:
+    """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
+    text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(
+        encoding="utf-8"
+    )
+    tags = range(10, 10 + count)
+    declared = "with MACH:\n" + "".join(
+        f'    LS{k} = LimitSwitch("LS{k}", "Guard {k}")\n' for k in tags
+    )
+    declared += "with MAIN:\n" + "".join(
+        f'    CR{k} = ControlRelay("CR{k}", "Guard {k} OK")'
+        + ("" if k in (10, 11) else '.unused("contact")')
+        + "\n"
+        for k in tags
+    )
+    declared += 'with HMIP:\n    AS9 = Horn("AS9")\n\n'
+    guards = "    with power(DC_24V, ret=DC_0V):\n" + "".join(
+        f"        with wire(LS{k}): load(CR{k}.coil)\n" for k in tags
+    )
+    horn = "    with power(DC_24V, ret=DC_0V):\n        with wire(CR10.contact, CR11.contact): load(AS9)\n"
+    for marker, added in (
+        ("# Cables span", declared),
+        ('with Sheet("PLC - Therm Card"):', guards + "\n"),
+        ('with Sheet("HMI"):', horn + "\n"),
+    ):
+        assert marker in text, marker
+        text = text.replace(marker, added + marker, 1)
+    return text

@@ -1,0 +1,570 @@
+"""Check what the references, the figures and the stubs of a package name.
+
+Each check reads the built project and the placed pages of a package. It
+reads the place of each part, arrow and terminal from the pages and the
+figures. Each returns what is wrong as sentences, so a test can run it on
+any drawing. `package_faults()` runs them all.
+
+The checks use some helpers that `_refer()` of `ferrule.grid.page` uses
+to write the references. `xref.cite()` turns a place into the text of a
+reference, and `figures.spot()` gives the place of a terminal.
+`refs.end()` says which arrows are the two ends of a point, and
+`xref.Moves` says which part moves which. A mistake in one of these
+helpers can pass the checks here. The tests of `ferrule.xref` and of
+`ferrule.grid.refs` check those helpers.
+
+- `references_of()` says what each reference names.
+  `unnamed_references()` reports a reference that names nothing, and a
+  missing reference.
+- `figure_faults()` checks the figures of the devices drawn as blocks
+  (decisions #158, #178).
+- `cut_faults()` checks the reference at each arrow and name of a page cut
+  (decisions #156).
+- `earth_faults()` checks the name beside each earth mark (decisions #150).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from oracle import EPS, DrawnPin, Place, drawn_figures
+
+from ferrule import figures, xref
+from ferrule.built import BuiltProject
+from ferrule.frame import Frame
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.page import Package, Page, draw
+from ferrule.grid.refs import PART_KINDS, end
+from ferrule.grid.sheet import composed
+from ferrule.style import STYLE, Style
+
+# What a reference names: the name of each thing that stands at the place of its text.
+Named = tuple[str, ...]
+# The references of one part on one page: (mark, what the line names) for each line.
+Lines = list[tuple[str | None, Named]]
+Places = dict[str, list[xref.Spot]]
+
+
+def named(text: str, among: Iterable[str], places: Places, style: Style = STYLE) -> Named:
+    """Return the name of each thing of *among* that has a place which *text* names.
+
+    A text that names no place, such as "(not drawn)", is returned as it is.
+    """
+    if text in (xref.NOT_DRAWN, xref.SPARE):
+        return (text,)
+    return tuple(
+        sorted(
+            name
+            for name in among
+            if any(xref.cite(spot, style) == text for spot in places.get(name, ()))
+        )
+    )
+
+
+def candidates(key: xref.Key, moves: xref.Moves) -> list[str]:
+    """Return the name of each part that a reference under part *key* can name."""
+    device, _ = key
+    if key in moves.moved:
+        return [f"{device}.{part}" for part in moves.moved[key]]
+    if key in moves.operator:
+        return [f"{device}.{moves.operator[key]}"]
+    return []
+
+
+def cites(text: str) -> list[str]:
+    """Return each reference of *text*, which holds references with a space between them."""
+    return [word if word.endswith(")") else word + ")" for word in text.split(") ") if word]
+
+
+def references(page: Page) -> dict[int, list[Entry]]:
+    """Return the references of *page* that print a text, by the glyph that prints them."""
+    found: dict[int, list[Entry]] = {}
+    for entry in page.placed.entries:
+        if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.text:
+            found.setdefault(entry.at.glyph, []).append(entry)
+    return found
+
+
+def ports(grid: Grid, glyph: Glyph) -> list[str]:
+    """Return the id of each pin on the cells of *glyph*, such as "PLC1:X1"."""
+    return [
+        port.pin for at in cells_of(glyph) for port in grid.cells[at].ports if port.pin is not None
+    ]
+
+
+def places_of(pages: Package) -> tuple[Places, Places]:
+    """Return where *pages* draw each part and terminal, and where they draw each arrow.
+
+    The first value holds the places by the name of the part, such as
+    "C1.coil", or of the terminal, such as "PLC1:X1". The second holds the
+    places of the arrows by side and point, such as "to 2". An arrow of a
+    page cut is not in it.
+    """
+    places: Places = {}
+    arrows: Places = {}
+    for page in pages.pages:
+        put = page.placed
+        grid = put.grid
+        for index, glyph in enumerate(grid.glyphs):
+            box = put.glyphs[index].box
+            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
+                line = put.middle(glyph.track, glyph.column)[1]
+                spot = xref.Spot(page.label, box.x + box.w / 2, box.y + box.h / 2, line)
+                places.setdefault(f"{glyph.device}.{glyph.part}", []).append(spot)
+            found = end(grid, index)
+            if found is not None and found.pair is None:
+                spot = xref.Spot(page.label, *put.middle(glyph.track, glyph.column))
+                for point in found.points:
+                    arrows.setdefault(f"{found.side} {point}", []).append(spot)
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                name = f"{figure.device}:{terminal.pin}"
+                places.setdefault(name, []).append(figures.spot(page.label, terminal))
+    return places, arrows
+
+
+def references_of(
+    built: BuiltProject, pages: Package, style: Style = STYLE
+) -> tuple[dict[tuple[str, str], list[Lines]], dict[tuple[str, str], list[Named]]]:
+    """Return what each reference of *pages* names.
+
+    The first value holds the lines under each part, by (page, part). A
+    part that a page draws twice has two lists. The second value holds
+    what the text after each arrow names, by (page, point).
+    """
+    moves = xref.Moves(built)
+    places, arrows = places_of(pages)
+    under: dict[tuple[str, str], list[Lines]] = {}
+    after: dict[tuple[str, str], list[Named]] = {}
+    for page in pages.pages:
+        grid = page.placed.grid
+        for index, found in sorted(references(page).items()):
+            glyph = grid.glyphs[index]
+            if glyph.kind in PART_KINDS:
+                assert glyph.device is not None
+                key = (glyph.device, glyph.part or "")
+                lines: Lines = []
+                for entry in found:
+                    among = ports(grid, glyph) if entry.mark == "figure" else candidates(key, moves)
+                    lines.append((entry.mark, named(entry.text, among, places, style)))
+                under.setdefault((page.label, f"{key[0]}.{key[1]}"), []).append(lines)
+                continue
+            own = end(grid, index)
+            if own is None or own.pair is not None:
+                continue
+            other = "from" if own.side == "to" else "to"
+            among = [f"{other} {point}" for point in own.points]
+            (entry,) = found
+            got = tuple(
+                name for word in cites(entry.text) for name in named(word, among, arrows, style)
+            )
+            for point in sorted(own.points):
+                after.setdefault((page.label, point), []).append(got)
+    return under, after
+
+
+def unnamed_references(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each reference of *pages* that names nothing, and each reference that is missing.
+
+    A reference names a place where its target is drawn. A zone can hold
+    more than one thing that a reference can name, such as two terminals
+    of one figure, so the place may hold others too. A reference is
+    missing in two cases:
+
+    - A part prints no line, and a page draws a part that it moves or
+      the part that moves it.
+    - An arrow prints no reference, and a page draws an arrow of the
+      other side on one of its points.
+    """
+    under, after = references_of(built, pages, style)
+    found = [
+        f"a reference under {part} on page {label} names nothing"
+        for (label, part), each in under.items()
+        for lines in each
+        for _, names in lines
+        if not names
+    ]
+    found += [
+        f"the reference after the arrow of {point} on page {label} names no arrow"
+        for (label, point), each in after.items()
+        for names in each
+        if not names
+    ]
+    return found + _missing_references(built, pages)
+
+
+def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each part and each arrow of *pages* that prints no reference where it must."""
+    moves = xref.Moves(built)
+    places, arrows = places_of(pages)
+    found: list[str] = []
+    for page in pages.pages:
+        grid = page.placed.grid
+        printed = references(page)
+        for index, glyph in enumerate(grid.glyphs):
+            entries = printed.get(index, [])
+            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
+                drawn = [
+                    name for name in candidates((glyph.device, glyph.part), moves) if name in places
+                ]
+                if drawn and not any(entry.mark != "figure" for entry in entries):
+                    found.append(
+                        f"{glyph.device}.{glyph.part} on page {page.label} prints no reference, "
+                        f"and the pages draw {', '.join(drawn)}"
+                    )
+                continue
+            own = end(grid, index)
+            if own is None or own.pair is not None:
+                continue
+            other = "from" if own.side == "to" else "to"
+            if len(entries) != 1 and any(f"{other} {point}" in arrows for point in own.points):
+                found.append(
+                    f"the arrow of {glyph.text} on page {page.label} prints "
+                    f"{len(entries)} references, and the other side has an arrow"
+                )
+    return found
+
+
+def _first_rows(built: BuiltProject, pages: Package, style: Style) -> dict[tuple[str, str], str]:
+    """Return the reference to the first place where a row draws each pin of a block.
+
+    The places run in the order of the pages, and on a page from the top
+    track down and then from left to right.
+    """
+    ids = figures.pin_ids(built)
+    first: dict[tuple[str, str], str] = {}
+    for page in pages.pages:
+        put = page.placed
+        glyphs = sorted(
+            enumerate(put.grid.glyphs), key=lambda found: (found[1].track, found[1].column)
+        )
+        for index, glyph in glyphs:
+            if glyph.kind in NAME_KINDS:
+                continue
+            box = put.glyphs[index].box
+            for track, column in cells_of(glyph):
+                spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
+                for port in put.grid.cells[track, column].ports:
+                    if port.pin in ids:
+                        first.setdefault(ids[port.pin], xref.cite(spot, style))
+    return first
+
+
+def _named_by_rows(built: BuiltProject, style: Style) -> set[tuple[str, str]]:
+    """Return each pin of a block that a row of a sheet names, before the cut sets any row aside."""
+    ids = figures.pin_ids(built)
+    found: set[tuple[str, str]] = set()
+    for sheet in built.sheets:
+        grid = composed(built, sheet, style)
+        for glyph in grid.glyphs:
+            if glyph.kind not in NAME_KINDS:
+                found.update(ids[pin] for pin in ports(grid, glyph) if pin in ids)
+    return found
+
+
+def _on_line(p: Place, a: Place, b: Place) -> bool:
+    """Say whether *p* lies on the level or upright line from *a* to *b*."""
+    return (
+        min(a[0], b[0]) - EPS <= p[0] <= max(a[0], b[0]) + EPS
+        and min(a[1], b[1]) - EPS <= p[1] <= max(a[1], b[1]) + EPS
+        and (abs(a[0] - b[0]) < EPS or abs(a[1] - b[1]) < EPS)
+    )
+
+
+def _meet(a: tuple[Place, Place], b: tuple[Place, Place]) -> bool:
+    """Say whether two lines, each level or upright, touch or cross."""
+    (ax1, ay1), (ax2, ay2) = a
+    (bx1, by1), (bx2, by2) = b
+    return (
+        min(ax1, ax2) <= max(bx1, bx2) + EPS
+        and min(bx1, bx2) <= max(ax1, ax2) + EPS
+        and min(ay1, ay2) <= max(by1, by2) + EPS
+        and min(by1, by2) <= max(ay1, ay2) + EPS
+    )
+
+
+def _whole(size: float, unit: float) -> bool:
+    """Say whether *size* is a whole number of *unit*, but for a rounding error."""
+    return abs(size / unit - round(size / unit)) < 1e-6
+
+
+def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return what is wrong with the figures of *pages* and with the references to them.
+
+    - Each terminal whose pin a row draws prints the reference to the
+      first place where a row draws the pin. A terminal whose pin no row
+      draws prints no zone, or "(not drawn)" when a row that the cut sets
+      aside names the pin. The second line runs beside a terminal when a
+      row of its own page draws the pin (decisions #158).
+    - Each jumper has a dot on the stub of each pin that it joins, and
+      each such pin is on the jumper's point. A fitted link of the device
+      joins each pair of them. The link touches no other stub.
+    - The reference under each part of a block names a terminal of one of
+      its pins on a figure.
+    - The name of a rail that stands for a supply output of a block, such
+      as "PWS1 / 24vdc" or "PS1 - / 2", prints the reference to that
+      output's terminal. No other rail prints a reference.
+    - The body, each terminal, each stub and each jumper of a figure stand
+      a whole number of grid units right of and below the corner of the
+      room of the rows (decisions #178).
+    """
+    found: list[str] = []
+    blocks = figures.blocks(built)
+    ids = figures.pin_ids(built)
+    first = _first_rows(built, pages, style)
+    in_rows = _named_by_rows(built, style)
+    rows = Frame(style).rows
+    unit = style.pitch.unit
+    # Where a figure draws each pin of a block, as references.
+    terminal_cites: dict[str, set[str]] = {}
+    for page in pages.pages:
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                spot = figures.spot(page.label, terminal)
+                terminal_cites.setdefault(f"{figure.device}:{terminal.pin}", set()).add(
+                    xref.cite(spot, style)
+                )
+    for page in pages.pages:
+        here = {
+            ids[pin]
+            for glyph in page.placed.grid.glyphs
+            if glyph.kind not in NAME_KINDS
+            for pin in ports(page.placed.grid, glyph)
+            if pin in ids
+        }
+        drawn = {each.device: each for each in drawn_figures(draw(built, page, style), style)}
+        for figure in page.figures:
+            what = f"the figure of {figure.device} on page {page.label}"
+            for terminal in figure.terminals:
+                key = (figure.device, terminal.pin)
+                if terminal.here != (key in here):
+                    found.append(f"{terminal.pin} of {what} is marked wrong for its page's rows")
+                zone = terminal.zone
+                if key not in first:
+                    # A row that the cut sets aside names the pin, and no page draws it.
+                    unplaced = key in in_rows and zone is not None and zone.text == xref.NOT_DRAWN
+                    if zone is not None and not unplaced:
+                        found.append(
+                            f"{terminal.pin} of {what} reads {zone.text}, and no row draws it"
+                        )
+                elif zone is None:
+                    found.append(f"{terminal.pin} of {what} prints no zone, and a row draws it")
+                elif zone.text != first[key]:
+                    found.append(f"{terminal.pin} of {what} reads {zone.text}, not {first[key]}")
+            places = [
+                (figure.box.x, figure.box.y),
+                (figure.box.x + figure.box.w, figure.box.y + figure.box.h),
+            ]
+            for terminal in figure.terminals:
+                places += [(terminal.x, terminal.y), terminal.face(style)]
+                if terminal.point is not None:
+                    places.append(terminal.end(style))
+            for jumper in figure.jumpers:
+                places += [*jumper.ends, *jumper.dots, *jumper.hops]
+            if not all(_whole(x - rows.x, unit) and _whole(y - rows.y, unit) for x, y in places):
+                found.append(f"{what} stands off the grid of the rows")
+            shapes = drawn.get(figure.device)
+            if shapes is None:
+                found.append(f"{what} is not drawn")
+                continue
+            found += _jumper_faults(built, what, figure.device, shapes.pins, shapes.jumpers)
+        put = page.placed
+        grid = put.grid
+        printed = references(page)
+        for index, glyph in enumerate(grid.glyphs):
+            entries = printed.get(index, [])
+            if glyph.kind in PART_KINDS and glyph.device in blocks:
+                if not entries:
+                    found.append(f"{glyph.text} on page {page.label} prints no reference")
+                for entry in entries:
+                    if entry.mark != "figure":
+                        continue
+                    targets = set().union(
+                        *(terminal_cites.get(pin, set()) for pin in ports(grid, glyph))
+                    )
+                    if entry.text not in (targets or {xref.NOT_DRAWN}):
+                        found.append(
+                            f"{glyph.text} on page {page.label} reads {entry.text}, "
+                            "where no figure draws a pin of it"
+                        )
+            elif glyph.kind == "rail":
+                outputs = _outputs(built, grid, glyph, terminal_cites)
+                for entry in entries:
+                    if entry.text not in outputs:
+                        found.append(
+                            f"{glyph.text} on page {page.label} reads {entry.text}, "
+                            "which names no terminal of its supply output"
+                        )
+                if outputs and not entries:
+                    found.append(f"{glyph.text} on page {page.label} names no zone of its output")
+    return found
+
+
+def _outputs(
+    built: BuiltProject, grid: Grid, glyph: Glyph, terminal_cites: dict[str, set[str]]
+) -> set[str]:
+    """Return the references to the terminals of the supply output that the rail *glyph* stands for.
+
+    The rail stands for the output that its name names (design.md §5,
+    "Rails"). The name of a rail from a part of a block starts with the
+    block's tag, and a pin can follow the tag:
+
+    - A name with a pin, such as "PS1 - / 2", stands for that pin when the
+      pin is a Source pin of the block. "PS1 -2 / 2" stands for no output,
+      because -2 is a plain pin.
+    - A name without a pin, such as "PWS1 / 24vdc", stands for each Source
+      pin of the block on the rail's point.
+
+    A rail that the file declares, such as N1, stands for no output, even
+    on the point of one.
+    """
+    tag, _, pin = glyph.text.partition(" / ")[0].partition(" ")
+    device = figures.blocks(built).get(tag)
+    if device is None:
+        return set()
+    sources = [pin for part in device.parts if part.role == "Source" for pin in part.pins]
+    if pin:
+        outputs = [pin] if pin in sources else []
+    else:
+        points = {
+            port.point
+            for at in cells_of(glyph)
+            for port in grid.cells[at].ports
+            if port.point is not None
+        }
+        outputs = [each for each in sources if device.points.get(each) in points]
+    return {cite for each in outputs for cite in terminal_cites.get(f"{tag}:{each}", set())}
+
+
+def _jumper_faults(
+    built: BuiltProject, what: str, device: str, pins: Iterable[DrawnPin], jumpers: Iterable
+) -> list[str]:
+    """Return what is wrong with the jumpers that a figure of *device* draws."""
+    found: list[str] = []
+    mine = [pin for pin in pins if pin.pin.startswith(f"{device}:")]
+    for jumper in jumpers:
+        joined = [
+            pin
+            for pin in mine
+            if any(_on_line(dot, a, b) for dot in jumper.dots for a, b in pin.stubs)
+        ]
+        if len(joined) < 2 or len(joined) != len(jumper.dots):
+            found.append(f"a jumper of {what} has {len(jumper.dots)} dots on {len(joined)} stubs")
+        for pin in joined:
+            if pin.point is None or pin.point != jumper.point:
+                found.append(f"a jumper of {what} on {jumper.point} has a dot on {pin.pin}")
+        together = {pin.pin.partition(":")[2] for pin in joined}
+        for name in sorted(together):
+            if not any(
+                link.device == device
+                and link.fitted
+                and name in link.pins
+                and set(link.pins) <= together
+                for link in built.links
+            ):
+                found.append(f"a jumper of {what} joins {name}, and no fitted link does")
+        for pin in mine:
+            if pin not in joined and any(
+                _meet(link, stub) for link in jumper.links for stub in pin.stubs
+            ):
+                found.append(f"a jumper of {what} touches the stub of {pin.pin}")
+    return found
+
+
+def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each arrow or name of a page cut whose reference is missing or names no place.
+
+    Each arrow or name of a cut prints one reference. It names the arrow
+    or the name at the other end of its line: a glyph of the cut on the
+    page that it names, which names this page back and is on a point of
+    the same line (decisions #156).
+    """
+    found: list[str] = []
+    ends: dict[str, list[tuple[str | None, frozenset[str], str]]] = {}
+    for page in pages.pages:
+        put = page.placed
+        grid = put.grid
+        for glyph in grid.glyphs:
+            if glyph.kind in CUT_KINDS:
+                points = frozenset(
+                    port.point
+                    for at in cells_of(glyph)
+                    for port in grid.cells[at].ports
+                    if port.point
+                )
+                spot = xref.Spot(page.label, *put.middle(glyph.track, glyph.column))
+                ends.setdefault(page.label, []).append((glyph.page, points, xref.cite(spot, style)))
+    for page in pages.pages:
+        grid = page.placed.grid
+        printed = references(page)
+        for index, glyph in enumerate(grid.glyphs):
+            if glyph.kind not in CUT_KINDS:
+                continue
+            entries = printed.get(index, [])
+            if len(entries) != 1:
+                found.append(
+                    f"the {glyph.kind} of {glyph.text} on page {page.label} prints "
+                    f"{len(entries)} references"
+                )
+            points = frozenset(
+                port.point for at in cells_of(glyph) for port in grid.cells[at].ports if port.point
+            )
+            there = {
+                cite
+                for back, others, cite in ends.get(glyph.page or "", [])
+                if back == page.label and others & points
+            }
+            for entry in entries:
+                if entry.text not in there:
+                    found.append(
+                        f"the {glyph.kind} of {glyph.text} on page {page.label} reads "
+                        f"{entry.text}, which names no end of its line on page {glyph.page}"
+                    )
+    return found
+
+
+def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each earth mark whose name is wrong.
+
+    A mark has the name of its rail beside it only when the project has
+    several earth rails, and then it names the rail of its stub
+    (decisions #150).
+    """
+    earths = {rail.name for rail in built.rails if rail.earth}
+    points = {point.id: point.name for point in built.points}
+    found: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        grid = put.grid
+        names = {
+            entry.at.glyph: entry.text
+            for entry in put.entries
+            if entry.layer == "stubs" and isinstance(entry.at, AtSlot) and entry.at.name == "rail"
+        }
+        # A return stub prints the name of its point in the slot of the rail's name. No symbol
+        # of the sets has a pin for both stubs, so the text in the slot is the earth rail's.
+        returns = {stub.glyph for stub in grid.stubs if stub.name == "return"}
+        for stub in grid.stubs:
+            if stub.name != "earth":
+                continue
+            assert stub.glyph not in returns, grid.glyphs[stub.glyph].text
+            text = names.get(stub.glyph, "")
+            rail = points.get(stub.to.point or "") or ""
+            want = rail if len(earths) > 1 else ""
+            if text != want:
+                found.append(
+                    f"the earth mark of {grid.glyphs[stub.glyph].text} on page {page.label} "
+                    f"reads {text!r}, not {want!r}"
+                )
+    return found
+
+
+def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return what every check of this module finds wrong with *pages*."""
+    return [
+        *unnamed_references(built, pages, style),
+        *figure_faults(built, pages, style),
+        *cut_faults(pages, style),
+        *earth_faults(built, pages),
+    ]

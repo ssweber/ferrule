@@ -1,13 +1,9 @@
 """Check the whole pages that the grid draws (`ferrule.grid.page`, `ferrule.grid.refs`, `ferrule.frame`).
 
 `package()` gives each page its rows, its figures, its cross-references
-and the lines that its border numbers. The tests compare the references
-of Tumbler with those of `ferrule.layout`, which draws the pages of every
-output. A reference by line names another line in the grid than in the
-layout, because the grid gives a name above a rail a track of its own. So
-the tests compare what each reference names, and not its text: they find
-the part, the terminal or the arrow that stands at the place that the
-text names.
+and the lines that its border numbers. The tests check what each
+reference of Tumbler names, and not its text: they find the part, the
+terminal or the arrow that stands at the place that the text names.
 """
 
 from __future__ import annotations
@@ -16,9 +12,10 @@ from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
+import page_drawings as pages
 import pytest
-import test_pages as pages
 import test_shapes as shapes
+from page_checks import cites, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
@@ -32,18 +29,12 @@ from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtEnd, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import overlaps, place, reworded
-from ferrule.grid.refs import PART_KINDS, end, entries, room
+from ferrule.grid.refs import entries, room
 from ferrule.grid.sheet import composed, placed
-from ferrule.ladder import draw_sheet, ladder_sheet
-from ferrule.layout import Placements, layout, line_span
+from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
 from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
 from ferrule.svg import svg
-
-# What a reference names: the name of each thing that stands at the place of its text.
-Named = tuple[str, ...]
-# The references of one part on one page: (mark, what the line names) for each line.
-Lines = list[tuple[str | None, Named]]
 
 
 @pytest.fixture(scope="module")
@@ -61,221 +52,30 @@ def tumbler_pages(tumbler: BuiltProject) -> Package:
     return package(tumbler)
 
 
-PLAIN = Style()
-"""The style with no look, whose sizes the layout was made for."""
-
-
-@pytest.fixture(scope="module")
-def tumbler_today(tumbler: BuiltProject) -> Placements:
-    """Return the layout of Tumbler, in the style with no look that the layout was made for."""
-    return layout(tumbler, PLAIN)
-
-
 # ── What a reference names ────────────────────────────────────────────
 
-Places = dict[str, list[xref.Spot]]
 
-
-def named(text: str, among: Iterable[str], places: Places, style: Style = STYLE) -> Named:
-    """Return the name of each thing of *among* that has a place which *text* names.
-
-    A text that names no place, such as "(not drawn)", is returned as it is.
-    """
-    if text in (xref.NOT_DRAWN, xref.SPARE):
-        return (text,)
-    return tuple(
-        sorted(
-            name
-            for name in among
-            if any(xref.cite(spot, style) == text for spot in places.get(name, ()))
-        )
-    )
-
-
-def candidates(key: xref.Key, moves: xref.Moves) -> list[str]:
-    """Return the name of each part that a reference under part *key* can name."""
-    device, _ = key
-    if key in moves.moved:
-        return [f"{device}.{part}" for part in moves.moved[key]]
-    if key in moves.operator:
-        return [f"{device}.{moves.operator[key]}"]
-    return []
-
-
-def references_today(
-    built: BuiltProject, plans: Placements, style: Style = STYLE
-) -> tuple[dict[tuple[str, str], list[Lines]], dict[tuple[str, str], list[Named]]]:
-    """Return what each reference of the layout names.
-
-    The first value holds the lines under each part, by (page, part). A
-    part that a page draws twice has two lists. The second value holds
-    what the text after each arrow names, by (page, point).
-    """
-    moves = xref.Moves(built)
-    places: Places = {}
-    arrows: Places = {}
-    for plan in plans.sheets:
-        for part in plan.parts:
-            if part.kind == "part" and part.ref.part is not None:
-                box = part.box
-                spot = xref.Spot(plan.label, box.x + box.w / 2, box.y + box.h / 2, part.ys[0])
-                places.setdefault(f"{part.ref.device}.{part.ref.part}", []).append(spot)
-        for label in plan.labels:
-            if label.arrow is not None and label.arrow.spot is not None:
-                for point in label.arrow.points:
-                    arrows.setdefault(f"{label.arrow.side} {point}", []).append(label.arrow.spot)
-        for figure in plan.figures:
-            for terminal in figure.terminals:
-                name = f"{figure.device}:{terminal.pin}"
-                places.setdefault(name, []).append(figures.spot(plan.label, terminal))
-    under: dict[tuple[str, str], list[Lines]] = {}
-    after: dict[tuple[str, str], list[Named]] = {}
-    for plan in plans.sheets:
-        for part in plan.parts:
-            if part.kind != "part" or not part.refs:
-                continue
-            key = (part.ref.device, part.ref.part or "")
-            lines: Lines = []
-            for ref in part.refs:
-                if ref.figure:
-                    among = [at.pin for line in part.ref.pins for at in line]
-                    lines.append(("figure", named(ref.text, among, places, style)))
-                else:
-                    among = candidates(key, moves)
-                    lines.append((ref.contact, named(ref.text, among, places, style)))
-            under.setdefault((plan.label, f"{key[0]}.{key[1]}"), []).append(lines)
-        # The layout prints the references of an arrow as a label of their own, after the
-        # label that holds the arrow.
-        texts = [label for label in plan.labels if label.role == "xref"]
-        for label in plan.labels:
-            if label.arrow is None or label.arrow.pair is not None:
-                continue
-            other = "from" if label.arrow.side == "to" else "to"
-            among = [f"{other} {point}" for point in label.arrow.points]
-            for text in texts:
-                if text.point == label.point and text is not label:
-                    got = tuple(
-                        name for word in cites(text.text) for name in named(word, among, arrows)
-                    )
-                    for point in sorted(label.arrow.points):
-                        after.setdefault((plan.label, point), []).append(got)
-    return under, after
-
-
-def cites(text: str) -> list[str]:
-    """Return each reference of *text*, which holds references with a space between them."""
-    return [word if word.endswith(")") else word + ")" for word in text.split(") ") if word]
-
-
-def references_of(
-    built: BuiltProject, pages: Package, style: Style = STYLE
-) -> tuple[dict[tuple[str, str], list[Lines]], dict[tuple[str, str], list[Named]]]:
-    """Return what each reference of *pages* names, as `references_today()` does for the layout.
-
-    The place of each part, each arrow and each terminal is read here
-    from the placed pages and the figures, and not from the module that
-    wrote the references.
-    """
-    moves = xref.Moves(built)
-    places: Places = {}
-    arrows: Places = {}
-    for page in pages.pages:
-        put = page.placed
-        grid = put.grid
-        for index, glyph in enumerate(grid.glyphs):
-            box = put.glyphs[index].box
-            if glyph.kind in PART_KINDS and glyph.device is not None and glyph.part is not None:
-                line = put.middle(glyph.track, glyph.column)[1]
-                spot = xref.Spot(page.label, box.x + box.w / 2, box.y + box.h / 2, line)
-                places.setdefault(f"{glyph.device}.{glyph.part}", []).append(spot)
-            found = end(grid, index)
-            if found is not None and found.pair is None:
-                spot = xref.Spot(page.label, *put.middle(glyph.track, glyph.column))
-                for point in found.points:
-                    arrows.setdefault(f"{found.side} {point}", []).append(spot)
-        for figure in page.figures:
-            for terminal in figure.terminals:
-                name = f"{figure.device}:{terminal.pin}"
-                places.setdefault(name, []).append(figures.spot(page.label, terminal))
-    under: dict[tuple[str, str], list[Lines]] = {}
-    after: dict[tuple[str, str], list[Named]] = {}
-    for page in pages.pages:
-        put = page.placed
-        grid = put.grid
-        by_glyph: dict[int, list[Entry]] = {}
-        for entry in put.entries:
-            if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.text:
-                by_glyph.setdefault(entry.at.glyph, []).append(entry)
-        for index, found in sorted(by_glyph.items()):
-            glyph = grid.glyphs[index]
-            if glyph.kind in PART_KINDS:
-                assert glyph.device is not None
-                key = (glyph.device, glyph.part or "")
-                lines: Lines = []
-                for entry in found:
-                    if entry.mark == "figure":
-                        among = [
-                            port.pin
-                            for at in cells_of(glyph)
-                            for port in grid.cells[at].ports
-                            if port.pin is not None
-                        ]
-                    else:
-                        among = candidates(key, moves)
-                    lines.append((entry.mark, named(entry.text, among, places, style)))
-                under.setdefault((page.label, f"{key[0]}.{key[1]}"), []).append(lines)
-                continue
-            own = end(grid, index)
-            if own is None or own.pair is not None:
-                continue
-            other = "from" if own.side == "to" else "to"
-            among = [f"{other} {point}" for point in own.points]
-            (entry,) = found
-            got = tuple(name for word in cites(entry.text) for name in named(word, among, arrows))
-            for point in sorted(own.points):
-                after.setdefault((page.label, point), []).append(got)
-    return under, after
-
-
-def test_a_reference_names_what_the_layout_names_for_the_same_part(
-    tumbler: BuiltProject, tumbler_pages: Package, tumbler_today: Placements
+def test_each_reference_under_a_part_names_one_part_or_terminal(
+    tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """Each line under a part of Tumbler names the part or the terminal that the layout's line names.
+    """Each line under a part of Tumbler names one part or one terminal.
 
-    The layout fuses the boxes of a block device that stand in one column
-    into a slice, and prints one line under the slice. The grid draws
-    each box with its own line, so the boxes of a slice are left out
-    here, and `test_each_box_of_a_block_device_names_its_figure` checks
-    them.
+    The place of its text holds one of the parts that it can name: a part
+    of the same device, or a terminal of the part's figure.
     """
-    today, _ = references_today(tumbler, tumbler_today, PLAIN)
     mine, _ = references_of(tumbler, tumbler_pages)
-    sliced = {
-        (plan.label, name) for plan in tumbler_today.sheets for s in plan.slices for name in s.names
-    }
-    assert sliced
-    assert today
-    for key, lines in today.items():
-        if key in sliced:
-            continue
-        assert sorted(mine[key]) == sorted(lines), key
-    assert {key for key in mine if key not in sliced} == {key for key in today if key not in sliced}
-    # A line names one thing: the place of its text holds one of the parts that it can name.
+    assert mine
     for key, found in mine.items():
         for lines in found:
             for _, names in lines:
                 assert len(names) == 1, (key, names)
 
 
-def test_the_text_after_an_arrow_names_the_arrows_that_the_layout_names(
-    tumbler: BuiltProject, tumbler_pages: Package, tumbler_today: Placements
+def test_the_text_after_an_arrow_names_an_arrow_of_the_other_side(
+    tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    _, today = references_today(tumbler, tumbler_today, PLAIN)
     _, mine = references_of(tumbler, tumbler_pages)
-    assert today
-    assert {key: sorted(found) for key, found in mine.items()} == {
-        key: sorted(found) for key, found in today.items()
-    }
+    assert mine
     for found in mine.values():
         for names in found:
             assert names
@@ -392,14 +192,18 @@ def groups(items: Iterable[Item], name: str) -> list[Group]:
     return found
 
 
-def test_every_sheet_of_tumbler_is_a_page_with_the_figures_of_the_layout(
-    tumbler: BuiltProject, tumbler_pages: Package, tumbler_today: Placements
+# The figures of each page of Tumbler that draws one.
+TUMBLER_FIGURES = {"2": ["PWS1"], "4": ["PLC1", "R5-8"], "5": ["AI2"], "7": ["HMI1"]}
+
+
+def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
+    tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
     assert [page.label for page in tumbler_pages.pages] == [
-        plan.label for plan in tumbler_today.sheets
+        str(sheet.number) for sheet in tumbler.sheets
     ]
-    for page, plan in zip(tumbler_pages.pages, tumbler_today.sheets, strict=True):
-        assert [f.device for f in page.figures] == [f.device for f in plan.figures]
+    for page in tumbler_pages.pages:
+        assert [f.device for f in page.figures] == TUMBLER_FIGURES.get(page.label, [])
         assert not page.placed.problems
     assert not tumbler_pages.findings
 
@@ -478,23 +282,16 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
     assert (turned > 0) == (upright and style.texts.upright_numbers == "turned")
 
 
-def test_the_border_of_a_page_is_the_border_that_the_layout_draws(
-    tumbler: BuiltProject, tumbler_pages: Package, tumbler_today: Placements
+def test_the_border_of_a_page_is_the_border_of_the_frame(
+    tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """Both paths draw the border with `frame.border()`. Only the lines that they number differ.
+    """The page draws its border with `frame.border()`.
 
-    The layout numbers the lines from the top of its rails. The grid
-    numbers them from the top of the room for the rows (`Frame.span`),
-    where the name of a rail can stand.
+    It numbers the lines from the top of the room for the rows
+    (`Frame.span`), where the name of a rail can stand.
     """
     span = frame.Frame(STYLE).span
-    assert span[0] <= line_span(STYLE)[0] and span[1] == line_span(STYLE)[1]
-    for page, plan in zip(tumbler_pages.pages, tumbler_today.sheets, strict=True):
-        (today,) = groups(draw_sheet(tumbler, plan, PLAIN).items, "border")
-        shared = frame.border(
-            tumbler.project, plan.title, plan.label, False, plan.lines, line_span(PLAIN), PLAIN
-        )
-        assert tuple(shared) == today.items
+    for page in tumbler_pages.pages:
         (mine,) = groups(draw(tumbler, page).items, "border")
         grid = page.placed.grid
         assert mine.items == tuple(

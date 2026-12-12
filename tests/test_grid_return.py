@@ -25,7 +25,6 @@ from test_grid import (
     _mutations_are_reported,
     _same_in_both_orders,
     ladders,
-    left_out,
     problems,
     turned,
     without,
@@ -229,17 +228,18 @@ def test_the_check_reports_a_glyph_of_the_return_side_that_the_page_leaves_out(
     assert check(without(found, index(found, text)), built, sheet)
 
 
-def test_a_page_without_a_contact_leaves_out_a_part_of_the_layout_of_today() -> None:
+def test_a_page_without_a_contact_of_the_return_side_fails_the_check() -> None:
     built, sheet, found = one(RETURNS["one contact to the right rail"])
-    assert left_out(found, built, sheet) == []
+    assert check(found, built, sheet) == []
     fewer = without(found, index(found, "LS1"))
-    assert left_out(fewer, built, sheet) == ["sheet 2: today's layout draws LS1"]
+    assert check(fewer, built, sheet)
 
 
-def test_a_page_without_a_terminal_leaves_out_a_screw_of_the_layout_of_today() -> None:
+def test_a_page_without_a_terminal_of_the_return_side_fails_the_check() -> None:
     built, sheet, found = one(RETURNS["a contact and a terminal"])
+    assert check(found, built, sheet) == []
     fewer = without(found, index(found, "terminal"))
-    assert left_out(fewer, built, sheet) == ["sheet 2: today's layout draws TB-1"]
+    assert check(fewer, built, sheet)
 
 
 def _cut_after(found: Grid, at: tuple[int, int]) -> Grid:

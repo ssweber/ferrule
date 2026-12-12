@@ -14,11 +14,9 @@ A test of what the cut reads from the placed page takes the measure of
 `ferrule.grid.sheet`. A test of the rules alone takes `counted()`, a
 measure that counts the tracks and the columns of a page.
 
-`test_the_cut_puts_each_part_on_the_page_of_the_layout` compares the
-pages of `ferrule.grid.page`, which print every cross-reference, with
-those of `ferrule.layout`, on every drawing of the shapes and on the
-drawings of `tests/test_pages.py`. `DIFFERS` lists each drawing
-that the two break at another place, with the cause.
+`test_each_drawing_draws_as_pages_that_check_clean` draws the package of
+every drawing of the shapes and of `tests/page_drawings.py`, whose pages
+print every cross-reference, and checks the pages of each sheet.
 """
 
 from __future__ import annotations
@@ -28,15 +26,16 @@ from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
+import page_checks
+import page_drawings as pages
 import pytest
-import test_pages as pages
 import test_shapes as shapes
 from _pytest.mark import ParameterSet
 from hypothesis import given, settings
 from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
+from probes import bank, bank_blocks
 from test_build import build_text
-from test_drawn import bank, bank_blocks
-from test_grid import PUMP, SHAPES, TUMBLER, TURNED, _strips, ladders
+from test_grid import PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
 
 import ferrule
@@ -50,7 +49,6 @@ from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import boxed
-from ferrule.layout import Placements, layout
 from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
@@ -69,8 +67,7 @@ def counted(tall: int, wide: int) -> Measure:
 # A page of 14 tracks and 12 columns, which holds two rows of three lines and three symbols.
 COUNTED = counted(14, 12)
 
-# Hypothesis run n3_2_2. The layout of today draws a line from the rail of CB1 to nowhere on
-# its third page.
+# Hypothesis run n3_2_2. A rail of CB1 goes on over three pages.
 DEEP = """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -124,8 +121,8 @@ SHORT_2_1 = "a short on two poles of a breaker, Hypothesis run n3_2_1"
 LONG = "a row too long for the sheet, seed 169"
 WIDE = "a wire that the build names at two places, seed 529"
 HEADER = "a name inside a header, seed 81"
-# The shapes with a row that fits on no page of the style, besides the rows that the layout
-# of today draws past its frame. The cut ends a page between two columns for each.
+# The shapes with a row that fits on no page of the style. The cut ends a page between two
+# columns for each.
 COLUMN_CUTS = {
     WIDE,
     "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis",
@@ -436,16 +433,23 @@ def _text(text: str) -> tuple[BuiltProject, BuiltSheet]:
 
 # The shapes with contacts on the return side of a load (decisions #166).
 ODD_RETURNS = {"odd return to a terminal", "odd return to the right rail"}
-# The usual run cuts the drawings of `USUAL`: the ones that a test here names, the shapes
-# that the layout cannot draw, the shapes of `ODD_RETURNS` and one shape in 12. `make
-# test-hypothesis` cuts every shape.
+# Shapes where terminals keep the point that they are on, where a part of one pole stands on
+# a row of three lines, and where a point and a terminal share an Or.
+TANGLES = {
+    "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis",
+    "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis",
+    "an Or with a branch from a named point through a terminal, over a row that starts at a "
+    "terminal, Hypothesis",
+}
+# The usual run cuts the drawings of `USUAL`: the ones that a test here names, the shapes of
+# `TANGLES` and `ODD_RETURNS`, and one shape in 12. `make test-hypothesis` cuts every shape.
 USUAL = {
     SHORT_1_3,
     SHORT_2_1,
     LONG,
     WIDE,
     HEADER,
-    *shapes.CANNOT,
+    *TANGLES,
     *ODD_RETURNS,
     *sorted(SHAPES)[::12],
 }
@@ -900,7 +904,7 @@ def test_the_small_page_cuts_many_shapes_both_ways() -> None:
     assert both >= 10
 
 
-# ── The drawings that the layout of today cannot draw ─────────────────
+# ── Drawings that need more than one page ─────────────────────────────
 
 
 def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> None:
@@ -921,19 +925,16 @@ def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> 
 
 
 @pytest.mark.parametrize("name", [SHORT_1_3, SHORT_2_1])
-def test_a_drawing_that_the_layout_sets_a_block_of_aside_cuts_to_pages_with_no_finding(
-    name: str,
-) -> None:
+def test_a_drawing_with_a_short_on_two_poles_cuts_to_pages_with_no_finding(name: str) -> None:
     built, sheet = _shape(name)
-    assert [f.code for f in layout(built).findings] == ["block-not-drawn"]
     found = cut_clean(built, sheet)
     assert len(found.pages) > 1
     assert found.findings == ()
     assert found.columns == ()
 
 
-@pytest.mark.parametrize("name", sorted(shapes.CANNOT))
-def test_a_shape_that_the_layout_cannot_draw_cuts_to_pages_that_check_clean(name: str) -> None:
+@pytest.mark.parametrize("name", sorted(TANGLES))
+def test_a_tangled_shape_cuts_to_pages_that_check_clean(name: str) -> None:
     built, sheet = _shape(name)
     assert cut_clean(built, sheet).findings == ()
     cut_clean(built, sheet, over=COUNTED)
@@ -1254,39 +1255,9 @@ def _coils(page: Grid) -> list[str]:
     return [g.device for g in page.glyphs if g.kind == "end" and g.device]
 
 
-def today(built: BuiltProject, sheet: BuiltSheet, drawn: Placements) -> list[list[str]]:
-    """Return the devices that *drawn*, the layout of *built*, draws a part of on each page of *sheet*.
-
-    A strip and a cable are left out, because the layout draws a
-    terminal again on each page that a line of it reaches.
-    """
-    strips = _strips(built)
-    found = [
-        sorted({p.ref.device for p in plan.parts if p.kind == "part"} - strips)
-        for plan in drawn.sheets
-        if plan.number == sheet.number
-    ]
-    return [page for page in found if page]
-
-
-def mine(built: BuiltProject, found: Sequence[Grid]) -> list[list[str]]:
-    """Return the devices that the pages *found* draw a part of, as `today()` does.
-
-    The pages side by side count as one, because the layout draws a row
-    that is too wide past the frame of its page.
-    """
-    strips = _strips(built)
-    bands: dict[int, set[str]] = {}
-    for page in found:
-        bands.setdefault(page.piece[0], set()).update(
-            g.device for g in page.glyphs if g.kind in ("part", "end", "source") and g.device
-        )
-    return [sorted(band - strips) for _, band in sorted(bands.items()) if band - strips]
-
-
 _RET = "    with power(P, ret=N1):\n"
 
-# The drawings of tests/test_pages.py, and a few blocks of plain rows around the size of a page.
+# The drawings of tests/page_drawings.py, and a few blocks of plain rows around the size of a page.
 PAGE_CASES = {
     "three rows": pages.panel(pages.block(1, 3)),
     "nine rows": pages.panel(pages.block(1, 9)),
@@ -1324,121 +1295,27 @@ PAGE_CASES = {
     "the guards of Tumbler and 14 more": pages.tumbler_guards(14),
 }
 DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.items()}
-
-# Why a drawing breaks at another place here than in `ferrule.layout`. Each cause is about
-# the first page that differs.
-#
-# PITCH: the layout puts the rows of a block a whole number of grid lines apart, with the
-# clear lines of `Style.pitch` between them, and it starts the first row lower below the
-# names of the rails. The grid makes each track as tall as what the track prints. With the
-# references printed on both, the rows of the grid still stand closer, and the page holds
-# more of them.
-PITCH = "pitch"
-# NAMES: the grid draws the names of the rails on a track above each block, and the name
-# of a row's point on a track below the row. The layout draws both on the lines of the
-# row. A block of one named row is taller here, so the page holds fewer of them.
-NAMES = "names"
-# COLUMNS: a row is too long for the page. The layout draws it past the frame. The cut
-# ends the page between two columns, and the arrows there take tracks of their own, so
-# the page holds fewer rows.
-COLUMNS = "columns"
-# NOT_DRAWN: the layout leaves a row or a block out, and returns a finding for it.
-NOT_DRAWN = "not drawn"
-DIFFERS = {
-    "a down arrow toward a page that sets the rest of its block aside, Hypothesis": NOT_DRAWN,
-    "a name inside a header, seed 13": NAMES,
-    "a name inside a header, seed 61": PITCH,
-    "a name inside a header, seed 81": NAMES,
-    "a numbered line from an Or below a break that ends in the air, Hypothesis": NAMES,
-    "a rail chains past a page that draws it only under names, Hypothesis": NAMES,
-    "a rail that cites the first arrow of a name of three points, Hypothesis": PITCH,
-    "a ret= rail that only a nested block reaches before a break, Hypothesis": PITCH,
-    "a ret= rail that the head of its block never reaches, Hypothesis": PITCH,
-    "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": PITCH,
-    "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": COLUMNS,
-    "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": PITCH,
-    "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
-    "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": NOT_DRAWN,
-    "a row too long for the sheet, seed 169": COLUMNS,
-    "a row too long for the sheet, seed 470": NAMES,
-    "a row with no body that does not fit below the rows around it, from Hypothesis": COLUMNS,
-    "a short on two poles of a breaker, Hypothesis run n3_1_3": NOT_DRAWN,
-    "a short on two poles of a breaker, Hypothesis run n3_2_1": NOT_DRAWN,
-    "a supply output and screws, a nested and and or with a name, first, 3 lines": PITCH,
-    "a supply output and screws, a nested and and or with a name, later, 3 lines": PITCH,
-    "a supply output and screws, a nested and and or with a name, on the block, 3 lines": PITCH,
-    "a wire that the build names at two places, seed 361": PITCH,
-    "a wire that the build names at two places, seed 529": PITCH,
-    "a wire that the build names at two places, seed 865": PITCH,
-    "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": NOT_DRAWN,
-    "an Or that fits a page with no room for the motor below it, from Hypothesis": PITCH,
-    "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": PITCH,
-    "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": NOT_DRAWN,
-    "an Or with a branch of no pins before an Or that takes its line in on no branch": PITCH,
-    "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": PITCH,
-    "an or of names after a part, seed 640": PITCH,
-    "page case: a block from a name of the sheet before": PITCH,
-    "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": PITCH,
-    "page case: an or of thirty switches": NOT_DRAWN,
-    "page case: blocks of 2 and 15 rows": PITCH,
-    "page case: blocks of 20 and 20 rows": PITCH,
-    "page case: blocks of 3 and 10 rows": NAMES,
-    "page case: eleven rows": PITCH,
-    "page case: return rows, 29 named and 10 wired": PITCH,
-    "page case: return rows, 34 named and 5 wired": PITCH,
-    "page case: sixteen rows from a fuse that a feed lands on": PITCH,
-    "page case: sixteen rows under a fuse": PITCH,
-    "page case: ten rows": PITCH,
-    "page case: thirty rows": PITCH,
-    "page case: twelve motors": PITCH,
-    "page case: twelve rows": PITCH,
-    "rows in rows that end at one place, seed 11": PITCH,
-    "rows in rows that end at one place, seed 112": NAMES,
-    "rows in rows that end at one place, seed 412": PITCH,
-}
+# The drawings with a row whose header alone is taller than a page.
+TOO_TALL_ROWS = {"page case: an or of thirty switches"}
 
 
-def test_each_drawing_that_differs_is_a_drawing() -> None:
-    assert set(DIFFERS) <= set(DRAWINGS)
-
-
-# The usual run compares the drawings of the page tests, each drawing of `DIFFERS` and the
-# shapes of `USUAL`.
-@pytest.mark.parametrize("name", sweep(DRAWINGS, {*USUAL, *DIFFERS, *set(DRAWINGS) - set(SHAPES)}))
-def test_the_cut_puts_each_part_on_the_page_of_the_layout(tmp_path: Path, name: str) -> None:
+# The usual run checks the drawings of the page tests and the shapes of `USUAL`.
+@pytest.mark.parametrize("name", sweep(DRAWINGS, {*USUAL, *set(DRAWINGS) - set(SHAPES)}))
+def test_each_drawing_draws_as_pages_that_check_clean(tmp_path: Path, name: str) -> None:
     if name in SHAPES:
         built = ferrule.build(shapes._record(SHAPES[name]))
     else:
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
-    cause = DIFFERS.get(name)
-    # Both draw in the style with no look, whose sizes the layout was made for.
-    drawn = layout(built, Style())
-    assert bool(drawn.findings) == (cause == NOT_DRAWN)
-    if cause == NOT_DRAWN:
-        return
     # The pages of the package print every reference and leave room for the figures.
     whole = package(built, Style())
-    # The layout draws the drawing, so no row and no block is taller than a sheet here.
-    assert [f for f in whole.findings if f.level == "error"] == []
-    there: list[list[str]] = []
-    here: list[list[str]] = []
-    columns = False
+    # Only the Or of thirty switches has a row taller than a page.
+    errors = [f.code for f in whole.findings if f.level == "error"]
+    assert errors == (["row-not-drawn"] if name in TOO_TALL_ROWS else [])
     for sheet in ladders(built):
         grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
+        assert grids
         assert check_pages(grids, built, sheet) == []
-        there += today(built, sheet, drawn)
-        here += mine(built, grids)
-        columns |= any(grid.piece[1] for grid in grids)
-    if cause is None:
-        assert here == there
-        return
-    assert here != there
-    one, other = next((set(a), set(b)) for a, b in zip(there, here, strict=False) if a != b)
-    if cause == PITCH:
-        assert one < other
-    else:
-        assert other < one
-        assert columns == (cause == COLUMNS)
+    assert page_checks.package_faults(built, whole, Style()) == []
 
 
 @pytest.mark.parametrize("count", [12, 13, 14, 15, 26, 27, 28])
@@ -1479,7 +1356,6 @@ def test_a_block_taller_than_a_page_ends_the_page_between_two_rows(tmp_path: Pat
 
 def test_a_row_ends_at_arrows_below_its_header_when_its_body_does_not_fit_there() -> None:
     built, sheet = _shape(HEADER)
-    assert layout(built).findings == ()
     whole = composed(built, sheet)
     found = cut_clean(built, sheet, SHORT)
     assert found.findings == ()

@@ -1493,7 +1493,7 @@ def _again(line: object, source: object) -> bool:
 
 
 def _key(source: _Ref | _Pin, point: str | None) -> str:
-    """Return the name that two blocks share a rail by: the rail's name, as today's layout does."""
+    """Return the name that two blocks share a rail by: the rail's name, or the point of any other source."""
     return source.name if isinstance(source, BuiltRailRef) else f"point {point}"
 
 

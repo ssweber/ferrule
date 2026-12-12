@@ -3,13 +3,11 @@
 `grid()` composes the grid of a sheet from the built project. `check()`
 then reads the nets from the cells alone and compares them with the wires
 of the build. The tests run both over Tumbler, the pump, the drawings of
-`tests/test_shapes.py`, the probe drawings of `tests/test_drawn.py` and
+`tests/test_shapes.py`, the probe drawings of `tests/probes.py` and
 drawings that Hypothesis composes. `flaws()` adds the rules that the
-check does not read from the cells. `unreported()` takes each glyph away
-and asks the check to report it.
-`left_out()` lists each part and each screw that today's layout draws and
-the grid does not. `tests/test_grid_return.py` holds the tests of the
-return side of a load.
+check does not read from the cells. `silent()` takes each glyph away
+and asks the check to report it. `tests/test_grid_return.py` holds the
+tests of the return side of a load.
 
 The usual run composes a fixed set of Hypothesis drawings. `make
 test-hypothesis` composes many more, and other ones on each run.
@@ -19,13 +17,11 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
-from itertools import pairwise
 from pathlib import Path
 from typing import get_args
 
-import oracle
+import probes
 import pytest
-import test_drawn as drawn
 import test_shapes as shapes
 from crossed import HYPOTHESIS
 from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
@@ -60,13 +56,10 @@ from ferrule.grid.cells import (
     GlyphKind,
     Grid,
     cells_of,
-    parts_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
-from ferrule.layout import SheetPlan, layout
-from ferrule.rungs import rungs
-from ferrule.style import STYLE, Style
+from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
@@ -304,62 +297,18 @@ def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
     return holes, spare
 
 
-def left_out(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
-    """Return each part and each screw that today's layout draws on *sheet* and *found* does not.
-
-    `ferrule.rungs.rungs` lists the glyphs of today's layout. A cell of
-    the grid must hold a glyph of the same device, part and form for
-    each part among them. It must print each screw among them, at a
-    cell or in a name. The count and the place are not compared, because
-    today's layout draws some screws once for each line and the grid
-    draws each once. `check()` says whether each glyph stands on the
-    right line.
-
-    This rule goes when `ferrule.rungs` goes. The guarantee then rests on
-    two rules that read the build alone. `flaws()` asks for one glyph for
-    each part reference of a row, an end and an odd return
-    (`ferrule.built.odd_returns`). `check()` asks for a cell at each
-    screw that a wire of the sheet ends on.
-    """
-    strips = _strips(built)
-    held = {cell.glyph for cell in found.cells.values() if cell.glyph is not None}
-    parts = {
-        (g.device, part, g.nc)
-        for g in map(found.glyphs.__getitem__, held)
-        for _, part in parts_of(g)
-    }
-    printed = _printed(found, strips)
-    out: list[str] = []
-    for glyph in rungs(built, sheet).glyphs:
-        ref = glyph.ref
-        if ref is None:
-            continue
-        if glyph.kind == "part" and ref.device not in strips and ref.part is not None:
-            if (ref.device, ref.part, ref.nc) not in parts:
-                out.append(f"sheet {sheet.number}: today's layout draws {ref.text}")
-            continue
-        for line in filter(None, ref.pins):
-            tag, _, pin = line[0].pin.partition(":")
-            text = f"{tag}-{pin}" if tag in strips else f"{tag} {pin}"
-            if text not in printed:
-                out.append(f"sheet {sheet.number}: today's layout draws {text}")
-    # Today's layout can draw one screw at two places.
-    return list(dict.fromkeys(out))
-
-
 def problems(built: BuiltProject, removals: bool = True) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
-    The list holds each part and each screw of today's layout that the
-    grid leaves out. With *removals*, it holds each glyph that the check
-    must miss and does not, too. That part takes most of the time.
+    The list holds what `check()` and `flaws()` report. With *removals*, it
+    holds each glyph that the check must miss and does not, too. That part
+    takes most of the time.
     """
     out: list[object] = []
     for sheet in ladders(built):
         found = grid(built, sheet)
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
-        out += left_out(found, built, sheet)
     return out + silent(built)[0] if removals else out
 
 
@@ -368,8 +317,6 @@ def tumbler() -> BuiltProject:
     return ferrule.build(ferrule.record(TUMBLER))
 
 
-# The shapes that today's layout cannot draw (`CANNOT` of tests/test_shapes.py) are among
-# these, and so are the drawings where it sets a block aside.
 SHAPES = {
     **shapes.generated(),
     **{name: shapes.drawing(rows) for name, rows in shapes.SHAPES.items()},
@@ -469,7 +416,7 @@ def test_the_check_reports_every_wire_cell_taken_away_and_every_side_opened(tumb
 
 # Probe drawings whose grids have a lane beside a cell, a derived screw or a name at a return.
 MUTATED = (
-    drawn.EVERY_KIND,
+    probes.EVERY_KIND,
     "screws, a return to another load under a bank",
     "return on a terminal",
 )
@@ -477,7 +424,7 @@ MUTATED = (
 
 @pytest.mark.parametrize("name", MUTATED)
 def test_the_check_reports_every_mutation_of_a_probe(tmp_path: Path, name: str) -> None:
-    _mutations_are_reported(build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1])
+    _mutations_are_reported(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1])
 
 
 def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
@@ -655,30 +602,25 @@ def test_the_check_misses_each_glyph_of_the_shape(name: str) -> None:
 
 def test_the_usual_run_takes_a_glyph_of_each_kind_away(tumbler, tmp_path: Path) -> None:
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
-    builds += [build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1] for name in PROBES]
+    builds += [build_text(tmp_path, probes.SOURCES[name], "panel.py")[1] for name in PROBES]
     kinds = {g.kind for b in builds for sheet in ladders(b) for g in grid(b, sheet).glyphs}
     # A cut adds the other two kinds, and `tests/test_cut.py` takes those away.
     assert kinds == set(get_args(GlyphKind)) - CUT_KINDS
 
 
-def test_the_shapes_that_the_layout_cannot_draw_are_among_the_shapes() -> None:
-    assert len(shapes.CANNOT) == 3
-    assert set(shapes.CANNOT) <= set(SHAPES)
-
-
 # The probe "ODD" writes a symbol that no set lists, and its file has no sheet.
-PROBES = sorted(set(drawn.TEXTS) - {"ODD"})
+PROBES = sorted(set(probes.TEXTS) - {"ODD"})
 
 
 @pytest.mark.parametrize("name", PROBES)
 def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: str) -> None:
-    built = build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1]
+    built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
     assert ladders(built)
     assert problems(built) == []
 
 
 def test_the_probe_that_is_left_out_has_no_ladder_sheet(tmp_path: Path) -> None:
-    assert not ladders(build_text(tmp_path, drawn.SOURCES["ODD"], "panel.py")[1])
+    assert not ladders(build_text(tmp_path, probes.SOURCES["ODD"], "panel.py")[1])
 
 
 def _printed(found: Grid, strips: set[str]) -> set[str]:
@@ -701,17 +643,15 @@ def _printed(found: Grid, strips: set[str]) -> set[str]:
     return out
 
 
-@pytest.mark.parametrize("name", sorted(drawn.SHOWN))
-def test_the_grid_has_each_text_that_the_layout_of_today_shows_for_a_screw(
+@pytest.mark.parametrize("name", sorted(probes.SHOWN))
+def test_the_grid_prints_each_text_that_the_probe_shows_for_a_screw(
     tmp_path: Path, name: str
 ) -> None:
-    # `ferrule.grid.screws` and `ferrule.rungs` both work out where a line starts and lands.
-    # The texts that tests/test_drawn.py expects of the layout hold for the grid too.
-    built = build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1]
+    built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
     printed = set().union(
         *(_printed(grid(built, sheet), _strips(built)) for sheet in ladders(built))
     )
-    assert set(drawn.SHOWN[name][1]) <= printed
+    assert set(probes.SHOWN[name][1]) <= printed
 
 
 # ── The rules of a grid ───────────────────────────────────────────────
@@ -827,7 +767,7 @@ def test_a_page_without_the_arrow_to_another_sheet_is_reported(tmp_path: Path) -
 
 def test_each_symbol_of_a_glyph_is_in_the_symbol_set(tumbler, tmp_path: Path) -> None:
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
-    builds += [build_text(tmp_path, drawn.SOURCES[name], "panel.py")[1] for name in PROBES]
+    builds += [build_text(tmp_path, probes.SOURCES[name], "panel.py")[1] for name in PROBES]
     seen = set()
     for built in builds:
         for sheet in ladders(built):
@@ -843,7 +783,7 @@ def test_each_symbol_of_a_glyph_is_in_the_symbol_set(tumbler, tmp_path: Path) ->
 def test_a_line_from_a_bank_draws_its_terminal_once(tmp_path: Path) -> None:
     # Two lines of the block start at one terminal of the bank. The second line runs from the
     # cell that the first line drew.
-    built = build_text(tmp_path, drawn.SOURCES[drawn.EVERY_KIND], "panel.py")[1]
+    built = build_text(tmp_path, probes.SOURCES[probes.EVERY_KIND], "panel.py")[1]
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     starts = [w.start for w in built.wires if w.start.startswith("TB:") and w.start != "TB:1"]
@@ -859,94 +799,6 @@ def test_a_prox_has_a_stub_for_the_return_pin_that_no_part_holds() -> None:
     (stub,) = found.stubs
     assert (found.glyphs[stub.glyph].text, stub.name) == ("PX1", "return")
     assert [p.pin for p in stub.pins] == ["PX1:BU"]
-
-
-# ── Tumbler against the lines that today's layout draws ───────────────
-
-
-def _drawn_sets(built: BuiltProject, plan: SheetPlan, style: Style) -> set[frozenset[str]]:
-    """Return the pins that the lines of *plan* join, as one set for each group of lines.
-
-    The lines that touch are one group. A pin is in the group of each line
-    that passes over a place where a symbol of the page has it. Every
-    drawing of one screw is one screw. The groups under the names and the
-    marks of one point are one group.
-    """
-    lines = [wire.points for wire in plan.wires]
-    parent = list(range(len(lines)))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    def over(place: tuple[float, float]) -> list[int]:
-        return [
-            i
-            for i, line in enumerate(lines)
-            if any(oracle.on_straight(place, a, b) for a, b in pairwise(line))
-        ]
-
-    for i in range(len(lines)):
-        for j in range(i + 1, len(lines)):
-            if oracle._touches(lines[i], lines[j]):
-                parent[find(i)] = find(j)
-    places = dict(oracle._pin_places(built, plan))
-    for pin, at in oracle._return_places(built, plan).items():
-        places.setdefault(pin, []).extend(at)
-    earth = {rail.name for rail in built.rails if rail.earth}
-    for part in plan.parts:
-        if not part.earth:
-            continue
-        sym = symbols.symbol(part.symbol, len(part.ys), part.ref.nc, style)
-        at = symbols.place(sym, part.x, part.ys[0], style).pin("earth", 0)
-        assert at is not None
-        device = next(d for d in built.devices if d.tag == part.ref.device)
-        for entry in device.pinned:
-            if getattr(entry.target, "name", None) in earth:
-                for pin in entry.pins:
-                    places.setdefault(f"{device.tag}:{pin}", []).append((at.x, at.y))
-    for ats in places.values():
-        touched = [i for at in ats for i in over(at)]
-        for i in touched[1:]:
-            parent[find(i)] = find(touched[0])
-    names: dict[str, list[int]] = {}
-    for mark in plan.marks:
-        if mark.kind != "dot" and mark.point is not None:
-            names.setdefault(mark.point, []).extend(over((mark.x, mark.y)))
-    for label in plan.labels:
-        if label.role != "rail" or label.point is None:
-            continue
-        for i, line in enumerate(lines):
-            top = min((line[0], line[-1]), key=lambda q: q[1])
-            upright = abs(line[0][0] - line[-1][0]) < oracle.EPS
-            if upright and abs(top[0] - label.x) < oracle.EPS and 0 <= top[1] - label.y <= 20:
-                names.setdefault(label.point, []).append(i)
-    for under in names.values():
-        for i in under[1:]:
-            parent[find(i)] = find(under[0])
-    held: dict[int, set[str]] = {}
-    for pin, ats in places.items():
-        for at in ats:
-            for i in over(at):
-                held.setdefault(find(i), set()).add(pin)
-    return {frozenset(pins) for pins in held.values()}
-
-
-def test_each_sheet_of_tumbler_joins_the_pins_that_the_layout_of_today_joins(tumbler) -> None:
-    # The layout draws in the style with no look, whose sizes it was made for.
-    plain = Style()
-    placements = layout(tumbler, plain)
-    for sheet in ladders(tumbler):
-        plans = [p for p in placements.sheets if p.label.split(".")[0] == str(sheet.number)]
-        assert plans
-        today = {pins for plan in plans for pins in _drawn_sets(tumbler, plan, plain)}
-        found = {
-            frozenset(port.pin for port in net.ports if port.pin)
-            for net in nets(grid(tumbler, sheet, carries))
-        } - {frozenset()}
-        assert found == today, sheet.number
 
 
 def test_a_grid_that_is_told_nothing_of_the_symbols_hangs_a_stub_under_any_part(tumbler) -> None:
@@ -1003,7 +855,7 @@ def test_a_fixed_set_of_blocks_from_a_bank_composes_to_grids_that_check_clean() 
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(drawn.bank_blocks())
+    @given(probes.bank_blocks())
     def run(text: str) -> None:
         _clean(text)
 
@@ -1018,6 +870,6 @@ def test_every_composed_drawing_composes_to_a_grid_that_checks_clean(shard: int,
 
 
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
-@given(text=drawn.bank_blocks())
+@given(text=probes.bank_blocks())
 def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str) -> None:
     _clean(text)

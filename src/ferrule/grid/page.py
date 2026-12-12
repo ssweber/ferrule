@@ -50,7 +50,9 @@ then from left to right.
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin, and a
 `look-principle` warning for each principle of the look that a size of
-the style breaks (`ferrule.principles`), and the error
+the style breaks (`ferrule.principles`), a `border-*` warning for each
+setting of `Style.border` that leaves a reader unable to follow a
+reference (decisions #180), and the error
 `pages-not-settled` when the cuts of the sheets do not settle. The pages
 still draw.
 """
@@ -169,6 +171,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
     findings += _principles(built, style)
+    findings += _borders(built, style)
     if not settled:
         # The last pass still changed these pages.
         changed = {label.split(".")[0] for label in [*wider, *longer]}
@@ -492,6 +495,62 @@ def _principles(built: BuiltProject, style: Style) -> list[Finding]:
         )
         for each in principles.broken(style)
     ]
+
+
+def _borders(built: BuiltProject, style: Style) -> list[Finding]:
+    """Return a warning for each setting of `style.border` that leaves a reader unable to follow a reference.
+
+    The pages still draw as the settings say (decisions #174, #180). The
+    warnings point at the drawing file.
+    """
+    border = style.border
+    where = Where(built.file or "", 0)
+    found: list[Finding] = []
+    lines = border.rows == "lines" or border.rail_lines
+    if border.cites == "zone" and (border.columns != "numbers" or border.rows != "letters"):
+        found.append(
+            finding(
+                "border-without-zones",
+                where,
+                problem="the references name zones, and the border does not print them",
+                hint=(
+                    'set `Border.columns` to "numbers" and `Border.rows` to "letters",'
+                    ' or set `Border.cites` to "line"'
+                ),
+                level="warning",
+            )
+        )
+    if border.cites == "line" and not lines:
+        found.append(
+            finding(
+                "border-without-lines",
+                where,
+                problem="the references name lines, and the border prints no line numbers",
+                hint='set `Border.rail_lines` to True or `Border.rows` to "lines"',
+                level="warning",
+            )
+        )
+    if border.rows == "lines" and border.rail_lines:
+        found.append(
+            finding(
+                "border-lines-twice",
+                where,
+                problem="the line numbers print twice: in the border and beside the rail",
+                hint='set `Border.rail_lines` to False, or `Border.rows` to "letters"',
+                level="warning",
+            )
+        )
+    if border.line_every < 1:
+        found.append(
+            finding(
+                "border-line-every",
+                where,
+                problem=f"`Border.line_every` is {border.line_every}, and a count starts at 1",
+                hint="set `Border.line_every` to 1 or more. The border reads it as 1",
+                level="warning",
+            )
+        )
+    return found
 
 
 def _earthed(style: Style) -> list[str]:

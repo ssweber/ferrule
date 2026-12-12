@@ -37,7 +37,6 @@ from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, E
 from ferrule.grid.nets import check
 from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
-from ferrule.layout import layout
 from ferrule.scene import Box, Group, Line, Text
 from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
@@ -902,7 +901,7 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
 
 
-# ── Stub slots and today's layout ─────────────────────────────────────
+# ── Stub slots ────────────────────────────────────────────────────────
 
 TWO_EARTHS = """\
 from ferrule import *
@@ -919,32 +918,31 @@ with Sheet("S"):
 """
 
 
-def test_the_slots_of_a_stub_are_where_the_layout_of_today_prints(tmp_path) -> None:
+# Where the earth stub of a motor prints its pin's name and its rail's name, from the end of
+# the stub, in the default style: (x, y, anchor).
+STUB_TEXTS = {("E", "pin"): (-3.0, -7.4, "end"), ("TE", "rail"): (8.4, 4.1333, "start")}
+
+
+def test_the_slots_of_a_stub_print_the_pin_and_the_rail_beside_its_end(tmp_path) -> None:
     built = build_text(tmp_path, TWO_EARTHS, "panel.py")[1]
-    (plan,) = layout(built).sheets
-    (mark,) = (m for m in plan.marks if m.kind == "earth")
-    today = {
-        (label.text, label.role): (label.x - mark.x, label.y - mark.y, label.anchor)
-        for label in plan.labels
-        if label.role in ("pin", "rail") and label.text in ("E", "TE")
-    }
-    assert set(today) == {("E", "pin"), ("TE", "rail")}
     (found,) = pages(built, False)
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "MTR1")
     pin = found.glyphs[index].pin("earth", 0)
     assert pin is not None
     end = (pin.x, pin.y + STYLE.earth_stub)
-    grid_path = {
+    grid_path: dict[tuple[str, str], tuple[float, float, str]] = {
         (t.text, t.role): (t.x - end[0], t.y - end[1], t.anchor)
         for put in found.puts
         if getattr(found.entries[put.entry].at, "glyph", None) == index
         for t in put.texts
         if t.text in ("E", "TE")
     }
-    assert set(grid_path) == set(today)
-    for key, (x, y, anchor) in today.items():
-        assert grid_path[key] == (pytest.approx(x), pytest.approx(y), anchor), key
-    # The stub of the grid path ends where today's earth mark stands.
+    assert set(grid_path) == set(STUB_TEXTS)
+    for key, (x, y, anchor) in STUB_TEXTS.items():
+        assert grid_path[key] == (pytest.approx(x, abs=1e-3), pytest.approx(y, abs=1e-3), anchor), (
+            key
+        )
+    # The stub draws a line down to that end.
     (stub,) = (put for put in found.puts if found.entries[put.entry].at == AtPort(index, "earth"))
     assert any(isinstance(s, Line) and (s.x2, s.y2) == end for s in stub.shapes)
 

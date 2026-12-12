@@ -63,8 +63,7 @@ that says which glyph splits and how. The cut asks it before it ends a
 page, so a page never ends inside a glyph that cannot split. The cut
 takes no line away. A pin of a block device that the composer draws
 once on the sheet stays on the one page that holds its cell. The
-blocks of the sheet go onto the pages in order, by the rules of
-`ferrule.pages`:
+blocks of the sheet go onto the pages in order, by these rules:
 
 - A block that fits below the blocks before it goes there.
 - A block that does not fit there, and that fits on a page of its own,
@@ -95,9 +94,7 @@ before with the next block, row or end. The page that ends there does
 not fit.
 
 A row's first load stands on the track of the row's header, so no cut
-between two tracks parts the two. `ferrule.layout` can draw that load on
-the next page. No drawing of the tests that `ferrule.layout` draws needs
-such a cut on the page of the default style.
+between two tracks parts the two.
 
 Where the columns are cut
 -------------------------

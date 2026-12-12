@@ -2,7 +2,7 @@
 
 The SVG writer names Helvetica as the first font. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-The layout uses them to keep each text clear of the others. `stem()`
+The placement of a page uses them to keep each text clear of the others. `stem()`
 returns the width of the stroke of a letter. Principle 3 of
 docs/symbols.md compares that width with the pen.
 """

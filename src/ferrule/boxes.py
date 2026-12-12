@@ -10,8 +10,8 @@ so its box has no port on the left.
 A box says how many lines it runs on, whether a line can enter it, and
 which built point each of its ports is on. Every point comes from the built
 project, the point of each `Or` join included (`BuiltBranches.points`). This
-module compares no points and knows no sizes. `ferrule.rungs` walks the
-boxes and connects their ports.
+module compares no points and knows no sizes. `ferrule.grid.compose`
+gives each box a rectangle of cells.
 """
 
 from __future__ import annotations

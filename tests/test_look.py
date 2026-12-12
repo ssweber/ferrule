@@ -418,7 +418,8 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
 
 # ── Fitted dashes ─────────────────────────────────────────────────────
 # On the grid, each dashed line starts and ends on a full dash (Sam, 2026-12-11, #184). The
-# SVG writer fits the dashes of each line to its length. A scene of the layout keeps the dash of its pen.
+# SVG writer fits the dashes of each line to its length. A scene that does not ask keeps the dash
+# of its pen.
 
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -465,7 +466,7 @@ def test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash(name: s
 
 
 def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
-    """The layout's scenes do not ask, so they draw each dashed line with the dash of its pen.
+    """A scene that does not ask draws each dashed line with the dash of its pen.
 
     A line of 13 pt holds three dashes of 2.533 pt, which the writer rounds up to 2.54.
     """

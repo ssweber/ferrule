@@ -8,8 +8,8 @@ motor's description, and the name of a second earth rail at an earth mark.
 A few rows are too long for the sheet. A header can name the contact of a
 relay that an earlier row loads, so the sheet prints a reference under the
 coil and under the contact.
-Many of its drawings have error findings. The layout must still draw them
-with no short and no false join.
+Many of its drawings have error findings. The grid must still draw them,
+and their pages must check clean.
 
 Hypothesis makes each choice of the grammar, so it can shrink a drawing
 that fails. Each choice lists the plainest option first: a part before an

@@ -27,8 +27,9 @@ stand in a column at the top of the right edge, right-aligned. A figure
 that would reach the title band starts another column to the left.
 
 This module reads which pins the rows of each page draw. It reads no
-position of a row, so the layout can place the figures before the rows and
-keep the rows clear of them. `layout._refer` fills in each zone afterwards.
+position of a row, so `ferrule.grid.page` can place the figures before the
+rows and keep the rows clear of them. `ferrule.grid.page` fills in each
+zone afterwards.
 """
 
 from __future__ import annotations
@@ -85,7 +86,7 @@ class TerminalPlace:
     when a row of the figure's own page draws the pin. `zone` is the place
     of the reference to the first place where a row draws the pin, or None
     for a pin that no row names. Its text is empty until
-    `layout._refer` fills it in.
+    `ferrule.grid.page` fills it in.
     """
 
     pin: str
@@ -142,7 +143,7 @@ class FigurePlace:
     "spare" outside it. `rest` lists the runs of terminals that other
     figures of the device draw. `note` is the place of the line that names
     them, or None for a figure of the whole device. Its text is empty
-    until `layout._refer` fills it in. `ink` holds everything that the
+    until `ferrule.grid.page` fills it in. `ink` holds everything that the
     figure prints, with the room for each zone.
     """
 
