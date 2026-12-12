@@ -161,16 +161,14 @@ def _reaches_a_name(
     """Return whether a line runs from the pin at *node* to a name or an arrow of *wire*'s point.
 
     The line runs through wire cells and crossings only, as a wire does,
-    and stops at any other glyph. A screw's W side takes only the wire
-    that its row brings in (`Port.wire`), so another wire leaves a screw
-    by its E side alone.
+    and stops at any other glyph. A port that names the wire its row
+    brings in (`Port.wire`), the W side of a screw or of a pin that
+    several rows share, takes only that wire, so another wire leaves a
+    screw by its E side alone, and leaves such a pin on another row.
     """
-    track, column, group = node
-    cell = found.cells[track, column]
     port = ports[node]
-    if cell.token == "screw" and port.wire is not None and port.wire != wire.id:
-        if "E" not in group:
-            return False
+    if port.wire is not None and port.wire != wire.id and "E" not in node[2]:
+        return False
     seen = {node}
     todo = [node]
     while todo:
