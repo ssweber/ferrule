@@ -30,7 +30,7 @@ from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
-from stamps import exact_way, leg_faults, link_faults, links_of
+from stamps import count_faults, exact_way, leg_faults, link_faults, links_of
 from test_build import build_text
 
 import ferrule
@@ -412,18 +412,17 @@ def _off_its_links(found: Grid, wire: str) -> Grid:
 
 
 def _missed(built: BuiltProject) -> list[tuple[str, str]]:
-    """Return each page and wire whose removal from the links of the page the stamps check misses.
+    """Return each page and wire whose removal from the links of the page the stamps checks miss.
 
-    Each sheet counts as a page too.
+    Each sheet counts as a page too. A page is held by `leg_faults()` with
+    its sheet, and by `count_faults()` with the other pages of its sheet.
     """
     pages = package(built).pages
     out: list[tuple[str, str]] = []
     for sheet in ladders(built):
         whole = composed(built, sheet, STYLE)
-        grids = [("whole", whole, None)] + [
-            (page.label, page.placed.grid, whole) for page in pages if page.number == sheet.number
-        ]
-        for label, found, of in grids:
+        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        for found in [whole, *grids]:
             stamped = {
                 w
                 for c in found.cells.values()
@@ -431,11 +430,15 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
                 if link
                 for w in link.wires
             }
-            out += [
-                (label, wire)
-                for wire in sorted(stamped)
-                if not leg_faults(_off_its_links(found, wire), built, of)
-            ]
+            for wire in sorted(stamped):
+                off = _off_its_links(found, wire)
+                if found is whole:
+                    caught = bool(leg_faults(off, built))
+                else:
+                    rest = [off if each is found else each for each in grids]
+                    caught = bool(leg_faults(off, built, whole) or count_faults(rest, whole))
+                if not caught:
+                    out.append(("whole" if found is whole else found.label, wire))
     return out
 
 
@@ -444,9 +447,10 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
     [
         *ORDERS["a block from a pin of a relay module"],
         ORACLE["a pin of a PLC that two sheets share, with a terminal into it"],
+        ORACLE["twenty-one loads from a bank, cut onto a second page"],
     ],
 )
-def test_the_stamps_check_reports_each_wire_taken_off_the_links_of_a_shared_pin(text: str) -> None:
+def test_the_stamps_checks_report_each_wire_taken_off_the_links_of_a_page(text: str) -> None:
     built = ferrule.build(shapes._record(text))
     assert _missed(built) == []
 
@@ -1132,5 +1136,7 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
     pages = package(built).pages
     for sheet in ladders(built):
         whole = composed(built, sheet, STYLE)
-        for page in (page for page in pages if page.number == sheet.number):
-            assert leg_faults(page.placed.grid, built, whole) == [], page.label
+        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        for each in grids:
+            assert leg_faults(each, built, whole) == [], each.label
+        assert count_faults(grids, whole) == [], sheet.number

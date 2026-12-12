@@ -86,7 +86,10 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     """Return each rule of the module docstring that the links of *found* break, as a sentence.
 
     *found* is a sheet, or a page of *sheet*, the grid of the whole sheet.
+    A page needs its sheet: it is a piece other than the first, or it
+    holds a name or an arrow that a cut added.
     """
+    assert sheet is not None or not _is_page(found), "check a page with its sheet"
     out: list[str] = []
     joined = edges(found)
     carried: dict[str, set[Node]] = {}
@@ -205,6 +208,42 @@ def _reaches_a_name(
             elif (at := ports.get(other)) is not None and at.pin is None and at.point == wire.point:
                 return True
     return False
+
+
+def _is_page(found: Grid) -> bool:
+    """Return whether *found* is a page of a cut sheet."""
+    return found.piece != (0, 0) or any(glyph.kind in CUT_KINDS for glyph in found.glyphs)
+
+
+def count_faults(pages: list[Grid], sheet: Grid) -> list[str]:
+    """Return a sentence for each wire whose links on *pages* do not add up to its run on *sheet*.
+
+    A wire runs along `Grid.runs` links of the whole sheet. Each page of
+    the sheet holds its links on that page, and a cut ends a line on one
+    page at an arrow and starts it on the next at a name. So a link that
+    meets a name or an arrow that a cut added counts as half of one, and
+    the links of a wire over all pages add up to its run.
+    """
+    halves: dict[str, int] = {}
+    for found in pages:
+        for (track, column), cell in found.cells.items():
+            for side, link in (("E", cell.east), ("S", cell.south)):
+                if link is None or not link.wires:
+                    continue
+                far = found.cells.get((track, column + 1) if side == "E" else (track + 1, column))
+                cut = any(
+                    each is not None
+                    and each.glyph is not None
+                    and found.glyphs[each.glyph].kind in CUT_KINDS
+                    for each in (cell, far)
+                )
+                for wire in link.wires:
+                    halves[wire] = halves.get(wire, 0) + (1 if cut else 2)
+    return [
+        f"{wire} runs along {halves.get(wire, 0) / 2} links of the pages, and {runs} of the sheet"
+        for wire, runs in sorted({**dict.fromkeys(halves, 0), **sheet.runs}.items())
+        if halves.get(wire, 0) != 2 * runs
+    ]
 
 
 def _drawn(found: Grid) -> set[str]:

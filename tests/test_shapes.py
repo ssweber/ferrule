@@ -34,7 +34,7 @@ from once import drawn_twice, pieces, shared_faults, span_faults, undrawn, unspa
 from pinned_shapes import PINNED
 from probes import bank_blocks
 from random_shapes import drawings
-from stamps import leg_faults
+from stamps import count_faults, leg_faults
 
 import ferrule
 from ferrule.grid.nets import check_pages
@@ -830,11 +830,12 @@ def check_grid(text: str) -> None:
         ]
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
+            whole = composed(built, sheet, STYLE)
             assert check_pages(grids, built, sheet) == [], labels
+            assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels
             assert drawn_twice(grids, built) == [], labels
-            whole = composed(built, sheet, STYLE)
             for each in grids:
                 assert span_faults(each) == [], each.label
                 assert leg_faults(each, built, whole) == [], each.label
