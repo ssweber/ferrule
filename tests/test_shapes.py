@@ -1,31 +1,20 @@
-"""Every shape of drawing that the generator below makes lays out with no short and no loose end.
+"""Every shape of drawing that the generator below makes draws as a package that checks clean.
 
 The generator combines a block's source, an item of a row, the item's
 place in the row's body and the number of lines. The named shapes below it
-are drawings that reviews of the layout found wrong. After them come the
-drawings of `pinned_shapes.py`, and drawings that Hypothesis composes from
-the grammar in `random_shapes.py`. When the layout would draw a short, it
-sets a block of the sheet aside (decisions #154). `check()` fails on any
-block that is set aside, so that an outline never hides a bug in the layout
-from these tests. It fails as well on a row taller than a sheet, which the
-layout sets aside too (decisions #156). A sheet whose rows do not fit goes
-on over extra pages, and `check()` checks each page, and that nothing on
-it reaches above the frame or into the title band. `oracle.py` compares
-each sheet with the points that
-the built project has the pins on. A drawing with an error finding must
-still lay out with no short, no false join and no false line, so that the
-user sees the findings on the sheet.
+are drawings that reviews found wrong. After them come the drawings of
+`pinned_shapes.py`. `check_grid()` draws each one as a package
+(`ferrule.grid.page`) and checks its pages. A drawing with an error
+finding must still draw, so that the user sees the findings on the sheet.
 
-The usual run lays out the generated drawings of `GENERATED_USUAL` and
-every named drawing. `make test-hypothesis` lays out the other generated
-drawings.
+The usual run checks the generated drawings of `GENERATED_USUAL` and every
+named drawing. `make test-hypothesis` checks the other generated drawings.
 
-The composed drawings go through the grid, as every page that ferrule
-writes does: `check_grid()` draws each one as a package
-(`ferrule.grid.page`) and checks its pages. The usual run checks a fixed
-set of composed drawings. `make test-hypothesis` checks many more, and
-other ones on each run. When it finds a drawing that fails, add the
-drawing to `SHAPES` under a name that says what is special about it.
+The tests also check drawings that Hypothesis composes from the grammar in
+`random_shapes.py`. The usual run checks a fixed set of them. `make
+test-hypothesis` checks many more, and other ones on each run. When it
+finds a drawing that fails, add the drawing to `SHAPES` under a name that
+says what is special about it.
 """
 
 from __future__ import annotations
@@ -36,15 +25,15 @@ import tempfile
 from pathlib import Path
 
 import oracle
+import page_checks
 import pytest
-import test_ladder as ladder
 from anchored import astray
 from crossed import HYPOTHESIS, covering
 from hypothesis import HealthCheck, given, settings
 from once import drawn_twice, pieces, shared_faults, span_faults, undrawn, unspanned
 from pinned_shapes import PINNED
+from probes import bank_blocks
 from random_shapes import drawings
-from test_drawn import bank_blocks
 
 import ferrule
 from ferrule.grid.nets import check_pages
@@ -52,9 +41,6 @@ from ferrule.grid.page import draw, package
 from ferrule.grid.place import overlaps
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import boxed
-from ferrule.ladder import draw_sheet
-from ferrule.layout import SheetPlan, layout
-from ferrule.scene import Scene
 from ferrule.style import STYLE
 
 RAILS = """\
@@ -668,179 +654,18 @@ SHAPES = {
 }
 
 
-class Pieces(AssertionError):
-    """A wire of the build is drawn as runs that do not touch."""
-
-
-class SetAside(AssertionError):
-    """The layout set a block aside, which only a bug in the layout makes it do."""
-
-
-class FalseLine(AssertionError):
-    """A numbered line that no wire makes ends in the air."""
-
-
-class Undrawn(AssertionError):
-    """A wire of the build has no drawn path between its two ends."""
-
-
-# The shapes that the layout draws wrong: the name of each, with the reason and the error that
-# `check()` raises. That error is `SetAside` when the layout raises `Short`, `Cycle` or
-# `NoPlace`. Each shape is a strict xfail and needs a known-issues entry in design §5.
-ALL_TERMINALS = "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis"
-ONE_POLE = (
-    "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis"
-)
-POINT_AND_TERMINAL = (
-    "an Or with a branch from a named point through a terminal, over a row that starts at a "
-    "terminal, Hypothesis"
-)
-CANNOT: dict[str, tuple[str, type[BaseException]]] = {
-    ALL_TERMINALS: (
-        "terminals keep the point that they are on, so the name of the Or names the rails. "
-        "The layout draws the terminals again where the wires to the load start, and the line "
-        "down to the later block runs through one of them",
-        SetAside,
-    ),
-    ONE_POLE: (
-        "a part of one pole on a row of three lines is a line-count error. The lines that the "
-        "part does not take end on the lines of the other branch, past its terminals",
-        SetAside,
-    ),
-    POINT_AND_TERMINAL: (
-        "the oracle is wrong. The sheet draws the path from the contact of the other branch "
-        "to TB-2 of the row inside, through the join of the Or. The oracle's screw rule drops "
-        "it, because the line into TB-2 is not one that it reads as showing TB-2",
-        Undrawn,
-    ),
-}
-
-
 def _cases() -> list[object]:
     cases: list[object] = []
     texts = {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}, **PINNED}
     for name, text in texts.items():
-        marks = []
-        if name in CANNOT:
-            reason, error = CANNOT[name]
-            marks = [pytest.mark.xfail(strict=True, raises=error, reason=reason)]
-        elif not usual(name):
-            marks = [HYPOTHESIS]
+        marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))
     return cases
 
 
-def false_lines(plan: SheetPlan) -> list[tuple[str | None, tuple[float, float]]]:
-    """Return the point and the loose end of each numbered line of *plan* that no wire makes.
-
-    A line shows a wire number when it is part of a wire, or when it joins
-    two places of one point, such as a name and a join. A numbered line of
-    no wire that ends in the air shows a wire that the build does not have.
-    """
-    loose = set(ladder.loose_ends(plan))
-    return [
-        (piece.point, end)
-        for piece in plan.wires
-        if piece.number and piece.wire is None
-        for end in (piece.points[0], piece.points[-1])
-        if (piece.point, end) in loose
-    ]
-
-
-def check(path: Path) -> None:
-    """Lay out the drawing file at *path* and assert everything that must hold of its sheets."""
-    built = ferrule.build(ferrule.record(path))
-    # A drawing with an error finding must still lay out with no short, so that the user sees
-    # the findings on the sheet. Its lines may end in the air where the build left a pin open.
-    placements = layout(built)
-    # A row whose header is taller than a page cannot be drawn, nor a block whose sources and
-    # first load are (decisions #156). The oracle measures each one on a tall page of its own,
-    # so a `row-not-drawn` or a `block-too-tall` passes only when it agrees. Every other
-    # finding of the layout fails: its message holds the `Short`, `Cycle` or `NoPlace`.
-    wrong = [
-        found
-        for found in placements.findings
-        if found.code not in ("row-not-drawn", "block-too-tall")
-        or not oracle.taller_than_a_page(built, found.where.file, found.where.line)
-    ]
-    if wrong:
-        raise SetAside("\n".join(found.concise() for found in wrong))
-    # The pages of each sheet print as n, n.1, n.2 and so on, in order, and no label repeats.
-    labels = [plan.label for plan in placements.sheets]
-    assert len(set(labels)) == len(labels), labels
-    for plan in placements.sheets:
-        assert plan.label == (f"{plan.number}.{plan.extra}" if plan.extra else str(plan.number))
-    for one, two in itertools.pairwise(placements.sheets):
-        if two.number == one.number:
-            assert two.extra == one.extra + 1, (one.label, two.label)
-        else:
-            assert two.extra == 0, two.label
-    probe = (built, placements)
-    ladder.test_the_sheet_never_draws_a_short(probe)
-    clean = not any(f.level == "error" for f in built.findings)
-    scenes: dict[str, Scene] = {}
-    for plan in placements.sheets:
-        # With an error finding, the build leaves some pins open, and no line reaches them.
-        found = [p for p in oracle.problems(built, plan) if clean or p[0] != "loose"]
-        assert found == [], plan.label
-        if loose := false_lines(plan):
-            raise FalseLine(f"{plan.label}: {loose}")
-        scene = scenes[plan.label] = draw_sheet(built, plan)
-        assert oracle.outside_frame(scene) == [], plan.label
-        # No row reaches into the figure of a device drawn as a block (decisions #158).
-        assert oracle.figure_overlaps(scene, plan) == [], plan.label
-    assert oracle.reference_problems(built, placements) == []
-    assert oracle.line_number_problems(scenes) == []
-    assert oracle.figure_problems(built, placements, scenes=scenes) == []
-    # The rail arrows of each page break, checked against the order of the pages (decisions #157).
-    assert oracle.break_problems(built, placements) == []
-    ladder.test_each_dot_sits_on_lines_of_its_own_point(probe)
-    ladder.test_no_dot_sits_on_a_pin(probe)
-    # A page break can leave a wire on two pages of one sheet, such as the wire from a fuse to
-    # the first row after the break (decisions #156). Each page then draws one piece, which
-    # reaches the arrow of the break.
-    split = oracle.split_wire_problems(built, placements)
-    if split:
-        raise Pieces("\n".join(split))
-    # Every wire of the build is drawn: a drawn path joins its two ends. A row whose header names
-    # a point is an error, and the sheet can then draw its name with fewer lines than the block
-    # that starts from it. `tests/test_drawn.py` pins one such drawing as an expected failure.
-    undrawn = oracle.undrawn_wires(built, placements, scenes)
-    if undrawn and not any(f.code == "point-in-header" for f in built.findings):
-        raise Undrawn("\n".join(undrawn))
-    ladder.test_no_hop_is_within_a_grid_unit_of_a_dot_a_pin_or_a_wire_number(probe)
-    ladder.test_every_line_is_a_whole_number_of_units_from_the_top_rail_and_from_the_left_rail(
-        probe
-    )
-    ladder.test_every_line_of_a_figure_is_a_whole_number_of_units_from_the_rails(probe)
-    if not clean:
-        return
-    ladder.test_no_line_ends_in_the_air(probe)
-    ladder.test_no_line_crosses_a_text(probe)
-    ladder.test_no_text_covers_another_text_or_another_part(probe)
-    ladder.test_every_text_keeps_a_gap_from_each_upright_line_beside_it(probe)
-    ladder.test_every_text_keeps_a_gap_from_each_level_line_that_it_does_not_label(probe)
-    ladder.test_each_wire_number_stands_over_its_own_line(probe)
-    ladder.test_no_bracket_and_no_earth_mark_crosses_a_text_a_line_or_a_part(probe)
-    ladder.test_every_pin_of_every_part_is_on_the_grid_on_the_sheet(probe)
-    ladder.test_a_level_line_hops_over_each_upright_line_that_it_crosses(probe)
-
-
 @pytest.mark.parametrize("text", _cases())
-def test_the_shape_lays_out_with_no_short_no_false_join_and_no_loose_end(
-    tmp_path: Path, text: str
-) -> None:
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    check(path)
-
-
-def check_text(text: str) -> None:
-    """Write *text* as a drawing file in a folder of its own, and check its sheets."""
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "panel.py"
-        path.write_text(text, encoding="utf-8")
-        check(path)
+def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
+    check_grid(text)
 
 
 # A text right of an end column, beside the right rail of a block with `ret=`. Each drawing
@@ -901,7 +726,7 @@ def test_a_text_right_of_an_end_column_stays_clear_of_the_right_rail(
     text += devices + 'with Sheet("S"):\n' + rows
     text = text.replace("{word}", word)
     assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
-    check_text(text)
+    check_grid(text)
 
 
 def test_the_right_rail_past_a_row_too_long_for_the_sheet_stands_clear_of_the_pin_name() -> None:
@@ -913,7 +738,35 @@ def test_the_right_rail_past_a_row_too_long_for_the_sheet_stands_clear_of_the_pi
     text += 'with Sheet("S"):\n    with power(P, ret=N1):\n'
     text += "        with wire(*S):\n            load(R1)\n        load(R2)\n"
     assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
-    check_text(text)
+    check_grid(text)
+
+
+# Hypothesis composed this drawing. Its build has errors: the header `wire(T1)` names a point,
+# and CB1's outputs are open. The build still has the wires L1, L2 and L3 to MTR1 and MTR2.
+# An earlier layout joined Z1 to L1 alone, so no drawn path reached V and W of either motor.
+LOAD_AFTER_A_BLOCK_FROM_ITS_NAME = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(T1) as Z1:
+            with power(Z1):
+                load(MTR1)
+            load(MTR2)
+"""
+
+
+def test_a_block_from_the_name_of_a_row_that_names_a_point_draws_every_wire() -> None:
+    check_grid(LOAD_AFTER_A_BLOCK_FROM_ITS_NAME)
 
 
 def _record(text: str) -> ferrule.RecordedProject:
@@ -923,9 +776,9 @@ def _record(text: str) -> ferrule.RecordedProject:
         return ferrule.record(path)
 
 
-# How many composed drawings the usual run lays out. They are the same on every run.
+# How many composed drawings the usual run draws. They are the same on every run.
 BOUNDED = 150
-# How many composed drawings `make test-hypothesis` lays out. The test is split into
+# How many composed drawings `make test-hypothesis` draws. The test is split into
 # SHARDS tests of MANY // SHARDS each, so that the workers can run them at the same time.
 MANY = 2000
 SHARDS = 6
@@ -955,7 +808,9 @@ def check_grid(text: str) -> None:
     that prints it (`astray`). No text of a page stands on a text or on
     ink where the page had room to keep them apart. Each page draws, and
     with no error nothing on it reaches above the frame or into the
-    title band.
+    title band. The references, the figures, the arrows of the page cuts
+    and the earth marks pass the checks of `tests/page_checks.py`
+    (`package_faults`).
     """
     built = ferrule.build(_record(text))
     found = package(built)
@@ -982,7 +837,7 @@ def check_grid(text: str) -> None:
             assert unspanned(whole, built, sheet, lambda name: boxed(name, STYLE)) == []
             assert pieces(grids, whole) == [], labels
     for page in found.pages:
-        # Where a reference stands on a drawing that the build rejects needs no layout rule.
+        # Where a reference stands on a drawing that the build rejects needs no rule.
         if not rejected:
             assert astray(page.placed) == [], page.label
         assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
@@ -990,6 +845,7 @@ def check_grid(text: str) -> None:
         assert scene.items, page.label
         if clean:
             assert oracle.outside_frame(scene) == [], page.label
+    assert page_checks.package_faults(built, found) == []
 
 
 def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:

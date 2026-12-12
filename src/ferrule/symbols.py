@@ -391,9 +391,7 @@ def symbol(
     *upright*, the symbol stands on an upright path.
 
     The slots stand where *texts* says, whatever `style.texts` holds.
-    `ferrule.grid` passes `style.texts`. `ferrule.layout` and
-    `ferrule.ladder` pass nothing, so the pages that they draw are the
-    same for every value of `Style.texts`.
+    `ferrule.grid` passes `style.texts`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)

@@ -1,7 +1,7 @@
-"""Hold the lines of one ladder sheet, with their hops and dots (`Board`).
+"""Hold the lines of the figures of one page, and refuse a short (`Board`).
 
-The layout adds each line and each part's pin of a sheet to a board, once
-it knows where they go. The board refuses a line or a pin that would draw a
+`ferrule.figures.board()` adds the stubs and the jumpers of the figures of
+a page to a board. The board refuses a line or a pin that would draw a
 short or a false join:
 
 - a line that runs along a line of another point;
@@ -11,18 +11,16 @@ short or a false join:
 A line or a pin on no point counts as a point of its own, different from
 every other, except that one line on no point may end on another. A
 refusal is a bug in ferrule, not a mistake in the drawing file, so the
-board raises `Short`. The layout then sets the block aside and reports a
-`block-not-drawn` finding (decisions #154).
+board raises `Short`.
 
-The board then finds the junction dots and puts a hop where two lines
-cross. `crossings()` decides which of the two lines hops, by one rule for
-the rows of a sheet and for the jumpers of a figure (`ferrule.figures`):
+`crossings()` decides which of two crossing lines hops. `ferrule.figures`
+reads it to place the hops of a jumper:
 
-- A "run" goes from one place to the next: the level line of a row, or a
-  jumper. It hops over every line that it crosses.
-- A "branch" is a line that other lines leave: a drop, the split or the
-  join of an `Or`, a stub. It hops over a rail only.
-- A "rail" never hops.
+- A "run" goes from one place to the next, such as a jumper. It hops
+  over every line that it crosses.
+- A "branch" is a line that other lines can leave, such as the stub of a
+  terminal. It hops over a rail only.
+- A "rail" never hops. No figure draws one.
 
 Of two lines of one kind, the one that is level at the crossing hops. The
 board reads no part of the built project.
@@ -31,7 +29,6 @@ board reads no part of the built project.
 from __future__ import annotations
 
 import itertools
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -44,7 +41,7 @@ _RANK: dict[Kind, int] = {"run": 0, "branch": 1, "rail": 2}
 
 
 class Short(AssertionError):
-    """Raised when the layout puts a line or a pin where it would join two points."""
+    """Raised when a line or a pin on a board would join two points."""
 
 
 @dataclass(frozen=True)
@@ -52,10 +49,11 @@ class Line:
     """A drawn line of one point, as level and upright stretches.
 
     `points` lists the corners from one end to the other. `wire` is the
-    wire's id, or None for a rail, a drop or a join that belongs to its
-    point only. `point` is the id of the line's point, or None for a line
-    that reaches no point. `number` is True when the wire's number goes
-    above the line. `kind` says which line hops where two lines cross
+    wire's id, or None for a line that belongs to its point only. The
+    stubs and the jumpers of a figure are such lines. `point` is the id of
+    the line's point, or None for a line that reaches no point. `number`
+    is True when the wire's number goes above the line, and no line of a
+    figure has one. `kind` says which line hops where two lines cross
     (`crossings`).
     """
 
@@ -81,7 +79,7 @@ def _apart(a: str | None, b: str | None) -> bool:
 
 @dataclass
 class Board:
-    """The lines and pins of one sheet, in the order that the layout adds them."""
+    """The lines and pins of the figures of one page, in the order that they were added."""
 
     lines: list[Line]
     pins: dict[Place, str | None]
@@ -132,56 +130,6 @@ class Board:
         if _apart(line.point, point) and any(_on(place, s) for s in line.stretches()):
             raise Short(f"{line.point} touches a pin of {point} at {place}")
 
-    def dots(self) -> list[tuple[str, float, float]]:
-        """Return the point and place of each dot: where three or more stretches of one point meet.
-
-        A stretch counts once where it ends and twice where it passes. A pin
-        of a part counts as a stretch, so that a line that drops
-        from a terminal meets the terminal at a dot. Where no stretch ends,
-        two lines cross, and a hop goes there instead.
-        """
-        by_point: dict[str, list[tuple[Place, Place]]] = {}
-        for line in self.lines:
-            if line.point is not None:
-                by_point.setdefault(line.point, []).extend(line.stretches())
-        dots: list[tuple[str, float, float]] = []
-        for point, stretches in by_point.items():
-            seen: set[Place] = set()
-            for ends in stretches:
-                for p in ends:
-                    if p in seen:
-                        continue
-                    seen.add(p)
-                    degree = 1 if p in self.pins else 0
-                    for a, b in stretches:
-                        if p in (a, b):
-                            degree += 1
-                        elif _inside(p, a, b):
-                            degree += 2
-                    if degree >= 3:
-                        dots.append((point, *p))
-        return dots
-
-    def hopped(self, r: float) -> list[Line]:
-        """Return the lines with a hop of radius *r* at each place where `crossings()` says the line hops.
-
-        A hop in a level stretch rises over the line that it crosses, and a
-        hop in an upright stretch goes round it on the left.
-        """
-        hops = crossings(self.lines, r)
-        out: list[Line] = []
-        for line, places in zip(self.lines, hops, strict=True):
-            points = [line.points[0]]
-            for (x1, y1), (x2, y2) in line.stretches():
-                level = y1 == y2
-                on = [p for p in places if _inside(p, (x1, y1), (x2, y2))]
-                way = 1 if (x2 > x1 if level else y2 > y1) else -1
-                for x, y in sorted(on, key=lambda p: way * (p[0] if level else p[1])):
-                    points += hop(x, y, way, r, level)
-                points.append((x2, y2))
-            out.append(Line(tuple(points), line.wire, line.point, line.number, line.kind))
-        return out
-
 
 def crossings(lines: Sequence[Line], r: float = 0.0) -> list[list[Place]]:
     """Return the places where each of *lines* hops over another, in the order of *lines*.
@@ -195,8 +143,7 @@ def crossings(lines: Sequence[Line], r: float = 0.0) -> list[list[Place]]:
     This is the one rule for which line hops. A run hops over a branch and
     a rail, and a branch over a rail. Of two lines of one kind, the one
     that is level at the crossing hops. So a rail hops only where it runs
-    level across another rail. The layout draws no rail that way, and it
-    asserts that no rail hops.
+    level across another rail.
     """
     found: list[list[Place]] = [[] for _ in lines]
     for i, one in enumerate(lines):
@@ -225,21 +172,6 @@ def _crossing(level: tuple[Place, Place], upright: tuple[Place, Place]) -> Place
     if min(x1, x2) < x < max(x1, x2) and min(top, bottom) < y < max(top, bottom):
         return (x, y)
     return None
-
-
-def hop(x: float, y: float, way: int, r: float, level: bool = True) -> list[Place]:
-    """Return the points of a hop of radius *r* over (*x*, *y*), on a line that runs *way*, 1 or -1.
-
-    The line is level, or upright when *level* is False. *way* is 1 for a
-    line that runs right or down.
-    """
-    steps = 6
-    turns = [
-        (math.cos(math.pi * k / steps), math.sin(math.pi * k / steps)) for k in range(steps + 1)
-    ]
-    if level:
-        return [(x - way * r * c, y - r * s) for c, s in turns]
-    return [(x - r * s, y - way * r * c) for c, s in turns]
 
 
 def _inside(p: Place, a: Place, b: Place, r: float = 0.0) -> bool:

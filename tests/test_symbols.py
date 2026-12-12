@@ -27,8 +27,7 @@ from crossed import HYPOTHESIS, covering
 import ferrule
 from ferrule import symbols
 from ferrule.fonts import text_box, text_width
-from ferrule.ladder import draw_sheet
-from ferrule.layout import layout
+from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
@@ -612,13 +611,16 @@ def test_the_variants_hold_every_symbol_that_tumbler_draws(symbol_set: SymbolSet
     drawn = {
         (
             symbol_set,
-            part.symbol,
-            len(part.ys),
-            part.ref.nc and symbols.entry(part.symbol, symbol_set).nc,
+            glyph.symbol,
+            glyph.lines,
+            glyph.nc and symbols.entry(glyph.symbol, symbol_set).nc,
         )
-        for plan in layout(built, styled(symbol_set)).sheets
-        for part in plan.parts
+        for page in package(built, styled(symbol_set)).pages
+        for glyph in page.placed.grid.glyphs
+        # A span draws a box over the rows of several parts (`symbols.spread`).
+        if glyph.symbol is not None and not glyph.parts
     }
+    assert drawn
     assert drawn <= set(variants())
 
 
@@ -1420,9 +1422,8 @@ def test_every_sheet_of_the_examples_draws_with_the_iec_set(example: str) -> Non
     style = replace(STYLE, symbol_set="iec")
     path = TUMBLER.parent.parent / example / f"{example}.py"
     built = ferrule.build(ferrule.record(path))
-    plans = layout(built, style).sheets
-    ansi = [draw_sheet(built, plan, STYLE) for plan in layout(built).sheets]
-    scenes = [draw_sheet(built, plan, style) for plan in plans]
+    ansi = [draw(built, page) for page in package(built).pages]
+    scenes = [draw(built, page, style) for page in package(built, style).pages]
     assert scenes and scenes != ansi
     circles = [shape for shape in leaves(scenes, "terminal") if isinstance(shape, Circle)]
     # The pump draws no terminal on its rows.

@@ -12,6 +12,5 @@ them for one sheet. `refs` lists the cross-references of a page, and
 border, the figures and the references.
 
 Every ladder sheet that ferrule draws comes from this package, through
-`page`. The layout in `ferrule.layout` does not use it, and no output
-calls that layout.
+`page`.
 """

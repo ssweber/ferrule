@@ -230,12 +230,11 @@ class SymbolSizes:
 
 @dataclass(frozen=True)
 class Pitch:
-    """The grid unit of a style preset, and each gap of the layout as a whole number of units.
+    """The grid unit of a style preset, and each gap of a page as a whole number of units.
 
     The unit belongs to the preset: 0.1 inch for an ANSI drawing (decisions #171, #176).
-    The layout places every line a whole number of units below the top rail of its page,
-    and a row takes a whole number of lines of one unit. A density setting changes only
-    the counts, and these counts are the normal density. `Style` has a property for each gap, in points.
+    A density setting changes only the counts, and these counts are the normal density.
+    `Style` has a property for each gap, in points.
     """
 
     # 0.1 inch, in points.
@@ -244,17 +243,10 @@ class Pitch:
     pole: int = 2
     # The least length of the line between two symbols of a row.
     lead: int = 4
-    # From a pin to the place where a line drops, and the supply's own wire at the top of
-    # its rail.
-    branch: int = 1
     # Between the lowest thing that a row prints and the highest thing that the next row prints.
     row_gap: int = 1
     # Between two blocks on a sheet's top level.
     block_gap: int = 3
-    # From the top of a block's rails to the first line that can start below it.
-    rail_drop: int = 3
-    # Between the inner frame and the tallest thing that can stand over a page's first rails.
-    head_margin: int = 1
     # The stub from an earth pin to its earth mark, and from a Return pin to the name of its point.
     stub: int = 2
     # A figure: between two terminals along a face, from a face in to a terminal's circle,
@@ -287,7 +279,7 @@ class Border:
 
     `cites` says what a reference names: "zone" for sheet-row-column, such
     as "(6-B-3)", or "line" for the sheet and the line, such as "(6-06)".
-    No setting here moves anything that the layout places.
+    No setting here moves anything that `ferrule.grid` places.
     """
 
     columns: Literal["numbers", "letters"] | None = "numbers"
@@ -306,10 +298,6 @@ US = Border(rail_lines=True, cites="line")
 @dataclass(frozen=True)
 class Texts:
     """Where the grid of `ferrule.grid` prints wire numbers, pin names and terminals.
-
-    `ferrule.layout` and `ferrule.ladder` read none of these settings, and
-    the pages that they draw are the same for every value
-    (`ferrule.symbols.symbol`).
 
     A wire number stands at the middle of its run of line, beside the
     line: over a level line, and left or right of an upright one.
@@ -490,24 +478,12 @@ class Style:
     title_inset: float = 6
     caption_gap: float = 4
 
-    # The ladder: rails, rows and the column where rows end. The right rail sits on the
-    # first grid line at or right of the first zone line that leaves `end_inset` between it
-    # and the middle of the widest row's last symbol, and at least `least_return` of the way
-    # across the sheet. It sits no further right than `right_inset` from the inner frame.
-    # The left rail sits on the first grid line that leaves `rail_inset` from the inner frame.
-    rail_inset: float = 64
-    right_inset: float = 168
-    end_inset: float = 40
-    least_return: float = 0.5
-
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
     # Half the base of an arrow. The arrow is twice this long (decisions #157).
     arrow: float = 4
     hop: float = 3
-    # The shortest straight run that a wire number is written over.
-    number_run: float = 10
 
     # The gaps between text and what it labels.
     label_gap: float = 3
@@ -515,7 +491,6 @@ class Style:
     text_gap: float = 2
     # The least space between a text and an upright line that runs beside it.
     line_clear: float = 3
-    comment_inset: float = 14
 
     # The figure of a device drawn as a block (decisions #158). The figures of a page stand
     # in a column at least `figure_edge` left of the inner frame, the first one at least
@@ -533,7 +508,7 @@ class Style:
     figure_mark: float = 6
     figure_mark_height: float = 4
 
-    # The grid unit and the gaps of the layout, each a whole number of units (decisions #176).
+    # The grid unit and the gaps of a page, each a whole number of units (decisions #176).
     pitch: Pitch = field(default_factory=Pitch)
 
     # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
@@ -586,11 +561,6 @@ class Style:
         return self.pitch.lead * self.pitch.unit
 
     @property
-    def branch(self) -> float:
-        """The space between a pin and the place where a line drops, when no text stands between them."""
-        return self.pitch.branch * self.pitch.unit
-
-    @property
     def row_clear(self) -> float:
         """The least space between the lowest thing that a row prints and the highest thing that the next row prints."""
         return self.pitch.row_gap * self.pitch.unit
@@ -599,21 +569,6 @@ class Style:
     def block_gap(self) -> float:
         """The least space between two blocks on a sheet's top level."""
         return self.pitch.block_gap * self.pitch.unit
-
-    @property
-    def first_row(self) -> float:
-        """The space between the top of a block's rails and the first line that can start below it."""
-        return self.pitch.rail_drop * self.pitch.unit
-
-    @property
-    def head_margin(self) -> float:
-        """The white space between the inner frame and the tallest thing that can stand over a page's first rails.
-
-        That thing is an arrow under a rail's name and a line of references.
-        Every page leaves room for it, so that every page starts its first
-        row at one y (decisions #157).
-        """
-        return self.pitch.head_margin * self.pitch.unit
 
     @property
     def earth_stub(self) -> float:

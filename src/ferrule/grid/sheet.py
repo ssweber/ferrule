@@ -73,8 +73,7 @@ def measure(
 
     The frame is the room for the rows, `ferrule.frame.Frame.rows`. It
     reaches to the inner rectangle of the border on the right, and it
-    ends `row_clear` above the title band, as the frame of
-    `ferrule.layout` does.
+    ends `row_clear` above the title band.
 
     With *room*, the page is placed with a stand-in for each of its
     cross-references (`ferrule.grid.refs`). *taken* holds the width that

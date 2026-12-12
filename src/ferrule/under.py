@@ -2,8 +2,7 @@
 
 `PRINTED` says which slots a symbol prints, by where the symbol prints the
 names of its pins. `Under` reads the rating and the description of each
-part from the built project. The layout, the ladder sheet and the layers of
-`ferrule.grid` print the same lines, so they read them here.
+part from the built project. The layers of `ferrule.grid` read them here.
 """
 
 from __future__ import annotations

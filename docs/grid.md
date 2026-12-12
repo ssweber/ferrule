@@ -170,11 +170,11 @@ With the look of decisions #184, a solid wire ends square. A free end of a wire,
 | `page-crowded` | warning | A text stands on another text or a line, and the page has no room to move it. |
 | `earth-not-drawn` | warning | An earth `.pin()` of a device whose symbols have no earth pin. |
 | `look-principle` | warning | A size of the style breaks a principle of the look. |
+| `border-without-zones` | warning | The references name zones, and the border does not print them. |
+| `border-without-lines` | warning | The references name lines, and the border prints no line numbers. |
+| `border-lines-twice` | warning | The line numbers print in the border and beside the rail. |
+| `border-line-every` | warning | `Border.line_every` is below 1. The border reads it as 1. |
 
 ## Order
 
 The rows of a sheet stand in the order of the file, so the place of each glyph follows that order. What a page connects does not. `tests/test_grid.py` composes each shape of `tests/test_shapes.py` that names no point with `as`, once with its blocks in the order of the file and once in reverse. It asks that both grids draw the same glyphs and join the same pins. AGENTS.md lists, under "Two passes", the results that may depend on order. Four of them are about pages: the page that a row lands on (#156), the page of the figure of a block's group that no `show=` lists, the place of each figure on its page, and the row that a terminal's zone cites (#158). Three are about the grid: the row that draws each wire into a pin of a block device that several rows share, the wire that owns a line that several runs share (the shortest run, #189), and the rows that join a span (#190).
-
-## `ferrule.layout`
-
-The code that drew each sheet before decisions #189 is still in `layout.py`, `rungs.py`, `pages.py` and `ladder.draw_sheet`. No output calls it. Its tests still run, and a later change deletes it.

@@ -24,8 +24,7 @@ Stroke: TypeAlias = Literal["line", "symbol", "link", "outline", "grid"]
 
 - "line": the line of a wire, a rail or a drop between rows, and a dot where lines join.
 - "symbol": the outline of a symbol.
-- "link": the dashed link between the poles of one device, and the dashed outline in
-  place of a block that the layout set aside.
+- "link": the dashed link between the poles of one device.
 - "outline": the outer frame of the sheet and the top of the title band.
 - "grid": the zone grid, the inner frame and the dividers of the title band.
 """

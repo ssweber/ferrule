@@ -20,8 +20,8 @@ that the line starts and ends on a full dash. `fitted()` returns the dash
 and the gap. The writer prints them in the line's own `style` attribute,
 which overrides the rule of the line's role. It rounds the gap to two
 decimals and then the dash up, from the printed gap, so that the last dash
-reaches the end of the line. A scene of the
-layout draws each dashed line with the dash of its pen.
+reaches the end of the line. A scene that does not ask for fitted dashes
+draws each dashed line with the dash of its pen.
 """
 
 from __future__ import annotations

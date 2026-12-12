@@ -1,7 +1,7 @@
 """Drawings that Hypothesis composed, for `tests/test_grid.py`.
 
-The layout joined two poles of a breaker in each drawing of `SHORTS`, and it sets a block of
-each aside so that it draws no short (decisions #154). Hypothesis found each drawing of
+An earlier layout joined two poles of a breaker in each drawing of `SHORTS`, and set a block
+of each aside so that it drew no short (decisions #154). Hypothesis found each drawing of
 `FOUND` when its grid did not check clean. The grid of every drawing here must check clean.
 
 `ORDERS` holds drawings in which a block starts at a pin that a row of the same sheet draws.

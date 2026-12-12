@@ -28,19 +28,17 @@ reference names the line instead. These are the references:
   draws the pin. After the name of a rail on a supply output of a block,
   the zone of the output's terminal on the figure.
 
-Each reference is worked out from where the layout placed what it names,
+Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
-thing that a row names, or an arrow that the rows make, can still be left
-off every sheet, when the layout sets its block aside (decisions #154).
-Its reference then reads "(not drawn)". So does a part that is wired but
-that no row draws, such as a contact that `.pin()` wires. A part whose
-every pin is left unconnected on purpose, such as a contact that
-`.unused()` marks, reads "spare" under the part that moves it.
+part that is wired but that no row draws, such as a contact that `.pin()`
+wires, reads "(not drawn)". A part whose every pin is left unconnected on
+purpose, such as a contact that `.unused()` marks, reads "spare" under the
+part that moves it.
 
-This module places nothing. The layout tells it where each part and each
-arrow is drawn. Before the layout places a sheet, it asks how many lines
-and references to leave room for, counted from what the rows name. So no
-position on a sheet depends on the text of a reference.
+This module places nothing. `ferrule.grid.page` tells it where each part
+and each arrow is drawn. Before `ferrule.grid.page` places a page, it asks
+how many lines and references to leave room for, counted from what the
+rows name. So no position on a page depends on the text of a reference.
 """
 
 from __future__ import annotations
@@ -51,7 +49,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from ferrule import fonts, symbols
+from ferrule import fonts
 from ferrule.built import BuiltProject
 from ferrule.style import STYLE, Style, Type
 
@@ -101,7 +99,7 @@ class End:
 
     `points` are the points of its arrows: one, or one for each line of a
     name of several lines. `spot` is where the first arrow is drawn, or
-    None while the layout has not placed it.
+    None while the page has not placed it.
 
     `pair` is None for the arrow of a point that continues on another
     sheet. For an arrow on a rail where a page break splits a block, it
@@ -170,8 +168,8 @@ def line_of(spot: Spot, style: Style = STYLE) -> int:
 def cite(spot: Spot, style: Style = STYLE, seen: set[Spot] | None = None) -> str:
     """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)" or "(8-06)".
 
-    When *seen* is a set, the function adds *spot* to it. The layout reads
-    that set to learn which lines of each page a reference names.
+    When *seen* is a set, the function adds *spot* to it. `ferrule.grid.page`
+    reads that set to learn which lines of each page a reference names.
     """
     if seen is not None:
         seen.add(spot)
@@ -341,7 +339,7 @@ def _widest_text(texts: list[str], style: Style) -> tuple[str, ...]:
 
 
 # The widest line number, for each number of lines on a page and each font of a reference.
-# A page that is 100 times as tall, as a test lays out, has thousands of lines to measure.
+# `package()` measures it three times in each pass of the cut, over about a hundred lines.
 _WIDEST_LINE: dict[tuple[int, Type], tuple[str, ...]] = {}
 
 
@@ -363,15 +361,3 @@ def room(n: int, wide: float, style: Style = STYLE) -> float:
     space = fonts.text_width(" ", "xref", style)
     one = max(wide, fonts.text_width(NOT_DRAWN, "xref", style))
     return (n - 1) * (wide + space) + one
-
-
-def line_width(wide: float, style: Style = STYLE) -> float:
-    """Return the width of the widest line of references under a part.
-
-    *wide* is the width of the widest reference. A line under a coil starts
-    with a small contact, and the line that points to a figure with a small
-    box.
-    """
-    texts = [wide, fonts.text_width(NOT_DRAWN, "xref", style)]
-    mark = max(symbols.ref_mark_width(style), style.figure_mark)
-    return mark + style.text_gap + max(texts)
