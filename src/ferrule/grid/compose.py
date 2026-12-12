@@ -417,6 +417,7 @@ class _Composer:
                 self.places[pin] = cell
         end = self._symbol_column(max(self.cursor, self.group - 1))
         land, depth = self._ends(end)
+        self.stamper.stood()
         self.stamper.through_names(self.glyphs)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
@@ -1613,11 +1614,11 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
 }
 
 
-def _standing(at: _At, ends: frozenset[str]) -> _At:
-    """Return *at*, with *ends* among the ends of each of its trails."""
-    if not ends:
+def _standing(at: _At, pins: frozenset[str]) -> _At:
+    """Return *at*, with each of its trails standing for *pins* too (`Trail.stands`)."""
+    if not pins:
         return at
-    return replace(at, trails=tuple(replace(t, ends=t.ends | ends) for t in at.trails))
+    return replace(at, trails=tuple(replace(t, stands=t.stands | pins) for t in at.trails))
 
 
 def _lane(column: Column) -> Lane:

@@ -12,9 +12,9 @@ the open sides of the cells alone:
   When the sheet draws no cell of an end, each of them holds that end.
 - Each net of a wire or a hop cell that carries a wire holds exactly
   two legs of it, and each leg of a wire faces a leg of the wire, or a
-  port that is an end of the wire, a name that lists one, or a pin or a
-  name of its point. So no wire is stamped on a spur off its run that
-  the run can still reach.
+  port that is an end of the wire, a name that lists one, or a name of
+  its point. So no wire is stamped on a spur off its run that the run
+  can still reach.
 - Each wire whose two ends the sheet draws is on a leg, or on a name
   that lists both ends (`Glyph.wire`).
 - The point of each leg is the point of the net of its line.
@@ -140,14 +140,15 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
 
 
 def _holds(port: Port | None, wire: BuiltWire) -> bool:
-    """Return whether a leg of *wire* may meet *port*: an end of it, a name that lists one, or its point.
+    """Return whether a leg of *wire* may meet *port*: an end of it, a name that lists one, or a name of its point.
 
-    A pin of the wire's point that is no end of it is such a place too. A
-    page may draw the wire from the tee on the line of another wire of
-    its point, and the stamps put it on that shared line as far as the
-    pin (`ferrule.grid.owners`).
+    A pin of the wire's point that is no end of it is no such place. A
+    page that draws the wire from the tee on the line of another wire of
+    its point puts it on the line from the tee, not on the line to that
+    pin.
     """
     if port is None:
         return False
     ends = set(wire.drawn or (wire.start, wire.end))
-    return port.pin in ends or bool(ends & set(port.names)) or port.point == wire.point
+    named = port.pin is None and port.point == wire.point
+    return port.pin in ends or bool(ends & set(port.names)) or named

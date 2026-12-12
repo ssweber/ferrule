@@ -8,9 +8,12 @@ the lines from the start to where the composer has it.
 A `Stamper` holds the wires of the build by their ends. Where two runs
 meet, at a pin, a name, the join of an `Or` or a right rail, the composer
 calls `Stamper.meet()`. It stamps each wire of the build between the two
-starts on the lines between them (`Pen.stamp`). A wire that runs through
-the names of its point, into one and on from another, takes the shortest
-way through them (`Stamper.through_names()`), once every row is drawn.
+starts on the lines between them (`Pen.stamp`). A line that goes on past a
+pin stands for that pin as well (`Trail.stands`), and the wires from the
+pin take their lines once every row is drawn (`Stamper.stood()`). A wire
+that runs through the names of its point, into one and on from another,
+takes the shortest way through them (`Stamper.through_names()`), once
+every row is drawn.
 The pen writes the stamps on the cells as legs (`Cell.legs`), and no
 later step works them out again.
 """
@@ -33,6 +36,9 @@ Place = tuple[Literal["name", "end"], str]
 # A run of lines that a wire is stamped on: its length, its course and the ids of its lines.
 _Run = tuple[int, Course, tuple[int, ...]]
 
+# Where a trail starts: the ends that it stands for, and its name.
+_Start = tuple[frozenset[str], tuple[str, str] | None]
+
 # The steps from each place of a point: the cost, the lines and the place that each reaches.
 _Ways = dict[Place, list[tuple[int, tuple[int, ...], Place]]]
 
@@ -47,11 +53,18 @@ class Trail:
     holds the ids of the pen's lines from the start. `name` is the point
     and the text of the name that the trail starts or ends at, or None
     when it starts at a pin.
+
+    `stands` holds pins that the line stands for, though it does not
+    start at them: a block can start at a pin of a part that a line on
+    its point already reaches, and the line goes on for that block. The
+    way from such a pin to where the trail meets another runs from the
+    pin back along the line to the tee where the trail leaves it.
     """
 
     ends: frozenset[str]
     lines: tuple[int, ...] = ()
     name: tuple[str, str] | None = None
+    stands: frozenset[str] = frozenset()
 
 
 class Stamper:
@@ -73,6 +86,10 @@ class Stamper:
         self.meetings: dict[str, list[tuple[Place, Place, tuple[int, ...]]]] = {}
         # The run of lines that the meetings of two trails stamped each wire on, by the wire.
         self.met: dict[str, _Run] = {}
+        # The lines from the start of a trail to each pin that it met, by the start and the pin.
+        self.reached: dict[tuple[_Start, str], _Run] = {}
+        # The pairs of trails that met, where one of them stands for pins (`Trail.stands`).
+        self.standing: list[tuple[Trail, Trail]] = []
 
     def meet(self, trails: Iterable[Trail], others: Sequence[Trail]) -> None:
         """Stamp each pair of a trail of *trails* and a trail of *others* with the wires between their starts.
@@ -92,6 +109,13 @@ class Stamper:
         """
         found: list[tuple[str, tuple[int, ...]]] = []
         for x, y in ((x, y) for x in trails for y in others):
+            for a, b in ((x, y), (y, x)):
+                if a.stands:
+                    self.standing.append((a, b))
+                if not b.lines and b.name is None:
+                    # The trail a reached the pins that b starts at.
+                    for pin in b.ends:
+                        self._reach((a.ends, a.name), pin, a.lines)
             between = self.between(x.ends, y.ends)
             lines = apart(x, y)
             found += [(wire, lines) for wire in between]
@@ -109,6 +133,33 @@ class Stamper:
                     for end in sorted(pin.ends):
                         run = (("name", text), ("end", end), lines)
                         self.meetings.setdefault(point, []).append(run)
+        self._stamp(found)
+
+    def _reach(self, start: _Start, pin: str, lines: tuple[int, ...]) -> None:
+        """Note that a trail from *start* reaches *pin* along *lines*, unless it reached it along fewer."""
+        ids = tuple(sorted(set(lines)))
+        run = (self.pen.length(ids), self.pen.course(ids), ids)
+        now = self.reached.get((start, pin))
+        if now is None or run < now:
+            self.reached[start, pin] = run
+
+    def stood(self) -> None:
+        """Stamp the wires from the pins that trails stand for, once every row is drawn.
+
+        A trail that stands for a pin met another trail. The trail and
+        the line that reaches the pin start at one place, so the lines of
+        the wire are those of one of the two ways from there and not of
+        both: from the pin back to the tee, and on to where the trails
+        met. A pin that no trail from that start reaches gives no lines.
+        """
+        found: list[tuple[str, tuple[int, ...]]] = []
+        for x, y in self.standing:
+            for pin in sorted(x.stands - x.ends):
+                reached = self.reached.get(((x.ends, x.name), pin))
+                if reached is None:
+                    continue
+                lines = tuple(sorted(set(reached[2]) ^ set(apart(x, y))))
+                found += [(wire, lines) for wire in self.between({pin}, y.ends)]
         self._stamp(found)
 
     def _stamp(self, found: Iterable[tuple[str, tuple[int, ...]]]) -> None:
