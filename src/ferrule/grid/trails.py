@@ -85,16 +85,17 @@ class Stamper:
         so the way between their starts does not. A trail that starts or
         ends at a name can draw a wire that a trail at another name of the
         point goes on with. When such a pair has no wire between its
-        starts that an earlier meeting did not stamp, the lines of both
-        join the name to each end of the other trail, or to the other
-        name, in `meetings` (`through_names`).
+        starts, the lines of both join the name to each end of the other
+        trail, or to the other name, in `meetings` (`through_names`). A
+        pair with a wire of its own draws that wire, and no way through the
+        names. That does not depend on which meeting came first.
         """
         found: list[tuple[str, tuple[int, ...]]] = []
         for x, y in ((x, y) for x in trails for y in others):
             between = self.between(x.ends, y.ends)
             lines = apart(x, y)
             found += [(wire, lines) for wire in between]
-            if any(wire not in self.met for wire in between):
+            if between:
                 continue
             if x.name is not None and y.name is not None:
                 (point, text), (other, text2) = x.name, y.name
