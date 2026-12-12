@@ -28,13 +28,11 @@ the next function. Whatever needs the whole page waits until every row is
 composed: the column where the rows end, how far down each right rail
 runs, and the earth and return stubs.
 
-The composer also says which wires of the build each line draws. Each
-line carries on from a pin, a name or a split, so the composer knows
-where each run of lines starts. Where two runs meet, it stamps each wire
-between their starts on their lines (`ferrule.grid.trails`). A wire that
-runs through the names of its point takes the shortest way through
-them. The pen writes the stamps on the links of the cells (`Grid.link`), and
-no later step works them out again.
+Each line sets the links of the cells that it runs over (`Grid.link`),
+and a link set twice is set once. Once every link is set, the composer
+says which wires of the build run along each link: each wire takes the
+shortest way along the links of its point from one of its ends to the
+other (`ferrule.grid.stamp`). No later step works them out again.
 
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
@@ -76,7 +74,7 @@ again until every such line starts at the cell that the walk put.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -113,7 +111,6 @@ from ferrule.grid.cells import (
 from ferrule.grid.pen import Column, Lane, Pen
 from ferrule.grid.screws import Screws, pins
 from ferrule.grid.stamp import stamp
-from ferrule.grid.trails import Stamper, Trail, extend, from_name, ids
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltPartRef
@@ -213,9 +210,7 @@ class _At:
     already draws. Such a line keeps its lane, and any other line takes a
     lane beside what it feeds. `pins` holds the screws that the line
     leaves: the pin of its cell, the screws of the branches that it joins,
-    or the screws that the name of its rail gives. `trails` holds a trail
-    from each place that the line starts at: one, or one for each branch
-    that a join of an `Or` brings in.
+    or the screws that the name of its rail gives.
     """
 
     point: str | None
@@ -224,7 +219,6 @@ class _At:
     lane: Column | None = None
     keep: bool = False
     pins: frozenset[str] = frozenset()
-    trails: tuple[Trail, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -307,22 +301,14 @@ class _Composer:
     heads: set[int] = field(default_factory=set)
     # Each pin of `several`, with each wire into it that a row above already draws.
     brought: set[tuple[str, str]] = field(default_factory=set)
-    # The lines that land on each right rail, by the track they land on: the trails of the
-    # lines, each with the lines of the rail from that track up to the rail's name.
-    landed: dict[_Ret, dict[int, tuple[tuple[int, ...], list[Trail]]]] = field(default_factory=dict)
-    # The lines of each drop: by where it drops from and its lane, the lines of the lane
-    # from there to each track that it reached.
-    dropped: dict[tuple[str, int, Lane, Lane], dict[int, tuple[int, ...]]] = field(
-        default_factory=dict
-    )
-    # The level lines that run from each place: by the point, the track and the column that
-    # they run from, the lines from there to each place that they reached.
-    leveled: dict[tuple[str, int, Lane], dict[Lane, tuple[int, ...]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
-        self.stamper = Stamper(built, self.pen)
+        # The name of each point that is a rail, by the point's id (`_whole`).
+        self.rail_names = {
+            p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None
+        }
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -419,8 +405,6 @@ class _Composer:
                 self.places[pin] = cell
         end = self._symbol_column(max(self.cursor, self.group - 1))
         land, depth = self._ends(end)
-        self.stamper.stood()
-        self.stamper.through_names(self.glyphs)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
         cells, runs = stamp(self.built, done.cells, lambda index: self.glyphs[index].text)
@@ -573,12 +557,9 @@ class _Composer:
                 continue
             for place in found.boxes if found.kind == "group" else (found,):
                 if place.outs and all(point in inherited for point in place.outs):
-                    # The line on the point goes on, and it stands for the pins of the part too.
-                    ref = place.item
-                    pins = ref.pins if isinstance(ref, BuiltPartRef) else ()
+                    # The line on the point goes on for the block.
                     for point in place.outs:
-                        held = frozenset(p.pin for line in pins for p in line if p.point == point)
-                        lines.append(_standing(inherited[point], held))
+                        lines.append(inherited[point])
                     continue
                 taps = self._taps(place)
                 if taps is not None:
@@ -587,10 +568,7 @@ class _Composer:
                             lines.append(((k, pin.pin), _Pin(pin.pin), pin.point))
                         elif where == "wait":
                             # This walk does not know the cell yet. The next walk does.
-                            pinned = frozenset({pin.pin})
-                            lines.append(
-                                _At(pin.point, top, 0, None, True, pinned, (Trail(pinned),))
-                            )
+                            lines.append(_At(pin.point, top, 0, None, True, frozenset({pin.pin})))
                         else:
                             lines.append(self._tap(pin.pin, pin.point, where, top))
                             after = max(after, self._symbol_column(where[1] + 1))
@@ -607,8 +585,6 @@ class _Composer:
         base = self._lanes(column) if depth else 0
         ats: list[_At | None] = []
         given: frozenset[str] = frozenset()
-        ends: frozenset[str] = frozenset()
-        text = ""
         for i, line in enumerate(lines):
             if not isinstance(line, tuple):
                 ats.append(line)
@@ -622,10 +598,8 @@ class _Composer:
                     if not isinstance(each, tuple) or each[0] != k:
                         break
                     run.append(each[2])
-                given, ends, text = self._name(
-                    source, head, lane, tuple(run), block.body, across=True
-                )
-            at = _At(point, head, lane, lane, True, given, (from_name(ends, point, text),))
+                given = self._name(source, head, lane, tuple(run), block.body, across=True)
+            at = _At(point, head, lane, lane, True, given)
             ats.append(at)
             if shared is not None:
                 shared[_key(source, point)] = at
@@ -698,9 +672,8 @@ class _Composer:
         *to* is the first track that the line feeds.
         """
         track, column, side = cell
-        lane, line = self.pen.tap(track, column, side, point, up=to < track)
-        pinned = frozenset({pin})
-        return _At(point, track, lane, lane, True, pinned, (Trail(pinned, ids(line)),))
+        lane = self.pen.tap(track, column, side, point, up=to < track)
+        return _At(point, track, lane, lane, True, frozenset({pin}))
 
     # ── Rows ───────────────────────────────────────────────────────────
 
@@ -792,14 +765,12 @@ class _Composer:
                 at = self._drop(feed, top + i)
                 if cell == "name":
                     text = self.screws.text(screw) or screw
-                    name = self._put_name(top + i, g, "rail", text, feed.point, (screw,))
+                    self._put_name(top + i, g, "rail", text, feed.point, (screw,))
                     if at is not None:
-                        line = self.pen.level(top + i, at.column, g, feed.point)
-                        self.stamper.meet(extend(at.trails, line), [name])
+                        self.pen.level(top + i, at.column, g, feed.point)
                 else:
                     self._screw(screw, feed.point, top + i, g, at)
-                pinned = frozenset({screw})
-                starts.append(_At(feed.point, top + i, g, pins=pinned, trails=(Trail(pinned),)))
+                starts.append(_At(feed.point, top + i, g, pins=frozenset({screw})))
             else:
                 starts.append(self._drop(self._tap(screw, feed.point, cell, top + i), top + i))
                 column = max(column, self._symbol_column(cell[1] + 1))
@@ -857,8 +828,7 @@ class _Composer:
             )
         )
         if at is not None:
-            line = self.pen.level(track, at.column, column, point)
-            self.stamper.meet(extend(at.trails, line), [Trail(frozenset({pin}))])
+            self.pen.level(track, at.column, column, point)
 
     def _under(
         self,
@@ -981,18 +951,13 @@ class _Composer:
             case "name":
                 g = self._symbol_column(column)
                 assert isinstance(found.item, BuiltRailRef | BuiltPointRef)
-                given, ends, text = self._name(found.item, top, g, tuple(found.outs), ())
+                given = self._name(found.item, top, g, tuple(found.outs), ())
                 outs = []
                 for i, point in enumerate(found.outs):
                     at = ats[i] if i < len(ats) else None
-                    name = from_name(ends, point, text)
                     if at is not None and _same(at.point, point):
-                        self.stamper.meet(self._join(at, top + i, g), [name])
-                    outs.append(
-                        _At(point, top + i, g, pins=given, trails=(name,))
-                        if point is not None
-                        else None
-                    )
+                        self._join(at, top + i, g)
+                    outs.append(_At(point, top + i, g, pins=given) if point is not None else None)
                 return outs, g + 1
             case "series":
                 outs = list(ats)
@@ -1048,27 +1013,13 @@ class _Composer:
                 left.append(replace(joined[0], lane=lane, keep=False))
             else:
                 top_track = min(out.track for out in joined)
-                # Each branch runs up the lane to the branch above it, and on up the lines of
-                # the branches above to the topmost. So the lane draws each step once.
-                order = sorted(range(len(joined)), key=lambda k: joined[k].track)
-                place = {k: i for i, k in enumerate(order)}
-                levels: list[int | None] = []
-                ups: list[int | None] = []
-                for k, out in enumerate(joined):
-                    above = joined[order[place[k] - 1]].track if place[k] else top_track
-                    levels.append(self.pen.level(out.track, out.column, lane, point))
-                    ups.append(self.pen.upright(lane, out.track, above, point))
-                branches: list[tuple[Trail, ...]] = []
-                for k, out in enumerate(joined):
-                    # The way up from the branch is its own upright and that of each branch above.
-                    way = [ups[j] for j in order[1 : place[k] + 1]]
-                    branches.append(extend(out.trails, levels[k], *way))
-                for k, mine in enumerate(branches):
-                    for theirs in branches[k + 1 :]:
-                        self.stamper.meet(mine, theirs)
+                # Each branch runs up the lane to the topmost. A step that two branches run
+                # up is one link.
+                for out in joined:
+                    self.pen.level(out.track, out.column, lane, point)
+                    self.pen.upright(lane, out.track, top_track, point)
                 given = frozenset(pin for out in joined for pin in out.pins)
-                trails = tuple(trail for branch in branches for trail in branch)
-                left.append(_At(point, top_track, lane, lane, pins=given, trails=trails))
+                left.append(_At(point, top_track, lane, lane, pins=given))
         return left, self._symbol_column(base + n)
 
     def _part(
@@ -1107,7 +1058,7 @@ class _Composer:
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
             if fed and at is not None and first is not None:
-                self.stamper.meet(self._join(at, top + i, column), [Trail(frozenset({first.pin}))])
+                self._join(at, top + i, column)
             names.append(
                 (_pin_name(first.pin) if first else None, _pin_name(last.pin) if last else None)
             )
@@ -1115,10 +1066,7 @@ class _Composer:
             if leaves is None or leaves.point is None:
                 outs.append(None)
             else:
-                pinned = frozenset({leaves.pin})
-                outs.append(
-                    _At(leaves.point, top + i, column, pins=pinned, trails=(Trail(pinned),))
-                )
+                outs.append(_At(leaves.point, top + i, column, pins=frozenset({leaves.pin})))
         self.glyphs.append(
             Glyph(
                 kind,
@@ -1149,11 +1097,10 @@ class _Composer:
         on: tuple[str | None, ...],
         body: tuple[_Body, ...],
         across: bool = False,
-    ) -> tuple[frozenset[str], frozenset[str], str]:
+    ) -> frozenset[str]:
         """Put the name that the lines of points *on* start at, as one glyph.
 
-        Return the screws that the name gives, the names that it lists and
-        its text. The cell of line 0 is (*track*, *column*). The other
+        Return the screws that the name gives. The cell of line 0 is (*track*, *column*). The other
         lines stand below it, or right of it when *across* is True. *body*
         holds what hangs on the rail of a supply output.
         """
@@ -1188,11 +1135,11 @@ class _Composer:
             token = "arrow" if kind == "arrow" else "name"
             number = self._number(point) if kind != "rail" else None
             self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
-        wire = self.stamper.whole(names, points[0]) if len(points) == 1 else None
+        wire = self._whole(names, points[0]) if len(points) == 1 else None
         self.glyphs.append(
             Glyph(kind, None, track, column, len(points), text, across=across, wire=wire)
         )
-        return given, frozenset(names), text
+        return given
 
     def _put_name(
         self,
@@ -1202,16 +1149,29 @@ class _Composer:
         text: str,
         point: str | None,
         names: tuple[str, ...] = (),
-    ) -> Trail:
-        """Put a name of one line that stands for *point*, and for each of *names*.
-
-        Return the trail that starts at the name.
-        """
+    ) -> None:
+        """Put a name of one line that stands for *point*, and for each of *names*."""
         cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
-        wire = self.stamper.whole(names, point)
+        wire = self._whole(names, point)
         self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
-        return from_name(frozenset(names), point, text)
+
+    def _whole(self, names: tuple[str, ...], point: str | None) -> str | None:
+        """Return the id of the wire that a name draws by itself, or None.
+
+        The name draws a wire when it lists both of its ends. The name of
+        a rail lists the rail too. The smallest such id counts.
+        """
+        listed = set(names)
+        rail = self.rail_names.get(point) if point is not None else None
+        if rail is not None:
+            listed.add(rail)
+        wires = sorted(
+            wire.id
+            for wire in self.built.wires
+            if len(ends := set(wire.drawn or (wire.start, wire.end))) == 2 and ends <= listed
+        )
+        return wires[0] if wires else None
 
     def _drop(self, at: _At | None, track: int) -> _At | None:
         """Bring the line at *at* to *track* along its lane, and return where it is then."""
@@ -1219,57 +1179,15 @@ class _Composer:
             return at
         if at.lane is None:
             return None
-        # A line that drops from one place more than once runs on from where it reached before,
-        # so the lane draws each step once.
-        level = self._along(at.point, at.track, at.column, at.lane)
-        reached = self.dropped.setdefault(
-            (at.point, at.track, _lane(at.column), _lane(at.lane)), {}
-        )
-        if track not in reached:
-            way = 1 if track > at.track else -1
-            near = [t for t in reached if 0 < (t - at.track) * way < (track - at.track) * way]
-            start = max(near, key=lambda t: (t - at.track) * way, default=at.track)
-            upright = self.pen.upright(at.lane, start, track, at.point)
-            reached[track] = (*reached.get(start, ()), *ids(upright))
-        lines = (*level, *reached[track])
-        return _At(at.point, track, at.lane, pins=at.pins, trails=extend(at.trails, *lines))
+        self.pen.level(at.track, at.column, at.lane, at.point)
+        self.pen.upright(at.lane, at.track, track, at.point)
+        return _At(at.point, track, at.lane, pins=at.pins)
 
-    def _along(
-        self, point: str, track: int, column: Column, to: Column, stop: Column | None = None
-    ) -> tuple[int, ...]:
-        """Draw the level line of *point* on *track* from *column* to *to*, and return its lines.
-
-        A level line that already runs from *column* the same way goes on
-        from the furthest place that it reached short of *to*, so the
-        track draws each step once. When *stop*, the lane of the line, is
-        on the way, the line breaks there, so that a drop down the lane
-        later runs on from it.
-        """
-        start = _lane(column)
-        stops = [_lane(stop)] if stop is not None else []
-        for end in (*stops, _lane(to)):
-            if not (start < end <= _lane(to) or _lane(to) <= end < start):
-                continue
-            reached = self.leveled.setdefault((point, track, start), {})
-            if end not in reached:
-                near = [k for k in reached if start < k < end or end < k < start]
-                key = (lambda k: k) if start < end else (lambda k: tuple(-v for v in k))
-                on = max(near, key=key, default=start)
-                line = self.pen.level(track, on, end, point)
-                reached[end] = (*reached.get(on, ()), *ids(line))
-        return self.leveled.get((point, track, start), {}).get(_lane(to), ())
-
-    def _join(self, at: _At, track: int, column: int) -> tuple[Trail, ...]:
-        """Draw the line from *at* to the W side of the cell at (*track*, *column*).
-
-        Return the trails of the line, which end at that cell. The value is
-        empty when no line is drawn.
-        """
+    def _join(self, at: _At, track: int, column: int) -> None:
+        """Draw the line from *at* to the W side of the cell at (*track*, *column*)."""
         found = self._drop(at, track)
-        if found is None or found.point is None:
-            return ()
-        lines = self._along(found.point, track, found.column, column, found.lane)
-        return extend(found.trails, *lines)
+        if found is not None and found.point is not None:
+            self.pen.level(track, found.column, column, found.point)
 
     # ── The end column and the right rails ─────────────────────────────
 
@@ -1285,13 +1203,11 @@ class _Composer:
         runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
         land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
-        rails: dict[_Ret, Trail] = {}
+        rails: set[_Ret] = set()
         for ret, text in self.rets:
             names = tuple(sorted(ret.names))
-            rails[ret] = self._put_name(
-                ret.head, land + 1 + ret.depth, "rail", text, ret.point, names
-            )
-        # From the top down, so that each line lands on a right rail below the ones before (`_rail`).
+            self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
+            rails.add(ret)
         for waiting in sorted(self.pending, key=lambda waiting: waiting.track):
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
@@ -1299,9 +1215,8 @@ class _Composer:
             outs = self._part(waiting.item, waiting.ats, waiting.track, end, "end")
             if not waiting.load:
                 continue
-            # The track of the first contact of each odd return of the load, by its pin, and
-            # the pin that the line enters that contact at.
-            switches: dict[str, tuple[int, str]] = {}
+            # The track of the first contact of each odd return of the load, by its pin.
+            switches: dict[str, int] = {}
             for i, line in enumerate(waiting.item.pins):
                 if len(line) < 2:
                     continue
@@ -1312,16 +1227,14 @@ class _Composer:
                     # A second line of the load ends on the same Return pin. It joins the
                     # line into the first contact, which the page draws once.
                     if at is not None:
-                        first, into = switches[pin.pin]
-                        beside, short = self.pen.tap(first, end + 1, "W", at.point)
-                        level = self.pen.level(track, end, beside, at.point)
-                        up = self.pen.upright(beside, first, track, at.point)
-                        trails = extend(at.trails, level, up, short)
-                        self.stamper.meet(trails, [Trail(frozenset({into}))])
+                        first = switches[pin.pin]
+                        beside = self.pen.tap(first, end + 1, "W", at.point)
+                        self.pen.level(track, end, beside, at.point)
+                        self.pen.upright(beside, first, track, at.point)
                     continue
                 contacts = self._contacts(line)
                 if contacts and contacts[0].pins and contacts[0].pins[0]:
-                    switches[pin.pin] = (track, contacts[0].pins[0][0].pin)
+                    switches[pin.pin] = track
                 for j, contact in enumerate(contacts):
                     # Every contact gets a glyph. A contact that the build left off the
                     # line gets no line into it and none out of it.
@@ -1333,8 +1246,7 @@ class _Composer:
                         leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
                         pin = replace(into[-1], wire=leaves)
                 if at is not None and at.point is not None:
-                    rail = rails.get(waiting.ret) if waiting.ret is not None else None
-                    self._land(pin, at, waiting.ret, land, rail)
+                    self._land(pin, at, waiting.ret, land, waiting.ret in rails)
         return land, deepest + 1
 
     def _contacts(self, line: tuple[BuiltPinAt, ...]) -> tuple[BuiltPartRef, ...]:
@@ -1346,15 +1258,13 @@ class _Composer:
         switched = self.switched.get(line[-1].pin) if len(line) > 1 else None
         return () if switched is None else switched.contacts
 
-    def _land(
-        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: Trail | None
-    ) -> None:
+    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool) -> None:
         """Draw the line from *pin*, at *at*, to where the build lands its wire.
 
         *pin* is the Return pin of a load, or the pin that the line leaves
         the last contact of an odd return at. *land* is the column that a
-        line lands in, left of the right rails. *rail* is the trail that
-        starts at the name of the right rail of *ret*.
+        line lands in, left of the right rails. *rail* says whether the
+        name of the right rail of *ret* stands on the sheet.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
@@ -1367,65 +1277,30 @@ class _Composer:
         """
         point, track = at.point, at.track
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
-        if ret is not None and rail is not None and _same(point, ret.point):
+        if ret is not None and rail and _same(point, ret.point):
             lane = land + 1 + ret.depth
             if far is None or far in ret.names or self.screws.text(far) is None:
-                level = self.pen.level(track, at.column, lane, point)
-                self._rail(ret, lane, track, point, extend(at.trails, level), rail)
+                self.pen.level(track, at.column, lane, point)
+                self.pen.upright(lane, ret.head, track, point)
                 return
             cell = self.pen.find(far, land)
             if cell is not None:
-                beside, short = self.pen.tap(cell[0], land, "W", point)
-                level = self.pen.level(track, at.column, beside, point)
-                up = self.pen.upright(beside, cell[0], track, point)
-                self.stamper.meet(extend(at.trails, level, up, short), [Trail(frozenset({far}))])
+                beside = self.pen.tap(cell[0], land, "W", point)
+                self.pen.level(track, at.column, beside, point)
+                self.pen.upright(beside, cell[0], track, point)
                 return
             if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
                 self._screw(far, point, track, land, at)
-                level = self.pen.level(track, land, lane, point)
-                self._rail(ret, lane, track, point, [Trail(frozenset({far}), ids(level))], rail)
+                self.pen.level(track, land, lane, point)
+                self.pen.upright(lane, ret.head, track, point)
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or point or "?"
         text = ", ".join(self.screws.text(s) or s for s in screws)
-        named = self._put_name(
+        self._put_name(
             track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
         )
-        level = self.pen.level(track, at.column, land, point)
-        self.stamper.meet(extend(at.trails, level), [named])
-
-    def _rail(
-        self,
-        ret: _Ret,
-        lane: int,
-        track: int,
-        point: str | None,
-        trails: Sequence[Trail],
-        rail: Trail,
-    ) -> None:
-        """Draw the right rail of *ret* in *lane* down to *track*, where *trails* land on it.
-
-        The rail runs from the nearest track above that a line lands on,
-        or from its name. The trails meet the name of the rail, and each
-        line that landed on the rail before. `_ends` lands the lines in the
-        order of their tracks, so each piece of the rail is drawn once, and a wire
-        between two lines that land on it takes only the pieces between
-        them.
-        """
-        landed = self.landed.setdefault(ret, {})
-        if track in landed:
-            root = landed[track][0]
-        else:
-            above = max((t for t in landed if t < track), default=None)
-            start = ret.head if above is None else above
-            line = self.pen.upright(lane, start, track, point)
-            root = (*(landed[above][0] if above is not None else ()), *ids(line))
-            landed[track] = (root, [])
-        here = extend(trails, *root)
-        self.stamper.meet(here, [rail])
-        for _, before in sorted(landed.items()):
-            self.stamper.meet(here, before[1])
-        landed[track][1].extend(here)
+        self.pen.level(track, at.column, land, point)
 
     def _arrow(self, waiting: _Going, end: int) -> None:
         """Put the arrows of one name in column *end*, as one glyph with a line for each point."""
@@ -1442,8 +1317,7 @@ class _Composer:
             cell = Cell("arrow" if away else "name", "", index, i, Port(None, point), number=number)
             self.pen.put(waiting.track + i, end, cell)
             if joined and at is not None:
-                trails = self._join(at, waiting.track + i, end)
-                self.stamper.meet(trails, [from_name(frozenset(), point, name.name or "")])
+                self._join(at, waiting.track + i, end)
         self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), name.name or ""))
 
     # ── Stubs ──────────────────────────────────────────────────────────
@@ -1614,13 +1488,6 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
-
-
-def _standing(at: _At, pins: frozenset[str]) -> _At:
-    """Return *at*, with each of its trails standing for *pins* too (`Trail.stands`)."""
-    if not pins:
-        return at
-    return replace(at, trails=tuple(replace(t, stands=t.stands | pins) for t in at.trails))
 
 
 def _lane(column: Column) -> Lane:

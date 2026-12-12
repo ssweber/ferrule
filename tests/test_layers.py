@@ -54,7 +54,7 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its
 # modules is listed by its dotted name, and an import of a sibling counts as "grid". The
-# cells, the pen, the screws, the trails, the stamper, the composer, the check, the cut and the text
+# cells, the pen, the screws, the stamper, the composer, the check, the cut and the text
 # form import neither the style nor the symbols. The symbol helper imports both, and each
 # other module of the package gets a symbol through it. The layers and the placement import
 # both too, and the sheet module imports the style. The drawing imports neither, and it
@@ -85,7 +85,6 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.cells": set(),
     "grid.pen": {"grid"},
     "grid.screws": {"built"},
-    "grid.trails": {"built", "grid"},
     "grid.stamp": {"built", "grid"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
@@ -234,9 +233,7 @@ GRID = {
         "ferrule.grid.pen",
         "ferrule.grid.screws",
         "ferrule.grid.stamp",
-        "ferrule.grid.trails",
     },
-    "grid.trails": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.pen"},
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells"},
     "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
