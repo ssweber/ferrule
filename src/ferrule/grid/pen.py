@@ -179,45 +179,54 @@ class Pen:
         keys |= {(c, 0, 0) for c in range(whole)}
         numbers = {key: i for i, key in enumerate(sorted(keys))}
         glyphs = {(t, numbers[c, 0, 0]): cell for (t, c), cell in self.glyphs.items()}
-        # The points of the lines each way through each cell outside a glyph.
-        points: dict[tuple[int, int, str], set[str | None]] = {}
-        # The points of the lines over each link, by (track, column, "E" or "S").
-        links: dict[tuple[int, int, Side], set[str | None]] = {}
+        # The points of the lines each way through each cell outside a glyph: the first
+        # point, and each cell where a line of another point runs the same way.
+        first: dict[bool, dict[tuple[int, int], str | None]] = {True: {}, False: {}}
+        shared: dict[tuple[int, int, str], set[str | None]] = {}
+        # The points of the lines over each link E and each link S of a cell.
+        links: dict[bool, dict[tuple[int, int], set[str | None]]] = {True: {}, False: {}}
         # The cells that a level line runs through, and those that an upright line runs through.
         through: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
+        names = {at for at, cell in glyphs.items() if cell.token in ("name", "arrow")}
         for level, fixed, start, end, point in _merged(self.lines, numbers):
             way = "level" if level else "upright"
-            n = end - start
-            for i in range(n + 1):
-                at = (fixed, start + i) if level else (start + i, fixed)
-                named = at in glyphs and glyphs[at].token in ("name", "arrow")
-                if at in glyphs and (0 < i < n or not (level or named)):
-                    problems.append(Problem("collision", *at, "a line runs into a glyph"))
-                    continue
-                if i < n:
-                    links.setdefault((*at, "E" if level else "S"), set()).add(point)
-                if 0 < i < n:
-                    through[level].add(at)
-                if at not in glyphs:
-                    points.setdefault((*at, way), set()).add(point)
-        for (track, column, _), on in sorted(points.items()):
-            if len(on) > 1:
-                names = ", ".join(sorted(str(p) for p in on))
-                problems.append(
-                    Problem("collision", track, column, f"lines of {names} share a cell")
-                )
-        found: dict[tuple[int, int], set[Side]] = {}
-        for (track, column, side), _ in links.items():
-            far = (track, column + 1) if side == "E" else (track + 1, column)
-            found.setdefault((track, column), set()).add(side)
-            found.setdefault(far, set()).add("W" if side == "E" else "N")
+            over, across, firsts = links[level], through[level], first[level]
+            for i in range(start, end + 1):
+                at = (fixed, i) if level else (i, fixed)
+                inside = start < i < end
+                if at in glyphs:
+                    if inside or not (level or at in names):
+                        problems.append(Problem("collision", *at, "a line runs into a glyph"))
+                        continue
+                elif at in firsts:
+                    if firsts[at] != point:
+                        shared.setdefault((*at, way), {firsts[at]}).add(point)
+                else:
+                    firsts[at] = point
+                if i < end:
+                    over.setdefault(at, set()).add(point)
+                if inside:
+                    across.add(at)
+        for (track, column, _), on in sorted(shared.items()):
+            names_on = ", ".join(sorted(str(p) for p in on))
+            problems.append(
+                Problem("collision", track, column, f"lines of {names_on} share a cell")
+            )
+        # The open sides of each cell, as bits of `_ORDER`.
+        found: dict[tuple[int, int], int] = {}
+        for track, column in links[True]:
+            found[track, column] = found.get((track, column), 0) | 2
+            found[track, column + 1] = found.get((track, column + 1), 0) | 8
+        for track, column in links[False]:
+            found[track, column] = found.get((track, column), 0) | 4
+            found[track + 1, column] = found.get((track + 1, column), 0) | 1
         crossings = through[True] & through[False]
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
         # One `Link` for each point, which every link of the point shares.
         made: dict[str | None, Link] = {}
-        for at, sides in found.items():
-            order = "".join(side for side in SIDES if side in sides)
-            east, south = links.get((*at, "E")), links.get((*at, "S"))
+        for at, bits in found.items():
+            order = _ORDER[bits]
+            east, south = links[True].get(at), links[False].get(at)
             owned = (
                 _link(east, made) if east is not None else None,
                 _link(south, made) if south is not None else None,
@@ -228,6 +237,10 @@ class Pen:
                 token = "crossing" if at in crossings else "wire"
                 cells[at] = Cell(token, order, east=owned[0], south=owned[1])
         return Finished(cells, tuple(problems), numbers)
+
+
+# The open sides of a cell in the order of `SIDES`, by their bits: N 1, E 2, S 4 and W 8.
+_ORDER = tuple("".join(side for i, side in enumerate(SIDES) if bits >> i & 1) for bits in range(16))
 
 
 def _merged(

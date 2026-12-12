@@ -42,7 +42,7 @@ from itertools import count
 from typing import Literal, NamedTuple
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import BACK, SIDES, STEP, Cell, Link, Side, groups
+from ferrule.grid.cells import BACK, SIDES, Cell, Link, Side, groups
 
 # One net of a cell: its track, its column and the sides that it joins.
 _Node = tuple[int, int, str]
@@ -150,14 +150,23 @@ class _Sheet:
         nets: dict[tuple[int, int, Side], _Node] = {}
         # The links from each net.
         self.steps: dict[_Node, list[_Step]] = {}
+        steps = self.steps
         for (track, column), cell in cells.items():
+            if cell.token == "wire":
+                # Most cells of a sheet: one net of every open side.
+                if cell.sides:
+                    node = (track, column, cell.sides)
+                    steps[node] = []
+                    for side in cell.sides:
+                        nets[track, column, side] = node  # ty: ignore[invalid-assignment]
+                continue
             for group in groups(cell):
                 node = (track, column, group)
-                self.steps[node] = []
+                steps[node] = []
                 for side in SIDES:
                     if side in group:
                         nets[track, column, side] = node
-                if cell.token in ("wire", "crossing"):
+                if cell.token == "crossing":
                     continue
                 port = cell.port(group)
                 if port is None:
@@ -172,30 +181,44 @@ class _Sheet:
                     self.at.setdefault(name, []).append(node)
         links = 0
         for (track, column), cell in cells.items():
-            for side, link in (("E", cell.east), ("S", cell.south)):
-                if link is None:
-                    continue
+            east, south = cell.east, cell.south
+            if east is not None:
                 links += 1
-                dt, dc = STEP[side]
-                near = nets.get((track, column, side))
-                far = nets.get((track + dt, column + dc, BACK[side]))
-                if near is None or far is None:
-                    continue
-                key: _Key = (track, column, side)
-                self.steps[near].append((key, link.point, side, far))
-                self.steps[far].append((key, link.point, BACK[side], near))
+                near = nets.get((track, column, "E"))
+                far = nets.get((track, column + 1, "W"))
+                if near is not None and far is not None:
+                    key: _Key = (track, column, "E")
+                    steps[near].append((key, east.point, "E", far))
+                    steps[far].append((key, east.point, "W", near))
+            if south is not None:
+                links += 1
+                near = nets.get((track, column, "S"))
+                far = nets.get((track + 1, column, "N"))
+                if near is not None and far is not None:
+                    key = (track, column, "S")
+                    steps[near].append((key, south.point, "S", far))
+                    steps[far].append((key, south.point, "N", near))
         # Each step through the names costs more than every way along links of the sheet.
         self.step = 1 + links
-        # The runs that leave each glyph or tee, and the links of each run by its first link.
-        self.runs: dict[_Node, list[_Run]] = {}
+        # The runs that leave each glyph or tee that a way has reached (`runs()`), and the
+        # links and the point of each run by its first link.
+        self._runs: dict[_Node, list[_Run]] = {}
         self.keys: dict[_Key, tuple[_Key, ...]] = {}
         self.points: dict[_Key, str | None] = {}
         self.turns = {node for node in self.steps if self._turns(node)}
-        for node in self.turns:
-            self.runs[node] = [self._run(node, step) for step in self.steps[node]]
-            for run in self.runs[node]:
+
+    def runs(self, node: _Node) -> list[_Run]:
+        """Return the runs that leave *node*, made the first time that a way reaches it."""
+        found = self._runs.get(node)
+        if found is None:
+            found = (
+                [self._run(node, step) for step in self.steps[node]] if node in self.turns else []
+            )
+            self._runs[node] = found
+            for run in found:
                 self.keys[run.keys[0]] = run.keys
                 self.points[run.keys[0]] = run.point
+        return found
 
     def _turns(self, node: _Node) -> bool:
         """Say whether a way can do more at *node* than go on along its line.
@@ -325,7 +348,7 @@ class _Ways:
                 if glyph and by == "link":
                     # A wire stops at the first glyph that it reaches.
                     return
-                for run in self.sheet.runs.get(node, ()):
+                for run in self.sheet.runs(node):
                     if run.point != self.wire.point:
                         continue
                     if not (self._into(run.start, run.first) and self._into(run.end, run.last)):
