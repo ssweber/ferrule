@@ -57,7 +57,7 @@ A track is one level line of a sheet. A column is one upright strip. Each cell t
 
 A cell names what it stands for in the build. Each open side of a part or a screw has a `Port` with the pin and the id of its built point. A name has the id of its point. So the check compares pins with pins and points with points. It reads no text and no SVG.
 
-**A cell owns two links, east and south.** A link is the step between a cell and its neighbour. It has the point of its line and the id of each wire of the build that runs along it (`Link`). West and north are read from the neighbours (`Grid.link`), so each step between two cells is one link, and a line that the composer draws twice over one step sets one link. The open sides of a cell (`Cell.sides`) are the sides that have a link. The composer sets the links, and no later step works out a wire or a point from where the lines run. The wires on a link join nothing, so the check reads them to find no net. The cut copies the point and the wires of a link onto each arrow and name that it adds, and **continued** below compares that point with the points of the net of its line.
+**A cell owns two links, east and south.** A link is the step between a cell and its neighbour. It has the point of its line and the id of each wire of the build that runs along it (`Link`). West and north are read from the neighbours (`Grid.link`), so each step between two cells is one link, and a line that the composer draws twice over one step sets one link. The open sides of a cell (`Cell.sides`) are the sides that have a link. The composer sets the links, and no later step works out a wire or a point from where the lines run. The wires on a link join nothing, so the check reads them to find no net. The cut copies the point and the wires of a link onto each arrow and name that it adds, and the check's **continued** ("The check" below) compares that point with the points of the net of its line.
 
 A `Glyph` is what a part, a screw, a name or an arrow draws: its symbol, its texts and its cells. A part of several lines, such as a three-pole breaker, is one glyph with one cell on each of its tracks.
 
@@ -92,9 +92,40 @@ The composer draws a line between two places only when the build has both on one
 
 **A pin that several lines start at.** A header draws each pin that it names. A line that starts at such a pin runs from the pin's cell. The topmost line that starts at any other screw draws the screw, and a lower line runs from that cell. Several parts of a block device can take a line in at one pin, such as the outputs of a PLC at V1. The build says which wire each row brings into the pin (`BuiltPinAt.wire`). The topmost row that brings a wire in draws the pin and the line into it. A lower row that brings in the same wire draws neither. A row that brings in another wire, such as one from a terminal, draws its own. So the sheet draws each wire into the pin once, and the composer decides it before the cut (decisions #189, #190). The port of the pin names the wire (`Port.wire`), and the tests read it.
 
-**Which wire a line draws.** Once every link is set, `grid.stamp` stamps each wire of the build on the links of the shortest way from one of its ends to the other (decisions #192). The way runs along the links of the wire's point, from the pin of a part or a screw, or from a name that lists the end, through wire cells and straight over crossings, and stops at the first glyph it reaches. The W side of a screw takes only the wire that its row brings in (`Port.wire`). All names and arrows of one point on a sheet stand for one place, so a wire can run into one name and on from another. A way through them ranks after every way along links. A name that lists an end holds it only for a way that runs along a line into the name, so a wire whose ends the sheet both draws runs along at least one link. An end that the sheet does not draw is at every name of the point. The way depends only on the links, so the stamps do not depend on the order of the rows or of the lines. Of two ways of one length, the one whose links come first in sorted order counts.
+**Which wire a line draws.** Once every link is set, `grid.stamp` stamps each wire of the build on the links of the shortest way from one of its ends to the other (decisions #192). The way runs along the links of the wire's point, from the pin of a part or a screw, or from a name that lists the end, through wire cells and straight over crossings, and stops at the first glyph it reaches. The W side of a screw takes only the wire that its row brings in (`Port.wire`). All names and arrows of one point on a sheet stand for one place, so a wire can run into one name and on from another. A way through them ranks after every way along links. A name that lists an end holds it only for a way that runs along a line into the name, so a wire whose ends the sheet both draws runs along at least one link. An end that the sheet does not draw is at every name of the point. The way depends only on the links, so the stamps do not depend on the order of the rows or of the lines. Of two ways of one length, the one whose links come first in sorted order counts. A way takes each link once. The search walks a chain of links between two turns as one step, and keeps a way to a place apart for each set of chains it has taken, so it is exact: `tests/test_grid.py` compares it with a search of one link at a time. A wire whose ends the sheet draws neither of runs along no link.
 
 "Shortest" is one measure: the number of links. `Grid.runs` holds it for the way of each wire, and owners rank the wires that share a link by it.
+
+**Spans.** The parts of a block device on rows that follow each other on a page are one box, a span (decisions #190). A part is a head when its row starts from it, and an end when its row ends at it. A run of heads, or of ends, in one column becomes one glyph with a line on each track. `Glyph.parts` names the part of each line. A part in the middle of a row, a part on a track that reaches the device twice, and a part that prints references of its own or hangs a stub join no span. The composer never moves a part to line up a run. The tracks of a span keep the heights of their rows, and the placer draws the box over them (`symbols.spread`). The tag stands once above the box and the reference to the figure once below it. The cut can end a page between the rows of a span. It then splits the span (`cut.split()`), so that each page has its own span, or a part when one is left, with the tag above it and the reference below it. A span on a later page draws no line into a shared pin unless one of its rows is the topmost that brings a wire into the pin.
+
+**The arrows of a named row.** A row that a block outside it starts from ends at arrows. When the row has one line and nothing else ends there, its arrow stands on the row's own line. A row of several lines gets a track of its own under the row for each arrow (decisions #188).
+
+## The check
+
+`nets.check(grid, built, sheet)` reads the nets of the cells and compares them with the wires of the build. It reads the open sides and the ports of the cells, and no wire on a link, so the stamps cannot hide a fault from it:
+
+- **short**: one net holds two points.
+- **undrawn**: no net holds both ends of a wire.
+- **loose**: an open side faces nothing.
+- **false**: a stretch of line, the wire cells joined with no pin between them, that the build has no wire for, or a W port whose wire the build does not bring into its pin.
+- **join**: a wire cell has four open sides. Where two lines cross, the cell is a crossing.
+- **continued**: the arrow or the name at a cut stands for another point than its line, or names a page that has no other end of the line.
+
+The check also reports each `Problem` of the grid.
+
+`nets.check_pages(pages, built, sheet)` checks the pages of one sheet as one, joined by the names and arrows that a cut adds. The tests run the check on every sheet of Tumbler and of the pump, on the drawings of `tests/test_shapes.py`, and on Tumbler with each wire cell taken away and each closed side opened.
+
+The tests check the drawing in three parts (decisions #186):
+
+1. The check above, on the grid, joined by pin and by point id.
+2. A test per cell for `draw`, in `tests/test_place.py`: the lines of each token and each set of open sides reach the middle of each open side, and the lead of a part or a screw reaches its pin.
+3. One check of the geometry of the SVG, on Tumbler (`tests/test_geometry.py`). It joins the lines that each page draws by where they touch, and it asks that the pins on each set of joined lines are the pins on one net of the grid.
+
+## The cut
+
+`cut.cut(grid, built, over)` cuts the grid of a sheet into the pages that fit. A sheet that fits is one page. A cut runs between two tracks or between two columns. A cut between two tracks falls where a block, a row, a load, a sense or a feed starts, and never between the lines of a part or the branches of an `Or`.
+
+Where a line goes through a cut, the page before gets an arrow and the page after gets a name. Both stand for the line's point and carry the wires of its link, and each names the page of the other. The first page keeps the sheet's number, and the others print as 4.1, 4.2 and so on (decisions #156).
 
 The cut takes no line away and moves none. It adds the arrows and the names where a line goes through it, and it splits each span that it runs through. The point and the wires of an arrow or a name that the cut adds are those of the link of the line on that side. Each page keeps the runs of the whole sheet. `cut.split()` says how a glyph splits, and it returns pieces of that glyph only.
 
