@@ -77,7 +77,9 @@ def leg_faults(found: Grid, built: BuiltProject) -> list[str]:
         todo = list(starts)
         while todo:
             node = todo.pop()
-            for other in joined.get(node, ()):
+            # The names and the arrows of the point are one place: a run may go on from any of them.
+            through = names if node in names else ()
+            for other in (*joined.get(node, ()), *through):
                 if other in allowed and other not in seen:
                     seen.add(other)
                     todo.append(other)
