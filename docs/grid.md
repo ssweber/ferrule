@@ -57,7 +57,7 @@ A track is one level line of a sheet. A column is one upright strip. Each cell t
 
 A cell names what it stands for in the build. Each open side of a part or a screw has a `Port` with the pin and the id of its built point. A name has the id of its point. So the check compares pins with pins and points with points. It reads no text and no SVG.
 
-A cell also names the wires that its lines draw. Each open side that a line reaches has a `Leg`, with the point of the line and the id of each wire of the build that the line draws a piece of. The composer writes the legs, and no later step works out a wire or a point from where the lines run. The legs join nothing, so the check does not read them.
+A cell also names the wires that its lines draw. Each open side that a line reaches has a `Leg`, with the point of the line and the id of each wire of the build that the line draws a piece of. The composer writes the legs, and no later step works out a wire or a point from where the lines run. The legs join nothing, so the check reads no leg to find a net. The cut copies the point of a leg onto the port of each arrow and name that it adds, and **continued** below compares that point with the points of the net of its line.
 
 A `Glyph` is what a part, a screw, a name or an arrow draws: its symbol, its texts and its cells. A part of several lines, such as a three-pole breaker, is one glyph with one cell on each of its tracks.
 
