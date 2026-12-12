@@ -26,11 +26,11 @@ import probes
 import pytest
 import test_shapes as shapes
 from crossed import HYPOTHESIS
-from grid_shapes import FOUND, ORDERS, OVERLAPS, RINGS, SHORTS
+from grid_shapes import FOUND, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
-from stamps import leg_faults, link_faults
+from stamps import exact_way, leg_faults, link_faults, links_of
 from test_build import build_text
 
 import ferrule
@@ -48,7 +48,7 @@ from ferrule.built import (
     OddReturn,
     odd_returns,
 )
-from ferrule.grid import compose
+from ferrule.grid import compose, stamp
 from ferrule.grid.cells import (
     BACK,
     CUT_KINDS,
@@ -754,6 +754,55 @@ def test_a_contact_named_twice_draws_twice() -> None:
     (sheet,) = ladders(built)
     assert check(found, built, sheet) == []
     assert flaws(found, built, sheet) == []
+
+
+_EXACT = {
+    **OVERLAPS,
+    **REWRITES,
+    **FOUND,
+    "a wire that the build names at two places, seed 529": shapes.PINNED[
+        "a wire that the build names at two places, seed 529"
+    ],
+}
+
+
+def _ways(text: str) -> dict[str, list[stamp._Ways]]:
+    """Return the ways of each wire on each ladder sheet of the drawing *text*, by the wire's id."""
+    built = ferrule.build(shapes._record(text))
+    found: dict[str, list[stamp._Ways]] = {}
+    for sheet in ladders(built):
+        found_grid = grid(built, sheet)
+        texts = [glyph.text for glyph in found_grid.glyphs]
+        page = stamp._Sheet(found_grid.cells, texts.__getitem__)
+        for wire in built.wires:
+            found.setdefault(wire.id, []).append(stamp._Ways(page, wire))
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(_EXACT))
+def test_the_stamper_finds_the_way_that_the_slowest_search_finds(name: str) -> None:
+    """The stamper takes a run of links in one step. A search of one link at a time agrees."""
+    for wire, ways in _ways(_EXACT[name]).items():
+        for each in ways:
+            assert links_of(each) == exact_way(each), wire
+
+
+@pytest.mark.parametrize(
+    ("name", "wire", "links"),
+    [
+        (
+            "an And of a name over an Or of an Or, a name and an Or, into a block of a name",
+            "LS4:2>LS5:2",
+            19,
+        ),
+        ("a wire that the build names at two places, seed 529", "CB14:2T1>CB1:2T1", 120),
+    ],
+)
+def test_the_way_through_the_names_of_a_point_is_the_shortest(
+    name: str, wire: str, links: int
+) -> None:
+    found = [links_of(ways) for ways in _ways(_EXACT[name])[wire]]
+    assert links in [len(way) for way in found if way is not None]
 
 
 def test_a_wire_around_a_ring_keeps_the_shorter_way_whichever_line_is_drawn_first(

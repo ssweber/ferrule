@@ -185,23 +185,21 @@ class Pen:
         links: dict[tuple[int, int, Side], set[str | None]] = {}
         # The cells that a level line runs through, and those that an upright line runs through.
         through: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
-        for line in self.lines:
-            level = line.track == line.track2
+        for level, fixed, start, end, point in _merged(self.lines, numbers):
             way = "level" if level else "upright"
-            start = numbers[line.column]
-            n = (numbers[line.column2] - start) if level else (line.track2 - line.track)
+            n = end - start
             for i in range(n + 1):
-                at = (line.track, start + i) if level else (line.track + i, start)
+                at = (fixed, start + i) if level else (start + i, fixed)
                 named = at in glyphs and glyphs[at].token in ("name", "arrow")
                 if at in glyphs and (0 < i < n or not (level or named)):
                     problems.append(Problem("collision", *at, "a line runs into a glyph"))
                     continue
                 if i < n:
-                    links.setdefault((*at, "E" if level else "S"), set()).add(line.point)
+                    links.setdefault((*at, "E" if level else "S"), set()).add(point)
                 if 0 < i < n:
                     through[level].add(at)
                 if at not in glyphs:
-                    points.setdefault((*at, way), set()).add(line.point)
+                    points.setdefault((*at, way), set()).add(point)
         for (track, column, _), on in sorted(points.items()):
             if len(on) > 1:
                 names = ", ".join(sorted(str(p) for p in on))
@@ -215,12 +213,14 @@ class Pen:
             found.setdefault(far, set()).add("W" if side == "E" else "N")
         crossings = through[True] & through[False]
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
+        # One `Link` for each point, which every link of the point shares.
+        made: dict[str | None, Link] = {}
         for at, sides in found.items():
             order = "".join(side for side in SIDES if side in sides)
             east, south = links.get((*at, "E")), links.get((*at, "S"))
             owned = (
-                _link(east) if east is not None else None,
-                _link(south) if south is not None else None,
+                _link(east, made) if east is not None else None,
+                _link(south, made) if south is not None else None,
             )
             if at in glyphs:
                 cells[at] = replace(glyphs[at], sides=order, east=owned[0], south=owned[1])
@@ -230,12 +230,53 @@ class Pen:
         return Finished(cells, tuple(problems), numbers)
 
 
-def _link(points: set[str | None]) -> Link:
+def _merged(
+    lines: list[_Line], numbers: dict[Lane, int]
+) -> list[tuple[bool, int, int, int, str | None]]:
+    """Return *lines* in finished columns, with the lines of one point that overlap as one.
+
+    Each line is (level, its track or column, the column or track that it
+    starts at, the one it ends at, its point). Two lines of one point on
+    one track or column that share a step are one line from the start of
+    the first to the end of the last. Every cell that either runs through
+    the one runs through. Lines that only meet end to end stay apart, so
+    the cell where they meet is no cell that a line runs through.
+    """
+    spans: dict[tuple[bool, int, str | None], list[tuple[int, int]]] = {}
+    for line in lines:
+        level = line.track == line.track2
+        if level:
+            fixed, start, end = line.track, numbers[line.column], numbers[line.column2]
+        else:
+            fixed, start, end = numbers[line.column], line.track, line.track2
+        spans.setdefault((level, fixed, line.point), []).append((start, end))
+    out: list[tuple[bool, int, int, int, str | None]] = []
+    for (level, fixed, point), found in spans.items():
+        found.sort()
+        start, end = found[0]
+        for a, b in found[1:]:
+            if a < end:
+                end = max(end, b)
+                continue
+            out.append((level, fixed, start, end, point))
+            start, end = a, b
+        out.append((level, fixed, start, end, point))
+    return out
+
+
+def _link(points: set[str | None], made: dict[str | None, Link]) -> Link:
     """Return a link, with no wires yet, from the points of the lines that set it.
 
     When lines of several points set the link, it takes the first of the
     points in sorted order. Outside a glyph, `Pen.finish()` reports such
-    lines as a collision.
+    lines as a collision. *made* holds the link of each point so far.
     """
-    on = sorted(p for p in points if p is not None)
-    return Link(on[0] if on else None)
+    if len(points) == 1:
+        (point,) = points
+    else:
+        on = sorted(p for p in points if p is not None)
+        point = on[0] if on else None
+    link = made.get(point)
+    if link is None:
+        link = made[point] = Link(point)
+    return link

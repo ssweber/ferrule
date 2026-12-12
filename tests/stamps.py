@@ -26,9 +26,12 @@ the cell on its W or N side.
 
 from __future__ import annotations
 
+from heapq import heappop, heappush
+
 from ferrule.built import BuiltProject, BuiltWire
 from ferrule.grid.cells import BACK, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
+from ferrule.grid.stamp import _Ways
 
 
 def legs(found: Grid) -> dict[tuple[int, int, Side], Link]:
@@ -191,3 +194,55 @@ def _holds(port: Port | None, wire: BuiltWire) -> bool:
     ends = set(wire.drawn or (wire.start, wire.end))
     named = port.pin is None and port.point == wire.point
     return port.pin in ends or bool(ends & set(port.names)) or named
+
+
+def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
+    """Return the links of the shortest way of a wire as `_Ways.shortest()` defines it, by the slowest search.
+
+    This takes one link at a time, where the stamper takes a run of
+    links in one step, and keeps every way apart by the place that it
+    reached, how it came there and every link that it took. It returns
+    the first way to reach the far end, which is the shortest with the
+    links that come first, since no step makes a way shorter.
+    """
+    start, end = ways.ends[0], ways.ends[-1]
+    if start == end:
+        return None
+    goal = ("end", end)
+    first = ("end", start)
+    todo: list = [(0, 0, (), first, "jump")]
+    seen: set = set()
+    while todo:
+        named, cost, way, place, by = heappop(todo)
+        if place == goal:
+            return way
+        if (place, by, way) in seen:
+            continue
+        seen.add((place, by, way))
+        steps = [(c, other, came) for c, run, other, came in ways._steps(place, by) if run is None]
+        if place[0] == "net":
+            node = place[1]
+            glyph = ways.cells[node[:2]].token not in ("wire", "crossing")
+            if not (glyph and by == "link"):
+                for key, point, side, far in ways.sheet.steps[node]:
+                    if point != ways.wire.point or key in way:
+                        continue
+                    if not (ways._into(node, side) and ways._into(far, BACK[side])):
+                        continue
+                    more = tuple(sorted((*way, key)))
+                    heappush(todo, (named, cost + 1, more, ("net", far), "link"))
+        for (through, more), other, came in steps:
+            if place == first:
+                came = "start"
+            if other[0] == "end" and other != goal:
+                continue
+            heappush(todo, (max(named, through), cost + more, way, other, came))
+    return None
+
+
+def links_of(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
+    """Return the links of the way that `_Ways.shortest()` finds, in sorted order, or None."""
+    way = ways.shortest()
+    if way is None:
+        return None
+    return tuple(sorted(key for first in way for key in ways.sheet.keys[first]))

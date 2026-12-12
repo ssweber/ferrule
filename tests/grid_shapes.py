@@ -469,3 +469,31 @@ RINGS = {
     "two blocks, each from a terminal of the other's row": _RING + _from(1, 1, 2) + _from(2, 2, 1),
     "three blocks in a ring": _RING + _from(1, 1, 2) + _from(2, 2, 3) + _from(3, 3, 1),
 }
+
+
+def _rewrite(a: str, b: str) -> str:
+    """Return the drawing of `FOUND` whose rows H1 and m3 rewrote, with *a* and *b* for its wires."""
+    base = FOUND["a wire from a name in a branch of an Or to the first pin of the branch above it"]
+    first, second = "LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))", "Or(And(LS8, LS9), X2)"
+    assert first in base and second in base
+    return base.replace(first, a).replace(second, b)
+
+
+REWRITES = {
+    "H1 rewritten, 2": _rewrite(
+        "LS2, Or(Or(Or(X3, X2), X1), Or(And(LS4, X1), Or(X1, LS7, X2), Or(X1, X4)))",
+        "Or(LS9, And(X1, X1))",
+    ),
+    "H1 rewritten, 26": _rewrite(
+        "LS2, And(X1, Or(Or(X3, X2, X2), Or(X2, X1), Or(LS9, X2)))", "LS8"
+    ),
+    "H1 rewritten, 27": _rewrite(
+        "LS2, Or(Or(X4, Or(X1, X2, X3), Or(LS4, LS7, X2)), And(And(X4, X2, X2), Or(X4, X2, X3)))",
+        "Or(Or(X4, X3), X3, And(X2, X2, X4))",
+    ),
+    "H1 rewritten, 55": _rewrite(
+        "LS2, And(Or(And(X2, X4), Or(LS4, X4), Or(X4, LS9, X2)), X4)", "X4"
+    ),
+}
+"""Rewrites of the rows of H1 and m3, where a search that kept one way to each place took a
+longer way than the shortest. The number is the seed of the review's rewrite."""
