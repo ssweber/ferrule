@@ -112,7 +112,7 @@ The check has three limits:
 - "false" reads a stretch as a whole. When a stretch has one port on a
   pin and another port on a second pin of the same point, and the build
   has a wire between any two ports of the stretch, the check accepts
-  every leg of the stretch. It does not ask for a wire along each leg.
+  every link of the stretch. It does not ask for a wire along each link.
 - The check asks for a stub by the rule of `ferrule.grid.compose`: each
   earth pin and each Return pin of a device, when a glyph of the page
   draws the device with a symbol that has a pin for the stub. The check

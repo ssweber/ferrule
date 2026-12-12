@@ -52,19 +52,17 @@ RECORDER = {
 # principles module measures a style against the principles of its look (#184). It draws
 # symbols to measure them and reads the stems of the font.
 #
-# The grid package reads a sheet of the built project a second time, as cells. Each of its
-# modules is listed by its dotted name, and an import of a sibling counts as "grid". The
-# cells, the pen, the screws, the stamper, the composer, the check, the cut and the text
-# form import neither the style nor the symbols. The symbol helper imports both, and each
-# other module of the package gets a symbol through it. The layers and the placement import
-# both too, and the sheet module imports the style. The drawing imports neither, and it
-# reads the placement. The owners module reads only the cells, whose legs name the wire of
-# each line.
-# `GRID` lists every ferrule module that each module of the package imports. It shows that
-# none of the first eight imports the layers, the placement, the drawing or the sheet
-# module. The cut imports findings for the finding of a row that is taller or wider
-# than a page. It asks its caller whether a page fits, and the sheet module answers from the
-# placement.
+# The grid package reads a sheet of the built project a second time, as cells. Each of its modules
+# is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
+# the screws, the stamper, the composer, the check, the cut and the text form import neither the
+# style nor the symbols. The symbol helper imports both, and each other module of the package gets
+# a symbol through it. The layers and the placement import both too, and the sheet module imports
+# the style. The drawing imports neither, and it reads the placement. The owners module reads only
+# the cells, whose links name the wires of each line.
+# `GRID` lists every ferrule module that each module of the package imports. It shows that none of
+# the first eight imports the layers, the placement, the drawing or the sheet module. The cut
+# imports findings for the finding of a row that is taller or wider than a page. It asks its
+# caller whether a page fits, and the sheet module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},

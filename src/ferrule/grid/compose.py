@@ -108,7 +108,7 @@ from ferrule.grid.cells import (
     TrackKind,
     cells_of,
 )
-from ferrule.grid.pen import Column, Lane, Pen
+from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
 from ferrule.grid.stamp import stamp
 
@@ -1488,11 +1488,6 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
-
-
-def _lane(column: Column) -> Lane:
-    """Return *column* as the pen orders it: a lane, or a column as a lane of its own."""
-    return (column, 0, 0) if isinstance(column, int) else column
 
 
 def _first(found: Box) -> BuiltPartRef | None:
