@@ -17,6 +17,7 @@ The result is a BuiltProject: plain data that every output reads.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
 
@@ -59,7 +60,7 @@ from ferrule.protection import (
 )
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
-from ferrule.sheets import Drawing, built_cables
+from ferrule.sheets import Drawing, built_cables, drawn_on
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
@@ -217,7 +218,7 @@ def built_project(model: Model) -> BuiltProject:
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
-    return BuiltProject(
+    built = BuiltProject(
         project=project.name,
         file=project.file,
         numbering=project.numbering,
@@ -290,6 +291,7 @@ def built_project(model: Model) -> BuiltProject:
         cables=built_cables(project.cables),
         strips=drawing.strips(),
     )
+    return replace(built, wires=drawn_on(built))
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

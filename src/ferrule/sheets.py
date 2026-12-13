@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
@@ -27,12 +28,15 @@ from ferrule.built import (
     BuiltPinAt,
     BuiltPointRef,
     BuiltPower,
+    BuiltProject,
     BuiltRailRef,
     BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltStrip,
     BuiltStripTerminal,
+    BuiltWire,
+    odd_returns,
 )
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
@@ -626,3 +630,49 @@ def _end(end: Location | Element) -> str:
     if isinstance(end, Location):
         return end.name
     return f"{end.device.tag}.{end.part}"
+
+
+def drawn_on(built: BuiltProject) -> list[BuiltWire]:
+    """Return the wires of *built* with the sheets that draw each one (`BuiltWire.sheets`).
+
+    A row's wire is drawn on its sheet. A load draws the wires of the odd
+    return of each of its Return pins (decisions #166): the wire into each
+    contact, and each wire that only a declaration asks for at the pin
+    where the return leaves its last contact.
+    """
+    switched = odd_returns(built)
+    on: dict[str, set[int]] = defaultdict(set)
+    for wire in built.wires:
+        if wire.sheet is not None:
+            on[wire.id].add(wire.sheet)
+    for sheet in built.sheets:
+        for end in (end for block in sheet.blocks for end in _ends(block)):
+            if end.kind != "load":
+                continue
+            places = end.item.places if isinstance(end.item, BuiltLines) else (end.item,)
+            for line in (line for ref in places for line in ref.pins if len(line) > 1):
+                chain = switched.get(line[-1].pin)
+                if chain is None:
+                    continue
+                last: BuiltPinAt | None = line[-1]
+                for contact in chain.contacts:
+                    into = contact.pins[0] if contact.pins else ()
+                    last = into[-1] if into else None
+                    if into and into[0].wire is not None:
+                        on[into[0].wire].add(sheet.number)
+                if last is None or last.point is None:
+                    continue
+                for wire in built.wires:
+                    ends = wire.drawn or (wire.start, wire.end)
+                    if wire.sheet is None and wire.point == last.point and last.pin in ends:
+                        on[wire.id].add(sheet.number)
+    return [replace(wire, sheets=tuple(sorted(on[wire.id]))) for wire in built.wires]
+
+
+def _ends(item: BuiltPower | BuiltRow | BuiltEnd) -> Iterator[BuiltEnd]:
+    """Yield each load, sense and feed in *item*, at any depth, in source order."""
+    if isinstance(item, BuiltEnd):
+        yield item
+        return
+    for each in item.body:
+        yield from _ends(each)

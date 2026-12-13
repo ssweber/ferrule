@@ -392,7 +392,7 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
 
 def links_of(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
     """Return the links of the way that `_Ways.shortest()` finds, in sorted order, or None."""
-    way = ways.shortest()
-    if way is None:
+    found = ways.shortest()
+    if found is None:
         return None
-    return tuple(sorted(key for first in way for key in ways.sheet.keys[first]))
+    return tuple(sorted(key for first in found[0] for key in ways.sheet.keys[first]))

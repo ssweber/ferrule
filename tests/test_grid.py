@@ -1040,7 +1040,11 @@ def test_a_page_without_the_arrow_to_another_sheet_is_reported(tmp_path: Path) -
     sheet = ladders(built)[0]
     found = grid(built, sheet)
     (index,) = [i for i, g in enumerate(found.glyphs) if g.kind == "arrow"]
-    assert [f.text for f in check(without(found, index), built, sheet)] == ["the arrow of LS1:2"]
+    # The line from LS1:2 that went on to the arrow ends at nothing now, too.
+    assert [f.text for f in check(without(found, index), built, sheet)] == [
+        "the arrow of LS1:2",
+        "the line of LS1:2>R2:A1 at LS1:2",
+    ]
 
 
 def test_each_symbol_of_a_glyph_is_in_the_symbol_set(tumbler, tmp_path: Path) -> None:

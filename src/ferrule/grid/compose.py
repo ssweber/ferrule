@@ -1396,11 +1396,21 @@ class _Composer:
         for wire in self.built.wires:
             on.setdefault(wire.point, []).append((wire.id, wire.drawn or (wire.start, wire.end)))
 
-        def wire(pins: tuple[Port, ...], to: Port) -> str | None:
-            """Return the smallest id of a wire on the point of *to* with an end at a pin of *pins*."""
-            held = {port.pin for port in pins if port.pin}
-            found = sorted(w for w, ends in on.get(to.point, ()) if held & set(ends))
-            return found[0] if found else None
+        def stub(
+            glyph: int, name: Literal["earth", "return"], pins: tuple[Port, ...], to: Port
+        ) -> Stub:
+            """Return the stub from *pins* to *to*, whose ports list the wires between them.
+
+            Each wire on the point of *to* with an end at a pin of *pins*
+            is drawn by the stub. `Stub.wire` is the smallest of them.
+            """
+            wires = {
+                port.pin: tuple(w for w, ends in on.get(to.point, ()) if port.pin in ends)
+                for port in pins
+            }
+            pins = tuple(replace(port, wires=tuple(sorted(wires[port.pin]))) for port in pins)
+            every = tuple(sorted({w for each in wires.values() for w in each}))
+            return Stub(glyph, name, pins, replace(to, wires=every), every[0] if every else None)
 
         found: list[Stub] = []
         for device in self.built.devices:
@@ -1415,7 +1425,7 @@ class _Composer:
                 ports = self._ports(device.tag, entry.pins, device.points, drawn)
                 if ports:
                     to = Port(None, self.rails.get(entry.target.name), (entry.target.name,))
-                    found.append(Stub(earthed, "earth", ports, to, wire(ports, to)))
+                    found.append(stub(earthed, "earth", ports, to))
             if returned is None:
                 continue
             returns = self._ports(device.tag, device.returns, device.points, drawn)
@@ -1423,7 +1433,7 @@ class _Composer:
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands([p.pin for p in ports if p.pin], None)
                 to = Port(None, point, tuple(screws))
-                found.append(Stub(returned, "return", ports, to, wire(ports, to)))
+                found.append(stub(returned, "return", ports, to))
         return tuple(found)
 
     def _ports(

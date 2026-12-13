@@ -102,6 +102,14 @@ class BuiltWire:
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. Both are None for any other wire.
 
+    `sheets` lists the numbers of the sheets that draw the wire, sorted. A
+    wire that a row or a `ret=` asks for is on `sheet`. A wire that only a
+    declaration asks for is on each sheet with a load that draws an end of
+    it: the wire into a contact of the odd return of the load's Return
+    pin, or a wire that ends at the pin where that odd return leaves its
+    last contact (decisions #166, #198). Any other wire that only a
+    declaration asks for is on no sheet.
+
     `id` names the wire in this build. No two wires of a build have the
     same id. The id is made like this:
 
@@ -134,6 +142,7 @@ class BuiltWire:
     chain: str | None = None
     drawn: tuple[str, str] | None = None
     id: str = ""
+    sheets: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
