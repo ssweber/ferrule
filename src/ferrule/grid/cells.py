@@ -303,7 +303,10 @@ class Range:
     arrows and everything in its body are among them. `depth` counts the
     blocks and rows that the range is inside, so a block of the sheet
     itself has depth 0. `file` and `line` are the place of the block, the
-    row or the end in the drawing file.
+    row or the end in the drawing file. `groups` holds each `Group` of a
+    device whose parts the block, the row or the end draws, at any depth,
+    as "PLC1.inputs". The cut reads it to find where a block may break
+    (decisions #195).
     """
 
     kind: Literal["block", "row", "end"]
@@ -312,6 +315,7 @@ class Range:
     depth: int
     file: str
     line: int
+    groups: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
