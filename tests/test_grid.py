@@ -308,7 +308,10 @@ def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
             if check(fewer, built, sheet):
                 continue
             text = f"sheet {sheet.number}: {glyph.kind} {glyph.text} at track {glyph.track}"
-            if glyph.kind in NAME_KINDS and joined(fewer) == joined(found):
+            # A name with no line joins nothing that a reader follows, such as the name that a
+            # block starts at when its only row goes into a pin that a row above draws.
+            lone = not any(found.cells[at].sides for at in cells_of(glyph))
+            if glyph.kind in NAME_KINDS and (lone or joined(fewer) == joined(found)):
                 spare.append(text)
             else:
                 holes.append(text)
@@ -1153,14 +1156,15 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 def _bank_clean(text: str) -> BuiltProject:
     """Assert that each ladder sheet of *text* checks clean, uncut and on the pages of the package.
 
-    Every text of a slot on the pages prints.
-
-    The build reports no error but `not-fed` and the pins that the drawing leaves free.
+    The check reports each glyph taken away that it must (`problems`), and
+    every text of a slot on the pages prints. The build reports no error
+    but `not-fed` and the pins that the drawing leaves free.
+    `test_cut` cuts the same sheets to small pages.
     """
     built = ferrule.build(shapes._record(text))
     errors = {f.code for f in built.findings if f.level == "error"}
     assert errors <= {"not-fed", "unconnected-pin", "unused-connected"}, errors
-    assert problems(built, removals=False) == []
+    assert problems(built) == []
     whole = package(built)
     for sheet in ladders(built):
         grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
@@ -1329,11 +1333,12 @@ def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -
 
 
 # Each pair of the two knobs of `probes.bank_sheets()`: whether a block feeds the bank, and its size.
-BANK_KNOBS = covering(list(itertools.product((True, False), probes.BANK_SIZES)))
+# Whether a block feeds the bank, its size, and whether the blocks return to a bank too.
+BANK_KNOBS = covering(list(itertools.product((True, False), probes.BANK_SIZES, (False, True))))
 
 
-@pytest.mark.parametrize(("fed", "size"), BANK_KNOBS)
-def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int) -> None:
+@pytest.mark.parametrize(("fed", "size", "back"), BANK_KNOBS)
+def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, back: bool) -> None:
     @settings(
         max_examples=8,
         derandomize=True,
@@ -1341,7 +1346,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int) -> 
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(probes.bank_sheets(fed, size))
+    @given(probes.bank_sheets(fed, size, back))
     def run(text: str) -> None:
         _bank_clean(text)
 
@@ -1350,7 +1355,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int) -> 
 
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
 @given(
-    text=st.tuples(st.booleans(), st.sampled_from(probes.BANK_SIZES)).flatmap(
+    text=st.tuples(st.booleans(), st.sampled_from(probes.BANK_SIZES), st.booleans()).flatmap(
         lambda knobs: probes.bank_sheets(*knobs)
     )
 )

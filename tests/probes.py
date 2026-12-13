@@ -315,14 +315,16 @@ BANK_SIZES = (1, 4, 80)
 
 
 @st.composite
-def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80) -> str:
+def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = False) -> str:
     """Return a drawing of one to four blocks from the bank TB.P, made of children that Hypothesis picks.
 
-    The bank has *size* terminals. With *fed*, a block from the rail P
+    Each bank has *size* terminals. With *fed*, a block from the rail P
     feeds it first. Without, nothing feeds it, which the build reports
     as `not-fed`, and the sheet must still draw clean. A bank of one
     terminal is full after its second wire (`strip-too-small`), so the
-    build lands the other wires on the bank itself.
+    build lands the other wires on the bank itself. With *back*, each
+    block returns to the bank TB.N, which the rail N1 feeds with *fed*,
+    and otherwise to the rail N1.
 
     Each child is one of these:
 
@@ -389,10 +391,11 @@ def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80) -> str:
                 return [f"with power(TB.P{ret}):", *(f"    {line}" for line in body)]
 
     blocks = []
+    ret = "TB.N" if back else "N1"
     for _ in range(draw(st.integers(1, 4))):
         depth = draw(st.integers(1, 3))
         body = [line for _ in range(draw(st.integers(1, 8))) for line in child(depth)]
-        blocks.append("with power(TB.P, ret=N1):\n" + "".join(f"    {line}\n" for line in body))
+        blocks.append(f"with power(TB.P, ret={ret}):\n" + "".join(f"    {line}\n" for line in body))
     return bank_sheet("".join(blocks), fed, size)
 
 
@@ -400,16 +403,19 @@ def bank_sheet(blocks: str, fed: bool = True, size: int = 80) -> str:
     """Return a drawing of *blocks*, as `bank_sheets()` makes it, from a bank of *size* terminals.
 
     *blocks* are the lines of the sheet, each indented as at the top of a
-    file. With *fed*, a block from the rail P feeds the bank before them.
-    The drawing declares each relay and each switch that they name.
+    file. With *fed*, a block from the rail P feeds the bank TB.P before
+    them, and one from the rail N1 feeds TB.N when they name it. The
+    drawing declares each relay and each switch that they name.
     """
     relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", blocks)), default=0)
     switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", blocks)), default=0)
     devices = (
-        f'TB = Strip("TB", [Bank("P", {size}), Bank("N", 4)])\n'
+        f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
         'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
     feed = "with power(P): feed(TB.P)\n" if fed else ""
+    if fed and "TB.N" in blocks:
+        feed += "with power(N1): feed(TB.N)\n"
     return "from ferrule.hardware.automationdirect import *\n" + panel(devices, feed + blocks)

@@ -35,10 +35,11 @@ import test_shapes as shapes
 from _pytest.mark import ParameterSet
 from crossed import cross
 from hypothesis import given, settings
+from hypothesis import strategies as st
 from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
-from probes import bank, bank_blocks
+from probes import BANK_SIZES, bank, bank_blocks, bank_sheets
 from test_build import build_text
-from test_grid import PUMP, SHAPES, TUMBLER, TURNED, ladders
+from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
 
 import ferrule
@@ -1059,6 +1060,40 @@ def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean(
                 cut_clean(built, sheet, style, upright)
 
     run()
+
+
+@pytest.mark.parametrize(("fed", "size", "back"), BANK_KNOBS)
+def test_a_fixed_set_of_sheets_from_a_bank_cuts_to_small_pages_that_check_clean(
+    fed: bool, size: int, back: bool
+) -> None:
+    # A bank that is full, or that nothing feeds, cuts as cleanly as one with room (decisions
+    # #196, #197). `given` decorates a function inside the test, as above.
+    @settings(
+        max_examples=3,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=shapes.SLOW,
+    )
+    @given(bank_sheets(fed, size, back))
+    def run(text: str) -> None:
+        built = ferrule.build(shapes._record(text))
+        for sheet in ladders(built):
+            cut_clean(built, sheet, SMALL)
+
+    run()
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=shapes.SLOW)
+@given(
+    text=st.tuples(st.booleans(), st.sampled_from(BANK_SIZES), st.booleans()).flatmap(
+        lambda knobs: bank_sheets(*knobs)
+    )
+)
+def test_every_sheet_from_a_bank_cuts_to_small_pages_that_check_clean(text: str) -> None:
+    built = ferrule.build(shapes._record(text))
+    for sheet in ladders(built):
+        cut_clean(built, sheet, SMALL)
 
 
 @pytest.mark.parametrize("name", sweep(SHAPES, USUAL))
