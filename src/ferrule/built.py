@@ -246,14 +246,9 @@ class BuiltPinAt:
 
     `pin` is written as the wire list writes it, such as `"OL1:95"`. A
     bare strip is written with the terminal that the build picked, such as
-    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row, a
-    `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`, lists
-    the terminal that the build picked for each wire that starts or ends at
-    that name. A terminal that two wires share is listed once. A wire that
-    got no terminal is listed as the bank, such as `"TB1:P"`. These wires
-    include every wire that leaves the bank through the row's `as` point.
-    When one bank ends two branches of an `Or`, the first of those branches
-    lists the wire that leaves the `Or`.
+    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row
+    names whole is a `BuiltBankRef`, whose pin is the terminal that its
+    cell draws (see there).
     `point` is None when the pin is on no point.
 
     `wire` is the id of the wire that the row draws to the pin, from the
@@ -276,7 +271,9 @@ class BuiltPartRef:
     - `device` is the tag. It names a device in `BuiltProject.devices`, a
       strip in `BuiltProject.strips` or a cable in `BuiltProject.cables`.
     - `part` is the part's name in the device's type, such as "trip". On a
-      strip it is the part of a terminal, such as "[3]", or a bank's name.
+      strip it is the part of a terminal, such as "[3]", or the name of the
+      bank of a terminal that the row names, such as `TB1.B2`. A bank that
+      the row names whole is a `BuiltBankRef`.
       On a cable it is a core, such as "[2]" or "BN". `part` is None when
       the row names a screw. It is also None when the row names a bare
       device that has no default part. A finding reports that.
@@ -306,8 +303,8 @@ class BuiltPartRef:
         pins, such as `C1:A1` and then `C1:A2`. A latching coil with inputs
         A1 and B1 and a shared Return pin A2 lists A2 on both lines. The
         wire list still lists each wire to A2 once.
-      - A source, a screw, a terminal, a bank or a core lists its one pin
-        on each line.
+      - A source, a screw, a terminal or a core lists its one pin on each
+        line.
       - A part that a `.pin()` names lists its pins as it would at the
         start of a `power()`. A part that can't start a line, such as a
         coil, is reported, and the entry's target is None.
@@ -328,10 +325,59 @@ class BuiltPartRef:
 
 
 @dataclass(frozen=True)
+class BuiltPick:
+    """One wire that starts or ends at a bank named whole, with the terminal that the build picked for it.
+
+    `terminal` is written as the wire list writes the wire's end, such as
+    `"TB1:3"`, or as the bank, such as `"TB1:P"`, when the wire got no
+    terminal because the bank was full. `wire` is the wire's id.
+    """
+
+    terminal: str
+    wire: str
+
+
+@dataclass(frozen=True)
+class BuiltBankRef:
+    """A bank of a strip that a row, a `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`.
+
+    `device` is the strip's tag and `part` the bank's name. `text`,
+    `written` and `labels` are as on a `BuiltPartRef`.
+
+    `picks` lists each wire that starts or ends at the name, with the
+    terminal that the build picked for it, in the order of
+    `BuiltProject.wires`. A terminal that two wires share is in two picks.
+    The wires include every wire that leaves the bank through the row's
+    `as` point. When one bank ends two branches of an `Or`, the first of
+    those branches lists the wire that leaves the `Or`. A bank that no wire
+    starts or ends at has no picks.
+
+    `pins` has one entry for its one line, as on a terminal: the pin that
+    the line draws the bank at. That is the terminal of the first pick, or
+    the bank, such as `"TB1:P"`, when there is none. Its `wire` is the wire
+    that the row draws to that terminal from the item before it, or None.
+    `pins` is empty when the build could not resolve the bank.
+    """
+
+    device: str
+    part: str
+    text: str
+    written: str | None
+    labels: tuple[str, ...]
+    pins: tuple[tuple[BuiltPinAt, ...], ...] = ()
+    picks: tuple[BuiltPick, ...] = ()
+    kind: Literal["bank"] = field(default="bank", init=False)
+
+
+BuiltRef: TypeAlias = BuiltPartRef | BuiltBankRef
+"""A part, a terminal, a core or a screw that a row names, or a bank that it names whole."""
+
+
+@dataclass(frozen=True)
 class BuiltLines:
     """Places that a row names in parentheses, one for each line, such as `(TB1[1], TB1[2])`."""
 
-    places: tuple[BuiltPartRef, ...]
+    places: tuple[BuiltRef, ...]
     kind: Literal["lines"] = field(default="lines", init=False)
 
 
@@ -381,7 +427,9 @@ class BuiltBranches:
     points: tuple[str | None, ...] = ()
 
 
-BuiltItem: TypeAlias = BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltLines | BuiltBranches
+BuiltItem: TypeAlias = (
+    BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBankRef | BuiltLines | BuiltBranches
+)
 
 
 @dataclass(frozen=True)
@@ -394,7 +442,7 @@ class BuiltEnd:
     """
 
     kind: Literal["load", "sense", "feed"]
-    item: BuiltPartRef | BuiltLines
+    item: BuiltRef | BuiltLines
     comment: str | None
     file: str
     line: int
@@ -435,7 +483,7 @@ class BuiltPower:
     """
 
     sources: tuple[BuiltItem, ...]
-    ret: BuiltRailRef | BuiltPointRef | BuiltPartRef | None
+    ret: BuiltRailRef | BuiltPointRef | BuiltRef | None
     body: tuple[BuiltPower | BuiltRow | BuiltEnd, ...]
     comment: str | None
     file: str
@@ -482,7 +530,7 @@ class BuiltPin:
 
     what: str
     pins: tuple[str, ...]
-    target: BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBranches | None
+    target: BuiltRailRef | BuiltPointRef | BuiltRef | BuiltBranches | None
     jumpered: bool
     file: str
     line: int
@@ -966,7 +1014,7 @@ class OddReturn:
     """
 
     items: tuple[BuiltItem, ...]
-    contacts: tuple[BuiltPartRef, ...]
+    contacts: tuple[BuiltRef, ...]
     after: BuiltItem
 
 
@@ -988,10 +1036,10 @@ def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
     return found
 
 
-def _part_refs(item: BuiltItem) -> list[BuiltPartRef]:
+def _part_refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)

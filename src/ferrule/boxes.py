@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltItem,
     BuiltLines,
@@ -36,7 +37,8 @@ class Box:
 
     `kind` is one of these:
 
-    - "part": a part, a terminal or a core. `item` is its `BuiltPartRef`.
+    - "part": a part, a terminal or a core. `item` is its `BuiltPartRef`, or the
+      `BuiltBankRef` of a bank.
     - "group": the terminals or cores that the header names in
       parentheses, one on each line. `boxes` holds a "part" box for each.
     - "name": a rail or a point that the header names. Its lines start at
@@ -108,7 +110,7 @@ def header(items: Sequence[BuiltItem], rails: Mapping[str, str]) -> Box:
 def box(item: BuiltItem, rails: Mapping[str, str]) -> Box:
     """Return *item* of a wire header, or of a `power()`, a `load()` or a `feed()`, as a box."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             n = max(len(item.pins), 1)
             lines = [item.pins[i] if i < len(item.pins) else () for i in range(n)]
             return Box(

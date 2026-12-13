@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import assert_never
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -21,6 +22,7 @@ from ferrule.built import (
     BuiltPinAt,
     BuiltPower,
     BuiltProject,
+    BuiltRef,
     BuiltRow,
 )
 
@@ -30,7 +32,7 @@ Body = BuiltPower | BuiltRow | BuiltEnd
 def pins(item: BuiltItem) -> list[BuiltPinAt]:
     """Return every pin of the parts in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [pin for line in item.pins for pin in line]
         case BuiltLines():
             return [pin for place in item.places for pin in pins(place)]
@@ -166,7 +168,7 @@ class Screws:
         return found
 
     def rail(
-        self, ref: BuiltPartRef, point: str | None, name: str, body: Sequence[Body]
+        self, ref: BuiltRef, point: str | None, name: str, body: Sequence[Body]
     ) -> tuple[str, frozenset[str]]:
         """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
 

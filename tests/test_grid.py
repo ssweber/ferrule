@@ -39,6 +39,7 @@ from test_build import build_text
 import ferrule
 from ferrule import symbols
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -46,6 +47,7 @@ from ferrule.built import (
     BuiltPartRef,
     BuiltPower,
     BuiltProject,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     OddReturn,
@@ -83,10 +85,10 @@ def ladders(built: BuiltProject) -> list[BuiltSheet]:
     return [sheet for sheet in built.sheets if sheet.blocks]
 
 
-def _refs(item: BuiltItem) -> list[BuiltPartRef]:
+def _refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)
@@ -98,7 +100,7 @@ def _refs(item: BuiltItem) -> list[BuiltPartRef]:
 
 def _named(
     item: BuiltPower | BuiltRow | BuiltEnd, switched: dict[str, OddReturn]
-) -> list[BuiltPartRef]:
+) -> list[BuiltRef]:
     """Return each part reference that a row or an end under *item* names, at any depth.
 
     The contacts of the odd return of a load follow the load. *switched*
@@ -123,18 +125,13 @@ def _strips(built: BuiltProject) -> set[str]:
     return {s.tag for s in built.strips} | {c.tag for c in built.cables}
 
 
-def _cells(ref: BuiltPartRef, strips: set[str]) -> tuple[tuple[str | None, str | None], ...]:
+def _cells(ref: BuiltRef) -> tuple[tuple[str | None, str | None], ...]:
     """Return the pins that the cell of each line of *ref* draws, on its W side and its E side.
 
-    A part draws the first and the last pin of a line. A bank lists each
-    terminal that the build picked on it, and its cell draws the first.
+    A part draws the first and the last pin of a line.
     """
-    strip = ref.device in strips or ref.part is None
     return tuple(
-        (
-            line[0].pin if line else None,
-            line[-1].pin if len(line) > 1 and not strip else None,
-        )
+        (line[0].pin if line else None, line[-1].pin if len(line) > 1 else None)
         for line in ref.pins or ((),)
     )
 
@@ -162,7 +159,6 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       (`leg_faults`).
     """
     out: list[str] = []
-    strips = _strips(built)
     for index, glyph in enumerate(found.glyphs):
         cells = [found.cells[at] for at in cells_of(glyph)]
         if any(cell.glyph != index or cell.line != i for i, cell in enumerate(cells)):
@@ -187,7 +183,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     takers: dict[str, set[str | None]] = {}
     for ref in refs:
         if ref.device in blocks:
-            for w, _ in _cells(ref, strips):
+            for w, _ in _cells(ref):
                 if w is not None:
                     takers.setdefault(w, set()).add(ref.part)
     shared = {pin for pin, parts in takers.items() if len(parts) > 1}
@@ -195,7 +191,10 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     def bare(pins: tuple[tuple[str | None, str | None], ...]) -> tuple[object, ...]:
         return tuple((None if w in shared else w, e) for w, e in pins)
 
-    named = sorted((ref.device, ref.part or "", ref.nc, bare(_cells(ref, strips))) for ref in refs)
+    named = sorted(
+        (ref.device, ref.part or "", isinstance(ref, BuiltPartRef) and ref.nc, bare(_cells(ref)))
+        for ref in refs
+    )
     placed = sorted(
         (
             g.device or "",
@@ -217,7 +216,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
-    asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
+    asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue

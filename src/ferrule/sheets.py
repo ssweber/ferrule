@@ -15,17 +15,20 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltCable,
     BuiltEnd,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
+    BuiltPick,
     BuiltPin,
     BuiltPinAt,
     BuiltPointRef,
     BuiltPower,
     BuiltRailRef,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltStrip,
@@ -99,10 +102,10 @@ class Drawing:
                 for name in col.effective[id(decl)]:
                     self.pinned[id(decl.target)].add(model.text(col.pin(decl.device, name)))
         # The wires that end on each whole bank, by the id of the element that names it,
-        # with the bank's node, in the order of `model.wires`. A wire of a chain is read
-        # as the rows draw it too.
-        self.on_bank: dict[int, list[tuple[ModelWire, int]]] = defaultdict(list)
-        for wire in model.wires:
+        # with the bank's node and the wire's index, in the order of `model.wires`. A wire of
+        # a chain is read as the rows draw it too.
+        self.on_bank: dict[int, list[tuple[ModelWire, int, int]]] = defaultdict(list)
+        for index, wire in enumerate(model.wires):
             ends = dict.fromkeys(
                 (id(by), node)
                 for c in (wire.connection, wire.drawn)
@@ -111,7 +114,7 @@ class Drawing:
                 if by is not None
             )
             for key, node in ends:
-                self.on_bank[key].append((wire, node))
+                self.on_bank[key].append((wire, node, index))
         # The number of the sheet of each device, by the device's id: the first sheet
         # whose show= lists it, else the first sheet whose rows name it (#130, #134), else
         # the first sheet whose show= lists one of its groups (#158).
@@ -247,7 +250,7 @@ class Drawing:
             case other:
                 assert_never(other)
 
-    def target(self, item: Rail | Point | Element) -> BuiltRailRef | BuiltPointRef | BuiltPartRef:
+    def target(self, item: Rail | Point | Element) -> BuiltRailRef | BuiltPointRef | BuiltRef:
         """Return a rail, a point or a part that a row or a `.pin()` names."""
         match item:
             case Rail():
@@ -261,7 +264,7 @@ class Drawing:
 
     def pin_target(
         self, target: Rail | Point | Element | Switched | None
-    ) -> BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBranches | None:
+    ) -> BuiltRailRef | BuiltPointRef | BuiltRef | BuiltBranches | None:
         """Return the point that a `.pin()` names, or the contacts and the point of an odd return."""
         match target:
             case None:
@@ -286,10 +289,13 @@ class Drawing:
         """Return the places that a row names in parentheses."""
         return BuiltLines(tuple(self.part(el) for el in lines.places))
 
-    def part(self, el: Element) -> BuiltPartRef:
+    def part(self, el: Element) -> BuiltRef:
         """Return the part that *el* names, with the pins and points of each of its lines."""
         paths = self.model.collected.paths.get(id(el), [])
         rec, part = el.device, el.part
+        named = rec.parts.get(part) if part is not None else None
+        if isinstance(named, Terminal) and named.bank and el.terminal is None:
+            return self.bank(el, paths)
         if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
             # The part of a block is drawn as the part of its host (decisions #79),
             # unless its labels clash and it stays under its own tag.
@@ -306,31 +312,58 @@ class Drawing:
             pins=tuple(
                 tuple(
                     BuiltPinAt(
-                        text,
+                        el.terminal or self.model.text(node),
                         self.point_id(node),
-                        self.wire_to(el, node, text, el.labels[i] if i < len(el.labels) else None),
+                        self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
                     )
                     for node in path
-                    for text in self.pin_texts(el, node)
                 )
                 for i, path in enumerate(paths)
             ),
         )
 
-    def wire_to(self, el: Element, node: int, text: str, label: str | None) -> str | None:
-        """Return the id of the wire that the row draws to the pin *node* that *el* names.
+    def bank(self, el: Element, paths: list[tuple[int, ...]]) -> BuiltBankRef:
+        """Return the bank that *el* names whole, with the wire and the terminal of each pick.
 
-        *text* is how the wire list writes the pin, and *label* is the name
-        that the row writes on the pin's line, or None. On a bank that *el*
-        names whole, only the terminal that the wire lands on has it.
+        The line draws the bank at the terminal of its first pick, or at
+        the bank when it has none.
         """
         model = self.model
+        nodes = {node for path in paths for node in path}
+        picks = tuple(
+            BuiltPick(model.end(wire, node), self.wire_ids[index])
+            for wire, node, index in self.on_bank.get(id(el), ())
+            if node in nodes
+        )
+        pins: list[tuple[BuiltPinAt, ...]] = []
+        for path in paths:
+            line: list[BuiltPinAt] = []
+            for node in path:
+                text = next((p.terminal for p in picks), model.text(node))
+                # Only the terminal that the row's wire lands on has the wire.
+                index = self.lands.get((id(el), node))
+                landed = index is not None and model.end(model.wires[index], node) == text
+                wire = self.wire_ids[index] if landed and index is not None else None
+                line.append(BuiltPinAt(text, self.point_id(node), wire))
+            pins.append(tuple(line))
+        return BuiltBankRef(
+            device=el.device.tag,
+            part=el.part or "",
+            text=el.text,
+            written=el.written,
+            labels=el.labels,
+            pins=tuple(pins),
+            picks=picks,
+        )
+
+    def wire_to(self, el: Element, node: int, label: str | None) -> str | None:
+        """Return the id of the wire that the row draws to the pin *node* that *el* names.
+
+        *label* is the name that the row writes on the pin's line, or None.
+        """
         index = self.lands.get((id(el), node))
         if index is not None:
-            wire = model.wires[index]
-            if id(el) not in self.on_bank or model.end(wire, node) == text:
-                return self.wire_ids[index]
-            return None
+            return self.wire_ids[index]
         if label is not None:
             index = self.named.get((node, label))
             if index is not None:
@@ -388,21 +421,6 @@ class Drawing:
             if index is not None:
                 return self.wire_ids[index]
         return None
-
-    def pin_texts(self, el: Element, node: int) -> list[str]:
-        """Return how the wire list writes the pin *node* that *el* names.
-
-        A bank named whole is written as the wire list writes each wire that
-        *el* lands on it or starts from it: the terminal that the build
-        picked for the wire, or the bank when the wire got none. Each text is
-        listed once, in the order of the wires. A bank with no wire is
-        written as the bank.
-        """
-        model = self.model
-        if el.terminal is not None:
-            return [el.terminal]
-        texts = [model.end(wire, end) for wire, end in self.on_bank.get(id(el), ()) if end == node]
-        return list(dict.fromkeys(texts)) or [model.text(node)]
 
     def pins(self, rec: DeviceRec) -> tuple[BuiltPin, ...]:
         """Return the `.pin()` entries of *rec*, in the order of their declarations.

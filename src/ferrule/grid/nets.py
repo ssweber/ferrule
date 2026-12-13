@@ -145,6 +145,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -155,6 +156,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltWire,
@@ -725,13 +727,13 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     switched = odd_returns(built)
     found = _Asked()
 
-    def returns(ref: BuiltPartRef) -> list[BuiltPartRef]:
+    def returns(ref: BuiltRef) -> list[BuiltRef]:
         """Note where each Return pin of load *ref* ends, and return the contacts of its odd returns.
 
         The line of a Return pin with an odd return ends at the last pin
         of the last contact.
         """
-        contacts: list[BuiltPartRef] = []
+        contacts: list[BuiltRef] = []
         seen: set[str] = set()
         for line in ref.pins:
             if len(line) < 2 or line[-1].pin in seen:
@@ -770,9 +772,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     lines += [(point, None) for point in source.points]
                 case _:
                     for ref in _parts(source):
-                        strip = ref.device in strips or ref.part is None
                         for line in ref.pins:
-                            leaves = (line[0] if strip else line[-1]) if line else None
+                            leaves = line[-1] if line else None
                             lines.append((leaves.point, leaves.pin) if leaves else (None, None))
         return lines
 
@@ -815,19 +816,17 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(source.name)
                 for ref in (ref for source in item.sources for ref in _parts(source)):
-                    strip = ref.device in strips or ref.part is None
                     for line in filter(None, ref.pins):
-                        leaves = line[0] if strip else line[-1]
+                        leaves = line[-1]
                         # A bank that no wire ends at starts its lines at a name of its rail.
-                        bare = strip and screws.bare(leaves.pin)
+                        bare = isinstance(ref, BuiltBankRef) and screws.bare(leaves.pin)
                         if (len(line) > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
-            strip = ref.device in strips or ref.part is None
             key = (ref.device, ref.part)
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
-                found.named.update(pin.pin for pin in (line[:1] if strip else (line[0], line[-1])))
+                found.named.update(pin.pin for pin in (line[0], line[-1]))
                 wires = found.into.setdefault(line[0].pin, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
@@ -858,15 +857,15 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             return
         if isinstance(item, BuiltPower):
             for ref in (ref for source in item.sources for ref in _parts(source)):
-                if ref.device in strips and screws.bank(f"{ref.device}:{ref.part}"):
+                if isinstance(ref, BuiltBankRef):
                     for line in filter(None, ref.pins):
                         if tree is not None and root:
                             firsts.setdefault(tree, (line[0].point, line[0].pin))
-                        for at in line:
+                        for at in dict.fromkeys(pick.terminal for pick in ref.picks):
                             if tree is None:
-                                inside.add(at.pin)
+                                inside.add(at)
                             else:
-                                picked.setdefault(at.pin, (at.point, set()))[1].add(tree)
+                                picked.setdefault(at, (line[0].point, set()))[1].add(tree)
         for each in item.body:
             picks(each, tree if isinstance(item, BuiltPower) else None, False)
 
@@ -911,10 +910,10 @@ def _starts(item: BuiltPower | BuiltRow | BuiltEnd) -> list[str]:
     return found
 
 
-def _first(item: BuiltItem) -> list[BuiltPartRef]:
+def _first(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference that a line enters *item* at."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltBranches() if item.kind == "or":
             return [ref for each in item.items for ref in _first(each)]
@@ -924,10 +923,10 @@ def _first(item: BuiltItem) -> list[BuiltPartRef]:
             return []
 
 
-def _parts(item: BuiltItem) -> list[BuiltPartRef]:
+def _parts(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)
