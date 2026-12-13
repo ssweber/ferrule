@@ -1333,6 +1333,34 @@ def test_the_terminals_of_a_block_from_a_full_bank_hang_on_the_bank() -> None:
     assert "strip-too-small" in {f.code for f in built.findings}
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "The check does not ask for the first terminal of a block, so it misses the name that "
+        "the block starts at when its first row takes no terminal. Telling that case from the "
+        "one where the terminal is the start needs compose's choice; main has the same gap."
+    ),
+    raises=AssertionError,
+)
+def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none() -> None:
+    # The second block's first row brings its line through the PLC's common, which the first
+    # block wires, so it takes no terminal and the block starts at a name of the bank's point.
+    # The terminal that the build picks for its second row is the block's first one, and it
+    # hangs on that name, so the check should report the name taken away (decisions #196). The
+    # third block starts at the same terminal, which it may, and that should not let it off.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=TB.N):\n"
+        "    with wire(PLC1.y[1]): load(R1)\n"
+        "with power(TB.P, ret=TB.N):\n"
+        "    with wire(PLC1.y[2]): load(R2)\n"
+        "    with wire(LS1): load(R3)\n"
+        "with power(TB.P, ret=TB.N):\n"
+        "    load(R4)\n"
+        "    load(R5)\n"
+    )
+    _bank_clean(text)
+
+
 def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
     # No wire ends at TB:P, so no cell draws it. The outer block's line comes from the bank
     # itself, so it starts at a name of the bank's rail, as from a fed bank, and the nested block
