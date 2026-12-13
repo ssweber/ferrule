@@ -23,6 +23,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import get_args
 
+import page_checks
 import probes
 import pytest
 import test_shapes as shapes
@@ -66,13 +67,13 @@ from ferrule.grid.cells import (
     cells_of,
 )
 from ferrule.grid.compose import grid
-from ferrule.grid.layers import layers
+from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
 from ferrule.grid.text import dump
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
@@ -1152,16 +1153,19 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 def _bank_clean(text: str) -> BuiltProject:
     """Assert that each ladder sheet of *text* checks clean, uncut and on the pages of the package.
 
+    Every text of a slot on the pages prints.
+
     The build reports no error but `not-fed` and the pins that the drawing leaves free.
     """
     built = ferrule.build(shapes._record(text))
     errors = {f.code for f in built.findings if f.level == "error"}
     assert errors <= {"not-fed", "unconnected-pin", "unused-connected"}, errors
     assert problems(built, removals=False) == []
-    pages = package(built).pages
+    whole = package(built)
     for sheet in ladders(built):
-        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
         assert check_pages(grids, built, sheet) == [], sheet.number
+    assert page_checks.silent_faults(whole) == []
     return built
 
 
@@ -1219,6 +1223,33 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
     printed = [e.text for e in layers(found, built, STYLE) if getattr(e.at, "glyph", None) == index]
     assert printed == ["TB:P"]
     assert "TB:P[P]" not in dump(found)
+
+
+@pytest.mark.parametrize(
+    "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
+)
+def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
+    # The bank's text stands in the slot of a strip. A preset that joins a strip's text into the
+    # screw's prints it alone when the glyph has no screw text.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS2): load(R2)\n"
+        "    with wire(LS3): load(R3)\n",
+        size=1,
+    )
+    built = _bank_clean(text)
+    pages = package(built, style)
+    printed = [
+        line.text
+        for page in pages.pages
+        for put in page.placed.puts
+        if isinstance(at := page.placed.entries[put.entry].at, AtSlot)
+        and page.placed.grid.glyphs[at.glyph].text == "TB:P"
+        for line in put.texts
+    ]
+    assert printed == ["TB:P"]
+    assert page_checks.silent_faults(pages) == []
 
 
 def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:

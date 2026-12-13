@@ -787,16 +787,19 @@ class _Placer:
         st = self.st
         sym = replace(self.syms[index], slots=self.syms[index].slots_at(self.stubs.get(index)))
         # The texts of each slot, in the order of the entries. A slot with `into` gives its
-        # text to another slot, which prints both as one, such as "TB4-1".
+        # text to another slot, which prints both as one, such as "TB4-1". When no entry of
+        # the glyph holds that other slot, as for a full bank's "TB:P", the slot prints its
+        # text itself.
         texts: dict[symbols.Slot, list[int]] = {}
         joined: dict[str, str] = {}
         out: dict[int, _Laid] = {}
+        taken = {at.name for j in found if isinstance(at := self.entries[j].at, AtSlot)}
         for i in found:
             at = self.entries[i].at
             if not isinstance(at, AtSlot):
                 continue
             slot = self._slot(at)
-            if slot.into is not None:
+            if slot.into is not None and slot.into in taken:
                 joined[slot.into] = self.entries[i].text
                 out[i] = _Laid(i, (), (), ())
             else:
