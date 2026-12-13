@@ -9,7 +9,7 @@ where a line starts and where a Return pin lands.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import assert_never
 
 from ferrule.built import (
@@ -24,6 +24,7 @@ from ferrule.built import (
     BuiltProject,
     BuiltRef,
     BuiltRow,
+    BuiltWire,
 )
 
 Body = BuiltPower | BuiltRow | BuiltEnd
@@ -55,6 +56,18 @@ class Screws:
         self.banks = {s.tag: {t.bank for t in s.terminals if t.bank} for s in built.strips}
         self.terminals = {s.tag: s.terminals for s in built.strips}
         self.ends = {end for w in built.wires for end in (w.drawn or (w.start, w.end))}
+        self.bars = {w.end: w for w in built.wires if w.kind == "bar"}
+        self.order = {
+            f"{s.tag}:{t.marking}": i for s in built.strips for i, t in enumerate(s.terminals)
+        }
+
+    def place(self, pin: str) -> int:
+        """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list."""
+        return self.order.get(pin, -1)
+
+    def bar_into(self, pin: str) -> BuiltWire | None:
+        """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
+        return self.bars.get(pin)
 
     def far(self, wire: str | None, pin: str) -> str | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
@@ -168,7 +181,12 @@ class Screws:
         return found
 
     def rail(
-        self, ref: BuiltRef, point: str | None, name: str, body: Sequence[Body]
+        self,
+        ref: BuiltRef,
+        point: str | None,
+        name: str,
+        body: Sequence[Body],
+        drawn: Callable[[str], bool] = lambda pin: False,
     ) -> tuple[str, frozenset[str]]:
         """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
 
@@ -179,10 +197,20 @@ class Screws:
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
+
+        A bar of a bank says where the rail comes from (decisions #198).
+        Take the first of the strip's screws, in the strip's order, that
+        no cell draws yet (*drawn* says which do). When a bar joins it to
+        the terminal before, the rail is that terminal, as "TB-6 / 1" over
+        a block whose first row takes TB-7.
         """
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
+            first = min((s for s in screws if not drawn(s)), key=self.place, default=None)
+            bar = self.bars.get(first) if first is not None else None
+            if bar is not None:
+                return f"{self.text(bar.start)} / {name}", frozenset({bar.start})
         else:
             screws = {p.pin for line in ref.pins for p in line if self.landed(p.pin)}
         one = next(iter(screws)) if len(screws) == 1 else None

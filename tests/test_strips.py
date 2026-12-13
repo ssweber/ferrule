@@ -34,7 +34,8 @@ def build_any(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
 
 
 def wires(built: BuiltProject) -> set[tuple[str, str, str | None]]:
-    return {(w.start, w.end, w.number) for w in built.wires}
+    """Return the ends and number of each wire of the wire list, and not the bars of a bank."""
+    return {(w.start, w.end, w.number) for w in built.wires if w.kind != "bar"}
 
 
 # The wires on a bank have the name of the supply output that feeds it.

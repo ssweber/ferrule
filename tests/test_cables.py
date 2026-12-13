@@ -229,8 +229,11 @@ def test_good_drawings_have_no_error(tmp_path: Path, name: str) -> None:
 
 
 def pairs(built: BuiltProject) -> list[str]:
-    """Return each wire as its two ends, in one order, sorted."""
-    return sorted(" ".join(sorted((w.start, w.end))) for w in built.wires)
+    """Return each wire of the wire list as its two ends, in one order, sorted.
+
+    The bars of a bank are no wires of the list, and are left out.
+    """
+    return sorted(" ".join(sorted((w.start, w.end))) for w in built.wires if w.kind != "bar")
 
 
 # Each connection of a core is a line of the wire list.

@@ -17,7 +17,9 @@ of the cells alone:
   meets a port that is an end of the wire, a name that lists one, or a
   name of its point. So no wire is on a spur off its run that the run can
   still reach.
-- Each wire whose two ends the sheet draws is on a link. So is each wire
+- Each wire whose two ends the sheet draws is on a link, but for a
+  jumper bar of a bank: where the page draws no line between its two
+  terminals, the names of its point join them. So is each wire
   with one end at a pin, when the whole sheet does not draw the other
   end and a line runs from that pin through wire cells to a name or an
   arrow of its point. The W side of a screw takes only the wire that its
@@ -138,7 +140,9 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
             not {start, end} & pins
             and any({start, end} <= names for names in listed.get(wire.point or "", ()))
         )
-        if wire.id not in legged and not alone:
+        # A bar of a bank runs along the line that the page draws between its two terminals.
+        # Where none is drawn, the names of its point join them (decisions #198).
+        if wire.id not in legged and not alone and wire.kind != "bar":
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
             elif wire.point in listed and any(

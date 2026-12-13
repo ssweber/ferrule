@@ -36,6 +36,7 @@ from ferrule.built import (
     BuiltProject,
     BuiltProtection,
     BuiltRail,
+    BuiltStripTerminal,
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
@@ -291,7 +292,56 @@ def built_project(model: Model) -> BuiltProject:
         cables=built_cables(project.cables),
         strips=drawing.strips(),
     )
+    built = replace(built, wires=[*built.wires, *_bars(built)])
     return replace(built, wires=drawn_on(built))
+
+
+def _bars(built: BuiltProject) -> list[BuiltWire]:
+    """Return the jumper bars of each bank of *built*, as wires of the kind "bar" (decisions #198).
+
+    A bar joins two terminals of a bank that wires end at and that stand
+    next to each other in the strip's order among such terminals, so the
+    bars chain the bank's terminals from the first that a wire uses to the
+    last: TB:1 to TB:2, TB:2 to TB:3. A terminal between them that no wire
+    uses is under the bar too. Where a wire of the build joins the two
+    terminals already, no bar doubles it. A bar has no number and no
+    sheet, the lock holds none, and the wire list leaves it out. Its file
+    and line are the strip's.
+    """
+    ends = {end for wire in built.wires for end in (wire.start, wire.end)}
+    ids = {wire.id for wire in built.wires}
+    joined = {frozenset((wire.start, wire.end)) for wire in built.wires}
+    found: list[BuiltWire] = []
+    for strip in built.strips:
+        banks: dict[str, list[BuiltStripTerminal]] = {}
+        for terminal in strip.terminals:
+            if terminal.bank is not None and f"{strip.tag}:{terminal.marking}" in ends:
+                banks.setdefault(terminal.bank, []).append(terminal)
+        for terminals in banks.values():
+            used = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
+            point = terminals[0].point or ""
+            for start, end in zip(used, used[1:], strict=False):
+                if frozenset((start, end)) in joined:
+                    continue
+                wire_id = f"{start}>{end}"
+                n = 2
+                while wire_id in ids:
+                    wire_id, n = f"{start}>{end}#{n}", n + 1
+                ids.add(wire_id)
+                found.append(
+                    BuiltWire(
+                        number=None,
+                        start=start,
+                        end=end,
+                        kind="bar",
+                        sheet=None,
+                        file=strip.file,
+                        line=strip.line,
+                        point=point,
+                        id=wire_id,
+                    )
+                )
+    return found
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

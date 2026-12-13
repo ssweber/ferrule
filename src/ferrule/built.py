@@ -86,9 +86,15 @@ class BuiltWire:
     An end is a pin, a rail's name, a terminal such as TB4:9, or a cable core
     such as CBL3:BN. When no terminal is left for the wire, the end is the
     strip, such as TB4, or the bank, such as TB2:P.
-    `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for, and
+    `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for,
     `"jumper"` for a wire that a device's options add, such as the
-    single-phase jumper. `point` is the id of the point whose name the wire
+    single-phase jumper, and `"bar"` for a jumper bar between two
+    terminals of a bank. The build derives the bars from the terminals
+    that the wires use: they chain the terminals of each bank that wires
+    end at, in the strip's order, as TB:1 to TB:2 and TB:2 to TB:3. A bar
+    has no number, no sheet and no lock entry, the wire list leaves it out,
+    and its file and line are the strip's (decisions #198). The bars come
+    after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
     name. `file` and `line` point at the row, the `ret=` or the declaration
     that asks for the wire. When rows or `ret=` points ask for it, they
@@ -134,7 +140,7 @@ class BuiltWire:
     number: str | None
     start: str
     end: str
-    kind: Literal["wire", "jumper"]
+    kind: Literal["wire", "jumper", "bar"]
     sheet: int | None
     file: str
     line: int

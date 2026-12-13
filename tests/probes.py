@@ -152,19 +152,21 @@ SHOWN = {
         ),
         ["TB-4 / N1"],
     ),
+    # The build lands R1 on TB-4 and R2 on TB-5. The bar TB-4 to TB-5 is the trunk, so the rail
+    # names TB-4, the first terminal, and R2's line draws TB-5 on it (decisions #198).
     "screws, two loads return to a bank": (
         panel(f"{_BANK}\n{_R1}\n{_R2}", _BANK_RET),
-        ["TB / N1", "TB-4", "TB-5"],
+        ["TB-4 / N1", "TB-5"],
     ),
-    # The build lands R1 on TB-1 and the nested block's R2 on TB-2, so the rail names the tag
-    # alone, and each line draws its own terminal.
+    # The build lands R1 on TB-1 and the nested block's R2 on TB-2. The bar TB-1 to TB-2 is the
+    # trunk, so the rail names TB-1, and the nested block's line draws TB-2 (decisions #198).
     "screws, a nested block from a bank": (
         panel(
             f"{_BANK}\n{_R1}\n{_R2}",
             "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n    load(R1)\n"
             "    with power(TB.P, ret=N2):\n        load(R2)",
         ),
-        ["TB / P", "TB-1", "TB-2"],
+        ["TB-1 / P", "TB-2"],
     ),
     # The nested block's line comes from the rail P, and the build lands R2 on TB-1. The feed
     # prints TB-1 once, and R2's line prints it again.

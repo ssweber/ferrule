@@ -436,7 +436,11 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
 
     Each sheet counts as a page too. A page is held by `leg_faults()` with
     its sheet, and by `count_faults()` with the other pages of its sheet.
+    A bar of a bank is left out: where no line joins two terminals, the
+    names of their point do, so its links are not asked for. The nets
+    check holds each bar whole (decisions #198).
     """
+    bars = {wire.id for wire in built.wires if wire.kind == "bar"}
     pages = package(built).pages
     out: list[tuple[str, str]] = []
     for sheet in ladders(built):
@@ -450,7 +454,7 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
                 if link
                 for w in link.wires
             }
-            for wire in sorted(stamped):
+            for wire in sorted(stamped - bars):
                 off = _off_its_links(found, wire)
                 if found is whole:
                     caught = bool(leg_faults(off, built))
@@ -1169,48 +1173,6 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 # ── Sheets from a bank that is full or fed by nothing ─────────────────
 
 
-def _bank_start_name(built: BuiltProject, hole: Hole) -> bool:
-    """Say whether *hole* is the start of a block of its sheet from a bank.
-
-    It is the known gap of the check, which asks for no start of such a
-    block (see the strict xfail
-    `test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none`).
-    The start is the first terminal that the build picks for the block,
-    or, when the block's first row takes no terminal, a name of the
-    bank's point that prints no terminal, on the left of the block and
-    not on a return. The job that records the joins between bank
-    terminals removes the gap.
-    """
-    sheet, found, glyph = hole
-    strips = {strip.tag for strip in built.strips}
-    firsts = [
-        line[0]
-        for block in sheet.blocks
-        for source in block.sources
-        for ref in _refs(source)
-        if ref.device in strips
-        for line in ref.pins[:1]
-        if line
-    ]
-    ports = [
-        port
-        for at in cells_of(glyph)
-        for port in (found.cells[at].w, found.cells[at].e)
-        if port is not None
-    ]
-    if glyph.kind == "source":
-        return any(port.pin in {first.pin for first in firsts} for port in ports)
-    tag, slash, _ = glyph.text.partition(" / ")
-    return (
-        glyph.kind == "rail"
-        and found.tracks[glyph.track].kind == "head"
-        and bool(slash)
-        and tag in strips
-        and bool(ports)
-        and {port.point for port in ports} <= {first.point for first in firsts}
-    )
-
-
 def _bank_checked(text: str) -> tuple[BuiltProject, list[Hole]]:
     """Check each ladder sheet of *text* as `_bank_clean()` does, and return what `holes()` finds.
 
@@ -1241,18 +1203,10 @@ def _bank_clean(text: str) -> BuiltProject:
     return built
 
 
-def _bank_clean_but_the_gap(text: str) -> None:
-    """Assert `_bank_clean()` of *text*, but let the check miss the start of a block from a bank."""
-    built, found = _bank_checked(text)
-    assert [_hole_text(hole) for hole in found if not _bank_start_name(built, hole)] == []
-
-
-def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_an_or_shares_the_first_terminal() -> (
-    None
-):
-    # The third block's first row takes no terminal, so it starts at the name TB / P and then
-    # TB-9, and the Or of the fourth block takes TB-9 too. The check misses the name, which is
-    # the known gap of the strict xfail above, and nothing else.
+def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
+    # The third block's first row takes no terminal, so it starts at a name of the bank and then
+    # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
+    # so the check reports it taken away (decisions #198).
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with power(TB.P):\n"
@@ -1288,15 +1242,13 @@ def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_an_or_shares_the_firs
         "    with wire(Or(And(LS34, LS35), And(LS36, LS37), And(LS38, LS39), And(LS40, LS41))): load(R20)\n"
         "    sense(PLC1.x[4])\n"
     )
-    built, found = _bank_checked(text)
-    assert [_hole_text(hole) for hole in found] == ["sheet 2: rail TB / P at track 34"]
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)
 
 
-def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_a_block_starts_at_a_terminal() -> None:
+def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() -> None:
     # The first block starts at the terminal TB-5 that the build picks for it, and its nested
-    # blocks hang on that line. The check asks for no start of a block from a bank, so it misses
-    # TB-5 taken away, which is the known gap of the strict xfail above, and nothing else.
+    # blocks hang on that line. The bars of the bank ask for TB-5, so the check reports it taken
+    # away (decisions #198).
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
@@ -1312,9 +1264,7 @@ def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_a_block_starts_at_a_t
         "with power(TB.P, ret=N1):\n"
         "    with wire(PLC1.y[4]): load(R23)\n"
     )
-    built, found = _bank_checked(text)
-    assert [hole[2].kind for hole in found] == ["source"]
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)
 
 
 def _bank_pins(found: Grid) -> list[tuple[str, Glyph]]:
@@ -1416,9 +1366,9 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
 )
 def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str) -> None:
     # Each row takes a terminal of the bank, which hangs on the block's trunk. Cut off from the
-    # trunk, a terminal still holds the wires that leave it, so only the block's start says
-    # that the line into it is missing (decisions #196). A nested block's line goes on from
-    # its parent's, so its terminals hang on the same trunk.
+    # trunk, a terminal still holds the wires that leave it, so the bar from the terminal above
+    # says that the line into it is missing (decisions #198). A nested block's line goes on
+    # from its parent's, so its terminals hang on the same trunk.
     built = _bank_clean(probes.bank_sheet(blocks))
     (sheet,) = ladders(built)
     found = grid(built, sheet)
@@ -1434,7 +1384,9 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
         cells[track, column - 1] = replace(trunk, sides=trunk.sides.replace("E", ""))
         cells[track, column] = replace(screw, sides=screw.sides.replace("W", ""))
         faults = check(replace(found, cells=cells), built, sheet)
-        assert f"the line into {pin}" in [fault.text for fault in faults], faults
+        # The bar from the terminal above is not drawn (decisions #198).
+        bar = {"TB:2": "TB:1>TB:2", "TB:3": "TB:2>TB:3"}[pin]
+        assert bar in [fault.text for fault in faults], faults
 
 
 def test_a_picked_terminal_may_hang_on_the_line_of_another_block_from_its_bank() -> None:
@@ -1478,21 +1430,13 @@ def test_the_terminals_of_a_block_from_a_full_bank_hang_on_the_bank() -> None:
     assert "strip-too-small" in {f.code for f in built.findings}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "The check does not ask for the first terminal of a block, so it misses the name that "
-        "the block starts at when its first row takes no terminal. Telling that case from the "
-        "one where the terminal is the start needs compose's choice; main has the same gap."
-    ),
-    raises=AssertionError,
-)
 def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none() -> None:
     # The second block's first row brings its line through the PLC's common, which the first
     # block wires, so it takes no terminal and the block starts at a name of the bank's point.
     # The terminal that the build picks for its second row is the block's first one, and it
-    # hangs on that name, so the check should report the name taken away (decisions #196). The
-    # third block starts at the same terminal, which it may, and that should not let it off.
+    # hangs on that name. The bar from TB-1 asks for the name, so the check reports it taken
+    # away (decisions #198). The third block starts at the same terminal, which it may, and
+    # that does not let it off.
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with wire(PLC1.y[1]): load(R1)\n"
@@ -1571,4 +1515,4 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
     )
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)

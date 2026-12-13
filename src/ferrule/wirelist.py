@@ -19,7 +19,8 @@ def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
     from declarations come last. A row holds the wire number, its two ends,
     the number of the sheet of the row that asks for it, and that row's
     `file:line`. A wire that `ret=` adds has its row's sheet and the line
-    that writes `ret=`. A wire from a declaration has no sheet.
+    that writes `ret=`. A wire from a declaration has no sheet. The jumper
+    bars of the banks are parts, not wires, so the list leaves them out.
     """
     return [
         (
@@ -30,6 +31,7 @@ def wire_list(built: BuiltProject) -> list[tuple[str, str, str, str, str]]:
             f"{Path(wire.file).name}:{wire.line}",
         )
         for wire in built.wires
+        if wire.kind != "bar"
     ]
 
 
