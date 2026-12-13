@@ -10,11 +10,14 @@ holds:
 
 - A wire: the lines meet in the middle of the cell. Three lines that meet
   have a dot.
-- A hop: the line along the row arcs over the line across it.
+- A crossing: the line along the row arcs over the line across it, or
+  crosses it straight when the style says so (decisions #193).
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
 - A name or an arrow: the lines end where the name's line ends, in the
-  middle of the cell.
+  middle of the cell. A name with no arrow or terminal draws no ink
+  there (`Pin.bare`), so the one line into it ends free and stops short
+  of it by `Style.free_end`.
 
 The cell of a glyph's first line also holds the glyph's symbol. So the
 lines of a page reach the edge of a cell only at the middle of an open
@@ -49,7 +52,7 @@ and "on" to the parts that are on.
 
 from __future__ import annotations
 
-from ferrule.built import BuiltProject, BuiltWire
+from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Side, cells_of, groups
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
 from ferrule.grid.owners import Owners, owners
@@ -63,7 +66,7 @@ Owner = tuple[str, str] | None
 def draw(placed: Placed, built: BuiltProject) -> Scene:
     """Return the scene of *placed*, with each line, text and mark in the group of what it draws."""
     grid = placed.grid
-    owned = owners(grid, built)
+    owned = owners(grid)
     pieces: list[tuple[Owner, Item]] = []
     for (track, column), found in sorted(grid.cells.items()):
         data: tuple[tuple[str, str], ...] = (("cell", f"{track},{column}"),)
@@ -74,7 +77,7 @@ def draw(placed: Placed, built: BuiltProject) -> Scene:
         for owner, shapes in _owned(placed, owned, track, column):
             if shapes:
                 pieces.append((owner, Group(("cell", found.token), tuple(shapes), data)))
-    stubs = _stub_owners(grid, built)
+    stubs = _stub_owners(grid)
     for put in placed.puts:
         if put.texts or put.shapes:
             entry = placed.entries[put.entry]
@@ -96,7 +99,7 @@ def _owned(
         point = owned.points.get((track, column, key))
         return None if point is None else ("point", point)
 
-    if found.token == "hop":
+    if found.token == "crossing":
         across, along = _hop(placed, track, column)
         return [(of("NS"), across), (of("EW"), along)]
     if found.glyph is None:
@@ -168,19 +171,12 @@ def _point(grid: Grid, owned: Owners, track: int, column: int) -> str | None:
     return next((owned.points[net] for net in nets if net in owned.points), None)
 
 
-def _stub_owners(grid: Grid, built: BuiltProject) -> dict[int, Owner]:
+def _stub_owners(grid: Grid) -> dict[int, Owner]:
     """Return what each stub of *grid* sits in: the wire to one of its pins, or its point."""
     found: dict[int, Owner] = {}
-    on: dict[str | None, list[BuiltWire]] = {}
-    for wire in built.wires if grid.stubs else ():
-        on.setdefault(wire.point, []).append(wire)
     for index, stub in enumerate(grid.stubs):
-        pins = {port.pin for port in stub.pins if port.pin}
-        wires = sorted(
-            w.id for w in on.get(stub.to.point, ()) if pins & set(w.drawn or (w.start, w.end))
-        )
-        if wires:
-            found[index] = ("wire", wires[0])
+        if stub.wire is not None:
+            found[index] = ("wire", stub.wire)
         elif stub.to.point is not None:
             found[index] = ("point", stub.to.point)
     return found
@@ -248,7 +244,7 @@ def _part_key(
 def cell(placed: Placed, track: int, column: int) -> list[Shape]:
     """Return the shapes of the cell at (*track*, *column*)."""
     found = placed.grid.cells[track, column]
-    if found.token == "hop":
+    if found.token == "crossing":
         across, along = _hop(placed, track, column)
         return across + along
     if found.glyph is None:
@@ -272,8 +268,17 @@ def _leads(placed: Placed, track: int, column: int) -> list[tuple[Side, list[Sha
             continue
         name = "in" if glyph.kind in NAME_KINDS or side != "E" else "out"
         pin = sym.pin(name, line)
-        if pin is not None:
-            leads.append((side, _line(placed.side(track, column, side), (pin.x, pin.y))))
+        if pin is None:
+            continue
+        start, end = placed.side(track, column, side), (pin.x, pin.y)
+        lead: list[Shape] = []
+        if start != end:
+            drawn = Line(*start, *end, "line")
+            if pin.bare and len(found.sides) == 1:
+                # The one line into a pin with no ink ends free, and stops short of it.
+                drawn = drawn.stopped(placed.style.free_end)
+            lead.append(drawn)
+        leads.append((side, lead))
     return leads
 
 
@@ -294,13 +299,19 @@ def _wire(placed: Placed, track: int, column: int, found: Cell) -> list[Shape]:
 
 
 def _hop(placed: Placed, track: int, column: int) -> tuple[list[Shape], list[Shape]]:
-    """Return a hop: the line across the row, which runs straight, and the line along the row, which arcs over it."""
+    """Return a crossing: the line across the row, which runs straight, and the line along the row.
+
+    The line along the row arcs over the other when the style's crossing
+    is "hop", and runs straight when it is "plain" (decisions #193).
+    """
     st = placed.style
     x, y = placed.middle(track, column)
     north, south = placed.side(track, column, "N"), placed.side(track, column, "S")
     west, east = placed.side(track, column, "W"), placed.side(track, column, "E")
     across: list[Shape] = [Line(*north, *south, "line")]
     along: list[Shape] = []
+    if st.crossing == "plain":
+        return across, [Line(*west, *east, "line")]
     if placed.upright:
         along += _line(west, (x, y - st.hop))
         along.append(Arc(x, y, st.hop, 270, 450, "line"))

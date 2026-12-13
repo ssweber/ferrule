@@ -11,6 +11,9 @@ The grid must draw the same in both.
 In each drawing of `RINGS`, a block starts at a terminal that stands right of the block's own
 line, in its row or in a row that the block feeds through another block. The build reports
 errors in each. The grid must still compose and check clean.
+
+Each drawing of `OVERLAPS` draws one level step with two lines. Each step is one link, which
+carries each wire once, so each checks clean.
 """
 
 SHORTS = {
@@ -162,7 +165,233 @@ with Sheet("S"):
                 load(MTR2)
                 load(MTR3)
 """,
+    # LS3:2>LS8:1 runs through the names X2 to LS8:1, the first pin of the Or's first branch.
+    # Its way went from X2 to X4 on one run and on to LS8:1 on another. The two runs share the
+    # line into the split, so the wire stood on that line as on a spur, with three legs at the
+    # split. Hypothesis seed 177316195191229221435684803104269212595.
+    "a wire from a name in a branch of an Or to the first pin of the branch above it": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R6 = ControlRelay("R6").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS6) as X4: load(R6)
+    with power(X1, ret=N1):
+        with wire(R1.contact) as Z1: ...
+        load(R3)
+    with power(X1, ret=N1):
+        with wire(LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))):
+            with wire(Or(And(LS8, LS9), X2)) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R7)
+""",
+    "a Return pin through a terminal to the ret= of another block, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
+with Sheet("S"):
+    with power(P):
+        load(R1)
+    with power(P, ret=N1):
+        load(R2)
+    R1.pin(Return, And(TB[1], N1))
+""",
+    "a terminal on one Return line that the name of another lists, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R8 = ControlRelay("R8").unused("contact")
+    TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
+with Sheet("S"):
+    with power(P, ret=N1):
+        load(R1)
+        with wire(Or(LS1, LS2)): load(R2)
+        load(R3)
+    with power(P):
+        load(R5)
+    with power(P):
+        load(R8)
+    R3.pin(Return, And(LS1, N1))
+    R5.pin(Return, And(LS2, TB[1], N1))
+    R8.pin(Return, And(LS3, LS2, N1))
+""",
 }
+
+
+# Two lines of the pen draw one level step in each drawing of `OVERLAPS`. When the stamps
+# were put on lines, a wire stood on both, so it stood on a spur with three legs where they
+# parted. A step is now one link, set once (decisions-history #192). A review found them by
+# rewriting the drawing of `FOUND` that Hypothesis gave
+# (seed 177316195191229221435684803104269212595).
+OVERLAPS = {
+    "an And of a name over an Or of an Or, an And and a name, into a block of an Or": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R6 = ControlRelay("R6").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS6) as X4: load(R6)
+    with power(X1, ret=N1):
+        with wire(R1.contact) as Z1: ...
+        load(R3)
+    with power(X1, ret=N1):
+        with wire(LS2, And(X1, Or(Or(X3, LS9, X3), And(X1, X4, X4), X2))):
+            with wire(And(Or(X3, X4, X3), LS4)) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R7)
+""",
+    "an And of a name over an Or of an Or, a name and an Or, into a block of a name": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R6 = ControlRelay("R6").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS6) as X4: load(R6)
+    with power(X1, ret=N1):
+        with wire(R1.contact) as Z1: ...
+        load(R3)
+    with power(X1, ret=N1):
+        with wire(LS2, And(X1, Or(Or(X3, LS8, X2), X4, Or(LS4, X1)), X2)):
+            with wire(X3) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R7)
+""",
+    "an And of a name over an Or of an Or of one name twice, into a block of one switch": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    R4 = ControlRelay("R4").unused("contact")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").unused("contact")
+    LS6 = LimitSwitch("LS6")
+    R6 = ControlRelay("R6").unused("contact")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+    LS9 = LimitSwitch("LS9")
+    R7 = ControlRelay("R7").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R1)
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R4)
+    with power(P, ret=N1):
+        with wire(LS5) as X3: load(R5)
+    with power(P, ret=N1):
+        with wire(LS6) as X4: load(R6)
+    with power(X1, ret=N1):
+        with wire(R1.contact) as Z1: ...
+        load(R3)
+    with power(X1, ret=N1):
+        with wire(LS2, And(X2, Or(Or(X3, X3), X4, X2))):
+            with wire(LS9) as Z2: ...
+    with power(Z1, ret=N1): load(R2)
+    with power(Z2, ret=N1): load(R7)
+""",
+}
+
 
 _HEAD = """\
 from ferrule import *
@@ -240,3 +469,46 @@ RINGS = {
     "two blocks, each from a terminal of the other's row": _RING + _from(1, 1, 2) + _from(2, 2, 1),
     "three blocks in a ring": _RING + _from(1, 1, 2) + _from(2, 2, 3) + _from(3, 3, 1),
 }
+
+
+def _rewrite(a: str, b: str) -> str:
+    """Return the drawing of `FOUND` whose rows H1 and m3 rewrote, with *a* and *b* for its wires."""
+    base = FOUND["a wire from a name in a branch of an Or to the first pin of the branch above it"]
+    first, second = "LS2, Or(X2, And(Or(X1, LS4, X3), Or(X4, LS7)))", "Or(And(LS8, LS9), X2)"
+    assert first in base and second in base
+    return base.replace(first, a).replace(second, b)
+
+
+REWRITES = {
+    "H1 rewritten, 2": _rewrite(
+        "LS2, Or(Or(Or(X3, X2), X1), Or(And(LS4, X1), Or(X1, LS7, X2), Or(X1, X4)))",
+        "Or(LS9, And(X1, X1))",
+    ),
+    "H1 rewritten, 26": _rewrite(
+        "LS2, And(X1, Or(Or(X3, X2, X2), Or(X2, X1), Or(LS9, X2)))", "LS8"
+    ),
+    "H1 rewritten, 27": _rewrite(
+        "LS2, Or(Or(X4, Or(X1, X2, X3), Or(LS4, LS7, X2)), And(And(X4, X2, X2), Or(X4, X2, X3)))",
+        "Or(Or(X4, X3), X3, And(X2, X2, X4))",
+    ),
+    "H1 rewritten, 55": _rewrite(
+        "LS2, And(Or(And(X2, X4), Or(LS4, X4), Or(X4, LS9, X2)), X4)", "X4"
+    ),
+}
+"""Rewrites of the rows of H1 and m3, where a search that kept one way to each place took a
+longer way than the shortest. The number is the seed of the review's rewrite."""
+
+
+ORACLE = {
+    # The second sheet draws V1 of PLC1, which several rows share, for the wire from TB2-1
+    # only. A check that let any shared pin pass another wire missed a stamp taken away here.
+    "a pin of a PLC that two sheets share, with a terminal into it": 'from ferrule import *\nfrom ferrule.hardware.generic import *\nfrom ferrule.hardware.automationdirect import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nPE = Rail("PE", earth=True)\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 8), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").pin(Earth, PE)\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[1]): load(R1)\nwith Sheet("T"):\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[2]): load(R2)\n        with wire(TB2[1], PLC1.y[3]): load(R3)\n',
+    # Page 2.1 draws TB-11 and V2 of PLC1, and the wire between them runs from TB-11 to the
+    # arrow of the cut: V2 takes it on page 2.2. The page draws V2 for another wire.
+    "a wire from a terminal to a shared pin of a PLC on the next page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\n    R4 = ControlRelay("R4").unused("contact")\n    R5 = ControlRelay("R5").unused("contact")\n    R6 = ControlRelay("R6").unused("contact")\n    R7 = ControlRelay("R7").unused("contact")\n    R8 = ControlRelay("R8").unused("contact")\n    R9 = ControlRelay("R9").unused("contact")\n    R10 = ControlRelay("R10").unused("contact")\n    R11 = ControlRelay("R11").unused("contact")\n    R12 = ControlRelay("R12").unused("contact")\n    R13 = ControlRelay("R13").unused("contact")\n    R14 = ControlRelay("R14").unused("contact")\n    R15 = ControlRelay("R15").unused("contact")\n    R16 = ControlRelay("R16").unused("contact")\n    R17 = ControlRelay("R17").unused("contact")\n    R18 = ControlRelay("R18").unused("contact")\n    R19 = ControlRelay("R19").unused("contact")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n    LS4 = LimitSwitch("LS4")\n    LS5 = LimitSwitch("LS5")\n    LS6 = LimitSwitch("LS6")\n    LS7 = LimitSwitch("LS7")\n    LS8 = LimitSwitch("LS8")\n    LS9 = LimitSwitch("LS9")\n    LS10 = LimitSwitch("LS10")\n    LS11 = LimitSwitch("LS11")\n    LS12 = LimitSwitch("LS12")\n    LS13 = LimitSwitch("LS13")\n    LS14 = LimitSwitch("LS14")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(TB2[1], PLC1.y[1]): load(R1)\n        with wire(TB2[2], PLC1.y[2]): load(R2)\n        load(R3)\n        with wire(PLC1.y[3]): load(R4)\n        sense(PLC1.x[1])\n        with wire(LS1): load(R5)\n        with power(TB.P):\n            with wire(LS2): load(R6)\n        with wire(LS3): load(R7)\n        with wire(Or(And(LS4, LS5), LS6, And(LS7, LS8))): load(R8)\n        with wire(LS9): load(R9)\n        with power(TB.P, ret=N2):\n            with wire(Or(LS10, LS11, LS12)): load(R10)\n            feed(TB2[3])\n        with power(TB.P):\n            with wire(TB2[4], PLC1.y[4]): load(R11)\n            with power(TB.P):\n                with wire(LS13): load(R12)\n                load(R13)\n            with wire(TB2[5], PLC1.y[5]): load(R14)\n        with power(TB.P, ret=N2):\n            with wire(PLC1.y[6]): load(R15)\n            with power(TB.P):\n                with wire(LS14): load(R16)\n                load(R17)\n        load(R18)\n        load(R19)\n',
+    # Page 2.1 starts each return to N1 at a name that the cut added. Taking one of those
+    # wires off the page's links leaves a run that still checks on the page alone; only the
+    # count of its links over both pages finds it (`count_faults`).
+    "twenty-one loads from a bank, cut onto a second page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\n    R4 = ControlRelay("R4").unused("contact")\n    R5 = ControlRelay("R5").unused("contact")\n    R6 = ControlRelay("R6").unused("contact")\n    R7 = ControlRelay("R7").unused("contact")\n    R8 = ControlRelay("R8").unused("contact")\n    R9 = ControlRelay("R9").unused("contact")\n    R10 = ControlRelay("R10").unused("contact")\n    R11 = ControlRelay("R11").unused("contact")\n    R12 = ControlRelay("R12").unused("contact")\n    R13 = ControlRelay("R13").unused("contact")\n    R14 = ControlRelay("R14").unused("contact")\n    R15 = ControlRelay("R15").unused("contact")\n    R16 = ControlRelay("R16").unused("contact")\n    R17 = ControlRelay("R17").unused("contact")\n    R18 = ControlRelay("R18").unused("contact")\n    R19 = ControlRelay("R19").unused("contact")\n    R20 = ControlRelay("R20").unused("contact")\n    R21 = ControlRelay("R21").unused("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n        load(R5)\n        load(R6)\n        load(R7)\n        load(R8)\n        load(R9)\n        load(R10)\n        load(R11)\n        load(R12)\n        load(R13)\n        load(R14)\n        load(R15)\n        load(R16)\n        load(R17)\n        load(R18)\n        load(R19)\n        load(R20)\n        load(R21)\n',
+}
+"""Drawings that the checks of the stamps (`tests/stamps.py`) got wrong, found by review."""

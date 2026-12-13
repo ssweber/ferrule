@@ -69,6 +69,7 @@ from ferrule.scene import (
     Rect,
     Shape,
     Text,
+    inked,
 )
 from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes, Texts
 
@@ -117,6 +118,13 @@ class Pin:
     "return" is on the bottom of a sensor too. The stub to the name of the
     device's return leaves it (decisions #175). On an upright path, "in" is
     on the top, "out" on the bottom, and "earth" and "return" on the right.
+
+    `bare` is True when the symbol draws no ink at the pin, as a name
+    without an arrow or a terminal. The Symbol that holds the pin works it
+    out once, when it is built, from its shapes and the leads of its stubs
+    (`ferrule.scene.inked`), so no maker of a symbol states it. A line
+    that ends there alone ends free, and stops short of the pin
+    (`Style.free_end`).
     """
 
     name: PinName
@@ -124,6 +132,7 @@ class Pin:
     x: float
     y: float
     side: Side
+    bare: bool = False
 
 
 @dataclass(frozen=True)
@@ -250,6 +259,11 @@ class Symbol:
     is the same for pin "return". The shapes include neither. `names` says
     where the symbol prints its pins' names. `upright` is True on an
     upright path.
+
+    Each pin's `bare` is worked out here, from whether a shape or the
+    lead of a stub puts ink at the pin, whatever the maker of the symbol
+    wrote. So a symbol that is moved or turned upright says it again for
+    the new places.
     """
 
     shapes: tuple[Shape, ...]
@@ -261,6 +275,12 @@ class Symbol:
     ret: Stub | None = None
     names: Names = "outside"
     upright: bool = False
+
+    def __post_init__(self) -> None:
+        leads = [stub.lead for stub in (self.earth, self.ret) if stub is not None]
+        ink = (*self.shapes, *leads)
+        pins = tuple(replace(p, bare=not inked(ink, p.x, p.y)) for p in self.pins)
+        object.__setattr__(self, "pins", pins)
 
     def pin(self, name: PinName, line: int) -> Pin | None:
         """Return pin *name* of line *line*, or None if the symbol has no such pin."""
@@ -485,13 +505,27 @@ def _stub_end(pin: Pin, style: Style) -> tuple[float, float]:
 
 
 def stub_mark(pin: Pin, style: Style = STYLE) -> list[Shape]:
-    """Return the stub that leaves *pin*, and the earth mark at its end when the pin is "earth"."""
+    """Return the stub that leaves *pin*, and the earth mark at its end when the pin is "earth".
+
+    The stub of any other pin ends free, at the name of a return, and stops
+    short of its end (`Style.free_end`).
+    """
     dx, dy = _WAY[pin.side]
     ex, ey = _stub_end(pin, style)
-    shapes: list[Shape] = [Line(pin.x, pin.y, ex, ey, "line")]
-    if pin.name == "earth":
-        shapes += earth_mark(ex, ey, style, dx, dy)
-    return shapes
+    mark = earth_mark(ex, ey, style, dx, dy) if pin.name == "earth" else []
+    return end_stub(Line(pin.x, pin.y, ex, ey, "line"), mark, style)
+
+
+def end_stub(stub: Line, mark: Sequence[Shape], style: Style = STYLE) -> list[Shape]:
+    """Return *stub* and the *mark* at its far end, (x2, y2).
+
+    The far end is bare when the mark puts no ink there, as at the name
+    of a return, and then the stub ends free and stops short of it
+    (`Style.free_end`), as a line into a bare pin does.
+    """
+    if inked(mark, stub.x2, stub.y2):
+        return [stub, *mark]
+    return [stub.stopped(style.free_end), *mark]
 
 
 def _stub_slots(pin: Pin, style: Style) -> tuple[Slot, Slot]:
@@ -1394,6 +1428,8 @@ def _windings(ys: list[float], w: float, style: Style) -> list[Shape]:
         Line(core, top, core, bottom),
         Line(core + k.core_width, top, core + k.core_width, bottom),
     ]
+    # A lead from the secondary winding to each pin "out", as from each pin "in" to the primary.
+    shapes += [Line(wind + k.winding_gap, y, w, y) for y in ys]
     return shapes
 
 
@@ -1411,6 +1447,8 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
     junction = (k.junction_inset, cy)
     shapes: list[Shape] = [Circle(*junction, k.junction_radius, fill=True)]
     for y in ys:
+        # A lead from each pin "in" to the junction, and from the junction to each pin "out".
+        shapes.append(Line(0, y, *junction))
         shapes.append(Polyline((junction, (w - k.junction_inset, y), (w, y)), "symbol"))
     return shapes
 

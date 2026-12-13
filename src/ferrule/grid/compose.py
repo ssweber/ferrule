@@ -28,6 +28,12 @@ the next function. Whatever needs the whole page waits until every row is
 composed: the column where the rows end, how far down each right rail
 runs, and the earth and return stubs.
 
+Each line sets the links of the cells that it runs over (`Grid.link`),
+and a link set twice is set once. Once every link is set, the composer
+says which wires of the build run along each link: each wire takes the
+shortest way along the links of its point from one of its ends to the
+other (`ferrule.grid.stamp`). No later step works them out again.
+
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
 
@@ -104,6 +110,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
+from ferrule.grid.stamp import stamp
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltPartRef
@@ -298,6 +305,10 @@ class _Composer:
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
+        # The name of each point that is a rail, by the point's id (`_whole`).
+        self.rail_names = {
+            p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None
+        }
         self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
         self.rails: dict[str, str] = {}
         for point in built.points:
@@ -396,18 +407,20 @@ class _Composer:
         land, depth = self._ends(end)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
+        cells, runs = stamp(self.built, done.cells, lambda index: self.glyphs[index].text)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
             label=str(self.sheet.number),
             title=self.sheet.title or "",
             tracks=tracks,
             columns=len(done.numbers),
-            cells=done.cells,
+            cells=cells,
             glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
             end=done.column(end),
             stubs=stubs,
             problems=done.problems,
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
+            runs=runs,
         )
         return self._spanned(found)
 
@@ -544,7 +557,9 @@ class _Composer:
                 continue
             for place in found.boxes if found.kind == "group" else (found,):
                 if place.outs and all(point in inherited for point in place.outs):
-                    lines += [inherited[point] for point in place.outs]
+                    # The line on the point goes on for the block.
+                    for point in place.outs:
+                        lines.append(inherited[point])
                     continue
                 taps = self._taps(place)
                 if taps is not None:
@@ -997,12 +1012,14 @@ class _Composer:
                 # One branch ends on the point. Its line goes on, and no line joins it here.
                 left.append(replace(joined[0], lane=lane, keep=False))
             else:
+                top_track = min(out.track for out in joined)
+                # Each branch runs up the lane to the topmost. A step that two branches run
+                # up is one link.
                 for out in joined:
                     self.pen.level(out.track, out.column, lane, point)
-                tracks = [out.track for out in joined]
-                self.pen.upright(lane, min(tracks), max(tracks), point)
+                    self.pen.upright(lane, out.track, top_track, point)
                 given = frozenset(pin for out in joined for pin in out.pins)
-                left.append(_At(point, min(tracks), lane, lane, pins=given))
+                left.append(_At(point, top_track, lane, lane, pins=given))
         return left, self._symbol_column(base + n)
 
     def _part(
@@ -1040,7 +1057,7 @@ class _Composer:
             number = self._number(first.point) if fed and first else None
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
-            if fed and at is not None:
+            if fed and at is not None and first is not None:
                 self._join(at, top + i, column)
             names.append(
                 (_pin_name(first.pin) if first else None, _pin_name(last.pin) if last else None)
@@ -1083,10 +1100,9 @@ class _Composer:
     ) -> frozenset[str]:
         """Put the name that the lines of points *on* start at, as one glyph.
 
-        Return the screws that the name gives. The cell of line 0 is
-        (*track*, *column*). The other lines stand below it, or right of
-        it when *across* is True. *body* holds what hangs on the rail of a
-        supply output.
+        Return the screws that the name gives. The cell of line 0 is (*track*, *column*). The other
+        lines stand below it, or right of it when *across* is True. *body*
+        holds what hangs on the rail of a supply output.
         """
         given: frozenset[str] = frozenset()
         match source:
@@ -1119,7 +1135,10 @@ class _Composer:
             token = "arrow" if kind == "arrow" else "name"
             number = self._number(point) if kind != "rail" else None
             self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
-        self.glyphs.append(Glyph(kind, None, track, column, len(points), text, across=across))
+        wire = self._whole(names, points[0]) if len(points) == 1 else None
+        self.glyphs.append(
+            Glyph(kind, None, track, column, len(points), text, across=across, wire=wire)
+        )
         return given
 
     def _put_name(
@@ -1134,7 +1153,25 @@ class _Composer:
         """Put a name of one line that stands for *point*, and for each of *names*."""
         cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
-        self.glyphs.append(Glyph(kind, None, track, column, 1, text))
+        wire = self._whole(names, point)
+        self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
+
+    def _whole(self, names: tuple[str, ...], point: str | None) -> str | None:
+        """Return the id of the wire that a name draws by itself, or None.
+
+        The name draws a wire when it lists both of its ends. The name of
+        a rail lists the rail too. The smallest such id counts.
+        """
+        listed = set(names)
+        rail = self.rail_names.get(point) if point is not None else None
+        if rail is not None:
+            listed.add(rail)
+        wires = sorted(
+            wire.id
+            for wire in self.built.wires
+            if len(ends := set(wire.drawn or (wire.start, wire.end))) == 2 and ends <= listed
+        )
+        return wires[0] if wires else None
 
     def _drop(self, at: _At | None, track: int) -> _At | None:
         """Bring the line at *at* to *track* along its lane, and return where it is then."""
@@ -1149,7 +1186,7 @@ class _Composer:
     def _join(self, at: _At, track: int, column: int) -> None:
         """Draw the line from *at* to the W side of the cell at (*track*, *column*)."""
         found = self._drop(at, track)
-        if found is not None:
+        if found is not None and found.point is not None:
             self.pen.level(track, found.column, column, found.point)
 
     # ── The end column and the right rails ─────────────────────────────
@@ -1166,10 +1203,12 @@ class _Composer:
         runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
         land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
+        rails: set[_Ret] = set()
         for ret, text in self.rets:
             names = tuple(sorted(ret.names))
             self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
-        for waiting in self.pending:
+            rails.add(ret)
+        for waiting in sorted(self.pending, key=lambda waiting: waiting.track):
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
                 continue
@@ -1194,7 +1233,7 @@ class _Composer:
                         self.pen.upright(beside, first, track, at.point)
                     continue
                 contacts = self._contacts(line)
-                if contacts:
+                if contacts and contacts[0].pins and contacts[0].pins[0]:
                     switches[pin.pin] = track
                 for j, contact in enumerate(contacts):
                     # Every contact gets a glyph. A contact that the build left off the
@@ -1207,7 +1246,7 @@ class _Composer:
                         leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
                         pin = replace(into[-1], wire=leaves)
                 if at is not None and at.point is not None:
-                    self._land(pin, at, waiting.ret, land)
+                    self._land(pin, at, waiting.ret, land, waiting.ret in rails)
         return land, deepest + 1
 
     def _contacts(self, line: tuple[BuiltPinAt, ...]) -> tuple[BuiltPartRef, ...]:
@@ -1219,12 +1258,13 @@ class _Composer:
         switched = self.switched.get(line[-1].pin) if len(line) > 1 else None
         return () if switched is None else switched.contacts
 
-    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int) -> None:
+    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool) -> None:
         """Draw the line from *pin*, at *at*, to where the build lands its wire.
 
         *pin* is the Return pin of a load, or the pin that the line leaves
         the last contact of an odd return at. *land* is the column that a
-        line lands in, left of the right rails.
+        line lands in, left of the right rails. *rail* says whether the
+        name of the right rail of *ret* stands on the sheet.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
@@ -1237,7 +1277,7 @@ class _Composer:
         """
         point, track = at.point, at.track
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
-        if ret is not None and _same(point, ret.point):
+        if ret is not None and rail and _same(point, ret.point):
             lane = land + 1 + ret.depth
             if far is None or far in ret.names or self.screws.text(far) is None:
                 self.pen.level(track, at.column, lane, point)
@@ -1307,6 +1347,16 @@ class _Composer:
             if glyph.kind in ("part", "end", "source") and glyph.device is not None:
                 for name in glyph.stubs:
                     first.setdefault((glyph.device, name), i)
+        on: dict[str | None, list[tuple[str, tuple[str, ...]]]] = {}
+        for wire in self.built.wires:
+            on.setdefault(wire.point, []).append((wire.id, wire.drawn or (wire.start, wire.end)))
+
+        def wire(pins: tuple[Port, ...], to: Port) -> str | None:
+            """Return the smallest id of a wire on the point of *to* with an end at a pin of *pins*."""
+            held = {port.pin for port in pins if port.pin}
+            found = sorted(w for w, ends in on.get(to.point, ()) if held & set(ends))
+            return found[0] if found else None
+
         found: list[Stub] = []
         for device in self.built.devices:
             if device.drawn_as == "block":
@@ -1320,7 +1370,7 @@ class _Composer:
                 ports = self._ports(device.tag, entry.pins, device.points, drawn)
                 if ports:
                     to = Port(None, self.rails.get(entry.target.name), (entry.target.name,))
-                    found.append(Stub(earthed, "earth", ports, to))
+                    found.append(Stub(earthed, "earth", ports, to, wire(ports, to)))
             if returned is None:
                 continue
             returns = self._ports(device.tag, device.returns, device.points, drawn)
@@ -1328,7 +1378,7 @@ class _Composer:
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands([p.pin for p in ports if p.pin], None)
                 to = Port(None, point, tuple(screws))
-                found.append(Stub(returned, "return", ports, to))
+                found.append(Stub(returned, "return", ports, to, wire(ports, to)))
         return tuple(found)
 
     def _ports(

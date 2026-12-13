@@ -293,6 +293,56 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
         assert max(max(line.y1, line.y2) for line in drawn) > top
 
 
+def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
+    tmp_path: Path,
+) -> None:
+    import test_shapes as shapes
+
+    # X2 is the point of LS2:2, and X3 the point of LS8:2. LS2:2>R5:A1 leaves LS2 for the name
+    # X2 under it, and it comes back at the name X2 in front of R5. LS8:2>LS2:2 leaves LS8 for
+    # the name X3, which joins X2 at the Or in front of R5.
+    text = shapes._drawing("rails", "an or of names", "only", 1)
+    built = build_text(tmp_path, text, "names.py")[1]
+    scene = ladder_sheet(built, built.sheets[0].number)
+    wires = by_ref(scene, "wire")
+    assert set(wires) == {w.id for w in built.wires}
+    joins = {"LS2:2>R5:A1", "LS8:2>LS2:2"}
+    assert {w.id for w in built.wires if w.drawn} >= joins
+
+    # The line into R5 ends where the coil starts, and it is in the group of LS2:2>R5:A1.
+    def ends(lines: list[Line]) -> set[tuple[float, float]]:
+        return {
+            (round(x, 2), round(y, 2))
+            for line in lines
+            for x, y in ((line.x1, line.y1), (line.x2, line.y2))
+        }
+
+    coil = ends(lines_in(by_ref(scene, "part")["R5.coil"]))
+    assert coil & ends(lines_in(wires["LS2:2>R5:A1"]))
+    # Each wire runs on two rows: from its pin to a name, and from a name to the Or.
+    for wire in joins:
+        assert len({line.y1 for line in lines_in(wires[wire]) if line.y1 == line.y2}) >= 2, wire
+
+
+def test_a_wire_into_an_or_is_not_in_the_group_of_the_lane_above_its_branch(tmp_path: Path) -> None:
+    from pinned_shapes import PINNED
+
+    from ferrule.grid.owners import owners
+    from ferrule.grid.sheet import composed
+
+    # LS8:2>LS3:2 joins the lane of an Or at track 13, below the tee at track 12 where the lane
+    # turns to TB:4. Each branch ran its own upright to the top before, so the stamps put the wire
+    # on the lane above its branch too, and its group took the tee to TB:4.
+    text = PINNED["a wire that the build names at two places, seed 865"]
+    built = build_text(tmp_path, text, "seed.py")[1]
+    (sheet,) = [sheet for sheet in built.sheets if sheet.blocks]
+    found = owners(composed(built, sheet))
+    mine = [node for node, wire in found.cells.items() if wire == "LS8:2>LS3:2"]
+    assert mine
+    assert min(track for track, _, _ in mine) == 13
+    assert found.cells[12, 12, "ESW"] != "LS8:2>LS3:2"
+
+
 def lines_in(group: Group) -> list[Line]:
     """Return the lines of *group*, in the groups of its cells and of its texts too."""
     found = []

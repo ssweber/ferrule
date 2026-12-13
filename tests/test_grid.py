@@ -15,7 +15,9 @@ test-hypothesis` composes many more, and other ones on each run.
 
 from __future__ import annotations
 
+import random
 from collections import Counter
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import get_args
@@ -24,10 +26,11 @@ import probes
 import pytest
 import test_shapes as shapes
 from crossed import HYPOTHESIS
-from grid_shapes import FOUND, ORDERS, RINGS, SHORTS
+from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
+from stamps import count_faults, exact_way, leg_faults, link_faults, links_of
 from test_build import build_text
 
 import ferrule
@@ -45,6 +48,7 @@ from ferrule.built import (
     OddReturn,
     odd_returns,
 )
+from ferrule.grid import compose, stamp
 from ferrule.grid.cells import (
     BACK,
     CUT_KINDS,
@@ -55,10 +59,15 @@ from ferrule.grid.cells import (
     Glyph,
     GlyphKind,
     Grid,
+    Link,
+    Port,
     cells_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.nets import check, nets
+from ferrule.grid.page import package
+from ferrule.grid.pen import Finished, Pen
+from ferrule.grid.sheet import composed
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -145,6 +154,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The parts of a block device on rows that follow each other are one
       span, which draws each of them on a line of its own (decisions
       #190, `span_faults`, `unspanned`).
+    - The legs of the cells carry each wire along a run between its ends
+      (`leg_faults`).
     """
     out: list[str] = []
     strips = _strips(built)
@@ -199,6 +210,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += undrawn([found], built, sheet)
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
+    out += leg_faults(found, built)
+    out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
     asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
     for pin in sorted(set(drawn)):
@@ -231,7 +244,7 @@ def without(found: Grid, index: int) -> Grid:
         cell = cells.get(at)
         if cell is None or back not in cell.sides:
             continue
-        if cell.token == "hop":
+        if cell.token == "crossing":
             cells[at] = replace(cell, token="wire", sides="NS" if back in "EW" else "EW")
             todo.append((at, side))
             continue
@@ -360,6 +373,106 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
     built = ferrule.build(ferrule.record(PUMP))
     assert ladders(built)
     assert problems(built) == []
+
+
+def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
+    # `flaws()` holds every drawing to this.
+    pump = ferrule.build(ferrule.record(PUMP))
+    for built in (tumbler, pump):
+        assert [link_faults(grid(built, sheet)) for sheet in ladders(built)] == [[]] * len(
+            ladders(built)
+        )
+
+
+def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbler):
+    def without(link: Link | None, wire: str) -> Link | None:
+        return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
+
+    for sheet in ladders(tumbler):
+        found = grid(tumbler, sheet)
+        for wire in sorted(w for w, n in found.runs.items() if n):
+            cells = {
+                at: replace(cell, east=without(cell.east, wire), south=without(cell.south, wire))
+                for at, cell in found.cells.items()
+            }
+            assert leg_faults(replace(found, cells=cells), tumbler), (sheet.number, wire)
+
+
+def _off_its_links(found: Grid, wire: str) -> Grid:
+    """Return *found* with *wire* taken off every link."""
+
+    def without(link: Link | None) -> Link | None:
+        return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
+
+    cells = {
+        at: replace(cell, east=without(cell.east), south=without(cell.south))
+        for at, cell in found.cells.items()
+    }
+    return replace(found, cells=cells)
+
+
+def _missed(built: BuiltProject) -> list[tuple[str, str]]:
+    """Return each page and wire whose removal from the links of the page the stamps checks miss.
+
+    Each sheet counts as a page too. A page is held by `leg_faults()` with
+    its sheet, and by `count_faults()` with the other pages of its sheet.
+    """
+    pages = package(built).pages
+    out: list[tuple[str, str]] = []
+    for sheet in ladders(built):
+        whole = composed(built, sheet, STYLE)
+        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        for found in [whole, *grids]:
+            stamped = {
+                w
+                for c in found.cells.values()
+                for link in (c.east, c.south)
+                if link
+                for w in link.wires
+            }
+            for wire in sorted(stamped):
+                off = _off_its_links(found, wire)
+                if found is whole:
+                    caught = bool(leg_faults(off, built))
+                else:
+                    rest = [off if each is found else each for each in grids]
+                    caught = bool(leg_faults(off, built, whole) or count_faults(rest, whole))
+                if not caught:
+                    out.append(("whole" if found is whole else found.label, wire))
+    return out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *ORDERS["a block from a pin of a relay module"],
+        ORACLE["a pin of a PLC that two sheets share, with a terminal into it"],
+        ORACLE["twenty-one loads from a bank, cut onto a second page"],
+    ],
+)
+def test_the_stamps_checks_report_each_wire_taken_off_the_links_of_a_page(text: str) -> None:
+    built = ferrule.build(shapes._record(text))
+    assert _missed(built) == []
+
+
+def test_the_stamps_check_reports_r5_13_of_the_relay_module_taken_off_its_links() -> None:
+    # The W side of R5:13 brings in another wire. Only a screw's W side takes one wire alone.
+    built = ferrule.build(shapes._record(ORDERS["a block from a pin of a relay module"][0]))
+    sheet = next(s for s in built.sheets if s.number == 2)
+    found = grid(built, sheet)
+    assert found.runs["R1:A1>R5:13"] > 0
+    assert leg_faults(_off_its_links(found, "R1:A1>R5:13"), built)
+
+
+def test_a_page_whose_wire_runs_to_a_cut_toward_a_shared_pin_checks_clean() -> None:
+    built = ferrule.build(
+        shapes._record(ORACLE["a wire from a terminal to a shared pin of a PLC on the next page"])
+    )
+    sheet = next(s for s in built.sheets if s.number == 2)
+    whole = composed(built, sheet, STYLE)
+    pages = [page for page in package(built).pages if page.number == 2]
+    assert "2.1" in [page.label for page in pages]
+    assert [leg_faults(page.placed.grid, built, whole) for page in pages] == [[]] * len(pages)
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):
@@ -525,6 +638,72 @@ def test_a_block_that_starts_at_a_pin_of_a_row_draws_the_same_above_and_below_it
         assert not [g for g in found.glyphs if g.kind in ("source", "derived")]
 
 
+# Drawings whose stamps come from several meetings of one wire, or from the names of a point:
+# the drawings that Hypothesis found, the rings and the orders, the probes, and Tumbler and
+# the pump.
+_RESTAMPED = {
+    **{f"probe {name}": probes.SOURCES[name] for name in sorted(set(probes.TEXTS) - {"ODD"})},
+    **FOUND,
+    **SHORTS,
+    **RINGS,
+    **{f"{name}, {i}": text for name, texts in ORDERS.items() for i, text in enumerate(texts)},
+}
+_EXAMPLES = {"tumbler": TUMBLER, "pump": PUMP}
+
+
+@pytest.mark.parametrize("name", sorted({*_RESTAMPED, *_EXAMPLES}))
+def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Setting the same links in another order stamps each link with the same wires.
+
+    The test notes the pen of each sheet and what the stamper is given,
+    and then draws the pen's lines again in shuffled orders, each line
+    either way round, on a new pen with the same glyphs. Its cells and
+    their stamps must be the same.
+    """
+    pens: list[tuple[Pen, int]] = []
+    noted_texts: list[Callable[[int], str]] = []
+    finish, stamped = Pen.finish, compose.stamp
+
+    def noted(self: Pen, columns: int) -> Finished:
+        pens.append((self, columns))
+        return finish(self, columns)
+
+    def texts(
+        built: BuiltProject, cells: Mapping[tuple[int, int], Cell], text: Callable[[int], str]
+    ) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
+        noted_texts.append(text)
+        return stamped(built, cells, text)
+
+    monkeypatch.setattr(Pen, "finish", noted)
+    monkeypatch.setattr(compose, "stamp", texts)
+    path = _EXAMPLES.get(name)
+    recorded = ferrule.record(path) if path else shapes._record(_RESTAMPED[name])
+    built = ferrule.build(recorded)
+    for number, sheet in enumerate(ladders(built)):
+        pens.clear()
+        noted_texts.clear()
+        grid(built, sheet)
+        pen, columns = pens[-1]
+        first = stamped(built, finish(pen, columns).cells, noted_texts[-1])
+        rng = random.Random(number)
+        for _ in range(5):
+            lines = list(pen.lines)
+            rng.shuffle(lines)
+            again = Pen(glyphs=dict(pen.glyphs))
+            for line in lines:
+                ends = [(line.track, line.column), (line.track2, line.column2)]
+                if rng.random() < 0.5:
+                    ends.reverse()
+                (t, c), (t2, c2) = ends
+                if t == t2:
+                    again.level(t, c, c2, line.point)
+                else:
+                    again.upright(c, t, t2, line.point)
+            assert stamped(built, finish(again, columns).cells, noted_texts[-1]) == first
+
+
 def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin(
     tmp_path: Path,
 ) -> None:
@@ -592,6 +771,12 @@ REMOVALS = {*SHORTS, *FOUND, *sorted(set(SHAPES) - {*SHORTS, *FOUND})[::12]}
 def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
     assert problems(built, removals=name in REMOVALS) == []
+
+
+@pytest.mark.parametrize("name", sorted(OVERLAPS))
+def test_a_level_step_that_two_lines_draw_checks_clean(name: str) -> None:
+    built = ferrule.build(shapes._record(OVERLAPS[name]))
+    assert problems(built) == []
 
 
 @pytest.mark.hypothesis
@@ -665,15 +850,88 @@ def test_a_contact_named_twice_draws_twice() -> None:
     assert flaws(found, built, sheet) == []
 
 
-def test_two_lines_that_cross_are_a_hop_and_never_a_join() -> None:
+_EXACT = {
+    **OVERLAPS,
+    **REWRITES,
+    **FOUND,
+    "a wire that the build names at two places, seed 529": shapes.PINNED[
+        "a wire that the build names at two places, seed 529"
+    ],
+}
+
+
+def _ways(text: str) -> dict[str, list[stamp._Ways]]:
+    """Return the ways of each wire on each ladder sheet of the drawing *text*, by the wire's id."""
+    built = ferrule.build(shapes._record(text))
+    found: dict[str, list[stamp._Ways]] = {}
+    for sheet in ladders(built):
+        found_grid = grid(built, sheet)
+        texts = [glyph.text for glyph in found_grid.glyphs]
+        page = stamp._Sheet(found_grid.cells, texts.__getitem__)
+        for wire in built.wires:
+            found.setdefault(wire.id, []).append(stamp._Ways(page, wire))
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(_EXACT))
+def test_the_stamper_finds_the_way_that_the_slowest_search_finds(name: str) -> None:
+    """The stamper takes a run of links in one step. A search of one link at a time agrees."""
+    for wire, ways in _ways(_EXACT[name]).items():
+        for each in ways:
+            assert links_of(each) == exact_way(each), wire
+
+
+@pytest.mark.parametrize(
+    ("name", "wire", "links"),
+    [
+        (
+            "an And of a name over an Or of an Or, a name and an Or, into a block of a name",
+            "LS4:2>LS5:2",
+            19,
+        ),
+        ("a wire that the build names at two places, seed 529", "CB14:2T1>CB1:2T1", 120),
+    ],
+)
+def test_the_way_through_the_names_of_a_point_is_the_shortest(
+    name: str, wire: str, links: int
+) -> None:
+    found = [links_of(ways) for ways in _ways(_EXACT[name])[wire]]
+    assert links in [len(way) for way in found if way is not None]
+
+
+def test_a_wire_around_a_ring_keeps_the_shorter_way_whichever_line_is_drawn_first(
+    tumbler,
+) -> None:
+    wire = next(w for w in tumbler.wires if w.start != w.end and not w.drawn)
+    ends = (Port(wire.start, wire.point), Port(wire.end, wire.point))
+    for order in ((0, 1), (1, 0)):
+        pen = Pen()
+        pen.put(0, 0, Cell("part", "", 0, 0, Port(None, None), ends[0]))
+        pen.put(0, 4, Cell("part", "", 1, 0, ends[1], Port(None, None)))
+        # The way along track 0 takes 4 links, and the way down to track 1 and back takes 6.
+        for k in order:
+            if k == 0:
+                pen.level(0, 0, 4, wire.point)
+            else:
+                pen.upright(1, 0, 1, wire.point)
+                pen.level(1, 1, 3, wire.point)
+                pen.upright(3, 0, 1, wire.point)
+        cells, runs = compose.stamp(tumbler, pen.finish(5).cells, lambda _: "")
+        on, off = cells[0, 2].east, cells[1, 2].east
+        assert runs[wire.id] == 4, order
+        assert on is not None and wire.id in on.wires, order
+        assert off is not None and wire.id not in off.wires, order
+
+
+def test_two_lines_that_cross_are_a_crossing_and_never_a_join() -> None:
     _, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
-    assert [cell for cell in found.cells.values() if cell.token == "hop"]
+    assert [cell for cell in found.cells.values() if cell.token == "crossing"]
     assert not [c for c in found.cells.values() if c.token == "wire" and len(c.sides) == 4]
 
 
 def test_a_wire_cell_with_four_open_sides_is_reported() -> None:
     built, found = _one("    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n")
-    at = next(at for at, cell in found.cells.items() if cell.token == "hop")
+    at = next(at for at, cell in found.cells.items() if cell.token == "crossing")
     joined = {**found.cells, at: replace(found.cells[at], token="wire")}
     crossed = replace(found, cells=joined)
     assert "join" in {f.kind for f in check(crossed, built, ladders(built)[0])}
@@ -873,3 +1131,12 @@ def test_every_composed_drawing_composes_to_a_grid_that_checks_clean(shard: int,
 @given(text=probes.bank_blocks())
 def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str) -> None:
     _clean(text)
+    # The pages of a cut sheet hold the stamps of the sheet too.
+    built = ferrule.build(shapes._record(text))
+    pages = package(built).pages
+    for sheet in ladders(built):
+        whole = composed(built, sheet, STYLE)
+        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        for each in grids:
+            assert leg_faults(each, built, whole) == [], each.label
+        assert count_faults(grids, whole) == [], sheet.number

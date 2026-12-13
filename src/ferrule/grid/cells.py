@@ -6,8 +6,10 @@ sides say what the cell joins:
 
 - "wire": every open side is one net. The sides give the shape: a level
   wire is "EW", a wire down is "NS", a corner is "ES", and a tee is "ESW".
-- "hop": the line from W to E crosses the line from N to S and does not
-  join it. The cell holds two nets.
+- "crossing": the line from W to E crosses the line from N to S and does
+  not join it. The cell holds two nets, and it is the only cell that
+  does. The composer sets it where a level line and an upright line both
+  run through one cell (`ferrule.grid.pen`). No glyph stands on one.
 - "part": a part with a pin on each side, such as a contact or a coil. The
   W side and the E side are two nets.
 - "screw": a terminal, a core or one screw of a device. The line runs
@@ -20,10 +22,25 @@ sides say what the cell joins:
   that a row of another sheet names. A name of a point is a "name" when
   the row and every block are on this sheet.
 
-Two cells that stand side by side are joined when each has the side that
-faces the other open. `groups()` returns the nets inside one cell. No other
-rule joins anything, so `ferrule.grid.nets` reads what a page connects from
-the cells alone.
+A cell owns the links on its E side and on its S side (`Cell.east`,
+`Cell.south`). The link on its W side is the E link of the cell to its
+left, and the link on its N side the S link of the cell above
+(`Grid.link`). So each edge between two cells has one owner, and a line
+can't be drawn twice over one edge or joined on one side only.
+`Cell.sides` lists the open sides: its E and S are the cell's own
+links, and its N and W repeat the links of the neighbours, as a
+reader's view of them. A side that faces no open side is "loose"
+(`ferrule.grid.nets`), which no composed grid has. `groups()` returns the nets inside one cell. No other rule joins
+anything, so `ferrule.grid.nets` reads what a page connects from the
+cells alone. A junction is a wire cell with three or more open sides,
+and the look draws its dot.
+
+A `Link` names the built point that its line is on and the wires of the
+build that run along it. The composer sets the links and stamps their
+wires from the build's wires (`ferrule.grid.compose`). No later step
+works out a wire or a point from where the lines run. The wires of a
+link join nothing, so the check of `ferrule.grid.nets` does not read
+them.
 
 A `Glyph` says what a part, a screw, a name or an arrow draws: its symbol,
 its texts and the cells that it takes. The cells of the glyph name it by
@@ -47,10 +64,10 @@ need a track under every load.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
-Token = Literal["wire", "hop", "part", "screw", "name", "arrow"]
+Token = Literal["wire", "crossing", "part", "screw", "name", "arrow"]
 GlyphKind = Literal[
     "part",
     "terminal",
@@ -103,16 +120,35 @@ class Port:
 
 
 @dataclass(frozen=True)
+class Link:
+    """The line between a cell and the cell to its E or below it.
+
+    `point` is the id of the built point that the line is on, or None
+    when the build left it on no point. `wires` holds the id of each wire
+    of the build that runs along the link, in sorted order. A link that
+    several wires share, such as one on the line from a pin to the place
+    where it splits to two branches of an `Or`, has the id of each.
+    `wires` is empty when no wire of the build runs along it.
+    """
+
+    point: str | None
+    wires: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Cell:
     """One cell of the grid.
 
-    `sides` holds the open sides, in the order N, E, S, W. `glyph` is the
-    index in `Grid.glyphs` of the glyph that the cell is a line of, and
-    `line` is that line. Both are None on a wire and on a hop. `w` is the
+    `sides` holds the open sides, in the order N, E, S, W: the sides of
+    the links of the cell and of the links of the cells to its W and N.
+    `glyph` is the index in `Grid.glyphs` of the glyph that the cell is a
+    line of, and `line` is that line. Both are None on a wire and on a
+    crossing. `w` is the
     port of the W side of a part, and of the one net of a screw, a name or
     an arrow. `e` is the port of the E side of a part. `number` is the text
     that stands over the wire into the cell: a wire number or a rail's
-    name.
+    name. `east` and `south` are the links that the cell owns, on its E
+    side and its S side, or None where the side is closed.
     """
 
     token: Token
@@ -122,6 +158,8 @@ class Cell:
     w: Port | None = None
     e: Port | None = None
     number: str | None = None
+    east: Link | None = None
+    south: Link | None = None
 
     @property
     def ports(self) -> tuple[Port, ...]:
@@ -129,13 +167,13 @@ class Cell:
         return tuple(p for p in (self.w, self.e) if p is not None)
 
     def port(self, group: str) -> Port | None:
-        """Return the port of net *group* of the cell, or None on a wire and on a hop."""
+        """Return the port of net *group* of the cell, or None on a wire and on a crossing."""
         match self.token:
             case "part":
                 return self.e if group == "E" else self.w
             case "screw" | "name" | "arrow":
                 return self.w
-            case "wire" | "hop":
+            case "wire" | "crossing":
                 return None
 
 
@@ -191,6 +229,11 @@ class Glyph:
     device on tracks that follow each other, drawn as one box (decisions
     #190). It then holds the part of each line, and `part` is the first
     of them. The tracks of a span are rows, each as tall as its row needs.
+
+    `wire` is the id of the wire of the build that a name draws by itself,
+    because the name lists both of its ends. Such a name stands where a
+    block starts from the output of a supply, as "24vdc" for
+    `PWS1.pos("24vdc")`. `wire` is None on every other glyph.
     """
 
     kind: GlyphKind
@@ -208,6 +251,7 @@ class Glyph:
     stubs: frozenset[str] = frozenset()
     page: str | None = None
     parts: tuple[str, ...] = ()
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -223,12 +267,17 @@ class Stub:
 
     The pins and the name are one net. That net is joined to every name
     and arrow of its point on the page, as an arrow is.
+
+    `wire` is the id of a wire of the build from one of the pins to the
+    point of `to`, the smallest such id. It is None when the build has no
+    such wire.
     """
 
     glyph: int
     name: Literal["earth", "return"]
     pins: tuple[Port, ...]
     to: Port
+    wire: str | None = None
 
 
 @dataclass(frozen=True)
@@ -290,6 +339,10 @@ class Grid:
     between tracks and between columns is a table of pieces, and `piece`
     holds the row and the column of the page in that table. The sheet
     itself, and its first page, is (0, 0).
+
+    `runs` holds the run of each wire that the links carry: the number
+    of links of the sheet that it runs along. Each page of the sheet
+    keeps the runs of the whole sheet.
     """
 
     label: str
@@ -303,13 +356,35 @@ class Grid:
     problems: tuple[Problem, ...] = ()
     ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
+    runs: Mapping[str, int] = field(default_factory=dict)
+
+    def link(self, at: tuple[int, int], side: Side) -> Link | None:
+        """Return the link on side *side* of the cell at *at*, or None where that side is closed.
+
+        The cell owns its E link and its S link. Its W link is the E link
+        of the cell to its left, and its N link the S link of the cell
+        above.
+        """
+        track, column = at
+        cell = self.cells.get(at)
+        if cell is None or side not in cell.sides:
+            return None
+        match side:
+            case "E" | "S":
+                return cell.east if side == "E" else cell.south
+            case "W":
+                far = self.cells.get((track, column - 1))
+                return far.east if far is not None else None
+            case "N":
+                far = self.cells.get((track - 1, column))
+                return far.south if far is not None else None
 
 
 def groups(cell: Cell) -> tuple[str, ...]:
     """Return the nets inside *cell*, each as the open sides that it joins.
 
     This is the whole rule of what a token joins. A part keeps its W side
-    apart from its E side. A hop keeps the level line apart from the
+    apart from its E side. A crossing keeps the level line apart from the
     upright line. Every other token joins all its open sides. A name and
     an arrow are a net with no side open too, because the name alone joins
     them to the other names of their point.
@@ -317,7 +392,7 @@ def groups(cell: Cell) -> tuple[str, ...]:
     match cell.token:
         case "part":
             return tuple(side for side in "WE" if side in cell.sides)
-        case "hop":
+        case "crossing":
             return ("EW", "NS")
         case "name" | "arrow":
             return (cell.sides,)

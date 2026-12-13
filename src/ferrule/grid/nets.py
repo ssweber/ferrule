@@ -28,7 +28,7 @@ arrow that the sheet draws as one page. Each fault is one of these:
   is the wire cells that are joined with no pin between them. A W port
   whose wire the build does not bring into its pin is "false" too.
 - "join": a wire cell with four open sides. Where two lines cross, the
-  cell is a hop, so a reader never takes a crossing for a join.
+  cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
   where a line comes from one, that the other page does not answer. The
   rules for the two follow the list of what a sheet asks for.
@@ -112,7 +112,7 @@ The check has three limits:
 - "false" reads a stretch as a whole. When a stretch has one port on a
   pin and another port on a second pin of the same point, and the build
   has a wire between any two ports of the stretch, the check accepts
-  every leg of the stretch. It does not ask for a wire along each leg.
+  every link of the stretch. It does not ask for a wire along each link.
 - The check asks for a stub by the rule of `ferrule.grid.compose`: each
   earth pin and each Return pin of a device, when a glyph of the page
   draws the device with a symbol that has a pin for the stub. The check
@@ -909,7 +909,7 @@ def _stretches(pages: Sequence[Grid]) -> list[tuple[set[tuple[int, tuple[int, in
         for start in sorted(joined[k]):
             if (k, start) in seen or start[0] < 0:
                 continue
-            if page.cells[start[0], start[1]].token not in ("wire", "hop"):
+            if page.cells[start[0], start[1]].token not in ("wire", "crossing"):
                 continue
             seen.add((k, start))
             todo = [(k, start)]

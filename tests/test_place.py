@@ -37,7 +37,7 @@ from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, E
 from ferrule.grid.nets import check
 from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
-from ferrule.scene import Box, Group, Line, Text
+from ferrule.scene import Arc, Box, Circle, Group, Line, Text
 from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
 
@@ -95,7 +95,7 @@ def subsets(sides: str) -> list[str]:
 # that the cell holds: its kind and its symbol.
 TOKENS = [
     *(("wire", sides, None, None) for sides in subsets("NESW") if len(sides) > 1),
-    ("hop", "NESW", None, None),
+    ("crossing", "NESW", None, None),
     *(("part", sides, "part", "contact") for sides in subsets("EW")),
     *(("part", sides, "end", "coil") for sides in subsets("EW")),
     *(("screw", sides, "part", "terminal") for sides in subsets("EW")),
@@ -170,6 +170,19 @@ def test_the_lines_of_a_cell_reach_exactly_the_middles_of_its_open_sides(
     else:
         assert box.w > 0 and box.h > 0
         assert len(reached(found, 1, 1)) == len(sides)
+
+
+@WAYS
+@pytest.mark.parametrize(("preset", "arcs"), [("us", 1), ("iec", 0)])
+def test_a_crossing_hops_or_crosses_plain_as_the_style_says(
+    preset: str, arcs: int, upright: bool
+) -> None:
+    # Decisions #193: `us` hops, `iec` crosses plain. Neither draws a dot.
+    found = place(one_cell("crossing", "NESW", None, None), (), upright, PRESETS[preset])
+    shapes = cell(found, 1, 1)
+    assert sum(isinstance(shape, Arc) for shape in shapes) == arcs
+    assert not any(isinstance(shape, Circle) for shape in shapes)
+    reaches_its_open_sides(found, 1, 1)
 
 
 def test_every_token_has_a_cell_among_the_single_cells() -> None:

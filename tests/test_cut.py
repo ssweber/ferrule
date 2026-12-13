@@ -1467,3 +1467,18 @@ def test_a_page_that_the_second_cut_of_the_tracks_makes_too_wide_ends_at_another
     found = cut_clean(built, sheet, style)
     assert found.columns == (4, 8)
     assert "row-too-wide" not in {f.code for f in found.findings if f.level == "error"}
+
+
+def test_a_line_of_no_point_through_a_cut_prints_the_first_pin_of_its_wires(tumbler) -> None:
+    from ferrule.grid.cells import Link
+    from ferrule.grid.cut import _through
+
+    wire = next(w for w in tumbler.wires if w.start != w.end)
+    cells = {(t, 0): Cell("wire", "NS", south=Link(None, (wire.id,))) for t in range(4)}
+    found = Grid(label="1", title="", tracks=(), columns=1, cells=cells, glyphs=(), end=0)
+    (line,) = _through(found, tumbler, {2}, set())
+    assert (line.point, line.text) == (None, min(wire.start, wire.end))
+    # A line that carries no wire either prints "?".
+    bare = {at: replace(cell, south=Link(None)) for at, cell in cells.items()}
+    (line,) = _through(replace(found, cells=bare), tumbler, {2}, set())
+    assert line.text == "?"

@@ -52,19 +52,17 @@ RECORDER = {
 # principles module measures a style against the principles of its look (#184). It draws
 # symbols to measure them and reads the stems of the font.
 #
-# The grid package reads a sheet of the built project a second time, as cells. Each of its
-# modules is listed by its dotted name, and an import of a sibling counts as "grid". The
-# cells, the pen, the screws, the composer, the check, the cut and the text form import
-# neither the style nor the symbols. The symbol helper imports both, and each other module
-# of the package gets a symbol through it. The layers and the placement import both too, and
-# the sheet module imports the style. The drawing imports neither, and it reads the
-# placement. The owners module reads the nets, to tell which wire each line of a page draws.
-# The ends module reads only the scene and the style, to stop each free end of a wire.
-# `GRID` lists every ferrule module that each module of the package imports. It shows that
-# none of the first seven imports the layers, the placement, the drawing or the sheet
-# module. The cut imports findings for the finding of a row that is taller or wider
-# than a page. It asks its caller whether a page fits, and the sheet module answers from the
-# placement.
+# The grid package reads a sheet of the built project a second time, as cells. Each of its modules
+# is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
+# the screws, the stamper, the composer, the check, the cut and the text form import neither the
+# style nor the symbols. The symbol helper imports both, and each other module of the package gets
+# a symbol through it. The layers and the placement import both too, and the sheet module imports
+# the style. The drawing imports neither, and it reads the placement. The owners module reads only
+# the cells, whose links name the wires of each line.
+# `GRID` lists every ferrule module that each module of the package imports. It shows that none of
+# the first eight imports the layers, the placement, the drawing or the sheet module. The cut
+# imports findings for the finding of a row that is taller or wider than a page. It asks its
+# caller whether a page fits, and the sheet module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "wirelist": {"built", "findings"},
     "data": {"quantities"},
@@ -85,6 +83,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.cells": set(),
     "grid.pen": {"grid"},
     "grid.screws": {"built"},
+    "grid.stamp": {"built", "grid"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.cut": {"built", "findings", "grid"},
@@ -93,8 +92,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.layers": {"built", "grid", "style", "symbols", "under"},
     "grid.place": {"fonts", "frame", "grid", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
-    "grid.owners": {"built", "grid"},
-    "grid.ends": {"scene", "style"},
+    "grid.owners": {"grid"},
     "grid.refs": {"built", "fonts", "grid", "style", "xref"},
     "grid.sheet": {"built", "frame", "grid", "scene", "style"},
     "grid.page": {
@@ -232,14 +230,11 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
+        "ferrule.grid.stamp",
     },
+    "grid.stamp": {"ferrule.built", "ferrule.grid.cells"},
     "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
-    "grid.cut": {
-        "ferrule.built",
-        "ferrule.findings",
-        "ferrule.grid.cells",
-        "ferrule.grid.nets",
-    },
+    "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
     "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
     "grid.layers": {
@@ -269,8 +264,7 @@ GRID = {
         "ferrule.grid.place",
         "ferrule.scene",
     },
-    "grid.owners": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.nets"},
-    "grid.ends": {"ferrule.scene", "ferrule.style"},
+    "grid.owners": {"ferrule.grid.cells"},
     "grid.refs": {
         "ferrule.built",
         "ferrule.fonts",
@@ -302,7 +296,6 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.cut",
         "ferrule.grid.draw",
-        "ferrule.grid.ends",
         "ferrule.grid.layers",
         "ferrule.grid.place",
         "ferrule.grid.refs",

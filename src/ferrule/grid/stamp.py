@@ -1,0 +1,368 @@
+"""Say which wires of the build run along each link of a sheet, once the composer has set every link.
+
+`stamp(built, cells, texts)` returns the cells of a composed sheet with
+the wires of each link (`Link.wires`) and the run of each wire.
+
+Each wire of the build runs from one of its ends to the other along the
+links of its point. An end is a place of the sheet:
+
+- the side of a part, or a screw, that draws the end's pin;
+- a name or an arrow that lists the end (`Port.names`), for a way that
+  runs along a line into it;
+- every name and arrow of the point, when no cell of the sheet draws the
+  end, such as a pin on another sheet.
+
+A wire runs along links between glyphs, and through wire cells, and it
+crosses a crossing straight. It stops at the first glyph that it
+reaches: a part, a screw or a name. The names and the arrows of one
+point on a sheet stand for one place, so a wire can run into one of them
+and on from another. That step costs more than any way along links, so
+a wire runs through the names only when no way along links joins its
+ends. Of the names, those with one text are nearer each other than
+those with two. A wire whose ends the sheet both draws runs along at
+least one link: a name that lists an end is not a way to it by itself.
+
+A way takes each link once. A wire takes the shortest way: the fewest
+links, and of ways of one length, the one whose links, sorted by their
+tracks, columns and sides, come first. The search is exact: it looks at
+every way that is no longer than the one it returns. It walks from glyph
+to glyph and from tee to tee, over the run of links between them in one
+step (`_Run`), so a long line costs one step. The links are set before
+the stamper runs, and a way depends only on them, so the stamps do not
+depend on the order in which the composer drew its lines. A wire with no
+way, because the sheet draws neither end or no links join them, is on
+no link.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from heapq import heappop, heappush
+from itertools import count
+from typing import Literal, NamedTuple
+
+from ferrule.built import BuiltProject, BuiltWire
+from ferrule.grid.cells import BACK, SIDES, Cell, Link, Side, groups
+
+# One net of a cell: its track, its column and the sides that it joins.
+_Node = tuple[int, int, str]
+# A link, as the track and the column of the cell that owns it and "E" or "S".
+_Key = tuple[int, int, Side]
+# A place of a wire's way: a net of a cell, an end of a wire, the names with one text, or
+# every name of the point.
+_Place = (
+    tuple[Literal["net"], _Node]
+    | tuple[Literal["end"], str]
+    | tuple[Literal["text"], str]
+    | tuple[Literal["across"], str]
+)
+# How a wire came to a place: along a link, by a step that takes no link, or from its start.
+_By = Literal["link", "jump", "start"]
+# How far a step takes a wire: 1 once it steps through the names of its point, else 0, and
+# then its links, with the cost of each step between names of two texts.
+_Cost = tuple[int, int]
+
+
+# One link from a net: its key, its point, the side it leaves by, and the net it reaches. A
+# plain tuple, since a large sheet has tens of thousands.
+_Step = tuple[_Key, str | None, Side, _Node]
+
+
+class _Run(NamedTuple):
+    """The links from a glyph or a tee to the next glyph or tee, which a way takes whole.
+
+    `first` and `last` are the sides that the run leaves its start by and
+    enters its end by. `keys` is sorted.
+    """
+
+    start: _Node
+    first: Side
+    end: _Node
+    last: Side
+    point: str | None
+    keys: tuple[_Key, ...]
+
+
+def stamp(
+    built: BuiltProject,
+    cells: Mapping[tuple[int, int], Cell],
+    texts: Callable[[int], str],
+) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
+    """Return *cells* with the wires of each link, and the number of links of each wire.
+
+    *texts* gives the text of the glyph of each index that a cell names.
+    """
+    sheet = _Sheet(cells, texts)
+    # The wires along each run, by the first link of the run.
+    along: dict[_Key, set[str]] = {}
+    runs: dict[str, int] = {}
+    for wire in sorted(built.wires, key=lambda w: w.id):
+        ends = wire.drawn or (wire.start, wire.end)
+        if ends[0] != ends[-1] and not sheet.drawn.intersection(ends):
+            # The sheet draws neither end, so the wire runs through no link of it.
+            runs[wire.id] = 0
+            continue
+        way = _Ways(sheet, wire).shortest()
+        if way is None:
+            continue
+        runs[wire.id] = sum(len(sheet.keys[first]) for first in way)
+        for first in way:
+            along.setdefault(first, set()).add(wire.id)
+    # The link on each side of each cell that a wire runs along. Every link of a run has the
+    # point and the wires of the run, so they share one `Link`.
+    owned: dict[tuple[int, int], dict[Side, Link]] = {}
+    for first, wires in along.items():
+        keys = sheet.keys[first]
+        link = Link(sheet.points[first], tuple(sorted(wires)))
+        for track, column, side in keys:
+            owned.setdefault((track, column), {})[side] = link
+    out = dict(cells)
+    for at, sides in owned.items():
+        cell = cells[at]
+        # Made whole, as `replace()` would, at a fraction of its cost on a large sheet.
+        out[at] = Cell(
+            cell.token,
+            cell.sides,
+            cell.glyph,
+            cell.line,
+            cell.w,
+            cell.e,
+            cell.number,
+            sides.get("E", cell.east),
+            sides.get("S", cell.south),
+        )
+    return out, runs
+
+
+class _Sheet:
+    """What every wire of a sheet reads: the ends that each glyph holds, the names of each point, and the runs of links."""
+
+    def __init__(self, cells: Mapping[tuple[int, int], Cell], texts: Callable[[int], str]) -> None:
+        self.cells = cells
+        # The ends that each net of a glyph holds: its pin and what it lists.
+        self.holds: dict[_Node, frozenset[str]] = {}
+        # The text of each name and arrow of each point, by its net.
+        self.names: dict[str, dict[_Node, str]] = {}
+        self.drawn: set[str] = set()
+        # The nets of the glyphs that hold each end.
+        self.at: dict[str, list[_Node]] = {}
+        # The net of each open side of each cell.
+        nets: dict[tuple[int, int, Side], _Node] = {}
+        # The links from each net.
+        self.steps: dict[_Node, list[_Step]] = {}
+        steps = self.steps
+        for (track, column), cell in cells.items():
+            if cell.token == "wire":
+                # Most cells of a sheet: one net of every open side.
+                if cell.sides:
+                    node = (track, column, cell.sides)
+                    steps[node] = []
+                    for side in cell.sides:
+                        nets[track, column, side] = node  # ty: ignore[invalid-assignment]
+                continue
+            for group in groups(cell):
+                node = (track, column, group)
+                steps[node] = []
+                for side in SIDES:
+                    if side in group:
+                        nets[track, column, side] = node
+                if cell.token == "crossing":
+                    continue
+                port = cell.port(group)
+                if port is None:
+                    continue
+                held = {name for name in (port.pin, *port.names) if name is not None}
+                self.drawn |= held
+                if cell.token in ("name", "arrow") and port.pin is None and port.point is not None:
+                    assert cell.glyph is not None
+                    self.names.setdefault(port.point, {})[node] = texts(cell.glyph)
+                self.holds[node] = frozenset(held)
+                for name in held:
+                    self.at.setdefault(name, []).append(node)
+        links = 0
+        for (track, column), cell in cells.items():
+            east, south = cell.east, cell.south
+            if east is not None:
+                links += 1
+                near = nets.get((track, column, "E"))
+                far = nets.get((track, column + 1, "W"))
+                if near is not None and far is not None:
+                    key: _Key = (track, column, "E")
+                    steps[near].append((key, east.point, "E", far))
+                    steps[far].append((key, east.point, "W", near))
+            if south is not None:
+                links += 1
+                near = nets.get((track, column, "S"))
+                far = nets.get((track + 1, column, "N"))
+                if near is not None and far is not None:
+                    key = (track, column, "S")
+                    steps[near].append((key, south.point, "S", far))
+                    steps[far].append((key, south.point, "N", near))
+        # Each step through the names costs more than every way along links of the sheet.
+        self.step = 1 + links
+        # The runs that leave each glyph or tee that a way has reached (`runs()`), and the
+        # links and the point of each run by its first link.
+        self._runs: dict[_Node, list[_Run]] = {}
+        self.keys: dict[_Key, tuple[_Key, ...]] = {}
+        self.points: dict[_Key, str | None] = {}
+        self.turns = {node for node in self.steps if self._turns(node)}
+
+    def runs(self, node: _Node) -> list[_Run]:
+        """Return the runs that leave *node*, made the first time that a way reaches it."""
+        found = self._runs.get(node)
+        if found is None:
+            found = (
+                [self._run(node, step) for step in self.steps[node]] if node in self.turns else []
+            )
+            self._runs[node] = found
+            for run in found:
+                self.keys[run.keys[0]] = run.keys
+                self.points[run.keys[0]] = run.point
+        return found
+
+    def _turns(self, node: _Node) -> bool:
+        """Say whether a way can do more at *node* than go on along its line.
+
+        A glyph, a tee, an end of a line and a cell where links of two
+        points meet each start and end runs. Every other net of a wire
+        cell or a crossing has two links of one point, and a way that
+        comes in by one leaves by the other.
+        """
+        cell = self.cells[node[:2]]
+        steps = self.steps[node]
+        return (
+            cell.token not in ("wire", "crossing") or len(steps) != 2 or steps[0][1] != steps[1][1]
+        )
+
+    def _run(self, node: _Node, step: _Step) -> _Run:
+        """Return the run that leaves *node* by *step*."""
+        key, point, first, at = step
+        keys = [key]
+        came = BACK[first]
+        while at not in self.turns:
+            two = self.steps[at]
+            key, point, side, at = two[0] if two[0][2] != came else two[1]
+            keys.append(key)
+            came = BACK[side]
+        return _Run(node, first, at, came, point, tuple(sorted(keys)))
+
+
+class _Ways:
+    """The places that one wire can run through on a sheet, and the steps between them."""
+
+    def __init__(self, sheet: _Sheet, wire: BuiltWire) -> None:
+        self.sheet = sheet
+        self.cells = sheet.cells
+        self.wire = wire
+        self.ends = tuple(wire.drawn or (wire.start, wire.end))
+        self.holds = sheet.holds
+        self.at = sheet.at
+        self.names = sheet.names.get(wire.point, {}) if wire.point is not None else {}
+        self.away = {end for end in self.ends if end not in sheet.drawn}
+        self.step = sheet.step
+
+    def shortest(self) -> frozenset[_Key] | None:
+        """Return the runs of the shortest way from one end of the wire to the other, or None.
+
+        Each run is given by its first link (`_Sheet.keys`).
+
+        The search keeps every way apart, by the place it reached, how it
+        came there and the runs it took, so no way is dropped for another
+        that reached the same place first. A step never makes a way
+        shorter, so the first way to reach the far end is the shortest.
+        """
+        start, end = self.ends[0], self.ends[-1]
+        if start == end:
+            return None
+        goal: _Place = ("end", end)
+        first: _Place = ("end", start)
+        tie = count()
+        todo: list[tuple[int, int, tuple[_Key, ...], int, _Place, _By, frozenset[_Key]]] = [
+            (0, 0, (), next(tie), first, "jump", frozenset())
+        ]
+        seen: set[tuple[_Place, _By, frozenset[_Key]]] = set()
+        while todo:
+            named, cost, way, _, place, by, taken = heappop(todo)
+            if place == goal:
+                return taken
+            if (place, by, taken) in seen:
+                continue
+            seen.add((place, by, taken))
+            for (through, more), run, other, came in self._steps(place, by):
+                if place == first:
+                    came = "start"
+                if other[0] == "end" and other != goal:
+                    continue
+                if run is None:
+                    heappush(
+                        todo, (max(named, through), cost + more, way, next(tie), other, came, taken)
+                    )
+                elif run.keys[0] not in taken:
+                    longer = tuple(sorted((*way, *run.keys)))
+                    heappush(
+                        todo,
+                        (
+                            named,
+                            cost + len(run.keys),
+                            longer,
+                            next(tie),
+                            other,
+                            came,
+                            taken | {run.keys[0]},
+                        ),
+                    )
+        return None
+
+    def _steps(self, place: _Place, by: _By) -> Iterator[tuple[_Cost, _Run | None, _Place, _By]]:
+        """Yield each step from *place*, which the wire came to *by*: its cost, the run it takes or None, where it goes, and how.
+
+        A glyph that the wire starts at joins no other end of it: a name
+        that lists both ends draws the wire by itself (`Glyph.wire`), and
+        the wire runs along links from there too, when it can.
+        """
+        match place:
+            case ("end", name):
+                for node in self.at.get(name, ()):
+                    yield (0, 0), None, ("net", node), "jump"
+                if name in self.away:
+                    yield (1, 0), None, ("across", ""), "jump"
+            case ("text", text):
+                for node, other in sorted(self.names.items()):
+                    if other == text:
+                        yield (1, 0), None, ("net", node), "jump"
+                yield (1, self.step), None, ("across", ""), "jump"
+            case ("across", _):
+                for text in sorted(set(self.names.values())):
+                    yield (1, self.step), None, ("text", text), "jump"
+                for end in sorted(self.away):
+                    yield (1, 0), None, ("end", end), "jump"
+            case ("net", node):
+                glyph = self.cells[node[:2]].token not in ("wire", "crossing")
+                # A glyph holds its ends for a way that runs along a line into it. A name
+                # that lists a screw drawn elsewhere is not a way to the screw by itself.
+                if glyph and by == "link":
+                    for name in sorted(self.holds.get(node, ())):
+                        yield (0, 0), None, ("end", name), "jump"
+                if glyph and node in self.names:
+                    yield (0, 0), None, ("text", self.names[node]), "jump"
+                if glyph and by == "link":
+                    # A wire stops at the first glyph that it reaches.
+                    return
+                for run in self.sheet.runs(node):
+                    if run.point != self.wire.point:
+                        continue
+                    if not (self._into(run.start, run.first) and self._into(run.end, run.last)):
+                        continue
+                    yield (0, len(run.keys)), run, ("net", run.end), "link"
+
+    def _into(self, node: _Node, side: Side) -> bool:
+        """Say whether the wire may run along the link on *side* of the net *node*.
+
+        The W side of a screw takes in the wire that its row brings into
+        the screw (`Port.wire`), and no other. Every other line from a
+        screw leaves it on its E side.
+        """
+        cell = self.cells[node[:2]]
+        if side != "W" or cell.token != "screw" or cell.w is None or cell.w.wire is None:
+            return True
+        return cell.w.wire == self.wire.id

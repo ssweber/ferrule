@@ -484,6 +484,9 @@ class Style:
     # Half the base of an arrow. The arrow is twice this long (decisions #157).
     arrow: float = 4
     hop: float = 3
+    # How a line crosses another that it does not join (decisions #193): "hop" arcs the
+    # line along the row over the other, and "plain" draws both straight, with no dot.
+    crossing: Literal["hop", "plain"] = "hop"
 
     # The gaps between text and what it labels.
     label_gap: float = 3
@@ -542,6 +545,22 @@ class Style:
         unit = self.pitch.unit
         n = round(x / unit)
         return n * unit if abs(x - n * unit) < 1e-6 else x
+
+    @property
+    def free_end(self) -> float:
+        """How far a free end of a wire stops short of its place, so that its cap ends there.
+
+        Under a look whose solid wires end with a square cap, the cap reaches
+        half a pen past the end of the line (`Look.wire_cap`). An end that
+        touches no other line, symbol or mark is free, and it stops half a
+        pen short. With no look, a cap that is not square, or a dashed pen,
+        it stops at its place. What draws a line knows whether its end is
+        free, and draws it with `ferrule.scene.Line.stopped()`.
+        """
+        pen = self.pens["line"]
+        if self.look is None or self.look.wire_cap != "square" or pen.dash is not None:
+            return 0.0
+        return pen.width / 2
 
     # Each size below is a count of `pitch`, in points.
 
@@ -708,7 +727,9 @@ def looked(style: Style, look: Look = Look()) -> Style:
 # The styles that ferrule ships, by name, each with the look of decisions #184 (#180, #183).
 PRESETS: dict[str, Style] = {
     "us": looked(Style(border=US)),
-    "iec": looked(Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"))),
+    "iec": looked(
+        Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"), crossing="plain")
+    ),
 }
 
 # The style of a project that names no preset (#180).

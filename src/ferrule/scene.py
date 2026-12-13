@@ -14,7 +14,10 @@ the top left corner of the sheet. An angle is in degrees, clockwise from the
 
 from __future__ import annotations
 
+import math
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Literal, TypeAlias
 
 Anchor: TypeAlias = Literal["start", "middle", "end"]
@@ -67,6 +70,20 @@ class Line:
     x2: float
     y2: float
     role: Stroke = "symbol"
+
+    def stopped(self, by: float) -> Line:
+        """Return the line with its end at (x2, y2) moved *by* toward (x1, y1), and no further than halfway.
+
+        A free end of a wire stops short so that its cap ends where the line
+        was placed (`ferrule.style.Style.free_end`).
+        """
+        length = math.dist((self.x1, self.y1), (self.x2, self.y2))
+        if length == 0 or by == 0:
+            return self
+        t = min(by, length / 2) / length
+        x2 = self.x2 + (self.x1 - self.x2) * t
+        y2 = self.y2 + (self.y1 - self.y2) * t
+        return Line(self.x1, self.y1, x2, y2, self.role)
 
 
 @dataclass(frozen=True)
@@ -121,6 +138,61 @@ class Rect:
     w: float
     h: float
     role: Stroke = "symbol"
+
+
+def inked(shapes: Iterable[object], x: float, y: float) -> bool:
+    """Say whether a shape of *shapes* puts ink at (x, y): on its outline, or inside it when it is filled.
+
+    What draws the end of a line asks this of its own shapes, to know
+    whether the end is free (`Style.free_end`). A text puts no ink.
+    """
+    at = (x, y)
+    for shape in shapes:
+        match shape:
+            case Line():
+                if _gap(at, (shape.x1, shape.y1), (shape.x2, shape.y2)) < _EPS:
+                    return True
+            case Polyline():
+                if any(_gap(at, a, b) < _EPS for a, b in pairwise(shape.points)):
+                    return True
+            case Polygon():
+                ring = (*shape.points, shape.points[0])
+                if any(_gap(at, a, b) < _EPS for a, b in pairwise(ring)):
+                    return True
+                if shape.fill and _inside(at, shape.points):
+                    return True
+            case Circle() | Arc():
+                gap = math.dist(at, (shape.cx, shape.cy)) - shape.r
+                if abs(gap) < _EPS or (isinstance(shape, Circle) and shape.fill and gap < 0):
+                    return True
+            case Rect():
+                x0, y0, x1, y1 = shape.x, shape.y, shape.x + shape.w, shape.y + shape.h
+                ring = ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))
+                if any(_gap(at, a, b) < _EPS for a, b in pairwise(ring)):
+                    return True
+    return False
+
+
+_EPS = 1e-6
+
+
+def _gap(at: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Return how far *at* is from the straight line from *a* to *b*."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = 0.0 if length == 0 else ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / length
+    t = max(0.0, min(1.0, t))
+    return math.dist(at, (a[0] + t * dx, a[1] + t * dy))
+
+
+def _inside(at: tuple[float, float], points: Sequence[tuple[float, float]]) -> bool:
+    """Say whether *at* is inside the polygon through *points*."""
+    x, y = at
+    found = False
+    for (x1, y1), (x2, y2) in pairwise((*points, points[0])):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            found = not found
+    return found
 
 
 @dataclass(frozen=True)

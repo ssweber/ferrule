@@ -4,13 +4,16 @@
 upright line with `Pen.upright()` and each cell of a glyph with
 `Pen.put()`. `Pen.finish()` then returns the cells of the page.
 
-A line runs from the middle of one cell to the middle of another. A cell
-that lines touch becomes one token by one rule, which does not depend on
-the order of the calls:
+A line runs from the middle of one cell to the middle of another. It sets
+a link on each step between two cells (`Cell.east`, `Cell.south`), and a
+link that is set twice is set once. A cell that lines touch becomes one
+token by one rule, which does not depend on the order of the calls:
 
-- The open sides of the cell are the sides that a line leaves it on.
-- A cell with all four sides open is a hop: the level line crosses the
-  upright line and does not join it.
+- The open sides of the cell are the sides of the links that it owns and
+  of the links that its W and N neighbours own toward it.
+- A cell that a level line and an upright line both run through, from
+  side to side, is a crossing: the level line crosses the upright line
+  and does not join it.
 - Any other cell is a wire, and its sides are one net. So a line that
   ends on another line joins it, and two lines that join never cross.
 
@@ -28,6 +31,9 @@ lines that run down from it and one for the lines that run up. `finish()`
 numbers every column and every lane from the left, and
 `Finished.column()` returns the number of each.
 
+`finish()` gives each link the point of the lines that set it. Which
+wires of the build run along each link is for `ferrule.grid.stamp`.
+
 Two things that need one cell are a collision: a line through the cell of
 a glyph, two glyphs on one cell, and two lines of different points that
 run along each other. `finish()` returns each one as a `Problem`. The
@@ -40,7 +46,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from ferrule.grid.cells import Cell, Problem
+from ferrule.grid.cells import SIDES, Cell, Link, Problem, Side
 
 # A lane that `Pen.tap()` made: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
@@ -51,6 +57,10 @@ Column = int | Lane
 
 def _key(column: Column) -> Lane:
     return (column, 0, 0) if isinstance(column, int) else column
+
+
+# The side that a level line, and an upright one, leaves the cell at each of its ends by.
+_ENDS: dict[bool, tuple[Side, Side]] = {True: ("E", "W"), False: ("S", "N")}
 
 
 @dataclass(frozen=True)
@@ -84,13 +94,19 @@ class Pen:
     problems: list[Problem] = field(default_factory=list)
 
     def level(self, track: int, column: Column, column2: Column, point: str | None) -> None:
-        """Add a level line of *point* on *track*, between two columns."""
+        """Add a level line of *point* on *track*, between two columns.
+
+        No line is added when the two columns are one.
+        """
         a, b = sorted((_key(column), _key(column2)))
         if a != b:
             self.lines.append(_Line(track, a, track, b, point))
 
     def upright(self, column: Column, track: int, track2: int, point: str | None) -> None:
-        """Add an upright line of *point* in *column*, between two tracks."""
+        """Add an upright line of *point* in *column*, between two tracks.
+
+        No line is added when the two tracks are one.
+        """
         if track != track2:
             a, b = sorted((track, track2))
             self.lines.append(_Line(a, _key(column), b, _key(column), point))
@@ -147,7 +163,13 @@ class Pen:
         return lane
 
     def finish(self, columns: int) -> Finished:
-        """Return the cells of the page, with at least *columns* columns."""
+        """Return the cells of the page, with at least *columns* columns.
+
+        Each line sets a link on each step between two cells that it runs
+        over (`Cell.east`, `Cell.south`). Setting a link twice is no
+        change, so two lines over one step draw one link. A cell that a
+        level line and an upright line both run through is a crossing.
+        """
         problems = list(self.problems)
         keys = {(c, 0, 0) for c in range(columns)}
         keys |= {(c, 0, 0) for _, c in self.glyphs}
@@ -157,39 +179,117 @@ class Pen:
         keys |= {(c, 0, 0) for c in range(whole)}
         numbers = {key: i for i, key in enumerate(sorted(keys))}
         glyphs = {(t, numbers[c, 0, 0]): cell for (t, c), cell in self.glyphs.items()}
-        # For each cell: the sides that lines leave it on, and the points of the lines each way.
-        sides: dict[tuple[int, int], set[str]] = {}
-        points: dict[tuple[int, int, str], set[str | None]] = {}
-        for line in self.lines:
-            level = line.track == line.track2
+        # The points of the lines each way through each cell outside a glyph: the first
+        # point, and each cell where a line of another point runs the same way.
+        first: dict[bool, dict[tuple[int, int], str | None]] = {True: {}, False: {}}
+        shared: dict[tuple[int, int, str], set[str | None]] = {}
+        # The points of the lines over each link E and each link S of a cell.
+        links: dict[bool, dict[tuple[int, int], set[str | None]]] = {True: {}, False: {}}
+        # The cells that a level line runs through, and those that an upright line runs through.
+        through: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
+        names = {at for at, cell in glyphs.items() if cell.token in ("name", "arrow")}
+        for level, fixed, start, end, point in _merged(self.lines, numbers):
             way = "level" if level else "upright"
-            first, last = ("E", "W") if level else ("S", "N")
-            start = numbers[line.column]
-            n = (numbers[line.column2] - start) if level else (line.track2 - line.track)
-            for i in range(n + 1):
-                at = (line.track, start + i) if level else (line.track + i, start)
-                named = at in glyphs and glyphs[at].token in ("name", "arrow")
-                if at in glyphs and (0 < i < n or not (level or named)):
-                    problems.append(Problem("collision", *at, "a line runs into a glyph"))
-                    continue
-                found = sides.setdefault(at, set())
-                if i < n:
-                    found.add(first)
-                if i > 0:
-                    found.add(last)
-                if at not in glyphs:
-                    points.setdefault((*at, way), set()).add(line.point)
-        for (track, column, _), on in sorted(points.items()):
-            if len(on) > 1:
-                names = ", ".join(sorted(str(p) for p in on))
-                problems.append(
-                    Problem("collision", track, column, f"lines of {names} share a cell")
-                )
+            over, across, firsts = links[level], through[level], first[level]
+            for i in range(start, end + 1):
+                at = (fixed, i) if level else (i, fixed)
+                inside = start < i < end
+                if at in glyphs:
+                    if inside or not (level or at in names):
+                        problems.append(Problem("collision", *at, "a line runs into a glyph"))
+                        continue
+                elif at in firsts:
+                    if firsts[at] != point:
+                        shared.setdefault((*at, way), {firsts[at]}).add(point)
+                else:
+                    firsts[at] = point
+                if i < end:
+                    over.setdefault(at, set()).add(point)
+                if inside:
+                    across.add(at)
+        for (track, column, _), on in sorted(shared.items()):
+            names_on = ", ".join(sorted(str(p) for p in on))
+            problems.append(
+                Problem("collision", track, column, f"lines of {names_on} share a cell")
+            )
+        # The open sides of each cell, as bits of `_ORDER`.
+        found: dict[tuple[int, int], int] = {}
+        for track, column in links[True]:
+            found[track, column] = found.get((track, column), 0) | 2
+            found[track, column + 1] = found.get((track, column + 1), 0) | 8
+        for track, column in links[False]:
+            found[track, column] = found.get((track, column), 0) | 4
+            found[track + 1, column] = found.get((track + 1, column), 0) | 1
+        crossings = through[True] & through[False]
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
-        for at, found in sides.items():
-            order = "".join(side for side in "NESW" if side in found)
+        # One `Link` for each point, which every link of the point shares.
+        made: dict[str | None, Link] = {}
+        for at, bits in found.items():
+            order = _ORDER[bits]
+            east, south = links[True].get(at), links[False].get(at)
+            owned = (
+                _link(east, made) if east is not None else None,
+                _link(south, made) if south is not None else None,
+            )
             if at in glyphs:
-                cells[at] = replace(glyphs[at], sides=order)
+                cells[at] = replace(glyphs[at], sides=order, east=owned[0], south=owned[1])
             else:
-                cells[at] = Cell("hop" if order == "NESW" else "wire", order)
+                token = "crossing" if at in crossings else "wire"
+                cells[at] = Cell(token, order, east=owned[0], south=owned[1])
         return Finished(cells, tuple(problems), numbers)
+
+
+# The open sides of a cell in the order of `SIDES`, by their bits: N 1, E 2, S 4 and W 8.
+_ORDER = tuple("".join(side for i, side in enumerate(SIDES) if bits >> i & 1) for bits in range(16))
+
+
+def _merged(
+    lines: list[_Line], numbers: dict[Lane, int]
+) -> list[tuple[bool, int, int, int, str | None]]:
+    """Return *lines* in finished columns, with the lines of one point that overlap as one.
+
+    Each line is (level, its track or column, the column or track that it
+    starts at, the one it ends at, its point). Two lines of one point on
+    one track or column that share a step are one line from the start of
+    the first to the end of the last. Every cell that either runs through
+    the one runs through. Lines that only meet end to end stay apart, so
+    the cell where they meet is no cell that a line runs through.
+    """
+    spans: dict[tuple[bool, int, str | None], list[tuple[int, int]]] = {}
+    for line in lines:
+        level = line.track == line.track2
+        if level:
+            fixed, start, end = line.track, numbers[line.column], numbers[line.column2]
+        else:
+            fixed, start, end = numbers[line.column], line.track, line.track2
+        spans.setdefault((level, fixed, line.point), []).append((start, end))
+    out: list[tuple[bool, int, int, int, str | None]] = []
+    for (level, fixed, point), found in spans.items():
+        found.sort()
+        start, end = found[0]
+        for a, b in found[1:]:
+            if a < end:
+                end = max(end, b)
+                continue
+            out.append((level, fixed, start, end, point))
+            start, end = a, b
+        out.append((level, fixed, start, end, point))
+    return out
+
+
+def _link(points: set[str | None], made: dict[str | None, Link]) -> Link:
+    """Return a link, with no wires yet, from the points of the lines that set it.
+
+    When lines of several points set the link, it takes the first of the
+    points in sorted order. Outside a glyph, `Pen.finish()` reports such
+    lines as a collision. *made* holds the link of each point so far.
+    """
+    if len(points) == 1:
+        (point,) = points
+    else:
+        on = sorted(p for p in points if p is not None)
+        point = on[0] if on else None
+    link = made.get(point)
+    if link is None:
+        link = made[point] = Link(point)
+    return link
