@@ -1252,6 +1252,44 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
     assert page_checks.silent_faults(pages) == []
 
 
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1): load(R1)\n"
+        "    with wire(Or(LS2, LS3)): load(R2)\n"
+        "    with wire(Or(LS4, LS5)): load(R3)\n",
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1): load(R1)\n"
+        "    with power(TB.P):\n"
+        "        with wire(Or(LS2, LS3)): load(R2)\n"
+        "        with wire(Or(LS4, LS5)): load(R3)\n",
+    ],
+    ids=["block", "nested block"],
+)
+def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str) -> None:
+    # Each row takes a terminal of the bank, which hangs on the block's trunk. Cut off from the
+    # trunk, a terminal still holds the wires that leave it, so only its block's start says
+    # that the line into it is missing (decisions #196). A nested block's line goes on from
+    # its parent's, so its terminals hang on the same trunk.
+    built = _bank_clean(probes.bank_sheet(blocks))
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    screws = {
+        at: cell.w.pin
+        for at, cell in found.cells.items()
+        if cell.token == "screw" and cell.w is not None and cell.w.wire is None and cell.w.pin
+    }
+    assert sorted(screws.values()) == ["TB:2", "TB:3"]
+    for (track, column), pin in screws.items():
+        cells = dict(found.cells)
+        trunk, screw = cells[track, column - 1], cells[track, column]
+        cells[track, column - 1] = replace(trunk, sides=trunk.sides.replace("E", ""))
+        cells[track, column] = replace(screw, sides=screw.sides.replace("W", ""))
+        faults = check(replace(found, cells=cells), built, sheet)
+        assert f"the line into {pin}" in [fault.text for fault in faults], faults
+
+
 def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
     # No wire ends at TB:P, so no cell draws it. The outer block's line comes from the bank
     # itself, so it starts at a name of the bank's rail, as from a fed bank, and the nested block
