@@ -1166,7 +1166,10 @@ class _Composer:
                 points = (source.pins[0][0].point if source.pins and source.pins[0] else None,)
                 label = self._number(points[0]) or ""
                 text, given = self.screws.rail(source, points[0], label, body)
-                names = (label, *sorted(given)) if label else tuple(sorted(given))
+                # The names hold the rail's name, and not a wire number, such as "1" of an
+                # unfed bank's point.
+                rail = self.rail_names.get(points[0]) if points[0] is not None else None
+                names = (rail, *sorted(given)) if rail else tuple(sorted(given))
         index = len(self.glyphs)
         for i, point in enumerate(points):
             at = (track, column + i) if across else (track + i, column)
