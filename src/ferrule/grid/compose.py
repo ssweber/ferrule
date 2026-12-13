@@ -583,6 +583,16 @@ class _Composer:
                     for point in place.outs:
                         lines.append(inherited[point])
                     continue
+                ref = place.item
+                if isinstance(ref, BuiltPartRef) and self._bare(ref):
+                    # No cell draws a bank that no wire ends at. The line starts at a name of
+                    # the bank's rail, as from a fed bank (decisions #197).
+                    for j, point in enumerate(place.outs):
+                        if shared and _key(ref, point) in shared:
+                            lines.append(shared[_key(ref, point)])
+                        else:
+                            lines.append(((k, ref.device, j), ref, point))
+                    continue
                 taps = self._taps(place)
                 if taps is not None:
                     for pin, where in taps:
@@ -1151,10 +1161,10 @@ class _Composer:
                 names = (source.pin,)
                 given = frozenset(names)
             case BuiltPartRef():
+                # The output of a supply, or a bank that no wire ends at, by its point's name.
                 kind = "rail"
-                supply = self._supply(source)
-                label = supply.name if supply is not None and supply.name else ""
                 points = (source.pins[0][0].point if source.pins and source.pins[0] else None,)
+                label = self._number(points[0]) or ""
                 text, given = self.screws.rail(source, points[0], label, body)
                 names = (label, *sorted(given)) if label else tuple(sorted(given))
         index = len(self.glyphs)
@@ -1444,6 +1454,15 @@ class _Composer:
         if point is not None and point.origin == "rail" and point.name:
             return point
         return None
+
+    def _bare(self, ref: BuiltPartRef) -> bool:
+        """Say whether each line of *ref* leaves a bank that no wire ends at (`Screws.bare`)."""
+        strip = ref.device in self.strips or ref.part is None
+        return (
+            strip
+            and bool(ref.pins)
+            and all(line and self.screws.bare(line[0].pin) for line in ref.pins)
+        )
 
     def _cell_pins(self, ref: BuiltPartRef) -> list[str]:
         """Return the pins that the cells of *ref* draw: the first and the last of each line.

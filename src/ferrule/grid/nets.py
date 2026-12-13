@@ -164,6 +164,7 @@ from ferrule.grid.cells import (
     groups,
     parts_of,
 )
+from ferrule.grid.screws import Screws
 
 # The kinds of glyph that draw a part reference of a header or of an end.
 _ROWS = ("part", "terminal", "core", "end")
@@ -689,7 +690,8 @@ class _Asked:
 
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     """Return what *sheet* asks its page to draw."""
-    strips = {s.tag for s in built.strips} | {c.tag for c in built.cables}
+    screws = Screws(built)
+    strips = screws.strips
     supplied = {p.id for p in built.points if p.origin == "rail" and p.name}
     elsewhere = {
         name
@@ -796,7 +798,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     strip = ref.device in strips or ref.part is None
                     for line in filter(None, ref.pins):
                         leaves = line[0] if strip else line[-1]
-                        if len(line) > 1 or leaves.point not in supplied:
+                        # A bank that no wire ends at starts its lines at a name of its rail.
+                        bare = strip and screws.bare(leaves.pin)
+                        if (len(line) > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
             strip = ref.device in strips or ref.part is None

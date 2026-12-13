@@ -110,6 +110,10 @@ class Screws:
         tag, _, name = pin.partition(":")
         return name in self.banks.get(tag, ()) and name not in self.markings[tag]
 
+    def bare(self, pin: str) -> bool:
+        """Say whether *pin* is a bank that no wire of the build ends at. No cell draws it."""
+        return self.bank(pin) and not self.landed(pin)
+
     def terminal(self, pin: str) -> bool:
         """Say whether *pin* is a terminal of a strip, a core of a cable, or a full bank (`text`)."""
         return pin.partition(":")[0] in self.strips and self.text(pin) is not None
