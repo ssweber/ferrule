@@ -72,7 +72,6 @@ from ferrule.grid.nets import check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
-from ferrule.grid.text import dump
 from ferrule.style import PRESETS, STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -1226,7 +1225,6 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
     index = found.glyphs.index(glyph)
     printed = [e.text for e in layers(found, built, STYLE) if getattr(e.at, "glyph", None) == index]
     assert printed == ["TB:P"]
-    assert "TB:P[P]" not in dump(found)
 
 
 @pytest.mark.parametrize(

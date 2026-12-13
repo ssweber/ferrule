@@ -1162,8 +1162,10 @@ class _Composer:
                 given = frozenset(names)
             case BuiltPartRef():
                 # The output of a supply, or a bank that no wire ends at, by its point's name.
+                # The name is one line, so every line of the reference starts on one point.
                 kind = "rail"
                 points = (source.pins[0][0].point if source.pins and source.pins[0] else None,)
+                assert all(line[0].point == points[0] for line in source.pins if line), source
                 label = self._number(points[0]) or ""
                 text, given = self.screws.rail(source, points[0], label, body)
                 # The names hold the rail's name, and not a wire number, such as "1" of an
