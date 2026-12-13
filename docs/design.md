@@ -273,7 +273,7 @@ with power(TB[6]):
 
 ### Communications and cables
 
-Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`. Multi-core and comms cables export to [WireViz](https://github.com/wireviz/WireViz) YAML for their harness drawings.
+Ethernet, Modbus, RS-485 are not power paths. A comms link is a cable whose ends are ports: `Cable("eth1", "Cat6 patch", ends=(PLC1.ethernet, HMI1.ethernet))`, drawn as one labelled line. A multi-core cable between locations has locations as its ends, `Cable("cbl1", cores=9, ends=(MAIN, MACH))`. Cables are drawn on the schematic, and the package has no harness sheet (#194).
 
 **A row names the cable core, as it names a terminal** (#101):
 
@@ -935,6 +935,13 @@ The package is built in this order. After step 5 a user has a package to build a
 6. A dashed box for each run of one location along a row, a legend sheet, a tag for each channel of a module, a general-notes sheet, and conductor colours on the drawing as a note on each rail. Channel tags need a naming rule first (§12).
 7. Sheet-line numbering (#67), then terminals with several levels, which wait on §12 Terminal strips (#87). Sheet-line numbering has to say how it numbers the lines of an extra page such as 4.1 (#156).
 
+The order of the work from here, set on 2026-12-12 (#194). Each job adds its decision when it is built:
+- **The cut by rules.** Groups stay whole. A group taller than a page breaks at its largest inner boundary, and one with none gets a finding that asks to split it. Pages fill in order, with no balancing and no orphans (survey of reference drawings, ruled by Sam).
+- **Figures and comments.** Each page that uses a figured device draws its own figure (amends #158). A span across figures prints one reference that lists every place. Comment text stands in a column right of the right rail in `us`, and left is a preset setting.
+- **Cables and ZIPLinks** (§6). Cores run straight across, each on its own row. A capsule spans a cable's adjacent rows: solid for a plain cable, dashed for a shielded one. Each core has a slash and its colour as text, a spare ends in NC, and a chevron marks each pin a pre-made cable plugs into. A ZIPLink's terminal stands against the PLC part that its cable joins it to, and spans with it.
+- **Symbols that declare their own text:** references, what each prints, and whether it stacks in a span.
+- **A profile round** for compose, then the rest of step 5 and step 6.
+
 **The live view** comes after milestone 6 (#136). It shows the package's own SVG, so step 2 gives every drawn part, terminal, core, wire and point a group in the SVG. The group's class names its kind: `part`, `terminal`, `core`, `wire` or `point`. Its `data-` attributes carry its ids from the built project, such as `data-device="OL1" data-part="OL1.trip"`, `data-cable="CBL2" data-core="CBL2:1"` or `data-wire="OL1:96>C1:A1"`. No element has an `id`, because one point or wire can be drawn on several sheets of one file. The package's SVG has no state classes. A live session adds `live` to the points and wires that have power and `on` to the parts that are on, without redrawing the sheet.
 
 ## 6. Terminal strips: sizes, parts and jumpers
@@ -958,7 +965,7 @@ TB2 = Strip("TB2", [
 - **Stocked sizes.** The build uses every bar in the catalog entry. A project setting can limit it to the sizes you stock. The name of the setting is open (section 12).
 - **Amps.** Too many amps for a terminal is an error, once the amp checks exist (section 7).
 - **Wires per terminal** come from `wires=`, two by default, and are to come from the strip part's rating once `part=` is built (#168). Going over is to be a warning (#168, not built). Today it is the error `terminal-full`. One wire per clamp stays shop practice (#37), and the warning's hint is to say so. Pins that are jumpered on the device itself count once. A device screw is different: it accepts two wires, or the number in its type (§5, #108).
-- **ZIPLink:** `PLC1.inputs.via(ZL1)` (#169, form not decided). Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) land on the common banks.
+- **ZIPLink:** Sam ruled on 2026-12-12 that a ZIPLink terminal is written like any terminal a row passes through, `with wire(LS1, ZL1["X1"]): sense(PLC1.x[1])`, and that `.via()` (#169) is dropped. Its decision comes with the job that builds it. Signal wires land on the ZIPLink module; only sensor power leads (brown, grey) land on the common banks.
 - **Conductor colours** follow NFPA 79 by default: a shop colour table keyed by potential (AC control red, DC control blue, grounded DC white with a blue stripe, grounded AC white, earth green or green/yellow, foreign voltages orange; entered from the current edition, like other standards data), with overrides per circuit kind (e.g. violet for VFD signals). Conductor colours are not built, and where per-wire overrides are kept is not decided. You set the gauge of the wires on a point by hand in the lock, and the build checks it against the point's protection (section 7). The build derives no gauge. Whether it should is open (§12).
 - **Colours per rail (config):** terminal colours: 120 VAC hot black, neutral white, 24 VDC + blue, 0 VDC grey, ground green/yellow.
 
@@ -1459,7 +1466,7 @@ For the renderer, it also lists these:
 - **Cables**, in the order of their declarations. Each has its two ends, its cores, and the location of its shield, if any.
 - **Strips**, in the order of their declarations. Each has its location, its combs, and its terminals in strip order. A terminal has its marking, the part it belongs to, its bank if any, and the id of its point.
 
-The order of the sheets and of the rows is the drawing itself. Cables, strips and `.pin()` entries follow their declarations. Point ids follow the first device pin in declaration order. Nothing else depends on the order of declarations. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), WireViz YAML, and uniwire JSON once format 2.0 settles.
+The order of the sheets and of the rows is the drawing itself. Cables, strips and `.pin()` entries follow their declarations. Point ids follow the first device pin in declaration order. Nothing else depends on the order of declarations. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, BOM, the CLICK nickname CSV, the check report), marker print files, SVG sheets (PDF and printing follow from SVG), and pyrung's TagMap.
 
 **Commands.**
 
@@ -1521,12 +1528,12 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - **Hand edits are allowed and checked.** A floor redline goes straight into the lock; a check fires if it contradicts the sheets. Deleting an entry, or `ferrule unlock <point>`, lets the build derive it again. The tool never edits the Python.
 - **Locked is not issued.** Every `ferrule build` without errors writes the lock (#72). `ferrule issue "Rev B"` refuses while checks fail, stamps the revision in the title blocks and tags the commit. "As built" is just a revision. Comparing two revisions gives the revision clouds and which markers to reprint.
 
-## 11. Relationship to pyrung and uniwire
+## 11. Relationship to pyrung, uniwire and WireViz
 
 - **PLC racks:** each I/O card is its own device, and it names its CPU with `cpu=`, as an expansion module does (§4, #127): `PLC1 = Click("PLC1", "PLC", part="C2-03CPU")`, then `X1 = Click("X1", "Inputs 1", part="C0-16ND3", cpu=PLC1).pin("C1..C4", DC_0V)`. This replaces the earlier plan of a `slots=[...]` list on the CPU. A card's commons and supply pins are pinned on the card. The I/O addresses, such as `PLC1.x[102]` and `PLC1.y[401]`, depend on the order of the cards in the rack. How a drawing states that order is still open. The plan is to load module knowledge from a catalog source: pyclickplc for CLICK, and others for other families. Until then, `ferrule.hardware.automationdirect` in the type catalog lists the terminals of the two CLICK parts that Tumbler uses.
 - **pyrung:** shares the condition algebra (`~`, `Or`, `And`) and the I/O objects (`x[1]`, `y[1]`). The I/O list is checked both ways: wired but unused in logic, used in logic but not wired. Future: simulate the machine across both (door closes → X1 → logic → Y1 → relay → contactor → aux back on X5).
-- **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): ferrule compiles to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
-- **WireViz:** cable harness drawings.
+- **uniwire** ([uniwire.sh](https://uniwire.sh), format 2.0 / UEP-0001): the export is dropped for now (#194). The mapping stays as a note: ferrule would compile to it. Devices → nodes with ports, rows → `wires[]`, rails → `potentials[]`, wire numbers → marks; `sense` ↔ `signal_in`, pin functions Earth ↔ `earth` and Shield ↔ `shield`. Row order and layout hints don't survive, so ferrule renders from its own files. Terminal strips, locations and cables should adopt uniwire's fields. A US ladder view is a natural contribution back.
+- **WireViz:** dropped for now (#194). Cables are drawn on the schematic.
 
 ## 12. Open questions
 
@@ -1565,7 +1572,6 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - A cable has no gauge.
   - Two contactors that reverse a motor cannot both land on its cable, as in `feed(CBL2[1, 2, 3])` and `feed(CBL2[3, 2, 1])`. It is a `rows-joined` error (#93). End both rows on the overload with `feed(OL1.poles)`, and run the cable from there.
   - Nothing checks that the devices on a core are at the locations in `ends=`.
-  - WireViz output is not built.
 - Shared minus (#97), limits:
   - A supply whose minus is tied with a `.pin()` has two limits. A row may not start from that minus, as in `power(PWS2.neg)`. A `.pin()` may not give it a name, as in `R3.pin(Return, PWS2.neg("0vdc"))`. Either one makes the tie a `pin-two-points` error. Use the other supply's name. `ret=` is not affected.
   - A supply with its plus and its minus both bonded to earth gets only notes. Both can be bonds, as in `PWS1.pin("-", PE).pin("+", PE)`, or the minus can be shared with one that is bonded.

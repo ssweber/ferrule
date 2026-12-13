@@ -101,6 +101,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - A row names a cable core as it names a terminal. [dsl]
 - The build never picks a core. [engine]
+- Cables are drawn on the schematic, with no harness sheet; no WireViz export for now (#194). [render]
 
 ## T12 Findings and checks
 
@@ -168,7 +169,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - A new decision takes the next history number and is folded in here. [process]
 - Tumbler is the answer key; ask Sam about shop practice. [process]
-- Milestone 6 follows design §5, "Milestone 6 plan". [process]
+- Milestone 6 follows design §5, "Milestone 6 plan". Milestone 7 is the symbol library, and milestone 8 the pyrung exports; WireViz and uniwire are dropped for now (#194). [process]
 - The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). [process]
 
 ## Open questions for Sam
