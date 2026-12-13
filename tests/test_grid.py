@@ -1271,7 +1271,7 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
 )
 def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str) -> None:
     # Each row takes a terminal of the bank, which hangs on the block's trunk. Cut off from the
-    # trunk, a terminal still holds the wires that leave it, so only its block's start says
+    # trunk, a terminal still holds the wires that leave it, so only the block's start says
     # that the line into it is missing (decisions #196). A nested block's line goes on from
     # its parent's, so its terminals hang on the same trunk.
     built = _bank_clean(probes.bank_sheet(blocks))
@@ -1290,6 +1290,47 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
         cells[track, column] = replace(screw, sides=screw.sides.replace("W", ""))
         faults = check(replace(found, cells=cells), built, sheet)
         assert f"the line into {pin}" in [fault.text for fault in faults], faults
+
+
+def test_a_picked_terminal_may_hang_on_the_line_of_another_block_from_its_bank() -> None:
+    # Unfed seed 189, reduced. The Or's first branch takes its wire from TB:1, the terminal of
+    # the first block, so the composer draws the row from that block's line, and TB:2 hangs on
+    # it. TB:2 is on the bank's point, as TB:1 is, so the check takes the start of any block
+    # from the bank on that point (decisions #196).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1, LS2): load(R1)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with wire(Or(LS3, LS4, LS5)): load(R2)\n"
+        "    with wire(LS6):\n"
+        "        with wire(LS7, LS8): load(R3)\n",
+        fed=False,
+    )
+    _bank_clean(text)
+
+
+def test_the_terminals_of_a_block_from_a_full_bank_hang_on_the_bank() -> None:
+    # Nothing feeds a bank of four terminals, and the second block fills it, so the first block
+    # starts at the bank itself, which the page draws once, at that block's start. Its
+    # terminals hang on that cell (decisions #196, #197).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with power(TB.P):\n"
+        "            load(R1)\n"
+        "            with wire(Or(And(LS1, LS2), LS3, And(LS4, LS5))): load(R2)\n"
+        "            with wire(LS6): load(R3)\n"
+        "            with wire(PLC1.y[1]): load(R4)\n"
+        "            load(R5)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with wire(Or(LS7, LS8)): load(R6)\n",
+        fed=False,
+        size=4,
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
 
 
 def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
