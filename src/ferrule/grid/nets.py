@@ -68,6 +68,9 @@ A sheet asks its pages for each of these:
 - A net that joins the first pin of each line of a block's body with the
   pin or the name that the block starts that line from. This holds for
   the blocks of the sheet itself, and not for a block inside a row.
+  When the W port of the pin names the wire that it brings in, the net
+  holds the far end of that wire instead, as for a wire of the sheet,
+  because the wire says where the line comes from (decisions #196).
 - A net that holds both ends of each wire that the build puts on the
   sheet.
 - A cell or a stub for each earth pin and each Return pin of a device on
@@ -444,6 +447,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         text = f"{port.wire or 'no wire'} into {port.pin}"
         found.append(Fault("false", text, at, pages[k].label))
     of = {node: net for net in whole for node in net.nodes}
+    here = asked.named | asked.started | asked.rails | cells | given
+    here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
+    here |= asked.screws
+    by_id = {wire.id: wire for wire in built.wires}
     # The cells right of the loads that draw the pin after the last contact of an odd return,
     # by the pin: those whose net has a name of the pin's point, and the others.
     landed: dict[str, int] = {}
@@ -470,11 +477,21 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.w is None or cell.w.pin not in asked.hung:
             continue
         net = of.get((k, (track, column, "W" if cell.token == "part" else cell.sides)))
-        points, pins = asked.hung[cell.w.pin]
-        if net is None or not any(
-            (p.point in points if p.pin is None else p.pin in pins) or pins.intersection(p.names)
-            for p in net.ports
-        ):
+        # A W port that names the wire it brings in asks for the far end of that wire
+        # (decisions #196). A port with no wire asks for the point or the pin of the block.
+        brought = by_id.get(cell.w.wire) if cell.w.wire is not None else None
+        if brought is not None:
+            start, end = brought.drawn or (brought.start, brought.end)
+            far = start if end == cell.w.pin else end
+            fine = net is not None and _holds(net.ports, brought, far, here)
+        else:
+            points, pins = asked.hung[cell.w.pin]
+            fine = net is not None and any(
+                (p.point in points if p.pin is None else p.pin in pins)
+                or pins.intersection(p.names)
+                for p in net.ports
+            )
+        if not fine:
             text = f"the line into {cell.w.pin}"
             found.append(Fault("undrawn", text, (track, column), label))
     # A drawing can name a contact of an odd return a second time, which the build reports:
@@ -483,9 +500,6 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     for name, count in sorted(asked.switched.items()):
         if landed.get(name, 0) < count:
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
-    here = asked.named | asked.started | asked.rails | cells | given
-    here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
-    here |= asked.screws
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         asks = wire.sheet == sheet.number or wire.id in asked.wires

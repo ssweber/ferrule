@@ -105,7 +105,7 @@ The composer draws a line between two places only when the build has both on one
 `nets.check(grid, built, sheet)` reads the nets of the cells and compares them with the wires of the build. It reads the open sides and the ports of the cells, and no wire on a link, so the stamps cannot hide a fault from it:
 
 - **short**: one net holds two points.
-- **undrawn**: no net holds both ends of a wire.
+- **undrawn**: no net holds both ends of a wire, or something that the sheet asks for is not drawn. The line into the first pin of a block's row must reach the far end of the wire that the pin's port names (`Port.wire`), and, when the port names none, the pin or the name that the block starts the line from (decisions #196).
 - **loose**: an open side faces nothing.
 - **false**: a stretch of line, the wire cells joined with no pin between them, that the build has no wire for, or a W port whose wire the build does not bring into its pin.
 - **join**: a wire cell has four open sides. Where two lines cross, the cell is a crossing.
