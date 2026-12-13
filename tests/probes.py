@@ -3,7 +3,9 @@
 `SOURCES` holds each probe of `tests/test_ladder.py` that is written as
 text, and the drawings below, by name. `SHOWN` holds the drawings where a
 line starts or ends at one screw of several on a point, with the text that
-each must print. `bank_blocks()` composes blocks from a bank.
+each must print. `bank_blocks()` composes blocks from a bank, and
+`bank_sheets()` composes sheets of several blocks from a bank that may be
+full or fed by nothing.
 """
 
 from __future__ import annotations
@@ -306,3 +308,108 @@ def bank(children: str) -> str:
     return "from ferrule.hardware.automationdirect import *\n" + panel(
         devices, sheet + "".join(f"    {line}\n" for line in children.splitlines())
     )
+
+
+# The sizes of the bank of `bank_sheets()`: one terminal, which fills at once, a few, and room.
+BANK_SIZES = (1, 4, 80)
+
+
+@st.composite
+def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80) -> str:
+    """Return a drawing of one to four blocks from the bank TB.P, made of children that Hypothesis picks.
+
+    The bank has *size* terminals. With *fed*, a block from the rail P
+    feeds it first. Without, nothing feeds it, which the build reports
+    as `not-fed`, and the sheet must still draw clean. A bank of one
+    terminal is full after its second wire (`strip-too-small`), so the
+    build lands the other wires on the bank itself.
+
+    Each child is one of these:
+
+    - a load, or a row of one switch or of up to five in series
+    - an `Or` row, with two to five branches, where a branch may be an
+      `And` of two switches
+    - a row that starts from an output of the PLC, outside the body of a
+      row, where V1 would join the row's point to the bank's (`rows-joined`)
+    - a sense, with or without a switch before it
+    - a row with a body of one to three such children
+    - a nested block, with or without a `ret=` of its own, that holds one
+      to five children of the same kinds, up to three levels deep
+
+    The sheet has about 30 children at most.
+    """
+    counts = {"R": 0, "LS": 0, "X": 0, "Y": 0, "children": 0}
+
+    def next_tag(kind: str) -> str:
+        counts[kind] += 1
+        return f"{kind}{counts[kind]}"
+
+    def child(depth: int, in_row: bool = False) -> list[str]:
+        counts["children"] += 1
+        # An output in the body of a row would join V1 to the row's point (rows-joined).
+        kinds = ["load", "row", "series", "or", "sense"] + ([] if in_row else ["output"])
+        if depth > 0:
+            kinds += ["row with a body"]
+            if not in_row:
+                kinds += ["power", "power ret"]
+        kind = draw(st.sampled_from(kinds))
+        if kind == "sense" and counts["X"] >= 8 or kind == "output" and counts["Y"] >= 6:
+            kind = "row"
+        if counts["children"] >= 30 and kind in ("row with a body", "power", "power ret"):
+            kind = "load"
+        match kind:
+            case "load":
+                return [f"load({next_tag('R')})"]
+            case "row":
+                return [f"with wire({next_tag('LS')}): load({next_tag('R')})"]
+            case "series":
+                switches = ", ".join(next_tag("LS") for _ in range(draw(st.integers(2, 5))))
+                return [f"with wire({switches}): load({next_tag('R')})"]
+            case "or":
+                branches = []
+                for _ in range(draw(st.integers(2, 5))):
+                    if draw(st.booleans()):
+                        branches.append(next_tag("LS"))
+                    else:
+                        branches.append(f"And({next_tag('LS')}, {next_tag('LS')})")
+                return [f"with wire(Or({', '.join(branches)})): load({next_tag('R')})"]
+            case "sense":
+                sense = f"sense(PLC1.x[{next_tag('X')[1:]}])"
+                return [f"with wire({next_tag('LS')}): {sense}" if draw(st.booleans()) else sense]
+            case "output":
+                return [f"with wire(PLC1.y[{next_tag('Y')[1:]}]): load({next_tag('R')})"]
+            case "row with a body":
+                body = [f"load({next_tag('R')})"]
+                for _ in range(draw(st.integers(1, 3))):
+                    body += child(depth - 1, in_row=True)
+                return [f"with wire({next_tag('LS')}):", *(f"    {line}" for line in body)]
+            case _:
+                ret = ", ret=N2" if kind == "power ret" else ""
+                body = [line for _ in range(draw(st.integers(1, 5))) for line in child(depth - 1)]
+                return [f"with power(TB.P{ret}):", *(f"    {line}" for line in body)]
+
+    blocks = []
+    for _ in range(draw(st.integers(1, 4))):
+        depth = draw(st.integers(1, 3))
+        body = [line for _ in range(draw(st.integers(1, 8))) for line in child(depth)]
+        blocks.append("with power(TB.P, ret=N1):\n" + "".join(f"    {line}\n" for line in body))
+    return bank_sheet("".join(blocks), fed, size)
+
+
+def bank_sheet(blocks: str, fed: bool = True, size: int = 80) -> str:
+    """Return a drawing of *blocks*, as `bank_sheets()` makes it, from a bank of *size* terminals.
+
+    *blocks* are the lines of the sheet, each indented as at the top of a
+    file. With *fed*, a block from the rail P feeds the bank before them.
+    The drawing declares each relay and each switch that they name.
+    """
+    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", blocks)), default=0)
+    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", blocks)), default=0)
+    devices = (
+        f'TB = Strip("TB", [Bank("P", {size}), Bank("N", 4)])\n'
+        'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
+        + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
+    )
+    feed = "with power(P): feed(TB.P)\n" if fed else ""
+    return "from ferrule.hardware.automationdirect import *\n" + panel(devices, feed + blocks)

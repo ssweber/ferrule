@@ -15,6 +15,7 @@ test-hypothesis` composes many more, and other ones on each run.
 
 from __future__ import annotations
 
+import itertools
 import random
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -25,9 +26,10 @@ from typing import get_args
 import probes
 import pytest
 import test_shapes as shapes
-from crossed import HYPOTHESIS
+from crossed import HYPOTHESIS, covering
 from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
+from hypothesis import strategies as st
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of
@@ -64,10 +66,12 @@ from ferrule.grid.cells import (
     cells_of,
 )
 from ferrule.grid.compose import grid
-from ferrule.grid.nets import check, nets
+from ferrule.grid.layers import layers
+from ferrule.grid.nets import check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
+from ferrule.grid.text import dump
 from ferrule.style import STYLE
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -1140,3 +1144,146 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
         for each in grids:
             assert leg_faults(each, built, whole) == [], each.label
         assert count_faults(grids, whole) == [], sheet.number
+
+
+# ── Sheets from a bank that is full or fed by nothing ─────────────────
+
+
+def _bank_clean(text: str) -> BuiltProject:
+    """Assert that each ladder sheet of *text* checks clean, uncut and on the pages of the package.
+
+    The build reports no error but `not-fed` and the pins that the drawing leaves free.
+    """
+    built = ferrule.build(shapes._record(text))
+    errors = {f.code for f in built.findings if f.level == "error"}
+    assert errors <= {"not-fed", "unconnected-pin", "unused-connected"}, errors
+    assert problems(built, removals=False) == []
+    pages = package(built).pages
+    for sheet in ladders(built):
+        grids = [page.placed.grid for page in pages if page.number == sheet.number]
+        assert check_pages(grids, built, sheet) == [], sheet.number
+    return built
+
+
+def _bank_pins(found: Grid) -> list[tuple[str, Glyph]]:
+    """Return the pin of each cell of *found* that draws the bank TB.P itself, with its glyph."""
+    return [
+        (port.pin, found.glyphs[cell.glyph])
+        for cell in found.cells.values()
+        for port in (cell.w, cell.e)
+        if port is not None and port.pin == "TB:P" and cell.glyph is not None
+    ]
+
+
+def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> None:
+    # The build brings TB:2>PLC1:V1 into V1 for the nested block's output. The last block starts
+    # from the bank and brings no wire of its own. The check asks the line into V1 for the far
+    # end of the wire that its port brings in, TB:2, and not for the last block's bank
+    # (decisions #196).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1): load(R1)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS2): load(R2)\n"
+        "    with power(TB.P):\n"
+        "        with wire(PLC1.y[1]): load(R4)\n"
+        "    with wire(LS3): load(R3)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(PLC1.y[2]): load(R5)\n"
+    )
+    built = _bank_clean(text)
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    into = [cell.w for cell in found.cells.values() if cell.w and cell.w.pin == "PLC1:V1"]
+    assert [port.wire for port in into] == ["TB:2>PLC1:V1"]
+
+
+def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
+    # One terminal takes two wires, so the build lands the third row on the bank itself
+    # (strip-too-small). The sheet draws TB:P once, and both lines from it run from that cell.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(LS1): load(R1)\n"
+        "    with wire(LS2): load(R2)\n"
+        "    with wire(LS3): load(R3)\n",
+        size=1,
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    ((pin, glyph),) = _bank_pins(found)
+    assert (glyph.kind, glyph.text, glyph.pins) == ("derived", "TB:P", (("P", None),))
+    # It prints the bank where a terminal prints its strip, and no screw.
+    index = found.glyphs.index(glyph)
+    printed = [e.text for e in layers(found, built, STYLE) if getattr(e.at, "glyph", None) == index]
+    assert printed == ["TB:P"]
+    assert "TB:P[P]" not in dump(found)
+
+
+def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
+    # No wire ends at TB:P, so no cell draws it. The outer block's line comes from the bank
+    # itself, so it starts at a name of the bank's rail, as from a fed bank, and the nested block
+    # goes on from that line to the terminal that the build picked (decisions #197). The build
+    # reports the bank as not-fed.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with wire(Or(LS1, And(LS2, LS3))): load(R1)\n",
+        fed=False,
+    )
+    built = _bank_clean(text)
+    assert "not-fed" in {f.code for f in built.findings}
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    assert _bank_pins(found) == []
+    point = next(p.id for p in built.points if "TB:P" in p.pins)
+    rails = [g for g in found.glyphs if g.kind == "rail" and g.text.startswith("TB")]
+    ports = [found.cells[g.track, g.column].w for g in rails]
+    assert [port.point if port else None for port in ports] == [point]
+
+
+def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -> None:
+    # The middle block starts from the bank itself, and its line goes on from the outer block's
+    # terminal. The check asks for no cell and no name of TB:P (decisions #197).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with power(TB.P, ret=N2):\n"
+        "            with wire(LS1): load(R1)\n"
+        "    with wire(LS2): load(R2)\n",
+        fed=False,
+    )
+    built = _bank_clean(text)
+    (sheet,) = ladders(built)
+    assert _bank_pins(grid(built, sheet)) == []
+
+
+# Each pair of the two knobs of `probes.bank_sheets()`: whether a block feeds the bank, and its size.
+BANK_KNOBS = covering(list(itertools.product((True, False), probes.BANK_SIZES)))
+
+
+@pytest.mark.parametrize(("fed", "size"), BANK_KNOBS)
+def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int) -> None:
+    @settings(
+        max_examples=8,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=shapes.SLOW,
+    )
+    @given(probes.bank_sheets(fed, size))
+    def run(text: str) -> None:
+        _bank_clean(text)
+
+    run()
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
+@given(
+    text=st.tuples(st.booleans(), st.sampled_from(probes.BANK_SIZES)).flatmap(
+        lambda knobs: probes.bank_sheets(*knobs)
+    )
+)
+def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
+    _bank_clean(text)
