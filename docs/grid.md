@@ -129,6 +129,8 @@ Where a line goes through a cut, the page before gets an arrow and the page afte
 
 The cut takes no line away and moves none. It adds the arrows and the names where a line goes through it, and it splits each span that it runs through. The point and the wires of an arrow or a name that the cut adds are those of the link of the line on that side. Each page keeps the runs of the whole sheet. `cut.split()` says how a glyph splits, and it returns pieces of that glyph only.
 
+The blocks go onto the pages in the order of the file, and no page is balanced against another (decisions #195). A top-level block that fits on a page is never split: it goes below the blocks before it, or starts the next page. A block taller than a page breaks only at a boundary of the build's block tree: where a nested `power()` block starts or ends, or between two children that draw different `Group`s of a device, such as the inputs and the outputs of a PLC. The composer writes the groups that each block, row and end draws in `Range.groups`, so the cut reads no geometry to find a boundary. The cut takes the boundaries of the smallest depth first, the largest pieces, and fills the pages with them. A piece still too tall breaks at the boundaries inside it. No page ends after a heading alone, or after the heading of a block and its first row alone. A block with no boundary breaks between its rows in the same way, and the cut warns `block-split-between-rows` at the block, naming the row to split at.
+
 A sheet with power rows and control rows that fit on one page is one page. A row whose header alone is taller than a page cannot be cut, and the cut reports `row-not-drawn`. A block whose sources and first load are taller than a page is `block-too-tall`. The page still draws the rest.
 
 ## Layers and anchors
@@ -169,6 +171,7 @@ With the look of decisions #184, a solid wire ends square. A free end of a wire,
 | --- | --- | --- |
 | `row-not-drawn` | error | A row's header alone is taller than a page. |
 | `block-too-tall` | error | A block's sources and first load are taller than a page. |
+| `block-split-between-rows` | warning | A block or a row taller than a page holds no nested `power()` block and no change of `Group` to break at, so the cut breaks it between two rows. The hint names the row (decisions #195). |
 | `pages-not-settled` | error | The sheets are cut again while a figure needs more room or a page number gets longer, and that did not settle in 12 passes. The package draws the pages of the last pass. The error points at the first sheet whose pages the last pass still changed. This is a bug in ferrule. |
 | `page-crowded` | warning | A text stands on another text or a line, and the page has no room to move it. |
 | `earth-not-drawn` | warning | An earth `.pin()` of a device whose symbols have no earth pin. |

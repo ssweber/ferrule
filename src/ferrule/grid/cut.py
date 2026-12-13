@@ -65,36 +65,45 @@ its tracks as a span of its own, or as a part when one line is left
 that says which glyph splits and how. The cut asks it before it ends a
 page, so a page never ends inside a glyph that cannot split. The cut
 takes no line away. A pin of a block device that the composer draws
-once on the sheet stays on the one page that holds its cell. The
-blocks of the sheet go onto the pages in order, by these rules:
+once on the sheet stays on the one page that holds its cell.
 
-- A block that fits below the blocks before it goes there.
-- A block that does not fit there, and that fits on a page of its own,
-  starts the next page.
-- A block that fits on no page of its own is cut between the rows and
-  the ends in it. They go below the blocks before it one at a time, and
-  the first one that does not fit ends the page. The cut tries no later
-  one, although a later one can fit: a page that ends lower can end at
-  fewer arrows. The rest of the block starts the next page, and it goes
-  onto the pages by these rules, as a block does.
-- When not even the first row or end of the block fits below the blocks
-  before it, the block starts the next page.
-- When nothing in the block fits on an empty page, the page ends inside
-  the first row of the block, by the same rule.
-- A row whose body starts below its header can end at arrows below the
-  header. It does when nothing of the first thing in its body fits below
-  the header on an empty page. The body then starts the next page.
-- A run of tracks that no rule can cut, and that does not fit on a page,
-  gets a page of its own and reaches past the frame of that page. When
-  the page is too long across its rows, `cut()` returns a
-  `row-not-drawn` error that points at the row. The error is
-  `block-too-tall` when the run holds no row.
+The blocks of the sheet go onto the pages in the order of the file, by
+the rulings of decisions #195. No page is balanced against another.
 
-So each page fits, or a finding names what reaches past its frame. Each
-page that ends at a cut is also full: `Cut.refused` names, for each cut
-between two tracks, the track that the page before the cut would end
-before with the next block, row or end. The page that ends there does
-not fit.
+1. A block that fits below the blocks before it goes there. A block that
+   does not fit there, and that fits on a page of its own, starts the
+   next page. So a block that fits on a page is never split.
+2. A block that fits on no page breaks at its boundaries. A boundary is
+   where a nested `power()` block starts, where what follows a nested
+   block starts, and where a child of a block or a row starts whose
+   `Group`s share none with the child before it, when both draw a group
+   (`Range.groups`). The boundaries come from the block tree of
+   `Grid.ranges`, and the cut reads no place of a glyph to find one.
+   The block breaks at the boundaries of the smallest depth inside it,
+   which are the largest. The pieces between them go onto the pages as
+   blocks do in rule 1, so they make the fewest pieces. A piece that
+   fits on no page breaks the same way at the boundaries inside it.
+3. A block or a piece that fits on no page, and that holds no boundary,
+   breaks between its rows and ends, in the same way: at the starts of
+   the rows and the ends of the smallest depth inside it first, and
+   deeper only inside a piece that still fits on no page. The block or
+   the row that holds the piece gets the warning
+   `block-split-between-rows`, which names the row to split at.
+4. No page ends after the heading of a block or a row alone, or after
+   the heading of a block and its first row or end alone. A boundary or
+   a row there is no place to end. Only a piece that fits on no page
+   and that holds no other place breaks there, and never after the
+   heading of a block alone.
+5. A run of tracks that no rule can cut, and that does not fit on a
+   page, gets a page of its own and reaches past the frame of that page.
+   When the page is too long across its rows, `cut()` returns a
+   `row-not-drawn` error that points at the row. The error is
+   `block-too-tall` when the run holds no row.
+
+So each page fits, or a finding names what reaches past its frame.
+`Cut.refused` names, for each cut between two tracks, the track that the
+page before the cut would end before with the next block, piece, row or
+end. The page that ends there does not fit.
 
 A row's first load stands on the track of the row's header, so no cut
 between two tracks parts the two.
@@ -156,9 +165,9 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import chain, pairwise
-from typing import NamedTuple, assert_never
+from typing import Literal, NamedTuple, assert_never
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
@@ -228,7 +237,7 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
     stops = _stops(grid)
     columns: list[int] = []
     while True:
-        found = _tracks(grid, _Pager(grid, splicer, over, columns))
+        found = _Tracker(grid, _Pager(grid, splicer, over, columns)).tracks()
         pages = _splice(splicer, found.cuts, columns) if found.cuts or columns else (grid,)
         wide = {page.piece[1] for page in pages if over(page).along}
         more = _columns(grid, splicer, over, stops, found.cuts, columns, wide)
@@ -285,7 +294,7 @@ def _findings(
         if across and band not in high:
             # The finding names the first page of the pages side by side, once.
             high.add(band)
-            run = next((r for r in found.tall if top <= r.first < foot), Run(top, foot, 0))
+            run = next((r for r in found.tall if top <= r.first < foot), Run(top, foot))
             first = labels[min(piece for piece in labels if piece[0] == band)]
             findings.append(_too_tall(_range_of(grid, run), first))
         if along:
@@ -303,6 +312,10 @@ def _findings(
                         hint=hint,
                     )
                 )
+    for stretch, track in found.between:
+        band = bisect_right(found.cuts, track)
+        here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
+        findings.append(_between(grid, stretch, track, here, there))
     for stretch, track, column in _wide(grid, columns):
         band = bisect_right(found.cuts, track)
         here = labels[band, bisect_right(columns, column - 1)]
@@ -344,6 +357,31 @@ def _too_tall(stretch: Range, label: str) -> Finding:
             "split the sources, or the load below them, into several power()"
             " blocks, so that each one fits on a sheet"
         ),
+    )
+
+
+def _between(grid: Grid, stretch: Range, track: int, here: str, there: str) -> Finding:
+    """Return the warning for the block or the row of *stretch*, which the cut breaks between rows before *track* (decisions #195)."""
+    at = min(
+        (s for s in grid.ranges if s.track == track and s.kind != "block"),
+        key=lambda s: s.depth,
+        default=None,
+    )
+    row = f"the row of line {at.line}" if at is not None else f"track {track}"
+    what = "block" if stretch.kind == "block" else "row"
+    return finding(
+        "block-split-between-rows",
+        Where(stretch.file, stretch.line),
+        problem=(
+            f"this {what} is taller than a sheet, and it holds no nested power() block and no"
+            " Group of a device to break at, so it goes on from sheet"
+            f" {here} to sheet {there} between two rows"
+        ),
+        hint=(
+            f"split it at {row} into two power() blocks, or nest its rows in power() blocks,"
+            " so that each piece fits on a sheet"
+        ),
+        level="warning",
     )
 
 
@@ -673,34 +711,10 @@ def _through(
 
 
 class Run(NamedTuple):
-    """A run of tracks that goes onto one page when it fits.
-
-    The run starts at track `first` and ends before track `stop`. It is
-    a stretch of `Grid.ranges` or the rest of one, and `depth` is the depth
-    of that stretch.
-    """
+    """A run of tracks, from track `first` up to track `stop`, which is not one of them."""
 
     first: int
     stop: int
-    depth: int
-
-
-@dataclass(frozen=True)
-class _Split:
-    """Where a page ends inside a run, and what follows.
-
-    The page ends before track `stop`. `rest` holds the runs that go onto
-    the next pages. `tall` is the run on the page that does not fit on a
-    page, when the page holds one. `refused` is the track that the page
-    would have ended before with one more run, which did not fit. It is
-    None when the page holds `tall`.
-    """
-
-    stop: int
-    _: KW_ONLY
-    rest: tuple[Run, ...] = ()
-    tall: Run | None = None
-    refused: int | None = None
 
 
 @dataclass(frozen=True)
@@ -709,12 +723,16 @@ class _Tracks:
 
     `cuts` holds the first track of each page after the first, and
     `refused` holds what `Cut.refused` states for each of them. `tall`
-    holds each run that fits on no page.
+    holds each run that fits on no page. `between` holds each block or
+    row that is taller than a page and that the cut breaks between rows,
+    because it has no place where the rules let it break, with the first
+    track of the page after the first break.
     """
 
     cuts: list[int]
     refused: list[int | None]
     tall: list[Run]
+    between: list[tuple[Range, int]]
 
 
 class _Pager:
@@ -802,100 +820,159 @@ def _label(sheet: str, page: int) -> str:
     return f"{sheet}.{page}" if page else sheet
 
 
-def _parts(ranges: Sequence[Range], run: Run) -> tuple[list[Run], bool]:
-    """Return the runs that *run* breaks into, and whether the first of them is a header alone.
+@dataclass(frozen=True)
+class _Break:
+    """A track that a page may start at inside a block or a row, which the rules of the module docstring name.
 
-    The runs are those of the ranges one level deeper. When only one stretch
-    is there, they are the runs inside it, and so on down. The tracks
-    over the first stretch go with it. When the ranges are the body of a row
-    and they start below the row's header, the header is a run of its
-    own, so that the row can end at arrows below it.
+    `level` is the depth of the block or the row whose children the
+    break falls between. `boundary` says whether the break is one of
+    ruling 2: before or after a nested block, or between two children
+    that draw parts of different `Group`s. `orphan` says whether the
+    page before the break would end after the heading of the block or
+    the row alone, or after the heading of any block around it and the
+    first row or end of that block, or a part of that row, alone.
+    `heading` says whether it would end after the heading of a block
+    alone, which no page ever does.
     """
-    first, stop, depth = run
-    deepest = max((stretch.depth for stretch in ranges), default=0)
-    while depth < deepest:
-        depth += 1
-        inside = [s for s in ranges if s.depth == depth and first <= s.track < stop]
-        starts = sorted({stretch.track for stretch in inside})
-        if not starts:
-            continue
-        over = [s for s in ranges if s.depth == depth - 1 and s.track <= starts[0] < s.stop]
-        rows = [stretch for stretch in over if stretch.kind == "row" and stretch.track < starts[0]]
-        header = first < starts[0] and bool(rows)
-        bounds = [first, *starts[0 if header else 1 :], stop]
-        if len(bounds) > 2:
-            return [Run(a, b, depth) for a, b in pairwise(bounds)], header
-    return [run], False
+
+    level: int
+    boundary: bool
+    orphan: bool
+    heading: bool
 
 
-def _split(ranges: Sequence[Range], pager: _Pager, run: Run, start: int, empty: bool) -> _Split:
-    """Return where the page that starts at track *start* ends inside *run*, which does not fit on it.
+def _breaks(grid: Grid) -> dict[int, _Break]:
+    """Return each track that a page may start at inside a block or a row of *grid*, from the block tree of `Grid.ranges`.
 
-    *empty* says whether the page holds nothing yet. When nothing of
-    *run* fits below what the page holds, the page ends before *run*,
-    and *run* is the rest. The module docstring states the rules.
+    A track is a break when a child of a block or a row starts there,
+    below the top of the block or the row. A page never starts inside a
+    glyph that `split()` cannot cut (`_feet`).
     """
-    runs, header = _parts(ranges, run)
-    if len(runs) == 1:
-        if empty:
-            return _Split(run.stop, tall=run)
-        return _Split(run.first, rest=(run,), refused=run.stop)
-    inner = runs[0].depth
-    # The runs that must fit before the page can end: none, or the header of a row.
-    least = 1 if header else 0
-    if header and not pager.fits(start, runs[0].stop):
-        if empty:
-            return _Split(run.stop, tall=run)
-        return _Split(run.first, rest=(run,), refused=runs[0].stop)
-    fit = least
-    while fit < len(runs) and pager.fits(start, runs[fit].stop):
-        fit += 1
-    if fit == len(runs):
-        return _Split(run.stop)
-    rest = Run(runs[fit].first, run.stop, inner - 1)
-    if fit > least:
-        return _Split(runs[fit - 1].stop, rest=(rest,), refused=runs[fit].stop)
-    if not empty:
-        return _Split(run.first, rest=(run,), refused=runs[fit].stop)
-    found = _split(ranges, pager, runs[least], start, True)
-    after = (Run(runs[least + 1].first, run.stop, inner - 1),) if least + 1 < len(runs) else ()
-    if header and found.tall is not None:
-        # Nothing of the body fits below the header, so the row ends at arrows below it.
-        return _Split(runs[0].stop, rest=(rest,), refused=runs[least].stop)
-    return _Split(found.stop, rest=(*found.rest, *after), tall=found.tall, refused=found.refused)
+    feet = {stretch.track for stretch in _feet(grid)}
+    found: dict[int, _Break] = {}
+    for parent in grid.ranges:
+        children = [
+            s
+            for s in grid.ranges
+            if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
+        ]
+        for k, child in enumerate(children):
+            if child.track <= parent.track or child.track not in feet:
+                continue
+            before = children[k - 1] if k else None
+            boundary = before is not None and (
+                child.kind == "block"
+                or before.kind == "block"
+                or bool(before.groups and child.groups and before.groups.isdisjoint(child.groups))
+            )
+            heading = k == 0 and parent.kind == "block"
+            found.setdefault(child.track, _Break(parent.depth, boundary, k == 0, heading))
+    # The page before a break would end after the heading of a block and its first row or
+    # end, or a part of that row, when the break is no lower than the start of the second.
+    for parent in grid.ranges:
+        children = sorted(
+            (
+                s
+                for s in grid.ranges
+                if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
+            ),
+            key=lambda s: s.track,
+        )
+        if parent.kind == "block" and len(children) > 1 and children[0].kind != "block":
+            for track, at in found.items():
+                if parent.track < track <= children[1].track:
+                    found[track] = replace(at, orphan=True)
+    return found
 
 
-def _tracks(grid: Grid, pager: _Pager) -> _Tracks:
-    """Return where the tracks of *grid* are cut, by the rules of the module docstring."""
-    count = len(grid.tracks)
-    cuts = pager.cuts
-    refused: list[int | None] = []
-    tall: list[Run] = []
-    start = 0
-    seen: tuple[int, int] | None = None
-    ranges = _feet(grid)
-    queue = [Run(stretch.track, stretch.stop, 0) for stretch in ranges if stretch.depth == 0]
-    while queue:
-        # Each pass takes a run off the queue or starts a page further down.
-        assert (start, len(queue)) != seen, f"the cut of sheet {grid.label} makes no progress"
-        seen = (start, len(queue))
-        run = queue.pop(0)
-        if pager.fits(start, run.stop):
-            continue
-        if run.first > start and pager.fits(run.first, run.stop):
-            cuts.append(run.first)
-            refused.append(run.stop)
-            start = run.first
-            continue
-        found = _split(ranges, pager, run, start, run.first == start)
-        if found.tall is not None:
-            tall.append(found.tall)
-        if found.stop < count:
-            cuts.append(found.stop)
-            refused.append(found.refused)
-            start = found.stop
-        queue[0:0] = found.rest
-    return _Tracks(list(cuts), refused, tall)
+class _Tracker:
+    """Cuts the tracks of a sheet, by the rules of the module docstring."""
+
+    def __init__(self, grid: Grid, pager: _Pager) -> None:
+        self.grid, self.pager = grid, pager
+        self.breaks = _breaks(grid)
+        self.refused: list[int | None] = []
+        self.tall: list[Run] = []
+        self.between: list[tuple[Range, int]] = []
+
+    def tracks(self) -> _Tracks:
+        start = 0
+        for group in self.grid.ranges:
+            if group.depth == 0:
+                start = self._place(group.track, group.stop, start)
+        return _Tracks(list(self.pager.cuts), self.refused, self.tall, self.between)
+
+    def _cut(self, start: int, track: int, refused: int | None) -> int:
+        """End the page from *start* before *track*. The page does not fit with the tracks up to *refused*.
+
+        Return *track*. When the page from *start* does not fit as it
+        is, it holds a run that fits on no page, and it refuses nothing.
+        """
+        if track < len(self.grid.tracks):
+            self.pager.cuts.append(track)
+            self.refused.append(refused if self.pager.fits(start, track) else None)
+        return track
+
+    def _place(self, first: int, stop: int, start: int, mode: _Mode = "boundaries") -> int:
+        """Put the tracks from *first* up to *stop* onto pages, the first of which starts at track *start*.
+
+        Return the first track of the last page. The tracks go below
+        the ones before them when they fit there, and else onto the next
+        page when they fit on a page of its own (rulings 1 and 4).
+        Otherwise they break at the places of the smallest level inside
+        them that *mode* allows, and each piece goes onto pages the same
+        way. *mode* is "boundaries" for the boundaries of ruling 2. With
+        none inside, the tracks break between rows (ruling 3): "rows"
+        allows each place that leaves no orphan, and "orphans", only
+        when "rows" finds none, each place but the heading of a block.
+        """
+        fits = self.pager.fits
+        if fits(start, stop):
+            return start
+        if first > start and fits(first, stop):
+            return self._cut(start, first, stop)
+        inside = {t: b for t, b in self.breaks.items() if first < t < stop and _allows(b, mode)}
+        if inside:
+            level = min(b.level for b in inside.values())
+            bounds = sorted(t for t, b in inside.items() if b.level == level)
+            for a, b in pairwise([first, *bounds, stop]):
+                start = self._place(a, b, start, mode)
+            return start
+        match mode:
+            case "boundaries":
+                count = len(self.pager.cuts)
+                start = self._place(first, stop, start, "rows")
+                between = [t for t in self.pager.cuts[count:] if t > first]
+                if between:
+                    self.between.append((_holder(self.grid, first, stop), between[0]))
+                return start
+            case "rows":
+                return self._place(first, stop, start, "orphans")
+            case "orphans":
+                # No rule can cut the tracks, and they fit on no page. They get a page of their
+                # own, which reaches past its frame.
+                if first > start:
+                    start = self._cut(start, first, stop)
+                self.tall.append(Run(first, stop))
+                return start
+            case _:
+                assert_never(mode)
+
+
+_Mode = Literal["boundaries", "rows", "orphans"]
+
+
+def _allows(found: _Break, mode: _Mode) -> bool:
+    """Say whether a page may start at *found* in *mode* (`_Tracker._place`)."""
+    match mode:
+        case "boundaries":
+            return found.boundary and not found.orphan
+        case "rows":
+            return not found.orphan
+        case "orphans":
+            return not found.heading
+        case _:
+            assert_never(mode)
 
 
 def _feet(grid: Grid) -> tuple[Range, ...]:
@@ -914,6 +991,12 @@ def _feet(grid: Grid) -> tuple[Range, ...]:
             if split(glyph, (track,)) is None:
                 inside.add(track)
     return tuple(stretch for stretch in grid.ranges if stretch.track not in inside)
+
+
+def _holder(grid: Grid, first: int, stop: int) -> Range:
+    """Return the innermost block or row that holds every track from *first* up to *stop*."""
+    holds = [s for s in grid.ranges if s.kind != "end" and s.track <= first and stop <= s.stop]
+    return max(holds, key=lambda s: s.depth)
 
 
 def _range_of(grid: Grid, run: Run) -> Range:

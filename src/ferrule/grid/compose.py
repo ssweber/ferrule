@@ -319,6 +319,11 @@ class _Composer:
         self.cables = self.screws.cables
         self.strips = self.screws.strips
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+        # The `Group` of each part and each common pin of a device, by the tag and the name.
+        self.group_of: dict[tuple[str, str | None], str] = {}
+        for group in built.groups:
+            for name in (*group.parts, *group.common_pins):
+                self.group_of.setdefault((group.device, name), f"{group.device}.{group.name}")
         # The parts that move others or that another moves. They print references of their own.
         self.moving = {
             (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
@@ -373,6 +378,15 @@ class _Composer:
         lines = max((self._widest(block) for block in self.sheet.blocks), default=1)
         self.group = lines + 1
 
+    def _groups(self, item: _Body) -> frozenset[str]:
+        """Return each `Group` of a device whose parts *item* draws, at any depth, as "PLC1.inputs"."""
+        return frozenset(
+            self.group_of[ref.device, name]
+            for ref in _drawn(item)
+            for name in (ref.part, ref.screw)
+            if (ref.device, name) in self.group_of
+        )
+
     # ── Columns ────────────────────────────────────────────────────────
 
     def _symbol_column(self, column: int) -> int:
@@ -398,7 +412,9 @@ class _Composer:
             names = rails or ()
             start = top
             top = self._power(block, (), top, self.group - 1, None, 0, shared)
-            self.ranges.append(Range("block", start, top, 0, block.file, block.line))
+            self.ranges.append(
+                Range("block", start, top, 0, block.file, block.line, self._groups(block))
+            )
         for pin in sorted(self.headed):
             cell = self.pen.find(pin)
             if cell is not None:
@@ -905,7 +921,9 @@ class _Composer:
                 end = self._item(item, feeds, at, column, ret, depth, taken)
                 self.level -= 1
                 kind = _KINDS[item.kind]
-                self.ranges.append(Range(kind, at, end, self.level + 1, item.file, item.line))
+                self.ranges.append(
+                    Range(kind, at, end, self.level + 1, item.file, item.line, self._groups(item))
+                )
             below = max(below, end)
         return below
 
@@ -1582,6 +1600,15 @@ def _ends(item: _Body) -> list[BuiltEnd]:
     if isinstance(item, BuiltEnd):
         return [item]
     return [end for each in item.body for end in _ends(each)]
+
+
+def _drawn(item: _Body) -> list[BuiltPartRef]:
+    """Return each part reference that *item* draws, in its headers, its sources and its ends, at any depth."""
+    if isinstance(item, BuiltEnd):
+        return _parts(item.item)
+    heads = item.sources if isinstance(item, BuiltPower) else item.items
+    found = [ref for each in heads for ref in _parts(each)]
+    return found + [ref for each in item.body for ref in _drawn(each)]
 
 
 def _rows(item: _Body) -> list[BuiltRow]:

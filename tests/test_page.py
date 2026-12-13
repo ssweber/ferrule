@@ -342,7 +342,10 @@ def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path
     """Thirty rows take more than one page. Each arrow of a cut prints the place of its other end."""
     built = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]
     found = package(built)
-    assert len(found.pages) > 1 and not found.findings
+    # The block holds no nested block and no Group, so the cut breaks it between rows and
+    # warns (decisions #195).
+    assert len(found.pages) > 1
+    assert [f.code for f in found.findings] == ["block-split-between-rows"]
     assert [page.continued for page in found.pages] == [False] + [True] * (len(found.pages) - 1)
     cut_ends: dict[tuple[str, str, frozenset[str]], str] = {}
     printed: dict[tuple[str, str, frozenset[str]], str] = {}

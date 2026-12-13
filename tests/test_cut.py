@@ -21,7 +21,7 @@ print every cross-reference, and checks the pages of each sheet.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -31,6 +31,7 @@ import page_drawings as pages
 import pytest
 import test_shapes as shapes
 from _pytest.mark import ParameterSet
+from crossed import cross
 from hypothesis import given, settings
 from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
 from probes import bank, bank_blocks
@@ -40,7 +41,7 @@ from test_place import WAYS, permuted, picture, sound
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
-from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, cells_of
+from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.cut import Cut, Measure, Over, cut, kept, splice, split
 from ferrule.grid.layers import layers
@@ -335,6 +336,114 @@ def track_stops(whole: Grid) -> set[int]:
     return stops
 
 
+# The warning of a block or a row that the cut breaks between rows (decisions #195, ruling 3).
+SPLIT = ("block-split-between-rows", "warning")
+
+
+def children(whole: Grid, parent: Range) -> list[Range]:
+    """Return the blocks, rows and ends one level inside *parent*, from the top down."""
+    return sorted(
+        (
+            s
+            for s in whole.ranges
+            if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
+        ),
+        key=lambda s: s.track,
+    )
+
+
+def rule_breaks(whole: Grid) -> tuple[set[int], set[int]]:
+    """Return the tracks inside a block or a row where rulings 2 and 5 of decisions #195 let a page start, and the orphans.
+
+    A boundary is the start of a nested block, the start of what follows
+    one, or the start of a child whose groups share none with the child
+    before it, when both draw a group. An orphan is the first child below
+    a heading, or a track of a block after its heading, down to the start
+    of its second child, when its first child is a row or an end.
+    """
+    bounds: set[int] = set()
+    orphans: set[int] = set()
+    for parent in whole.ranges:
+        found = children(whole, parent)
+        for k, child in enumerate(found):
+            if child.track <= parent.track:
+                continue
+            if k == 0:
+                orphans.add(child.track)
+            elif (
+                child.kind == "block"
+                or found[k - 1].kind == "block"
+                or (child.groups and found[k - 1].groups and not child.groups & found[k - 1].groups)
+            ):
+                bounds.add(child.track)
+    starts = {s.track for s in whole.ranges}
+    for parent in whole.ranges:
+        found = children(whole, parent)
+        if parent.kind == "block" and len(found) > 1 and found[0].kind != "block":
+            orphans |= {t for t in starts if parent.track < t <= found[1].track}
+    bounds -= orphans
+    return bounds, orphans
+
+
+def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None:
+    """Assert that the pages of *found* keep the rulings of decisions #195.
+
+    A top-level block that fits on a page is never split (ruling 1). A
+    page ends inside a block only at a boundary of ruling 2, or else the
+    block, or the piece of it, gets the warning of ruling 3. No page ends
+    after a heading alone or after a heading and a first row alone, unless
+    no other end fits on the page (ruling 5).
+    """
+    bounds, orphans = rule_breaks(whole)
+    warned = {(f.where.file, f.where.line) for f in found.findings if f.code == SPLIT[0] if f.where}
+    tops = [0, *found.tracks, len(whole.tracks)]
+    split: set[tuple[str, int]] = set()
+    for k, track in enumerate(found.tracks, start=1):
+        groups = [g for g in whole.ranges if g.depth == 0 and g.track < track < g.stop]
+        if not groups:
+            continue
+        (group,) = groups
+        # The group is split, so it does not fit on a page of its own.
+        tracks = [t for t in found.tracks if t < group.track] + (
+            [group.track] if group.track else []
+        )
+        ends = [group.stop] if group.stop < len(whole.tracks) else []
+        assert any(
+            any(over(page))
+            for page in splice(whole, built, [*tracks, *ends], found.columns)
+            if page.piece[0] == len(tracks)
+        ), f"the block of line {group.line} fits on a page, and a page ends inside it"
+        if track not in bounds:
+            holders = {
+                (s.file, s.line)
+                for s in whole.ranges
+                if s.kind != "end" and s.track < track < s.stop
+            }
+            assert holders & warned, f"a page ends between rows at track {track} with no warning"
+            split |= holders & warned
+        if track in orphans:
+            # Only when no page ends at a later end that leaves no orphan: neither this page
+            # nor one that starts at the last place above the block or the row of the orphan
+            # where a page may start with no orphan.
+            (parent,) = [
+                s
+                for s in whole.ranges
+                if s.track < track and any(c.track == track for c in children(whole, s))
+            ]
+            top = tops[k - 1]
+            starts = {s.track for s in whole.ranges} | {len(whole.tracks)}
+            fresh = max(top, max(t for t in starts - orphans if t <= parent.track))
+            tidy = min(t for t in starts - orphans if t > track)
+            prefix = [*found.tracks[: k - 1], *([fresh] if fresh > top else [])]
+            ends = [tidy] if tidy < len(whole.tracks) else []
+            assert any(
+                any(over(page))
+                for page in splice(whole, built, [*prefix, *ends], found.columns)
+                if page.piece[0] == len(prefix)
+            ), f"a page ends after an orphan at track {track}"
+    assert warned <= split
+
+
 def band(found: Cut, whole: Grid, built: BuiltProject, k: int, stop: int) -> list[Grid]:
     """Return the pages that the pages after cut *k* of *found* would be, had they ended before track *stop*."""
     tracks = [*found.tracks[:k], *([stop] if stop < len(whole.tracks) else [])]
@@ -402,6 +511,7 @@ def cut_clean(
     assert unspanned(whole, built, sheet, lambda name: boxed(name, style)) == []
     assert pieces(found.pages, whole) == []
     full(found, whole, built, over)
+    rulings(found, whole, built, over)
     assert uncut(found, whole) == sheet_cells(whole)
     assert paired(found) == []
     # A page ends only where a block, a row or an end starts.
@@ -487,12 +597,13 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
 def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(
     tumbler, upright: bool
 ) -> None:
-    # The small page breaks the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages.
-    # Each page draws its outputs as one box, or as a part when one is left. One wire runs
-    # into V1, so the first box draws V1 and the box on the next page draws no V1
-    # (decisions #190).
+    # The low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages:
+    # the outputs are one Group, too tall for the page, so the cut breaks them between rows
+    # (decisions #195). Each page draws its outputs as one box, or as a part when one is
+    # left. One wire runs into V1, so the first box draws V1 and the box on the next page
+    # draws no V1 (decisions #190).
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
-    found = cut_clean(tumbler, sheet, SMALL, upright)
+    found = cut_clean(tumbler, sheet, SMALL if upright else LOW, upright)
     outputs = [
         [
             (g.parts or (g.part or "",), g.pins)
@@ -881,12 +992,15 @@ def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
         assert bool(found.columns) == (name in COLUMN_CUTS)
     # No row and no block is taller or wider than a sheet. A row gets an info when a cut
     # between two columns goes through it.
-    assert {(f.code, f.level) for f in found.findings} == (
+    # A block taller than a sheet that the cut breaks between rows gets a warning (decisions
+    # #195), which `cut_clean` checks.
+    assert {(f.code, f.level) for f in found.findings} - {SPLIT} == (
         {("row-too-wide", "info")} if found.columns else set()
     )
     small = cut_clean(built, sheet, SMALL)
     codes = {(f.code, f.level) for f in small.findings}
     assert codes <= {
+        SPLIT,
         ("row-not-drawn", "error"),
         ("block-too-tall", "error"),
         ("row-too-wide", "info"),
@@ -911,8 +1025,14 @@ def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> 
     built, sheet = _text(DEEP)
     assert len(cut_clean(built, sheet).pages) == 3
     found = cut_clean(built, sheet, SHORT)
-    assert [page.label for page in found.pages] == ["2", "2.1", "2.2", "2.3", "2.4"]
-    assert found.findings == ()
+    # The last block starts below the one before it, since no page keeps its heading from
+    # its first row (decisions #195). Its one row holds no nested block, so it breaks
+    # between rows, with a warning at the row.
+    assert [page.label for page in found.pages] == ["2", "2.1", "2.2", "2.3"]
+    (warning,) = found.findings
+    assert (warning.code, warning.level) == SPLIT
+    assert warning.where is not None
+    assert DEEP.splitlines()[warning.where.line - 1].strip() == "with wire(T1):"
     third = found.pages[2]
     down = {_point(third, g): (g.track, g.text, g.page) for g in third.glyphs if g.kind == "onward"}
     last = len(third.tracks) - 1
@@ -1339,12 +1459,27 @@ def test_a_row_added_below_a_block_moves_only_rows_of_its_last_page(
     assert all(more[coil] == last + 1 for coil in moved)
 
 
-def test_a_block_taller_than_a_page_ends_the_page_between_two_rows(tmp_path: Path) -> None:
-    built = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]
+def test_a_block_taller_than_a_page_with_no_boundary_breaks_between_rows_and_says_so(
+    tmp_path: Path,
+) -> None:
+    # Ruling 3 of decisions #195: a block of thirty rows holds no nested block and no Group,
+    # so the cut breaks it between rows, and warns at the block with the row to split at.
+    text = pages.panel(pages.block(1, 30))
+    built = build_text(tmp_path, text, "panel.py")[1]
     (sheet,) = ladders(built)
     found = cut_clean(built, sheet)
-    assert found.findings == ()
     assert len(found.pages) > 1
+    (warning,) = found.findings
+    assert (warning.code, warning.level) == SPLIT
+    lines = text.splitlines()
+    assert warning.where is not None
+    assert lines[warning.where.line - 1].strip() == "with power(P, ret=N1):"
+    assert f"from sheet 2 to sheet {found.pages[1].label} between two rows" in warning.problem
+    first = next(
+        s for s in composed(built, sheet).ranges if s.track == found.tracks[0] and s.kind == "row"
+    )
+    assert f"split it at the row of line {first.line} into two power() blocks" in warning.hint
+    assert lines[first.line - 1].strip().startswith("with wire(")
     coils = [_coils(page) for page in found.pages]
     assert sum(coils, []) == [f"R{n}" for n in range(1, 31)]
     # Each later page starts with the names of both rails, and each earlier one ends with arrows.
@@ -1358,7 +1493,7 @@ def test_a_row_ends_at_arrows_below_its_header_when_its_body_does_not_fit_there(
     built, sheet = _shape(HEADER)
     whole = composed(built, sheet)
     found = cut_clean(built, sheet, SHORT)
-    assert found.findings == ()
+    assert {(f.code, f.level) for f in found.findings} == {SPLIT}
     # The first thing in the body of a row starts below the row's header, and a page ends there.
     below: set[int] = set()
     for row in whole.ranges:
@@ -1370,6 +1505,158 @@ def test_a_row_ends_at_arrows_below_its_header_when_its_body_does_not_fit_there(
         if row.kind == "row" and body and min(body) > row.track:
             below.add(min(body))
     assert below & set(found.tracks)
+
+
+# ── The rulings of decisions #195 ─────────────────────────────────────
+
+
+def _loads(first: int, stop: int, indent: str = "") -> str:
+    return "".join(f"{indent}load(R{n})\n" for n in range(first, stop))
+
+
+# A block from a bank: R1, then three nested blocks of four loads each.
+NESTED = bank(
+    "load(R1)\n"
+    + "".join(
+        "with power(TB.P, ret=N2):\n" + _loads(first, first + 4, "    ") for first in (2, 6, 10)
+    )
+)
+# A block from a bank: R1, then a nested block that holds R2 and two nested blocks of three
+# loads, then a nested block of four loads.
+TREE = bank(
+    "load(R1)\n"
+    "with power(TB.P, ret=N2):\n"
+    "    load(R2)\n"
+    "    with power(TB.P, ret=N2):\n" + _loads(3, 6, "        ") + "    with power(TB.P, ret=N2):\n"
+    "" + _loads(6, 9, "        ") + "with power(TB.P, ret=N2):\n" + _loads(9, 13, "    ")
+)
+# A block from a bank of twelve loads, with no nested block and no Group.
+FLAT = bank(_loads(1, 13))
+RULED = {"NESTED": NESTED, "TREE": TREE, "FLAT": FLAT, "DEEP": DEEP}
+
+
+def _ruled(name: str) -> tuple[BuiltProject, BuiltSheet, Grid]:
+    built, sheet = _text(RULED[name])
+    return built, sheet, grid(built, sheet)
+
+
+def _blocks(whole: Grid, depth: int) -> list[Range]:
+    return sorted(
+        (s for s in whole.ranges if s.kind == "block" and s.depth == depth), key=lambda s: s.track
+    )
+
+
+def test_a_block_that_fits_on_a_page_of_its_own_is_never_split() -> None:
+    # Ruling 1: the block from the bank does not fit below the first block, and fits on a
+    # page of its own, so it starts the next page whole.
+    built, sheet, whole = _ruled("NESTED")
+    (_, block) = _blocks(whole, 0)
+    found = cut_clean(built, sheet, over=counted(len(whole.tracks) - 1, 999))
+    assert found.tracks == (block.track,)
+    assert found.findings == ()
+
+
+@pytest.mark.parametrize("tall", range(8, 17))
+def test_a_block_taller_than_a_page_breaks_only_before_or_after_a_nested_block(tall: int) -> None:
+    # Ruling 2: the block from the bank breaks only where one of its nested blocks starts,
+    # and the pieces fill the pages in order (ruling 4).
+    built, sheet, whole = _ruled("NESTED")
+    starts = {s.track for s in _blocks(whole, 1)}
+    found = cut_clean(built, sheet, over=counted(tall, 999))
+    group = _blocks(whole, 0)[1]
+    inside = [t for t in found.tracks if group.track < t]
+    assert inside
+    assert set(inside) <= starts
+    assert found.findings == ()
+
+
+def test_a_block_breaks_at_its_largest_boundary_into_the_fewest_pieces() -> None:
+    # Ruling 2, with ruling 4. A page of 12 tracks holds the first block, the bank's
+    # heading, R1 and the first nested block, and then the second and the third nested
+    # blocks together. The last page is not balanced against the first.
+    built, sheet, whole = _ruled("NESTED")
+    nested = _blocks(whole, 1)
+    found = cut_clean(built, sheet, over=counted(12, 999))
+    assert found.tracks == (nested[1].track,)
+    # A boundary of the bank's own nested blocks comes before a boundary inside one of them.
+    built, sheet, whole = _ruled("TREE")
+    outer = [s.track for s in _blocks(whole, 1)]
+    inner = [s.track for s in _blocks(whole, 2)]
+    assert cut_clean(built, sheet, over=counted(15, 999)).tracks == (outer[1],)
+    # When the piece before that boundary does not fit, it breaks at its own boundary.
+    assert cut_clean(built, sheet, over=counted(12, 999)).tracks == (inner[1],)
+
+
+def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
+    # Ruling 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
+    # of the type. The short page holds the inputs, and the outputs start the next page.
+    (sheet,) = [s for s in tumbler.sheets if s.number == 4]
+    whole = composed(tumbler, sheet, SHORT)
+    found = cut_clean(tumbler, sheet, SHORT)
+    outputs = min(s.track for s in whole.ranges if s.groups == {"PLC1.outputs"})
+    assert found.tracks == (outputs,)
+    assert found.findings == ()
+
+
+def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
+    # Ruling 5: a page of 5 tracks holds the first block, the heading of the block from the
+    # bank and R1. It does not end there: the block from the bank starts the next page.
+    built, sheet, whole = _ruled("FLAT")
+    (_, block) = _blocks(whole, 0)
+    first, second = sorted(s.track for s in whole.ranges if s.depth == 1)[:2]
+    found = cut_clean(built, sheet, over=counted(5, 999))
+    assert found.tracks[0] == block.track
+    assert first not in found.tracks
+    assert second not in found.tracks
+
+
+def test_an_extra_page_numbers_as_before_and_the_next_sheet_keeps_its_number(
+    tmp_path: Path,
+) -> None:
+    # Ruling 6: the extra pages of sheet 2 print as 2.1 and 2.2, and sheet 3 keeps its number.
+    text = pages.panel(pages.block(1, 40), pages.block(41, 2))
+    built = build_text(tmp_path, text, "panel.py")[1]
+    labels = [page.label for page in package(built).pages]
+    assert labels[0] == "2"
+    assert labels[1] == "2.1"
+    assert labels[-1] == "3"
+    assert all(label.startswith("2.") for label in labels[1:-1])
+
+
+# The page of each size: its style, and a measure of the page for a built project.
+_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
+    "6 tracks": (STYLE, lambda _: counted(6, 999)),
+    "11 tracks": (STYLE, lambda _: counted(11, 999)),
+    "17 tracks": (STYLE, lambda _: counted(17, 12)),
+    "short": (SHORT, lambda built: measure(built, False, SHORT)),
+    "low": (LOW, lambda built: measure(built, False, LOW)),
+    "small upright": (SMALL, lambda built: measure(built, True, SMALL)),
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "size"),
+    cross(
+        sweep([*SHAPES, *RULED, "tumbler"], {*USUAL, *RULED, "tumbler"}),
+        {size: size for size in _SIZES},
+    ),
+)
+def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
+    name: str, size: str, tumbler
+) -> None:
+    # The shapes, the drawings above and Tumbler, each cut on pages of several sizes.
+    # `rulings()` checks rulings 1, 2, 3 and 5 on the pages.
+    if name == "tumbler":
+        built = tumbler
+    else:
+        built = ferrule.build(shapes._record(RULED[name] if name in RULED else SHAPES[name]))
+    style, measured = _SIZES[size]
+    over = kept(measured(built))
+    for sheet in ladders(built):
+        whole = composed(built, sheet, style)
+        found = cut(whole, built, over)
+        rulings(found, whole, built, over)
+        assert check_pages(found.pages, built, sheet) == []
 
 
 def _breakers(count: int) -> str:
@@ -1411,6 +1698,8 @@ def test_a_row_too_wide_for_the_sheet_is_cut_between_two_columns() -> None:
     assert 0 < column <= whole.end
     assert found.findings
     for finding in found.findings:
+        if (finding.code, finding.level) == SPLIT:
+            continue
         assert (finding.code, finding.level) == ("row-too-wide", "info")
         assert "`as`" in finding.hint
     left = [page for page in found.pages if "W" in _sides(page, "onward")]
