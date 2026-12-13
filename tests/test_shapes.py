@@ -813,7 +813,7 @@ def check_grid(text: str) -> None:
     with no error nothing on it reaches above the frame or into the
     title band. The references, the figures, the arrows of the page cuts
     and the earth marks pass the checks of `tests/page_checks.py`
-    (`package_faults`).
+    (`package_faults`), and each text of a slot prints (`silent_faults`).
     """
     built = ferrule.build(_record(text))
     found = package(built)

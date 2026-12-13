@@ -21,6 +21,7 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `cut_faults()` checks the reference at each arrow and name of a page cut
   (decisions #156).
 - `earth_faults()` checks the name beside each earth mark (decisions #150).
+- `silent_faults()` reports a text of a slot that prints nothing.
 """
 
 from __future__ import annotations
@@ -560,6 +561,34 @@ def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
     return found
 
 
+def silent_faults(pages: Package) -> list[str]:
+    """Return each entry of a slot that has a text and prints nothing.
+
+    A slot with `into` gives its text to the slot it names, which prints
+    both as one, such as "TB4-1". It prints nothing itself only when an
+    entry of its glyph stands in that slot.
+    """
+    found: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        taken = {
+            (entry.at.glyph, entry.at.name) for entry in put.entries if isinstance(entry.at, AtSlot)
+        }
+        prints = {each.entry for each in put.puts if each.texts}
+        for index, entry in enumerate(put.entries):
+            if not isinstance(entry.at, AtSlot) or not entry.text or index in prints:
+                continue
+            into = put.slot(entry.at).into
+            if into is not None and (entry.at.glyph, into) in taken:
+                continue
+            glyph = put.grid.glyphs[entry.at.glyph]
+            found.append(
+                f"the {entry.at.name} text {entry.text!r} of {glyph.text} on page {page.label} "
+                "prints nothing"
+            )
+    return found
+
+
 def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
     """Return what every check of this module finds wrong with *pages*."""
     return [
@@ -567,4 +596,5 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *figure_faults(built, pages, style),
         *cut_faults(pages, style),
         *earth_faults(built, pages),
+        *silent_faults(pages),
     ]

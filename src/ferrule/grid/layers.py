@@ -131,6 +131,7 @@ class Entry:
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     """Return the entries of the labels, pins, numbers and stubs of *grid*."""
     under = Under(built, style)
+    screws = Screws(built)
     found: list[Entry] = []
     for index, glyph in enumerate(grid.glyphs):
         cells = [grid.cells[at] for at in cells_of(glyph)]
@@ -148,7 +149,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
                 found.append(Entry("references", AtSlot(index, "refs"), glyph.page))
         else:
             into = [True] * len(cells)
-            found += _part(index, glyph, under, style)
+            found += _part(index, glyph, under, screws, style)
         for line, cell in enumerate(cells):
             if cell.number and into[line]:
                 found.append(Entry("numbers", AtLead(index, line), cell.number))
@@ -156,11 +157,12 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     return tuple(found)
 
 
-def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
+def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) -> list[Entry]:
     """Return what a part, a terminal or a core prints.
 
     A symbol that prints a marking, such as a terminal, prints its strip
-    and its screw. A box whose pins have one
+    and its screw. A full bank prints its text alone where the strip
+    goes, "TB:P", as the wire list writes it (decisions #197). A box whose pins have one
     name prints its tag and that name as one text, such as "PLC1:X1". A
     box prints one name in the middle of a line whose two pins have one
     name. Any other symbol prints its tag, the name of each pin, and its
@@ -169,10 +171,12 @@ def _part(index: int, glyph: Glyph, under: Under, style: Style) -> list[Entry]:
     assert glyph.symbol is not None
     names = symbol(glyph, style).names
     if "screw" in PRINTED[names]:
-        screws = ", ".join(w for w, _ in glyph.pins if w)
+        names = ", ".join(w for w, _ in glyph.pins if w)
+        if glyph.device is not None and screws.bank(f"{glyph.device}:{names}"):
+            return [Entry("pins", AtSlot(index, "strip"), glyph.text)]
         return [
             Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text),
-            Entry("pins", AtSlot(index, "screw"), screws),
+            Entry("pins", AtSlot(index, "screw"), names),
         ]
     box = names == "inside"
     named = {name for line in glyph.pins for name in line if name}

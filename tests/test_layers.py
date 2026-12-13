@@ -217,8 +217,9 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 
 # Every ferrule module that each module of the grid package imports. The check reads the built
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
-# composer. The cells import nothing. The cut reads the cells and the nets, and nothing of the
-# composer either.
+# composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
+# composer does, so the two have one rule for it (decisions #197). The cells import nothing.
+# The cut reads the cells and the nets, and nothing of the composer either.
 GRID = {
     "grid": set(),
     "grid.cells": set(),
@@ -233,7 +234,7 @@ GRID = {
         "ferrule.grid.stamp",
     },
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells"},
-    "grid.nets": {"ferrule.built", "ferrule.grid.cells"},
+    "grid.nets": {"ferrule.built", "ferrule.grid.cells", "ferrule.grid.screws"},
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
     "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
