@@ -27,7 +27,7 @@ with Sheet("Pump control"):
 - **Derives** wire numbers (frozen once built), terminal positions, the I/O list, cross-references, the BOM.
 - **Checks** unconnected pins, open circuits, contacts used twice, PLC point and common limits, supply mismatches, drift between sheets and cables.
 - **Calculates** loads, power supply and transformer sizes, wire gauge, breaker ratings, and hands part *selection* to an agent working from your parts history.
-- **Draws** ANSI-style sheets: rows, device blocks, feeders. Exports cables to WireViz, connections to uniwire, I/O to pyrung's TagMap.
+- **Draws** ANSI-style sheets: rows, device blocks, feeders, and cables on the schematic. Exports I/O to pyrung's TagMap.
 
 ## Layout
 
