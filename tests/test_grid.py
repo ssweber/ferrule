@@ -1167,41 +1167,44 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 
 
 def _bank_start_name(built: BuiltProject, hole: Hole) -> bool:
-    """Say whether *hole* is the name of a bank's point that a block of its sheet starts at.
+    """Say whether *hole* is the start of a block of its sheet from a bank.
 
-    It is the known gap of the check: when a block's first row takes no
-    terminal, the block starts at such a name, and the check does not ask
-    for it yet (see the strict xfail
+    It is the known gap of the check, which asks for no start of such a
+    block (see the strict xfail
     `test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none`).
-    The job that records the joins between bank terminals removes it. The
-    name prints no terminal, and its line is on the point of a bank that a
-    block of the sheet starts from, not on a return.
+    The start is the first terminal that the build picks for the block,
+    or, when the block's first row takes no terminal, a name of the
+    bank's point that prints no terminal, on the left of the block and
+    not on a return. The job that records the joins between bank
+    terminals removes the gap.
     """
     sheet, found, glyph = hole
     strips = {strip.tag for strip in built.strips}
-    starts = {
-        line[0].point
+    firsts = [
+        line[0]
         for block in sheet.blocks
         for source in block.sources
         for ref in _refs(source)
         if ref.device in strips
-        for line in ref.pins
+        for line in ref.pins[:1]
         if line
-    }
-    tag, slash, _ = glyph.text.partition(" / ")
-    points = {
-        port.point
+    ]
+    ports = [
+        port
         for at in cells_of(glyph)
         for port in (found.cells[at].w, found.cells[at].e)
         if port is not None
-    }
+    ]
+    if glyph.kind == "source":
+        return any(port.pin in {first.pin for first in firsts} for port in ports)
+    tag, slash, _ = glyph.text.partition(" / ")
     return (
         glyph.kind == "rail"
         and found.tracks[glyph.track].kind == "head"
         and bool(slash)
         and tag in strips
-        and bool(points)
-        and points <= starts
+        and bool(ports)
+        and {port.point for port in ports} <= {first.point for first in firsts}
     )
 
 
@@ -1236,7 +1239,7 @@ def _bank_clean(text: str) -> BuiltProject:
 
 
 def _bank_clean_but_the_gap(text: str) -> None:
-    """Assert `_bank_clean()` of *text*, but let the check miss the known gap (`_bank_start_name`)."""
+    """Assert `_bank_clean()` of *text*, but let the check miss the start of a block from a bank."""
     built, found = _bank_checked(text)
     assert [_hole_text(hole) for hole in found if not _bank_start_name(built, hole)] == []
 
@@ -1284,6 +1287,30 @@ def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_an_or_shares_the_firs
     )
     built, found = _bank_checked(text)
     assert [_hole_text(hole) for hole in found] == ["sheet 2: rail TB / P at track 34"]
+    _bank_clean_but_the_gap(text)
+
+
+def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_a_block_starts_at_a_terminal() -> None:
+    # The first block starts at the terminal TB-5 that the build picks for it, and its nested
+    # blocks hang on that line. The check asks for no start of a block from a bank, so it misses
+    # TB-5 taken away, which is the known gap of the strict xfail above, and nothing else.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with power(TB.P, ret=N2):\n"
+        "            with wire(LS1, LS2, LS3, LS4, LS5): load(R1)\n"
+        "        with wire(Or(And(LS6, LS7), And(LS8, LS9), And(LS10, LS11), And(LS12, LS13))): load(R2)\n"
+        "        with wire(Or(LS14, And(LS15, LS16))): load(R3)\n"
+        "        with wire(PLC1.y[1]): load(R4)\n"
+        "    with wire(LS17, LS18, LS19): load(R5)\n"
+        "    with power(TB.P):\n"
+        "        with wire(LS20): load(R6)\n"
+        "    with wire(LS21): sense(PLC1.x[1])\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(PLC1.y[4]): load(R23)\n"
+    )
+    built, found = _bank_checked(text)
+    assert [hole[2].kind for hole in found] == ["source"]
     _bank_clean_but_the_gap(text)
 
 
