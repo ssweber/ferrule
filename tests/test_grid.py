@@ -29,7 +29,7 @@ import pytest
 import test_shapes as shapes
 from crossed import HYPOTHESIS, covering
 from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
@@ -1152,6 +1152,46 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 # ── Sheets from a bank that is full or fed by nothing ─────────────────
 
 
+def _starts_at_a_bank_name(built: BuiltProject) -> bool:
+    """Say whether a block of *built* from a bank has a first row that takes no terminal.
+
+    The build says it: no wire joins the first terminal that the build
+    picks for the block to a pin that the first row of its body starts
+    at, as when that row comes in through a PLC common that another block
+    wires. The page then starts the block at a name of the bank's point,
+    which the check does not ask for yet (see the strict xfail
+    `test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none`).
+    """
+    beside: dict[str, set[str]] = {}
+    for wire in built.wires:
+        beside.setdefault(wire.start, set()).add(wire.end)
+        beside.setdefault(wire.end, set()).add(wire.start)
+    strips = {strip.tag for strip in built.strips}
+    for block in (block for sheet in ladders(built) for block in sheet.blocks):
+        lines = [
+            line
+            for source in block.sources
+            for ref in _refs(source)
+            if ref.device in strips
+            for line in ref.pins
+            if line
+        ]
+        item = block.body[0] if lines and block.body else None
+        while isinstance(item, BuiltRow) and not item.items:
+            item = item.body[0] if item.body else None
+        match item:
+            case BuiltRow():
+                head = item.items[0]
+            case BuiltEnd():
+                head = item.item
+            case _:
+                continue
+        entered = {line[0].pin for ref in _refs(head) for line in ref.pins if line}
+        if not beside.get(lines[0][0].pin, set()) & entered:
+            return True
+    return False
+
+
 def _bank_clean(text: str) -> BuiltProject:
     """Assert that each ladder sheet of *text* checks clean, uncut and on the pages of the package.
 
@@ -1427,4 +1467,8 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
     )
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
+    # A block whose first row takes no terminal starts at a name that the check does not ask
+    # for yet: the strict xfail above holds the case, and the job that records the joins
+    # between bank terminals removes it.
+    assume(not _starts_at_a_bank_name(ferrule.build(shapes._record(text))))
     _bank_clean(text)
