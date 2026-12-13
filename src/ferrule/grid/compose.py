@@ -320,10 +320,14 @@ class _Composer:
         self.strips = self.screws.strips
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The `Group` of each part and each common pin of a device, by the tag and the name.
-        self.group_of: dict[tuple[str, str | None], str] = {}
+        # A common pin that several Groups name belongs to each of them.
+        self.group_of: dict[tuple[str, str | None], frozenset[str]] = {}
         for group in built.groups:
             for name in (*group.parts, *group.common_pins):
-                self.group_of.setdefault((group.device, name), f"{group.device}.{group.name}")
+                key = (group.device, name)
+                self.group_of[key] = self.group_of.get(key, frozenset()) | {
+                    f"{group.device}.{group.name}"
+                }
         # The parts that move others or that another moves. They print references of their own.
         self.moving = {
             (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
@@ -380,11 +384,13 @@ class _Composer:
 
     def _groups(self, item: _Body) -> frozenset[str]:
         """Return each `Group` of a device whose parts *item* draws, at any depth, as "PLC1.inputs"."""
-        return frozenset(
-            self.group_of[ref.device, name]
-            for ref in _drawn(item)
-            for name in (ref.part, ref.screw)
-            if (ref.device, name) in self.group_of
+        return frozenset().union(
+            *(
+                self.group_of[ref.device, name]
+                for ref in _drawn(item)
+                for name in (ref.part, ref.screw)
+                if (ref.device, name) in self.group_of
+            )
         )
 
     # ── Columns ────────────────────────────────────────────────────────

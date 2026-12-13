@@ -76,9 +76,10 @@ the rulings of decisions #195. No page is balanced against another.
 2. A block that fits on no page breaks at its boundaries. A boundary is
    where a nested `power()` block starts, where what follows a nested
    block starts, and where a child of a block or a row starts whose
-   `Group`s share none with the child before it, when both draw a group
-   (`Range.groups`). The boundaries come from the block tree of
-   `Grid.ranges`, and the cut reads no place of a glyph to find one.
+   `Group`s share none with those of the nearest child before it that
+   draws a group (`Range.groups`). So a row with no group between two
+   groups keeps the boundary. The boundaries come from the block tree
+   of `Grid.ranges`, and the cut reads no place of a glyph to find one.
    The block breaks at the boundaries of the smallest depth inside it,
    which are the largest. The pieces between them go onto the pages as
    blocks do in rule 1, so they make the fewest pieces. A piece that
@@ -86,9 +87,11 @@ the rulings of decisions #195. No page is balanced against another.
 3. A block or a piece that fits on no page, and that holds no boundary,
    breaks between its rows and ends, in the same way: at the starts of
    the rows and the ends of the smallest depth inside it first, and
-   deeper only inside a piece that still fits on no page. The block or
-   the row that holds the piece gets the warning
-   `block-split-between-rows`, which names the row to split at.
+   deeper only inside a piece that still fits on no page. The
+   innermost block or row that holds both sides of a break gets
+   the warning `block-split-between-rows`, one for all its breaks. It
+   lists the pages, speaks of the rows between boundaries when the
+   block or the row holds one, and names the child to split at.
 4. No page ends after the heading of a block or a row alone, or after
    the heading of a block and its first row or end alone. A boundary or
    a row there is no place to end. Only a piece that fits on no page
@@ -164,7 +167,7 @@ No step reads the order of the cells or of the glyphs of the grid.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import Literal, NamedTuple, assert_never
@@ -312,10 +315,14 @@ def _findings(
                         hint=hint,
                     )
                 )
-    for stretch, track in found.between:
-        band = bisect_right(found.cuts, track)
-        here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
-        findings.append(_between(grid, stretch, track, here, there))
+    if found.between:
+        usable = {t for t, b in _breaks(grid).items() if b.boundary and not b.orphan}
+        held: dict[Range, list[tuple[Run, int, str, str]]] = {}
+        for piece, track in found.between:
+            band = bisect_right(found.cuts, track)
+            here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
+            held.setdefault(_holder(grid, track), []).append((piece, track, here, there))
+        findings += [_between(grid, holder, cuts, usable) for holder, cuts in held.items()]
     for stretch, track, column in _wide(grid, columns):
         band = bisect_right(found.cuts, track)
         here = labels[band, bisect_right(columns, column - 1)]
@@ -360,29 +367,68 @@ def _too_tall(stretch: Range, label: str) -> Finding:
     )
 
 
-def _between(grid: Grid, stretch: Range, track: int, here: str, there: str) -> Finding:
-    """Return the warning for the block or the row of *stretch*, which the cut breaks between rows before *track* (decisions #195)."""
-    at = min(
-        (s for s in grid.ranges if s.track == track and s.kind != "block"),
-        key=lambda s: s.depth,
-        default=None,
-    )
-    row = f"the row of line {at.line}" if at is not None else f"track {track}"
-    what = "block" if stretch.kind == "block" else "row"
+def _between(
+    grid: Grid, holder: Range, cuts: Sequence[tuple[Run, int, str, str]], usable: set[int]
+) -> Finding:
+    """Return the warning for *holder*, the innermost block or row that holds each cut of *cuts* between rows (decisions #195).
+
+    Each cut comes with the piece that it breaks and the pages on either
+    side. When *holder* holds a boundary of *usable*, the text speaks of
+    the pieces, which lie between its boundaries. The hint names the
+    child of *holder* that each cut starts a page at, which is where the
+    split it proposes goes.
+    """
+    what = "block" if holder.kind == "block" else "row"
+    goes = _listed(f"from sheet {here} to sheet {there}" for _, _, here, there in cuts)
+    whole = "nested power() block and no Group of a device to break at"
+    children = _children(grid, holder)
+    if any(holder.track < t < holder.stop for t in usable):
+        spans = []
+        for piece, *_ in cuts:
+            rows = [c for c in children if c.track < piece.stop and piece.first < c.stop]
+            span = f"from line {rows[0].line} to line {rows[-1].line}"
+            if span not in spans:
+                spans.append(span)
+        problem = (
+            f"the rows of this {what} {_listed(spans)}, between its boundaries, are taller than"
+            f" a sheet and hold no {whole}, so they go on between two rows {goes}"
+        )
+    else:
+        problem = (
+            f"this {what} is taller than a sheet, and it holds no {whole}, so it goes on"
+            f" between two rows {goes}"
+        )
+    lines: list[int] = []
+    for _, track, *_ in cuts:
+        at = next((c for c in children if c.track == track), None) or min(
+            (s for s in grid.ranges if s.track == track), key=lambda s: s.depth
+        )
+        if at.line not in lines:
+            lines.append(at.line)
+    at = ("line " if len(lines) == 1 else "lines ") + _listed(str(line) for line in lines)
+    if holder.kind == "block":
+        hint = (
+            f"split the block into power() blocks at {at}, or nest its rows in power()"
+            " blocks, so that each piece fits on a sheet"
+        )
+    else:
+        hint = (
+            "name the point of this row with `as`, and start a power() block from the name at"
+            f" {at}, which takes the rows from there down, so that each piece fits on a sheet"
+        )
     return finding(
         "block-split-between-rows",
-        Where(stretch.file, stretch.line),
-        problem=(
-            f"this {what} is taller than a sheet, and it holds no nested power() block and no"
-            " Group of a device to break at, so it goes on from sheet"
-            f" {here} to sheet {there} between two rows"
-        ),
-        hint=(
-            f"split it at {row} into two power() blocks, or nest its rows in power() blocks,"
-            " so that each piece fits on a sheet"
-        ),
+        Where(holder.file, holder.line),
+        problem=problem,
+        hint=hint,
         level="warning",
     )
+
+
+def _listed(items: Iterable[str]) -> str:
+    """Return *items* as a list in words, such as "a, b and c"."""
+    found = list(items)
+    return ", ".join(found[:-1]) + " and " + found[-1] if len(found) > 1 else found[0]
 
 
 # ── The splice ─────────────────────────────────────────────────────────
@@ -723,16 +769,16 @@ class _Tracks:
 
     `cuts` holds the first track of each page after the first, and
     `refused` holds what `Cut.refused` states for each of them. `tall`
-    holds each run that fits on no page. `between` holds each block or
-    row that is taller than a page and that the cut breaks between rows,
-    because it has no place where the rules let it break, with the first
-    track of the page after the first break.
+    holds each run that fits on no page. `between` holds each cut that
+    breaks between rows (ruling 3), with the piece that it breaks: a
+    block, or the tracks between two boundaries, that is taller than a
+    page and holds no boundary where the rules let it break.
     """
 
     cuts: list[int]
     refused: list[int | None]
     tall: list[Run]
-    between: list[tuple[Range, int]]
+    between: list[tuple[Run, int]]
 
 
 class _Pager:
@@ -841,43 +887,51 @@ class _Break:
     heading: bool
 
 
+def _children(grid: Grid, parent: Range) -> list[Range]:
+    """Return the blocks, rows and ends one level inside *parent*, from the top down, whatever the order of `Grid.ranges`."""
+    return sorted(
+        (
+            s
+            for s in grid.ranges
+            if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
+        ),
+        key=lambda s: (s.track, s.stop),
+    )
+
+
 def _breaks(grid: Grid) -> dict[int, _Break]:
     """Return each track that a page may start at inside a block or a row of *grid*, from the block tree of `Grid.ranges`.
 
     A track is a break when a child of a block or a row starts there,
     below the top of the block or the row. A page never starts inside a
-    glyph that `split()` cannot cut (`_feet`).
+    glyph that `split()` cannot cut (`_feet`). A child that draws a group
+    is compared with the nearest child before it that draws one, so a row
+    with no group between two groups keeps the boundary.
     """
     feet = {stretch.track for stretch in _feet(grid)}
     found: dict[int, _Break] = {}
-    for parent in grid.ranges:
-        children = [
-            s
-            for s in grid.ranges
-            if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
-        ]
+    for parent in sorted(grid.ranges, key=lambda s: (s.depth, s.track, s.stop)):
+        children = _children(grid, parent)
+        grouped: Range | None = None
         for k, child in enumerate(children):
-            if child.track <= parent.track or child.track not in feet:
-                continue
             before = children[k - 1] if k else None
             boundary = before is not None and (
                 child.kind == "block"
                 or before.kind == "block"
-                or bool(before.groups and child.groups and before.groups.isdisjoint(child.groups))
+                or bool(
+                    grouped is not None and child.groups and grouped.groups.isdisjoint(child.groups)
+                )
             )
+            if child.groups:
+                grouped = child
+            if child.track <= parent.track or child.track not in feet:
+                continue
             heading = k == 0 and parent.kind == "block"
             found.setdefault(child.track, _Break(parent.depth, boundary, k == 0, heading))
     # The page before a break would end after the heading of a block and its first row or
     # end, or a part of that row, when the break is no lower than the start of the second.
     for parent in grid.ranges:
-        children = sorted(
-            (
-                s
-                for s in grid.ranges
-                if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
-            ),
-            key=lambda s: s.track,
-        )
+        children = _children(grid, parent)
         if parent.kind == "block" and len(children) > 1 and children[0].kind != "block":
             for track, at in found.items():
                 if parent.track < track <= children[1].track:
@@ -893,7 +947,7 @@ class _Tracker:
         self.breaks = _breaks(grid)
         self.refused: list[int | None] = []
         self.tall: list[Run] = []
-        self.between: list[tuple[Range, int]] = []
+        self.between: list[tuple[Run, int]] = []
 
     def tracks(self) -> _Tracks:
         start = 0
@@ -942,9 +996,8 @@ class _Tracker:
             case "boundaries":
                 count = len(self.pager.cuts)
                 start = self._place(first, stop, start, "rows")
-                between = [t for t in self.pager.cuts[count:] if t > first]
-                if between:
-                    self.between.append((_holder(self.grid, first, stop), between[0]))
+                piece = Run(first, stop)
+                self.between += [(piece, t) for t in self.pager.cuts[count:] if t > first]
                 return start
             case "rows":
                 return self._place(first, stop, start, "orphans")
@@ -993,10 +1046,10 @@ def _feet(grid: Grid) -> tuple[Range, ...]:
     return tuple(stretch for stretch in grid.ranges if stretch.track not in inside)
 
 
-def _holder(grid: Grid, first: int, stop: int) -> Range:
-    """Return the innermost block or row that holds every track from *first* up to *stop*."""
-    holds = [s for s in grid.ranges if s.kind != "end" and s.track <= first and stop <= s.stop]
-    return max(holds, key=lambda s: s.depth)
+def _holder(grid: Grid, track: int) -> Range:
+    """Return the innermost block or row that holds both sides of a cut over *track*."""
+    holds = [s for s in grid.ranges if s.kind != "end" and s.track < track < s.stop]
+    return max(holds, key=lambda s: (s.depth, s.track))
 
 
 def _range_of(grid: Grid, run: Run) -> Range:
