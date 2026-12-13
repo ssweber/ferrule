@@ -832,7 +832,11 @@ class _Composer:
         return screws.pop()
 
     def _screw(self, pin: str, point: str | None, track: int, column: int, at: _At | None) -> None:
-        """Put terminal or core *pin*, which no row names, and join the line at *at* to it."""
+        """Put terminal or core *pin*, which no row names, and join the line at *at* to it.
+
+        A full bank is such a screw too, and its text is the bank as the
+        wire list writes it, "TB:P" (decisions #197).
+        """
         tag = pin.partition(":")[0]
         index = len(self.glyphs)
         self.pen.put(track, column, Cell("screw", "", index, 0, Port(pin, point)))

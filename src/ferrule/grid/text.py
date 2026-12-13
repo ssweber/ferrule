@@ -2,10 +2,11 @@
 
 Nothing reads this text back. A wire prints as the box-drawing character
 of its open sides, and a crossing prints as `┼`, because no wire joins on all
-four sides. A glyph's cell prints its text. A `-` before or after the text
-says that the W or the E side is open, and a `|` after it says that the S
-side is open. A wire number stands before its cell, with a colon. Each
-stub has a line under the table.
+four sides. A glyph's cell prints its text, and the names of its pins in
+brackets, unless the text names its one pin already, as "TB:P" does. A `-`
+before or after the text says that the W or the E side is open, and a `|`
+after it says that the S side is open. A wire number stands before its
+cell, with a colon. Each stub has a line under the table.
 """
 
 from __future__ import annotations
@@ -71,7 +72,9 @@ def _token(grid: Grid, cell: Cell) -> str:
     text = glyph.text
     if glyph.pins and cell.line is not None and cell.line < len(glyph.pins):
         w, e = glyph.pins[cell.line]
-        text = f"{text}[{w or ''}{'|' + e if e else ''}]"
+        # A text that names its one pin already, as a full bank's "TB:P" does, prints alone.
+        if e or not text.endswith(f":{w}"):
+            text = f"{text}[{w or ''}{'|' + e if e else ''}]"
     if cell.token in ("name", "arrow"):
         text = f"<{text}>" if cell.token == "name" else f">{text}>"
     if glyph.nc:

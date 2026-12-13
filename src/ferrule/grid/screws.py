@@ -52,6 +52,7 @@ class Screws:
         self.markings = {s.tag: {t.marking for t in s.terminals} for s in built.strips}
         self.banks = {s.tag: {t.bank for t in s.terminals if t.bank} for s in built.strips}
         self.terminals = {s.tag: s.terminals for s in built.strips}
+        self.ends = {end for w in built.wires for end in (w.drawn or (w.start, w.end))}
 
     def far(self, wire: str | None, pin: str) -> str | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
@@ -84,21 +85,33 @@ class Screws:
     def text(self, pin: str) -> str | None:
         """Return how a sheet writes *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
 
-        A rail, a supply name, a bare strip and a bank are not screws.
+        A rail, a supply name and a bare strip are not screws. A bank is a
+        screw only where a wire of the build ends at it, because the bank
+        was full. The sheet writes it as the wire list does, "TB:P". A bank
+        that no wire ends at is never a cell, and a line from it starts at
+        a name of the bank's rail (decisions #197).
         """
         tag, colon, name = pin.partition(":")
         if not colon:
             return None
-        if tag in self.cables:
-            return f"{tag}-{name}"
+        if self.bank(pin):
+            return pin if self.landed(pin) else None
         if tag in self.strips:
-            if name in self.banks[tag] and name not in self.markings[tag]:
-                return None
             return f"{tag}-{name}"
         return f"{tag} {name}"
 
+    def bank(self, pin: str) -> bool:
+        """Say whether *pin* names a whole bank of a strip, such as "TB:P", and no terminal of it.
+
+        The build gives a line the bank in place of a terminal when it
+        picks none: the bank is full (`strip-too-small`), or no wire of the
+        line leaves the bank.
+        """
+        tag, _, name = pin.partition(":")
+        return name in self.banks.get(tag, ()) and name not in self.markings[tag]
+
     def terminal(self, pin: str) -> bool:
-        """Say whether *pin* is a terminal of a strip or a core of a cable."""
+        """Say whether *pin* is a terminal of a strip, a core of a cable, or a full bank (`text`)."""
         return pin.partition(":")[0] in self.strips and self.text(pin) is not None
 
     def part(self, pin: str) -> str:
@@ -108,7 +121,7 @@ class Screws:
 
     def landed(self, pin: str) -> bool:
         """Say whether a wire of the build starts or ends at *pin*."""
-        return any(pin in (w.drawn or (w.start, w.end)) for w in self.built.wires)
+        return pin in self.ends
 
     def on(self, tag: str, point: str | None) -> set[str]:
         """Return the screws of device, strip or cable *tag* that are on *point*."""
