@@ -60,10 +60,21 @@ class Screws:
         self.order = {
             f"{s.tag}:{t.marking}": i for s in built.strips for i, t in enumerate(s.terminals)
         }
+        self.bank_of = {
+            f"{s.tag}:{name}": f"{s.tag}:{t.bank}"
+            for s in built.strips
+            for t in s.terminals
+            if t.bank
+            for name in (t.marking, t.bank)
+        }
 
     def place(self, pin: str) -> int:
         """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list."""
         return self.order.get(pin, -1)
+
+    def in_bank(self, pin: str, bank: str) -> bool:
+        """Say whether *pin* is a terminal of *bank*, such as "TB:P", or the bank itself."""
+        return self.bank_of.get(pin) == bank
 
     def bar_into(self, pin: str) -> BuiltWire | None:
         """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""

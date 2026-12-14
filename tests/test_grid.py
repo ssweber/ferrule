@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -1235,6 +1236,117 @@ def _bank_clean(text: str) -> BuiltProject:
     return built
 
 
+_TWO_BANKS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    TB = Strip("TB", [Bank("P", 8)])
+    TC = Strip("TC", [Bank("P", 8)])
+{relays}
+with Sheet("S1"):
+    with power(P): feed(TB.P)
+    with power(P): feed(TC.P)
+{blocks}"""
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        # TC.P nests in TB.P, on the same point P. Its line runs from TC-1 by the bar, not from
+        # TB-1's line.
+        "    with power(TC.P, ret=N1):\n"
+        "        load(R1)\n"
+        "    with power(TB.P, ret=N1):\n"
+        "        load(R2)\n"
+        "        with power(TC.P):\n"
+        "            load(R3)\n",
+        # TB.P nests in TC.P, which nests in TB.P. The inner TB.P goes on from the outer one's
+        # line, past the block from TC.P, so that the bars from TB-1 run in strip order.
+        "    with power(TB.P, ret=N1):\n"
+        "        load(R1)\n"
+        "        with power(TC.P):\n"
+        "            load(R2)\n"
+        "            with power(TB.P):\n"
+        "                load(R3)\n"
+        "                load(R4)\n"
+        "        load(R5)\n"
+        "    with power(TC.P, ret=N1):\n"
+        "        load(R6)\n",
+    ],
+)
+def test_a_block_from_a_bank_takes_its_line_from_its_own_bank(tmp_path: Path, blocks: str) -> None:
+    # A block from a bank never hangs on the line of another bank on its point (decisions #198).
+    # So the line of each terminal, up to the names that it starts at, holds only screws and
+    # names of its own bank.
+    relays = max(int(n) for n in re.findall(r"\bR(\d+)\b", blocks))
+    text = _TWO_BANKS.format(
+        relays="\n".join(
+            f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, relays + 1)
+        ),
+        blocks=blocks,
+    )
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    assert problems(built) == []
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    # Each name stands apart, so that a net is one line from the names that start it.
+    apart = replace(
+        found,
+        cells={
+            at: replace(cell, w=replace(cell.w, point=f"{at}"))
+            if cell.token == "name" and cell.w is not None
+            else cell
+            for at, cell in found.cells.items()
+        },
+    )
+    for net in nets(apart):
+        if any(p.pin is None and p.names == ("P",) for p in net.ports):
+            continue  # the block that feeds both banks from the rail P
+        screws = {p.pin.partition(":")[0] for p in net.ports if p.pin and p.pin[:2] in ("TB", "TC")}
+        screws |= {n[:2] for p in net.ports for n in p.names or () if n[:2] in ("TB", "TC")}
+        assert len(screws) <= 1, sorted(p.pin or str(p.names) for p in net.ports)
+
+
+def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
+    # TC.P nests in TB.P on S2, after TC.P starts a block of its own. Each block of TC.P goes
+    # on from TC's line, so the bar TC:3>TC:4 is drawn (decisions #198).
+    text = (
+        _TWO_BANKS.replace('Bank("P", 8)])\n    TC', 'Bank("P", 2), Bank("N", 2)])\n    TC')
+        .replace(
+            'TC = Strip("TC", [Bank("P", 8)])', 'TC = Strip("TC", [Bank("P", 8), Bank("N", 8)])'
+        )
+        .format(
+            relays="\n".join(
+                f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, 11)
+            )
+            + "\n"
+            + "\n".join(f'    LS{n} = LimitSwitch("LS{n}")' for n in range(1, 7)),
+            blocks="    with power(TC.P, ret=N1):\n"
+            "        with power(TC.P):\n"
+            "            with wire(LS1): load(R1)\n"
+            "        with wire(Or(LS2, LS3)): load(R2)\n"
+            "        load(R3)\n"
+            'with Sheet("S2"):\n'
+            "    with power(TC.P, ret=N1):\n"
+            "        load(R4)\n"
+            "    with power(TB.P, ret=N1):\n"
+            "        load(R5)\n"
+            "        load(R6)\n"
+            "        with power(TC.P):\n"
+            "            load(R7)\n"
+            "            with wire(LS4): load(R8)\n"
+            "            load(R9)\n"
+            "        with wire(Or(LS5, LS6)): load(R10)\n",
+        )
+    )
+    built = ferrule.build(shapes._record(text))
+    assert [
+        fault for sheet in ladders(built) for fault in check(grid(built, sheet), built, sheet)
+    ] == []
+
+
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
     # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
@@ -1520,12 +1632,17 @@ def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -
     assert _bank_pins(grid(built, sheet)) == []
 
 
-# Whether a block feeds the bank, its size, and whether the blocks return to a bank too.
-BANK_KNOBS = covering(list(itertools.product((True, False), probes.BANK_SIZES, (False, True))))
+# Whether a block feeds the banks, their size, whether the blocks return to a bank, and whether
+# a second strip's bank starts some blocks.
+BANK_KNOBS = covering(
+    list(itertools.product((True, False), probes.BANK_SIZES, (False, True), (False, True)))
+)
 
 
-@pytest.mark.parametrize(("fed", "size", "back"), BANK_KNOBS)
-def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, back: bool) -> None:
+@pytest.mark.parametrize(("fed", "size", "back", "two"), BANK_KNOBS)
+def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
+    fed: bool, size: int, back: bool, two: bool
+) -> None:
     @settings(
         max_examples=8,
         derandomize=True,
@@ -1533,7 +1650,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(probes.bank_sheets(fed, size, back))
+    @given(probes.bank_sheets(fed, size, back, two))
     def run(text: str) -> None:
         _bank_clean(text)
 
@@ -1542,9 +1659,9 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
 
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
 @given(
-    text=st.tuples(st.booleans(), st.sampled_from(probes.BANK_SIZES), st.booleans()).flatmap(
-        lambda knobs: probes.bank_sheets(*knobs)
-    )
+    text=st.tuples(
+        st.booleans(), st.sampled_from(probes.BANK_SIZES), st.booleans(), st.booleans()
+    ).flatmap(lambda knobs: probes.bank_sheets(*knobs))
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
     _bank_clean(text)

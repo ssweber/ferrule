@@ -1062,9 +1062,9 @@ def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean(
     run()
 
 
-@pytest.mark.parametrize(("fed", "size", "back"), BANK_KNOBS)
+@pytest.mark.parametrize(("fed", "size", "back", "two"), BANK_KNOBS)
 def test_a_fixed_set_of_sheets_from_a_bank_cuts_to_small_pages_that_check_clean(
-    fed: bool, size: int, back: bool
+    fed: bool, size: int, back: bool, two: bool
 ) -> None:
     # A bank that is full, or that nothing feeds, cuts as cleanly as one with room (decisions
     # #196, #197). `given` decorates a function inside the test, as above.
@@ -1075,7 +1075,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_cuts_to_small_pages_that_check_clean(
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(bank_sheets(fed, size, back))
+    @given(bank_sheets(fed, size, back, two))
     def run(text: str) -> None:
         built = ferrule.build(shapes._record(text))
         for sheet in ladders(built):
@@ -1086,9 +1086,9 @@ def test_a_fixed_set_of_sheets_from_a_bank_cuts_to_small_pages_that_check_clean(
 
 @settings(max_examples=100, deadline=None, suppress_health_check=shapes.SLOW)
 @given(
-    text=st.tuples(st.booleans(), st.sampled_from(BANK_SIZES), st.booleans()).flatmap(
-        lambda knobs: bank_sheets(*knobs)
-    )
+    text=st.tuples(
+        st.booleans(), st.sampled_from(BANK_SIZES), st.booleans(), st.booleans()
+    ).flatmap(lambda knobs: bank_sheets(*knobs))
 )
 def test_every_sheet_from_a_bank_cuts_to_small_pages_that_check_clean(text: str) -> None:
     built = ferrule.build(shapes._record(text))

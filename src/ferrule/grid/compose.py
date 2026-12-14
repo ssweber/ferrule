@@ -335,6 +335,10 @@ class _Composer:
         self.moving = {
             (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
         }
+        # The line of each bank, such as "TB:P", that a block outside the one being composed
+        # draws, so that a block from the bank goes on from it through a block from another
+        # bank between them (decisions #198).
+        self.bank_lines: dict[str, _At] = {}
         # How many times the blocks of the project start from each `as` name.
         self.starts: dict[str, int] = {}
         for other in built.sheets:
@@ -573,18 +577,18 @@ class _Composer:
             if named:
                 assert isinstance(source, _Ref)
                 for point in found.outs:
-                    if point in inherited:
-                        lines.append(inherited[point])
+                    if (on := self._on(source, point, inherited)) is not None:
+                        lines.append(on)
                     elif shared and _key(source, point) in shared:
                         lines.append(shared[_key(source, point)])
                     else:
                         lines.append((k, source, point))
                 continue
             for place in found.boxes if found.kind == "group" else (found,):
-                if place.outs and all(point in inherited for point in place.outs):
+                ons = [self._on(place.item, point, inherited) for point in place.outs]
+                if ons and all(on is not None for on in ons):
                     # The line on the point goes on for the block.
-                    for point in place.outs:
-                        lines.append(inherited[point])
+                    lines += ons
                     continue
                 ref = place.item
                 if isinstance(ref, BuiltBankRef) and self._bare(ref):
@@ -951,6 +955,14 @@ class _Composer:
         self.cursor = max(self.cursor, column)
         feeds = tuple(outs)
         below = top + tall
+        outer = self.bank_lines
+        self.bank_lines = outer | {
+            bank: at
+            for at in feeds
+            if at is not None
+            for pin in at.pins
+            if (bank := self.screws.bank_of.get(pin)) is not None
+        }
         for j, item in enumerate(items):
             at = top if inline and j == 0 else below
             if isinstance(item, _Arrows):
@@ -977,6 +989,7 @@ class _Composer:
                     Range(kind, at, end, self.level + 1, item.file, item.line, self._groups(item))
                 )
             below = max(below, end)
+        self.bank_lines = outer
         return below
 
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
@@ -1505,6 +1518,20 @@ class _Composer:
         if point is not None and point.origin == "rail" and point.name:
             return point
         return None
+
+    def _on(self, item: object, point: str | None, inherited: dict[str | None, _At]) -> _At | None:
+        """Return the line that a block from *item* goes on from on *point*, or None.
+
+        A bank's line comes from its own terminals and bars, never from the line of another
+        bank or part that happens to be on its point (decisions #198). So a block from a bank
+        goes on from the line of that bank that a block outside it draws, though a block from
+        another bank stands between. Any other block, and one from a bank that no wire ends
+        at, goes on from the line on its point of the block just outside it.
+        """
+        if not isinstance(item, BuiltBankRef) or self._bare(item):
+            return inherited.get(point)
+        at = self.bank_lines.get(f"{item.device}:{item.part}")
+        return at if at is not None and at.point == point else None
 
     def _bare(self, ref: BuiltBankRef) -> bool:
         """Say whether each line of *ref* leaves a bank that no wire ends at (`Screws.bare`)."""
