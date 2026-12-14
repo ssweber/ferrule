@@ -1045,13 +1045,62 @@ def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
             if not isinstance(entry.target, BuiltBranches):
                 continue
             *items, after = entry.target.items
-            contacts = tuple(ref for item in items for ref in _part_refs(item))
+            contacts = tuple(ref for item in items for ref in part_refs(item))
             for pin in entry.pins:
                 found[f"{device.tag}:{pin}"] = OddReturn(tuple(items), contacts, after)
     return found
 
 
-def _part_refs(item: BuiltItem) -> list[BuiltRef]:
+def sheet_pins(built: BuiltProject) -> dict[int, set[str]]:
+    """Return the pins that each sheet of *built* draws, by the sheet's number.
+
+    A sheet draws each pin that a block, a row or an end of it names, the
+    `ret=` of a block included, and the pins of the contacts of the odd
+    return of each Return pin of a load on it (decisions #166). It draws
+    every pin of a `.pin()` with `jumpered=True` when it draws one of
+    them, since they are one place. A pin that the sheet draws only as a stub (decisions
+    #175) is not one of them.
+    """
+    switched = odd_returns(built)
+    found: dict[int, set[str]] = {sheet.number: set() for sheet in built.sheets}
+
+    def walk(pins: set[str], item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        match item:
+            case BuiltPower():
+                heads: tuple[BuiltItem | None, ...] = (*item.sources, item.ret)
+            case BuiltRow():
+                heads = item.items
+            case BuiltEnd():
+                heads = (item.item,)
+        refs = [ref for head in heads if head is not None for ref in part_refs(head)]
+        if isinstance(item, BuiltEnd) and item.kind == "load":
+            refs += [
+                contact
+                for ref in list(refs)
+                for line in ref.pins
+                if line and (chain := switched.get(line[-1].pin)) is not None
+                for contact in chain.contacts
+            ]
+        pins.update(pin.pin for ref in refs for line in ref.pins for pin in line)
+        if not isinstance(item, BuiltEnd):
+            for each in item.body:
+                walk(pins, each)
+
+    for sheet in built.sheets:
+        for block in sheet.blocks:
+            walk(found[sheet.number], block)
+    # The pins of a `.pin()` with `jumpered=True` are one place: a sheet that draws one of them
+    # draws them all.
+    for device in built.devices:
+        for entry in (entry for entry in device.pinned if entry.jumpered):
+            run = {f"{device.tag}:{pin}" for pin in entry.pins}
+            for pins in found.values():
+                if run & pins:
+                    pins |= run
+    return found
+
+
+def part_refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
         case BuiltPartRef() | BuiltBankRef():
@@ -1059,7 +1108,7 @@ def _part_refs(item: BuiltItem) -> list[BuiltRef]:
         case BuiltLines():
             return list(item.places)
         case BuiltBranches():
-            return [ref for each in item.items for ref in _part_refs(each)]
+            return [ref for each in item.items for ref in part_refs(each)]
         case _:
             return []
 

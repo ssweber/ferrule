@@ -42,11 +42,13 @@ link, owned by the cell on its W or N side.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from heapq import heappop, heappush
 
 from ferrule.built import BuiltProject, BuiltWire
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
+from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways
 
 
@@ -123,25 +125,13 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     # The ends that the whole sheet draws, on this page or another.
     drawn = on if sheet is None else _drawn(sheet)
     cut = _cut_places(found, held)
-    pins = {port.pin for port in ports.values() if port.pin is not None}
     rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
-    # The names that each name and arrow lists, with the rail of its point, by its point.
-    listed: dict[str, list[set[str]]] = {}
-    for port in ports.values():
-        if port.pin is None and port.point is not None:
-            rail = rails.get(port.point)
-            names = {*port.names, *([rail] if rail is not None else [])}
-            listed.setdefault(port.point, []).append(names)
+    alone = _alone(found, built)
+    listed = _listed(found, built)
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        # A name that lists both ends draws the wire by itself, with no link, when the sheet
-        # draws neither end as a pin.
-        alone = start == end or (
-            not {start, end} & pins
-            and any({start, end} <= names for names in listed.get(wire.point or "", ()))
-        )
         # A bar of a bank runs along the line that the page draws between its two terminals.
         # Where none is drawn, the names of its point join them (decisions #198). A wire of
         # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P
@@ -154,7 +144,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
             or number in wire.sheets
             or bool(found.runs.get(wire.id))
         )
-        if wire.id not in legged and not alone and wire.kind != "bar" and mine:
+        if wire.id not in legged and wire.id not in alone and wire.kind != "bar" and mine:
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
             elif wire.point in listed and any(
@@ -192,6 +182,72 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
             out.append(f"the lines of {wire.id} do not run from {start} to {end}")
         elif stray := sorted(lines - seen):
             out.append(f"{wire.id} is on {stray}, off its run from {start} to {end}")
+    return out
+
+
+def _listed(found: Grid, built: BuiltProject) -> dict[str, list[set[str]]]:
+    """Return the names that each name and arrow of *found* lists, with the rail of its point, by its point."""
+    rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
+    listed: dict[str, list[set[str]]] = {}
+    for cell in found.cells.values():
+        for group in groups(cell):
+            port = cell.port(group)
+            if cell.token in ("wire", "crossing") or port is None:
+                continue
+            if port.pin is None and port.point is not None:
+                rail = rails.get(port.point)
+                names = {*port.names, *([rail] if rail is not None else [])}
+                listed.setdefault(port.point, []).append(names)
+    return listed
+
+
+def _alone(found: Grid, built: BuiltProject) -> set[str]:
+    """Return each wire that a name of *found* draws by itself, with no link.
+
+    A name that lists both ends draws the wire when the sheet draws neither
+    end as a pin.
+    """
+    pins = {
+        port.pin
+        for cell in found.cells.values()
+        if cell.token not in ("wire", "crossing")
+        for group in groups(cell)
+        if (port := cell.port(group)) is not None and port.pin is not None
+    }
+    listed = _listed(found, built)
+    out: set[str] = set()
+    for wire in built.wires:
+        start, end = wire.drawn or (wire.start, wire.end)
+        if start == end or (
+            not {start, end} & pins
+            and any({start, end} <= names for names in listed.get(wire.point or "", ()))
+        ):
+            out.add(wire.id)
+    return out
+
+
+def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
+    """Return a sentence for each wire that a sheet draws, and whose `BuiltWire.sheets` leave it out.
+
+    *sheets* maps the number of each ladder sheet to the grid of the whole
+    sheet. A sheet draws a wire when a link carries it, or a name draws it
+    by itself. The other way, that a sheet draws each wire that lists it,
+    is what the check of a page asks (`ferrule.grid.nets`).
+
+    A wire with an end at a terminal of a bank is left out. The terminals of
+    a bank are on one point, so the stamp runs such a wire from a terminal
+    that the sheet draws to any name of the point, and which names stand
+    for a bank's terminals is the composer's choice (decisions #198).
+    """
+    screws = Screws(built)
+    out: list[str] = []
+    for number, found in sorted(sheets.items()):
+        drawn = {wire for link in legs(found).values() for wire in link.wires}
+        drawn |= _alone(found, built)
+        for wire in built.wires:
+            banked = any(end in screws.bank_of for end in wire.drawn or (wire.start, wire.end))
+            if wire.id in drawn and number not in wire.sheets and not banked:
+                out.append(f"sheet {number} draws {wire.id}, which lists {list(wire.sheets)}")
     return out
 
 

@@ -34,7 +34,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
-from stamps import count_faults, exact_way, leg_faults, link_faults, links_of
+from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
 
 import ferrule
@@ -334,15 +334,18 @@ def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
 def problems(built: BuiltProject, removals: bool = True) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
-    The list holds what `check()` and `flaws()` report. With *removals*, it
-    holds each glyph that the check must miss and does not, too. That part
-    takes most of the time.
+    The list holds what `check()` and `flaws()` report, and each wire that
+    a sheet draws and whose `BuiltWire.sheets` leave it out (`sheet_faults()`).
+    With *removals*, it holds each glyph that the check must miss and does
+    not, too. That part takes most of the time.
     """
     out: list[object] = []
+    sheets: dict[int, Grid] = {}
     for sheet in ladders(built):
-        found = grid(built, sheet)
+        found = sheets[sheet.number] = grid(built, sheet)
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
+    out += sheet_faults(built, sheets)
     return out + silent(built)[0] if removals else out
 
 
@@ -394,6 +397,23 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
     built = ferrule.build(ferrule.record(PUMP))
     assert ladders(built)
     assert problems(built) == []
+
+
+def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumbler):
+    # `problems()` holds every drawing to this. Tumbler draws R5-8:11>TB4:1 on the sheet of the
+    # row that the CALL_HEAT name leaves, and the build asks for 0vdc>R5-8:1 by a `.pin()`
+    # alone, at the Return pin of a load on the PLC sheet.
+    pump = ferrule.build(ferrule.record(PUMP))
+    for built in (tumbler, pump):
+        sheets = {sheet.number: grid(built, sheet) for sheet in ladders(built)}
+        assert sheet_faults(built, sheets) == []
+    wires = {wire.id: wire.sheets for wire in tumbler.wires}
+    assert wires["R5-8:11>TB4:1"] == (6, 8)
+    assert wires["R5-8:12>TB5:4"] == (6, 7)
+    assert wires["0vdc>R5-8:1"] == (4,)
+    assert wires["T1:24v-3>24vac-B"] == (6, 8)
+    # The check of each page asks for each wire that lists its sheet: `problems()`.
+    assert problems(tumbler, removals=False) == []
 
 
 def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
@@ -1077,10 +1097,12 @@ def test_a_page_without_the_arrow_to_another_sheet_is_reported(tmp_path: Path) -
     sheet = ladders(built)[0]
     found = grid(built, sheet)
     (index,) = [i for i, g in enumerate(found.glyphs) if g.kind == "arrow"]
-    # The line from LS1:2 that went on to the arrow ends at nothing now, too.
+    # The line from LS1:2 that went on to the arrow ends at nothing now, too, and the wire from
+    # LS1:2, which the sheet draws as far as the arrow, is not drawn whole.
     assert [f.text for f in check(without(found, index), built, sheet)] == [
         "the arrow of LS1:2",
         "the line of LS1:2>R2:A1 at LS1:2",
+        "LS1:2>R2:A1",
     ]
 
 

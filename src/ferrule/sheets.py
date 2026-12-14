@@ -37,6 +37,7 @@ from ferrule.built import (
     BuiltStripTerminal,
     BuiltWire,
     odd_returns,
+    sheet_pins,
 )
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
@@ -635,56 +636,74 @@ def _end(end: Location | Element) -> str:
 def drawn_on(built: BuiltProject) -> list[BuiltWire]:
     """Return the wires of *built* with the sheets that draw each one (`BuiltWire.sheets`).
 
-    A row's wire is drawn on its sheet. A load draws the wires of the odd
-    return of each of its Return pins (decisions #166): the wire into each
-    contact, and each wire that only a declaration asks for at the pin
-    where the return leaves its last contact. A bar is drawn on each sheet
-    that draws a wire to the terminal that it runs into: from the cell of
-    the terminal before, or from a name of it (decisions #198).
+    A row's wire is drawn on its sheet. A sheet draws each wire with an end
+    at a pin of a device that it draws (`sheet_pins`), so the wire that
+    leaves a row whose `as` name a block of another sheet starts from is
+    on both sheets, and a wire that only a declaration asks for, such as
+    one at the Return pin of a load, is on the sheet that draws the pin. A
+    terminal or a core can stand on several sheets, each of which draws
+    only its own wires to it, so it counts only as a contact of an odd
+    return (decisions #166). The wire into each contact of an odd return is
+    drawn by a load of its Return pin, so it is on the sheets that draw
+    the pin, though a row of another sheet names the contact too. A stub or the figure of a block is not a
+    row: a wire to an earth pin or to a Return pin that no part holds is
+    on no sheet by that pin (decisions #175). A bar is drawn on each sheet
+    that draws the terminal that it runs into and a wire to it: from the
+    cell of the terminal before, or from a name of it (decisions #198).
     """
+    drawn = sheet_pins(built)
+    screws = {strip.tag for strip in built.strips} | {cable.tag for cable in built.cables}
     switched = odd_returns(built)
+    contacts = {
+        pin.pin
+        for chain in switched.values()
+        for ref in chain.contacts
+        for line in ref.pins
+        for pin in line
+    }
+    # The wire into each contact of an odd return is drawn by a load of the Return pin, on the
+    # sheets that draw the pin, though another row draws the contact too.
+    chained: dict[str, set[int]] = defaultdict(set)
+    for pin, chain in switched.items():
+        for ref in chain.contacts:
+            into = ref.pins[0] if ref.pins else ()
+            if into and into[0].wire is not None:
+                chained[into[0].wire] |= {n for n, pins in drawn.items() if pin in pins}
+    earth = {rail.name for rail in built.rails if rail.earth}
+    stubbed = {
+        f"{device.tag}:{pin}"
+        for device in built.devices
+        for pin in (
+            *device.returns,
+            *(
+                pin
+                for entry in device.pinned
+                if isinstance(entry.target, BuiltRailRef) and entry.target.name in earth
+                for pin in entry.pins
+            ),
+        )
+    }
     on: dict[str, set[int]] = defaultdict(set)
     for wire in built.wires:
         if wire.sheet is not None:
             on[wire.id].add(wire.sheet)
-    for sheet in built.sheets:
-        for end in (end for block in sheet.blocks for end in _ends(block)):
-            if end.kind != "load":
-                continue
-            places = end.item.places if isinstance(end.item, BuiltLines) else (end.item,)
-            for line in (line for ref in places for line in ref.pins if len(line) > 1):
-                chain = switched.get(line[-1].pin)
-                if chain is None:
-                    continue
-                last: BuiltPinAt | None = line[-1]
-                for contact in chain.contacts:
-                    into = contact.pins[0] if contact.pins else ()
-                    last = into[-1] if into else None
-                    if into and into[0].wire is not None:
-                        on[into[0].wire].add(sheet.number)
-                if last is None or last.point is None:
-                    continue
-                for wire in built.wires:
-                    ends = wire.drawn or (wire.start, wire.end)
-                    if wire.sheet is None and wire.point == last.point and last.pin in ends:
-                        on[wire.id].add(sheet.number)
+        ends = set(wire.drawn or (wire.start, wire.end))
+        if wire.id in chained:
+            on[wire.id] |= chained[wire.id]
+            continue
+        if wire.kind == "bar" or ends & stubbed:
+            continue
+        ends = {end for end in ends if end.partition(":")[0] not in screws or end in contacts}
+        on[wire.id].update(number for number, pins in drawn.items() if ends & pins)
     # A bar is drawn on each sheet that draws a wire to the terminal that it runs into, since a
-    # line from a bank on a sheet starts at the bar into the sheet's first terminal of it.
-    at: dict[str, set[int]] = defaultdict(set)
+    # line from a bank on a sheet starts at the bar into the sheet's first terminal of it. The
+    # sheet draws the terminal: its row draws the wire, or it draws the terminal's pin.
+    into: dict[str, set[int]] = defaultdict(set)
     for wire in built.wires:
         if wire.kind != "bar":
             for end in (wire.start, wire.end):
-                at[end] |= on[wire.id]
+                into[end] |= {n for n in on[wire.id] if n == wire.sheet or end in drawn[n]}
     for wire in built.wires:
         if wire.kind == "bar":
-            on[wire.id] = set(at[wire.end])
+            on[wire.id] = set(into[wire.end])
     return [replace(wire, sheets=tuple(sorted(on[wire.id]))) for wire in built.wires]
-
-
-def _ends(item: BuiltPower | BuiltRow | BuiltEnd) -> Iterator[BuiltEnd]:
-    """Yield each load, sense and feed in *item*, at any depth, in source order."""
-    if isinstance(item, BuiltEnd):
-        yield item
-        return
-    for each in item.body:
-        yield from _ends(each)
