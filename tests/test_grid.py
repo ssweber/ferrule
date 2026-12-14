@@ -1637,6 +1637,21 @@ def test_a_full_bank_on_a_later_sheet_starts_at_the_bar_into_its_first_terminal(
     assert "strip-too-small" in {f.code for f in built.findings}
 
 
+def test_a_block_from_a_bank_does_not_go_on_from_the_rail_of_another_bank() -> None:
+    # On S2 the block from TC.P picks nothing of TC, so its line starts at the name `TC / P`
+    # and leaves no terminal. The block from TB.P in it is on the same point, and it still
+    # draws its own line, from TB-1 by the bar into TB-2, and not from TC's rail.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    load(R1)\n    load(R2)\n",
+        size=8,
+        later="with power(TC.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R3)\n"
+        "        load(R4)\n",
+    )
+    _bank_clean(text)
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )

@@ -213,7 +213,8 @@ class _At:
     already draws. Such a line keeps its lane, and any other line takes a
     lane beside what it feeds. `pins` holds the screws that the line
     leaves: the pin of its cell, the screws of the branches that it joins,
-    or the screws that the name of its rail gives.
+    or the screws that the name of its rail gives. `bank` is the bank,
+    such as "TB:P", whose rail's name starts the line, or None.
     """
 
     point: str | None
@@ -222,6 +223,7 @@ class _At:
     lane: Column | None = None
     keep: bool = False
     pins: frozenset[str] = frozenset()
+    bank: str | None = None
 
 
 @dataclass(frozen=True)
@@ -644,7 +646,8 @@ class _Composer:
                         break
                     run.append(each[2])
                 given = self._name(source, head, lane, tuple(run), block.body, across=True)
-            at = _At(point, head, lane, lane, True, given)
+            bank = f"{source.device}:{source.part}" if isinstance(source, BuiltBankRef) else None
+            at = _At(point, head, lane, lane, True, given, bank)
             ats.append(at)
             if shared is not None:
                 shared[_key(source, point)] = at
@@ -970,11 +973,7 @@ class _Composer:
         below = top + tall
         outer = self.bank_lines
         self.bank_lines = outer | {
-            bank: at
-            for at in feeds
-            if at is not None
-            for pin in at.pins
-            if (bank := self.screws.bank_of.get(pin)) is not None
+            bank: at for at in feeds if at is not None for bank in self._banks(at)
         }
         for j, item in enumerate(items):
             at = top if inline and j == 0 else below
@@ -1539,7 +1538,8 @@ class _Composer:
         bank that happens to be on its point (decisions #198). So a block from a bank goes on
         from the line of that bank that a block outside it draws, though a block from another
         bank stands between. Otherwise it goes on from the line on its point of the block just
-        outside it, unless that line leaves a terminal of another bank. Any other block, and
+        outside it, unless that line is another bank's: it leaves a terminal of another bank,
+        or starts at a name of another bank's rail. Any other block, and
         one from a bank that no wire ends at, goes on from the line on its point.
         """
         if not isinstance(item, BuiltBankRef) or self._bare(item):
@@ -1549,9 +1549,14 @@ class _Composer:
         if at is not None and at.point == point:
             return at
         at = inherited.get(point)
-        if at is None or any(self.screws.bank_of.get(pin, bank) != bank for pin in at.pins):
+        if at is None or any(other != bank for other in self._banks(at)):
             return None
         return at
+
+    def _banks(self, at: _At) -> set[str]:
+        """Return the banks whose line *at* is: the bank of its rail's name, and of each screw it leaves."""
+        found = {bank for pin in at.pins if (bank := self.screws.bank_of.get(pin)) is not None}
+        return found | ({at.bank} if at.bank is not None else set())
 
     def _bare(self, ref: BuiltBankRef) -> bool:
         """Say whether each line of *ref* leaves a bank that no wire ends at (`Screws.bare`)."""
