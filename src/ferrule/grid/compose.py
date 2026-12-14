@@ -1523,15 +1523,22 @@ class _Composer:
         """Return the line that a block from *item* goes on from on *point*, or None.
 
         A bank's line comes from its own terminals and bars, never from the line of another
-        bank or part that happens to be on its point (decisions #198). So a block from a bank
-        goes on from the line of that bank that a block outside it draws, though a block from
-        another bank stands between. Any other block, and one from a bank that no wire ends
-        at, goes on from the line on its point of the block just outside it.
+        bank that happens to be on its point (decisions #198). So a block from a bank goes on
+        from the line of that bank that a block outside it draws, though a block from another
+        bank stands between. Otherwise it goes on from the line on its point of the block just
+        outside it, unless that line leaves a terminal of another bank. Any other block, and
+        one from a bank that no wire ends at, goes on from the line on its point.
         """
         if not isinstance(item, BuiltBankRef) or self._bare(item):
             return inherited.get(point)
-        at = self.bank_lines.get(f"{item.device}:{item.part}")
-        return at if at is not None and at.point == point else None
+        bank = f"{item.device}:{item.part}"
+        at = self.bank_lines.get(bank)
+        if at is not None and at.point == point:
+            return at
+        at = inherited.get(point)
+        if at is None or any(self.screws.bank_of.get(pin, bank) != bank for pin in at.pins):
+            return None
+        return at
 
     def _bare(self, ref: BuiltBankRef) -> bool:
         """Say whether each line of *ref* leaves a bank that no wire ends at (`Screws.bare`)."""
@@ -1710,13 +1717,26 @@ def _drawn(item: _Body) -> list[BuiltRef]:
 
 
 def _picked(block: BuiltPower, ref: BuiltBankRef) -> list[BuiltPick]:
-    """Return the picks of *ref*, and of each source of a block inside *block* on the same bank."""
+    """Return the picks of *ref*, and of each source on the same bank of a block inside *block*.
+
+    A block inside *block* at any depth counts, through a row or a block
+    from another bank between them, since it goes on from the bank's line
+    (`_Composer._on`).
+    """
     found = list(ref.picks)
-    for item in block.body:
+
+    def walk(item: _Body) -> None:
+        if isinstance(item, BuiltEnd):
+            return
         if isinstance(item, BuiltPower):
             for source in item.sources:
                 if isinstance(source, BuiltBankRef) and source.text == ref.text:
-                    found += _picked(item, source)
+                    found.extend(source.picks)
+        for each in item.body:
+            walk(each)
+
+    for item in block.body:
+        walk(item)
     return found
 
 

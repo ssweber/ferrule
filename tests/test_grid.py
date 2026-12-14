@@ -1402,6 +1402,41 @@ def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path,
     assert tried
 
 
+def test_a_block_from_a_full_bank_goes_on_from_the_line_of_the_block_outside_it() -> None:
+    # The outer block starts at a name of the full bank, whose line leaves no terminal. The block
+    # inside it goes on from that line, so the check finds the name taken away (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TB.P, ret=N1):\n    with power(TB.P):\n        load(R1)\n    load(R2)\n",
+            size=1,
+        )
+    )
+
+
+def test_a_block_from_a_bank_starts_at_the_first_terminal_of_a_block_of_it_past_another_bank() -> (
+    None
+):
+    # The innermost block from TC.P goes on from the line of the outer one, past the block from
+    # TB.P, so the outer block starts at the first terminal that the innermost one picks, and
+    # the bar from TC-1 runs into it (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TC.P, ret=TB.N):\n"
+            "    load(R6)\n"
+            "    load(R7)\n"
+            "with power(TC.P, ret=TB.N):\n"
+            "    with power(TB.P):\n"
+            "        with power(TC.P, ret=N2):\n"
+            "            with wire(Or(And(LS1, LS2), LS3, LS4)): load(R8)\n"
+            "    with wire(Or(LS5, LS6, And(LS7, LS8))): load(R9)\n"
+            "    load(R15)\n"
+            "    load(R16)\n",
+            fed=False,
+            size=4,
+        )
+    )
+
+
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
     # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
