@@ -709,8 +709,8 @@ class _Composer:
         leaves = [line[-1] for line in ref.pins]
         if not isinstance(ref, BuiltBankRef):
             return leaves
-        # A pick of the bank itself, when the bank is full, has no place in the strip.
-        picked = [pick for pick in _picked(block, ref) if self.screws.place(pick.terminal) >= 0]
+        # A pick of the bank itself, when the bank is full, stands after the bank's last terminal.
+        picked = _picked(block, ref)
         if picked:
             first = min(picked, key=lambda pick: self.screws.place(pick.terminal))
             if first.terminal != leaves[0].pin:

@@ -1620,6 +1620,23 @@ def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar(
     assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
 
 
+def test_a_full_bank_on_a_later_sheet_starts_at_the_bar_into_its_first_terminal() -> None:
+    # S picks TB:1 and TB:2, so the block on S2 picks TB:2, TB:3 and the bank's own pin. Its
+    # pin stands after TB:3, where its bar comes from, so the rail gives the terminal that the
+    # bar into TB:2 comes from, `TB-1 / P`, and not `TB-2 / P` (decisions #198).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    load(R1)\n    load(R2)\n    load(R3)\n",
+        size=3,
+        later="with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R4)\n"
+        "        load(R5)\n"
+        "        load(R6)\n",
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )

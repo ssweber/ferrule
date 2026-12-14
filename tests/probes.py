@@ -318,7 +318,12 @@ BANK_SIZES = (1, 4, 80)
 
 @st.composite
 def bank_sheets(
-    draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = False, two: bool = False
+    draw: st.DrawFn,
+    fed: bool = True,
+    size: int = 80,
+    back: bool = False,
+    two: bool = False,
+    later: bool = False,
 ) -> str:
     """Return a drawing of one to four blocks from the bank TB.P, made of children that Hypothesis picks.
 
@@ -332,7 +337,11 @@ def bank_sheets(
     bank TC.P of the same size, fed as TB.P is, and each block, nested
     ones included, starts from TB.P or TC.P. So a block from one bank
     nests in a block from the other, on the same point, and its line must
-    come from its own bank's terminals and bars (decisions #198).
+    come from its own bank's terminals and bars (decisions #198). With
+    *later*, the drawing has two to four blocks, and those after the first
+    one or more are on a second sheet, S2. So a block on S2 goes on along
+    the bars from terminals that S picked, and a full bank lands on its
+    own pin on both sheets.
 
     Each child is one of these:
 
@@ -405,36 +414,42 @@ def bank_sheets(
 
     blocks = []
     ret = "TB.N" if back else "N1"
-    for _ in range(draw(st.integers(1, 4))):
+    for _ in range(draw(st.integers(2 if later else 1, 4))):
         depth = draw(st.integers(1, 3))
         body = [line for _ in range(draw(st.integers(1, 8))) for line in child(depth)]
         blocks.append(
             f"with power({source()}, ret={ret}):\n" + "".join(f"    {line}\n" for line in body)
         )
-    return bank_sheet("".join(blocks), fed, size)
+    split = draw(st.integers(1, len(blocks) - 1)) if later else len(blocks)
+    return bank_sheet("".join(blocks[:split]), fed, size, "".join(blocks[split:]))
 
 
-def bank_sheet(blocks: str, fed: bool = True, size: int = 80) -> str:
+def bank_sheet(blocks: str, fed: bool = True, size: int = 80, later: str = "") -> str:
     """Return a drawing of *blocks*, as `bank_sheets()` makes it, from a bank of *size* terminals.
 
     *blocks* are the lines of the sheet, each indented as at the top of a
-    file. With *fed*, a block from the rail P feeds the bank TB.P before
+    file, and *later* the lines of a second sheet, S2, when it is not
+    empty. With *fed*, a block from the rail P feeds the bank TB.P before
     them, one feeds TC.P when they name it, and one from the rail N1 feeds
-    TB.N when they name it. The
-    drawing declares each relay and each switch that they name.
+    TB.N when they name it. The drawing declares each relay and each
+    switch that they name.
     """
-    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", blocks)), default=0)
-    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", blocks)), default=0)
+    both = blocks + later
+    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", both)), default=0)
+    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", both)), default=0)
     devices = (
         f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
-        + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in blocks else "")
+        + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in both else "")
         + 'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
     feed = "with power(P): feed(TB.P)\n" if fed else ""
-    if fed and "TC.P" in blocks:
+    if fed and "TC.P" in both:
         feed += "with power(P): feed(TC.P)\n"
-    if fed and "TB.N" in blocks:
+    if fed and "TB.N" in both:
         feed += "with power(N1): feed(TB.N)\n"
-    return "from ferrule.hardware.automationdirect import *\n" + panel(devices, feed + blocks)
+    after = 'with Sheet("S2"):\n' + "".join(f"    {line}\n" for line in later.splitlines())
+    return "from ferrule.hardware.automationdirect import *\n" + panel(
+        devices, feed + blocks, after if later else ""
+    )

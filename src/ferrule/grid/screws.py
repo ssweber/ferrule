@@ -57,9 +57,14 @@ class Screws:
         self.terminals = {s.tag: s.terminals for s in built.strips}
         self.ends = {end for w in built.wires for end in (w.drawn or (w.start, w.end))}
         self.bars = {w.end: w for w in built.wires if w.kind == "bar"}
-        self.order = {
-            f"{s.tag}:{t.marking}": i for s in built.strips for i, t in enumerate(s.terminals)
-        }
+        # A full bank's own pin stands after the bank's last terminal, where its bar comes from
+        # (decisions #198), so it sorts there among the screws of a line.
+        self.order: dict[str, float] = {}
+        for s in built.strips:
+            for i, t in enumerate(s.terminals):
+                if t.bank and t.bank not in self.markings[s.tag]:
+                    self.order[f"{s.tag}:{t.bank}"] = i + 0.5
+                self.order[f"{s.tag}:{t.marking}"] = i
         self.bank_of = {
             f"{s.tag}:{name}": f"{s.tag}:{t.bank}"
             for s in built.strips
@@ -68,8 +73,11 @@ class Screws:
             for name in (t.marking, t.bank)
         }
 
-    def place(self, pin: str) -> int:
-        """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list."""
+    def place(self, pin: str) -> float:
+        """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list.
+
+        A bank's own pin stands just after the bank's last terminal.
+        """
         return self.order.get(pin, -1)
 
     def in_bank(self, pin: str, bank: str) -> bool:
