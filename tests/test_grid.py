@@ -1578,6 +1578,48 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
     assert printed == ["TB:P"]
 
 
+def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None:
+    # TB.P is full after the first block, so the second block lands on TB:P itself and starts at
+    # the name `TB / P`. The bar from TB:4 into TB:P joins the bank's pin to its terminals, so
+    # the check finds the name taken away (decisions #198, seed 3 of the bank tests).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
+        " And(LS9, LS10))): load(R1)\n"
+        "    load(R2)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R3)\n"
+        "        load(R4)\n",
+        size=4,
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
+    assert ("TB:4", "TB:P") in {(w.start, w.end) for w in built.wires if w.kind == "bar"}
+
+
+def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar() -> None:
+    # Nothing feeds TB.P, and the second block fills it, so its last Or lands on TB:P itself. The
+    # first block picks nothing of TB, as only a block from TC.P is in it. Without the bar from
+    # TB:4 into TB:P, its line drew TB:P alone and the second block's lane ended in the air
+    # (decisions #198, seed 5 of the bank tests).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TC.P):\n"
+        "        load(R1)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
+        " And(LS9, LS10))): load(R2)\n"
+        "    load(R3)\n"
+        "    load(R4)\n"
+        "    with wire(Or(And(LS11, LS12), And(LS13, LS14))): load(R5)\n",
+        fed=False,
+        size=4,
+    )
+    built = _bank_clean(text)
+    assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )
