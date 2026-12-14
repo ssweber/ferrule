@@ -739,11 +739,15 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
                 # never a cell (decisions #197).
+                # A bank's line leaves the first terminal that the block or a block of the bank
+                # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
                 for ref in (ref for source in item.sources for ref in _parts(source)):
-                    for line in filter(None, ref.pins):
-                        leaves = line[-1]
+                    starts = [(len(line), line[-1]) for line in ref.pins if line]
+                    if isinstance(ref, BuiltBankRef) and all(ref.pins):
+                        starts = [(1, pin) for pin in screws.leaves(ref, item)]
+                    for long, leaves in starts:
                         bare = isinstance(ref, BuiltBankRef) and screws.bare(leaves.pin)
-                        if (len(line) > 1 or leaves.point not in supplied) and not bare:
+                        if (long > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
             key = (ref.device, ref.part)

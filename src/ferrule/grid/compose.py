@@ -87,7 +87,6 @@ from ferrule.built import (
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
-    BuiltPick,
     BuiltPinAt,
     BuiltPoint,
     BuiltPointRef,
@@ -617,7 +616,7 @@ class _Composer:
                 if isinstance(ref, BuiltBankRef) and all(ref.pins):
                     # The block draws the terminal that its line leaves, which may be one that a
                     # block inside it picks.
-                    leaves = self._leaves(ref, block)
+                    leaves = self.screws.leaves(ref, block)
                     if [pin.pin for pin in leaves] != [line[-1].pin for line in ref.pins]:
                         place = replace(place, item=replace(ref, pins=tuple((p,) for p in leaves)))
                 parts.append((len(lines), place))
@@ -689,7 +688,7 @@ class _Composer:
             return None
         if not all(ref.pins):
             return None
-        leaves = self._leaves(ref, block)
+        leaves = self.screws.leaves(ref, block)
         found: list[tuple[BuiltPinAt, _Where | Literal["name", "wait"]]] = []
         for pin in leaves:
             where = self._drawn(pin.pin)
@@ -702,23 +701,6 @@ class _Composer:
                 return None
             found.append((pin, where))
         return found or None
-
-    def _leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
-        """Return the pin that each line of *ref*, which starts *block*, leaves.
-
-        A bank's line leaves the first terminal, in the strip's order, that
-        *block* or a block of the bank inside it picks (decisions #198).
-        """
-        leaves = [line[-1] for line in ref.pins]
-        if not isinstance(ref, BuiltBankRef):
-            return leaves
-        # A pick of the bank itself, when the bank is full, stands after the bank's last terminal.
-        picked = _picked(block, ref)
-        if picked:
-            first = min(picked, key=lambda pick: self.screws.place(pick.terminal))
-            if first.terminal != leaves[0].pin:
-                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
-        return leaves
 
     def _drawn(self, pin: str) -> _Where | Literal["name", "wait", "draw"]:
         """Return where the page draws *pin*, for a line that starts at it.
@@ -1732,30 +1714,6 @@ def _drawn(item: _Body) -> list[BuiltRef]:
     heads = item.sources if isinstance(item, BuiltPower) else item.items
     found = [ref for each in heads for ref in _parts(each)]
     return found + [ref for each in item.body for ref in _drawn(each)]
-
-
-def _picked(block: BuiltPower, ref: BuiltBankRef) -> list[BuiltPick]:
-    """Return the picks of *ref*, and of each source on the same bank of a block inside *block*.
-
-    A block inside *block* at any depth counts, through a row or a block
-    from another bank between them, since it goes on from the bank's line
-    (`_Composer._on`).
-    """
-    found = list(ref.picks)
-
-    def walk(item: _Body) -> None:
-        if isinstance(item, BuiltEnd):
-            return
-        if isinstance(item, BuiltPower):
-            for source in item.sources:
-                if isinstance(source, BuiltBankRef) and source.text == ref.text:
-                    found.extend(source.picks)
-        for each in item.body:
-            walk(each)
-
-    for item in block.body:
-        walk(item)
-    return found
 
 
 def _rows(item: _Body) -> list[BuiltRow]:

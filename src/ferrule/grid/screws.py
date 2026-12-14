@@ -19,6 +19,7 @@ from ferrule.built import (
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
+    BuiltPick,
     BuiltPinAt,
     BuiltPower,
     BuiltProject,
@@ -83,6 +84,24 @@ class Screws:
     def in_bank(self, pin: str, bank: str) -> bool:
         """Say whether *pin* is a terminal of *bank*, such as "TB:P", or the bank itself."""
         return self.bank_of.get(pin) == bank
+
+    def leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
+        """Return the pin that each line of *ref*, which starts *block*, leaves.
+
+        A bank's line leaves the first terminal, in the strip's order, that
+        *block* or a block of the bank inside it picks (decisions #198). The
+        composer draws the line from that pin, and the check asks for it.
+        """
+        leaves = [line[-1] for line in ref.pins]
+        if not isinstance(ref, BuiltBankRef):
+            return leaves
+        # A pick of the bank itself, when the bank is full, stands after the bank's last terminal.
+        picked = _picked(block.body, ref)
+        if picked:
+            first = min(picked, key=lambda pick: self.place(pick.terminal))
+            if first.terminal != leaves[0].pin:
+                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
+        return leaves
 
     def bar_into(self, pin: str) -> BuiltWire | None:
         """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
@@ -259,3 +278,27 @@ class Screws:
                 if far is not None and far not in pins and self.text(far) is not None:
                     found.add(far)
         return sorted(found)
+
+
+def _picked(body: Sequence[Body], ref: BuiltBankRef) -> list[BuiltPick]:
+    """Return the picks of *ref*, and of each source on the same bank of a block in *body*.
+
+    A block in *body* at any depth counts, through a row or a block
+    from another bank between them, since it goes on from the bank's line
+    (`ferrule.grid.compose`).
+    """
+    found = list(ref.picks)
+
+    def walk(item: Body) -> None:
+        if isinstance(item, BuiltEnd):
+            return
+        if isinstance(item, BuiltPower):
+            for source in item.sources:
+                if isinstance(source, BuiltBankRef) and source.text == ref.text:
+                    found.extend(source.picks)
+        for each in item.body:
+            walk(each)
+
+    for item in body:
+        walk(item)
+    return found

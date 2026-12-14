@@ -1652,6 +1652,20 @@ def test_a_block_from_a_bank_does_not_go_on_from_the_rail_of_another_bank() -> N
     _bank_clean(text)
 
 
+def test_the_check_asks_for_the_terminal_that_a_bank_s_line_leaves() -> None:
+    # On S the outer block picks nothing, so the build gives its line the bank's own pin, TB:P.
+    # Its line leaves TB:1, which the block inside picks, and the check asks for that, as the
+    # page draws it, and not for TB:P, which only S2's wires land on (`Screws.leaves`).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    with power(TB.P):\n        load(R1)\n",
+        fed=False,
+        size=1,
+        later="with power(TB.P, ret=N1):\n    load(R2)\n    load(R3)\n",
+    )
+    built = _bank_clean(text)
+    assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )
