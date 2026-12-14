@@ -416,6 +416,22 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
     assert problems(tumbler, removals=False) == []
 
 
+def test_a_sheet_that_draws_a_wire_left_off_its_places_is_found(tumbler):
+    # `sheet_faults()` stamps every wire again, since the stamper runs only the wires that list
+    # the sheet. A row of Burner Loop draws R5-8:11>TB4:1, so with that row taken off the wire's
+    # places, the sheet draws a line that no wire of it runs along (decisions #199).
+    wires = []
+    for wire in tumbler.wires:
+        if wire.id == "R5-8:11>TB4:1":
+            a, b = ([p for p in end if p.sheet != 8] for end in wire.places)
+            wire = replace(wire, places=(tuple(a), tuple(b)))
+        wires.append(wire)
+    cut = replace(tumbler, wires=wires)
+    assert [w.sheets for w in cut.wires if w.id == "R5-8:11>TB4:1"] == [(6,)]
+    sheets = {sheet.number: grid(cut, sheet) for sheet in ladders(cut)}
+    assert sheet_faults(cut, sheets) == ["sheet 8 draws R5-8:11>TB4:1, which lists [6]"]
+
+
 def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
     # `flaws()` holds every drawing to this.
     pump = ferrule.build(ferrule.record(PUMP))
@@ -716,10 +732,13 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
         return finish(self, columns)
 
     def texts(
-        built: BuiltProject, cells: Mapping[tuple[int, int], Cell], text: Callable[[int], str]
+        built: BuiltProject,
+        cells: Mapping[tuple[int, int], Cell],
+        text: Callable[[int], str],
+        number: int | None,
     ) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
         noted_texts.append(text)
-        return stamped(built, cells, text)
+        return stamped(built, cells, text, number)
 
     monkeypatch.setattr(Pen, "finish", noted)
     monkeypatch.setattr(compose, "stamp", texts)
@@ -731,7 +750,7 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
         noted_texts.clear()
         grid(built, sheet)
         pen, columns = pens[-1]
-        first = stamped(built, finish(pen, columns).cells, noted_texts[-1])
+        first = stamped(built, finish(pen, columns).cells, noted_texts[-1], sheet.number)
         rng = random.Random(number)
         for _ in range(5):
             lines = list(pen.lines)
@@ -746,7 +765,9 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
                     again.level(t, c, c2, line.point)
                 else:
                     again.upright(c, t, t2, line.point)
-            assert stamped(built, finish(again, columns).cells, noted_texts[-1]) == first
+            assert (
+                stamped(built, finish(again, columns).cells, noted_texts[-1], sheet.number) == first
+            )
 
 
 def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin(
@@ -993,7 +1014,7 @@ def test_a_wire_around_a_ring_keeps_the_shorter_way_whichever_line_is_drawn_firs
                 pen.upright(1, 0, 1, wire.point)
                 pen.level(1, 1, 3, wire.point)
                 pen.upright(3, 0, 1, wire.point)
-        cells, runs = compose.stamp(tumbler, pen.finish(5).cells, lambda _: "")
+        cells, runs = compose.stamp(tumbler, pen.finish(5).cells, lambda _: "", None)
         on, off = cells[0, 2].east, cells[1, 2].east
         assert runs[wire.id] == 4, order
         assert on is not None and wire.id in on.wires, order

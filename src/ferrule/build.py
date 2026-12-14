@@ -32,6 +32,7 @@ from ferrule.built import (
     BuiltLoad,
     BuiltMotor,
     BuiltPart,
+    BuiltPlace,
     BuiltPoint,
     BuiltProject,
     BuiltProtection,
@@ -40,6 +41,7 @@ from ferrule.built import (
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
+    place_order,
 )
 from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
@@ -61,7 +63,7 @@ from ferrule.protection import (
 )
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
-from ferrule.sheets import Drawing, built_cables, drawn_on
+from ferrule.sheets import Drawing, built_cables
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
@@ -163,8 +165,11 @@ def built_project(model: Model) -> BuiltProject:
             chain=None if w.chain is None else model.text(w.chain),
             drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
             id=wire_id,
+            places=(drawing.places(a), drawing.places(b)),
         )
-        for w, wire_id, asker in zip(model.wires, drawing.wire_ids, drawing.askers, strict=True)
+        for w, wire_id, asker, (a, b) in zip(
+            model.wires, drawing.wire_ids, drawing.askers, model.places, strict=True
+        )
     ]
     devices = []
     for rec in project.devices:
@@ -292,8 +297,7 @@ def built_project(model: Model) -> BuiltProject:
         cables=built_cables(project.cables),
         strips=drawing.strips(),
     )
-    built = replace(built, wires=[*built.wires, *_bars(built)])
-    return replace(built, wires=drawn_on(built))
+    return replace(built, wires=[*built.wires, *_bars(built)])
 
 
 def _bars(built: BuiltProject) -> list[BuiltWire]:
@@ -307,7 +311,11 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     two terminals does not stand for the bar: the bar is part of the bank
     and runs beside it, and its id then ends in `#bar`. A bar has no
     number and no sheet, the lock holds none, and the wire list leaves it
-    out. Its file and line are the strip's.
+    out. Its file and line are the strip's. Both of its ends are on the
+    places of the wires' ends at the terminal that it runs into, since a
+    line from a bank on a sheet starts at the bar into the sheet's first
+    terminal of it, from the cell of the terminal before or from a name of
+    it.
 
     A wire that lands on the bank itself, such as "TB:P", lands there
     because the bank was full (`strip-too-small`). The bank's pin stands
@@ -316,6 +324,11 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     """
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
     ids = {wire.id for wire in built.wires}
+    # The places of the wires' ends at each terminal.
+    at: dict[str, set[BuiltPlace]] = {}
+    for wire in built.wires:
+        for end, places in zip(wire.drawn or (wire.start, wire.end), wire.places, strict=True):
+            at.setdefault(end, set()).update(places)
     found: list[BuiltWire] = []
     for strip in built.strips:
         markings = {t.marking for t in strip.terminals}
@@ -337,6 +350,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             point = next(t.point for t in terminals if f"{strip.tag}:{t.marking}" in ends) or ""
             for start, end in zip(chain, chain[1:], strict=False):
                 wire_id = f"{start}>{end}"
+                into = tuple(sorted(at.get(end, ()), key=place_order))
                 found.append(
                     BuiltWire(
                         number=None,
@@ -348,6 +362,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
                         line=strip.line,
                         point=point,
                         id=f"{wire_id}#bar" if wire_id in ids else wire_id,
+                        places=(into, into),
                     )
                 )
     return found

@@ -437,7 +437,9 @@ class _Composer:
         land, depth = self._ends(end)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
-        cells, runs = stamp(self.built, done.cells, lambda index: self.glyphs[index].text)
+        cells, runs = stamp(
+            self.built, done.cells, lambda index: self.glyphs[index].text, self.sheet.number
+        )
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
             label=str(self.sheet.number),

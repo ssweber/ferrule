@@ -155,7 +155,6 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     odd_returns,
-    sheet_pins,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -664,8 +663,8 @@ class _Asked:
     line leaves the last contact at, and `switched` counts the odd returns
     that end on that pin. `away` holds the points of each `as` name that a
     block of another sheet starts from. `screws` holds each terminal and
-    each core that a wire of the sheet ends on, but a screw that a row of
-    another sheet draws (`sheet_pins`). `into` holds each wire
+    each core where a place of the sheet puts an end of a wire
+    (`BuiltWire.places`). `into` holds each wire
     that the build brings into the first pin of a line that a header or
     an end names, by the pin.
     """
@@ -764,16 +763,14 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
 
     for block in sheet.blocks:
         walk(block)
-    # A wire that the sheet draws by a pin of a device at one end, and that a row of another
-    # sheet draws, ends at a screw of that sheet.
-    pins = sheet_pins(built).get(sheet.number, set())
+    # Each end of a wire at a terminal or a core that a place of the sheet puts there.
     for wire in built.wires:
-        if sheet.number in wire.sheets:
-            own = wire.sheet in (None, sheet.number) or wire.kind == "bar"
-            ends = wire.drawn or (wire.start, wire.end)
-            found.screws.update(
-                end for end in ends if end.partition(":")[0] in strips and (own or end in pins)
-            )
+        ends = wire.drawn or (wire.start, wire.end)
+        found.screws.update(
+            end
+            for end, places in zip(ends, wire.places, strict=True)
+            if end.partition(":")[0] in strips and any(p.sheet == sheet.number for p in places)
+        )
     return found
 
 

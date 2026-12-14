@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
@@ -26,22 +25,21 @@ from ferrule.built import (
     BuiltPick,
     BuiltPin,
     BuiltPinAt,
+    BuiltPlace,
     BuiltPointRef,
     BuiltPower,
-    BuiltProject,
     BuiltRailRef,
     BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltStrip,
     BuiltStripTerminal,
-    BuiltWire,
-    odd_returns,
-    sheet_pins,
+    place_order,
 )
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
 from ferrule.parts import Terminal
+from ferrule.places import fits
 from ferrule.project import (
     Element,
     Endpoint,
@@ -54,7 +52,7 @@ from ferrule.project import (
 )
 
 if TYPE_CHECKING:
-    from ferrule.connect import Connection
+    from ferrule.connect import Connection, Place
     from ferrule.declare import Cable, Strip
     from ferrule.project import DeviceRec, SheetBlock
     from ferrule.resolve import Model, ModelWire
@@ -158,6 +156,13 @@ class Drawing:
     def number(self, sheet: SheetBlock | None) -> int | None:
         """Return the number of *sheet*, or None for no sheet."""
         return None if sheet is None else self.numbers[id(sheet)]
+
+    def places(self, found: frozenset[Place]) -> tuple[BuiltPlace, ...]:
+        """Return the places of an end of a wire as plain data, sorted (`BuiltWire.places`)."""
+        built = {
+            BuiltPlace(p.kind, self.number(p.sheet), p.where.file, p.where.line) for p in found
+        }
+        return tuple(sorted(built, key=place_order))
 
     def block_sheet(self, rec: DeviceRec) -> int | None:
         """Return the number of the sheet that draws *rec* as a block.
@@ -484,14 +489,6 @@ class Drawing:
         )
 
 
-def _fits(node: int, at: str | None, other: int, other_at: str | None) -> bool:
-    """Say whether one end of a connection can be the same end as another's.
-
-    An end that names a bank whole, with no terminal, fits any terminal of the bank.
-    """
-    return node == other and (at is None or other_at is None or at == other_at)
-
-
 def askers(model: Model) -> list[Connection]:
     """Return the connection that asks for each wire of *model*, the first in the file.
 
@@ -530,12 +527,8 @@ def wire_ids(model: Model) -> list[str]:
     for c, index in model.wire_of:
         wire = model.wires[index]
         drawn = wire.drawn or wire.connection
-        forward = _fits(c.a, c.a_at, drawn.a, drawn.a_at) and _fits(
-            c.b, c.b_at, drawn.b, drawn.b_at
-        )
-        backward = _fits(c.a, c.a_at, drawn.b, drawn.b_at) and _fits(
-            c.b, c.b_at, drawn.a, drawn.a_at
-        )
+        forward = fits(c.a, c.a_at, drawn.a, drawn.a_at) and fits(c.b, c.b_at, drawn.b, drawn.b_at)
+        backward = fits(c.a, c.a_at, drawn.b, drawn.b_at) and fits(c.b, c.b_at, drawn.a, drawn.a_at)
         if forward != backward:
             directions[index].add(forward)
         places[index].append((c.where.file, c.where.line))
@@ -631,79 +624,3 @@ def _end(end: Location | Element) -> str:
     if isinstance(end, Location):
         return end.name
     return f"{end.device.tag}.{end.part}"
-
-
-def drawn_on(built: BuiltProject) -> list[BuiltWire]:
-    """Return the wires of *built* with the sheets that draw each one (`BuiltWire.sheets`).
-
-    A row's wire is drawn on its sheet. A sheet draws each wire with an end
-    at a pin of a device that it draws (`sheet_pins`), so the wire that
-    leaves a row whose `as` name a block of another sheet starts from is
-    on both sheets, and a wire that only a declaration asks for, such as
-    one at the Return pin of a load, is on the sheet that draws the pin. A
-    terminal or a core can stand on several sheets, each of which draws
-    only its own wires to it, so it counts only as a contact of an odd
-    return (decisions #166). The wire into each contact of an odd return is
-    drawn by a load of its Return pin, so it is on the sheets that draw
-    the pin, though a row of another sheet names the contact too. A stub or the figure of a block is not a
-    row: a wire to an earth pin or to a Return pin that no part holds is
-    on no sheet by that pin (decisions #175). A bar is drawn on each sheet
-    that draws the terminal that it runs into and a wire to it: from the
-    cell of the terminal before, or from a name of it (decisions #198).
-    """
-    drawn = sheet_pins(built)
-    screws = {strip.tag for strip in built.strips} | {cable.tag for cable in built.cables}
-    switched = odd_returns(built)
-    contacts = {
-        pin.pin
-        for chain in switched.values()
-        for ref in chain.contacts
-        for line in ref.pins
-        for pin in line
-    }
-    # The wire into each contact of an odd return is drawn by a load of the Return pin, on the
-    # sheets that draw the pin, though another row draws the contact too.
-    chained: dict[str, set[int]] = defaultdict(set)
-    for pin, chain in switched.items():
-        for ref in chain.contacts:
-            into = ref.pins[0] if ref.pins else ()
-            if into and into[0].wire is not None:
-                chained[into[0].wire] |= {n for n, pins in drawn.items() if pin in pins}
-    earth = {rail.name for rail in built.rails if rail.earth}
-    stubbed = {
-        f"{device.tag}:{pin}"
-        for device in built.devices
-        for pin in (
-            *device.returns,
-            *(
-                pin
-                for entry in device.pinned
-                if isinstance(entry.target, BuiltRailRef) and entry.target.name in earth
-                for pin in entry.pins
-            ),
-        )
-    }
-    on: dict[str, set[int]] = defaultdict(set)
-    for wire in built.wires:
-        if wire.sheet is not None:
-            on[wire.id].add(wire.sheet)
-        ends = set(wire.drawn or (wire.start, wire.end))
-        if wire.id in chained:
-            on[wire.id] |= chained[wire.id]
-            continue
-        if wire.kind == "bar" or ends & stubbed:
-            continue
-        ends = {end for end in ends if end.partition(":")[0] not in screws or end in contacts}
-        on[wire.id].update(number for number, pins in drawn.items() if ends & pins)
-    # A bar is drawn on each sheet that draws a wire to the terminal that it runs into, since a
-    # line from a bank on a sheet starts at the bar into the sheet's first terminal of it. The
-    # sheet draws the terminal: its row draws the wire, or it draws the terminal's pin.
-    into: dict[str, set[int]] = defaultdict(set)
-    for wire in built.wires:
-        if wire.kind != "bar":
-            for end in (wire.start, wire.end):
-                into[end] |= {n for n in on[wire.id] if n == wire.sheet or end in drawn[n]}
-    for wire in built.wires:
-        if wire.kind == "bar":
-            on[wire.id] = set(into[wire.end])
-    return [replace(wire, sheets=tuple(sorted(on[wire.id]))) for wire in built.wires]
