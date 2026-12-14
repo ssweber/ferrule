@@ -303,13 +303,14 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     next to each other in the strip's order among such terminals, so the
     bars chain the bank's terminals from the first that a wire uses to the
     last: TB:1 to TB:2, TB:2 to TB:3. A terminal between them that no wire
-    uses is under the bar too. Where a wire of the build joins the two
-    terminals already, no bar doubles it. A bar has no number and no
-    sheet, the lock holds none, and the wire list leaves it out. Its file
-    and line are the strip's.
+    uses is under the bar too. A wire that a row draws between the same
+    two terminals does not stand for the bar: the bar is part of the bank
+    and runs beside it, and its id then ends in `#bar`. A bar has no
+    number and no sheet, the lock holds none, and the wire list leaves it
+    out. Its file and line are the strip's.
     """
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
-    joined = {frozenset((wire.start, wire.end)) for wire in built.wires}
+    ids = {wire.id for wire in built.wires}
     found: list[BuiltWire] = []
     for strip in built.strips:
         banks: dict[str, list[BuiltStripTerminal]] = {}
@@ -320,9 +321,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             used = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
             point = terminals[0].point or ""
             for start, end in zip(used, used[1:], strict=False):
-                if frozenset((start, end)) in joined:
-                    continue
-                # No wire joins the two, so none has the id.
+                wire_id = f"{start}>{end}"
                 found.append(
                     BuiltWire(
                         number=None,
@@ -333,7 +332,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
                         file=strip.file,
                         line=strip.line,
                         point=point,
-                        id=f"{start}>{end}",
+                        id=f"{wire_id}#bar" if wire_id in ids else wire_id,
                     )
                 )
     return found
