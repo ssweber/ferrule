@@ -49,7 +49,7 @@ from ferrule.built import BuiltProject, BuiltWire
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
-from ferrule.grid.stamp import _Ways
+from ferrule.grid.stamp import _Ways, stamp
 
 
 def legs(found: Grid) -> dict[tuple[int, int, Side], Link]:
@@ -224,9 +224,14 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
     """Return a sentence for each wire that a sheet draws, and whose `BuiltWire.sheets` leave it out.
 
     *sheets* maps the number of each ladder sheet to the grid of the whole
-    sheet. A sheet draws a wire when a link carries it, or a name draws it
-    by itself. The other way, that a sheet draws each wire that lists it,
-    is what the check of a page asks (`ferrule.grid.nets`).
+    sheet. The stamper runs only the wires that list the sheet, so this
+    stamps every wire of the build on the sheet's links again. A sheet
+    draws a wire when it carries a line that no wire of the sheet runs
+    along, or a name draws it by itself. A line that a wire of the sheet
+    runs along is that wire's, though another wire may end at a pin of it,
+    as a wire into a shared pin of a block device from another sheet does
+    (decisions #199). The other way, that a sheet draws each wire that
+    lists it, is what the check of a page asks (`ferrule.grid.nets`).
 
     A wire with an end at a terminal of a bank is left out. The terminals of
     a bank are on one point, so the stamp runs such a wire from a terminal
@@ -236,7 +241,18 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
     screws = Screws(built)
     out: list[str] = []
     for number, found in sorted(sheets.items()):
-        drawn = {wire for link in legs(found).values() for wire in link.wires}
+        texts = [glyph.text for glyph in found.glyphs]
+        every, _ = stamp(built, found.cells, texts.__getitem__, None)
+        drawn = {
+            wire
+            for at, cell in every.items()
+            for link, mine in (
+                (cell.east, found.cells[at].east),
+                (cell.south, found.cells[at].south),
+            )
+            if link is not None and mine is not None and not mine.wires
+            for wire in link.wires
+        }
         drawn |= _alone(found, built)
         for wire in built.wires:
             banked = any(end in screws.bank_of for end in wire.drawn or (wire.start, wire.end))

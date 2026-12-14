@@ -80,6 +80,28 @@ class BuiltPoint:
 
 
 @dataclass(frozen=True)
+class BuiltPlace:
+    """A place in the drawing file that puts an end of a wire on a sheet (decisions #199).
+
+    `kind` is `"row"` for a `power()` call, a `wire()` header or an end,
+    `"ret"` for a block's `ret=`, `"pin"` for a `.pin()`, and `"as"` for the
+    `wire()` block whose `as` names the point that the end comes from.
+    `sheet` is the number of the sheet that holds the place, or None for a
+    `.pin()`, which is on no sheet. `file` and `line` point at the place.
+    """
+
+    kind: Literal["row", "ret", "pin", "as"]
+    sheet: int | None
+    file: str
+    line: int
+
+
+def place_order(place: BuiltPlace) -> tuple[bool, int, str, int, str]:
+    """Return the key that sorts places: by sheet, a `.pin()` last, then by file, line and kind."""
+    return (place.sheet is None, place.sheet or 0, place.file, place.line, place.kind)
+
+
+@dataclass(frozen=True)
 class BuiltWire:
     """One conductor, from one end to the other, with the number of its point.
 
@@ -108,13 +130,23 @@ class BuiltWire:
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. Both are None for any other wire.
 
-    `sheets` lists the numbers of the sheets that draw the wire, sorted. A
-    wire that a row or a `ret=` asks for is on `sheet`. A wire that only a
-    declaration asks for is on each sheet with a load that draws an end of
-    it: the wire into a contact of the odd return of the load's Return
-    pin, or a wire that ends at the pin where that odd return leaves its
-    last contact (decisions #166, #198). Any other wire that only a
-    declaration asks for is on no sheet.
+    `places` holds, for each end, the places in the file that put that end
+    on a sheet, sorted (decisions #199). The ends are `drawn` on a wire of
+    a chain, and `start` and `end` on any other wire. A row, a `power()`
+    or a `ret=` puts both ends of its wire on its own place. A `.pin()`
+    puts both ends of its wire on its own place, which is on no sheet, and
+    on the place of each row that names one of its pins on a line of a part,
+    as a load names its Return pins. The far end of a `.pin()`, such as a
+    contact of an odd return, puts nothing there. A jumper that a type
+    declares is on the places of the rows that name its pins. An end that
+    comes from an `as` name is on the place of the block whose `as` names it
+    too. A bar is on the places of the wires' ends at the terminal that it
+    runs into, at both of its ends (decisions #198).
+
+    `sheets` lists the numbers of the sheets of those places, sorted: the
+    sheets that draw the wire. An earth pin, a Return pin that no part
+    holds and a pin of a block that only its figure draws are on no row,
+    so a wire that only a `.pin()` asks for to such a pin is on no sheet.
 
     `id` names the wire in this build. No two wires of a build have the
     same id. The id is made like this:
@@ -148,7 +180,12 @@ class BuiltWire:
     chain: str | None = None
     drawn: tuple[str, str] | None = None
     id: str = ""
-    sheets: tuple[int, ...] = ()
+    places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
+
+    @property
+    def sheets(self) -> tuple[int, ...]:
+        """The numbers of the sheets that draw the wire: those of its `places`, sorted."""
+        return tuple(sorted({p.sheet for end in self.places for p in end if p.sheet is not None}))
 
 
 @dataclass(frozen=True)
@@ -1048,55 +1085,6 @@ def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
             contacts = tuple(ref for item in items for ref in part_refs(item))
             for pin in entry.pins:
                 found[f"{device.tag}:{pin}"] = OddReturn(tuple(items), contacts, after)
-    return found
-
-
-def sheet_pins(built: BuiltProject) -> dict[int, set[str]]:
-    """Return the pins that each sheet of *built* draws, by the sheet's number.
-
-    A sheet draws each pin that a block, a row or an end of it names, the
-    `ret=` of a block included, and the pins of the contacts of the odd
-    return of each Return pin of a load on it (decisions #166). It draws
-    every pin of a `.pin()` with `jumpered=True` when it draws one of
-    them, since they are one place. A pin that the sheet draws only as a stub (decisions
-    #175) is not one of them.
-    """
-    switched = odd_returns(built)
-    found: dict[int, set[str]] = {sheet.number: set() for sheet in built.sheets}
-
-    def walk(pins: set[str], item: BuiltPower | BuiltRow | BuiltEnd) -> None:
-        match item:
-            case BuiltPower():
-                heads: tuple[BuiltItem | None, ...] = (*item.sources, item.ret)
-            case BuiltRow():
-                heads = item.items
-            case BuiltEnd():
-                heads = (item.item,)
-        refs = [ref for head in heads if head is not None for ref in part_refs(head)]
-        if isinstance(item, BuiltEnd) and item.kind == "load":
-            refs += [
-                contact
-                for ref in list(refs)
-                for line in ref.pins
-                if line and (chain := switched.get(line[-1].pin)) is not None
-                for contact in chain.contacts
-            ]
-        pins.update(pin.pin for ref in refs for line in ref.pins for pin in line)
-        if not isinstance(item, BuiltEnd):
-            for each in item.body:
-                walk(pins, each)
-
-    for sheet in built.sheets:
-        for block in sheet.blocks:
-            walk(found[sheet.number], block)
-    # The pins of a `.pin()` with `jumpered=True` are one place: a sheet that draws one of them
-    # draws them all.
-    for device in built.devices:
-        for entry in (entry for entry in device.pinned if entry.jumpered):
-            run = {f"{device.tag}:{pin}" for pin in entry.pins}
-            for pins in found.values():
-                if run & pins:
-                    pins |= run
     return found
 
 

@@ -94,6 +94,7 @@ from ferrule.connect import (
 from ferrule.findings import Where
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
+from ferrule.places import Ends, wire_places
 from ferrule.project import DeviceRec, PinDecl, Point, RecordedProject, UnusedDecl
 from ferrule.screws import Screws, UnfedScrew, without_screws
 from ferrule.terminals import Picks, pick
@@ -360,7 +361,9 @@ class Model:
     maps the key of each chain entry of the lock that the build could not
     follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
-    connection that repeats the ends of a wire draws that wire.
+    connection that repeats the ends of a wire draws that wire. `places`
+    holds the places in the file that put the two ends of each wire on a
+    sheet, in the order of `wires` (places.py).
     `voltages` holds the voltages that `volts.voltages()` works out the first
     time a check or the build asks for them. It is None until then.
     `currents` holds the groups and their currents that
@@ -398,6 +401,7 @@ class Model:
     chains: list[Chain] = field(default_factory=list)
     stale_chains: dict[str, Stale] = field(default_factory=dict)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
+    places: list[Ends] = field(default_factory=list)
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
     totals: list[SupplyTotal] | None = None
@@ -629,6 +633,7 @@ class _Resolver:
         model.spares = _spares(model)
         pick(model)
         chain(model)
+        model.places = wire_places(model)
         return model
 
     # ── meetings ────────────────────────────────────────────────────────

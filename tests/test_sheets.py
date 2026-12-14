@@ -263,6 +263,74 @@ def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProj
     assert {d.sheet for d in built.devices if d.drawn_as is None} == {None}
 
 
+def places(built: BuiltProject, wire: str) -> list[list[tuple[str, int | None, int]]]:
+    """Return the places of each end of *wire*: kind, sheet and line."""
+    (found,) = [w for w in built.wires if w.id == wire]
+    return [[(p.kind, p.sheet, p.line) for p in end] for end in found.places]
+
+
+def line(text: str) -> int:
+    """Return the number of the line of tumbler.py that holds *text*."""
+    lines = TUMBLER.read_text(encoding="utf-8").splitlines()
+    (number,) = [n for n, each in enumerate(lines, 1) if text in each]
+    return number
+
+
+def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProject) -> None:
+    # Decisions #199. The row on Burner Loop draws both ends, and the end at R5-8:11 also comes
+    # from the CALL_HEAT name of the Control sheet, whose block draws its line and its arrow.
+    row = ("row", 8, line("with wire(TB4[1], LS3"))
+    assert places(built, "R5-8:11>TB4:1") == [[("as", 6, line("as CALL_HEAT")), row], [row]]
+    # A ret= puts both ends of its wire on its own place.
+    assert places(built, "T1:24v-3>24vac-B")[0] == [
+        ("ret", 6, line("with power(AC_24V_A, ret=AC_24V_B)")),
+        ("ret", 8, line("with power(CALL_HEAT")),
+        ("ret", 8, line("with power(R3.valve")),
+    ]
+    # A .pin() is on no sheet, so it is drawn with the rows that name its own pin: the coils of
+    # R5-8 on the PLC sheet, whose Return pins are its jumpered commons.
+    rows = [("row", 4, line(f"load(R5_8.coil[{n}])")) for n in (1, 2, 3, 4)]
+    assert places(built, "0vdc>R5-8:1") == [[*rows, ("pin", None, line('.pin("1..4"'))]] * 2
+    # No row names an earth pin, nor a pin that only the figure of the PLC draws.
+    for wire in ("PE>PWS1:PE", "PE>MTR1:E", "24vdc>PLC1:V2", "0vdc>PLC1:C0"):
+        assert {w.id: w.sheets for w in built.wires}[wire] == (), wire
+
+
+HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+"""
+
+
+@pytest.mark.parametrize("screw", ['LS1["2"]', 'R1["A1"]'])
+def test_a_screw_that_a_power_of_another_sheet_names_is_drawn_on_that_sheet(
+    tmp_path: Path, screw: str
+) -> None:
+    # Decisions #199. The row on sheet A names the screw with its own wires only.
+    text = f"""{HEAD}
+with Sheet("A"):
+    with power(P, ret=N1):
+        with wire(LS1): load(R1)
+with Sheet("B"):
+    with power({screw}, ret=N1): load(R2)
+"""
+    project = ferrule.record(write(tmp_path, text))
+    built = ferrule.build(project)
+    (wire,) = [w for w in built.wires if w.end == "R2:A1"]
+    assert wire.sheets == (3,)
+
+
+def write(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def test_lead_colours_are_listed_by_pin(built: BuiltProject) -> None:
     assert {d.tag: d.leads for d in built.devices if d.leads} == {
         "MTR2": {"1": "WHT/BRN", "2": "BRN/WHT"},

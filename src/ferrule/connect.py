@@ -134,6 +134,28 @@ class Node:
         return (self.index, 0, self.text)
 
 
+@dataclass(frozen=True)
+class Place:
+    """A place in the drawing file that puts an end of a wire on a sheet (decisions #199).
+
+    `kind` says what the place is:
+
+    - `"row"`: a `power()` call, a `wire()` header or a `load()`, `sense()`
+      or `feed()`, which `where` points at.
+    - `"ret"`: a block's `ret=`.
+    - `"pin"`: a `.pin()`, which `decl` holds. A declaration is on no sheet.
+    - `"as"`: the `wire()` block whose `as` names the point that the end
+      is on, when a row, a `ret=` or a `.pin()` starts from that name.
+
+    `sheet` is the sheet that holds the place, or None for a `.pin()`.
+    """
+
+    kind: Literal["row", "ret", "pin", "as"]
+    sheet: SheetBlock | None
+    where: Where
+    decl: PinDecl | None = None
+
+
 @dataclass(frozen=True, eq=False)
 class Connection:
     """Two nodes that something in the drawing file joins.
@@ -195,6 +217,9 @@ class Connection:
     a_by: Element | None = None
     b_by: Element | None = None
     joins: Or | None = None
+    place: Place | None = None
+    a_as: Place | None = None
+    b_as: Place | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +241,7 @@ class Run:
     `screw` is True when `target` is a screw that the declaration names.
     `at` is the terminal of a bank that the declaration names, or None.
     `by` is the element that names a whole bank as the target, or None.
+    `named` is the place of the `as` name that the target is, or None.
     """
 
     decl: PinDecl
@@ -227,6 +253,7 @@ class Run:
     screw: bool = False
     at: str | None = None
     by: Element | None = None
+    named: Place | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -310,6 +337,9 @@ class Collected:
     on a load runs on to all the load's Return pins, so when two lines of
     one load share a Return pin, each line lists it. A part that
     the pass could not resolve has no entry.
+    `drawn` maps each node of those paths to the places on a sheet that
+    name it: a `power()`, a `wire()` header or an end. A `ret=` draws a
+    name of its point, and no pin, so it is not one of them.
     `branch_ends` maps the id of an `Or` and the index of one of its
     branches to the nodes where that branch ends, a list for each line. A
     line lists more than one node when the branch is an `Or` whose ends on
@@ -357,6 +387,7 @@ class Collected:
     limits: dict[int, float] = field(default_factory=dict)
     loops: list[Connection] = field(default_factory=list)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
+    drawn: dict[int, set[Place]] = field(default_factory=dict)
     branch_ends: dict[tuple[int, int], list[list[int | None]]] = field(default_factory=dict)
     leaving: dict[int, set[int]] = field(default_factory=dict)
     meets: dict[int, list[int | None]] = field(default_factory=dict)
@@ -382,7 +413,21 @@ def collect(project: RecordedProject) -> Collected:
 _Line = int | None
 
 
-class _Screw(int):
+class _Mark(int):
+    """A node with a mark that a line keeps until it lands.
+
+    `named` is the place of the `as` name that the line comes from, or
+    None. `_connect` sets `Connection.a_as` and `b_as` from it.
+    """
+
+    named: Place | None = None
+
+
+class _Named(_Mark):
+    """A node that the line of an `as` name is on, with no other mark."""
+
+
+class _Screw(_Mark):
     """The node of a screw that a `power()`, a `ret=` or a `.pin()` names.
 
     A line keeps this mark until it lands, so that `_connect` can set
@@ -390,7 +435,7 @@ class _Screw(int):
     """
 
 
-class _Spot(int):
+class _Spot(_Mark):
     """The node of a bank, with the one terminal of it that a row names, such as `X1:1.1`.
 
     A line keeps this mark until it lands, so that `_connect` can set
@@ -405,7 +450,7 @@ class _Spot(int):
         return made
 
 
-class _Bank(int):
+class _Bank(_Mark):
     """The node of a bank that a row, a `power()`, a `ret=` or a `.pin()` names whole.
 
     `element` is what names it, such as `TB1.P`. A line keeps this mark
@@ -434,6 +479,28 @@ def _spot(node: int, el: Element, part: Part | None = None) -> int:
     return node
 
 
+def _named(line: _Line, place: Place) -> _Line:
+    """Return *line* with the mark of the `as` name at *place*, and its other marks."""
+    match line:
+        case None:
+            return None
+        case _Spot():
+            made: _Mark = _Spot(line, line.terminal)
+        case _Bank():
+            made = _Bank(line, line.element)
+        case _Screw():
+            made = _Screw(line)
+        case _:
+            made = _Named(line)
+    made.named = place
+    return made
+
+
+def _as(line: _Line) -> Place | None:
+    """Return the place of the `as` name that *line* comes from, or None."""
+    return line.named if isinstance(line, _Mark) else None
+
+
 def _at(line: _Line) -> str | None:
     """Return the terminal of a bank that *line* is on, or None."""
     return line.terminal if isinstance(line, _Spot) else None
@@ -454,6 +521,10 @@ class _Collector:
         self.project = project
         self.out = Collected()
         self.sheet: SheetBlock | None = None
+        # `place` is the row, the `ret=` or the `.pin()` being read. `bound_at` maps the id
+        # of each `as` name to the place of the block that names it.
+        self.place: Place | None = None
+        self.bound_at: dict[int, Place] = {}
         self.order = 0
         self.lines: dict[int, list[_Line]] = {}
         self.supplies: dict[tuple[int, str], int] = {}
@@ -578,13 +649,16 @@ class _Collector:
         self._report_unfed()
         self._returns()
         self.sheet = None
+        self.place = None
         for added in self.unlisted:
             # No row uses the jumpered parts, so the jumper is listed with the
             # declaration of the device whose option adds it.
             self._connect("jumper", added.a, added.b, (added.owner or added.device).where)
         self.unlisted = []
         for decl in project.pin_decls:
+            self.place = Place("pin", None, decl.where, decl)
             self._declaration(decl)
+        self.place = None
         for cable in project.cables:
             for end in cable.ends or ():
                 part = self._part(end) if isinstance(end, Element) else None
@@ -605,6 +679,14 @@ class _Collector:
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
+
+    def _path(self, el: Element, paths: list[tuple[int, ...]]) -> None:
+        """Record the nodes of each line of *el*, and that the place being read names them."""
+        self.out.paths[id(el)] = paths
+        # A `ret=` draws a name of its point, and no pin.
+        if self.place is not None and self.place.kind == "row":
+            for node in {node for path in paths for node in path}:
+                self.out.drawn.setdefault(node, set()).add(self.place)
 
     def _node(self, kind: NodeKind, text: str, **fields: Any) -> int:
         index = len(self.out.nodes)
@@ -640,6 +722,8 @@ class _Collector:
             return
         self.order += 1
         screw = isinstance(a, _Screw)
+        # A jumper that a type declares is the device's, wherever a row lists it.
+        place = None if kind in ("jumper", "comb", "mount", "join") else self.place
         made = Connection(
             kind,
             int(a),
@@ -658,6 +742,9 @@ class _Collector:
             a_by=_by(a),
             b_by=_by(b),
             joins=joins,
+            place=place,
+            a_as=_as(a),
+            b_as=_as(b),
         )
         # A wire between two terminals of one bank joins no points.
         (self.out.loops if loop else self.out.connections).append(made)
@@ -944,6 +1031,7 @@ class _Collector:
         return True
 
     def _item(self, item: _Item, lines: list[_Line]) -> None:
+        self.place = Place("row", self.sheet, item.where)
         if isinstance(item, PowerBlock):
             starts: list[_Line] = []
             for source in item.sources:
@@ -978,7 +1066,11 @@ class _Collector:
         if isinstance(source, Rail):
             return [self.rails[id(source)]]
         if isinstance(source, Point):
-            return list(self.lines.get(id(source)) or [None])
+            lines = self.lines.get(id(source))
+            at = self.bound_at.get(id(source))
+            if not lines or at is None:
+                return [None]
+            return [_named(line, at) for line in lines]
         return self._source_element(source)
 
     def _part(self, el: Element) -> Part | None:
@@ -1021,20 +1113,20 @@ class _Collector:
                 # The listing finding covers the pins of a block that the build dropped.
                 return [None]
             self.out.screws.append((el, node))
-            self.out.paths[id(el)] = [(node,)]
+            self._path(el, [(node,)])
             return [_Screw(node)]
         if isinstance(part, Through):
             return self._start(el, part)
         if isinstance(part, Terminal):
             node = self.out.pin(rec, part.pin_names[0])
             self.out.taps.append((el, node))
-            self.out.paths[id(el)] = [(node,)]
+            self._path(el, [(node,)])
             return [_spot(node, el, part)]
         if part is None or part.role != "Source":
             self.out.failed_starts.append(el)
             return [None]
         pins = part.pin_names
-        self.out.paths[id(el)] = [(self.out.pin(rec, name),) for name in pins]
+        self._path(el, [(self.out.pin(rec, name),) for name in pins])
         supply = is_supply(rec)
         labels = el.labels if self._label_count(el, len(pins)) else ()
         lines: list[_Line] = []
@@ -1088,7 +1180,7 @@ class _Collector:
                 # A jumper that stops at a pin of no pole leaves the line on that pin.
                 path.append(end)
             paths.append(tuple(path))
-        self.out.paths[id(el)] = paths
+        self._path(el, paths)
 
     def _sides(self, el: Element, part: Through) -> list[tuple[Pin, Pin]]:
         """Return the poles of the side that *el* names, each with its line side first."""
@@ -1562,7 +1654,7 @@ class _Collector:
             if known := [out.limits[n] for n in parts if n in out.limits]:
                 out.limits[node] = min(known)
         out.lands.append((el, node, "feed" if ends_row else "wire"))
-        out.paths[id(el)] = [(node,)]
+        self._path(el, [(node,)])
         if len(lines) != 1 and not _any_dead(lines):
             label = f"takes 1 line, and the row brings {len(lines)}"
             self._miscount(el.where, label, self.runs.get(id(el), [el]), len(lines))
@@ -1710,7 +1802,7 @@ class _Collector:
             # Each input's line lists the Return pins, even a pin that the inputs share (#135).
             returns = tuple(self.out.pin(rec, name) for name in part.returns)
             paths = [path + returns for path in paths]
-        self.out.paths[id(el)] = paths
+        self._path(el, paths)
         for line, name in zip(lines, ins, strict=False):
             node = self.out.pin(rec, name)
             if line is None:
@@ -1785,6 +1877,7 @@ class _Collector:
             if not nodes:
                 continue
             self.sheet = sheet
+            self.place = Place("ret", sheet, block.ret_at or block.where)
             if id(block) not in targets:
                 targets[id(block)] = self._ret_target(block)
             target, supply = targets[id(block)]
@@ -1806,6 +1899,8 @@ class _Collector:
                         screw=isinstance(target, _Screw),
                         a_at=_at(target),
                         a_by=_by(target),
+                        place=self.place,
+                        a_as=_as(target),
                     )
                     out.rets.append(Ret(wire, supply))
 
@@ -1841,6 +1936,8 @@ class _Collector:
         points = block.points
         if not points:
             return
+        for point in points:
+            self.bound_at[id(point)] = Place("as", self.sheet, block.where)
         if len(points) == 1:
             self.lines[id(points[0])] = out
             self.out.bound += [(points[0], n) for n in out if n is not None]
@@ -2068,6 +2165,7 @@ class _Collector:
             screw,
             _at(target),
             _by(target),
+            _as(target),
         )
 
 
@@ -2097,6 +2195,8 @@ def run_connections(collected: Collected, run: Run, pins: Sequence[str]) -> list
             screw=run.screw,
             a_at=run.at,
             a_by=run.by,
+            place=Place("pin", None, where, decl),
+            a_as=run.named,
         )
     ]
     ordered = sorted(pins, key=run.group.index)

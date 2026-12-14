@@ -3,8 +3,12 @@
 `stamp(built, cells, texts)` returns the cells of a composed sheet with
 the wires of each link (`Link.wires`) and the run of each wire.
 
-Each wire of the build runs from one of its ends to the other along the
-links of its point. An end is a place of the sheet:
+Each wire that the sheet draws (`BuiltWire.sheets`, decisions #199) runs
+from one of its ends to the other along the links of its point. A wire
+of another sheet runs along no link, though the sheet may draw a pin at
+its end, as a block draws a bank's first terminal that a feed of another
+sheet lands on. Its way still says which ports it starts and ends at, so
+each drawn end names it (`Port.wires`). An end is a place of the sheet:
 
 - the side of a part, or a screw, that draws the end's pin;
 - a name or an arrow that lists the end (`Port.names`), for a way that
@@ -87,12 +91,16 @@ def stamp(
     built: BuiltProject,
     cells: Mapping[tuple[int, int], Cell],
     texts: Callable[[int], str],
+    number: int | None,
 ) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
     """Return *cells* with the wires of each link, and the number of links of each wire.
 
     *texts* gives the text of the glyph of each index that a cell names.
-    The port of each net that a wire's way starts or ends at lists the
-    wire (`Port.wires`).
+    *number* is the number of the sheet: only the wires that it draws
+    (`BuiltWire.sheets`) run on its links. None runs every wire. The port
+    of each net that a wire's way starts or ends at lists the wire
+    (`Port.wires`), a wire of another sheet too, so the check asks for its
+    line there.
     """
     sheet = _Sheet(cells, texts)
     # The wires along each run, by the first link of the run.
@@ -101,10 +109,13 @@ def stamp(
     met: dict[_Node, set[str]] = {}
     runs: dict[str, int] = {}
     for wire in sorted(built.wires, key=lambda w: w.id):
+        # Another sheet draws the wire, though this one may draw a pin at its end.
+        mine = number is None or number in wire.sheets
         ends = wire.drawn or (wire.start, wire.end)
         if ends[0] != ends[-1] and not sheet.drawn.intersection(ends):
             # The sheet draws neither end, so the wire runs through no link of it.
-            runs[wire.id] = 0
+            if mine:
+                runs[wire.id] = 0
             continue
         found = _Ways(sheet, wire).shortest()
         if found is None:
@@ -112,6 +123,8 @@ def stamp(
         way, at = found
         for node in at:
             met.setdefault(node, set()).add(wire.id)
+        if not mine:
+            continue
         runs[wire.id] = sum(len(sheet.keys[first]) for first in way)
         for first in way:
             along.setdefault(first, set()).add(wire.id)
