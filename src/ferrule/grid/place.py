@@ -294,6 +294,18 @@ def place(
     return _Placer(grid, tuple(entries), upright, style).run()
 
 
+def size(
+    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+) -> tuple[float, float]:
+    """Return the width and the height of the page that `place()` returns for the same arguments.
+
+    The width and the height do not depend on the texts that stand too
+    close, so this function does not look for them.
+    """
+    found = _Placer(grid, tuple(entries), upright, style).sized()
+    return found.width, found.height
+
+
 def overlaps(placed: Placed) -> list[Overlap]:
     """Return each text of *placed* that stands on another text, on the ink of another glyph, or on a line.
 
@@ -785,7 +797,11 @@ class _Placer:
 
     def _lay_glyph(self, index: int, found: list[int], wrapped: bool) -> list[_Laid]:
         st = self.st
-        sym = replace(self.syms[index], slots=self.syms[index].slots_at(self.stubs.get(index)))
+        sym = self.syms[index]
+        slots = sym.slots_at(self.stubs.get(index))
+        if slots is not sym.slots:
+            # A copy of a symbol tests each pin against the ink again, so only a stub copies it.
+            sym = replace(sym, slots=slots)
         # The texts of each slot, in the order of the entries. A slot with `into` gives its
         # text to another slot, which prints both as one, such as "TB4-1". When no entry of
         # the glyph holds that other slot, as for a full bank's "TB:P", the slot prints its
@@ -1057,6 +1073,23 @@ class _Placer:
     # ── The page ───────────────────────────────────────────────────────
 
     def run(self) -> Placed:
+        found = self.sized()
+        problems = list(self.problems)
+        for each in overlaps(found):
+            if not each.tight:
+                continue
+            if each.over is not None:
+                what = f'"{each.over.text}"'
+            elif each.glyph is not None:
+                what = f"the symbol of {self.grid.glyphs[each.glyph].text}"
+            else:
+                what = "a line"
+            text = f'"{each.text.text}" stands on {what}: their lines are one line gap apart'
+            problems.append(Problem("crowded", *self._cell(each.entry), text))
+        return replace(found, problems=tuple(problems))
+
+    def sized(self) -> Placed:
+        """Return the page with a place for everything, before the texts that stand too close are found."""
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
             if t > 0 and track.kind in ("head", "block"):
@@ -1092,19 +1125,7 @@ class _Placer:
             self.wide = {i: room for i, room in self.wide.items() if i not in bad}
         else:
             found = first
-        problems = list(self.problems)
-        for each in overlaps(found):
-            if not each.tight:
-                continue
-            if each.over is not None:
-                what = f'"{each.over.text}"'
-            elif each.glyph is not None:
-                what = f"the symbol of {grid.glyphs[each.glyph].text}"
-            else:
-                what = "a line"
-            text = f'"{each.text.text}" stands on {what}: their lines are one line gap apart'
-            problems.append(Problem("crowded", *self._cell(each.entry), text))
-        return replace(found, problems=tuple(problems))
+        return found
 
     def _cell(self, index: int) -> tuple[int, int]:
         """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0)."""

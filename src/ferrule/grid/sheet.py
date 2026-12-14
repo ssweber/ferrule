@@ -24,7 +24,7 @@ from ferrule.grid.compose import grid
 from ferrule.grid.cut import Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
-from ferrule.grid.place import Placed, place
+from ferrule.grid.place import Placed, place, size
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import boxed, stubs
 from ferrule.scene import Scene
@@ -87,11 +87,11 @@ def measure(
 
     def over(page: Grid) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
-        put = place(page, found, upright, style)
+        width, height = size(page, found, upright, style)
         wide = rows.x + rows.w + edge - (taken or {}).get(page.label, 0.0) + _SLACK
         if upright:
-            return Over(along=put.height > tall, across=put.width > wide)
-        return Over(along=put.width > wide, across=put.height > tall)
+            return Over(along=height > tall, across=width > wide)
+        return Over(along=width > wide, across=height > tall)
 
     return over
 
