@@ -17,6 +17,7 @@ from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
 import ferrule
+from ferrule.built import BuiltWire
 from ferrule.wirelist import wire_list
 
 
@@ -391,7 +392,7 @@ def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
 # ── jumper bars (decisions #198) ────────────────────────────────────────
 
 
-def bars(built: ferrule.BuiltProject) -> dict[str, ferrule.BuiltWire]:
+def bars(built: ferrule.BuiltProject) -> dict[str, BuiltWire]:
     """Return the jumper bars of *built*, by their ids."""
     return {wire.id: wire for wire in built.wires if wire.kind == "bar"}
 
