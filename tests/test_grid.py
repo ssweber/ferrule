@@ -1347,6 +1347,61 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
     ] == []
 
 
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # The second block is on a sheet of its own, and starts at a name of TB-2.
+        (
+            "    with power(P): feed(TB.P)\n"
+            "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
+            'with Sheet("S2"):\n'
+            "    with power(TB.P, ret=N1):\n        load(R4)\n"
+        ),
+        # Both blocks are on one sheet.
+        (
+            "    with power(P): feed(TB.P)\n"
+            "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
+            "    with power(TB.P, ret=N1):\n        load(R4)\n        load(R5)\n"
+        ),
+    ],
+)
+def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path, rows: str) -> None:
+    # A name such as `TB-2 / P` says which terminal the bank's line comes from or gives, so a
+    # name that carries a bar lists one of its ends (decisions #198).
+    count = max(int(n) for n in re.findall(r"\bR(\d+)\b", rows))
+    relays = "\n".join(
+        f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, count + 1)
+    )
+    text = _TWO_BANKS.replace('    TC = Strip("TC", [Bank("P", 8)])\n', "").format(
+        relays=relays, blocks=""
+    )
+    text = text.replace("    with power(P): feed(TB.P)\n    with power(P): feed(TC.P)\n", rows)
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    tried = 0
+    for sheet in ladders(built):
+        found = grid(built, sheet)
+        assert check(found, built, sheet) == []
+        for at, cell in found.cells.items():
+            if cell.token != "name" or cell.w is None:
+                continue
+            listed = [name for name in cell.w.names if name.startswith("TB:")]
+            # A name that lists the other end of a bar that it carries still passes.
+            ends = {
+                end
+                for wire in built.wires
+                if wire.id in cell.w.wires
+                for end in (wire.start, wire.end)
+            }
+            for other in (f"TB:{n}" for n in range(1, 6)):
+                if listed and other not in listed and other not in ends:
+                    names = tuple(other if name in listed else name for name in cell.w.names)
+                    wrong = replace(cell, w=replace(cell.w, names=names))
+                    assert check(replace(found, cells={**found.cells, at: wrong}), built, sheet)
+                    tried += 1
+    assert tried
+
+
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
     # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,

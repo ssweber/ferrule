@@ -327,6 +327,12 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
     return any(p.pin is None and p.point == wire.point for p in ports)
 
 
+def _names_other(name: Port, end: str) -> bool:
+    """Say whether the name *name* lists another pin of the device of *end*, and not *end*."""
+    tag = end.partition(":")[0]
+    return end not in name.names and any(each.partition(":")[0] == tag for each in name.names)
+
+
 def joined(pages: Sequence[Grid]) -> list[Joined]:
     """Return the nets of a sheet whose pages are *pages*.
 
@@ -790,7 +796,9 @@ def _ends(
     The port draws an end of each wire that it lists (`Port.wire` and
     `Port.wires`). The wire must end at the port's pin, at a pin that a
     name gives, or, for a name of the wire's point, at a pin that the
-    page does not draw. The net must hold both ends of the wire.
+    page does not draw. A name that carries a bar and lists a terminal of
+    its strip lists one of its ends. The net must hold both ends of the
+    wire.
     """
     found: list[Fault] = []
     # A name is told by what it lists, as its text prints it, or by its point.
@@ -801,6 +809,11 @@ def _ends(
         held = wire is not None and (
             any(_on(port, end) for end in ends) or (port.pin is None and port.point == wire.point)
         )
+        # A name of a bank's line, such as `TB-6 / P`, says which terminal the line comes
+        # from or gives, so a name that lists a terminal and carries a bar lists one of its two
+        # ends, and not only its point (decisions #198).
+        if wire is not None and wire.kind == "bar" and port.pin is None:
+            held = held and not all(_names_other(port, end) for end in ends)
         if wire is None or not held:
             found.append(Fault("false", f"{name} at {where}", at, page))
         elif net is None or not all(_holds(net.ports, wire, end, here) for end in ends):
