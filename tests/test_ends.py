@@ -178,8 +178,11 @@ def test_each_free_end_of_a_page_and_no_other_stops_half_a_pen_short(
 
 
 # The drawings of `tests/test_shapes.py` whose sheets run onto several pages, which
-# `tests/unbroken_pages.json` leaves out. The usual run draws each of them in one preset.
-CUT = {name: text for name, text in unbroken.texts_by_id.items() if name not in unbroken.PAGES}
+# `tests/unbroken_pages.json` leaves out of the `us` preset. The usual run draws each of them in
+# one preset.
+CUT = {
+    name: text for name, text in unbroken.texts_by_id.items() if name not in unbroken.PAGES["us"]
+}
 
 
 @pytest.mark.parametrize(("text", "preset"), cross(CUT, {name: name for name in sorted(PRESETS)}))

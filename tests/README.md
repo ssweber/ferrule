@@ -18,7 +18,7 @@ The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and o
 
 ## SVG snapshots
 
-`tests/test_unbroken.py` pins the SVG of each page of Tumbler, of the pump and of each drawing of `tests/test_shapes.py` whose sheets each fit on one page. Each page is a page that the grid draws in the `us` preset.
+`tests/test_unbroken.py` pins the SVG of each page of Tumbler, of the pump and of each drawing of `tests/test_shapes.py` whose sheets each fit on one page. It pins each page that the grid draws in the `us` preset, and each page that it draws in the `iec` preset.
 
 ## The drawings of `tests/test_shapes.py`
 
