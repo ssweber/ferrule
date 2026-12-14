@@ -309,7 +309,6 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     and line are the strip's.
     """
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
-    ids = {wire.id for wire in built.wires}
     joined = {frozenset((wire.start, wire.end)) for wire in built.wires}
     found: list[BuiltWire] = []
     for strip in built.strips:
@@ -323,11 +322,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             for start, end in zip(used, used[1:], strict=False):
                 if frozenset((start, end)) in joined:
                     continue
-                wire_id = f"{start}>{end}"
-                n = 2
-                while wire_id in ids:
-                    wire_id, n = f"{start}>{end}#{n}", n + 1
-                ids.add(wire_id)
+                # No wire joins the two, so none has the id.
                 found.append(
                     BuiltWire(
                         number=None,
@@ -338,7 +333,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
                         file=strip.file,
                         line=strip.line,
                         point=point,
-                        id=wire_id,
+                        id=f"{start}>{end}",
                     )
                 )
     return found

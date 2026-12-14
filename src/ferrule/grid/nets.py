@@ -793,6 +793,8 @@ def _ends(
     page does not draw. The net must hold both ends of the wire.
     """
     found: list[Fault] = []
+    # A name is told by what it lists, as its text prints it, or by its point.
+    where = port.pin or " / ".join(port.names) or port.point
     for name in sorted({*port.wires, *([port.wire] if port.wire is not None else [])}):
         wire = wires.get(name)
         ends = (wire.drawn or (wire.start, wire.end)) if wire is not None else ()
@@ -800,11 +802,9 @@ def _ends(
             any(_on(port, end) for end in ends) or (port.pin is None and port.point == wire.point)
         )
         if wire is None or not held:
-            found.append(Fault("false", f"{name} at {port.pin or port.point}", at, page))
+            found.append(Fault("false", f"{name} at {where}", at, page))
         elif net is None or not all(_holds(net.ports, wire, end, here) for end in ends):
-            found.append(
-                Fault("undrawn", f"the line of {name} at {port.pin or port.point}", at, page)
-            )
+            found.append(Fault("undrawn", f"the line of {name} at {where}", at, page))
     return found
 
 
