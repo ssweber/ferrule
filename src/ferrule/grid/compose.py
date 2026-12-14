@@ -693,7 +693,8 @@ class _Composer:
         for pin in leaves:
             where = self._drawn(pin.pin)
             bar = self.screws.bar_into(pin.pin) if isinstance(ref, BuiltBankRef) else None
-            if where == "draw" and bar is not None:
+            # A bar that the sheet does not draw brings no line: the block draws its pin.
+            if where == "draw" and bar is not None and self.sheet.number in bar.sheets:
                 before = self._drawn(bar.start)
                 where = "name" if before == "draw" else before
                 pin = BuiltPinAt(bar.start, pin.point, bar.id)

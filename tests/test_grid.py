@@ -1686,6 +1686,23 @@ def test_the_rail_of_a_bank_comes_from_the_bar_into_the_first_terminal_that_it_p
     assert "TB-3 / P" in {g.text for g in grid(built, sheet).glyphs}
 
 
+def test_a_block_from_a_full_bank_that_draws_none_of_its_wires_draws_its_pin() -> None:
+    # TC is full on S, so S's last wire lands on TC:P. On S2 the block from TC.P picks nothing,
+    # and its line leaves TC:P, which no wire of S2 lands on. The bar into TC:P is drawn on S
+    # only, so it brings no line here, and the block draws TC:P itself (decisions #198).
+    text = probes.bank_sheet(
+        "with power(TC.P, ret=N1):\n    load(R1)\n    load(R2)\n    load(R3)\n",
+        fed=False,
+        size=1,
+        later="with power(TB.P, ret=N1):\n"
+        "    load(R4)\n"
+        "    with power(TC.P):\n"
+        "        with power(TB.P):\n"
+        "            load(R5)\n",
+    )
+    _bank_clean(text)
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )
