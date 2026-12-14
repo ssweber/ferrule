@@ -612,6 +612,12 @@ class _Composer:
                             lines.append(self._tap(pin.pin, pin.point, where, top))
                             after = max(after, self._symbol_column(where[1] + 1))
                     continue
+                if isinstance(ref, BuiltBankRef) and all(ref.pins):
+                    # The block draws the terminal that its line leaves, which may be one that a
+                    # block inside it picks.
+                    leaves = self._leaves(ref, block)
+                    if [pin.pin for pin in leaves] != [line[-1].pin for line in ref.pins]:
+                        place = replace(place, item=replace(ref, pins=tuple((p,) for p in leaves)))
                 parts.append((len(lines), place))
                 lines += [None] * max(self._height(place), place.lines)
         fresh = [i for i, line in enumerate(lines) if isinstance(line, tuple)]
@@ -680,17 +686,7 @@ class _Composer:
             return None
         if not all(ref.pins):
             return None
-        leaves = [line[-1] for line in ref.pins]
-        # A pick of the bank itself, when the bank is full, has no place in the strip.
-        picked = [
-            pick
-            for pick in (_picked(block, ref) if isinstance(ref, BuiltBankRef) else [])
-            if self.screws.place(pick.terminal) >= 0
-        ]
-        if picked:
-            first = min(picked, key=lambda pick: self.screws.place(pick.terminal))
-            if first.terminal != leaves[0].pin:
-                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
+        leaves = self._leaves(ref, block)
         found: list[tuple[BuiltPinAt, _Where | Literal["name", "wait"]]] = []
         for pin in leaves:
             where = self._drawn(pin.pin)
@@ -703,6 +699,23 @@ class _Composer:
                 return None
             found.append((pin, where))
         return found or None
+
+    def _leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
+        """Return the pin that each line of *ref*, which starts *block*, leaves.
+
+        A bank's line leaves the first terminal, in the strip's order, that
+        *block* or a block of the bank inside it picks (decisions #198).
+        """
+        leaves = [line[-1] for line in ref.pins]
+        if not isinstance(ref, BuiltBankRef):
+            return leaves
+        # A pick of the bank itself, when the bank is full, has no place in the strip.
+        picked = [pick for pick in _picked(block, ref) if self.screws.place(pick.terminal) >= 0]
+        if picked:
+            first = min(picked, key=lambda pick: self.screws.place(pick.terminal))
+            if first.terminal != leaves[0].pin:
+                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
+        return leaves
 
     def _drawn(self, pin: str) -> _Where | Literal["name", "wait", "draw"]:
         """Return where the page draws *pin*, for a line that starts at it.

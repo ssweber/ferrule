@@ -1437,6 +1437,24 @@ def test_a_block_from_a_bank_starts_at_the_first_terminal_of_a_block_of_it_past_
     )
 
 
+def test_a_block_from_a_bank_draws_the_first_terminal_that_a_block_inside_it_picks() -> None:
+    # Nothing feeds TB.P, and the innermost block picks TB-1, past the block from TC.P. The outer
+    # block draws TB-1, not its own TB-2, so TB-2 hangs on its line by the bar (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TB.P, ret=N1):\n"
+            "    with power(TC.P):\n"
+            "        with power(TB.P):\n"
+            "            with power(TB.P):\n"
+            "                load(R1)\n"
+            "                load(R2)\n"
+            "    load(R3)\n",
+            fed=False,
+            size=4,
+        )
+    )
+
+
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
     # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
