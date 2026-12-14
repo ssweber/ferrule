@@ -134,16 +134,10 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         start, end = wire.drawn or (wire.start, wire.end)
         # A bar of a bank runs along the line that the page draws between its two terminals.
         # Where none is drawn, the names of its point join them (decisions #198). A wire of
-        # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P
-        # or a terminal that starts a block, and is not asked for here. A wire is of the sheet
-        # when the build lists the sheet (`BuiltWire.sheets`), or lists none, or the stamp ran
-        # it along links of the sheet (`runs`).
-        mine = (
-            number is None
-            or not wire.sheets
-            or number in wire.sheets
-            or bool(found.runs.get(wire.id))
-        )
+        # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P,
+        # and is not asked for here: a wire is of the sheets that the build lists for it
+        # (`BuiltWire.sheets`).
+        mine = number is None or number in wire.sheets
         if wire.id not in legged and wire.id not in alone and wire.kind != "bar" and mine:
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
