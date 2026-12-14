@@ -318,18 +318,24 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     ids = {wire.id for wire in built.wires}
     found: list[BuiltWire] = []
     for strip in built.strips:
+        markings = {t.marking for t in strip.terminals}
         banks: dict[str, list[BuiltStripTerminal]] = {}
         for terminal in strip.terminals:
-            if terminal.bank is not None and f"{strip.tag}:{terminal.marking}" in ends:
+            if terminal.bank is not None:
                 banks.setdefault(terminal.bank, []).append(terminal)
-        markings = {t.marking for t in strip.terminals}
         for bank, terminals in banks.items():
-            used = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
+            pins = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
+            used = [pin for pin in pins if pin in ends]
+            if not used:
+                continue
+            # The span of the bars: the used run, from the first terminal that a wire uses to the
+            # last, with the spares between them under the bars. The whole bank is `chain = pins`.
+            chain = used
             # A full bank's own pin stands for the next terminal to add, so the chain goes on into it.
             if bank not in markings and f"{strip.tag}:{bank}" in ends:
-                used.append(f"{strip.tag}:{bank}")
-            point = terminals[0].point or ""
-            for start, end in zip(used, used[1:], strict=False):
+                chain = [*chain, f"{strip.tag}:{bank}"]
+            point = next(t.point for t in terminals if f"{strip.tag}:{t.marking}" in ends) or ""
+            for start, end in zip(chain, chain[1:], strict=False):
                 wire_id = f"{start}>{end}"
                 found.append(
                     BuiltWire(

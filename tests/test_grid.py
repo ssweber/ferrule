@@ -1105,7 +1105,11 @@ def test_a_line_from_a_bank_draws_its_terminal_once(tmp_path: Path) -> None:
     built = build_text(tmp_path, probes.SOURCES[probes.EVERY_KIND], "panel.py")[1]
     (sheet,) = ladders(built)
     found = grid(built, sheet)
-    starts = [w.start for w in built.wires if w.start.startswith("TB:") and w.start != "TB:1"]
+    starts = [
+        w.start
+        for w in built.wires
+        if w.kind == "wire" and w.start.startswith("TB:") and w.start != "TB:1"
+    ]
     derived = sorted(g.text for g in found.glyphs if g.kind == "derived")
     assert derived == sorted(f"TB-{pin.partition(':')[2]}" for pin in set(starts))
     assert len(set(starts)) < len(starts)
