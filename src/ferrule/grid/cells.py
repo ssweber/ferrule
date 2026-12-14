@@ -117,7 +117,9 @@ class Port:
     port (`ferrule.grid.stamp`). It holds `wire` when the page draws that
     wire. Every port that draws an end of a wire lists it: the ports of
     parts, screws, names and arrows, and the ports of a stub (decisions
-    #198).
+    #198). It can list a wire of another sheet that no link of this sheet
+    carries, where the way of that wire starts or ends at the port
+    (decisions #199).
     """
 
     pin: str | None

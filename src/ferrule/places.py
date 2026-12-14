@@ -27,9 +27,10 @@ wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
   whose `as` names it (`Connection.a_as` and `b_as`), since that block
   draws the name's line and its arrow.
 - An end at a device's screw that a `power()`, a `ret=` or a `.pin()`
-  names, as in `R1["A2"]`, is also on the places of the rows that name
-  that pin, since the wire leaves the screw where they draw it
-  (`Connection.screw`).
+  names, as in `R1["A2"]`, is also on the places of the rows of the same
+  sheet that name that pin, since the wire leaves the screw where they
+  draw it (`Connection.screw`). A row of another sheet that names the pin
+  draws the pin with its own wires only.
 
 So an earth pin, a Return pin that no part holds and a pin that only the
 figure of a block draws have no place on a sheet: no row names them, and
@@ -72,8 +73,12 @@ def wire_places(model: Model) -> list[Ends]:
             # row's, puts the bank there and not the terminal that the build picked for
             # that row (`BuiltBankRef.picks`).
             picked = c is ends
-            at_a = (here if picked or c.a_by is None else set()) | drawn.named(c.a, c.a_as, c.screw)
-            at_b = (here if picked or c.b_by is None else set()) | drawn.named(c.b, c.b_as, False)
+            at_a = (here if picked or c.a_by is None else set()) | drawn.named(
+                c.a, c.a_as, c.screw, c.place
+            )
+            at_b = (here if picked or c.b_by is None else set()) | drawn.named(
+                c.b, c.b_as, False, c.place
+            )
             if fits(c.a, c.a_at, ends.a, ends.a_at) and fits(c.b, c.b_at, ends.b, ends.b_at):
                 a |= at_a
                 b |= at_b
@@ -121,10 +126,19 @@ class _Drawn:
         # is. The wires of an odd return end at none of its pins but are drawn with its one pin.
         return {place} | self.at(pins & {c.a, c.b} or pins)
 
-    def named(self, node: int, named: Place | None, screw: bool) -> set[Place]:
-        """Return the places of an end that an `as` name or a screw that the file names puts there."""
+    def named(self, node: int, named: Place | None, screw: bool, by: Place | None) -> set[Place]:
+        """Return the places of an end that an `as` name or a screw that the file names puts there.
+
+        A screw is drawn by the rows that name its pin on the sheet of the place *by* that
+        names the screw. A row of another sheet draws the pin with its own wires only.
+        """
         found = {named} if named is not None else set()
-        return found | self.at({node}) if screw else found
+        if not screw:
+            return found
+        rows = self.at({node})
+        if by is not None and by.sheet is not None:
+            rows = {place for place in rows if place.sheet == by.sheet}
+        return found | rows
 
 
 def fits(node: int, at: str | None, other: int, other_at: str | None) -> bool:

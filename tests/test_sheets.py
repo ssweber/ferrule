@@ -296,6 +296,41 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
         assert {w.id: w.sheets for w in built.wires}[wire] == (), wire
 
 
+HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+"""
+
+
+@pytest.mark.parametrize("screw", ['LS1["2"]', 'R1["A1"]'])
+def test_a_screw_that_a_power_of_another_sheet_names_is_drawn_on_that_sheet(
+    tmp_path: Path, screw: str
+) -> None:
+    # Decisions #199. The row on sheet A names the screw with its own wires only.
+    text = f"""{HEAD}
+with Sheet("A"):
+    with power(P, ret=N1):
+        with wire(LS1): load(R1)
+with Sheet("B"):
+    with power({screw}, ret=N1): load(R2)
+"""
+    project = ferrule.record(write(tmp_path, text))
+    built = ferrule.build(project)
+    (wire,) = [w for w in built.wires if w.end == "R2:A1"]
+    assert wire.sheets == (3,)
+
+
+def write(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def test_lead_colours_are_listed_by_pin(built: BuiltProject) -> None:
     assert {d.tag: d.leads for d in built.devices if d.leads} == {
         "MTR2": {"1": "WHT/BRN", "2": "BRN/WHT"},
