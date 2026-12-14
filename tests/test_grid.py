@@ -1666,6 +1666,26 @@ def test_the_check_asks_for_the_terminal_that_a_bank_s_line_leaves() -> None:
     assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
 
 
+def test_the_rail_of_a_bank_comes_from_the_bar_into_the_first_terminal_that_it_picks() -> None:
+    # On S2 the output's row brings in TB-2, the far end of S's wire into V1, but the block picks
+    # only TB-4. The rail comes from the bar into TB-4, `TB-3 / P`, and not from the bar into
+    # TB-2, which S draws.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    load(R1)\n"
+        "    load(R2)\n"
+        "    with wire(PLC1.y[1]): load(R3)\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4))): load(R4)\n",
+        size=4,
+        later="with power(TB.P, ret=N1):\n"
+        "    with wire(LS5, LS6): load(R5)\n"
+        "    with wire(PLC1.y[2]): load(R6)\n",
+    )
+    built = _bank_clean(text)
+    (sheet,) = [s for s in ladders(built) if s.title == "S2"]
+    assert "TB-3 / P" in {g.text for g in grid(built, sheet).glyphs}
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )

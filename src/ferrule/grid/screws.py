@@ -238,14 +238,20 @@ class Screws:
 
         A bar of a bank says where the rail comes from (decisions #198).
         Take the first of the strip's screws, in the strip's order, that
-        no cell draws yet (*drawn* says which do). When a bar joins it to
-        the terminal before, the rail is that terminal, as "TB-6 / 1" over
-        a block whose first row takes TB-7.
+        no cell draws yet (*drawn* says which do). For a bank, that is the
+        first that *ref* or a block of the bank in *body* picks, as a line
+        from the bank leaves it (`leaves`), and not a terminal that only
+        the far end of another sheet's wire brings in. When a bar joins it
+        to the terminal before, the rail is that terminal, as "TB-6 / 1"
+        over a block whose first row takes TB-7.
         """
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
-            first = min((s for s in screws if not drawn(s)), key=self.place, default=None)
+            firsts = screws
+            if isinstance(ref, BuiltBankRef):
+                firsts = {pick.terminal for pick in _picked(body, ref)} & screws or screws
+            first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
             bar = self.bars.get(first) if first is not None else None
             if bar is not None:
                 return f"{self.text(bar.start)} / {name}", frozenset({bar.start})
