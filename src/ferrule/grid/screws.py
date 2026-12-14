@@ -9,19 +9,23 @@ where a line starts and where a Return pin lands.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import assert_never
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
+    BuiltPick,
     BuiltPinAt,
     BuiltPower,
     BuiltProject,
+    BuiltRef,
     BuiltRow,
+    BuiltWire,
 )
 
 Body = BuiltPower | BuiltRow | BuiltEnd
@@ -30,7 +34,7 @@ Body = BuiltPower | BuiltRow | BuiltEnd
 def pins(item: BuiltItem) -> list[BuiltPinAt]:
     """Return every pin of the parts in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [pin for line in item.pins for pin in line]
         case BuiltLines():
             return [pin for place in item.places for pin in pins(place)]
@@ -53,6 +57,55 @@ class Screws:
         self.banks = {s.tag: {t.bank for t in s.terminals if t.bank} for s in built.strips}
         self.terminals = {s.tag: s.terminals for s in built.strips}
         self.ends = {end for w in built.wires for end in (w.drawn or (w.start, w.end))}
+        self.bars = {w.end: w for w in built.wires if w.kind == "bar"}
+        # A full bank's own pin stands after the bank's last terminal, where its bar comes from
+        # (decisions #198), so it sorts there among the screws of a line.
+        self.order: dict[str, float] = {}
+        for s in built.strips:
+            for i, t in enumerate(s.terminals):
+                if t.bank and t.bank not in self.markings[s.tag]:
+                    self.order[f"{s.tag}:{t.bank}"] = i + 0.5
+                self.order[f"{s.tag}:{t.marking}"] = i
+        self.bank_of = {
+            f"{s.tag}:{name}": f"{s.tag}:{t.bank}"
+            for s in built.strips
+            for t in s.terminals
+            if t.bank
+            for name in (t.marking, t.bank)
+        }
+
+    def place(self, pin: str) -> float:
+        """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list.
+
+        A bank's own pin stands just after the bank's last terminal.
+        """
+        return self.order.get(pin, -1)
+
+    def in_bank(self, pin: str, bank: str) -> bool:
+        """Say whether *pin* is a terminal of *bank*, such as "TB:P", or the bank itself."""
+        return self.bank_of.get(pin) == bank
+
+    def leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
+        """Return the pin that each line of *ref*, which starts *block*, leaves.
+
+        A bank's line leaves the first terminal, in the strip's order, that
+        *block* or a block of the bank inside it picks (decisions #198). The
+        composer draws the line from that pin, and the check asks for it.
+        """
+        leaves = [line[-1] for line in ref.pins]
+        if not isinstance(ref, BuiltBankRef):
+            return leaves
+        # A pick of the bank itself, when the bank is full, stands after the bank's last terminal.
+        picked = _picked(block.body, ref)
+        if picked:
+            first = min(picked, key=lambda pick: self.place(pick.terminal))
+            if first.terminal != leaves[0].pin:
+                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
+        return leaves
+
+    def bar_into(self, pin: str) -> BuiltWire | None:
+        """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
+        return self.bars.get(pin)
 
     def far(self, wire: str | None, pin: str) -> str | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
@@ -166,7 +219,12 @@ class Screws:
         return found
 
     def rail(
-        self, ref: BuiltPartRef, point: str | None, name: str, body: Sequence[Body]
+        self,
+        ref: BuiltRef,
+        point: str | None,
+        name: str,
+        body: Sequence[Body],
+        drawn: Callable[[str], bool] = lambda pin: False,
     ) -> tuple[str, frozenset[str]]:
         """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
 
@@ -177,10 +235,26 @@ class Screws:
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
+
+        A bar of a bank says where the rail comes from (decisions #198).
+        Take the first of the strip's screws, in the strip's order, that
+        no cell draws yet (*drawn* says which do). For a bank, that is the
+        first that *ref* or a block of the bank in *body* picks, as a line
+        from the bank leaves it (`leaves`), and not a terminal that only
+        the far end of another sheet's wire brings in. When a bar joins it
+        to the terminal before, the rail is that terminal, as "TB-6 / 1"
+        over a block whose first row takes TB-7.
         """
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
+            firsts = screws
+            if isinstance(ref, BuiltBankRef):
+                firsts = {pick.terminal for pick in _picked(body, ref)} & screws or screws
+            first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
+            bar = self.bars.get(first) if first is not None else None
+            if bar is not None:
+                return f"{self.text(bar.start)} / {name}", frozenset({bar.start})
         else:
             screws = {p.pin for line in ref.pins for p in line if self.landed(p.pin)}
         one = next(iter(screws)) if len(screws) == 1 else None
@@ -210,3 +284,27 @@ class Screws:
                 if far is not None and far not in pins and self.text(far) is not None:
                     found.add(far)
         return sorted(found)
+
+
+def _picked(body: Sequence[Body], ref: BuiltBankRef) -> list[BuiltPick]:
+    """Return the picks of *ref*, and of each source on the same bank of a block in *body*.
+
+    A block in *body* at any depth counts, through a row or a block
+    from another bank between them, since it goes on from the bank's line
+    (`ferrule.grid.compose`).
+    """
+    found = list(ref.picks)
+
+    def walk(item: Body) -> None:
+        if isinstance(item, BuiltEnd):
+            return
+        if isinstance(item, BuiltPower):
+            for source in item.sources:
+                if isinstance(source, BuiltBankRef) and source.text == ref.text:
+                    found.extend(source.picks)
+        for each in item.body:
+            walk(each)
+
+    for item in body:
+        walk(item)
+    return found

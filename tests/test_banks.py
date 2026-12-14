@@ -17,6 +17,7 @@ from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
 import ferrule
+from ferrule.built import BuiltWire
 from ferrule.wirelist import wire_list
 
 
@@ -386,3 +387,107 @@ def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) ->
 def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
     _, built = build_any(tmp_path, loads(items, 1))
     assert built.findings == []
+
+
+# ── jumper bars (decisions #198) ────────────────────────────────────────
+
+
+def bars(built: ferrule.BuiltProject) -> dict[str, BuiltWire]:
+    """Return the jumper bars of *built*, by their ids."""
+    return {wire.id: wire for wire in built.wires if wire.kind == "bar"}
+
+
+def sheets(rows: list[str], items: str = 'Bank("A", 4)', n: int = 3) -> str:
+    """Return a drawing of the strip TB of *items* and *n* relays, with a sheet for each of *rows*."""
+    text = panel(f'TB = Strip("TB", [{items}])\n{relays(n)}', rows[0])
+    for i, row in enumerate(rows[1:], start=2):
+        body = "".join(f"    {line}\n" for line in row.splitlines())
+        text += f'with Sheet("S{i}"):\n{body}'
+    return text
+
+
+def test_a_bar_joins_each_used_terminal_of_a_bank_to_the_next_with_a_spare_under_it(
+    tmp_path: Path,
+) -> None:
+    text = sheets(
+        ["with power(P): feed(TB[1])\nwith power(TB[3]): load(R1)\nwith power(TB[4]): load(R2)"],
+        n=2,
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.errors == []
+    # TB:2 takes no wire, so it is under the bar from TB:1 to TB:3.
+    assert {(bar.start, bar.end) for bar in bars(built).values()} == {
+        ("TB:1", "TB:3"),
+        ("TB:3", "TB:4"),
+    }
+    bar = bars(built)["TB:1>TB:3"]
+    (fed,) = [w for w in built.wires if w.start == "P"]
+    assert (bar.number, bar.sheet, bar.point) == (None, None, fed.point)
+
+
+def test_a_bar_runs_from_the_last_terminal_into_a_full_bank_itself(tmp_path: Path) -> None:
+    # A bank of one terminal is full after two wires, so the third lands on TB:A itself. The
+    # bank's pin stands for the terminal that the bank lacks, so the chain goes on into it.
+    _, built = build_any(tmp_path, loads('Bank("A", 1)', 2))
+    assert "strip-too-small" in {f.code for f in built.findings}
+    assert any("TB:A" in (w.start, w.end) for w in built.wires if w.kind == "wire")
+    (bar,) = bars(built).values()
+    assert (bar.start, bar.end) == ("TB:1", "TB:A")
+
+
+def test_no_bar_runs_into_a_bank_that_no_wire_lands_on(tmp_path: Path) -> None:
+    text = sheets(
+        ["with power(P): feed(TB[1])\nwith power(TB.A): load(R1)\nwith power(TB.A): load(R2)"], n=2
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.errors == []
+    assert {(bar.start, bar.end) for bar in bars(built).values()} == {("TB:1", "TB:2")}
+
+
+def test_a_bar_is_on_each_sheet_that_draws_the_terminal_it_runs_into(tmp_path: Path) -> None:
+    text = sheets(
+        [
+            "with power(P): feed(TB[1])\nwith power(TB[2]): load(R1)",
+            "with power(TB[3]): load(R2)",
+            "with power(TB[3]): load(R3)",
+        ]
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.errors == []
+    found = {bar.id: bar.sheets for bar in bars(built).values()}
+    sheet_of = {s.title: s.number for s in built.sheets}
+    assert found == {
+        "TB:1>TB:2": (sheet_of["S"],),
+        "TB:2>TB:3": (sheet_of["S2"], sheet_of["S3"]),
+    }
+
+
+def test_a_bar_runs_beside_a_wire_between_its_terminals(tmp_path: Path) -> None:
+    # The bar is part of the bank, so a wire that a row draws between the same two terminals
+    # does not stand for it. Its id tells it from the wire's.
+    text = sheets(
+        ["with power(P): feed(TB[1])\nwith power(TB[1]): feed(TB[2])\nwith power(TB[2]): load(R1)"],
+        n=1,
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.errors == []
+    assert [(bar.start, bar.end) for bar in bars(built).values()] == [("TB:1", "TB:2")]
+    assert set(bars(built)) == {"TB:1>TB:2#bar"}
+    assert "TB:1>TB:2" in {w.id for w in built.wires if w.kind == "wire"}
+
+
+def test_the_lock_and_the_wire_list_leave_the_bars_out(tmp_path: Path) -> None:
+    rows = "with power(P): feed(TB[1])\n" + "".join(
+        f"with power(TB[{i + 1}]): load(R{i})\n" for i in range(1, 4)
+    )
+    path, built = build_any(tmp_path, sheets([rows]))
+    assert built.errors == []
+    assert set(bars(built)) == {"TB:1>TB:2", "TB:2>TB:3", "TB:3>TB:4"}
+    ferrule.write_lock(built)
+    lock = (path.parent / "ferrule.lock").read_text(encoding="utf-8")
+    listed = wire_list(built)
+    for bar in bars(built).values():
+        assert bar.id not in lock
+        assert f"{bar.start}>{bar.end}" not in lock
+        assert (bar.start, bar.end) not in {row[1:3] for row in listed}
+        assert (bar.end, bar.start) not in {row[1:3] for row in listed}

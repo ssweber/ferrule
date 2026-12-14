@@ -17,6 +17,7 @@ from test_build import TUMBLER, build_text
 
 import ferrule
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltDevice,
     BuiltEnd,
@@ -28,6 +29,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
+    BuiltRef,
     BuiltRow,
 )
 
@@ -39,7 +41,7 @@ def text(item: BuiltItem) -> str:
             return item.name
         case BuiltPointRef():
             return str(item.name)
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return item.text + (f'("{",".join(item.labels)}")' if item.labels else "")
         case BuiltLines():
             return f"({', '.join(text(p) for p in item.places)})"
@@ -740,7 +742,7 @@ def find_row(built: BuiltProject, line: int) -> BuiltRow:
 def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd) -> list[Any]:
     """Return the pins of each line of a part, with the wire number of each pin's point."""
     item = ref.item if isinstance(ref, BuiltEnd) else ref
-    assert isinstance(item, BuiltPartRef)
+    assert isinstance(item, BuiltPartRef | BuiltBankRef)
     names = {p.id: p.name for p in built.points}
     return [[(at.pin, names.get(at.point or "")) for at in line] for line in item.pins]
 
@@ -1120,11 +1122,11 @@ with Sheet("S"):
     assert pins(built, find_row(built, 13).items[0]) == [[("TB1:4", "L1")]]
 
 
-def bank_refs(built: BuiltProject, bank: str) -> list[BuiltPartRef]:
+def bank_refs(built: BuiltProject, bank: str) -> list[BuiltRef]:
     """Return every part in the sheets and the `.pin()` entries on TB1's *bank*, whole or not."""
 
-    def walk(value: Any) -> Iterator[BuiltPartRef]:
-        if isinstance(value, BuiltPartRef):
+    def walk(value: Any) -> Iterator[BuiltRef]:
+        if isinstance(value, BuiltPartRef | BuiltBankRef):
             yield value
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
             for f in dataclasses.fields(value):
@@ -1262,10 +1264,12 @@ def test_a_bank_named_whole_lists_the_terminals_of_the_wire_list(
     built = ferrule.build(ferrule.record(path))
     for bank in banks:
         refs = bank_refs(built, bank)
-        (ref,) = [r for r in refs if r.terminal is None]
-        whole = {at.pin for line in ref.pins for at in line}
+        (ref,) = [r for r in refs if isinstance(r, BuiltBankRef)]
+        whole = {pick.terminal for pick in ref.picks}
+        # Its cell draws the terminal of its first pick.
+        assert [line[0].pin for line in ref.pins] == [ref.picks[0].terminal]
         # A terminal that a row names, such as TB1[3], lists its own wires.
-        listed = {at.pin for r in refs for line in r.pins for at in line}
+        listed = whole | {at.pin for r in refs if r is not ref for line in r.pins for at in line}
         assert listed == wire_ends(built, bank)
         # The build picked a terminal for each wire on the bank named whole.
         assert f"TB1:{bank}" not in whole
@@ -1300,7 +1304,11 @@ def test_a_full_bank_lists_the_bank_for_each_wire_that_got_no_terminal(tmp_path:
         encoding="utf-8",
     )
     built = ferrule.build(ferrule.record(path))
-    rows = [{at.pin for line in ref.pins for at in line} for ref in bank_refs(built, "P")]
+    rows = [
+        {pick.terminal for pick in ref.picks}
+        for ref in bank_refs(built, "P")
+        if isinstance(ref, BuiltBankRef)
+    ]
     # The bank's one terminal takes the first row. The wire list writes the bank for the others.
     assert rows == [{"TB1:3"}, {"TB1:P"}, {"TB1:P"}]
     assert wire_ends(built, "P") == {"TB1:3", "TB1:P"}
@@ -1320,7 +1328,13 @@ def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: P
     )
     built = ferrule.build(ferrule.record(path))
     (ref,) = bank_refs(built, "P")
-    assert [at.pin for line in ref.pins for at in line] == ["TB1:3", "TB1:4"]
+    assert isinstance(ref, BuiltBankRef)
+    # The row's own wire and the two that leave through FED, each with its terminal.
+    assert [(pick.terminal, pick.wire) for pick in ref.picks] == [
+        ("TB1:3", "L1>TB1:3"),
+        ("TB1:3", "TB1:3>LS1:1"),
+        ("TB1:4", "TB1:4>LS2:1"),
+    ]
     assert wire_ends(built, "P") == {"TB1:3", "TB1:4"}
 
 

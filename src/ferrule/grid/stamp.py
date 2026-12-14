@@ -42,7 +42,7 @@ from itertools import count
 from typing import Literal, NamedTuple
 
 from ferrule.built import BuiltProject, BuiltWire
-from ferrule.grid.cells import BACK, SIDES, Cell, Link, Side, groups
+from ferrule.grid.cells import BACK, SIDES, Cell, Link, Port, Side, groups
 
 # One net of a cell: its track, its column and the sides that it joins.
 _Node = tuple[int, int, str]
@@ -91,10 +91,14 @@ def stamp(
     """Return *cells* with the wires of each link, and the number of links of each wire.
 
     *texts* gives the text of the glyph of each index that a cell names.
+    The port of each net that a wire's way starts or ends at lists the
+    wire (`Port.wires`).
     """
     sheet = _Sheet(cells, texts)
     # The wires along each run, by the first link of the run.
     along: dict[_Key, set[str]] = {}
+    # The wires whose way starts or ends at each net of a glyph.
+    met: dict[_Node, set[str]] = {}
     runs: dict[str, int] = {}
     for wire in sorted(built.wires, key=lambda w: w.id):
         ends = wire.drawn or (wire.start, wire.end)
@@ -102,9 +106,12 @@ def stamp(
             # The sheet draws neither end, so the wire runs through no link of it.
             runs[wire.id] = 0
             continue
-        way = _Ways(sheet, wire).shortest()
-        if way is None:
+        found = _Ways(sheet, wire).shortest()
+        if found is None:
             continue
+        way, at = found
+        for node in at:
+            met.setdefault(node, set()).add(wire.id)
         runs[wire.id] = sum(len(sheet.keys[first]) for first in way)
         for first in way:
             along.setdefault(first, set()).add(wire.id)
@@ -116,22 +123,39 @@ def stamp(
         link = Link(sheet.points[first], tuple(sorted(wires)))
         for track, column, side in keys:
             owned.setdefault((track, column), {})[side] = link
+    ported: dict[tuple[int, int], dict[str, set[str]]] = {}
+    for (track, column, group), wires in met.items():
+        ported.setdefault((track, column), {})[group] = wires
     out = dict(cells)
-    for at, sides in owned.items():
+    for at in owned.keys() | ported.keys():
         cell = cells[at]
+        sides = owned.get(at, {})
+        w, e = cell.w, cell.e
+        for group, wires in ported.get(at, {}).items():
+            if cell.token == "part" and group == "E":
+                e = _listing(e, wires)
+            else:
+                w = _listing(w, wires)
         # Made whole, as `replace()` would, at a fraction of its cost on a large sheet.
         out[at] = Cell(
             cell.token,
             cell.sides,
             cell.glyph,
             cell.line,
-            cell.w,
-            cell.e,
+            w,
+            e,
             cell.number,
             sides.get("E", cell.east),
             sides.get("S", cell.south),
         )
     return out, runs
+
+
+def _listing(port: Port | None, wires: set[str]) -> Port | None:
+    """Return *port* with *wires* among the wires whose end it draws."""
+    if port is None:
+        return None
+    return Port(port.pin, port.point, port.names, port.wire, tuple(sorted({*port.wires, *wires})))
 
 
 class _Sheet:
@@ -261,10 +285,13 @@ class _Ways:
         self.away = {end for end in self.ends if end not in sheet.drawn}
         self.step = sheet.step
 
-    def shortest(self) -> frozenset[_Key] | None:
+    def shortest(self) -> tuple[frozenset[_Key], tuple[_Node, ...]] | None:
         """Return the runs of the shortest way from one end of the wire to the other, or None.
 
-        Each run is given by its first link (`_Sheet.keys`).
+        Each run is given by its first link (`_Sheet.keys`). The second
+        value holds the nets of the glyphs that the way starts and ends
+        at. An end that no cell draws, which the way reaches through the
+        names of its point, has none.
 
         The search keeps every way apart, by the place it reached, how it
         came there and the runs it took, so no way is dropped for another
@@ -277,25 +304,51 @@ class _Ways:
         goal: _Place = ("end", end)
         first: _Place = ("end", start)
         tie = count()
-        todo: list[tuple[int, int, tuple[_Key, ...], int, _Place, _By, frozenset[_Key]]] = [
-            (0, 0, (), next(tie), first, "jump", frozenset())
-        ]
+        # Each way keeps the net that it left its start from, and the place it came from when
+        # that was a net.
+        todo: list[
+            tuple[
+                int,
+                int,
+                tuple[_Key, ...],
+                int,
+                _Place,
+                _By,
+                frozenset[_Key],
+                _Node | None,
+                _Node | None,
+            ]
+        ] = [(0, 0, (), next(tie), first, "jump", frozenset(), None, None)]
         seen: set[tuple[_Place, _By, frozenset[_Key]]] = set()
         while todo:
-            named, cost, way, _, place, by, taken = heappop(todo)
+            named, cost, way, _, place, by, taken, began, last = heappop(todo)
             if place == goal:
-                return taken
+                return taken, tuple(node for node in (began, last) if node is not None)
             if (place, by, taken) in seen:
                 continue
             seen.add((place, by, taken))
+            # The net that the way is at, which is the end's net when the next step is the end.
+            last = place[1] if place[0] == "net" else None
             for (through, more), run, other, came in self._steps(place, by):
                 if place == first:
                     came = "start"
                 if other[0] == "end" and other != goal:
                     continue
+                start = other[1] if place == first and other[0] == "net" else began
                 if run is None:
                     heappush(
-                        todo, (max(named, through), cost + more, way, next(tie), other, came, taken)
+                        todo,
+                        (
+                            max(named, through),
+                            cost + more,
+                            way,
+                            next(tie),
+                            other,
+                            came,
+                            taken,
+                            start,
+                            last,
+                        ),
                     )
                 elif run.keys[0] not in taken:
                     longer = tuple(sorted((*way, *run.keys)))
@@ -309,6 +362,8 @@ class _Ways:
                             other,
                             came,
                             taken | {run.keys[0]},
+                            start,
+                            last,
                         ),
                     )
         return None

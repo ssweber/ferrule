@@ -325,7 +325,9 @@ def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
 def test_a_wire_between_two_terminals_of_one_bank(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, LOOP)
     assert built.findings == []
-    (loop,) = [w for w in built.wires if {w.start, w.end} == {"TB:1.1", "TB:GND"}]
+    (loop,) = [
+        w for w in built.wires if {w.start, w.end} == {"TB:1.1", "TB:GND"} and w.kind == "wire"
+    ]
     assert loop.point == next(p.id for p in built.points if "TB:A" in p.pins)
 
 

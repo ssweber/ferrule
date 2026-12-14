@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 from ferrule.boxes import Box, header
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -32,6 +33,7 @@ from ferrule.built import (
     BuiltPartRef,
     BuiltPower,
     BuiltProject,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltWire,
@@ -189,7 +191,7 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
 def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
 
-    The wires of a sheet are those that its rows ask for. The pages draw a
+    The wires of a sheet are those that it draws (`BuiltWire.sheets`). The pages draw a
     wire when a reader can follow it from a port of one end to a port of
     the other. The reader follows lines, the names and the stubs of a
     point to the other names and stubs of that point on the page, and the
@@ -271,7 +273,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
 
     out = []
     for wire in sorted(built.wires, key=lambda w: w.id):
-        if wire.sheet != sheet.number:
+        if sheet.number not in wire.sheets:
             continue
         start, end = wire.drawn or (wire.start, wire.end)
         if not reaches(ends(wire, start), ends(wire, end)):
@@ -279,9 +281,9 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     return out
 
 
-def _refs(found: Box) -> list[BuiltPartRef]:
+def _refs(found: Box) -> list[BuiltRef]:
     """Return each part that *found* or a box inside it draws."""
-    if found.kind == "part" and isinstance(found.item, BuiltPartRef):
+    if found.kind == "part" and isinstance(found.item, BuiltPartRef | BuiltBankRef):
         return [found.item]
     return [ref for box in found.boxes for ref in _refs(box)]
 
@@ -441,7 +443,7 @@ def pieces(pages: Sequence[Grid], whole: Grid) -> list[str]:
     return out
 
 
-def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, BuiltPartRef]]:
+def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, BuiltRef]]:
     """Return each part of *sheet* that a row starts from or ends at, with its track in *found*.
 
     Each value holds the track, "head" or "end", and the part. The track
@@ -452,7 +454,7 @@ def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, Bui
     tracks: defaultdict[tuple[str, str, int], deque[int]] = defaultdict(deque)
     for each in sorted(found.ranges, key=lambda r: r.track):
         tracks[each.kind, each.file, each.line].append(each.track)
-    out: list[tuple[int, str, BuiltPartRef]] = []
+    out: list[tuple[int, str, BuiltRef]] = []
     for block in sheet.blocks:
         for item in _walk(block):
             match item:
@@ -489,7 +491,7 @@ def _rows(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltRow]:
     return [each for each in _walk(item) if isinstance(each, BuiltRow)]
 
 
-def _head(item: BuiltItem) -> BuiltPartRef | None:
+def _head(item: BuiltItem) -> BuiltRef | None:
     """Return the part that the lines of a row enter *item* at, or None.
 
     The value is None when the lines enter a name, places in parentheses
@@ -500,7 +502,7 @@ def _head(item: BuiltItem) -> BuiltPartRef | None:
     an item of, which the recorder rejects (`point-in-header`).
     """
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return item
         case BuiltBranches(kind="and"):
             return _head(item.items[0]) if item.items else None

@@ -86,9 +86,15 @@ class BuiltWire:
     An end is a pin, a rail's name, a terminal such as TB4:9, or a cable core
     such as CBL3:BN. When no terminal is left for the wire, the end is the
     strip, such as TB4, or the bank, such as TB2:P.
-    `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for, and
+    `kind` is `"wire"` for a wire that a row, a `ret=` or a `.pin()` asks for,
     `"jumper"` for a wire that a device's options add, such as the
-    single-phase jumper. `point` is the id of the point whose name the wire
+    single-phase jumper, and `"bar"` for a jumper bar between two
+    terminals of a bank. The build derives the bars from the terminals
+    that the wires use: they chain the terminals of each bank that wires
+    end at, in the strip's order, as TB:1 to TB:2 and TB:2 to TB:3. A bar
+    has no number, no sheet and no lock entry, the wire list leaves it out,
+    and its file and line are the strip's (decisions #198). The bars come
+    after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
     name. `file` and `line` point at the row, the `ret=` or the declaration
     that asks for the wire. When rows or `ret=` points ask for it, they
@@ -101,6 +107,14 @@ class BuiltWire:
     that screw (decisions #112). `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. Both are None for any other wire.
+
+    `sheets` lists the numbers of the sheets that draw the wire, sorted. A
+    wire that a row or a `ret=` asks for is on `sheet`. A wire that only a
+    declaration asks for is on each sheet with a load that draws an end of
+    it: the wire into a contact of the odd return of the load's Return
+    pin, or a wire that ends at the pin where that odd return leaves its
+    last contact (decisions #166, #198). Any other wire that only a
+    declaration asks for is on no sheet.
 
     `id` names the wire in this build. No two wires of a build have the
     same id. The id is made like this:
@@ -126,7 +140,7 @@ class BuiltWire:
     number: str | None
     start: str
     end: str
-    kind: Literal["wire", "jumper"]
+    kind: Literal["wire", "jumper", "bar"]
     sheet: int | None
     file: str
     line: int
@@ -134,6 +148,7 @@ class BuiltWire:
     chain: str | None = None
     drawn: tuple[str, str] | None = None
     id: str = ""
+    sheets: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -246,14 +261,9 @@ class BuiltPinAt:
 
     `pin` is written as the wire list writes it, such as `"OL1:95"`. A
     bare strip is written with the terminal that the build picked, such as
-    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row, a
-    `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`, lists
-    the terminal that the build picked for each wire that starts or ends at
-    that name. A terminal that two wires share is listed once. A wire that
-    got no terminal is listed as the bank, such as `"TB1:P"`. These wires
-    include every wire that leaves the bank through the row's `as` point.
-    When one bank ends two branches of an `Or`, the first of those branches
-    lists the wire that leaves the `Or`.
+    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row
+    names whole is a `BuiltBankRef`, whose pin is the terminal that its
+    cell draws (see there).
     `point` is None when the pin is on no point.
 
     `wire` is the id of the wire that the row draws to the pin, from the
@@ -276,7 +286,9 @@ class BuiltPartRef:
     - `device` is the tag. It names a device in `BuiltProject.devices`, a
       strip in `BuiltProject.strips` or a cable in `BuiltProject.cables`.
     - `part` is the part's name in the device's type, such as "trip". On a
-      strip it is the part of a terminal, such as "[3]", or a bank's name.
+      strip it is the part of a terminal, such as "[3]", or the name of the
+      bank of a terminal that the row names, such as `TB1.B2`. A bank that
+      the row names whole is a `BuiltBankRef`.
       On a cable it is a core, such as "[2]" or "BN". `part` is None when
       the row names a screw. It is also None when the row names a bare
       device that has no default part. A finding reports that.
@@ -306,8 +318,8 @@ class BuiltPartRef:
         pins, such as `C1:A1` and then `C1:A2`. A latching coil with inputs
         A1 and B1 and a shared Return pin A2 lists A2 on both lines. The
         wire list still lists each wire to A2 once.
-      - A source, a screw, a terminal, a bank or a core lists its one pin
-        on each line.
+      - A source, a screw, a terminal or a core lists its one pin on each
+        line.
       - A part that a `.pin()` names lists its pins as it would at the
         start of a `power()`. A part that can't start a line, such as a
         coil, is reported, and the entry's target is None.
@@ -328,10 +340,59 @@ class BuiltPartRef:
 
 
 @dataclass(frozen=True)
+class BuiltPick:
+    """One wire that starts or ends at a bank named whole, with the terminal that the build picked for it.
+
+    `terminal` is written as the wire list writes the wire's end, such as
+    `"TB1:3"`, or as the bank, such as `"TB1:P"`, when the wire got no
+    terminal because the bank was full. `wire` is the wire's id.
+    """
+
+    terminal: str
+    wire: str
+
+
+@dataclass(frozen=True)
+class BuiltBankRef:
+    """A bank of a strip that a row, a `power()`, a `ret=` or a `.pin()` names whole, such as `TB1.P`.
+
+    `device` is the strip's tag and `part` the bank's name. `text`,
+    `written` and `labels` are as on a `BuiltPartRef`.
+
+    `picks` lists each wire that starts or ends at the name, with the
+    terminal that the build picked for it, in the order of
+    `BuiltProject.wires`. A terminal that two wires share is in two picks.
+    The wires include every wire that leaves the bank through the row's
+    `as` point. When one bank ends two branches of an `Or`, the first of
+    those branches lists the wire that leaves the `Or`. A bank that no wire
+    starts or ends at has no picks.
+
+    `pins` has one entry for its one line, as on a terminal: the pin that
+    the line draws the bank at. That is the terminal of the first pick, or
+    the bank, such as `"TB1:P"`, when there is none. Its `wire` is the wire
+    that the row draws to that terminal from the item before it, or None.
+    `pins` is empty when the build could not resolve the bank.
+    """
+
+    device: str
+    part: str
+    text: str
+    written: str | None
+    labels: tuple[str, ...]
+    pins: tuple[tuple[BuiltPinAt, ...], ...] = ()
+    picks: tuple[BuiltPick, ...] = ()
+    kind: Literal["bank"] = field(default="bank", init=False)
+
+
+BuiltRef: TypeAlias = BuiltPartRef | BuiltBankRef
+"""A part, a terminal, a core or a screw that a row names, or a bank that it names whole."""
+
+
+@dataclass(frozen=True)
 class BuiltLines:
     """Places that a row names in parentheses, one for each line, such as `(TB1[1], TB1[2])`."""
 
-    places: tuple[BuiltPartRef, ...]
+    places: tuple[BuiltRef, ...]
     kind: Literal["lines"] = field(default="lines", init=False)
 
 
@@ -381,7 +442,9 @@ class BuiltBranches:
     points: tuple[str | None, ...] = ()
 
 
-BuiltItem: TypeAlias = BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltLines | BuiltBranches
+BuiltItem: TypeAlias = (
+    BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBankRef | BuiltLines | BuiltBranches
+)
 
 
 @dataclass(frozen=True)
@@ -394,7 +457,7 @@ class BuiltEnd:
     """
 
     kind: Literal["load", "sense", "feed"]
-    item: BuiltPartRef | BuiltLines
+    item: BuiltRef | BuiltLines
     comment: str | None
     file: str
     line: int
@@ -435,7 +498,7 @@ class BuiltPower:
     """
 
     sources: tuple[BuiltItem, ...]
-    ret: BuiltRailRef | BuiltPointRef | BuiltPartRef | None
+    ret: BuiltRailRef | BuiltPointRef | BuiltRef | None
     body: tuple[BuiltPower | BuiltRow | BuiltEnd, ...]
     comment: str | None
     file: str
@@ -482,7 +545,7 @@ class BuiltPin:
 
     what: str
     pins: tuple[str, ...]
-    target: BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBranches | None
+    target: BuiltRailRef | BuiltPointRef | BuiltRef | BuiltBranches | None
     jumpered: bool
     file: str
     line: int
@@ -966,7 +1029,7 @@ class OddReturn:
     """
 
     items: tuple[BuiltItem, ...]
-    contacts: tuple[BuiltPartRef, ...]
+    contacts: tuple[BuiltRef, ...]
     after: BuiltItem
 
 
@@ -982,21 +1045,70 @@ def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
             if not isinstance(entry.target, BuiltBranches):
                 continue
             *items, after = entry.target.items
-            contacts = tuple(ref for item in items for ref in _part_refs(item))
+            contacts = tuple(ref for item in items for ref in part_refs(item))
             for pin in entry.pins:
                 found[f"{device.tag}:{pin}"] = OddReturn(tuple(items), contacts, after)
     return found
 
 
-def _part_refs(item: BuiltItem) -> list[BuiltPartRef]:
+def sheet_pins(built: BuiltProject) -> dict[int, set[str]]:
+    """Return the pins that each sheet of *built* draws, by the sheet's number.
+
+    A sheet draws each pin that a block, a row or an end of it names, the
+    `ret=` of a block included, and the pins of the contacts of the odd
+    return of each Return pin of a load on it (decisions #166). It draws
+    every pin of a `.pin()` with `jumpered=True` when it draws one of
+    them, since they are one place. A pin that the sheet draws only as a stub (decisions
+    #175) is not one of them.
+    """
+    switched = odd_returns(built)
+    found: dict[int, set[str]] = {sheet.number: set() for sheet in built.sheets}
+
+    def walk(pins: set[str], item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        match item:
+            case BuiltPower():
+                heads: tuple[BuiltItem | None, ...] = (*item.sources, item.ret)
+            case BuiltRow():
+                heads = item.items
+            case BuiltEnd():
+                heads = (item.item,)
+        refs = [ref for head in heads if head is not None for ref in part_refs(head)]
+        if isinstance(item, BuiltEnd) and item.kind == "load":
+            refs += [
+                contact
+                for ref in list(refs)
+                for line in ref.pins
+                if line and (chain := switched.get(line[-1].pin)) is not None
+                for contact in chain.contacts
+            ]
+        pins.update(pin.pin for ref in refs for line in ref.pins for pin in line)
+        if not isinstance(item, BuiltEnd):
+            for each in item.body:
+                walk(pins, each)
+
+    for sheet in built.sheets:
+        for block in sheet.blocks:
+            walk(found[sheet.number], block)
+    # The pins of a `.pin()` with `jumpered=True` are one place: a sheet that draws one of them
+    # draws them all.
+    for device in built.devices:
+        for entry in (entry for entry in device.pinned if entry.jumpered):
+            run = {f"{device.tag}:{pin}" for pin in entry.pins}
+            for pins in found.values():
+                if run & pins:
+                    pins |= run
+    return found
+
+
+def part_refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)
         case BuiltBranches():
-            return [ref for each in item.items for ref in _part_refs(each)]
+            return [ref for each in item.items for ref in part_refs(each)]
         case _:
             return []
 

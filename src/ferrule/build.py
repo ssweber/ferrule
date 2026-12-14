@@ -17,6 +17,7 @@ The result is a BuiltProject: plain data that every output reads.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
 
@@ -35,6 +36,7 @@ from ferrule.built import (
     BuiltProject,
     BuiltProtection,
     BuiltRail,
+    BuiltStripTerminal,
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
@@ -59,7 +61,7 @@ from ferrule.protection import (
 )
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, resolve
-from ferrule.sheets import Drawing, built_cables
+from ferrule.sheets import Drawing, built_cables, drawn_on
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
@@ -217,7 +219,7 @@ def built_project(model: Model) -> BuiltProject:
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
-    return BuiltProject(
+    built = BuiltProject(
         project=project.name,
         file=project.file,
         numbering=project.numbering,
@@ -290,6 +292,65 @@ def built_project(model: Model) -> BuiltProject:
         cables=built_cables(project.cables),
         strips=drawing.strips(),
     )
+    built = replace(built, wires=[*built.wires, *_bars(built)])
+    return replace(built, wires=drawn_on(built))
+
+
+def _bars(built: BuiltProject) -> list[BuiltWire]:
+    """Return the jumper bars of each bank of *built*, as wires of the kind "bar" (decisions #198).
+
+    A bar joins two terminals of a bank that wires end at and that stand
+    next to each other in the strip's order among such terminals, so the
+    bars chain the bank's terminals from the first that a wire uses to the
+    last: TB:1 to TB:2, TB:2 to TB:3. A terminal between them that no wire
+    uses is under the bar too. A wire that a row draws between the same
+    two terminals does not stand for the bar: the bar is part of the bank
+    and runs beside it, and its id then ends in `#bar`. A bar has no
+    number and no sheet, the lock holds none, and the wire list leaves it
+    out. Its file and line are the strip's.
+
+    A wire that lands on the bank itself, such as "TB:P", lands there
+    because the bank was full (`strip-too-small`). The bank's pin stands
+    for the terminal that the bank lacks, so a bar runs into it from the
+    last terminal of the chain.
+    """
+    ends = {end for wire in built.wires for end in (wire.start, wire.end)}
+    ids = {wire.id for wire in built.wires}
+    found: list[BuiltWire] = []
+    for strip in built.strips:
+        markings = {t.marking for t in strip.terminals}
+        banks: dict[str, list[BuiltStripTerminal]] = {}
+        for terminal in strip.terminals:
+            if terminal.bank is not None:
+                banks.setdefault(terminal.bank, []).append(terminal)
+        for bank, terminals in banks.items():
+            pins = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
+            used = [pin for pin in pins if pin in ends]
+            if not used:
+                continue
+            # The span of the bars: the used run, from the first terminal that a wire uses to the
+            # last, with the spares between them under the bars. The whole bank is `chain = pins`.
+            chain = used
+            # A full bank's own pin stands for the next terminal to add, so the chain goes on into it.
+            if bank not in markings and f"{strip.tag}:{bank}" in ends:
+                chain = [*chain, f"{strip.tag}:{bank}"]
+            point = next(t.point for t in terminals if f"{strip.tag}:{t.marking}" in ends) or ""
+            for start, end in zip(chain, chain[1:], strict=False):
+                wire_id = f"{start}>{end}"
+                found.append(
+                    BuiltWire(
+                        number=None,
+                        start=start,
+                        end=end,
+                        kind="bar",
+                        sheet=None,
+                        file=strip.file,
+                        line=strip.line,
+                        point=point,
+                        id=f"{wire_id}#bar" if wire_id in ids else wire_id,
+                    )
+                )
+    return found
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

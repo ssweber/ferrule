@@ -152,19 +152,21 @@ SHOWN = {
         ),
         ["TB-4 / N1"],
     ),
+    # The build lands R1 on TB-4 and R2 on TB-5. The bar TB-4 to TB-5 is the trunk, so the rail
+    # names TB-4, the first terminal, and R2's line draws TB-5 on it (decisions #198).
     "screws, two loads return to a bank": (
         panel(f"{_BANK}\n{_R1}\n{_R2}", _BANK_RET),
-        ["TB / N1", "TB-4", "TB-5"],
+        ["TB-4 / N1", "TB-5"],
     ),
-    # The build lands R1 on TB-1 and the nested block's R2 on TB-2, so the rail names the tag
-    # alone, and each line draws its own terminal.
+    # The build lands R1 on TB-1 and the nested block's R2 on TB-2. The bar TB-1 to TB-2 is the
+    # trunk, so the rail names TB-1, and the nested block's line draws TB-2 (decisions #198).
     "screws, a nested block from a bank": (
         panel(
             f"{_BANK}\n{_R1}\n{_R2}",
             "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n    load(R1)\n"
             "    with power(TB.P, ret=N2):\n        load(R2)",
         ),
-        ["TB / P", "TB-1", "TB-2"],
+        ["TB-1 / P", "TB-2"],
     ),
     # The nested block's line comes from the rail P, and the build lands R2 on TB-1. The feed
     # prints TB-1 once, and R2's line prints it again.
@@ -315,7 +317,14 @@ BANK_SIZES = (1, 4, 80)
 
 
 @st.composite
-def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = False) -> str:
+def bank_sheets(
+    draw: st.DrawFn,
+    fed: bool = True,
+    size: int = 80,
+    back: bool = False,
+    two: bool = False,
+    later: bool = False,
+) -> str:
     """Return a drawing of one to four blocks from the bank TB.P, made of children that Hypothesis picks.
 
     Each bank has *size* terminals. With *fed*, a block from the rail P
@@ -324,7 +333,15 @@ def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = 
     terminal is full after its second wire (`strip-too-small`), so the
     build lands the other wires on the bank itself. With *back*, each
     block returns to the bank TB.N, which the rail N1 feeds with *fed*,
-    and otherwise to the rail N1.
+    and otherwise to the rail N1. With *two*, a second strip TC has a
+    bank TC.P of the same size, fed as TB.P is, and each block, nested
+    ones included, starts from TB.P or TC.P. So a block from one bank
+    nests in a block from the other, on the same point, and its line must
+    come from its own bank's terminals and bars (decisions #198). With
+    *later*, the drawing has two to four blocks, and those after the first
+    one or more are on a second sheet, S2. So a block on S2 goes on along
+    the bars from terminals that S picked, and a full bank lands on its
+    own pin on both sheets.
 
     Each child is one of these:
 
@@ -332,7 +349,8 @@ def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = 
     - an `Or` row, with two to five branches, where a branch may be an
       `And` of two switches
     - a row that starts from an output of the PLC, outside the body of a
-      row, where V1 would join the row's point to the bank's (`rows-joined`)
+      row, where V1 would join the row's point to the bank's (`rows-joined`), when there is
+      one bank
     - a sense, with or without a switch before it
     - a row with a body of one to three such children
     - a nested block, with or without a `ret=` of its own, that holds one
@@ -349,7 +367,8 @@ def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = 
     def child(depth: int, in_row: bool = False) -> list[str]:
         counts["children"] += 1
         # An output in the body of a row would join V1 to the row's point (rows-joined).
-        kinds = ["load", "row", "series", "or", "sense"] + ([] if in_row else ["output"])
+        # With two banks, V1 would join their points when nothing feeds them.
+        kinds = ["load", "row", "series", "or", "sense"] + ([] if in_row or two else ["output"])
         if depth > 0:
             kinds += ["row with a body"]
             if not in_row:
@@ -388,34 +407,49 @@ def bank_sheets(draw: st.DrawFn, fed: bool = True, size: int = 80, back: bool = 
             case _:
                 ret = ", ret=N2" if kind == "power ret" else ""
                 body = [line for _ in range(draw(st.integers(1, 5))) for line in child(depth - 1)]
-                return [f"with power(TB.P{ret}):", *(f"    {line}" for line in body)]
+                return [f"with power({source()}{ret}):", *(f"    {line}" for line in body)]
+
+    def source() -> str:
+        return draw(st.sampled_from(["TB.P", "TC.P"])) if two else "TB.P"
 
     blocks = []
     ret = "TB.N" if back else "N1"
-    for _ in range(draw(st.integers(1, 4))):
+    for _ in range(draw(st.integers(2 if later else 1, 4))):
         depth = draw(st.integers(1, 3))
         body = [line for _ in range(draw(st.integers(1, 8))) for line in child(depth)]
-        blocks.append(f"with power(TB.P, ret={ret}):\n" + "".join(f"    {line}\n" for line in body))
-    return bank_sheet("".join(blocks), fed, size)
+        blocks.append(
+            f"with power({source()}, ret={ret}):\n" + "".join(f"    {line}\n" for line in body)
+        )
+    split = draw(st.integers(1, len(blocks) - 1)) if later else len(blocks)
+    return bank_sheet("".join(blocks[:split]), fed, size, "".join(blocks[split:]))
 
 
-def bank_sheet(blocks: str, fed: bool = True, size: int = 80) -> str:
+def bank_sheet(blocks: str, fed: bool = True, size: int = 80, later: str = "") -> str:
     """Return a drawing of *blocks*, as `bank_sheets()` makes it, from a bank of *size* terminals.
 
     *blocks* are the lines of the sheet, each indented as at the top of a
-    file. With *fed*, a block from the rail P feeds the bank TB.P before
-    them, and one from the rail N1 feeds TB.N when they name it. The
-    drawing declares each relay and each switch that they name.
+    file, and *later* the lines of a second sheet, S2, when it is not
+    empty. With *fed*, a block from the rail P feeds the bank TB.P before
+    them, one feeds TC.P when they name it, and one from the rail N1 feeds
+    TB.N when they name it. The drawing declares each relay and each
+    switch that they name.
     """
-    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", blocks)), default=0)
-    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", blocks)), default=0)
+    both = blocks + later
+    relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", both)), default=0)
+    switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", both)), default=0)
     devices = (
         f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
-        'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in both else "")
+        + 'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
     feed = "with power(P): feed(TB.P)\n" if fed else ""
-    if fed and "TB.N" in blocks:
+    if fed and "TC.P" in both:
+        feed += "with power(P): feed(TC.P)\n"
+    if fed and "TB.N" in both:
         feed += "with power(N1): feed(TB.N)\n"
-    return "from ferrule.hardware.automationdirect import *\n" + panel(devices, feed + blocks)
+    after = 'with Sheet("S2"):\n' + "".join(f"    {line}\n" for line in later.splitlines())
+    return "from ferrule.hardware.automationdirect import *\n" + panel(
+        devices, feed + blocks, after if later else ""
+    )

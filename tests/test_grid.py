@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -33,12 +34,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
-from stamps import count_faults, exact_way, leg_faults, link_faults, links_of
+from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
 
 import ferrule
 from ferrule import symbols
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -46,6 +48,7 @@ from ferrule.built import (
     BuiltPartRef,
     BuiltPower,
     BuiltProject,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     OddReturn,
@@ -83,10 +86,10 @@ def ladders(built: BuiltProject) -> list[BuiltSheet]:
     return [sheet for sheet in built.sheets if sheet.blocks]
 
 
-def _refs(item: BuiltItem) -> list[BuiltPartRef]:
+def _refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)
@@ -98,7 +101,7 @@ def _refs(item: BuiltItem) -> list[BuiltPartRef]:
 
 def _named(
     item: BuiltPower | BuiltRow | BuiltEnd, switched: dict[str, OddReturn]
-) -> list[BuiltPartRef]:
+) -> list[BuiltRef]:
     """Return each part reference that a row or an end under *item* names, at any depth.
 
     The contacts of the odd return of a load follow the load. *switched*
@@ -123,18 +126,13 @@ def _strips(built: BuiltProject) -> set[str]:
     return {s.tag for s in built.strips} | {c.tag for c in built.cables}
 
 
-def _cells(ref: BuiltPartRef, strips: set[str]) -> tuple[tuple[str | None, str | None], ...]:
+def _cells(ref: BuiltRef) -> tuple[tuple[str | None, str | None], ...]:
     """Return the pins that the cell of each line of *ref* draws, on its W side and its E side.
 
-    A part draws the first and the last pin of a line. A bank lists each
-    terminal that the build picked on it, and its cell draws the first.
+    A part draws the first and the last pin of a line.
     """
-    strip = ref.device in strips or ref.part is None
     return tuple(
-        (
-            line[0].pin if line else None,
-            line[-1].pin if len(line) > 1 and not strip else None,
-        )
+        (line[0].pin if line else None, line[-1].pin if len(line) > 1 else None)
         for line in ref.pins or ((),)
     )
 
@@ -162,7 +160,6 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       (`leg_faults`).
     """
     out: list[str] = []
-    strips = _strips(built)
     for index, glyph in enumerate(found.glyphs):
         cells = [found.cells[at] for at in cells_of(glyph)]
         if any(cell.glyph != index or cell.line != i for i, cell in enumerate(cells)):
@@ -187,7 +184,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     takers: dict[str, set[str | None]] = {}
     for ref in refs:
         if ref.device in blocks:
-            for w, _ in _cells(ref, strips):
+            for w, _ in _cells(ref):
                 if w is not None:
                     takers.setdefault(w, set()).add(ref.part)
     shared = {pin for pin, parts in takers.items() if len(parts) > 1}
@@ -195,7 +192,10 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     def bare(pins: tuple[tuple[str | None, str | None], ...]) -> tuple[object, ...]:
         return tuple((None if w in shared else w, e) for w, e in pins)
 
-    named = sorted((ref.device, ref.part or "", ref.nc, bare(_cells(ref, strips))) for ref in refs)
+    named = sorted(
+        (ref.device, ref.part or "", isinstance(ref, BuiltPartRef) and ref.nc, bare(_cells(ref)))
+        for ref in refs
+    )
     placed = sorted(
         (
             g.device or "",
@@ -217,7 +217,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
-    asked = [pin for ref in refs for line in _cells(ref, strips) for pin in line if pin]
+    asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
@@ -334,15 +334,18 @@ def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
 def problems(built: BuiltProject, removals: bool = True) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
-    The list holds what `check()` and `flaws()` report. With *removals*, it
-    holds each glyph that the check must miss and does not, too. That part
-    takes most of the time.
+    The list holds what `check()` and `flaws()` report, and each wire that
+    a sheet draws and whose `BuiltWire.sheets` leave it out (`sheet_faults()`).
+    With *removals*, it holds each glyph that the check must miss and does
+    not, too. That part takes most of the time.
     """
     out: list[object] = []
+    sheets: dict[int, Grid] = {}
     for sheet in ladders(built):
-        found = grid(built, sheet)
+        found = sheets[sheet.number] = grid(built, sheet)
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
+    out += sheet_faults(built, sheets)
     return out + silent(built)[0] if removals else out
 
 
@@ -396,6 +399,23 @@ def test_each_sheet_of_the_pump_draws_the_wires_of_the_build_and_no_other_line()
     assert problems(built) == []
 
 
+def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumbler):
+    # `problems()` holds every drawing to this. Tumbler draws R5-8:11>TB4:1 on the sheet of the
+    # row that the CALL_HEAT name leaves, and the build asks for 0vdc>R5-8:1 by a `.pin()`
+    # alone, at the Return pin of a load on the PLC sheet.
+    pump = ferrule.build(ferrule.record(PUMP))
+    for built in (tumbler, pump):
+        sheets = {sheet.number: grid(built, sheet) for sheet in ladders(built)}
+        assert sheet_faults(built, sheets) == []
+    wires = {wire.id: wire.sheets for wire in tumbler.wires}
+    assert wires["R5-8:11>TB4:1"] == (6, 8)
+    assert wires["R5-8:12>TB5:4"] == (6, 7)
+    assert wires["0vdc>R5-8:1"] == (4,)
+    assert wires["T1:24v-3>24vac-B"] == (6, 8)
+    # The check of each page asks for each wire that lists its sheet: `problems()`.
+    assert problems(tumbler, removals=False) == []
+
+
 def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
     # `flaws()` holds every drawing to this.
     pump = ferrule.build(ferrule.record(PUMP))
@@ -437,7 +457,11 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
 
     Each sheet counts as a page too. A page is held by `leg_faults()` with
     its sheet, and by `count_faults()` with the other pages of its sheet.
+    A bar of a bank is left out: where no line joins two terminals, the
+    names of their point do, so its links are not asked for. The nets
+    check holds each bar whole (decisions #198).
     """
+    bars = {wire.id for wire in built.wires if wire.kind == "bar"}
     pages = package(built).pages
     out: list[tuple[str, str]] = []
     for sheet in ladders(built):
@@ -451,7 +475,7 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
                 if link
                 for w in link.wires
             }
-            for wire in sorted(stamped):
+            for wire in sorted(stamped - bars):
                 off = _off_its_links(found, wire)
                 if found is whole:
                     caught = bool(leg_faults(off, built))
@@ -825,6 +849,38 @@ def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: st
     assert problems(built) == []
 
 
+def _named_instead(found: Grid, pin: str) -> Grid:
+    """Return *found* with the one cell that draws *pin* turned into a bare name of its point."""
+    ((at, cell),) = [
+        (at, cell)
+        for at, cell in found.cells.items()
+        if cell.token in ("screw", "part") and pin in {p.pin for p in cell.ports}
+    ]
+    port = next(p for p in cell.ports if p.pin == pin)
+    return replace(
+        found,
+        cells={**found.cells, at: replace(cell, token="name", w=Port(None, port.point), e=None)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "pin"),
+    [
+        ("supply output", "T1:X1-1"),
+        ("rows from both minus screws of a supply", "PS1:+"),
+    ],
+)
+def test_the_pin_that_a_block_starts_from_is_asked_for_though_wires_leave_it(
+    tmp_path: Path, name: str, pin: str
+) -> None:
+    # A name of the point would hold the wires that leave the pin, so only the start of the
+    # block asks for the pin itself (decisions #198).
+    built = build_text(tmp_path, probes.SOURCES[f"screws, {name}"], "panel.py")[1]
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    assert pin in [f.text for f in check(_named_instead(found, pin), built, sheet)]
+
+
 def test_the_probe_that_is_left_out_has_no_ladder_sheet(tmp_path: Path) -> None:
     assert not ladders(build_text(tmp_path, probes.SOURCES["ODD"], "panel.py")[1])
 
@@ -1041,7 +1097,13 @@ def test_a_page_without_the_arrow_to_another_sheet_is_reported(tmp_path: Path) -
     sheet = ladders(built)[0]
     found = grid(built, sheet)
     (index,) = [i for i, g in enumerate(found.glyphs) if g.kind == "arrow"]
-    assert [f.text for f in check(without(found, index), built, sheet)] == ["the arrow of LS1:2"]
+    # The line from LS1:2 that went on to the arrow ends at nothing now, too, and the wire from
+    # LS1:2, which the sheet draws as far as the arrow, is not drawn whole.
+    assert [f.text for f in check(without(found, index), built, sheet)] == [
+        "the arrow of LS1:2",
+        "the line of LS1:2>R2:A1 at LS1:2",
+        "LS1:2>R2:A1",
+    ]
 
 
 def test_each_symbol_of_a_glyph_is_in_the_symbol_set(tumbler, tmp_path: Path) -> None:
@@ -1065,7 +1127,11 @@ def test_a_line_from_a_bank_draws_its_terminal_once(tmp_path: Path) -> None:
     built = build_text(tmp_path, probes.SOURCES[probes.EVERY_KIND], "panel.py")[1]
     (sheet,) = ladders(built)
     found = grid(built, sheet)
-    starts = [w.start for w in built.wires if w.start.startswith("TB:") and w.start != "TB:1"]
+    starts = [
+        w.start
+        for w in built.wires
+        if w.kind == "wire" and w.start.startswith("TB:") and w.start != "TB:1"
+    ]
     derived = sorted(g.text for g in found.glyphs if g.kind == "derived")
     assert derived == sorted(f"TB-{pin.partition(':')[2]}" for pin in set(starts))
     assert len(set(starts)) < len(starts)
@@ -1166,48 +1232,6 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 # ── Sheets from a bank that is full or fed by nothing ─────────────────
 
 
-def _bank_start_name(built: BuiltProject, hole: Hole) -> bool:
-    """Say whether *hole* is the start of a block of its sheet from a bank.
-
-    It is the known gap of the check, which asks for no start of such a
-    block (see the strict xfail
-    `test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none`).
-    The start is the first terminal that the build picks for the block,
-    or, when the block's first row takes no terminal, a name of the
-    bank's point that prints no terminal, on the left of the block and
-    not on a return. The job that records the joins between bank
-    terminals removes the gap.
-    """
-    sheet, found, glyph = hole
-    strips = {strip.tag for strip in built.strips}
-    firsts = [
-        line[0]
-        for block in sheet.blocks
-        for source in block.sources
-        for ref in _refs(source)
-        if ref.device in strips
-        for line in ref.pins[:1]
-        if line
-    ]
-    ports = [
-        port
-        for at in cells_of(glyph)
-        for port in (found.cells[at].w, found.cells[at].e)
-        if port is not None
-    ]
-    if glyph.kind == "source":
-        return any(port.pin in {first.pin for first in firsts} for port in ports)
-    tag, slash, _ = glyph.text.partition(" / ")
-    return (
-        glyph.kind == "rail"
-        and found.tracks[glyph.track].kind == "head"
-        and bool(slash)
-        and tag in strips
-        and bool(ports)
-        and {port.point for port in ports} <= {first.point for first in firsts}
-    )
-
-
 def _bank_checked(text: str) -> tuple[BuiltProject, list[Hole]]:
     """Check each ladder sheet of *text* as `_bank_clean()` does, and return what `holes()` finds.
 
@@ -1238,18 +1262,229 @@ def _bank_clean(text: str) -> BuiltProject:
     return built
 
 
-def _bank_clean_but_the_gap(text: str) -> None:
-    """Assert `_bank_clean()` of *text*, but let the check miss the start of a block from a bank."""
-    built, found = _bank_checked(text)
-    assert [_hole_text(hole) for hole in found if not _bank_start_name(built, hole)] == []
+_TWO_BANKS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    TB = Strip("TB", [Bank("P", 8)])
+    TC = Strip("TC", [Bank("P", 8)])
+{relays}
+with Sheet("S1"):
+    with power(P): feed(TB.P)
+    with power(P): feed(TC.P)
+{blocks}"""
 
 
-def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_an_or_shares_the_first_terminal() -> (
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        # TC.P nests in TB.P, on the same point P. Its line runs from TC-1 by the bar, not from
+        # TB-1's line.
+        "    with power(TC.P, ret=N1):\n"
+        "        load(R1)\n"
+        "    with power(TB.P, ret=N1):\n"
+        "        load(R2)\n"
+        "        with power(TC.P):\n"
+        "            load(R3)\n",
+        # TB.P nests in TC.P, which nests in TB.P. The inner TB.P goes on from the outer one's
+        # line, past the block from TC.P, so that the bars from TB-1 run in strip order.
+        "    with power(TB.P, ret=N1):\n"
+        "        load(R1)\n"
+        "        with power(TC.P):\n"
+        "            load(R2)\n"
+        "            with power(TB.P):\n"
+        "                load(R3)\n"
+        "                load(R4)\n"
+        "        load(R5)\n"
+        "    with power(TC.P, ret=N1):\n"
+        "        load(R6)\n",
+    ],
+)
+def test_a_block_from_a_bank_takes_its_line_from_its_own_bank(tmp_path: Path, blocks: str) -> None:
+    # A block from a bank never hangs on the line of another bank on its point (decisions #198).
+    # So the line of each terminal, up to the names that it starts at, holds only screws and
+    # names of its own bank.
+    relays = max(int(n) for n in re.findall(r"\bR(\d+)\b", blocks))
+    text = _TWO_BANKS.format(
+        relays="\n".join(
+            f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, relays + 1)
+        ),
+        blocks=blocks,
+    )
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    assert problems(built) == []
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    # Each name stands apart, so that a net is one line from the names that start it.
+    apart = replace(
+        found,
+        cells={
+            at: replace(cell, w=replace(cell.w, point=f"{at}"))
+            if cell.token == "name" and cell.w is not None
+            else cell
+            for at, cell in found.cells.items()
+        },
+    )
+    for net in nets(apart):
+        if any(p.pin is None and p.names == ("P",) for p in net.ports):
+            continue  # the block that feeds both banks from the rail P
+        screws = {p.pin.partition(":")[0] for p in net.ports if p.pin and p.pin[:2] in ("TB", "TC")}
+        screws |= {n[:2] for p in net.ports for n in p.names or () if n[:2] in ("TB", "TC")}
+        assert len(screws) <= 1, sorted(p.pin or str(p.names) for p in net.ports)
+
+
+def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
+    # TC.P nests in TB.P on S2, after TC.P starts a block of its own. Each block of TC.P goes
+    # on from TC's line, so the bar TC:3>TC:4 is drawn (decisions #198).
+    text = (
+        _TWO_BANKS.replace('Bank("P", 8)])\n    TC', 'Bank("P", 2), Bank("N", 2)])\n    TC')
+        .replace(
+            'TC = Strip("TC", [Bank("P", 8)])', 'TC = Strip("TC", [Bank("P", 8), Bank("N", 8)])'
+        )
+        .format(
+            relays="\n".join(
+                f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, 11)
+            )
+            + "\n"
+            + "\n".join(f'    LS{n} = LimitSwitch("LS{n}")' for n in range(1, 7)),
+            blocks="    with power(TC.P, ret=N1):\n"
+            "        with power(TC.P):\n"
+            "            with wire(LS1): load(R1)\n"
+            "        with wire(Or(LS2, LS3)): load(R2)\n"
+            "        load(R3)\n"
+            'with Sheet("S2"):\n'
+            "    with power(TC.P, ret=N1):\n"
+            "        load(R4)\n"
+            "    with power(TB.P, ret=N1):\n"
+            "        load(R5)\n"
+            "        load(R6)\n"
+            "        with power(TC.P):\n"
+            "            load(R7)\n"
+            "            with wire(LS4): load(R8)\n"
+            "            load(R9)\n"
+            "        with wire(Or(LS5, LS6)): load(R10)\n",
+        )
+    )
+    built = ferrule.build(shapes._record(text))
+    assert [
+        fault for sheet in ladders(built) for fault in check(grid(built, sheet), built, sheet)
+    ] == []
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # The second block is on a sheet of its own, and starts at a name of TB-2.
+        (
+            "    with power(P): feed(TB.P)\n"
+            "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
+            'with Sheet("S2"):\n'
+            "    with power(TB.P, ret=N1):\n        load(R4)\n"
+        ),
+        # Both blocks are on one sheet.
+        (
+            "    with power(P): feed(TB.P)\n"
+            "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
+            "    with power(TB.P, ret=N1):\n        load(R4)\n        load(R5)\n"
+        ),
+    ],
+)
+def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path, rows: str) -> None:
+    # A name such as `TB-2 / P` says which terminal the bank's line comes from or gives, so a
+    # name that carries a bar lists one of its ends (decisions #198).
+    count = max(int(n) for n in re.findall(r"\bR(\d+)\b", rows))
+    relays = "\n".join(
+        f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, count + 1)
+    )
+    text = _TWO_BANKS.replace('    TC = Strip("TC", [Bank("P", 8)])\n', "").format(
+        relays=relays, blocks=""
+    )
+    text = text.replace("    with power(P): feed(TB.P)\n    with power(P): feed(TC.P)\n", rows)
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    tried = 0
+    for sheet in ladders(built):
+        found = grid(built, sheet)
+        assert check(found, built, sheet) == []
+        for at, cell in found.cells.items():
+            if cell.token != "name" or cell.w is None:
+                continue
+            listed = [name for name in cell.w.names if name.startswith("TB:")]
+            # A name that lists the other end of a bar that it carries still passes.
+            ends = {
+                end
+                for wire in built.wires
+                if wire.id in cell.w.wires
+                for end in (wire.start, wire.end)
+            }
+            for other in (f"TB:{n}" for n in range(1, 6)):
+                if listed and other not in listed and other not in ends:
+                    names = tuple(other if name in listed else name for name in cell.w.names)
+                    wrong = replace(cell, w=replace(cell.w, names=names))
+                    assert check(replace(found, cells={**found.cells, at: wrong}), built, sheet)
+                    tried += 1
+    assert tried
+
+
+def test_a_block_from_a_full_bank_goes_on_from_the_line_of_the_block_outside_it() -> None:
+    # The outer block starts at a name of the full bank, whose line leaves no terminal. The block
+    # inside it goes on from that line, so the check finds the name taken away (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TB.P, ret=N1):\n    with power(TB.P):\n        load(R1)\n    load(R2)\n",
+            size=1,
+        )
+    )
+
+
+def test_a_block_from_a_bank_starts_at_the_first_terminal_of_a_block_of_it_past_another_bank() -> (
     None
 ):
-    # The third block's first row takes no terminal, so it starts at the name TB / P and then
-    # TB-9, and the Or of the fourth block takes TB-9 too. The check misses the name, which is
-    # the known gap of the strict xfail above, and nothing else.
+    # The innermost block from TC.P goes on from the line of the outer one, past the block from
+    # TB.P, so the outer block starts at the first terminal that the innermost one picks, and
+    # the bar from TC-1 runs into it (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TC.P, ret=TB.N):\n"
+            "    load(R6)\n"
+            "    load(R7)\n"
+            "with power(TC.P, ret=TB.N):\n"
+            "    with power(TB.P):\n"
+            "        with power(TC.P, ret=N2):\n"
+            "            with wire(Or(And(LS1, LS2), LS3, LS4)): load(R8)\n"
+            "    with wire(Or(LS5, LS6, And(LS7, LS8))): load(R9)\n"
+            "    load(R15)\n"
+            "    load(R16)\n",
+            fed=False,
+            size=4,
+        )
+    )
+
+
+def test_a_block_from_a_bank_draws_the_first_terminal_that_a_block_inside_it_picks() -> None:
+    # Nothing feeds TB.P, and the innermost block picks TB-1, past the block from TC.P. The outer
+    # block draws TB-1, not its own TB-2, so TB-2 hangs on its line by the bar (decisions #198).
+    _bank_clean(
+        probes.bank_sheet(
+            "with power(TB.P, ret=N1):\n"
+            "    with power(TC.P):\n"
+            "        with power(TB.P):\n"
+            "            with power(TB.P):\n"
+            "                load(R1)\n"
+            "                load(R2)\n"
+            "    load(R3)\n",
+            fed=False,
+            size=4,
+        )
+    )
+
+
+def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
+    # The third block's first row takes no terminal, so it starts at a name of the bank and then
+    # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
+    # so the check reports it taken away (decisions #198).
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with power(TB.P):\n"
@@ -1285,15 +1520,13 @@ def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_an_or_shares_the_firs
         "    with wire(Or(And(LS34, LS35), And(LS36, LS37), And(LS38, LS39), And(LS40, LS41))): load(R20)\n"
         "    sense(PLC1.x[4])\n"
     )
-    built, found = _bank_checked(text)
-    assert [_hole_text(hole) for hole in found] == ["sheet 2: rail TB / P at track 34"]
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)
 
 
-def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_a_block_starts_at_a_terminal() -> None:
+def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() -> None:
     # The first block starts at the terminal TB-5 that the build picks for it, and its nested
-    # blocks hang on that line. The check asks for no start of a block from a bank, so it misses
-    # TB-5 taken away, which is the known gap of the strict xfail above, and nothing else.
+    # blocks hang on that line. The bars of the bank ask for TB-5, so the check reports it taken
+    # away (decisions #198).
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
@@ -1309,9 +1542,7 @@ def test_a_sheet_from_a_bank_checks_clean_but_the_gap_when_a_block_starts_at_a_t
         "with power(TB.P, ret=N1):\n"
         "    with wire(PLC1.y[4]): load(R23)\n"
     )
-    built, found = _bank_checked(text)
-    assert [hole[2].kind for hole in found] == ["source"]
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)
 
 
 def _bank_pins(found: Grid) -> list[tuple[str, Glyph]]:
@@ -1369,6 +1600,131 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
     assert printed == ["TB:P"]
 
 
+def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None:
+    # TB.P is full after the first block, so the second block lands on TB:P itself and starts at
+    # the name `TB / P`. The bar from TB:4 into TB:P joins the bank's pin to its terminals, so
+    # the check finds the name taken away (decisions #198, seed 3 of the bank tests).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
+        " And(LS9, LS10))): load(R1)\n"
+        "    load(R2)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R3)\n"
+        "        load(R4)\n",
+        size=4,
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
+    assert ("TB:4", "TB:P") in {(w.start, w.end) for w in built.wires if w.kind == "bar"}
+
+
+def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar() -> None:
+    # Nothing feeds TB.P, and the second block fills it, so its last Or lands on TB:P itself. The
+    # first block picks nothing of TB, as only a block from TC.P is in it. Without the bar from
+    # TB:4 into TB:P, its line drew TB:P alone and the second block's lane ended in the air
+    # (decisions #198, seed 5 of the bank tests).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TC.P):\n"
+        "        load(R1)\n"
+        "with power(TB.P, ret=N1):\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
+        " And(LS9, LS10))): load(R2)\n"
+        "    load(R3)\n"
+        "    load(R4)\n"
+        "    with wire(Or(And(LS11, LS12), And(LS13, LS14))): load(R5)\n",
+        fed=False,
+        size=4,
+    )
+    built = _bank_clean(text)
+    assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
+
+
+def test_a_full_bank_on_a_later_sheet_starts_at_the_bar_into_its_first_terminal() -> None:
+    # S picks TB:1 and TB:2, so the block on S2 picks TB:2, TB:3 and the bank's own pin. Its
+    # pin stands after TB:3, where its bar comes from, so the rail gives the terminal that the
+    # bar into TB:2 comes from, `TB-1 / P`, and not `TB-2 / P` (decisions #198).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    load(R1)\n    load(R2)\n    load(R3)\n",
+        size=3,
+        later="with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R4)\n"
+        "        load(R5)\n"
+        "        load(R6)\n",
+    )
+    built = _bank_clean(text)
+    assert "strip-too-small" in {f.code for f in built.findings}
+
+
+def test_a_block_from_a_bank_does_not_go_on_from_the_rail_of_another_bank() -> None:
+    # On S2 the block from TC.P picks nothing of TC, so its line starts at the name `TC / P`
+    # and leaves no terminal. The block from TB.P in it is on the same point, and it still
+    # draws its own line, from TB-1 by the bar into TB-2, and not from TC's rail.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    load(R1)\n    load(R2)\n",
+        size=8,
+        later="with power(TC.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        load(R3)\n"
+        "        load(R4)\n",
+    )
+    _bank_clean(text)
+
+
+def test_the_check_asks_for_the_terminal_that_a_bank_s_line_leaves() -> None:
+    # On S the outer block picks nothing, so the build gives its line the bank's own pin, TB:P.
+    # Its line leaves TB:1, which the block inside picks, and the check asks for that, as the
+    # page draws it, and not for TB:P, which only S2's wires land on (`Screws.leaves`).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n    with power(TB.P):\n        load(R1)\n",
+        fed=False,
+        size=1,
+        later="with power(TB.P, ret=N1):\n    load(R2)\n    load(R3)\n",
+    )
+    built = _bank_clean(text)
+    assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
+
+
+def test_the_rail_of_a_bank_comes_from_the_bar_into_the_first_terminal_that_it_picks() -> None:
+    # On S2 the output's row brings in TB-2, the far end of S's wire into V1, but the block picks
+    # only TB-4. The rail comes from the bar into TB-4, `TB-3 / P`, and not from the bar into
+    # TB-2, which S draws.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    load(R1)\n"
+        "    load(R2)\n"
+        "    with wire(PLC1.y[1]): load(R3)\n"
+        "    with wire(Or(And(LS1, LS2), And(LS3, LS4))): load(R4)\n",
+        size=4,
+        later="with power(TB.P, ret=N1):\n"
+        "    with wire(LS5, LS6): load(R5)\n"
+        "    with wire(PLC1.y[2]): load(R6)\n",
+    )
+    built = _bank_clean(text)
+    (sheet,) = [s for s in ladders(built) if s.title == "S2"]
+    assert "TB-3 / P" in {g.text for g in grid(built, sheet).glyphs}
+
+
+def test_a_block_from_a_full_bank_that_draws_none_of_its_wires_draws_its_pin() -> None:
+    # TC is full on S, so S's last wire lands on TC:P. On S2 the block from TC.P picks nothing,
+    # and its line leaves TC:P, which no wire of S2 lands on. The bar into TC:P is drawn on S
+    # only, so it brings no line here, and the block draws TC:P itself (decisions #198).
+    text = probes.bank_sheet(
+        "with power(TC.P, ret=N1):\n    load(R1)\n    load(R2)\n    load(R3)\n",
+        fed=False,
+        size=1,
+        later="with power(TB.P, ret=N1):\n"
+        "    load(R4)\n"
+        "    with power(TC.P):\n"
+        "        with power(TB.P):\n"
+        "            load(R5)\n",
+    )
+    _bank_clean(text)
+
+
 @pytest.mark.parametrize(
     "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
 )
@@ -1413,9 +1769,9 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
 )
 def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str) -> None:
     # Each row takes a terminal of the bank, which hangs on the block's trunk. Cut off from the
-    # trunk, a terminal still holds the wires that leave it, so only the block's start says
-    # that the line into it is missing (decisions #196). A nested block's line goes on from
-    # its parent's, so its terminals hang on the same trunk.
+    # trunk, a terminal still holds the wires that leave it, so the bar from the terminal above
+    # says that the line into it is missing (decisions #198). A nested block's line goes on
+    # from its parent's, so its terminals hang on the same trunk.
     built = _bank_clean(probes.bank_sheet(blocks))
     (sheet,) = ladders(built)
     found = grid(built, sheet)
@@ -1431,7 +1787,9 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
         cells[track, column - 1] = replace(trunk, sides=trunk.sides.replace("E", ""))
         cells[track, column] = replace(screw, sides=screw.sides.replace("W", ""))
         faults = check(replace(found, cells=cells), built, sheet)
-        assert f"the line into {pin}" in [fault.text for fault in faults], faults
+        # The bar from the terminal above is not drawn (decisions #198).
+        bar = {"TB:2": "TB:1>TB:2", "TB:3": "TB:2>TB:3"}[pin]
+        assert bar in [fault.text for fault in faults], faults
 
 
 def test_a_picked_terminal_may_hang_on_the_line_of_another_block_from_its_bank() -> None:
@@ -1475,21 +1833,13 @@ def test_the_terminals_of_a_block_from_a_full_bank_hang_on_the_bank() -> None:
     assert "strip-too-small" in {f.code for f in built.findings}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "The check does not ask for the first terminal of a block, so it misses the name that "
-        "the block starts at when its first row takes no terminal. Telling that case from the "
-        "one where the terminal is the start needs compose's choice; main has the same gap."
-    ),
-    raises=AssertionError,
-)
 def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_takes_none() -> None:
     # The second block's first row brings its line through the PLC's common, which the first
     # block wires, so it takes no terminal and the block starts at a name of the bank's point.
     # The terminal that the build picks for its second row is the block's first one, and it
-    # hangs on that name, so the check should report the name taken away (decisions #196). The
-    # third block starts at the same terminal, which it may, and that should not let it off.
+    # hangs on that name. The bar from TB-1 asks for the name, so the check reports it taken
+    # away (decisions #198). The third block starts at the same terminal, which it may, and
+    # that does not let it off.
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with wire(PLC1.y[1]): load(R1)\n"
@@ -1541,12 +1891,21 @@ def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -
     assert _bank_pins(grid(built, sheet)) == []
 
 
-# Whether a block feeds the bank, its size, and whether the blocks return to a bank too.
-BANK_KNOBS = covering(list(itertools.product((True, False), probes.BANK_SIZES, (False, True))))
+# Whether a block feeds the banks, their size, whether the blocks return to a bank, and whether
+# a second strip's bank starts some blocks.
+BANK_KNOBS = covering(
+    list(
+        itertools.product(
+            (True, False), probes.BANK_SIZES, (False, True), (False, True), (False, True)
+        )
+    )
+)
 
 
-@pytest.mark.parametrize(("fed", "size", "back"), BANK_KNOBS)
-def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, back: bool) -> None:
+@pytest.mark.parametrize(("fed", "size", "back", "two", "later"), BANK_KNOBS)
+def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
+    fed: bool, size: int, back: bool, two: bool, later: bool
+) -> None:
     @settings(
         max_examples=8,
         derandomize=True,
@@ -1554,7 +1913,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(probes.bank_sheets(fed, size, back))
+    @given(probes.bank_sheets(fed, size, back, two, later))
     def run(text: str) -> None:
         _bank_clean(text)
 
@@ -1563,9 +1922,13 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(fed: bool, size: int, bac
 
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
 @given(
-    text=st.tuples(st.booleans(), st.sampled_from(probes.BANK_SIZES), st.booleans()).flatmap(
-        lambda knobs: probes.bank_sheets(*knobs)
-    )
+    text=st.tuples(
+        st.booleans(),
+        st.sampled_from(probes.BANK_SIZES),
+        st.booleans(),
+        st.booleans(),
+        st.booleans(),
+    ).flatmap(lambda knobs: probes.bank_sheets(*knobs))
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
-    _bank_clean_but_the_gap(text)
+    _bank_clean(text)

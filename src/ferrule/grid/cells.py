@@ -111,12 +111,20 @@ class Port:
     a terminal or a core that a row, a block or an end names. It is None
     on the E port, on a name, on an arrow and when the row brings no wire
     into the pin.
+
+    `wires` lists the id of each wire of the build whose end the port
+    draws, sorted: each wire whose way the stamper runs from or to the
+    port (`ferrule.grid.stamp`). It holds `wire` when the page draws that
+    wire. Every port that draws an end of a wire lists it: the ports of
+    parts, screws, names and arrows, and the ports of a stub (decisions
+    #198).
     """
 
     pin: str | None
     point: str | None
     names: tuple[str, ...] = ()
     wire: str | None = None
+    wires: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

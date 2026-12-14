@@ -26,7 +26,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   that no net of its cell joins, such as a line into a part from above.
 - "false": a stretch of line that the build has no wire for. A stretch
   is the wire cells that are joined with no pin between them. A W port
-  whose wire the build does not bring into its pin is "false" too.
+  whose wire the build does not bring into its pin is "false" too, and
+  so is a port that lists a wire that has no end there.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
@@ -48,7 +49,9 @@ A sheet asks its pages for each of these:
   lines into that pin have no W port.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
-  exception, because the name of the output's rail stands for it.
+  exception, because the name of the output's rail stands for it, and so
+  is a bank that no wire ends at (decisions #197). The wires that leave
+  the pin do not ask for it alone: a name of its point would hold them.
 - A name for each rail that a block starts from or returns to.
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
@@ -65,22 +68,13 @@ A sheet asks its pages for each of these:
     each odd return that ends on it, right of the column where the rows
     end. A drawing can name the same contact a second time, which the
     build reports, and those other cells of the pin need no such net.
-- A net that joins the first pin of each line of a block's body with the
-  pin or the name that the block starts that line from. This holds for
-  the blocks of the sheet itself, and not for a block inside a row.
-  When the W port of the pin names the wire that it brings in, the net
-  holds the far end of that wire instead, as for a wire of the sheet,
-  because the wire says where the line comes from (decisions #196).
-- A net that joins each cell of a terminal that the build picks from a
-  bank with the pin or the name that a block of the sheet starts from
-  the bank on the terminal's point. This holds for the terminals of the
-  blocks of the sheet and of the blocks nested in them with no row
-  between, and not for the first terminal of such a block, a full bank,
-  or a terminal that a block inside a row picks. The terminal's cell
-  brings in no wire, so this is what says that the line into it is
-  drawn (decisions #196).
-- A net that holds both ends of each wire that the build puts on the
-  sheet.
+- For each port that draws an end of a wire (`Port.wire` and
+  `Port.wires`), a net of the port that holds both ends of the wire
+  (decisions #198). A port of a stub counts too.
+- A net that holds both ends of each wire that the build draws on the
+  sheet (`BuiltWire.sheets`). The jumper bars of a bank are such wires
+  too, so the line between two terminals of a bank is asked for by its
+  bar (decisions #198).
 - A cell or a stub for each earth pin and each Return pin of a device on
   one of the pages.
 
@@ -145,6 +139,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ferrule.built import (
+    BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
     BuiltItem,
@@ -155,10 +150,12 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRailRef,
+    BuiltRef,
     BuiltRow,
     BuiltSheet,
     BuiltWire,
     odd_returns,
+    sheet_pins,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -331,6 +328,12 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
     return any(p.pin is None and p.point == wire.point for p in ports)
 
 
+def _names_other(name: Port, end: str) -> bool:
+    """Say whether the name *name* lists another pin of the device of *end*, and not *end*."""
+    tag = end.partition(":")[0]
+    return end not in name.names and any(each.partition(":")[0] == tag for each in name.names)
+
+
 def joined(pages: Sequence[Grid]) -> list[Joined]:
     """Return the nets of a sheet whose pages are *pages*.
 
@@ -483,32 +486,16 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
                     landed[leaves.pin] = landed.get(leaves.pin, 0) + 1
                 else:
                     open_cells.setdefault(leaves.pin, []).append(fault)
-        pin = cell.w.pin if cell.token == "screw" and cell.w and cell.w.wire is None else None
-        if pin is not None and pin in asked.banked:
-            net = of.get((k, (track, column, cell.sides)))
-            if net is None or not any(_starts_at(net.ports, s) for s in asked.banked[pin]):
-                text = f"the line into {pin}"
-                found.append(Fault("undrawn", text, (track, column), label))
-        if cell.w is None or cell.w.pin not in asked.hung:
+        if _cut(pages[k], cell):
             continue
-        net = of.get((k, (track, column, "W" if cell.token == "part" else cell.sides)))
-        # A W port that names the wire it brings in asks for the far end of that wire
-        # (decisions #196). A port with no wire asks for the point or the pin of the block.
-        brought = by_id.get(cell.w.wire) if cell.w.wire is not None else None
-        if brought is not None:
-            start, end = brought.drawn or (brought.start, brought.end)
-            far = start if end == cell.w.pin else end
-            fine = net is not None and _holds(net.ports, brought, far, here)
-        else:
-            points, pins = asked.hung[cell.w.pin]
-            fine = net is not None and any(
-                (p.point in points if p.pin is None else p.pin in pins)
-                or pins.intersection(p.names)
-                for p in net.ports
-            )
-        if not fine:
-            text = f"the line into {cell.w.pin}"
-            found.append(Fault("undrawn", text, (track, column), label))
+        for port, group in _sides(cell):
+            net = of.get((k, (track, column, group))) if group is not None else None
+            found += _ends(port, net, by_id, here, (track, column), label)
+    for k, page in enumerate(pages):
+        for i, stub in enumerate(page.stubs):
+            net = of.get((k, (-1, i, "stub")))
+            for port in (*stub.pins, stub.to):
+                found += _ends(port, net, by_id, here, None, page.label)
     # A drawing can name a contact of an odd return a second time, which the build reports:
     # in a header, or among the contacts of another odd return. So the page must land as
     # many cells of the pin, right of the loads, as odd returns end on it.
@@ -517,7 +504,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        asks = wire.sheet == sheet.number or wire.id in asked.wires
+        asks = sheet.number in wire.sheets
         if asks and not any(
             _holds(n.ports, wire, start, here) and _holds(n.ports, wire, end, here) for n in whole
         ):
@@ -668,43 +655,29 @@ class _Asked:
     """What a sheet asks its page to draw. The module docstring states each rule.
 
     `named` holds the pins of the headers and the ends, and `started` the
-    pins that the blocks start at. `rails` holds the name of each rail
-    that a block starts from or returns to. `parts` counts the part
-    references of the headers and the ends, by device and part. The
-    contacts of an odd return count in `named` and in `parts`. `returns`
-    holds the Return pin of each line of each load, with its point. For a
-    Return pin with an odd return, it holds the pin that the line leaves
-    the last contact at, and `switched` counts the odd returns that end
-    on that pin. `wires` holds
-    the id of each wire of an odd return that no sheet asks for: the wire
-    into each contact, and each wire that a declaration lands on the pin
-    after the last contact. `away`
-    holds the points of each `as` name that a block of another sheet
-    starts from. `screws` holds each terminal and each core that a wire of
-    the sheet ends on. `hung` holds the first pin of each line that the
-    body of a block of the sheet starts with, when the pin is on the point
-    that the block starts that line from. Its value is those points, and
-    the pins that the block starts from on them. `banked` holds each
-    terminal that the build picks from a bank for a block of the sheet, or
-    for a block nested in it with no row between, with the point and the
-    pin that each block of the sheet from the bank starts from on the
-    terminal's point. It leaves out the first terminal of such a block,
-    a full bank, and a terminal that a block inside a row picks. `into` holds each wire
+    pins that the blocks start at. `rails` holds the
+    name of each rail that a block starts from or returns to. `parts`
+    counts the part references of the headers and the ends, by device and
+    part. The contacts of an odd return count in `named` and in `parts`.
+    `returns` holds the Return pin of each line of each load, with its
+    point. For a Return pin with an odd return, it holds the pin that the
+    line leaves the last contact at, and `switched` counts the odd returns
+    that end on that pin. `away` holds the points of each `as` name that a
+    block of another sheet starts from. `screws` holds each terminal and
+    each core that a wire of the sheet ends on, but a screw that a row of
+    another sheet draws (`sheet_pins`). `into` holds each wire
     that the build brings into the first pin of a line that a header or
     an end names, by the pin.
     """
 
     named: set[str] = field(default_factory=set)
-    started: set[str] = field(default_factory=set)
     rails: set[str] = field(default_factory=set)
+    started: set[str] = field(default_factory=set)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
     returns: dict[str, str] = field(default_factory=dict)
     switched: dict[str, int] = field(default_factory=dict)
-    wires: set[str] = field(default_factory=set)
     away: set[str] = field(default_factory=set)
     screws: set[str] = field(default_factory=set)
-    hung: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
-    banked: dict[str, list[tuple[str | None, str | None]]] = field(default_factory=dict)
     into: dict[str, set[str]] = field(default_factory=dict)
 
 
@@ -720,18 +693,17 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         for block in other.blocks
         for name in _starts(block)
     }
-    rails = {name: p.id for p in built.points for name in p.rails}
     # The odd return of each Return pin that has one, by the pin (decisions #166).
     switched = odd_returns(built)
     found = _Asked()
 
-    def returns(ref: BuiltPartRef) -> list[BuiltPartRef]:
+    def returns(ref: BuiltRef) -> list[BuiltRef]:
         """Note where each Return pin of load *ref* ends, and return the contacts of its odd returns.
 
         The line of a Return pin with an odd return ends at the last pin
         of the last contact.
         """
-        contacts: list[BuiltPartRef] = []
+        contacts: list[BuiltRef] = []
         seen: set[str] = set()
         for line in ref.pins:
             if len(line) < 2 or line[-1].pin in seen:
@@ -743,60 +715,12 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 contacts.append(contact)
                 into = contact.pins[0] if contact.pins else ()
                 last = into[-1] if into else None
-                if into and into[0].wire is not None:
-                    found.wires.add(into[0].wire)
             if last is None or last.point is None:
                 continue
             found.returns[last.pin] = last.point
             if chain is not None:
                 found.switched[last.pin] = found.switched.get(last.pin, 0) + 1
-                found.wires.update(
-                    wire.id
-                    for wire in built.wires
-                    if wire.sheet is None
-                    and wire.point == last.point
-                    and last.pin in (wire.drawn or (wire.start, wire.end))
-                )
         return contacts
-
-    def starts(block: BuiltPower) -> list[tuple[str | None, str | None]]:
-        """Return the point and the pin that each line of *block* starts from."""
-        lines: list[tuple[str | None, str | None]] = []
-        for source in block.sources:
-            match source:
-                case BuiltRailRef():
-                    lines.append((rails.get(source.name), None))
-                case BuiltPointRef():
-                    lines += [(point, None) for point in source.points]
-                case _:
-                    for ref in _parts(source):
-                        strip = ref.device in strips or ref.part is None
-                        for line in ref.pins:
-                            leaves = (line[0] if strip else line[-1]) if line else None
-                            lines.append((leaves.point, leaves.pin) if leaves else (None, None))
-        return lines
-
-    def hang(
-        item: BuiltPower | BuiltRow | BuiltEnd, lines: list[tuple[str | None, str | None]]
-    ) -> None:
-        """Note each pin that a line of *lines* enters *item* at."""
-        match item:
-            case BuiltPower():
-                return
-            case BuiltRow() if not item.items:
-                for each in item.body:
-                    hang(each, lines)
-                return
-            case BuiltRow():
-                first = _first(item.items[0])
-            case BuiltEnd():
-                first = _first(item.item)
-        for ref in first:
-            for (point, pin), line in zip(lines, ref.pins, strict=False):
-                if line and point is not None and line[0].point == point:
-                    points, pins = found.hung.setdefault(line[0].pin, (set(), set()))
-                    points.add(point)
-                    pins.update([pin] if pin else [])
 
     def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         match item:
@@ -814,20 +738,24 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 for source in (*item.sources, item.ret):
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(source.name)
+                # The pin that each line of the block starts at. The name of a supply output's
+                # rail stands for a one-pin start on it, and a bank that no wire ends at is
+                # never a cell (decisions #197).
+                # A bank's line leaves the first terminal that the block or a block of the bank
+                # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
                 for ref in (ref for source in item.sources for ref in _parts(source)):
-                    strip = ref.device in strips or ref.part is None
-                    for line in filter(None, ref.pins):
-                        leaves = line[0] if strip else line[-1]
-                        # A bank that no wire ends at starts its lines at a name of its rail.
-                        bare = strip and screws.bare(leaves.pin)
-                        if (len(line) > 1 or leaves.point not in supplied) and not bare:
+                    starts = [(len(line), line[-1]) for line in ref.pins if line]
+                    if isinstance(ref, BuiltBankRef) and all(ref.pins):
+                        starts = [(1, pin) for pin in screws.leaves(ref, item)]
+                    for long, leaves in starts:
+                        bare = isinstance(ref, BuiltBankRef) and screws.bare(leaves.pin)
+                        if (long > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
-            strip = ref.device in strips or ref.part is None
             key = (ref.device, ref.part)
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
-                found.named.update(pin.pin for pin in (line[:1] if strip else (line[0], line[-1])))
+                found.named.update(pin.pin for pin in (line[0], line[-1]))
                 wires = found.into.setdefault(line[0].pin, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
@@ -836,69 +764,73 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
 
     for block in sheet.blocks:
         walk(block)
-        # A block inside a row may go on from a line of the row, so only the sheet's own blocks
-        # count here.
-        for each in block.body:
-            hang(each, starts(block))
-    # Each terminal that the build picks from a bank for a block of the sheet, or for a block
-    # nested in it with no row between, hangs on a line that one of those blocks starts from
-    # the bank, on the terminal's point. Mostly that is its own block's line, but a row of the
-    # block can bring its first wire from a terminal of another block, and the terminals of the
-    # row's Or then hang on that line. A block inside a row may go on from a line of the row,
-    # so no terminal that such a block picks is asked for. A full bank is drawn once (decisions
-    # #197), wherever a line first needs it, so it stands for the start of its own block only,
-    # and a name of its point for the start of another block. The wires from it are asked for.
-    picked: dict[str, tuple[str | None, set[int]]] = {}
-    firsts: dict[int, tuple[str | None, str]] = {}
-    inside: set[str] = set()
-
-    def picks(item: BuiltPower | BuiltRow | BuiltEnd, tree: int | None, root: bool) -> None:
-        """Note each bank terminal that the blocks of *item* pick, by the block of the sheet."""
-        if isinstance(item, BuiltEnd):
-            return
-        if isinstance(item, BuiltPower):
-            for ref in (ref for source in item.sources for ref in _parts(source)):
-                if ref.device in strips and screws.bank(f"{ref.device}:{ref.part}"):
-                    for line in filter(None, ref.pins):
-                        if tree is not None and root:
-                            firsts.setdefault(tree, (line[0].point, line[0].pin))
-                        for at in line:
-                            if tree is None:
-                                inside.add(at.pin)
-                            else:
-                                picked.setdefault(at.pin, (at.point, set()))[1].add(tree)
-        for each in item.body:
-            picks(each, tree if isinstance(item, BuiltPower) else None, False)
-
-    for tree, block in enumerate(sheet.blocks):
-        picks(block, tree, True)
-    leading = {pin for _, pin in firsts.values()}
-    for pin, (point, trees) in picked.items():
-        if pin in inside or pin in leading or screws.bank(pin):
-            continue
-        found.banked[pin] = [
-            (at, first if tree in trees or not screws.bank(first) else None)
-            for tree, (at, first) in sorted(firsts.items())
-            if at == point
-        ]
+    # A wire that the sheet draws by a pin of a device at one end, and that a row of another
+    # sheet draws, ends at a screw of that sheet.
+    pins = sheet_pins(built).get(sheet.number, set())
     for wire in built.wires:
-        if wire.sheet == sheet.number or wire.id in found.wires:
+        if sheet.number in wire.sheets:
+            own = wire.sheet in (None, sheet.number) or wire.kind == "bar"
             ends = wire.drawn or (wire.start, wire.end)
-            found.screws.update(end for end in ends if end.partition(":")[0] in strips)
+            found.screws.update(
+                end for end in ends if end.partition(":")[0] in strips and (own or end in pins)
+            )
     return found
 
 
-def _starts_at(ports: Sequence[Port], start: tuple[str | None, str | None]) -> bool:
-    """Say whether *ports* hold the start of a block's line: its pin, or a name of its point.
+def _sides(cell: Cell) -> list[tuple[Port, str | None]]:
+    """Return each port of *cell* with the net of the cell that it is on, or None when it has none.
 
-    A start with no pin is a name of its point alone.
+    A part keeps a port on its W side and one on its E side. A port whose
+    side is closed has no net.
     """
-    point, pin = start
-    return any(
-        (p.point == point if p.pin is None else p.pin == pin)
-        or (pin is not None and pin in p.names)
-        for p in ports
-    )
+    nets = groups(cell)
+    if cell.token == "part":
+        return [
+            (port, side if side in nets else None)
+            for port, side in ((cell.w, "W"), (cell.e, "E"))
+            if port is not None
+        ]
+    if cell.w is None:
+        return []
+    return [(cell.w, nets[0] if nets else None)]
+
+
+def _ends(
+    port: Port,
+    net: Joined | None,
+    wires: dict[str, BuiltWire],
+    here: set[str],
+    at: tuple[int, int] | None,
+    page: str | None,
+) -> list[Fault]:
+    """Return what is wrong with the wire ends that *port* draws, on its net *net*.
+
+    The port draws an end of each wire that it lists (`Port.wire` and
+    `Port.wires`). The wire must end at the port's pin, at a pin that a
+    name gives, or, for a name of the wire's point, at a pin that the
+    page does not draw. A name that carries a bar and lists a terminal of
+    its strip lists one of its ends. The net must hold both ends of the
+    wire.
+    """
+    found: list[Fault] = []
+    # A name is told by what it lists, as its text prints it, or by its point.
+    where = port.pin or " / ".join(port.names) or port.point
+    for name in sorted({*port.wires, *([port.wire] if port.wire is not None else [])}):
+        wire = wires.get(name)
+        ends = (wire.drawn or (wire.start, wire.end)) if wire is not None else ()
+        held = wire is not None and (
+            any(_on(port, end) for end in ends) or (port.pin is None and port.point == wire.point)
+        )
+        # A name of a bank's line, such as `TB-6 / P`, says which terminal the line comes
+        # from or gives, so a name that lists a terminal and carries a bar lists one of its two
+        # ends, and not only its point (decisions #198).
+        if wire is not None and wire.kind == "bar" and port.pin is None:
+            held = held and not all(_names_other(port, end) for end in ends)
+        if wire is None or not held:
+            found.append(Fault("false", f"{name} at {where}", at, page))
+        elif net is None or not all(_holds(net.ports, wire, end, here) for end in ends):
+            found.append(Fault("undrawn", f"the line of {name} at {where}", at, page))
+    return found
 
 
 def _starts(item: BuiltPower | BuiltRow | BuiltEnd) -> list[str]:
@@ -911,10 +843,10 @@ def _starts(item: BuiltPower | BuiltRow | BuiltEnd) -> list[str]:
     return found
 
 
-def _first(item: BuiltItem) -> list[BuiltPartRef]:
+def _first(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference that a line enters *item* at."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltBranches() if item.kind == "or":
             return [ref for each in item.items for ref in _first(each)]
@@ -924,10 +856,10 @@ def _first(item: BuiltItem) -> list[BuiltPartRef]:
             return []
 
 
-def _parts(item: BuiltItem) -> list[BuiltPartRef]:
+def _parts(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:
-        case BuiltPartRef():
+        case BuiltPartRef() | BuiltBankRef():
             return [item]
         case BuiltLines():
             return list(item.places)
