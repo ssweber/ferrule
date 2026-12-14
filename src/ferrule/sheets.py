@@ -639,8 +639,8 @@ def drawn_on(built: BuiltProject) -> list[BuiltWire]:
     return of each of its Return pins (decisions #166): the wire into each
     contact, and each wire that only a declaration asks for at the pin
     where the return leaves its last contact. A bar is drawn on each sheet
-    that draws a wire to each of its terminals. A bar whose terminals no
-    one sheet both draws is on no sheet, as a wire that no row draws.
+    that draws a wire to the terminal that it runs into: from the cell of
+    the terminal before, or from a name of it (decisions #198).
     """
     switched = odd_returns(built)
     on: dict[str, set[int]] = defaultdict(set)
@@ -668,7 +668,8 @@ def drawn_on(built: BuiltProject) -> list[BuiltWire]:
                     ends = wire.drawn or (wire.start, wire.end)
                     if wire.sheet is None and wire.point == last.point and last.pin in ends:
                         on[wire.id].add(sheet.number)
-    # A bar is drawn on each sheet that draws a wire to each of its terminals.
+    # A bar is drawn on each sheet that draws a wire to the terminal that it runs into, since a
+    # line from a bank on a sheet starts at the bar into the sheet's first terminal of it.
     at: dict[str, set[int]] = defaultdict(set)
     for wire in built.wires:
         if wire.kind != "bar":
@@ -676,7 +677,7 @@ def drawn_on(built: BuiltProject) -> list[BuiltWire]:
                 at[end] |= on[wire.id]
     for wire in built.wires:
         if wire.kind == "bar":
-            on[wire.id] = at[wire.start] & at[wire.end]
+            on[wire.id] = set(at[wire.end])
     return [replace(wire, sheets=tuple(sorted(on[wire.id]))) for wire in built.wires]
 
 
