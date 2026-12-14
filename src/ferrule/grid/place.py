@@ -800,7 +800,8 @@ class _Placer:
         sym = self.syms[index]
         slots = sym.slots_at(self.stubs.get(index))
         if slots is not sym.slots:
-            # A copy of a symbol tests each pin against the ink again, so only a stub copies it.
+            # `replace()` runs `Symbol.__post_init__`, which tests each pin against the ink
+            # again. So copy the symbol only when a stub changes its slots.
             sym = replace(sym, slots=slots)
         # The texts of each slot, in the order of the entries. A slot with `into` gives its
         # text to another slot, which prints both as one, such as "TB4-1". When no entry of

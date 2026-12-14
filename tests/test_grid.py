@@ -302,8 +302,9 @@ def _sampled(sheets: list[tuple[BuiltSheet, Grid]], sample: int) -> set[tuple[in
     """Return the sheet number and the index of the *sample* glyphs of *sheets* that `holes()` takes away.
 
     They are the glyphs with the smallest SHA-256 hash of their sheet
-    number, index, kind, text and cell. So the same drawing takes the
-    same glyphs away on every run, and another drawing takes others.
+    number, index, kind, text and cell. So `holes()` takes the same
+    glyphs away from a drawing on every run, and other glyphs from
+    another drawing.
     """
 
     def key(number: int, index: int, glyph: Glyph) -> bytes:
@@ -331,8 +332,9 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
     away, chosen by a hash of each glyph (`_sampled()`). The tests that
     Hypothesis runs under `make test-hypothesis` pass `SAMPLE`, because
     each of their drawings is new and one removal costs a check of the
-    whole sheet. The drawings of `make test`, the fixed sets included,
-    take every glyph away.
+    whole sheet. Under `make test` no test passes *sample*, so `holes()`
+    takes every glyph away. The fixed sets of composed drawings and of
+    returns call it on one drawing in 10 and one in 4.
     """
     found_holes: list[Hole] = []
     spare: list[str] = []
