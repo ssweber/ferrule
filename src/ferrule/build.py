@@ -308,6 +308,11 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     and runs beside it, and its id then ends in `#bar`. A bar has no
     number and no sheet, the lock holds none, and the wire list leaves it
     out. Its file and line are the strip's.
+
+    A wire that lands on the bank itself, such as "TB:P", lands there
+    because the bank was full (`strip-too-small`). The bank's pin stands
+    for the terminal that the bank lacks, so a bar runs into it from the
+    last terminal of the chain.
     """
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
     ids = {wire.id for wire in built.wires}
@@ -317,8 +322,12 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
         for terminal in strip.terminals:
             if terminal.bank is not None and f"{strip.tag}:{terminal.marking}" in ends:
                 banks.setdefault(terminal.bank, []).append(terminal)
-        for terminals in banks.values():
+        markings = {t.marking for t in strip.terminals}
+        for bank, terminals in banks.items():
             used = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
+            # A full bank's own pin stands for the next terminal to add, so the chain goes on into it.
+            if bank not in markings and f"{strip.tag}:{bank}" in ends:
+                used.append(f"{strip.tag}:{bank}")
             point = terminals[0].point or ""
             for start, end in zip(used, used[1:], strict=False):
                 wire_id = f"{start}>{end}"

@@ -425,12 +425,23 @@ def test_a_bar_joins_each_used_terminal_of_a_bank_to_the_next_with_a_spare_under
     assert (bar.number, bar.sheet, bar.point) == (None, None, fed.point)
 
 
-def test_no_bar_runs_to_a_full_bank_itself(tmp_path: Path) -> None:
-    # A bank of one terminal is full after two wires, so the third lands on TB:A itself.
+def test_a_bar_runs_from_the_last_terminal_into_a_full_bank_itself(tmp_path: Path) -> None:
+    # A bank of one terminal is full after two wires, so the third lands on TB:A itself. The
+    # bank's pin stands for the terminal that the bank lacks, so the chain goes on into it.
     _, built = build_any(tmp_path, loads('Bank("A", 1)', 2))
     assert "strip-too-small" in {f.code for f in built.findings}
     assert any("TB:A" in (w.start, w.end) for w in built.wires if w.kind == "wire")
-    assert bars(built) == {}
+    (bar,) = bars(built).values()
+    assert (bar.start, bar.end) == ("TB:1", "TB:A")
+
+
+def test_no_bar_runs_into_a_bank_that_no_wire_lands_on(tmp_path: Path) -> None:
+    text = sheets(
+        ["with power(P): feed(TB[1])\nwith power(TB.A): load(R1)\nwith power(TB.A): load(R2)"], n=2
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.errors == []
+    assert {(bar.start, bar.end) for bar in bars(built).values()} == {("TB:1", "TB:2")}
 
 
 def test_a_bar_is_on_each_sheet_that_draws_the_terminal_it_runs_into(tmp_path: Path) -> None:
