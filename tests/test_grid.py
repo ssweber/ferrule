@@ -1821,13 +1821,17 @@ def test_a_block_from_a_bank_that_nothing_feeds_asks_for_no_cell_of_the_bank() -
 # Whether a block feeds the banks, their size, whether the blocks return to a bank, and whether
 # a second strip's bank starts some blocks.
 BANK_KNOBS = covering(
-    list(itertools.product((True, False), probes.BANK_SIZES, (False, True), (False, True)))
+    list(
+        itertools.product(
+            (True, False), probes.BANK_SIZES, (False, True), (False, True), (False, True)
+        )
+    )
 )
 
 
-@pytest.mark.parametrize(("fed", "size", "back", "two"), BANK_KNOBS)
+@pytest.mark.parametrize(("fed", "size", "back", "two", "later"), BANK_KNOBS)
 def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
-    fed: bool, size: int, back: bool, two: bool
+    fed: bool, size: int, back: bool, two: bool, later: bool
 ) -> None:
     @settings(
         max_examples=8,
@@ -1836,7 +1840,7 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
         deadline=None,
         suppress_health_check=shapes.SLOW,
     )
-    @given(probes.bank_sheets(fed, size, back, two))
+    @given(probes.bank_sheets(fed, size, back, two, later))
     def run(text: str) -> None:
         _bank_clean(text)
 
@@ -1846,7 +1850,11 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
 @given(
     text=st.tuples(
-        st.booleans(), st.sampled_from(probes.BANK_SIZES), st.booleans(), st.booleans()
+        st.booleans(),
+        st.sampled_from(probes.BANK_SIZES),
+        st.booleans(),
+        st.booleans(),
+        st.booleans(),
     ).flatmap(lambda knobs: probes.bank_sheets(*knobs))
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
