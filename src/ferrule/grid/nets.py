@@ -48,9 +48,10 @@ A sheet asks its pages for each of these:
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
 - A cell for the pin that each line of a block starts at, or a name that
-  gives the pin, when no wire of the build ends at the pin. That is a
-  line whose rows the build left out. Any other start is asked for by
-  its wires.
+  gives the pin. A block that starts at the output of a supply is the
+  exception, because the name of the output's rail stands for it, and so
+  is a bank that no wire ends at (decisions #197). The wires that leave
+  the pin do not ask for it alone: a name of its point would hold them.
 - A name for each rail that a block starts from or returns to.
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
@@ -420,7 +421,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
     found += [Fault("undrawn", pin) for pin in sorted(asked.named - cells)]
-    found += [Fault("undrawn", pin) for pin in sorted(asked.unwired - cells - given)]
+    found += [Fault("undrawn", pin) for pin in sorted(asked.started - asked.named - cells - given)]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
     placed: dict[tuple[str, str | None], int] = {}
     for page in pages:
@@ -451,7 +452,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         text = f"{port.wire or 'no wire'} into {port.pin}"
         found.append(Fault("false", text, at, pages[k].label))
     of = {node: net for net in whole for node in net.nodes}
-    here = asked.named | asked.rails | cells | given
+    here = asked.named | asked.started | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
     here |= asked.screws
     by_id = {wire.id: wire for wire in built.wires}
@@ -646,8 +647,8 @@ def _placed(grid: Grid) -> dict[tuple[str, str | None], int]:
 class _Asked:
     """What a sheet asks its page to draw. The module docstring states each rule.
 
-    `named` holds the pins of the headers and the ends, and `unwired` the
-    pins that the blocks start at and no wire ends at. `rails` holds the
+    `named` holds the pins of the headers and the ends, and `started` the
+    pins that the blocks start at. `rails` holds the
     name of each rail that a block starts from or returns to. `parts`
     counts the part references of the headers and the ends, by device and
     part. The contacts of an odd return count in `named` and in `parts`.
@@ -663,7 +664,7 @@ class _Asked:
 
     named: set[str] = field(default_factory=set)
     rails: set[str] = field(default_factory=set)
-    unwired: set[str] = field(default_factory=set)
+    started: set[str] = field(default_factory=set)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
     returns: dict[str, str] = field(default_factory=dict)
     switched: dict[str, int] = field(default_factory=dict)
@@ -676,6 +677,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     """Return what *sheet* asks its page to draw."""
     screws = Screws(built)
     strips = screws.strips
+    supplied = {p.id for p in built.points if p.origin == "rail" and p.name}
     elsewhere = {
         name
         for other in built.sheets
@@ -728,14 +730,15 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 for source in (*item.sources, item.ret):
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(source.name)
-                # A line that no wire leaves, such as one whose rows the build left out. A bank
-                # that no wire ends at is never a cell (decisions #197).
-                found.unwired.update(
-                    line[-1].pin
-                    for ref in (ref for source in item.sources for ref in _parts(source))
-                    for line in filter(None, ref.pins)
-                    if line[-1].pin not in screws.ends and not screws.bare(line[-1].pin)
-                )
+                # The pin that each line of the block starts at. The name of a supply output's
+                # rail stands for a one-pin start on it, and a bank that no wire ends at is
+                # never a cell (decisions #197).
+                for ref in (ref for source in item.sources for ref in _parts(source)):
+                    for line in filter(None, ref.pins):
+                        leaves = line[-1]
+                        bare = isinstance(ref, BuiltBankRef) and screws.bare(leaves.pin)
+                        if (len(line) > 1 or leaves.point not in supplied) and not bare:
+                            found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
             key = (ref.device, ref.part)
             found.parts[key] = found.parts.get(key, 0) + 1

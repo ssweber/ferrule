@@ -828,6 +828,38 @@ def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: st
     assert problems(built) == []
 
 
+def _named_instead(found: Grid, pin: str) -> Grid:
+    """Return *found* with the one cell that draws *pin* turned into a bare name of its point."""
+    ((at, cell),) = [
+        (at, cell)
+        for at, cell in found.cells.items()
+        if cell.token in ("screw", "part") and pin in {p.pin for p in cell.ports}
+    ]
+    port = next(p for p in cell.ports if p.pin == pin)
+    return replace(
+        found,
+        cells={**found.cells, at: replace(cell, token="name", w=Port(None, port.point), e=None)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "pin"),
+    [
+        ("supply output", "T1:X1-1"),
+        ("rows from both minus screws of a supply", "PS1:+"),
+    ],
+)
+def test_the_pin_that_a_block_starts_from_is_asked_for_though_wires_leave_it(
+    tmp_path: Path, name: str, pin: str
+) -> None:
+    # A name of the point would hold the wires that leave the pin, so only the start of the
+    # block asks for the pin itself (decisions #198).
+    built = build_text(tmp_path, probes.SOURCES[f"screws, {name}"], "panel.py")[1]
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    assert pin in [f.text for f in check(_named_instead(found, pin), built, sheet)]
+
+
 def test_the_probe_that_is_left_out_has_no_ladder_sheet(tmp_path: Path) -> None:
     assert not ladders(build_text(tmp_path, probes.SOURCES["ODD"], "panel.py")[1])
 
