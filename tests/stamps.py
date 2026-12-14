@@ -132,6 +132,8 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
             rail = rails.get(port.point)
             names = {*port.names, *([rail] if rail is not None else [])}
             listed.setdefault(port.point, []).append(names)
+    label = (sheet or found).label
+    number = int(label) if label.isdigit() else None
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         # A name that lists both ends draws the wire by itself, with no link, when the sheet
@@ -145,11 +147,23 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         if wire.id not in legged and not alone and wire.kind != "bar":
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
-            elif wire.point in listed and any(
-                port.pin in (start, end)
-                and ({start, end} - {port.pin}).isdisjoint(drawn)
-                and _reaches_a_name(found, joined, ports, node, wire)
-                for node, port in ports.items()
+            # A wire of another sheet may run from a pin that both draw, such as a full bank's
+            # TB:P, to a name of the point here. A wire is of the sheet when the build lists the
+            # sheet (`BuiltWire.sheets`) or the stamp ran it along links of the sheet (`runs`).
+            elif (
+                (
+                    number is None
+                    or not wire.sheets
+                    or number in wire.sheets
+                    or found.runs.get(wire.id)
+                )
+                and wire.point in listed
+                and any(
+                    port.pin in (start, end)
+                    and ({start, end} - {port.pin}).isdisjoint(drawn)
+                    and _reaches_a_name(found, joined, ports, node, wire)
+                    for node, port in ports.items()
+                )
             ):
                 out.append(
                     f"{wire.id} runs from a pin on the sheet to a name of its point, and no link carries it"
