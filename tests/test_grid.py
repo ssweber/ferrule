@@ -15,6 +15,7 @@ test-hypothesis` composes many more, and other ones on each run.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import random
 import re
@@ -292,8 +293,32 @@ def _drawn(found: Grid, glyph: Glyph) -> list[tuple[str | None, list[Cell]]]:
 
 Hole = tuple[BuiltSheet, Grid, Glyph]
 
+# How many glyphs `holes()` takes away from a drawing that Hypothesis composes under
+# `make test-hypothesis`.
+SAMPLE = 8
 
-def holes(built: BuiltProject) -> tuple[list[Hole], list[str]]:
+
+def _sampled(sheets: list[tuple[BuiltSheet, Grid]], sample: int) -> set[tuple[int, int]]:
+    """Return the sheet number and the index of the *sample* glyphs of *sheets* that `holes()` takes away.
+
+    They are the glyphs with the smallest SHA-256 hash of their sheet
+    number, index, kind, text and cell. So the same drawing takes the
+    same glyphs away on every run, and another drawing takes others.
+    """
+
+    def key(number: int, index: int, glyph: Glyph) -> bytes:
+        text = f"{number} {index} {glyph.kind} {glyph.text} {glyph.track} {glyph.column}"
+        return hashlib.sha256(text.encode()).digest()
+
+    every = [
+        (key(sheet.number, index, glyph), sheet.number, index)
+        for sheet, found in sheets
+        for index, glyph in enumerate(found.glyphs)
+    ]
+    return {(number, index) for _, number, index in sorted(every)[:sample]}
+
+
+def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], list[str]]:
     """Take each glyph of each ladder sheet of *built* away, and return what the check does not report.
 
     The first list holds each glyph that the check must miss and does
@@ -301,12 +326,22 @@ def holes(built: BuiltProject) -> tuple[list[Hole], list[str]]:
     each name that the check does not miss, where the page joins the
     same pins and rails without it. Such a name has no line, or it
     stands beside another name that says the same.
+
+    With *sample*, only that many glyphs of all the sheets are taken
+    away, chosen by a hash of each glyph (`_sampled()`). The tests that
+    Hypothesis runs under `make test-hypothesis` pass `SAMPLE`, because
+    each of their drawings is new and one removal costs a check of the
+    whole sheet. The drawings of `make test`, the fixed sets included,
+    take every glyph away.
     """
     found_holes: list[Hole] = []
     spare: list[str] = []
-    for sheet in ladders(built):
-        found = grid(built, sheet)
+    sheets = [(sheet, grid(built, sheet)) for sheet in ladders(built)]
+    chosen = None if sample is None else _sampled(sheets, sample)
+    for sheet, found in sheets:
         for index, glyph in enumerate(found.glyphs):
+            if chosen is not None and (sheet.number, index) not in chosen:
+                continue
             fewer = without(found, index)
             if check(fewer, built, sheet):
                 continue
@@ -325,19 +360,20 @@ def _hole_text(hole: Hole) -> str:
     return f"sheet {sheet.number}: {glyph.kind} {glyph.text} at track {glyph.track}"
 
 
-def silent(built: BuiltProject) -> tuple[list[str], list[str]]:
+def silent(built: BuiltProject, sample: int | None = None) -> tuple[list[str], list[str]]:
     """Return `holes()` with each glyph that the check must miss and does not as text."""
-    found, spare = holes(built)
+    found, spare = holes(built, sample)
     return [_hole_text(hole) for hole in found], spare
 
 
-def problems(built: BuiltProject, removals: bool = True) -> list[object]:
+def problems(built: BuiltProject, removals: bool = True, sample: int | None = None) -> list[object]:
     """Return what the check and the rules find on every ladder sheet of *built*.
 
     The list holds what `check()` and `flaws()` report, and each wire that
     a sheet draws and whose `BuiltWire.sheets` leave it out (`sheet_faults()`).
     With *removals*, it holds each glyph that the check must miss and does
-    not, too. That part takes most of the time.
+    not, too, of the *sample* glyphs that `holes()` takes away. That part
+    takes most of the time.
     """
     out: list[object] = []
     sheets: dict[int, Grid] = {}
@@ -346,7 +382,7 @@ def problems(built: BuiltProject, removals: bool = True) -> list[object]:
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
-    return out + silent(built)[0] if removals else out
+    return out + silent(built, sample)[0] if removals else out
 
 
 @pytest.fixture(scope="module")
@@ -1187,8 +1223,8 @@ MANY = 3000
 SHARDS = 6
 
 
-def _clean(text: str, removals: bool = True) -> None:
-    assert problems(ferrule.build(shapes._record(text)), removals) == []
+def _clean(text: str, removals: bool = True, sample: int | None = None) -> None:
+    assert problems(ferrule.build(shapes._record(text)), removals, sample) == []
 
 
 def test_a_fixed_set_of_composed_drawings_composes_to_grids_that_check_clean() -> None:
@@ -1232,15 +1268,15 @@ def test_a_fixed_set_of_blocks_from_a_bank_composes_to_grids_that_check_clean() 
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=shapes.SLOW)
 @given(text=drawings())
 def test_every_composed_drawing_composes_to_a_grid_that_checks_clean(shard: int, text: str) -> None:
-    _clean(text)
+    _clean(text, sample=SAMPLE)
 
 
 @settings(max_examples=300, deadline=None, suppress_health_check=shapes.SLOW)
 @given(text=probes.bank_blocks())
 def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str) -> None:
-    _clean(text)
-    # The pages of a cut sheet hold the stamps of the sheet too.
     built = ferrule.build(shapes._record(text))
+    assert problems(built, sample=SAMPLE) == []
+    # The pages of a cut sheet hold the stamps of the sheet too.
     pages = package(built).pages
     for sheet in ladders(built):
         whole = composed(built, sheet, STYLE)
@@ -1253,10 +1289,11 @@ def test_every_block_from_a_bank_composes_to_a_grid_that_checks_clean(text: str)
 # ── Sheets from a bank that is full or fed by nothing ─────────────────
 
 
-def _bank_checked(text: str) -> tuple[BuiltProject, list[Hole]]:
+def _bank_checked(text: str, sample: int | None = None) -> tuple[BuiltProject, list[Hole]]:
     """Check each ladder sheet of *text* as `_bank_clean()` does, and return what `holes()` finds.
 
     Everything but the glyphs that the check misses must be clean.
+    *sample* goes to `holes()`.
     """
     built = ferrule.build(shapes._record(text))
     errors = {f.code for f in built.findings if f.level == "error"}
@@ -1267,18 +1304,19 @@ def _bank_checked(text: str) -> tuple[BuiltProject, list[Hole]]:
         grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
         assert check_pages(grids, built, sheet) == [], sheet.number
     assert page_checks.silent_faults(whole) == []
-    return built, holes(built)[0]
+    return built, holes(built, sample)[0]
 
 
-def _bank_clean(text: str) -> BuiltProject:
+def _bank_clean(text: str, sample: int | None = None) -> BuiltProject:
     """Assert that each ladder sheet of *text* checks clean, uncut and on the pages of the package.
 
     The check reports each glyph taken away that it must (`problems`), and
     every text of a slot on the pages prints. The build reports no error
     but `not-fed` and the pins that the drawing leaves free.
-    `test_cut` cuts the same sheets to small pages.
+    `test_cut` cuts the same sheets to small pages. *sample* goes to
+    `holes()`.
     """
-    built, found = _bank_checked(text)
+    built, found = _bank_checked(text, sample)
     assert [_hole_text(hole) for hole in found] == []
     return built
 
@@ -1952,4 +1990,4 @@ def test_a_fixed_set_of_sheets_from_a_bank_draws_clean(
     ).flatmap(lambda knobs: probes.bank_sheets(*knobs))
 )
 def test_every_sheet_from_a_bank_draws_clean(text: str) -> None:
-    _bank_clean(text)
+    _bank_clean(text, SAMPLE)
