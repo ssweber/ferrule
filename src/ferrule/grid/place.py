@@ -295,15 +295,44 @@ def place(
 
 
 def size(
-    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+    grid: Grid,
+    entries: tuple[Entry, ...] = (),
+    upright: bool = False,
+    style: Style = STYLE,
+    limit: tuple[float, float] | None = None,
 ) -> tuple[float, float]:
     """Return the width and the height of the page that `place()` returns for the same arguments.
 
     The width and the height do not depend on the texts that stand too
     close, so this function does not look for them.
+
+    *limit* is a width and a height. With it, the placement stops as soon
+    as the page is wider or taller than the limit, and this function
+    returns the size of the page for the bands as they stand. That size
+    is past the limit on one side and no larger than the whole page on
+    either side. So the whole page is past the limit too, but the size on
+    the other side says nothing. A page that stays inside the limit at
+    each check is placed to the end, and its size is exact.
+
+    The stop is exact because the bands only grow. After
+    `_Placer.__init__` sets them, every write to the sizes of the columns
+    and the tracks is a `max()` or adds an amount that is not negative.
+    The loop over the free room sets them back only to the sizes that
+    they have after the last check. The corner of the page sums the same
+    sizes in the same order, and a sum of floats does not shrink when a
+    term grows. The width and the height of the whole page are that
+    corner, or a text past it, plus the same edge.
     """
-    found = _Placer(grid, tuple(entries), upright, style).sized()
+    placer = _Placer(grid, tuple(entries), upright, style)
+    try:
+        found = placer.sized(limit)
+    except _Past:
+        return placer.least()
     return found.width, found.height
+
+
+class _Past(Exception):
+    """The page reaches past the limit of `size()` before its sizes are done."""
 
 
 def overlaps(placed: Placed) -> list[Overlap]:
@@ -800,9 +829,9 @@ class _Placer:
         sym = self.syms[index]
         slots = sym.slots_at(self.stubs.get(index))
         if slots is not sym.slots:
-            # `replace()` runs `Symbol.__post_init__`, which tests each pin against the ink
-            # again. So copy the symbol only when a stub changes its slots.
-            sym = replace(sym, slots=slots)
+            # Copy the symbol only when a stub changes its slots. Only the slots change, so
+            # `reslotted()` copies it without testing each pin against the ink again.
+            sym = sym.reslotted(slots, sym.earth, sym.ret)
         # The texts of each slot, in the order of the entries. A slot with `into` gives its
         # text to another slot, which prints both as one, such as "TB4-1". When no entry of
         # the glyph holds that other slot, as for a full bank's "TB:P", the slot prints its
@@ -1089,8 +1118,14 @@ class _Placer:
             problems.append(Problem("crowded", *self._cell(each.entry), text))
         return replace(found, problems=tuple(problems))
 
-    def sized(self) -> Placed:
-        """Return the page with a place for everything, before the texts that stand too close are found."""
+    def sized(self, limit: tuple[float, float] | None = None) -> Placed:
+        """Return the page with a place for everything, before the texts that stand too close are found.
+
+        With *limit*, raise `_Past` when the bands as they stand make a
+        page wider or taller than *limit*. The bands are checked after the
+        gaps and rooms that need no text, and again after the first phase.
+        `size()` says why such a stop is exact.
+        """
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
             if t > 0 and track.kind in ("head", "block"):
@@ -1100,12 +1135,14 @@ class _Placer:
             for glyph in grid.glyphs:
                 if glyph.kind not in NAME_KINDS and not self.fixed[glyph.track]:
                     self.above[glyph.track] = max(self.above[glyph.track], st.label_room)
+        self._past(limit)
         # The bands that a line of text runs along come first, and each text wraps to them.
         self._fit(not self.upright, self._lay(wrapped=False))
         if self.upright:
             self._rooms()
         else:
             self._stretch()
+        self._past(limit)
         sized = [list(a) for a in (self.before, self.body, self.after, self.above, self.below)]
         found = self._rest()
         first = found
@@ -1145,10 +1182,9 @@ class _Placer:
             self._rooms()
         return self._page()
 
-    def _page(self) -> Placed:
-        """Return the page for the sizes that the bands have."""
-        st, grid = self.st, self.grid
-        sizes = [self._full(c) for c in range(grid.columns)]
+    def _bands(self) -> tuple[tuple[Band, ...], tuple[Band, ...]]:
+        """Return the columns and the tracks for the sizes that the bands have."""
+        sizes = [self._full(c) for c in range(self.grid.columns)]
         columns = tuple(
             Band(start, b, w, a)
             for start, b, w, a in zip(
@@ -1160,6 +1196,31 @@ class _Placer:
             Band(start, a, 0.0, b)
             for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
         )
+        return columns, tracks
+
+    def _corner(self, columns: tuple[Band, ...], tracks: tuple[Band, ...]) -> tuple[float, float]:
+        """Return where the last column and the last track end, on the page."""
+        along = columns[-1].end if columns else 0.0
+        across = tracks[-1].end if tracks else 0.0
+        return (across, along) if self.upright else (along, across)
+
+    def least(self) -> tuple[float, float]:
+        """Return the width and the height of the page for the sizes that the bands have, with no text past them."""
+        edge = self.st.margin + self.st.zone_band
+        right, bottom = self._corner(*self._bands())
+        return right + edge, bottom + edge
+
+    def _past(self, limit: tuple[float, float] | None) -> None:
+        """Raise `_Past` when the bands as they stand reach past *limit*."""
+        if limit is not None:
+            width, height = self.least()
+            if width > limit[0] or height > limit[1]:
+                raise _Past
+
+    def _page(self) -> Placed:
+        """Return the page for the sizes that the bands have."""
+        st, grid = self.st, self.grid
+        columns, tracks = self._bands()
         # A name over several columns has a line in the middle of each, and the box of a span
         # has a line on each of its rows.
         kept = self.syms
@@ -1197,9 +1258,7 @@ class _Placer:
         for index, entry in enumerate(self.entries):
             if index not in puts:
                 puts[index] = self._put(found, index, entry)
-        right, bottom = found.xy(
-            columns[-1].end if columns else 0.0, tracks[-1].end if tracks else 0.0
-        )
+        right, bottom = self._corner(columns, tracks)
         for put in puts.values():
             for text in put.texts:
                 box = fonts.box(text, st)

@@ -103,6 +103,19 @@ the rulings of decisions #195. No page is balanced against another.
    `row-not-drawn` error that points at the row. The error is
    `block-too-tall` when the run holds no row.
 
+Every page that ends before the end of the sheet gets an arrow at its
+foot under each line that goes on below it. A page that runs on past
+the end of a piece can have fewer of those arrows, and the last page of
+the sheet has none. So a page that is too long when it ends with a piece
+can fit when it runs on further. The cut puts a piece below the tracks
+before it when that page fits up to the end of the piece, up to the end
+of any piece or block that holds it, or up to the end of the sheet. It
+starts the next page at the piece when the page from there fits by the
+same test. The cut does not try the end of a later piece beside it in
+the same block. It assumes that the arrows that make the shorter page
+too long are those of lines that go on past that end too, such as the
+rails.
+
 So each page fits, or a finding names what reaches past its frame.
 `Cut.refused` names, for each cut between two tracks, the track that the
 page before the cut would end before with the next block, piece, row or
@@ -167,10 +180,10 @@ No step reads the order of the cells or of the glyphs of the grid.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
-from typing import Literal, NamedTuple, assert_never
+from typing import Literal, NamedTuple, Protocol, assert_never
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
@@ -191,13 +204,27 @@ from ferrule.grid.cells import (
 
 
 class Over(NamedTuple):
-    """Whether a page reaches past its frame along its rows, and whether it does across them."""
+    """Whether a page reaches past its frame along its rows, and whether it does across them.
+
+    A quick answer of a `Measure` tells only whether the page fits. When
+    it says that the page does not fit, one side is True, and the other
+    side can be False although the page reaches past its frame there too.
+    """
 
     along: bool
     across: bool
 
 
-Measure = Callable[[Grid], Over]
+class Measure(Protocol):
+    """Says whether a page reaches past its frame along its rows, and whether it does across them.
+
+    With *quick*, the measure may stop as soon as it finds that the page
+    reaches past its frame on one side, and it then says nothing sure of
+    the other side. A quick answer that says the page fits is the whole
+    answer.
+    """
+
+    def __call__(self, page: Grid, /, quick: bool = False) -> Over: ...
 
 
 @dataclass(frozen=True)
@@ -254,10 +281,17 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
 
 
 def kept(over: Measure) -> Measure:
-    """Return *over* as a measure that asks about each page once."""
-    known: dict[object, Over] = {}
+    """Return *over* as a measure that asks about each page once, or twice when a quick answer comes first.
 
-    def kept(page: Grid) -> Over:
+    A quick answer that the page does not fit serves the later quick
+    questions about that page. A later whole question asks *over* again.
+    """
+    # The whole answers. A quick answer that says the page fits is whole too, so it goes here.
+    known: dict[object, Over] = {}
+    # The quick answers that say the page does not fit.
+    past: dict[object, Over] = {}
+
+    def kept(page: Grid, quick: bool = False) -> Over:
         # The key holds what a page draws. `title`, `piece` and `problems` are left out:
         # the title is the same on every page of a sheet, and no size depends on the
         # other two.
@@ -270,9 +304,19 @@ def kept(over: Measure) -> Measure:
             page.stubs,
             tuple(sorted(page.cells.items())),
         )
-        if key not in known:
-            known[key] = over(page)
-        return known[key]
+        # A tuple does not keep its hash, and the key holds every cell of the page. So each
+        # dict is asked once, with `get()`.
+        found = known.get(key)
+        if found is None and quick:
+            found = past.get(key)
+        if found is not None:
+            return found
+        found = over(page, quick)
+        if quick and any(found):
+            past[key] = found
+        else:
+            known[key] = found
+        return found
 
     return kept
 
@@ -809,7 +853,10 @@ class _Pager:
         above = max((c for c in self.cuts if c < first), default=0)
         key = (above, first, stop)
         if key not in self.known:
-            self.known[key] = all(not any(self.over(page)) for page in self.pages(first, stop))
+            # Only whether each page fits counts here, so a quick answer does.
+            self.known[key] = all(
+                not any(self.over(page, quick=True)) for page in self.pages(first, stop)
+            )
         return self.known[key]
 
     def used(self, first: int, stop: int) -> list[int]:
@@ -951,9 +998,12 @@ class _Tracker:
 
     def tracks(self) -> _Tracks:
         start = 0
+        # The last page of the sheet has no arrows at its foot. So the end of the sheet is a
+        # stop around every block.
+        end = (len(self.grid.tracks),)
         for group in self.grid.ranges:
             if group.depth == 0:
-                start = self._place(group.track, group.stop, start)
+                start = self._place(group.track, group.stop, start, outer=end)
         return _Tracks(list(self.pager.cuts), self.refused, self.tall, self.between)
 
     def _cut(self, start: int, track: int, refused: int | None) -> int:
@@ -967,7 +1017,14 @@ class _Tracker:
             self.refused.append(refused if self.pager.fits(start, track) else None)
         return track
 
-    def _place(self, first: int, stop: int, start: int, mode: _Mode = "boundaries") -> int:
+    def _place(
+        self,
+        first: int,
+        stop: int,
+        start: int,
+        mode: _Mode = "boundaries",
+        outer: tuple[int, ...] = (),
+    ) -> int:
         """Put the tracks from *first* up to *stop* onto pages, the first of which starts at track *start*.
 
         Return the first track of the last page. The tracks go below
@@ -979,28 +1036,39 @@ class _Tracker:
         none inside, the tracks break between rows (ruling 3): "rows"
         allows each place that leaves no orphan, and "orphans", only
         when "rows" finds none, each place but the heading of a block.
+
+        *outer* holds the stop of each run that holds these tracks, from
+        the innermost out, and the end of the sheet last. The tracks go
+        onto a page when that page fits up to *stop* or up to one of
+        those stops. A page that ends at *stop* gets an arrow under each
+        line that goes on below it. A page that runs on to a later stop
+        can have fewer of those arrows, and the last page of the sheet
+        has none. So a page can fit up to a later stop when it does not
+        fit up to *stop*. The stop of a later piece beside these tracks,
+        inside the run that holds them, is not tried.
         """
         fits = self.pager.fits
-        if fits(start, stop):
+        ends = (stop, *outer)
+        if any(fits(start, end) for end in ends):
             return start
-        if first > start and fits(first, stop):
+        if first > start and any(fits(first, end) for end in ends):
             return self._cut(start, first, stop)
         inside = {t: b for t, b in self.breaks.items() if first < t < stop and _allows(b, mode)}
         if inside:
             level = min(b.level for b in inside.values())
             bounds = sorted(t for t, b in inside.items() if b.level == level)
             for a, b in pairwise([first, *bounds, stop]):
-                start = self._place(a, b, start, mode)
+                start = self._place(a, b, start, mode, ends)
             return start
         match mode:
             case "boundaries":
                 count = len(self.pager.cuts)
-                start = self._place(first, stop, start, "rows")
+                start = self._place(first, stop, start, "rows", outer)
                 piece = Run(first, stop)
                 self.between += [(piece, t) for t in self.pager.cuts[count:] if t > first]
                 return start
             case "rows":
-                return self._place(first, stop, start, "orphans")
+                return self._place(first, stop, start, "orphans", outer)
             case "orphans":
                 # No rule can cut the tracks, and they fit on no page. They get a page of their
                 # own, which reaches past its frame.

@@ -79,16 +79,21 @@ def measure(
     cross-references (`ferrule.grid.refs`). *taken* holds the width that
     the figures of a page take at its right edge, by the number of the
     page as it prints. The frame of that page is that much narrower.
+
+    A quick question stops placing the page as soon as it is wider or
+    taller than the frame (`ferrule.grid.place.size`). The answer then
+    says True on that side, and it can say False on the other side
+    although the page reaches past the frame there too.
     """
     rows = Frame(style).rows
     # The size of a placed page counts the margin and the zone band past its ink.
     edge = style.margin + style.zone_band
     tall = rows.y + rows.h + edge + _SLACK
 
-    def over(page: Grid) -> Over:
+    def over(page: Grid, quick: bool = False) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
-        width, height = size(page, found, upright, style)
         wide = rows.x + rows.w + edge - (taken or {}).get(page.label, 0.0) + _SLACK
+        width, height = size(page, found, upright, style, (wide, tall) if quick else None)
         if upright:
             return Over(along=height > tall, across=width > wide)
         return Over(along=width > wide, across=height > tall)

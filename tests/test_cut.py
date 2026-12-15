@@ -65,7 +65,7 @@ LOW = replace(STYLE, page_height=250)
 
 def counted(tall: int, wide: int) -> Measure:
     """Return a measure for which a page fits with up to *tall* tracks and *wide* columns."""
-    return lambda page: Over(along=page.columns > wide, across=len(page.tracks) > tall)
+    return lambda page, quick=False: Over(along=page.columns > wide, across=len(page.tracks) > tall)
 
 
 # A page of 14 tracks and 12 columns, which holds two rows of three lines and three symbols.
@@ -411,11 +411,15 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
     the text speaks of the piece between boundaries when the block or the
     row holds one. A page that ends at a boundary could not have run on
     to the next boundary of the same level or a larger one (ruling 4).
-    No page ends after a heading alone or after a heading and a first
-    row alone, unless no other end fits on the page (ruling 5).
+    No page before a cut could run on to the end of a block or a row
+    around the cut where a page may end, or to the end of the sheet,
+    because a page that ends there can lack some of the arrows at the
+    cut. No page ends after a heading alone or after a heading and a
+    first row alone, unless no other end fits on the page (ruling 5).
     """
     bounds, orphans = rule_breaks(whole)
     count = len(whole.tracks)
+    feet = {s.track for s in _feet(whole)}
     deepest = max((s.depth for s in whole.ranges), default=0) + 1
     warnings = {
         (f.where.file, f.where.line): f for f in found.findings if f.code == SPLIT[0] if f.where
@@ -501,10 +505,27 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
                     )
                     break
                 level += 1
+        # A page that runs on to the end of a block or a row around the cut, or to the end of
+        # the sheet, can lack some arrows that the page before the cut has at its foot. So
+        # the page before the cut could not run on to any of those ends where a page may end.
+        later = sorted(
+            {
+                s.stop
+                for s in whole.ranges
+                if s.track < track < s.stop and s.stop in feet and s.stop not in orphans
+            }
+            | {count}
+        )
+        for stop in later:
+            assert not (top < track and fits(top, stop)), (
+                f"the page from track {top} up to {track} could run on to track {stop}"
+            )
         if track in orphans:
             # Only when no page ends at a later end that leaves no orphan: neither this page
             # nor one that starts at the last place above the block or the row of the orphan
-            # where a page may start with no orphan.
+            # where a page may start with no orphan. A later end is the next place that
+            # leaves no orphan, the end of a block or a row around the orphan, or the end of
+            # the sheet.
             (parent,) = [
                 s
                 for s in whole.ranges
@@ -514,12 +535,15 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
             fresh = max(top, max(t for t in starts - orphans if t <= parent.track))
             tidy = min(t for t in starts - orphans if t > track)
             prefix = [*found.tracks[: k - 1], *([fresh] if fresh > top else [])]
-            ends = [tidy] if tidy < count else []
-            assert any(
-                any(over(page))
-                for page in splice(whole, built, [*prefix, *ends], found.columns)
-                if page.piece[0] == len(prefix)
-            ), f"a page ends after an orphan at track {track}"
+            for stop in sorted({tidy, *(t for t in later if t not in orphans)}):
+                ends = [stop] if stop < count else []
+                assert any(
+                    any(over(page))
+                    for page in splice(whole, built, [*prefix, *ends], found.columns)
+                    if page.piece[0] == len(prefix)
+                ), (
+                    f"a page ends after an orphan at track {track}, and the page could run on to {stop}"
+                )
     assert set(warnings) <= split
 
 
@@ -1658,7 +1682,55 @@ TREE = bank(
 )
 # A block from a bank of twelve loads, with no nested block and no Group.
 FLAT = bank(_loads(1, 13))
-RULED = {"NESTED": NESTED, "TREE": TREE, "FLAT": FLAT, "DEEP": DEEP}
+# A sheet from a bank that a Hypothesis run of the test of every sheet from a bank found. On the
+# small page the last block fits on no page. The page that starts at the row of R5 is too wide
+# when it ends above R7, because the arrow of rail N1 at its foot reaches past the right edge.
+# The same page fits when it runs on to the end of the sheet, where it has no arrows.
+FOOT = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+P, N1 = Rail("P"), Rail("N1")
+with MAIN:
+    TB = Strip("TB", [Bank("P", 1), Bank("N", 1)])
+    TC = Strip("TC", [Bank("P", 1)])
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+    R4 = ControlRelay("R4").unused("contact")
+    R5 = ControlRelay("R5").unused("contact")
+    R6 = ControlRelay("R6").unused("contact")
+    R7 = ControlRelay("R7").unused("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    LS7 = LimitSwitch("LS7")
+    LS8 = LimitSwitch("LS8")
+with Sheet("S"):
+    with power(TB.P, ret=N1):
+        with power(TB.P):
+            load(R1)
+            load(R2)
+    with power(TC.P, ret=N1):
+        with wire(LS1, LS2): load(R3)
+    with power(TB.P, ret=N1):
+        with wire(LS8):
+            load(R4)
+            with wire(LS3): load(R5)
+            with wire(Or(And(LS4, LS5), And(LS6, LS7))): load(R6)
+        load(R7)
+"""
+# FOOT with one more block after the wide one. The page that ends before the block of R8 has
+# the arrow of rail N1 at its foot too.
+_R7 = '    R7 = ControlRelay("R7").unused("contact")\n'
+TAIL = (
+    FOOT.replace(_R7, _R7 + _R7.replace("R7", "R8"))
+    + "    with power(TC.P, ret=N1):\n        load(R8)\n"
+)
+RULED = {"NESTED": NESTED, "TREE": TREE, "FLAT": FLAT, "DEEP": DEEP, "FOOT": FOOT, "TAIL": TAIL}
 
 
 def _ruled(name: str) -> tuple[BuiltProject, BuiltSheet, Grid]:
@@ -1777,6 +1849,33 @@ def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
     assert second not in found.tracks
 
 
+def test_a_page_runs_on_to_a_later_stop_when_the_arrows_at_its_foot_do_not_fit() -> None:
+    # Rulings 4 and 5: the page that starts at the row of R5 runs on to the end of the sheet. A
+    # cut that tests the page only up to the stop of each piece ends it after R5 alone, a part of
+    # the first row of the block, and puts R6 and R7 on a page of their own.
+    built, sheet = _text(FOOT)
+    found = cut_clean(built, sheet, SMALL)
+    assert [sorted(_coils(page)) for page in found.pages] == [
+        ["R1", "R2", "R3"],
+        ["R4"],
+        ["R5", "R6", "R7"],
+    ]
+
+
+def test_a_page_runs_on_to_the_end_of_the_sheet_past_a_later_block() -> None:
+    # The same with a block of R8 after the wide one, on a page 400 points high. The page that
+    # starts at the row of R5 is too wide when it ends before the block of R8, because of the
+    # arrow of rail N1 at its foot. The page fits when it runs on to the end of the sheet.
+    built, sheet = _text(TAIL)
+    found = cut_clean(built, sheet, replace(SMALL, page_height=400))
+    assert found.tracks == (6, 8)
+    assert [sorted(_coils(page)) for page in found.pages] == [
+        ["R1", "R2", "R3"],
+        ["R4"],
+        ["R5", "R6", "R7", "R8"],
+    ]
+
+
 def test_an_extra_page_numbers_as_before_and_the_next_sheet_keeps_its_number(
     tmp_path: Path,
 ) -> None:
@@ -1799,25 +1898,37 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "low": (LOW, lambda built: measure(built, False, LOW)),
     "small upright": (SMALL, lambda built: measure(built, True, SMALL)),
 }
+# The level small pages, on which FOOT and TAIL end a page after an orphan when the cut tries
+# no later end. Only the drawings of RULED are cut on them.
+_RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
+    "small": (SMALL, lambda built: measure(built, False, SMALL)),
+    "small 400": (
+        replace(SMALL, page_height=400),
+        lambda built: measure(built, False, replace(SMALL, page_height=400)),
+    ),
+}
 
 
 @pytest.mark.parametrize(
     ("name", "size"),
-    cross(
-        sweep([*SHAPES, *RULED, "tumbler"], {*USUAL, *RULED, "tumbler"}),
-        {size: size for size in _SIZES},
-    ),
+    [
+        *cross(
+            sweep([*SHAPES, *RULED, "tumbler"], {*USUAL, *RULED, "tumbler"}),
+            {size: size for size in _SIZES},
+        ),
+        *((name, size) for name in RULED for size in _RULED_SIZES),
+    ],
 )
 def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
     name: str, size: str, tumbler
 ) -> None:
-    # The shapes, the drawings above and Tumbler, each cut on pages of several sizes.
-    # `rulings()` checks rulings 1, 2, 3 and 5 on the pages.
+    # The shapes, the drawings above and Tumbler, each cut on pages of several sizes, and the
+    # drawings above on the level small pages too. `rulings()` checks rulings 1 to 5 on the pages.
     if name == "tumbler":
         built = tumbler
     else:
         built = ferrule.build(shapes._record(RULED[name] if name in RULED else SHAPES[name]))
-    style, measured = _SIZES[size]
+    style, measured = {**_SIZES, **_RULED_SIZES}[size]
     over = kept(measured(built))
     for sheet in ladders(built):
         whole = composed(built, sheet, style)

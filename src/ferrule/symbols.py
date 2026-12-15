@@ -49,6 +49,7 @@ add symbols of its own.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -348,12 +349,27 @@ class Symbol:
                 return None
             return replace(found, description=moved(found.description), refs=moved(found.refs))
 
-        return replace(
-            self,
-            slots=tuple(moved(slot) for slot in self.slots),
-            earth=stub(self.earth),
-            ret=stub(self.ret),
+        return self.reslotted(
+            tuple(moved(slot) for slot in self.slots), stub(self.earth), stub(self.ret)
         )
+
+    def reslotted(self, slots: tuple[Slot, ...], earth: Stub | None, ret: Stub | None) -> Symbol:
+        """Return the symbol with *slots*, and with *earth* and *ret* as its stubs.
+
+        Each stub has the lead of the symbol's own stub, and only its slots
+        differ. The shapes, the leads and the places of the pins stay, so
+        `__post_init__` would work out the same `bare` for each pin. This
+        method copies the symbol without it, because testing every pin
+        against the ink again is slow.
+        """
+        for given, own in ((earth, self.earth), (ret, self.ret)):
+            assert (given is None) == (own is None), "a stub comes or goes"
+            assert given is None or own is None or given.lead == own.lead, "a lead moves"
+        found = copy.copy(self)
+        object.__setattr__(found, "slots", slots)
+        object.__setattr__(found, "earth", earth)
+        object.__setattr__(found, "ret", ret)
+        return found
 
     def baseline(self, slot: Slot, lines: Mapping[SlotName, int], style: Style = STYLE) -> float:
         """Return the first baseline of *slot* when each slot above it prints the lines that *lines* counts.
