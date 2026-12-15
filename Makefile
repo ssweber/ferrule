@@ -31,8 +31,9 @@ test:
 
 # Lay out many drawings that Hypothesis composes, and run each case of a cross product that the
 # sample of `make test` leaves out (tests/crossed.py). `make test` leaves this run out.
+# PYTEST_ARGS adds options, such as the seed of the nightly run (.github/workflows/nightly.yml).
 test-hypothesis:
-	uv run pytest -m hypothesis $(PYTEST_PARALLEL)
+	uv run pytest -m hypothesis $(PYTEST_PARALLEL) $(PYTEST_ARGS)
 
 # Draw every symbol on one page, dist/specimen/symbols.svg. SPECIMEN_ARGS="--ref main" also
 # draws the set at main and writes dist/specimen/compare.html. See docs/symbols.md.
