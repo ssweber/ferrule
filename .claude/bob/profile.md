@@ -58,6 +58,16 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   by the `ci` check, which `main` requires.
 - The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
   3.14, and only on Linux.
+- Hypothesis (`-m hypothesis` on `test_grid`, `test_cut`, `test_page_checks` and
+  `test_shapes`, `-n 6`, about 10 minutes a seed):
+  - A branch runs one seed in its gate, and only when it touches the drawing pipeline
+    (`src/ferrule/grid/`, compose, cut, place or the checks of pages). Other branches run
+    `make test` alone.
+  - The nightly workflow (`.github/workflows/nightly.yml`), not a branch, explores new seeds:
+    the date. Each failing test opens an issue labelled `nightly`. Its example is pinned as a
+    regression case, and the fix goes through a branch.
+  - Once several branches land together, a train may run a second seed once on the merged
+    branches, as `../pyrung` does. Until then, there is no second seed.
 - There is no CHANGELOG until the first release. Sam decides when to start one.
 
 ## Models
