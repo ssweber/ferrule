@@ -55,6 +55,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
 - A block's part is moved by what moves its family on the host, and draws as the host's part (#160). [engine]
 - A mount or a jumper ties pins but does not place them. [engine]
+- The build closes every tie before it judges any pin or `ret=`. The ties are mounting, a device's jumper and a `Joins`. Pins that ties connect, also through other pins, are judged as one pin. Two `Joins` that share a pin act as one `Joins` (#200). [engine]
 
 ## T6 Points, wires and numbering
 
@@ -73,6 +74,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 ## T8 Returns
 
 - `ret=` names the return that a block's loads land on. [dsl]
+- `ret=` judges pins that ties connect as one pin. Two `ret=` on two pins of one group name one point (#200). [engine]
 - `ret=` also lands the Return pins that no part of a device holds, such as BU of a prox, when a row passes through the device (#175). [engine]
 - A Return pin that no part holds draws as a stub under its symbol, off the signal path. The stub ends at the screws that its wires land on and the name of its point (#175, #179). [style]
 - Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
