@@ -292,7 +292,7 @@ def test_a_pin_places_the_accessories_that_a_joins_reaches(tmp_path: Path) -> No
 # ── not-started ─────────────────────────────────────────────────────────
 
 # A row feeds D1, and no power() starts from it. A Joins or a jumper ties its load pin to 9.
-TAIL = typed("D1 = Tail(\"D1\")", "with power(P): feed(D1.a)")
+TAIL = typed('D1 = Tail("D1")', "with power(P): feed(D1.a)")
 TAIL_PINNED = typed('D1 = Tail("D1").pin("9", N2)', "with power(P): feed(D1.a)")
 
 
@@ -353,9 +353,7 @@ def test_ret_on_a_pin_tied_to_a_source_that_nothing_places(tmp_path: Path) -> No
 
 # C1's coil is in one block and the accessory mounted on it in another. Their ret= name two
 # screws of B, which a Joins ties together.
-TWO_SCREWS = (
-    "with power(P, ret=B[\"c1\"]): load(C1)\nwith power(P, ret=B[\"c2\"]): load(LED)"
-)
+TWO_SCREWS = 'with power(P, ret=B["c1"]): load(C1)\nwith power(P, ret=B["c2"]): load(LED)'
 # A .pin() puts c1 on N2. B's jumper ties c2 to c3, so without the Joins, c2 and c3 are on a
 # point of their own.
 SCREWS_PINNED = typed(
@@ -363,9 +361,7 @@ SCREWS_PINNED = typed(
     TWO_SCREWS,
 )
 # B has no jumper, and nothing else connects it.
-SCREWS_ALONE = typed(
-    'LED = Led("LED")\nC1 = Host("C1", fitted=[LED])\nB = Pair("B")', TWO_SCREWS
-)
+SCREWS_ALONE = typed('LED = Led("LED")\nC1 = Host("C1", fitted=[LED])\nB = Pair("B")', TWO_SCREWS)
 
 
 def test_two_rets_on_two_joined_screws_name_one_point(tmp_path: Path) -> None:

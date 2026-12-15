@@ -30,21 +30,27 @@ the wires back on their screws. The steps:
    one pin. A `.pin()` that disagrees with the drawing is left out. When
    only `.pin()`s claim a pin and they disagree, all of them are left out
    and the pin is on no point.
-4. Joins. Pins that a device type joins inside the device are one point
-   once something else connects one of them. When other connections put
-   two of them on different points, the join is left out and the model
-   lists it in `apart`, for a check to report. Source pins that one
-   `Joins` lists, such as the two + screws of a supply, are one source.
-   Every step puts them in one group from the start (`_UnionFind`), so
-   every step sees them as one point. Only the wire list keeps each wire on
-   the screw that its row names. A plus pin and a minus pin are never one
-   source.
+4. Joins. Before any step runs, the resolver closes every tie once:
+   mounting, a device's jumper and a `Joins`. Pins that ties connect,
+   directly or through other pins, make one group, and each group with a
+   `Joins` in it is judged as one pin (decisions #200). So two `Joins` that
+   share a pin act as one `Joins` of all their pins. A group's pins are one
+   point once something else connects one of them. When other connections
+   put them on two points that a row, a `.pin()` or a source places, the
+   group's joins are left out and the model lists it in `apart`, for a
+   check to report. Source pins that `Joins` put in one group, such as the
+   two + screws of a supply, are one source. Every step puts them in one
+   group from the start (`_UnionFind`), so every step sees them as one
+   point. Only the wire list keeps each wire on the screw that its row
+   names. A plus pin and a minus pin are never one source.
 5. Returns. The steps above read no `ret=`, and no `ret=` removes a
-   connection that they kept. The wire that a `ret=` asks for lands only on
-   a Return pin that nothing else places. A `.pin()` that names another
-   point stays, and a conflict reports it. When the `ret=`s name different
-   points, or the pin is tied to another source, no wire lands on the pin,
-   and the model lists it in `ret_apart`. The name that a `ret=` writes on a
+   connection that they kept. Each group of tied pins is judged as one
+   pin. The wire that a `ret=` asks for lands only on a Return pin that
+   nothing else places. A `.pin()` that names another point stays, and a
+   conflict reports it. When the `ret=`s name different points, or the pin
+   is tied to another source, no wire lands on the pin, and the model lists
+   it in `ret_apart`. Two `ret=` that name two pins of one group of step 4
+   name one point. The name that a `ret=` writes on a
    supply output stays on the output's wires, whether or not the `ret=`
    lands.
 6. Points: the groups of nodes that the remaining connections join.
@@ -295,7 +301,8 @@ class Apart:
     """A group of pins that *device* joins inside, which other connections put on different points.
 
     `pins` are the pins of the group that something else connects, in the
-    order that the type lists them.
+    order that the type lists them. A group that mounting ties across two
+    devices gives one `Apart` for each device whose `Joins` it holds.
     """
 
     device: DeviceRec
@@ -1323,7 +1330,9 @@ class _Resolver:
             if id(rec) in devices:
                 names = dict.fromkeys(name for names in rec.joins for name in names)
                 on = [n for n in names if self.col.pin(rec, n) in group.nodes]
-                self.apart.append(Apart(rec, tuple(n for n in on if self.col.pin(rec, n) in reached)))
+                self.apart.append(
+                    Apart(rec, tuple(n for n in on if self.col.pin(rec, n) in reached))
+                )
         self.unresolved.update(group.nodes)
 
     def _united(self, connections: list[Connection]) -> _UnionFind:
