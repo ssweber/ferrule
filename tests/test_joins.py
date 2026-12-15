@@ -120,6 +120,22 @@ class LedJ(Device):
     spare = Pin("2i")
     tie = Joins("2", "2i")
     plug = Attach("2", kind="s3", plug=True)
+class LedJA(Device):
+    led = Load("1", Return("2"))
+    spare = Pin("2i")
+    tie = Joins("2", "2i")
+    plug = Attach("2", kind="s1", plug=True)
+class Mid(Device):
+    led = Load("1", Return("2"))
+    spare = Pin("2i")
+    tie = Joins("2", "2i")
+    plug = Attach("2", kind="s3", plug=True)
+    socket = Attach("2i", kind="s5")
+class Tip(Device):
+    led = Load("1", Return("2"))
+    spare = Pin("2x")
+    tie = Joins("2", "2x")
+    plug = Attach("2", kind="s5", plug=True)
 """
 
 
@@ -327,6 +343,46 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     assert point_of(built, "LEDB:2i") == "N2"
 
 
+# Two accessories on K, each with a Joins. .pin()s put their spare pins on two rails.
+TWO_ACCESSORIES = typed(
+    'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+    'K = TwoHosts("K", fitted=[LEDA, LEDB])',
+    NO_RET,
+    'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
+)
+# T is fitted to M, and M to K. A .pin() puts K:A2 on N1, and another puts T:2x on N2.
+STACKED = typed(
+    'T = Tip("T").unused("1")\nM = Mid("M", fitted=[T]).unused("1")\n'
+    'K = TwoHosts("K", fitted=[M]).pin("A2", N1)',
+    NO_RET,
+    'T.pin("2x", N2)\n',
+)
+
+
+def test_a_group_across_a_host_and_two_accessories_is_apart_once(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TWO_ACCESSORIES, "panel.py")
+    assert messages(built) == [
+        (
+            "linked-apart",
+            "K and the devices fitted to it, LEDA and LEDB, tie LEDA:2i and LEDB:2i together, "
+            "and they are on N1 and N2.",
+        )
+    ]
+    assert built.findings[0].hint == "connect LEDA:2i and LEDB:2i to one point"
+
+
+def test_a_group_across_a_stack_of_fitted_devices_is_apart_once(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, STACKED, "panel.py")
+    assert messages(built) == [
+        (
+            "linked-apart",
+            "K, M and T, which are fitted together, tie K:A2 and T:2x together, and they are on "
+            "N1 and N2.",
+        )
+    ]
+    assert built.findings[0].hint == "connect K:A2 and T:2x to one point"
+
+
 # A jumper ties M to N inside K, between two Joins. .pin()s put A2 and B2 on two rails.
 JUMPERED = typed('K = Jumpered("K").pin("A2", N1).pin("B2", N2)', NO_RET)
 
@@ -458,6 +514,8 @@ ORDER_CASES = {
     "joins, a loop on one point": LOOP_ONE,
     "joins, mounted pins": MOUNTED_PIN,
     "joins, a group across devices": ACROSS,
+    "joins, a group across two accessories": TWO_ACCESSORIES,
+    "joins, a group across a stack": STACKED,
     "joins, a jumper between two Joins": JUMPERED,
     "joins, two joined screws of two relays": TWO_RELAYS,
     "joins, not started": TAIL,
