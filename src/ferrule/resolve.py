@@ -301,15 +301,13 @@ class Apart:
     """A group of tied pins with a `Joins`, which other connections put on different points.
 
     `nodes` are the pins of the group that a row, a `.pin()` or a source
-    puts on a point. They come in the order of `devices`, and the pins of
-    one device in the order that its type lists them in `Joins`. `devices`
-    are the devices that own those pins or a `Joins` of the group. A host
-    comes before the devices fitted to it, and devices otherwise come in
-    device order. Mounting or a jumper to the host ties a group across
-    devices.
+    puts on a point. They come in order of device tag, and the pins of one
+    device in the order that its type lists them. `inside` is the device
+    when every pin of the group is a pin of that one device, and None when
+    mounting or a jumper to a host ties the group across devices.
     """
 
-    devices: tuple[DeviceRec, ...]
+    inside: DeviceRec | None
     nodes: tuple[int, ...]
 
 
@@ -1284,8 +1282,7 @@ class _Resolver:
                 continue
             # Ties are closed, so each firm point holds a pin of the group that one of these places.
             self._part(group, [n for n in on if n in placed or self.nodes[n].source])
-        device = {id(rec): i for i, rec in enumerate(self.project.devices)}
-        self.apart.sort(key=lambda apart: [device[id(rec)] for rec in apart.devices])
+        self.apart.sort(key=lambda apart: [self._pin_key(n) for n in apart.nodes])
         return others, together
 
     def _stand_joins(self, standing: list[Connection], groups: list[_Group]) -> list[Connection]:
@@ -1323,28 +1320,16 @@ class _Resolver:
         *on* are the pins of the group that a row, a `.pin()` or a source puts
         on a point.
         """
-        owners = {id(self.nodes[n].device) for n in on}
-        owners |= {id(self.nodes[c.a].device) for c in group.joins}
-        found = [rec for rec in self.project.devices if id(rec) in owners]
-
-        def depth(rec: DeviceRec) -> int:
-            hosts = [host for host in rec.hosts if id(host) in owners]
-            return 1 + max(map(depth, hosts)) if hosts else 0
-
-        # A host comes before the devices fitted to it.
-        devices = tuple(sorted(found, key=depth))
-        listed: dict[int, int] = {}
-        for rec in devices:
-            for names in rec.joins:
-                for name in names:
-                    listed.setdefault(self.col.pin(rec, name), len(listed))
-        rank = {id(rec): i for i, rec in enumerate(devices)}
-        nodes = sorted(
-            on,
-            key=lambda n: (rank[id(self.nodes[n].device)], listed.get(n, len(listed)), n),
-        )
-        self.apart.append(Apart(devices, tuple(nodes)))
+        devices = {id(self.nodes[n].device): self.nodes[n].device for n in group.nodes}
+        inside = next(iter(devices.values())) if len(devices) == 1 else None
+        self.apart.append(Apart(inside, tuple(sorted(on, key=self._pin_key))))
         self.unresolved.update(group.nodes)
+
+    def _pin_key(self, node: int) -> tuple[str, int]:
+        """Return the device tag of the pin *node*, and its place in the type's list of pins."""
+        rec, pin = self.nodes[node].device, self.nodes[node].pin
+        assert rec is not None and pin is not None
+        return rec.tag, list(rec.pins).index(pin)
 
     def _united(self, connections: list[Connection]) -> _UnionFind:
         """Return the groups of nodes that *connections* join.

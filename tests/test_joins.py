@@ -125,6 +125,16 @@ class LedJA(Device):
     spare = Pin("2i")
     tie = Joins("2", "2i")
     plug = Attach("2", kind="s1", plug=True)
+class JumperHost(Device):
+    a = Load("A1", Return("A2"), default=True)
+    b = Load("B1", Return("B2"))
+    link = Jumper("A2", "B2")
+    one = Attach("A2", kind="s1")
+    two = Attach("B2", kind="s3")
+class Bare(Device):
+    led = Load("1", Return("2"))
+    plug = Attach("2", kind="s3", plug=True)
+    socket = Attach("2", kind="s5")
 class Mid(Device):
     led = Load("1", Return("2"))
     spare = Pin("2i")
@@ -331,11 +341,7 @@ ACROSS = typed(
 def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, ACROSS, "panel.py")
     assert messages(built) == [
-        (
-            "linked-apart",
-            "K and LEDB, which is fitted to it, tie K:A2, K:B2 and LEDB:2i together, and they are "
-            "on N1 and N2.",
-        )
+        ("linked-apart", "K:A2, K:B2 and LEDB:2i are tied together, and they are on N1 and N2.")
     ]
     (finding,) = built.findings
     assert finding.hint == "connect K:A2, K:B2 and LEDB:2i to one point"
@@ -343,10 +349,23 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     assert point_of(built, "LEDB:2i") == "N2"
 
 
+LEDS = 'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
 # Two accessories on K, each with a Joins. .pin()s put their spare pins on two rails.
 TWO_ACCESSORIES = typed(
-    'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
-    'K = TwoHosts("K", fitted=[LEDA, LEDB])',
+    LEDS + 'K = TwoHosts("K", fitted=[LEDA, LEDB])',
+    NO_RET,
+    'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
+)
+# The same, with LEDB declared and fitted before LEDA.
+TWO_ACCESSORIES_REVERSED = typed(
+    'LEDB = LedJ("LEDB").unused("1")\nLEDA = LedJA("LEDA").unused("1")\n'
+    'K = TwoHosts("K", fitted=[LEDB, LEDA])',
+    NO_RET,
+    'LEDB.pin("2i", N2)\nLEDA.pin("2i", N1)\n',
+)
+# Only K's jumper ties the two accessories together. K has no Joins.
+JUMPER_HOST = typed(
+    LEDS + 'K = JumperHost("K", fitted=[LEDA, LEDB])',
     NO_RET,
     'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
 )
@@ -357,30 +376,31 @@ STACKED = typed(
     NO_RET,
     'T.pin("2x", N2)\n',
 )
+# The same stack, with a middle device that has no Joins.
+STACKED_BARE = typed(
+    'T = Tip("T").unused("1")\nM = Bare("M", fitted=[T]).unused("1")\n'
+    'K = TwoHosts("K", fitted=[M]).pin("A2", N1)',
+    NO_RET,
+    'T.pin("2x", N2)\n',
+)
+# Each drawing whose group spans devices, and the pins that its one finding names.
+ACROSS_SHAPES = {
+    "two accessories": (TWO_ACCESSORIES, "LEDA:2i and LEDB:2i"),
+    "two accessories declared in reverse": (TWO_ACCESSORIES_REVERSED, "LEDA:2i and LEDB:2i"),
+    "two accessories on a host's jumper": (JUMPER_HOST, "LEDA:2i and LEDB:2i"),
+    "a stack": (STACKED, "K:A2 and T:2x"),
+    "a stack with a bare middle device": (STACKED_BARE, "K:A2 and T:2x"),
+}
 
 
-def test_a_group_across_a_host_and_two_accessories_is_apart_once(tmp_path: Path) -> None:
-    _, built = build_text(tmp_path, TWO_ACCESSORIES, "panel.py")
+@pytest.mark.parametrize("name", list(ACROSS_SHAPES))
+def test_a_group_across_devices_names_only_its_pins(tmp_path: Path, name: str) -> None:
+    text, pins = ACROSS_SHAPES[name]
+    _, built = build_text(tmp_path, text, "panel.py")
     assert messages(built) == [
-        (
-            "linked-apart",
-            "K and the devices fitted to it, LEDA and LEDB, tie LEDA:2i and LEDB:2i together, "
-            "and they are on N1 and N2.",
-        )
+        ("linked-apart", f"{pins} are tied together, and they are on N1 and N2.")
     ]
-    assert built.findings[0].hint == "connect LEDA:2i and LEDB:2i to one point"
-
-
-def test_a_group_across_a_stack_of_fitted_devices_is_apart_once(tmp_path: Path) -> None:
-    _, built = build_text(tmp_path, STACKED, "panel.py")
-    assert messages(built) == [
-        (
-            "linked-apart",
-            "K, M and T, which are fitted together, tie K:A2 and T:2x together, and they are on "
-            "N1 and N2.",
-        )
-    ]
-    assert built.findings[0].hint == "connect K:A2 and T:2x to one point"
+    assert built.findings[0].hint == f"connect {pins} to one point"
 
 
 # A jumper ties M to N inside K, between two Joins. .pin()s put A2 and B2 on two rails.
@@ -514,8 +534,7 @@ ORDER_CASES = {
     "joins, a loop on one point": LOOP_ONE,
     "joins, mounted pins": MOUNTED_PIN,
     "joins, a group across devices": ACROSS,
-    "joins, a group across two accessories": TWO_ACCESSORIES,
-    "joins, a group across a stack": STACKED,
+    **{f"joins, a group across {name}": text for name, (text, _) in ACROSS_SHAPES.items()},
     "joins, a jumper between two Joins": JUMPERED,
     "joins, two joined screws of two relays": TWO_RELAYS,
     "joins, not started": TAIL,
