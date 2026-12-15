@@ -686,7 +686,7 @@ def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     built = build(tmp_path, panel(devices, sheet))
     assert seen(built, "PRS1") == (dc(24), ("PWS1",), 0.015)
     # The voltage is measured from BN to BU, which no part of the prox holds.
-    assert load(built, "PRS1").points == {"BN": "PWS1:+", "BK": "PRS1:BK", "BU": "PWS1:-"}
+    assert load(built, "PRS1").points == {"BN": "PRS1:BN", "BK": "PRS1:BK", "BU": "PRS1:BU"}
     assert mismatches(built) == []
 
 

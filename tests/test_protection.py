@@ -173,7 +173,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:13",
         poles=(BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
-        points=("FU1:2T1", "SV2:1"),
+        points=("FU1:2T1", "R1:2"),
         minimum=1.0,
         fuse_rating=1.0,
         breaker_rating=10.0,
@@ -188,7 +188,7 @@ def test_a_fuse_with_no_rating_protects_its_points_and_needs_no_gauge(tmp_path: 
     built = build(tmp_path, devices())
     guard = fuse(built)
     assert (guard.rating, guard.source, guard.gauge) == (None, None, None)
-    assert guard.points == ("FU1:2T1", "SV2:1")
+    assert guard.points == ("FU1:2T1", "R1:2")
     assert guard.minimum == 1.0
     assert found(built, *CHECKED) == []
 

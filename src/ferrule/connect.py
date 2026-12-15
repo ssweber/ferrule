@@ -65,6 +65,7 @@ from ferrule.project import (
     Switched,
     WireBlock,
     lines_text,
+    name_order,
     part_name,
     py_name,
 )
@@ -113,6 +114,12 @@ class Node:
     declared with `minus=True`. A supply node is not a source itself, because the
     pin it names is one. `supply_of` is that pin's node. `where` is the
     rail's declaration, or the first place in the files that names the supply.
+
+    `index` is the node's place in `Collected.nodes`. The pins come first,
+    by device tag and then in the order of the device type's pins. The rails
+    follow by name, then the terminals of the strips and the cores of the
+    cables by tag. The order of the declarations changes none of these
+    places (decisions #201). A supply node comes after them all.
     """
 
     index: int
@@ -128,7 +135,10 @@ class Node:
 
     @property
     def key(self) -> tuple[int, int, str]:
-        """A sort key that does not depend on the order of the rows."""
+        """A sort key that does not depend on the order of the rows or the declarations.
+
+        A supply node sorts just after the pin that it names.
+        """
         if self.supply_of is not None:
             return (self.supply_of, 1, self.text)
         return (self.index, 0, self.text)
@@ -570,7 +580,14 @@ class _Collector:
         # runs through, each as the node it enters by and the node it leaves by (`_exit`).
         self.crossings: dict[int, list[tuple[int, int]]] = {}
         out = self.out
-        for rec in project.devices:
+        # The nodes, and the connections that declarations make, follow these orders, which
+        # the order of the declarations does not change (decisions #201).
+        self.devices = sorted(project.devices, key=lambda rec: name_order(rec.tag))
+        self.strips = sorted(
+            project.strips, key=lambda strip: (name_order(strip._rec.tag), strip.location.name)
+        )
+        self.cables = sorted(project.cables, key=lambda cable: name_order(cable._rec.tag))
+        for rec in self.devices:
             sources = {
                 n for part in rec.parts.values() if part.role == "Source" for n in part.pin_names
             }
@@ -591,19 +608,19 @@ class _Collector:
                 )
                 out.pins[(id(rec), name)] = node
         self.rails: dict[int, int] = {}
-        for rail in project.rails:
+        for rail in sorted(project.rails, key=lambda rail: name_order(rail.name)):
             self.rails[id(rail)] = self._node(
                 "rail", rail.name, rail=rail, source=True, where=rail.where
             )
             if rail.earth:
                 out.earth.add(self.rails[id(rail)])
-        for strip in project.strips:
+        for strip in self.strips:
             rec = strip._rec
             for name, pin in rec.pins.items():
                 out.pins[(id(rec), name)] = self._node("terminal", f"{rec.tag}:{pin.text}")
                 out.terminals.add(out.pin(rec, name))
             out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
-        for rec in (cable._rec for cable in project.cables):
+        for rec in (cable._rec for cable in self.cables):
             for name, core in rec.pins.items():
                 node = self._node("terminal", f"{rec.tag}:{core.text}")
                 out.pins[(id(rec), name)] = node
@@ -611,7 +628,7 @@ class _Collector:
                 out.limits[node] = math.inf
         for decl in project.pin_decls:
             out.effective[id(decl)] = effective_pins(project, decl)
-        for rec in project.devices:
+        for rec in self.devices:
             for part in rec.parts.values():
                 if isinstance(part, Through):
                     for a, b in part.poles:
@@ -626,7 +643,7 @@ class _Collector:
             if decl.target is not None
             for name in out.effective[id(decl)]
         }
-        for rec in project.devices:
+        for rec in self.devices:
             for part in rec.parts.values():
                 if isinstance(part, Through):
                     poles = [*self._poles(rec, part, False), *self._poles(rec, part, True)]
@@ -635,7 +652,7 @@ class _Collector:
     def run(self) -> Collected:
         project = self.project
         self._mount()
-        for strip in project.strips:
+        for strip in self.strips:
             for a, b in strip._combs:
                 rec = strip._rec
                 self._connect("comb", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
@@ -659,14 +676,14 @@ class _Collector:
             self.place = Place("pin", None, decl.where, decl)
             self._declaration(decl)
         self.place = None
-        for cable in project.cables:
+        for cable in self.cables:
             for end in cable.ends or ():
                 part = self._part(end) if isinstance(end, Element) else None
                 if isinstance(end, Element) and part is not None:
                     self.out.used.add(id(end.device))
                     for name in part.pin_names:
                         self.out.ports.add(self.out.pin(end.device, name))
-        for rec in project.devices:
+        for rec in self.devices:
             for group in rec.joins:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
@@ -775,7 +792,7 @@ class _Collector:
         one finding for them, and the device joins none of its pins.
         """
         out = self.out
-        fits = [(host, rec, fit) for host in self.project.devices for rec, fit in fit_all(host)]
+        fits = [(host, rec, fit) for host in self.devices for rec, fit in fit_all(host)]
         wrong = self._check_listings(fits)
         for host, rec, fit in fits:
             if id(rec) in wrong:
@@ -800,7 +817,7 @@ class _Collector:
                 # The listing finding covers the device and its pins.
                 out.used.add(id(rec))
                 out.unresolved.update(out.pin(rec, name) for name in rec.pins)
-        for rec in self.project.devices:
+        for rec in self.devices:
             for name, jumper in rec.jumpers.items():
                 self._jumper(rec, name, jumper)
 

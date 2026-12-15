@@ -6,7 +6,8 @@ import json
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import connection_at, joined, name_order, what_at
+from ferrule.checks._common import connection_at, joined, what_at
+from ferrule.project import name_order
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through

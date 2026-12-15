@@ -183,8 +183,8 @@ CHAINED = {
     "a chain with one link spelled out": ["SS1:2 is chained to R1:A1, R2:A1, R3:A1, R4:A1."],
     "a screw that accepts one wire in the middle": ["SS1:2 is chained to R1:A1, R3:A1, R2:A1."],
     "an Or of three branches from one screw": [
-        "SS1:2 is chained to LS1:1, LS2:1, LS3:1.",
         "LS1:2 is chained to LS2:2, LS3:2, R1:A1.",
+        "SS1:2 is chained to LS1:1, LS2:1, LS3:1.",
     ],
     "a row that names the full screw": ["SS1:2 is chained to R1:A1, R2:A1."],
     "rows that name the full screw for two wires": ["SS1:2 is chained to R3:A1, R1:A1."],

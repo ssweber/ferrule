@@ -1,10 +1,11 @@
 """Resolution: the same points, bonds and findings in any order, and the checks one at a time.
 
 Each order test records a drawing file, then reverses its sheets, the rows
-in every block and the `.pin()` and `.unused()` declarations, and builds
-both. The branches of an Or stay in order: they say how the parallel parts
-are wired to each other. Only derived numbers and the line a finding
-points at may differ.
+in every block, and the declarations of its locations, rails, devices,
+strips and cables, with its `.pin()` and `.unused()` declarations. It
+builds both. The branches of an Or stay in order: they say how the
+parallel parts are wired to each other. Only derived numbers and the line
+a finding points at may differ.
 """
 
 from __future__ import annotations
@@ -687,6 +688,95 @@ def test_reordering_rows_moves_no_wire_of_a_locked_chain(
         (w.start, w.end) for w in locked.wires
     )
     assert [f for f in mixed.findings if f.code == "lock-chain"] == []
+
+
+def _lines(*lines: str) -> str:
+    return "".join(f"{line}\n" for line in lines)
+
+
+_RINGS = [f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in (1, 2, 3, 4)]
+_ELEVEN = ", ".join(f'"{n}"' for n in range(1, 12))
+_RUNS = [f'    {r} = RelayModule("{r}", part="RS4N-DE")\n    {r}.unused({_ELEVEN})' for r in ("R5", "R6")]
+_STARS = [f'    R{n} = ControlRelay("R{n}").pin(Return, N1).unused("contact")' for n in (1, 2, 3)]
+_SS1 = '    SS1 = LimitSwitch("SS1")'
+_FIELD = 'FIELD = Location("Field")\nwith FIELD:\n' + _lines(_SS1)
+_ACROSS = ORDERS["chain, rows that name the screw"].replace(_lines(_SS1), "")
+_ACROSS = _ACROSS.replace("with Sheet(", _FIELD + "with Sheet(", 1)
+_STRIPS = 'TA, TB, TC = [Strip(t, [Terminals(2), Bank("P", 2)]) for t in ("TA", "TB", "TC")]'
+_STRIP = '{0} = Strip("{0}", [Terminals(2), Bank("P", 2)])'
+
+# Each drawing, and the text that declares its devices, rails or strips in another order,
+# written as (old, new) pairs. The first four broke decisions #201 while the build sorted pins
+# by their declarations.
+REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "devices in a ring of ret=": (
+        ORDERS["screw, two rings of ret=, and one starts from the other"],
+        [(_lines(*_RINGS), _lines(*reversed(_RINGS)))],
+    ),
+    "two jumpered runs": (
+        ORDERS["screw, two jumpered runs pinned to each other, and a row at the last pin of each"],
+        [(_lines(*_RUNS), _lines(*reversed(_RUNS)))],
+    ),
+    "rails": (
+        ORDERS["screw, a return to a screw whose own ret= is in conflict in error"],
+        [
+            (
+                'P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")',
+                'N2, N1, P = Rail("N2"), Rail("N1"), Rail("P")',
+            )
+        ],
+    ),
+    "devices on one screw": (
+        ORDERS["chain, rows that name the screw"],
+        [(_lines(_SS1, *_STARS), _lines(*reversed(_STARS), _SS1))],
+    ),
+    "devices across two locations": (
+        _ACROSS,
+        [
+            (_FIELD, ""),
+            ('MAIN = Location("Main")\n', _FIELD + 'MAIN = Location("Main")\n'),
+            (_lines(*_STARS), _lines(*reversed(_STARS))),
+        ],
+    ),
+    "strips": (
+        ORDERS["terminals, three strips"],
+        [(_STRIPS, "\n    ".join(_STRIP.format(t) for t in ("TC", "TA", "TB")))],
+    ),
+}
+
+
+@pytest.mark.parametrize(("text", "edits"), REDECLARED.values(), ids=REDECLARED)
+def test_declaring_in_another_order_changes_nothing(
+    tmp_path: Path, text: str, edits: list[tuple[str, str]]
+) -> None:
+    """Build a drawing, then the drawing with its declarations moved, without a lock and with one.
+
+    Only the lines of the findings may differ, because the rows stay where they are.
+    """
+    moved = text
+    for old, new in edits:
+        assert old in moved
+        moved = moved.replace(old, new, 1)
+    path = tmp_path / "panel.py"
+
+    def built(body: str, lock: Path) -> dict[str, Any]:
+        path.write_text(body, encoding="utf-8")
+        found = ferrule.build(ferrule.record(path), lock=lock)
+        # A wire that a `.pin()` asks for has the line of the declaration, which moves.
+        return {
+            **{key: value for key, value in resolved(found).items() if key != "ids"},
+            "wires": Counter((w.id, w.start, w.end, w.kind, w.number) for w in found.wires),
+            "terminals": sorted((t.strip, t.number, t.key) for t in found.terminals),
+            "chains": found.chains,
+            "findings": Counter((f.code, f.level, f.message, f.hint) for f in found.findings),
+        }
+
+    unlocked = tmp_path / "none" / "ferrule.lock"
+    assert built(text, unlocked) == built(moved, unlocked)
+    lock = tmp_path / "ferrule.lock"
+    path.write_text(text, encoding="utf-8")
+    ferrule.write_lock(ferrule.build(ferrule.record(path), lock=unlocked), lock)
+    assert built(text, lock) == built(moved, lock)
 
 
 # Two circuits may meet at a coil or in an `Or`, and paths from one wire may meet at a

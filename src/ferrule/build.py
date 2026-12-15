@@ -46,7 +46,7 @@ from ferrule.built import (
 from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
-from ferrule.checks._common import name_order
+from ferrule.project import name_order
 from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock

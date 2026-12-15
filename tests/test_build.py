@@ -1005,9 +1005,9 @@ def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, 
         ("3", "OL1:6T3", "MTR1:W"),
     ]
     assert [p.pins for p in built.points if not p.wired] == [
-        ("OL1:1L1", "C1:2T1"),
-        ("OL1:3L2", "C1:4T2"),
-        ("OL1:5L3", "C1:6T3"),
+        ("C1:2T1", "OL1:1L1"),
+        ("C1:4T2", "OL1:3L2"),
+        ("C1:6T3", "OL1:5L3"),
     ]
 
 
