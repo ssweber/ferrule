@@ -107,6 +107,19 @@ class TwoHosts(Device):
 class LedB(Device):
     led = Load("1", Return("2"))
     plug = Attach("2", kind="s3", plug=True)
+class Jumpered(Device):
+    a = Load("A1", Return("A2"), default=True)
+    b = Load("B1", Return("B2"))
+    m = Pin("M")
+    n = Pin("N")
+    one = Joins("A2", "M")
+    link = Jumper("M", "N")
+    two = Joins("N", "B2")
+class LedJ(Device):
+    led = Load("1", Return("2"))
+    spare = Pin("2i")
+    tie = Joins("2", "2i")
+    plug = Attach("2", kind="s3", plug=True)
 """
 
 
@@ -289,6 +302,43 @@ def test_a_pin_places_the_accessories_that_a_joins_reaches(tmp_path: Path) -> No
     assert [end for pin in pins for end in lands(built, pin)] == ["N1"]
 
 
+# K's Joins ties A2 to B2, and the accessory on B2 joins its pin 2 to 2i. Mounting ties the two
+# Joins into one group. K's .pin()s put A2 and B2 on N1, and a .pin() puts 2i on N2.
+ACROSS = typed(
+    'LEDA = Led("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+    'K = TwoHosts("K", fitted=[LEDA, LEDB]).pin("A2", N1).pin("B2", N1)',
+    NO_RET,
+    'LEDB.pin("2i", N2)\n',
+)
+
+
+def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, ACROSS, "panel.py")
+    assert messages(built) == [
+        (
+            "linked-apart",
+            "LEDB and K tie LEDB:2i, K:A2 and K:B2 together inside, and they are on N2 and N1.",
+        )
+    ]
+    (finding,) = built.findings
+    assert finding.hint == "connect LEDB:2i, K:A2 and K:B2 to one point"
+    assert point_of(built, "K:A2") == point_of(built, "K:B2") == "N1"
+    assert point_of(built, "LEDB:2i") == "N2"
+
+
+# A jumper ties M to N inside K, between two Joins. .pin()s put A2 and B2 on two rails.
+JUMPERED = typed(
+    'K = Jumpered("K").pin("A2", N1).pin("B2", N2)', NO_RET
+)
+
+
+def test_an_apart_group_names_the_pins_that_rows_and_pins_place(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, JUMPERED, "panel.py")
+    assert messages(built) == [
+        ("linked-apart", "K joins A2 and B2 inside, and they are on N1 and N2.")
+    ]
+
+
 # ── not-started ─────────────────────────────────────────────────────────
 
 # A row feeds D1, and no power() starts from it. A Joins or a jumper ties its load pin to 9.
@@ -299,6 +349,10 @@ TAIL_PINNED = typed('D1 = Tail("D1").pin("9", N2)', "with power(P): feed(D1.a)")
 def test_not_started_covers_a_pin_that_a_joins_ties_to_the_load_side(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, TAIL, "panel.py")
     assert messages(built) == [("not-started", "No power() starts from D1.")]
+    # The hint names 9 too, so that following it leaves no finding.
+    assert built.findings[0].hint.endswith('declare D1.unused("2", "9") if its load side is left open')
+    _, followed = build_text(tmp_path, TAIL.replace('Tail("D1")', 'Tail("D1").unused("2", "9")'), "panel.py")
+    assert messages(followed) == []
     _, jumper = build_text(tmp_path, TAIL.replace("Tail(", "TailJumper("), "panel.py")
     assert messages(jumper) == messages(built)
 
@@ -379,12 +433,30 @@ def test_two_rets_on_two_joined_screws_that_nothing_feeds(tmp_path: Path) -> Non
     assert point_of(built, "C1:A2") == point_of(built, "B:c1") == point_of(built, "B:c2")
 
 
+# Two relays in two blocks, whose ret= name the two screws of B. Nothing else connects B.
+TWO_RELAYS = typed(
+    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")\n'
+    'B = Pair("B")',
+    'with power(P, ret=B["c1"]): load(R1)\nwith power(P, ret=B["c2"]): load(R2)',
+)
+
+
+def test_two_rets_on_two_joined_screws_of_two_relays_name_one_point(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, TWO_RELAYS, "panel.py")
+    assert [code for code, _ in messages(built)] == ["not-fed"]
+    pins = ("R1:A2", "R2:A2", "B:c1", "B:c2")
+    assert len({point_of(built, pin) for pin in pins}) == 1
+
+
 ORDER_CASES = {
     **{f"joins, {name}": text for name, (text, _, _) in CHAINS.items()},
     **{f"joins, {name}, one Joins": one_joins(text) for name, (text, _, _) in CHAINS.items()},
     "joins, a loop apart": LOOP_APART,
     "joins, a loop on one point": LOOP_ONE,
     "joins, mounted pins": MOUNTED_PIN,
+    "joins, a group across devices": ACROSS,
+    "joins, a jumper between two Joins": JUMPERED,
+    "joins, two joined screws of two relays": TWO_RELAYS,
     "joins, not started": TAIL,
     "joins, not started, pinned": TAIL_PINNED,
     "joins, a switched Return and Source": BOTH_SWITCHED,

@@ -439,32 +439,41 @@ def _first_where(model: Model, point: int) -> Where:
 
 
 def joined_apart(model: Model) -> list[Finding]:
-    """Report each group of pins joined inside a device that other connections put on two points."""
+    """Report each group of tied pins with a `Joins` that other connections put on two points.
+
+    A group inside one device names its pins as the type does. A group that
+    mounting or a jumper ties across devices names each pin with its device.
+    """
     found = []
     col = model.collected
     for apart in model.apart:
-        rec = apart.device
         sites = []
         names: list[str] = []
-        for pin in apart.pins:
-            node = col.pin(rec, pin)
+        for node in apart.nodes:
             touching = [c for c in model.connections if node in (c.a, c.b) and c.kind != "join"]
             if touching:
                 first = min(touching, key=lambda c: (c.where.file, c.where.line, c.order))
                 sites.append(connection_at(first))
             else:
+                rec = col.nodes[node].device
+                assert rec is not None
                 sites.append(rec.where)
             point = model.points[model.point_of[node]] if node in model.point_of else None
             name = (point.name or point.id) if point is not None else model.text(node)
             if name not in names:
                 names.append(name)
+        if len(apart.devices) == 1:
+            pins = joined([col.nodes[n].pin or "" for n in apart.nodes])
+            problem = f"{apart.devices[0].tag} joins {pins} inside"
+        else:
+            pins = joined([model.text(n) for n in apart.nodes])
+            problem = f"{joined([rec.tag for rec in apart.devices])} tie {pins} together inside"
         found.append(
             finding(
                 "linked-apart",
                 *sites,
-                problem=f"{rec.tag} joins {joined(list(apart.pins))} inside, and they are on "
-                f"{joined(names)}.",
-                hint=f"connect {joined(list(apart.pins))} to one point",
+                problem=f"{problem}, and they are on {joined(names)}.",
+                hint=f"connect {pins} to one point",
             )
         )
     return found

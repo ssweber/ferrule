@@ -298,15 +298,17 @@ class ModelLink:
 
 @dataclass(frozen=True, eq=False)
 class Apart:
-    """A group of pins that *device* joins inside, which other connections put on different points.
+    """A group of tied pins with a `Joins`, which other connections put on different points.
 
-    `pins` are the pins of the group that something else connects, in the
-    order that the type lists them. A group that mounting ties across two
-    devices gives one `Apart` for each device whose `Joins` it holds.
+    `nodes` are the pins of the group that a row, a `.pin()` or a source
+    puts on a point. They come in device order, and the pins of one device
+    in the order that its type lists them in `Joins`. `devices` are the
+    devices that own those pins or a `Joins` of the group, in device order.
+    Mounting or a jumper to the host ties a group across devices.
     """
 
-    device: DeviceRec
-    pins: tuple[str, ...]
+    devices: tuple[DeviceRec, ...]
+    nodes: tuple[int, ...]
 
 
 @dataclass(frozen=True, eq=False)
@@ -1265,41 +1267,35 @@ class _Resolver:
         of its pins (`_stand_joins`), which a `ret=` wire can do.
         """
         others = [c for c in standing if c.kind != "join"]
-        return others, self._together(self.groups, others)
+        points = [c for c in others if not is_bond(self.col, c)]
+        uf = self._united(points)
+        # A cable joins a port's pins to no point, so only a connection puts a pin on one.
+        reached = {n for c in points for n in (c.a, c.b)}
+        firm = self._firm(points, uf)
+        # The pins that a finding names: those that something other than a tie puts on a point.
+        placed = {n for c in points if c.kind not in _TIES for n in (c.a, c.b)}
+        together: list[_Group] = []
+        for group in self.groups:
+            on = [n for n in group.nodes if n in reached and uf.find(n) in firm]
+            if len({uf.find(n) for n in on}) < 2:
+                together.append(group)
+                continue
+            named = [n for n in on if n in placed or self.nodes[n].source]
+            self._part(group, named if len({uf.find(n) for n in named}) > 1 else on)
+        device = {id(rec): i for i, rec in enumerate(self.project.devices)}
+        self.apart.sort(key=lambda apart: [device[id(rec)] for rec in apart.devices])
+        return others, together
 
     def _stand_joins(self, standing: list[Connection], groups: list[_Group]) -> list[Connection]:
         """Return *standing* with the joins of each group in *groups* that a connection reaches.
 
         A group that no connection reaches gets no joins, because they would
         make a point that nothing uses. `_land` lands no `ret=` wire that puts
-        a group on a second firm point, so every group here stands. It is
-        judged once more all the same, so that no step can join two points.
+        a group on a second firm point, so every group in *groups* stands.
         """
-        # A cable joins a port's pins to no point, so only a connection puts a pin on one.
         reached = {n for c in standing if not is_bond(self.col, c) for n in (c.a, c.b)}
-        groups = [group for group in groups if reached.intersection(group.nodes)]
-        joins = [c for group in self._together(groups, standing) for c in group.joins]
-        device = {id(rec): i for i, rec in enumerate(self.project.devices)}
-        self.apart.sort(key=lambda apart: device[id(apart.device)])
+        joins = [c for group in groups if reached.intersection(group.nodes) for c in group.joins]
         return sorted([*standing, *joins], key=lambda c: c.order)
-
-    def _together(self, groups: list[_Group], others: list[Connection]) -> list[_Group]:
-        """Return the *groups* whose pins *others* put on one firm point at most.
-
-        *others* holds no join. Each other group is apart, which a finding
-        reports.
-        """
-        others = [c for c in others if not is_bond(self.col, c)]
-        uf = self._united(others)
-        reached = {n for c in others for n in (c.a, c.b)}
-        firm = self._firm(others, uf)
-        together: list[_Group] = []
-        for group in groups:
-            if len({uf.find(n) for n in group.nodes if n in reached} & firm) < 2:
-                together.append(group)
-            else:
-                self._part(group, reached)
-        return together
 
     def _keep_names(self, standing: list[Connection]) -> list[Connection]:
         """Return the connections with each supply name that a `ret=` writes but does not wire.
@@ -1319,20 +1315,26 @@ class _Resolver:
         standing.sort(key=lambda c: c.order)
         return standing
 
-    def _part(self, group: _Group, reached: Set[int]) -> None:
-        """Note that the pins of *group* are apart, which a finding reports.
+    def _part(self, group: _Group, on: list[int]) -> None:
+        """Note that the pins of *group* are apart, which one finding reports.
 
-        The finding names, for each device whose `Joins` are in the group,
-        the pins that its `Joins` list and that the *reached* pins include.
+        *on* are the pins of the group that a row, a `.pin()` or a source puts
+        on a point.
         """
-        devices = {id(self.nodes[c.a].device) for c in group.joins}
-        for rec in self.project.devices:
-            if id(rec) in devices:
-                names = dict.fromkeys(name for names in rec.joins for name in names)
-                on = [n for n in names if self.col.pin(rec, n) in group.nodes]
-                self.apart.append(
-                    Apart(rec, tuple(n for n in on if self.col.pin(rec, n) in reached))
-                )
+        owners = {id(self.nodes[n].device) for n in on}
+        owners |= {id(self.nodes[c.a].device) for c in group.joins}
+        devices = tuple(rec for rec in self.project.devices if id(rec) in owners)
+        listed: dict[int, int] = {}
+        for rec in devices:
+            for names in rec.joins:
+                for name in names:
+                    listed.setdefault(self.col.pin(rec, name), len(listed))
+        rank = {id(rec): i for i, rec in enumerate(devices)}
+        nodes = sorted(
+            on,
+            key=lambda n: (rank[id(self.nodes[n].device)], listed.get(n, len(listed)), n),
+        )
+        self.apart.append(Apart(devices, tuple(nodes)))
         self.unresolved.update(group.nodes)
 
     def _united(self, connections: list[Connection]) -> _UnionFind:

@@ -372,7 +372,9 @@ def _load_side(model: Model, el: Element) -> _LoadSide:
             # The `.pin()` connects this pole. Pins past it have findings of their own.
             continue
         if not on:
-            ends.append(node)
+            # A `.unused()` must name every pin of the device that the end ties together.
+            rec = col.nodes[node].device
+            ends += sorted(n for n in same if col.nodes[n].device is rec)
         for a, b in on:
             pins |= {a, b}
             if b not in walk:
@@ -383,7 +385,7 @@ def _load_side(model: Model, el: Element) -> _LoadSide:
     covered = model.unused.keys() | model.unresolved
     if set(load) <= covered:
         ends = []
-    return _LoadSide(frozenset(pins), through, [n for n in ends if n not in covered])
+    return _LoadSide(frozenset(pins), through, [n for n in dict.fromkeys(ends) if n not in covered])
 
 
 def _pole_text(rec: DeviceRec | None, pole: set[str | None]) -> str:
