@@ -180,10 +180,10 @@ No step reads the order of the cells or of the glyphs of the grid.
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
-from typing import Literal, NamedTuple, assert_never
+from typing import Literal, NamedTuple, Protocol, assert_never
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
@@ -204,13 +204,27 @@ from ferrule.grid.cells import (
 
 
 class Over(NamedTuple):
-    """Whether a page reaches past its frame along its rows, and whether it does across them."""
+    """Whether a page reaches past its frame along its rows, and whether it does across them.
+
+    A quick answer of a `Measure` tells only whether the page fits. When
+    it says that the page does not fit, one side is True, and the other
+    side can be False although the page reaches past its frame there too.
+    """
 
     along: bool
     across: bool
 
 
-Measure = Callable[[Grid], Over]
+class Measure(Protocol):
+    """Says whether a page reaches past its frame along its rows, and whether it does across them.
+
+    With *quick*, the measure may stop as soon as it finds that the page
+    reaches past its frame on one side, and it then says nothing sure of
+    the other side. A quick answer that says the page fits is the whole
+    answer.
+    """
+
+    def __call__(self, page: Grid, /, quick: bool = False) -> Over: ...
 
 
 @dataclass(frozen=True)
@@ -267,10 +281,17 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
 
 
 def kept(over: Measure) -> Measure:
-    """Return *over* as a measure that asks about each page once."""
-    known: dict[object, Over] = {}
+    """Return *over* as a measure that asks about each page once, or twice when a quick answer comes first.
 
-    def kept(page: Grid) -> Over:
+    A quick answer that the page does not fit serves the later quick
+    questions about that page. A later whole question asks *over* again.
+    """
+    # The whole answers. A quick answer that says the page fits is whole too, so it goes here.
+    known: dict[object, Over] = {}
+    # The quick answers that say the page does not fit.
+    past: dict[object, Over] = {}
+
+    def kept(page: Grid, quick: bool = False) -> Over:
         # The key holds what a page draws. `title`, `piece` and `problems` are left out:
         # the title is the same on every page of a sheet, and no size depends on the
         # other two.
@@ -283,9 +304,19 @@ def kept(over: Measure) -> Measure:
             page.stubs,
             tuple(sorted(page.cells.items())),
         )
-        if key not in known:
-            known[key] = over(page)
-        return known[key]
+        # A tuple does not keep its hash, and the key holds every cell of the page. So each
+        # dict is asked once, with `get()`.
+        found = known.get(key)
+        if found is None and quick:
+            found = past.get(key)
+        if found is not None:
+            return found
+        found = over(page, quick)
+        if quick and any(found):
+            past[key] = found
+        else:
+            known[key] = found
+        return found
 
     return kept
 
@@ -822,7 +853,10 @@ class _Pager:
         above = max((c for c in self.cuts if c < first), default=0)
         key = (above, first, stop)
         if key not in self.known:
-            self.known[key] = all(not any(self.over(page)) for page in self.pages(first, stop))
+            # Only whether each page fits counts here, so a quick answer does.
+            self.known[key] = all(
+                not any(self.over(page, quick=True)) for page in self.pages(first, stop)
+            )
         return self.known[key]
 
     def used(self, first: int, stop: int) -> list[int]:

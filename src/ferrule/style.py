@@ -20,7 +20,7 @@ the look, and `STYLE`, the style of a project that names no preset, is the
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
-from functools import cache
+from functools import cache, cached_property
 from typing import Literal
 
 from ferrule.scene import Font, Stroke
@@ -459,6 +459,21 @@ of an open or a filled mark (principle 5).
 @dataclass(frozen=True)
 class Style:
     """The sizes of one drawing style, in points."""
+
+    def __hash__(self) -> int:
+        # A style is a key of the caches of the symbols, and hashing every size of it on each
+        # call is slow. A style never changes, so its hash is worked out once. It hashes the
+        # fields that `__eq__` compares, as the hash of a frozen dataclass does.
+        return self._hash
+
+    @cached_property
+    def _hash(self) -> int:
+        return hash(tuple(getattr(self, f.name) for f in fields(self)))
+
+    def __getstate__(self) -> dict[str, object]:
+        # The hash of a string differs between two runs of Python. So a pickled or copied
+        # style leaves its hash behind, and works it out again where it is used.
+        return {name: value for name, value in self.__dict__.items() if name != "_hash"}
 
     # The sheet: ANSI B, 17 x 11 inches, landscape.
     page_width: float = 17 * 72

@@ -65,7 +65,7 @@ LOW = replace(STYLE, page_height=250)
 
 def counted(tall: int, wide: int) -> Measure:
     """Return a measure for which a page fits with up to *tall* tracks and *wide* columns."""
-    return lambda page: Over(along=page.columns > wide, across=len(page.tracks) > tall)
+    return lambda page, quick=False: Over(along=page.columns > wide, across=len(page.tracks) > tall)
 
 
 # A page of 14 tracks and 12 columns, which holds two rows of three lines and three symbols.
