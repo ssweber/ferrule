@@ -58,16 +58,18 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   by the `ci` check, which `main` requires.
 - The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
   3.14, and only on Linux.
-- Hypothesis (`-m hypothesis` on `test_grid`, `test_cut`, `test_page_checks` and
-  `test_shapes`, `-n 6`, about 10 minutes a seed):
-  - A branch runs one seed in its gate, and only when it touches the drawing pipeline
-    (`src/ferrule/grid/`, compose, cut, place or the checks of pages). Other branches run
-    `make test` alone.
-  - The nightly workflow (`.github/workflows/nightly.yml`), not a branch, explores new seeds:
-    the date. Each failing test opens an issue labelled `nightly`. Its example is pinned as a
-    regression case, and the fix goes through a branch.
-  - Once several branches land together, a train may run a second seed once on the merged
-    branches, as `../pyrung` does. Until then, there is no second seed.
+- `make test-hypothesis` runs every test marked `hypothesis`. Never pass it a fixed
+  `--hypothesis-seed`: every shard of a sharded test would then draw the same examples.
+  - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
+    page checks) runs it once in its gate, on the grid files: `make test-hypothesis
+    PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py
+    tests/test_shapes.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
+  - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
+    examples. For each failing test it opens an issue labelled `nightly`.
+  - Whoever fixes the failure adds the failing example as a regression case in the fix's
+    branch. The fix's pull request closes the issue.
+  - Once several branches land together, a train may run the grid files once more on the
+    merged branches, as `../pyrung` does.
 - There is no CHANGELOG until the first release. Sam decides when to start one.
 
 ## Models
