@@ -274,11 +274,11 @@ def nets(grid: Grid) -> list[Net]:
     return _nets(grid, edges(grid))
 
 
-def _nets(grid: Grid, joined: dict[Node, set[Node]]) -> list[Net]:
-    """Return the nets of *grid*, whose `edges()` are *joined*."""
+def _nets(grid: Grid, edges_of: dict[Node, set[Node]]) -> list[Net]:
+    """Return the nets of *grid*, whose `edges()` are *edges_of*."""
     seen: set[Node] = set()
     found: list[Net] = []
-    for start in sorted(joined):
+    for start in sorted(edges_of):
         if start in seen:
             continue
         seen.add(start)
@@ -287,7 +287,7 @@ def _nets(grid: Grid, joined: dict[Node, set[Node]]) -> list[Net]:
         while todo:
             node = todo.pop()
             nodes.append(node)
-            for other in joined[node]:
+            for other in edges_of[node]:
                 if other not in seen:
                     seen.add(other)
                     todo.append(other)
@@ -313,8 +313,16 @@ def _ports(grid: Grid, node: Node) -> tuple[Port, ...]:
     return (at,) if at is not None else ()
 
 
+def _labels(port_: Port) -> tuple[str, ...]:
+    """Return the pin of *port_* and each name that it lists.
+
+    `_holds()` matches the end of a wire against these.
+    """
+    return port_.names if port_.pin is None else (port_.pin, *port_.names)
+
+
 def _on(port_: Port, end: str) -> bool:
-    return port_.pin == end or end in port_.names
+    return end in _labels(port_)
 
 
 def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> bool:
@@ -332,27 +340,31 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
 
 
 class _Holding:
-    """Finds the nets that hold an end of a wire, by `_holds()`, without a pass over every net for each wire."""
+    """Finds the nets that hold an end of a wire.
+
+    It runs `_holds()` only on the nets that may hold the end. It looks
+    the nets up by the end, and by the point of the wire for a port with
+    no pin.
+    """
 
     def __init__(self, whole: Sequence[Joined], here: set[str]) -> None:
+        self.whole = whole
         self.here = here
         # The nets of a port on each pin or name, and the nets of a port with no pin, by point.
+        # `_holds()` returns True only for a net in one of these.
         self.on: dict[str, set[int]] = {}
-        self.named: dict[str | None, set[int]] = {}
+        self.by_point: dict[str | None, set[int]] = {}
         for i, net in enumerate(whole):
             for p in net.ports:
-                for name in (p.pin, *p.names):
-                    if name is not None:
-                        self.on.setdefault(name, set()).add(i)
+                for name in _labels(p):
+                    self.on.setdefault(name, set()).add(i)
                 if p.pin is None:
-                    self.named.setdefault(p.point, set()).add(i)
+                    self.by_point.setdefault(p.point, set()).add(i)
 
     def of(self, wire: BuiltWire, end: str) -> set[int]:
         """Return the index of each net that holds *end* of *wire*."""
-        found = self.on.get(end, set())
-        if end in self.here:
-            return found
-        return found | self.named.get(wire.point, set())
+        maybe = self.on.get(end, set()) | self.by_point.get(wire.point, set())
+        return {i for i in maybe if _holds(self.whole[i].ports, wire, end, self.here)}
 
 
 def _names_other(name: Port, end: str) -> bool:
@@ -372,10 +384,10 @@ def joined(pages: Sequence[Grid]) -> list[Joined]:
     return _joined(pages, [edges(page) for page in pages])
 
 
-def _joined(pages: Sequence[Grid], around: Sequence[dict[Node, set[Node]]]) -> list[Joined]:
-    """Return `joined()` of *pages*, whose `edges()` are *around*, page by page."""
+def _joined(pages: Sequence[Grid], edges_of: Sequence[dict[Node, set[Node]]]) -> list[Joined]:
+    """Return `joined()` of *pages*, whose `edges()` are *edges_of*, page by page."""
     found: list[tuple[int, Net]] = [
-        (k, net) for k, page in enumerate(pages) for net in _nets(page, around[k])
+        (k, net) for k, page in enumerate(pages) for net in _nets(page, edges_of[k])
     ]
     of = {(k, node[:2]): i for i, (k, net) in enumerate(found) for node in net.nodes}
     parent = list(range(len(found)))
@@ -448,8 +460,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for p in page.problems
     ]
     # The nets and the stretches of line both read the edges of each page.
-    around = [edges(page) for page in pages]
-    whole = _joined(pages, around)
+    edges_of = [edges(page) for page in pages]
+    whole = _joined(pages, edges_of)
     for net in whole:
         if len(net.points) > 1:
             k, node = min(net.nodes)
@@ -561,7 +573,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
     reasons = _Reasons(built)
-    for stretch, ends in _stretches(pages, around):
+    for stretch, ends in _stretches(pages, edges_of):
         if not reasons.wired(ends):
             k, at = min(stretch)
             text = f"a line of no wire, of {len(stretch)} cells"
@@ -954,18 +966,18 @@ def stretches(grid: Grid) -> list[tuple[set[tuple[int, int]], list[Port]]]:
 
 
 def _stretches(
-    pages: Sequence[Grid], joined: Sequence[dict[Node, set[Node]]]
+    pages: Sequence[Grid], edges_of: Sequence[dict[Node, set[Node]]]
 ) -> list[tuple[set[tuple[int, tuple[int, int]]], list[Port]]]:
     """Return each stretch of line of a sheet whose pages are *pages*, and the ports at its ends.
 
-    *joined* holds the `edges()` of each page. A stretch goes on through
+    *edges_of* holds the `edges()` of each page. A stretch goes on through
     the arrow and the name of a page cut, so it is the stretch that the
     sheet has as one page. Each cell has the index of its page first.
     """
     seen: set[tuple[int, Node]] = set()
     found = []
     for k, page in enumerate(pages):
-        for start in sorted(joined[k]):
+        for start in sorted(edges_of[k]):
             if (k, start) in seen or start[0] < 0:
                 continue
             if page.cells[start[0], start[1]].token not in ("wire", "crossing"):
@@ -977,7 +989,7 @@ def _stretches(
             while todo:
                 on, node = todo.pop()
                 here = pages[on].cells[node[0], node[1]]
-                around = [(on, other) for other in sorted(joined[on][node])]
+                around = [(on, other) for other in sorted(edges_of[on][node])]
                 if _cut(pages[on], here):
                     far = _answer(pages, on, node[:2])
                     if far is not None:
@@ -1029,7 +1041,7 @@ class _Reasons:
         # A name stands for both ends of each wire of its point.
         if {p.point for p in ports if p.pin is None} & self.points:
             return True
-        drawn = {name for p in ports for name in (p.pin, *p.names) if name is not None}
+        drawn = {name for p in ports for name in _labels(p)}
         if any(self.ends.get(start, set()) & drawn for start in drawn):
             return True
         for link in self.links:

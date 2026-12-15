@@ -800,7 +800,8 @@ class _Placer:
         sym = self.syms[index]
         slots = sym.slots_at(self.stubs.get(index))
         if slots is not sym.slots:
-            # A copy of a symbol tests each pin against the ink again, so only a stub copies it.
+            # `replace()` runs `Symbol.__post_init__`, which tests each pin against the ink
+            # again. So copy the symbol only when a stub changes its slots.
             sym = replace(sym, slots=slots)
         # The texts of each slot, in the order of the entries. A slot with `into` gives its
         # text to another slot, which prints both as one, such as "TB4-1". When no entry of
@@ -1252,6 +1253,15 @@ class _Placer:
         only the texts that get more room than their own bands give.
         """
         st, grid = self.st, self.grid
+        wrapped = [
+            (put, at)
+            for put in found.puts
+            if self.entries[put.entry].wrap
+            and len(put.texts) >= 2
+            and isinstance(at := self.entries[put.entry].at, AtSlot)
+        ]
+        if not wrapped:
+            return {}
         bands = found.tracks if self.upright else found.columns
 
         def own(index: int) -> tuple[float, float]:
@@ -1276,18 +1286,15 @@ class _Placer:
             if put.shapes:
                 things.append((symbols.ink(list(put.shapes), st), put.entry))
         wide: dict[int, float] = {}
-        for put in found.puts:
-            entry = self.entries[put.entry]
-            if not entry.wrap or len(put.texts) < 2 or not isinstance(entry.at, AtSlot):
-                continue
+        for put, at in wrapped:
             block = _around(put.texts, st)
-            mine = own(entry.at.glyph)
+            mine = own(at.glyph)
             left, right = bands[0].start, bands[-1].end
             for box, index in things:
                 if not (box.y < block.y + block.h and block.y < box.y + box.h):
                     continue
                 other = None if index is None else self.entries[index]
-                if other is not None and getattr(other.at, "glyph", None) == entry.at.glyph:
+                if other is not None and getattr(other.at, "glyph", None) == at.glyph:
                     continue
                 if other is not None and other.wrap and isinstance(other.at, AtSlot):
                     # The two texts share the room between them. Two centred texts meet
@@ -1306,9 +1313,9 @@ class _Placer:
                     left = max(left, box.x + box.w)
                 elif box.x >= block.x + block.w - 0.01:
                     right = min(right, box.x)
-            at = put.texts[0]
-            before, after = at.x - left - st.label_gap, right - at.x - st.label_gap
-            room = {"start": after, "end": before, "middle": 2 * min(before, after)}[at.anchor]
-            if room > self._room(entry.at.glyph, self._slot(entry.at)) + 0.01:
+            text = put.texts[0]
+            before, after = text.x - left - st.label_gap, right - text.x - st.label_gap
+            room = {"start": after, "end": before, "middle": 2 * min(before, after)}[text.anchor]
+            if room > self._room(at.glyph, self._slot(at)) + 0.01:
                 wide[put.entry] = room
         return wide
