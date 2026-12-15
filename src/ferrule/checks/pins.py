@@ -345,9 +345,17 @@ class _LoadSide:
 
 
 def _load_side(model: Model, el: Element) -> _LoadSide:
-    """Follow the load side of the part that *el* feeds, through mounting and jumpers, to its ends."""
+    """Follow the load side of the part that *el* feeds to its ends.
+
+    The walk goes through mounting, jumpers and `Joins`. Pins that these tie
+    together count as one pin.
+    """
     col = model.collected
-    tied = groups([(c.a, c.b) for c in col.connections if c.kind in ("mount", "jumper")])
+    tied = groups([(c.a, c.b) for c in col.connections if c.kind in ("mount", "jumper", "join")])
+    members: dict[int, set[int]] = {}
+    for c in col.connections:
+        if c.kind in ("mount", "jumper", "join"):
+            members.setdefault(tied(c.a), set()).update((c.a, c.b))
     load = list(dict.fromkeys(end for used, _, end in col.passes if used is el))
     declared = {
         col.pin(decl.device, name) for decl in model.project.pin_decls for name in decl.pins
@@ -357,8 +365,10 @@ def _load_side(model: Model, el: Element) -> _LoadSide:
     through: list[str] = []
     ends: list[int] = []
     for node in walk:
+        same = members.get(tied(node), {node})
+        pins |= same
         on = [(a, b) for a, b in col.poles if a != node and tied(a) == tied(node)]
-        if declared & {node, *(a for a, _ in on)}:
+        if declared & same:
             # The `.pin()` connects this pole. Pins past it have findings of their own.
             continue
         if not on:
