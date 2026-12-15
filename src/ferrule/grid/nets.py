@@ -271,7 +271,11 @@ def _facing(grid: Grid, track: int, column: int, side: Side) -> Node | None:
 
 def nets(grid: Grid) -> list[Net]:
     """Return the nets of *grid*."""
-    joined = edges(grid)
+    return _nets(grid, edges(grid))
+
+
+def _nets(grid: Grid, joined: dict[Node, set[Node]]) -> list[Net]:
+    """Return the nets of *grid*, whose `edges()` are *joined*."""
     seen: set[Node] = set()
     found: list[Net] = []
     for start in sorted(joined):
@@ -327,6 +331,30 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
     return any(p.pin is None and p.point == wire.point for p in ports)
 
 
+class _Holding:
+    """Finds the nets that hold an end of a wire, by `_holds()`, without a pass over every net for each wire."""
+
+    def __init__(self, whole: Sequence[Joined], here: set[str]) -> None:
+        self.here = here
+        # The nets of a port on each pin or name, and the nets of a port with no pin, by point.
+        self.on: dict[str, set[int]] = {}
+        self.named: dict[str | None, set[int]] = {}
+        for i, net in enumerate(whole):
+            for p in net.ports:
+                for name in (p.pin, *p.names):
+                    if name is not None:
+                        self.on.setdefault(name, set()).add(i)
+                if p.pin is None:
+                    self.named.setdefault(p.point, set()).add(i)
+
+    def of(self, wire: BuiltWire, end: str) -> set[int]:
+        """Return the index of each net that holds *end* of *wire*."""
+        found = self.on.get(end, set())
+        if end in self.here:
+            return found
+        return found | self.named.get(wire.point, set())
+
+
 def _names_other(name: Port, end: str) -> bool:
     """Say whether the name *name* lists another pin of the device of *end*, and not *end*."""
     tag = end.partition(":")[0]
@@ -341,7 +369,14 @@ def joined(pages: Sequence[Grid]) -> list[Joined]:
     The net of an arrow of a page cut is one net with the net of the name
     that answers it.
     """
-    found: list[tuple[int, Net]] = [(k, net) for k, page in enumerate(pages) for net in nets(page)]
+    return _joined(pages, [edges(page) for page in pages])
+
+
+def _joined(pages: Sequence[Grid], around: Sequence[dict[Node, set[Node]]]) -> list[Joined]:
+    """Return `joined()` of *pages*, whose `edges()` are *around*, page by page."""
+    found: list[tuple[int, Net]] = [
+        (k, net) for k, page in enumerate(pages) for net in _nets(page, around[k])
+    ]
     of = {(k, node[:2]): i for i, (k, net) in enumerate(found) for node in net.nodes}
     parent = list(range(len(found)))
 
@@ -412,7 +447,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for page in pages
         for p in page.problems
     ]
-    whole = joined(pages)
+    # The nets and the stretches of line both read the edges of each page.
+    around = [edges(page) for page in pages]
+    whole = _joined(pages, around)
     for net in whole:
         if len(net.points) > 1:
             k, node = min(net.nodes)
@@ -501,12 +538,11 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     for name, count in sorted(asked.switched.items()):
         if landed.get(name, 0) < count:
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
+    holding = _Holding(whole, here)
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         asks = sheet.number in wire.sheets
-        if asks and not any(
-            _holds(n.ports, wire, start, here) and _holds(n.ports, wire, end, here) for n in whole
-        ):
+        if asks and not holding.of(wire, start) & holding.of(wire, end):
             found.append(Fault("undrawn", wire.id))
     found += [Fault("undrawn", pin) for pin in _unstubbed(pages, built)]
     for k, (track, column), cell in every:
@@ -524,8 +560,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.token == "wire" and len(cell.sides) == 4:
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
-    for stretch, ends in _stretches(pages):
-        if not _wired(ends, built):
+    reasons = _Reasons(built)
+    for stretch, ends in _stretches(pages, around):
+        if not reasons.wired(ends):
             k, at = min(stretch)
             text = f"a line of no wire, of {len(stretch)} cells"
             found.append(Fault("false", text, at, pages[k].label))
@@ -913,17 +950,18 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
 
 def stretches(grid: Grid) -> list[tuple[set[tuple[int, int]], list[Port]]]:
     """Return each stretch of line: wire cells joined with no pin between them, and the ports at its ends."""
-    return [({at for _, at in cells}, ports) for cells, ports in _stretches((grid,))]
+    return [({at for _, at in cells}, ports) for cells, ports in _stretches((grid,), [edges(grid)])]
 
 
-def _stretches(pages: Sequence[Grid]) -> list[tuple[set[tuple[int, tuple[int, int]]], list[Port]]]:
+def _stretches(
+    pages: Sequence[Grid], joined: Sequence[dict[Node, set[Node]]]
+) -> list[tuple[set[tuple[int, tuple[int, int]]], list[Port]]]:
     """Return each stretch of line of a sheet whose pages are *pages*, and the ports at its ends.
 
-    A stretch goes on through the arrow and the name of a page cut, so
-    it is the stretch that the sheet has as one page. Each cell has the
-    index of its page first.
+    *joined* holds the `edges()` of each page. A stretch goes on through
+    the arrow and the name of a page cut, so it is the stretch that the
+    sheet has as one page. Each cell has the index of its page first.
     """
-    joined = [edges(page) for page in pages]
     seen: set[tuple[int, Node]] = set()
     found = []
     for k, page in enumerate(pages):
@@ -958,30 +996,43 @@ def _stretches(pages: Sequence[Grid]) -> list[tuple[set[tuple[int, tuple[int, in
     return found
 
 
-def _wired(ports: list[Port], built: BuiltProject) -> bool:
-    """Say whether the build has a reason for a line between two of *ports*.
+class _Reasons:
+    """Says whether the build has a reason for a line, reading the wires and the points of the build once."""
 
-    The reason is a wire or a link between two of their pins, or a point
-    that the build gave no wire, such as an overload mounted on its
-    contactor. A name or an arrow stands for every pin of its point. A
-    line between two cells of one pin needs no wire: a header that names
-    a contact twice draws it twice.
-    """
-    if len(ports) > 1 and ports[0].pin is not None and all(p.pin == ports[0].pin for p in ports):
-        return True
-    points = {p.point for p in ports if p.point is not None}
-    if any(not p.wired for p in built.points if p.id in points):
-        return True
-    names = {p.point for p in ports if p.pin is None}
+    def __init__(self, built: BuiltProject) -> None:
+        self.links = built.links
+        self.unwired = {p.id for p in built.points if not p.wired}
+        # The point of each wire, and the other end of each wire by the end that it starts at.
+        self.points = {wire.point for wire in built.wires}
+        self.ends: dict[str, set[str]] = {}
+        for wire in built.wires:
+            start, end = wire.drawn or (wire.start, wire.end)
+            self.ends.setdefault(start, set()).add(end)
 
-    def on(end: str, point: str) -> bool:
-        return any(_on(p, end) for p in ports) or point in names
+    def wired(self, ports: list[Port]) -> bool:
+        """Say whether the build has a reason for a line between two of *ports*.
 
-    for wire in built.wires:
-        start, end = wire.drawn or (wire.start, wire.end)
-        if on(start, wire.point) and on(end, wire.point):
+        The reason is a wire or a link between two of their pins, or a point
+        that the build gave no wire, such as an overload mounted on its
+        contactor. A name or an arrow stands for every pin of its point. A
+        line between two cells of one pin needs no wire: a header that names
+        a contact twice draws it twice.
+        """
+        if (
+            len(ports) > 1
+            and ports[0].pin is not None
+            and all(p.pin == ports[0].pin for p in ports)
+        ):
             return True
-    for link in built.links:
-        if all(any(_on(p, f"{link.device}:{pin}") for p in ports) for pin in link.pins):
+        if {p.point for p in ports if p.point is not None} & self.unwired:
             return True
-    return False
+        # A name stands for both ends of each wire of its point.
+        if {p.point for p in ports if p.pin is None} & self.points:
+            return True
+        drawn = {name for p in ports for name in (p.pin, *p.names) if name is not None}
+        if any(self.ends.get(start, set()) & drawn for start in drawn):
+            return True
+        for link in self.links:
+            if all(any(_on(p, f"{link.device}:{pin}") for p in ports) for pin in link.pins):
+                return True
+        return False

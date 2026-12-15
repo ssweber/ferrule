@@ -21,6 +21,7 @@ from return_shapes import RETURNS, drawing, return_sides
 from test_cut import COUNTED, SMALL, cut_clean
 from test_grid import (
     PUMP,
+    SAMPLE,
     TUMBLER,
     _mutations_are_reported,
     _same_in_both_orders,
@@ -52,10 +53,13 @@ def one(text: str) -> tuple[BuiltProject, BuiltSheet, Grid]:
     return built, sheet, grid(built, sheet)
 
 
-def holds(built: BuiltProject, removals: bool = True) -> None:
-    """Assert every rule of the grid on *built*: the check, the cut and the placement."""
+def holds(built: BuiltProject, removals: bool = True, sample: int | None = None) -> None:
+    """Assert every rule of the grid on *built*: the check, the cut and the placement.
+
+    *removals* and *sample* go to `problems()`.
+    """
     assert ladders(built)
-    assert problems(built, removals) == []
+    assert problems(built, removals, sample) == []
     for sheet in ladders(built):
         cut_clean(built, sheet)
         cut_clean(built, sheet, over=COUNTED)
@@ -388,4 +392,4 @@ def test_a_fixed_set_of_composed_drawings_holds_every_rule_of_the_grid() -> None
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=shapes.SLOW)
 @given(text=return_sides())
 def test_every_composed_drawing_holds_every_rule_of_the_grid(shard: int, text: str) -> None:
-    holds(build(text))
+    holds(build(text), sample=SAMPLE)
