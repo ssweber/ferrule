@@ -9,10 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, found
+from test_build import build_all, build_text, caret_text, found
 
 import ferrule
-from ferrule import RecordError
 
 TYPES = """\
 from dataclasses import dataclass
@@ -396,35 +395,35 @@ def test_a_block_declared_unused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("row", "hint"),
-    [("AUX1", "write M1.aux[2]"), ('~AUX1("7")', "write ~M1.aux[2]")],
+    ("row", "hint", "codes"),
+    [
+        ("AUX1", "write M1.aux[2]", ["unknown-part"]),
+        # AUX1's contact has no NC side, and the recorder says so too.
+        ('~AUX1("7")', "write ~M1.aux[2]", ["no-nc", "unknown-part"]),
+    ],
 )
-def test_a_block_named_bare_in_a_row(tmp_path: Path, row: str, hint: str) -> None:
+def test_a_block_named_bare_in_a_row(tmp_path: Path, row: str, hint: str, codes: list[str]) -> None:
     text = AUX.replace('M1.aux[2]("7")', row)
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    project = ferrule.record(path)
-    finding = found(project.findings, "unknown-part", path, line_of(text, f"wire({row})"))
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "unknown-part", path, line_of(text, f"wire({row})"))
     assert finding.message == "AUX1 adds its parts to M1"
     assert caret_text(finding) == row
     assert finding.hint == hint
-    # The build reports it once, and nothing else.
-    assert [f.code for f in ferrule.build(project).findings] == ["unknown-part"]
+    # The build reports it once.
+    assert [f.code for f in built.findings] == codes
 
 
 def test_a_part_of_a_fitted_block_is_named_on_its_host(tmp_path: Path) -> None:
     text = AUX.replace("wire(M1.aux[2]", "wire(AUX1.aux")
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(RecordError) as caught:
-        ferrule.record(path)
-    finding = caught.value.finding
-    assert (finding.code, finding.message) == ("unknown-part", "AUX1 adds its parts to M1")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "unknown-part", path, line_of(text, "wire(AUX1.aux"))
+    assert finding.message == "AUX1 adds its parts to M1"
     assert finding.hint == "write M1.aux[2]"
+    assert [f.code for f in built.findings] == ["unknown-part"]
 
 
 def test_a_row_before_the_host_names_a_part_of_a_block(tmp_path: Path) -> None:
-    # The row records before M1 takes the block's parts, so the build reports it.
+    # The row records before M1 takes the block's parts. The build reports it all the same.
     motor = MOTOR.format(
         fitted="AUX1, AUX2", unused='aux[1]", "aux[3]", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3'
     )
@@ -548,7 +547,11 @@ def test_a_block_fitted_inside_a_block(tmp_path: Path) -> None:
         "block[1]": ("B2", "block"),
         "block[2]": ("B3", "block"),
     }
-    assert names_on(tmp_path, CHAIN, "B2") == {}
+    # B2 keeps the names of its own stack, and the build reports a row that uses them.
+    assert names_on(tmp_path, CHAIN, "B2") == {
+        "block[1]": ("B2", "block"),
+        "block[2]": ("B3", "block"),
+    }
     ends = {(w.start, w.end) for w in built.wires}
     assert {("DC_24V", "PB1:21"), ("DC_24V", "PB1:33"), ("PB1:34", "R2:A1")} <= ends
 
@@ -560,14 +563,39 @@ def test_a_declaration_on_a_block_inside_a_block_stays_on_it(tmp_path: Path) -> 
     assert {"PB1:33", "PB1:34"} <= set(built.spares)
 
 
+UNROWED = CHAIN.replace(
+    "        with wire(~PB1.block[1]): load(R1)\n        with wire(PB1.block[2]): load(R2)\n",
+    "        load(R1)\n        load(R2)\n",
+)
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        ('    B2 = NCBlock("B2", fitted=[B3])\n', '.pin("21", DC_24V).unused("22")'),
+        ('    PB1 = Operator("PB1", fitted=[B2])\n', '.pin("21", DC_24V).unused("22")'),
+    ],
+    ids=["on the middle block", "on the host"],
+)
+def test_a_declaration_on_one_device_of_a_stack_uses_the_whole_stack(
+    tmp_path: Path, declared: tuple[str, str]
+) -> None:
+    # No row names PB1, so only the declaration uses the stack. B3 is in use too, so the
+    # build checks its pins rather than report it as unused.
+    line, tail = declared
+    text = UNROWED.replace(line, line.removesuffix("\n") + tail + "\n")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert sorted((f.code, f.message) for f in built.findings) == [
+        ("unconnected-pin", "PB1:33 is unconnected"),
+        ("unconnected-pin", "PB1:34 is unconnected"),
+    ]
+
+
 def test_a_row_names_a_block_inside_a_block_on_the_bottom_of_the_stack(tmp_path: Path) -> None:
     text = CHAIN.replace("wire(PB1.block[2])", "wire(B3.block)")
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(RecordError) as caught:
-        ferrule.record(path)
-    finding = caught.value.finding
-    assert (finding.code, finding.message) == ("unknown-part", "B3 adds its parts to PB1")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "unknown-part", path, line_of(text, "wire(B3.block)"))
+    assert finding.message == "B3 adds its parts to PB1"
     assert finding.hint == "write PB1.block[2]"
 
 
@@ -580,27 +608,197 @@ CHAIN_EARLY = (
 )
 
 
-def test_a_row_names_a_part_on_a_block_before_the_block_is_fitted(tmp_path: Path) -> None:
-    # B2 is the bottom of its stack when the rows record, so the build reports them.
-    path, built = build_text(tmp_path, CHAIN_EARLY, "panel.py")
-    assert [(f.code, f.message, f.hint) for f in built.findings] == [
-        ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
-        ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
-    ]
-    found(built.findings, "unknown-part", path, line_of(CHAIN_EARLY, "wire(B2.block[2])"))
+@pytest.mark.parametrize(
+    "text",
+    [CHAIN_EARLY, CHAIN.replace("wire(PB1.block[2])", "wire(B2.block[2])")],
+    ids=["before", "after"],
+)
+def test_a_row_names_a_part_on_a_block_before_or_after_the_block_is_fitted(
+    tmp_path: Path, text: str
+) -> None:
+    # B2 names B3's part as block[2] in either order, and the build reports the row at its line.
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "unknown-part", path, line_of(text, "wire(B2.block[2])"))
+    assert finding.message == "B2 adds its parts to PB1"
+    assert finding.hint == "write PB1.block[2]"
 
 
-def test_a_row_names_a_part_on_a_block_after_the_block_is_fitted(tmp_path: Path) -> None:
-    text = CHAIN.replace("wire(PB1.block[2])", "wire(B2.block[2])")
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(RecordError) as caught:
-        ferrule.record(path)
-    finding = caught.value.finding
-    assert (finding.code, finding.message) == ("unknown-part", "B2 adds its parts to PB1")
-    # The recorder sees B2.block before the index, so the hint lists the family on B2.
-    assert finding.hint == "write PB1.block[1] or PB1.block[2]"
-    assert finding.where.line == line_of(text, "wire(B2.block[2])")
+def host_after_rows(text: str, hosts: tuple[str, ...]) -> str:
+    """Return *text* with the declaration lines *hosts* moved after the rows, in their order."""
+    for host in hosts:
+        text = text.replace(host, "")
+    return text + "with MAIN:\n" + "".join(hosts)
+
+
+PB1 = '    PB1 = Operator("PB1", fitted=[B2])\n'
+THROUGH_B2 = CHAIN.replace("~PB1.block[1]", "~B2.block[1]").replace(
+    "wire(PB1.block[2])", "wire(B2.block[2])"
+)
+AUX_HOST = MOTOR.format(
+    fitted="AUX1, AUX2", unused='aux[1]", "aux[3]", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3'
+)
+TWO_HOSTS = (
+    '    PB1 = Operator("PB1", fitted=[B1]).unused()\n',
+    '    PB2 = Operator("PB2", fitted=[B1]).unused()\n',
+)
+M1_A1 = (
+    'connect it in a row, or declare M1.pin("A1", point), or M1.unused("A1") if it stays unwired'
+)
+R1_A1 = (
+    'connect it in a row, or declare R1.pin("A1", point), or R1.unused("A1") if it stays unwired'
+)
+# M1's own row is left out, because M1 may come after the rows.
+AUX_ROWS = AUX.replace("        load(M1)\n", "")
+TWIN_HOST = MOTOR.format(fitted="TW1", unused='aux", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
+TWIN = (
+    TYPES + "@dataclass(kw_only=True)\n"
+    "class TwinBlock(Device):\n"
+    "    parts_on_host = True\n"
+    '    first = Contact(no=("53", "54"))\n'
+    '    second = Contact(no=("63", "64"))\n'
+    '    plug = Attach(kind="aux-block", plug=True)\n'
+    "\n\n"
+    "with MAIN:\n"
+    + RELAY.format(n=1)
+    + '    TW1 = TwinBlock("TW1")\n'
+    + TWIN_HOST
+    + 'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        feed(TW1)\n"
+)
+
+# Rows that name a block's part through a device other than the bottom of its stack. Each
+# drawing comes with the lines of its hosts and the findings, sorted, that it has whether the
+# hosts come before the rows or after them.
+NAMED_THROUGH = {
+    "a part through a block": (
+        THROUGH_B2,
+        (PB1,),
+        [
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
+            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
+        ],
+    ),
+    "a family through a block": (
+        THROUGH_B2.replace("wire(B2.block[2])", "wire(B2.block)"),
+        (PB1,),
+        [
+            (
+                "bare-family",
+                "B2.block names 2 parts",
+                "name one of them: PB1.block[1] or PB1.block[2]",
+            ),
+            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
+        ],
+    ),
+    "a part of a lone block": (
+        AUX_ROWS.replace("wire(M1.aux[2]", "wire(AUX1.aux"),
+        (AUX_HOST,),
+        [
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+            ("unknown-part", "AUX1 adds its parts to M1", "write M1.aux[2]"),
+        ],
+    ),
+    # The hints of the recorder name the part on the host too.
+    "a screw of a lone block": (
+        AUX_ROWS.replace('wire(M1.aux[2]("7"))', 'wire(AUX1["53"])'),
+        (AUX_HOST,),
+        [
+            (
+                "bad-item",
+                "a screw, and only power(), ret= and .pin() accept a screw",
+                'write wire(M1.aux[2]), or start a row from the screw with power(AUX1["53"])',
+            ),
+            (
+                "unconnected-pin",
+                "M1:54 is unconnected",
+                'connect it in a row, or declare AUX1.pin("54", point), or AUX1.unused("54") '
+                "if it stays unwired",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+        ],
+    ),
+    "~ on a lone block": (
+        AUX_ROWS.replace('M1.aux[2]("7")', '~AUX1("7")'),
+        (AUX_HOST,),
+        [
+            (
+                "no-nc",
+                "no normally closed side",
+                "write M1.aux[2] for its normally open side, or use a contact with an NC side",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+            ("unknown-part", "AUX1 adds its parts to M1", "write ~M1.aux[2]"),
+        ],
+    ),
+    "a part of a block in the wrong verb": (
+        THROUGH_B2.replace("with wire(B2.block[2]): load(R2)", "load(B2.block[2])"),
+        (PB1,),
+        [
+            ("unconnected-pin", "R2:A1 is unconnected", R1_A1.replace("R1", "R2")),
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
+            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
+            (
+                "wrong-verb",
+                "a Through part, and load() takes only a Load or a Transform",
+                "put it in a wire() header, with wire(PB1.block[2]): ..., or end the row on it "
+                "with feed(PB1.block[2])",
+            ),
+        ],
+    ),
+    "a block with no default part": (
+        TWIN,
+        (TWIN_HOST,),
+        [
+            (
+                "no-default",
+                "TwinBlock has no default part for feed()",
+                "name the part, such as M1.first; its parts are M1.first, M1.second",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+            ("unconnected-pin", "R1:A1 is unconnected", R1_A1),
+        ],
+    ),
+    "a block in two hosts": (
+        TYPES
+        + "with MAIN:\n"
+        + RELAY.format(n=1)
+        + '    B1 = NOBlock("B1")\n'
+        + "".join(TWO_HOSTS)
+        + 'with Sheet("S"):\n'
+        "    with power(DC_24V):\n"
+        "        with wire(B1.block): load(R1)\n",
+        TWO_HOSTS,
+        [
+            (
+                "fitted-twice",
+                "PB1 and PB2 list B1, and a block can have one host only.",
+                "list B1 in one fitted= only",
+            )
+        ],
+    ),
+}
+# The same drawings with every host after the rows, for the tests of order in test_resolve.
+ORDER_CASES = {
+    **{f"fitting, {name}": text for name, (text, _, _) in NAMED_THROUGH.items()},
+    **{
+        f"fitting, {name}, hosts after the rows": host_after_rows(text, hosts)
+        for name, (text, hosts, _) in NAMED_THROUGH.items()
+    },
+}
+
+
+@pytest.mark.parametrize(("text", "hosts", "expected"), NAMED_THROUGH.values(), ids=NAMED_THROUGH)
+def test_a_row_through_a_fitted_block_has_the_same_findings_wherever_its_host_is(
+    tmp_path: Path, text: str, hosts: tuple[str, ...], expected: list[tuple[str, str, str]]
+) -> None:
+    # The last host, the last two, and so on, move after the rows. Each order builds.
+    for count in range(len(hosts) + 1):
+        moved = hosts[len(hosts) - count :]
+        path = tmp_path / "panel.py"
+        path.write_text(host_after_rows(text, moved) if moved else text, encoding="utf-8")
+        built = ferrule.build(ferrule.record(path))
+        assert sorted((f.code, f.message, f.hint) for f in built.findings) == expected, moved
 
 
 BRIDGED = TYPES + (

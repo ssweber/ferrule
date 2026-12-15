@@ -29,8 +29,8 @@ from ferrule.device import (
     Ref,
     RefList,
     ScrewRef,
+    family_hint,
     family_members,
-    family_text,
     is_point,
     to_element,
 )
@@ -605,6 +605,8 @@ def finish(project: RecordedProject) -> None:
             rec.named_on = None
             rec.named_as = {}
             rec.shown_on = None
+    _report_families(project)
+    _name_again(project)
     used = _used_points(project)
     for wire_block in _wires(project):
         if wire_block.body or not any(p.name for p in wire_block.points):
@@ -622,6 +624,16 @@ def finish(project: RecordedProject) -> None:
                 hint=f"start a block from it with power({names}), pin a device to it, or give "
                 "the wire a body",
             )
+
+
+def _name_again(project: RecordedProject) -> None:
+    """Write again each hint that names a part, now that every block has its host."""
+    hints = {id(found): hint for found, hint in project._hints}
+    project.findings = [
+        replace(found, hint=hints[id(found)]()) if id(found) in hints else found
+        for found in project.findings
+    ]
+    project._hints = []
 
 
 # ── helpers ────────────────────────────────────────────────────────────
@@ -1102,18 +1114,29 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
 
 
 def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
-    """Report a family of parts written without an index, such as `M1.aux` for two aux contacts."""
-    keys = family_members(item.device, item.name)
-    # The row names no part, so the family's pins are left to this finding.
+    """Note a family of parts written without an index, such as `M1.aux` for two aux contacts.
+
+    `finish()` reports it. A later declaration can fit the device to a host,
+    and the hint then names the parts as rows write them on that host.
+    """
     rec = item.device._rec
-    for key in keys:
-        owner, part = rec.names.get(key, (rec, key))
+    owners = [rec.names.get(key, (rec, key)) for key in family_members(item.device, item.name)]
+    # The row names no part, so the family's pins are left to the finding.
+    for owner, part in owners:
         project.covered += [(owner, pin) for pin in owner.parts[part].pin_names]
-    project.report(
-        "bare-family",
-        site(at, f"{py_name(item.device.tag)}.{item.name} names {len(keys)} parts"),
-        hint=f"name one of them: {family_text(item.device, item.name)}",
-    )
+    project.named += [owner for owner, _ in owners]
+    project._families.append((item, len(owners), at))
+
+
+def _report_families(project: RecordedProject) -> None:
+    """Report each family that a row wrote without an index, with the names that rows use."""
+    for item, count, at in project._families:
+        project.report(
+            "bare-family",
+            site(at, f"{py_name(item.device.tag)}.{item.name} names {count} parts"),
+            hint=f"name one of them: {family_hint(item.device, item.name)}",
+        )
+    project._families = []
 
 
 _PART_TYPE_FIX = {
@@ -1189,9 +1212,14 @@ _ROLE_CODE = {
 }
 
 
+def _owner(rec: DeviceRec, name: str) -> tuple[DeviceRec, str]:
+    """Return the device and part that *name* names on *rec*, a block's part included."""
+    return rec.names.get(name, (rec, name))
+
+
 def _named_part(rec: DeviceRec, name: str) -> Part:
     """Return the part that *name* names on *rec*, a block's part included."""
-    owner, key = rec.names.get(name, (rec, name))
+    owner, key = _owner(rec, name)
     return owner.parts[key]
 
 
@@ -1202,63 +1230,50 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             _screw_item(project, element, verb)
         return
     rec = element.device
-    text = element.written or element.text
-    name = py_name(rec.tag)
-    if element.via is None and rec.named_on is not None and element.part in rec.named_as:
-        nc = "~" if element.nc else ""
-        project.report(
-            "unknown-part",
-            site(element.where, f"{rec.tag} adds its parts to {rec.named_on.tag}"),
-            hint=f"write {nc}{rec.part_text(element.part)}",
-        )
-        element.reported = True
-        return
     if element.part is None:
-        names = list(rec.names) or list(rec.parts)
-        fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]
-        example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
-        project.report(
+        project.report_named(
             "no-default",
             site(element.where, f"{rec.type} has no default part for {verb}()"),
-            hint=f"name the part, such as {example}; its parts are {', '.join(names)}",
+            hint=lambda: _no_default(rec, verb),
         )
         return
     part = rec.parts[element.part]
-    if element.via is not None:
-        plain = element.via
-    else:
-        plain = part_name(rec.tag, element.part) if not element.bare else name
     if part.role not in ROLES[verb]:
         kind = "core" if isinstance(part, Core) else f"{part.role} part"
-        project.report(
+        text = element.written or element.text
+        project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
-            hint=_ROLE_FIX[part.role].format(x=text),
+            hint=lambda: _ROLE_FIX[part.role].format(
+                x=_plain(element) if _on_block(element) else text
+            ),
         )
     elif isinstance(part, Through):
         if element.nc and not part.contact:
-            project.report(
+            project.report_named(
                 "no-nc",
                 site(element.where, "not a contact, so it has no normally closed side"),
-                hint=f"remove the ~ and write {plain}",
+                hint=lambda: f"remove the ~ and write {_plain(element)}",
             )
         elif element.nc and not part.nc:
-            project.report(
+            project.report_named(
                 "no-nc",
                 site(element.where, "no normally closed side"),
-                hint=f"write {plain} for its normally open side, or use a contact with an NC side",
+                hint=lambda: (
+                    f"write {_plain(element)} for its normally open side, or use a contact with an NC side"
+                ),
             )
         elif not element.nc and not part.poles:
-            project.report(
+            project.report_named(
                 "no-no",
                 site(element.where, "normally closed only"),
-                hint=f"write ~{plain}",
+                hint=lambda: f"write ~{_plain(element)}",
             )
     elif element.nc:
-        project.report(
+        project.report_named(
             "no-nc",
             site(element.where, "~ on a part that is not a contact"),
-            hint=f"remove the ~ and write {verb}({plain})",
+            hint=lambda: f"remove the ~ and write {verb}({_plain(element)})",
         )
     if any(label == "" for label in element.labels):
         project.report(
@@ -1272,21 +1287,57 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
     """Report a screw that a row names outside `power()`, with the part that has the screw."""
     rec = element.device
     pin = element.screw or ""
-    parts = [
-        rec.part_text(name)
-        for name, part in rec.parts.items()
-        if pin in part.pin_names and part.role in ROLES[verb]
-    ]
-    if len(parts) == 1:
-        hint = f"write {verb}({parts[0]}), or start a row from the screw with "
-    else:
-        hint = "name a part of the device, or start a row from the screw with "
     project.covered.append((rec, pin))
-    project.report(
+
+    def hint() -> str:
+        parts = [
+            rec.part_text(name)
+            for name, part in rec.parts.items()
+            if pin in part.pin_names and part.role in ROLES[verb]
+        ]
+        if len(parts) == 1:
+            start = f"write {verb}({parts[0]}), or start a row from the screw with "
+        else:
+            start = "name a part of the device, or start a row from the screw with "
+        return f"{start}power({element.text})"
+
+    project.report_named(
         "bad-item",
         site(element.where, "a screw, and only power(), ret= and .pin() accept a screw"),
-        hint=f"{hint}power({element.text})",
+        hint=hint,
     )
+
+
+def _on_block(element: Element) -> bool:
+    """Say whether the row names *element* on a block, where rows name it on the host."""
+    return (element.via_device or element.device).named_on is not None
+
+
+def _plain(element: Element) -> str:
+    """Return the name of the part that *element* means, as a row writes it."""
+    rec = element.device
+    assert element.part is not None
+    if _on_block(element):
+        return rec.part_text(element.part)
+    if element.via is not None:
+        return element.via
+    return part_name(rec.tag, element.part) if not element.bare else py_name(rec.tag)
+
+
+def _no_default(rec: DeviceRec, verb: Verb) -> str:
+    """Return the hint for a row that names *rec* bare when no part of it is the default."""
+    names = list(rec.names) or list(rec.parts)
+    fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]
+    if rec.named_on is not None:
+        # Rows name the parts of a block on its host.
+        texts = [owner.part_text(key) for owner, key in (_owner(rec, n) for n in names)]
+        example = (
+            texts[names.index(fitting[0])] if fitting else f"{py_name(rec.named_on.tag)}.<part>"
+        )
+        return f"name the part, such as {example}; its parts are {', '.join(texts)}"
+    name = py_name(rec.tag)
+    example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
+    return f"name the part, such as {example}; its parts are {', '.join(names)}"
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:

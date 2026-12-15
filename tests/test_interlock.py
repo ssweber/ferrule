@@ -10,7 +10,7 @@ import itertools
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, found
+from test_build import build_all, build_text, caret_text, found
 from test_fitting import line_of
 
 import ferrule
@@ -135,13 +135,6 @@ ON_A_BLOCK = pair(
     unused2='"poles", "aux"',
     extra='    NC2 = FrontNC("NC2")\n',
 )
-
-
-def build_all(tmp_path: Path, text: str) -> tuple[Path, ferrule.BuiltProject]:
-    """Record and build *text*, keeping the findings that recording makes."""
-    path = tmp_path / "panel.py"
-    path.write_text(text, encoding="utf-8")
-    return path, ferrule.build(ferrule.record(path))
 
 
 # ── the pair and its rule ───────────────────────────────────────────────

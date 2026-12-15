@@ -671,11 +671,11 @@ class _Collector:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         self.out.unresolved.update(self.out.pin(rec, name) for rec, name in project.covered)
-        for rec in project.devices:
-            # Rows name a block's parts on the device below it, so using one uses both.
-            below = rec.named_on
-            if below is not None and (id(rec) in self.out.used or id(below) in self.out.used):
-                self.out.used.update((id(rec), id(below)))
+        self.out.used.update(id(rec) for rec in project.named)
+        # Rows name a block's parts on the bottom of its stack, so using one device of a
+        # stack uses every device of it.
+        used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}
+        self.out.used.update(id(rec) for rec in project.devices if id(rec.named_on or rec) in used)
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
@@ -1077,8 +1077,8 @@ class _Collector:
         """Return the part that *el* names, or None.
 
         Report a part of a block that the row names on any device other than
-        the one at the bottom of the block's stack. The recorder could not see
-        that when the row came before the block's host. Return None for a
+        the one at the bottom of the block's stack. The recorder can't tell,
+        because a declaration after the row can fit the device. Return None for a
         part of a block that the build dropped, so that the row connects
         nothing to it.
         """
@@ -1090,7 +1090,7 @@ class _Collector:
             return None
         used = el.via_device or rec
         on = rec.named_on
-        if not el.reported and on is not None and used is not on and el.part in rec.named_as:
+        if on is not None and used is not on and el.part in rec.named_as:
             self._report(
                 "unknown-part",
                 site(el.where, f"{used.tag} adds its parts to {on.tag}"),

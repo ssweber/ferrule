@@ -93,6 +93,7 @@ from test_fitting import (
 )
 from test_fitting import AUX as BLOCK_AUX
 from test_fitting import BRIDGED as BLOCK_BRIDGED
+from test_fitting import ORDER_CASES as FITTING_CASES
 from test_interlock import (
     CLEAN,
     IN_ERROR,
@@ -446,6 +447,7 @@ ORDERS = {
     "block fitted inside a block": CHAIN,
     "jumper on a block": BLOCK_BRIDGED,
     "row on a block before the block is fitted": CHAIN_EARLY,
+    **FITTING_CASES,
     "coil whose only used contact is on a block": BLOCK_READ,
     "host whose only used contact is on its block": HOST_READ,
     "coil-only host whose block is in no row": BLOCK_UNREAD,
