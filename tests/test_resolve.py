@@ -162,6 +162,10 @@ def reverse(project: RecordedProject) -> RecordedProject:
     project.sheets.reverse()
     for sheet in project.sheets:
         body(sheet.body)
+    project.locations.reverse()
+    project.rails.reverse()
+    project.devices.reverse()
+    project.strips.reverse()
     project.cables.reverse()
     project.pin_decls.reverse()
     project.unused_decls.reverse()
@@ -186,6 +190,10 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
     rng.shuffle(project.sheets)
     for sheet in project.sheets:
         body(sheet.body)
+    rng.shuffle(project.locations)
+    rng.shuffle(project.rails)
+    rng.shuffle(project.devices)
+    rng.shuffle(project.strips)
     rng.shuffle(project.cables)
     rng.shuffle(project.pin_decls)
     rng.shuffle(project.unused_decls)
@@ -235,7 +243,7 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
         "ids": Counter((wire_id(w.id), w.kind, w.point, w.file, w.line) for w in built.wires),
         "bonds": sorted((b.point, b.earth) for b in built.bonds),
         "links": sorted((x.device, x.pins, x.fitted) for x in built.links),
-        "devices": [(d.tag, d.points) for d in built.devices],
+        "devices": sorted((d.tag, d.points) for d in built.devices),
         "spares": sorted(built.spares),
         "findings": Counter((f.code, f.level, f.hint) for f in built.findings),
     }
