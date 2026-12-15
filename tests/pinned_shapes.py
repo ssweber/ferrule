@@ -2234,4 +2234,43 @@ with Sheet("S"):
         with wire(Or(And(TB[1, 2, 3], TB[4, 5, 6]), T1)):
             load(MTR1)
 """,
+    "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    LS1 = LimitSwitch("LS1")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1):
+            with wire(LS1) as Z1:
+                with power(Z1):
+                    load(MTR1)
+""",
+    "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    LS1 = LimitSwitch("LS1")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(T1):
+        with wire(Or(And(T1, CB2), T1)):
+            with wire(LS1) as Z1:
+                with power(Z1):
+                    load(MTR1)
+""",
 }

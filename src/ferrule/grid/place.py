@@ -1128,7 +1128,9 @@ class _Placer:
         """
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
-            if t > 0 and track.kind in ("head", "block"):
+            # A further line of a glyph must stand where its symbol draws the pin. A block gap
+            # above it would slant the line into the pin.
+            if t > 0 and track.kind in ("head", "block") and not self.fixed[t]:
                 self.above[t] += st.block_gap
         if self.upright:
             # A symbol on an upright path has its labels beside it.

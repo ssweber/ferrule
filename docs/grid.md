@@ -73,6 +73,8 @@ A track's kind says only which gap stands before it:
 - `block`: the first line of a block that shares the rails of the block before it.
 - `arrows` and `names`: the arrows and the names that a page cut adds.
 
+A track that holds a further line of a glyph stands one line gap under the track before it, whatever its kind.
+
 Columns come in groups. A group is some lanes and then one column for symbols, and a sheet has as many lanes in a group as its widest row has lines. An upright line runs only in a lane, and a symbol stands only in a symbol column. So an upright line never runs through a symbol.
 
 A column is shared by the whole sheet (decisions #187). Two parts in the same column of two rows stand one over the other, such as C1 and OL1 on sheet 2 of Tumbler. A column that nothing uses takes no width.

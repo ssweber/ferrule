@@ -225,6 +225,7 @@ def sound(found: Placed) -> None:
             assert abs(one.end - two.start) < 1e-6
     for at in found.grid.cells:
         reaches_its_open_sides(found, *at)
+    assert shapes.slanted(found) == [], found.grid.label
     for glyph, sym in zip(found.grid.glyphs, found.glyphs, strict=True):
         if glyph.kind in NAME_KINDS:
             continue
