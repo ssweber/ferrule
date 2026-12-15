@@ -1128,7 +1128,8 @@ class _Placer:
         """
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
-            if t > 0 and track.kind in ("head", "block"):
+            # A track one line gap under the track before stays there, whatever its kind.
+            if t > 0 and track.kind in ("head", "block") and not self.fixed[t]:
                 self.above[t] += st.block_gap
         if self.upright:
             # A symbol on an upright path has its labels beside it.

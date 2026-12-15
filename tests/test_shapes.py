@@ -39,7 +39,7 @@ from stamps import count_faults, leg_faults
 import ferrule
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import draw, package
-from ferrule.grid.place import overlaps
+from ferrule.grid.place import Placed, overlaps, wires
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import boxed
 from ferrule.style import STYLE
@@ -792,6 +792,16 @@ SLOW = [HealthCheck.too_slow, HealthCheck.data_too_large]
 TOO_TALL = ("row-not-drawn", "block-too-tall")
 
 
+def slanted(placed: Placed) -> list[tuple[int, int]]:
+    """Return the track and the column of each cell of *placed* that draws a line that is neither level nor upright.
+
+    A line of a glyph runs from the side of its cell to a pin of its
+    symbol. The line slants when the placement puts the track of the cell
+    off the line of the pin.
+    """
+    return [at for box, _, at in wires(placed) if box.w > 1e-6 and box.h > 1e-6]
+
+
 def check_grid(text: str) -> None:
     """Draw *text* as a package and assert everything that must hold of its pages.
 
@@ -809,7 +819,8 @@ def check_grid(text: str) -> None:
     decisions #190). A span splits only where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
-    ink where the page had room to keep them apart. Each page draws, and
+    ink where the page had room to keep them apart. Each line that a cell
+    draws is level or upright (`slanted`). Each page draws, and
     with no error nothing on it reaches above the frame or into the
     title band. The references, the figures, the arrows of the page cuts
     and the earth marks pass the checks of `tests/page_checks.py`
@@ -846,6 +857,7 @@ def check_grid(text: str) -> None:
         if not rejected:
             assert astray(page.placed) == [], page.label
         assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+        assert slanted(page.placed) == [], page.label
         scene = draw(built, page)
         assert scene.items, page.label
         if clean:
