@@ -563,6 +563,34 @@ def test_a_declaration_on_a_block_inside_a_block_stays_on_it(tmp_path: Path) -> 
     assert {"PB1:33", "PB1:34"} <= set(built.spares)
 
 
+UNROWED = CHAIN.replace(
+    "        with wire(~PB1.block[1]): load(R1)\n        with wire(PB1.block[2]): load(R2)\n",
+    "        load(R1)\n        load(R2)\n",
+)
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        ('    B2 = NCBlock("B2", fitted=[B3])\n', '.pin("21", DC_24V).unused("22")'),
+        ('    PB1 = Operator("PB1", fitted=[B2])\n', '.pin("21", DC_24V).unused("22")'),
+    ],
+    ids=["on the middle block", "on the host"],
+)
+def test_a_declaration_on_one_device_of_a_stack_uses_the_whole_stack(
+    tmp_path: Path, declared: tuple[str, str]
+) -> None:
+    # No row names PB1, so only the declaration uses the stack. B3 is in use too, so the
+    # build checks its pins rather than report it as unused.
+    line, tail = declared
+    text = UNROWED.replace(line, line.removesuffix("\n") + tail + "\n")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert sorted((f.code, f.message) for f in built.findings) == [
+        ("unconnected-pin", "PB1:33 is unconnected"),
+        ("unconnected-pin", "PB1:34 is unconnected"),
+    ]
+
+
 def test_a_row_names_a_block_inside_a_block_on_the_bottom_of_the_stack(tmp_path: Path) -> None:
     text = CHAIN.replace("wire(PB1.block[2])", "wire(B3.block)")
     path, built = build_all(tmp_path, text)

@@ -672,11 +672,10 @@ class _Collector:
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         self.out.unresolved.update(self.out.pin(rec, name) for rec, name in project.covered)
         self.out.used.update(id(rec) for rec in project.named)
-        for rec in project.devices:
-            # Rows name a block's parts on the device below it, so using one uses both.
-            below = rec.named_on
-            if below is not None and (id(rec) in self.out.used or id(below) in self.out.used):
-                self.out.used.update((id(rec), id(below)))
+        # Rows name a block's parts on the bottom of its stack, so using one device of a
+        # stack uses every device of it.
+        used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}
+        self.out.used.update(id(rec) for rec in project.devices if id(rec.named_on or rec) in used)
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
