@@ -5,12 +5,11 @@ from __future__ import annotations
 import math
 
 from ferrule.checks._common import amps_text, joined, rating_at, share_text
-from ferrule.project import name_order
 from ferrule.data import overload_max
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.motors import TABLES, MotorLoad, column, motors, setting
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, py_name
+from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Value, Voltage
 from ferrule.resolve import Model
 

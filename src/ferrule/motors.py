@@ -30,10 +30,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.capacity import Reach, reach
-from ferrule.project import name_order
 from ferrule.data import Source, motor_columns, motor_current
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, py_name
+from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Amps, Unusable, Value, Voltage
 from ferrule.resolve import Model
 from ferrule.volts import data_volts, voltages
