@@ -1,0 +1,63 @@
+name: Nightly
+
+# Run every test marked `hypothesis` each night. The `nightly` profile (tests/conftest.py) draws
+# new random examples on each run. Each failing test opens an
+# issue labelled `nightly`, or comments on the one that is open (devtools/nightly_issues.py).
+# A failure before the tests start, such as the install, opens no issue. GitHub's email about
+# the failed run reports it. GitHub pauses this schedule after 60 days with no commit to the
+# repo.
+on:
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC, the early hours in US time zones.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  hypothesis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+
+    steps:
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@v6
+        with:
+          # Important for versioning plugins:
+          fetch-depth: 0
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+
+      - name: Set up Python (using uv)
+        run: uv python install
+
+      - name: Install all dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run the Hypothesis tests
+        id: tests
+        # A step that times out ends as a failure, so the issue step still runs. A timeout on
+        # the job would cancel it instead.
+        timeout-minutes: 240
+        # The Makefile chooses the tests and the options. Only the profile and the report come
+        # from here.
+        run: make test-hypothesis PYTEST_ARGS="--hypothesis-profile=nightly --junitxml=nightly.xml"
+        env:
+          PYTEST_WORKERS: auto
+
+      - name: Open or update an issue for each failing test
+        if: failure() && steps.tests.conclusion == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create nightly --color 5319e7 --description "Found by the nightly Hypothesis run" --force
+          uv run --no-sync python devtools/nightly_issues.py nightly.xml

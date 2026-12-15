@@ -58,6 +58,18 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   by the `ci` check, which `main` requires.
 - The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
   3.14, and only on Linux.
+- `make test-hypothesis` runs every test marked `hypothesis`. Never pass it a fixed
+  `--hypothesis-seed`. With a fixed seed, every shard of a sharded test draws the same examples.
+  - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
+    page checks) runs it once in its gate, on the grid files: `make test-hypothesis
+    PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py
+    tests/test_shapes.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
+  - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
+    examples. For each failing test it opens an issue labelled `nightly`.
+  - Whoever fixes the failure adds the failing example as a regression case in the fix's
+    branch. The fix's pull request closes the issue.
+  - Once several branches land together, a train may run the grid files once more on the
+    merged branches, as `../pyrung` does.
 - There is no CHANGELOG until the first release. Sam decides when to start one.
 
 ## Models
