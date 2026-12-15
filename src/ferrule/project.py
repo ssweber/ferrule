@@ -497,6 +497,7 @@ class RecordedProject:
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []
         self._families: list[tuple[Any, int, Where]] = []
+        self._hints: list[tuple[Finding, Callable[[], str]]] = []
         self._tried: set[PowerBlock | WireBlock] = set()
         self._locations: list[Location] = []
         self._comment: _Comment | None = None
@@ -521,6 +522,23 @@ class RecordedProject:
     ) -> None:
         """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
+
+    def report_named(
+        self,
+        code: str,
+        *sites: Frame | Where,
+        hint: Callable[[], str],
+        problem: str = "",
+        level: Level = "error",
+    ) -> None:
+        """Add a finding whose hint names a part as rows name it once the file has run.
+
+        A declaration after the row can fit the device to a host, and that
+        changes the name. So `finish()` asks *hint* again.
+        """
+        found = finding(code, *sites, hint=hint(), problem=problem, level=level)
+        self.findings.append(found)
+        self._hints.append((found, hint))
 
     def text(self, value: object, at: Where, *, example: str, token: str = "") -> str | None:
         """Return *value* when it is text, or None when it is None or not text.

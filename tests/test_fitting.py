@@ -616,6 +616,28 @@ TWO_HOSTS = (
 M1_A1 = (
     'connect it in a row, or declare M1.pin("A1", point), or M1.unused("A1") if it stays unwired'
 )
+R1_A1 = (
+    'connect it in a row, or declare R1.pin("A1", point), or R1.unused("A1") if it stays unwired'
+)
+# M1's own row is left out, because M1 may come after the rows.
+AUX_ROWS = AUX.replace("        load(M1)\n", "")
+TWIN_HOST = MOTOR.format(fitted="TW1", unused='aux", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
+TWIN = (
+    TYPES + "@dataclass(kw_only=True)\n"
+    "class TwinBlock(Device):\n"
+    "    parts_on_host = True\n"
+    '    first = Contact(no=("53", "54"))\n'
+    '    second = Contact(no=("63", "64"))\n'
+    '    plug = Attach(kind="aux-block", plug=True)\n'
+    "\n\n"
+    "with MAIN:\n"
+    + RELAY.format(n=1)
+    + '    TW1 = TwinBlock("TW1")\n'
+    + TWIN_HOST
+    + 'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        feed(TW1)\n"
+)
 
 # Rows that name a block's part through a device other than the bottom of its stack. Each
 # drawing comes with the lines of its hosts and the findings, sorted, that it has whether the
@@ -641,13 +663,72 @@ NAMED_THROUGH = {
             ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
         ],
     ),
-    # M1's own row is left out, because M1 may come after the rows.
     "a part of a lone block": (
-        AUX.replace("wire(M1.aux[2]", "wire(AUX1.aux").replace("        load(M1)\n", ""),
+        AUX_ROWS.replace("wire(M1.aux[2]", "wire(AUX1.aux"),
         (AUX_HOST,),
         [
             ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
             ("unknown-part", "AUX1 adds its parts to M1", "write M1.aux[2]"),
+        ],
+    ),
+    # The hints of the recorder name the part on the host too.
+    "a screw of a lone block": (
+        AUX_ROWS.replace('wire(M1.aux[2]("7"))', 'wire(AUX1["53"])'),
+        (AUX_HOST,),
+        [
+            (
+                "bad-item",
+                "a screw, and only power(), ret= and .pin() accept a screw",
+                'write wire(M1.aux[2]), or start a row from the screw with power(AUX1["53"])',
+            ),
+            (
+                "unconnected-pin",
+                "M1:54 is unconnected",
+                'connect it in a row, or declare AUX1.pin("54", point), or AUX1.unused("54") '
+                "if it stays unwired",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+        ],
+    ),
+    "~ on a lone block": (
+        AUX_ROWS.replace('M1.aux[2]("7")', '~AUX1("7")'),
+        (AUX_HOST,),
+        [
+            (
+                "no-nc",
+                "no normally closed side",
+                "write M1.aux[2] for its normally open side, or use a contact with an NC side",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+            ("unknown-part", "AUX1 adds its parts to M1", "write ~M1.aux[2]"),
+        ],
+    ),
+    "a part of a block in the wrong verb": (
+        THROUGH_B2.replace("with wire(B2.block[2]): load(R2)", "load(B2.block[2])"),
+        (PB1,),
+        [
+            ("unconnected-pin", "R2:A1 is unconnected", R1_A1.replace("R1", "R2")),
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
+            ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
+            (
+                "wrong-verb",
+                "a Through part, and load() takes only a Load or a Transform",
+                "put it in a wire() header, with wire(PB1.block[2]): ..., or end the row on it "
+                "with feed(PB1.block[2])",
+            ),
+        ],
+    ),
+    "a block with no default part": (
+        TWIN,
+        (TWIN_HOST,),
+        [
+            (
+                "no-default",
+                "TwinBlock has no default part for feed()",
+                "name the part, such as M1.first; its parts are M1.first, M1.second",
+            ),
+            ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
+            ("unconnected-pin", "R1:A1 is unconnected", R1_A1),
         ],
     ),
     "a block in two hosts": (
