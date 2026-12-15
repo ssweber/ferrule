@@ -1128,7 +1128,8 @@ class _Placer:
         """
         st, grid = self.st, self.grid
         for t, track in enumerate(grid.tracks):
-            # A track one line gap under the track before stays there, whatever its kind.
+            # A further line of a glyph must stand where its symbol draws the pin. A block gap
+            # above it would slant the line into the pin.
             if t > 0 and track.kind in ("head", "block") and not self.fixed[t]:
                 self.above[t] += st.block_gap
         if self.upright:

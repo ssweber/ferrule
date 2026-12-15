@@ -2234,7 +2234,7 @@ with Sheet("S"):
         with wire(Or(And(TB[1, 2, 3], TB[4, 5, 6]), T1)):
             load(MTR1)
 """,
-    "a block in the body of a row of one line beside a three-pole breaker, whose name Z1 moved the breaker's second line off its pin, Hypothesis": """\
+    "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
@@ -2252,7 +2252,7 @@ with Sheet("S"):
                 with power(Z1):
                     load(MTR1)
 """,
-    "a block in the body of a row of one line beside an Or of three-pole branches, whose name Z1 moved a breaker's second line off its pin, Hypothesis": """\
+    "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
