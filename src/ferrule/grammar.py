@@ -29,8 +29,8 @@ from ferrule.device import (
     Ref,
     RefList,
     ScrewRef,
+    family_hint,
     family_members,
-    family_text,
     is_point,
     to_element,
 )
@@ -605,6 +605,7 @@ def finish(project: RecordedProject) -> None:
             rec.named_on = None
             rec.named_as = {}
             rec.shown_on = None
+    _report_families(project)
     used = _used_points(project)
     for wire_block in _wires(project):
         if wire_block.body or not any(p.name for p in wire_block.points):
@@ -1102,18 +1103,29 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
 
 
 def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
-    """Report a family of parts written without an index, such as `M1.aux` for two aux contacts."""
-    keys = family_members(item.device, item.name)
-    # The row names no part, so the family's pins are left to this finding.
+    """Note a family of parts written without an index, such as `M1.aux` for two aux contacts.
+
+    `finish()` reports it. A later declaration can fit the device to a host,
+    and the hint then names the parts as rows write them on that host.
+    """
     rec = item.device._rec
-    for key in keys:
-        owner, part = rec.names.get(key, (rec, key))
+    owners = [rec.names.get(key, (rec, key)) for key in family_members(item.device, item.name)]
+    # The row names no part, so the family's pins are left to the finding.
+    for owner, part in owners:
         project.covered += [(owner, pin) for pin in owner.parts[part].pin_names]
-    project.report(
-        "bare-family",
-        site(at, f"{py_name(item.device.tag)}.{item.name} names {len(keys)} parts"),
-        hint=f"name one of them: {family_text(item.device, item.name)}",
-    )
+    project.named += [owner for owner, _ in owners]
+    project._families.append((item, len(owners), at))
+
+
+def _report_families(project: RecordedProject) -> None:
+    """Report each family that a row wrote without an index, with the names that rows use."""
+    for item, count, at in project._families:
+        project.report(
+            "bare-family",
+            site(at, f"{py_name(item.device.tag)}.{item.name} names {count} parts"),
+            hint=f"name one of them: {family_hint(item.device, item.name)}",
+        )
+    project._families = []
 
 
 _PART_TYPE_FIX = {
@@ -1204,15 +1216,6 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     rec = element.device
     text = element.written or element.text
     name = py_name(rec.tag)
-    if element.via is None and rec.named_on is not None and element.part in rec.named_as:
-        nc = "~" if element.nc else ""
-        project.report(
-            "unknown-part",
-            site(element.where, f"{rec.tag} adds its parts to {rec.named_on.tag}"),
-            hint=f"write {nc}{rec.part_text(element.part)}",
-        )
-        element.reported = True
-        return
     if element.part is None:
         names = list(rec.names) or list(rec.parts)
         fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]

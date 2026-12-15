@@ -94,9 +94,13 @@ class DeviceRec:
     parts and pins. Once it fits, rows name its parts on the device at the
     bottom of its stack, the first device down the stack that is not a block.
     `named_on` is that device, and `named_as` maps each part of the block
-    to its name there. `names` on that device maps each name that rows use,
-    its own parts' included, to the device and part it names. It is empty
-    when no block adds a part. `shown_on` is the device whose tag shows the
+    to its name there. `names` maps each name that a row can write on a
+    device, its own parts' included, to the device and part it names. It is
+    empty when no block adds a part. The device's own declaration and the
+    blocks in its `fitted=` decide it, so a later declaration that fits the
+    device does not change it. Rows use only the names of the device at the
+    bottom of a stack, and the build reports a row that uses the names of a
+    block. `shown_on` is the device whose tag shows the
     block's pins, such as `M1:53`. It is None when a pin of the block shares
     a name or a printed label with a pin already shown under that tag.
     A block in the stack of more than one device has no single device at
@@ -215,8 +219,7 @@ class Element:
     `via` is the name the row gave the part when it differs from the part's
     own: `M1.aux[2]` for the part of a block fitted to M1, or `PB1` for the
     one part that a block adds to PB1. `via_device` is the device whose name
-    the row used, such as M1. `reported` is True when the recorder reported a
-    part of a block that the row names on the block. `screw` is the pin that
+    the row used, such as M1. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and
     `via` is the name with its brackets. `terminal` is the one terminal of a
     bank that the row names, as the wire list prints it, such as `X1:1.1`.
@@ -233,7 +236,6 @@ class Element:
     written: str | None = None
     via: str | None = None
     via_device: DeviceRec | None = None
-    reported: bool = False
     screw: str | None = None
     terminal: str | None = None
 
@@ -467,6 +469,9 @@ class RecordedProject:
     `findings` lists the mistakes found while recording. `covered` lists the
     pins, as (device, pin name), of a part that a row named in a way that a
     finding reports, so the build does not report them as unconnected too.
+    `named` lists the devices whose parts a row names as a family with no
+    index, such as `M1.aux`. The row connects none of them, and the build
+    counts each one as used, so it reports no device as unused for it.
     The attributes that start with an underscore hold recording state and
     mean nothing afterwards.
     """
@@ -487,9 +492,11 @@ class RecordedProject:
         self.points: list[Point] = []
         self.findings: list[Finding] = []
         self.covered: list[tuple[DeviceRec, str]] = []
+        self.named: list[DeviceRec] = []
         self._stack: list[SheetBlock | PowerBlock | WireBlock] = []
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []
+        self._families: list[tuple[Any, int, Where]] = []
         self._tried: set[PowerBlock | WireBlock] = set()
         self._locations: list[Location] = []
         self._comment: _Comment | None = None

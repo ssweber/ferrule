@@ -734,23 +734,6 @@ class Device:
 
     def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
-        # The family on this block includes the parts of the blocks fitted to it.
-        stack = [rec, *(block._rec for block in _blocks(self))]
-        named = [
-            r.part_text(key)
-            for r in stack
-            if r.named_on is rec.named_on
-            for key in r.named_as
-            if _family(key) == name
-        ]
-        if named and rec.named_on is not None:
-            raise UnknownName(
-                "unknown-part",
-                where(),
-                f"{self.tag} adds its parts to {rec.named_on.tag}",
-                f"write {' or '.join(named)}",
-                token=name,
-            )
         if name in self._parts:
             return Ref(self, name)
         if any(key.startswith(name + "[") for key in self._parts):
@@ -1903,6 +1886,10 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
     """Give *host* a name for each part of the blocks in its stack, in the order they fit.
 
     The blocks keep their parts and pins. *host* only gains names for them.
+    A block keeps the names of its own stack too. So a row that names a part
+    on the block means the same part whether it comes before or after this
+    declaration, and the build reports it in both cases.
+
     A part joins the host's family of the same name. A family with one
     member keeps the plain name. A family with more is indexed: the host's
     own parts come first, then each block's parts. A pin is shown under the
@@ -1927,11 +1914,6 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
     ]
     for block in blocks:
         brec = block._rec
-        # A block that named the parts of its own blocks names nothing once it is fitted.
-        brec.names = {}
-        block._parts = dict(brec.parts)
-        block._pins = dict(brec.pins)
-        block._owners = {}
         clashes = {pin.text: printed[pin.text] for pin in brec.pins.values() if pin.text in printed}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
@@ -2063,6 +2045,20 @@ def family_text(device: Device, family: str) -> str:
     if len(members) > 4 and counted_up:
         return f"{members[0]} to {members[-1]}"
     return _or(members)
+
+
+def family_hint(device: Device, family: str) -> str:
+    """Return the parts of *family* as rows name them once the file has run.
+
+    A device that is fitted as a block lends its parts to the device at the
+    bottom of its stack, so the hint names them there: `PB1.block[1] or
+    PB1.block[2]`. Otherwise it is `family_text()`.
+    """
+    rec = device._rec
+    if rec.named_on is None:
+        return family_text(device, family)
+    owners = [rec.names.get(key, (rec, key)) for key in family_members(device, family)]
+    return _or([owner.part_text(key) for owner, key in owners])
 
 
 def _or(items: Sequence[str]) -> str:

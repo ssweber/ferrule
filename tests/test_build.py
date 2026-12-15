@@ -45,6 +45,13 @@ def build_text(tmp_path: Path, text: str, name: str = "tumbler.py") -> tuple[Pat
     return path, ferrule.build(project)
 
 
+def build_all(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
+    """Record and build *text*, keeping the findings that recording makes."""
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return path, ferrule.build(ferrule.record(path))
+
+
 def steady(built: BuiltProject) -> list[str]:
     """Return the message of each finding, sorted. A chained finding shows only its full screw.
 
