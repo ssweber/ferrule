@@ -30,21 +30,27 @@ the wires back on their screws. The steps:
    one pin. A `.pin()` that disagrees with the drawing is left out. When
    only `.pin()`s claim a pin and they disagree, all of them are left out
    and the pin is on no point.
-4. Joins. Pins that a device type joins inside the device are one point
-   once something else connects one of them. When other connections put
-   two of them on different points, the join is left out and the model
-   lists it in `apart`, for a check to report. Source pins that one
-   `Joins` lists, such as the two + screws of a supply, are one source.
-   Every step puts them in one group from the start (`_UnionFind`), so
-   every step sees them as one point. Only the wire list keeps each wire on
-   the screw that its row names. A plus pin and a minus pin are never one
-   source.
+4. Joins. Before any step runs, the resolver closes every tie once:
+   mounting, a device's jumper and a `Joins`. Pins that ties connect,
+   directly or through other pins, make one group, and each group with a
+   `Joins` in it is judged as one pin (decisions #200). So two `Joins` that
+   share a pin act as one `Joins` of all their pins. A group's pins are one
+   point once something else connects one of them. When other connections
+   put them on two points that a row, a `.pin()` or a source places, the
+   group's joins are left out and the model lists it in `apart`, for a
+   check to report. Source pins that `Joins` put in one group, such as the
+   two + screws of a supply, are one source. Every step puts them in one
+   group from the start (`_UnionFind`), so every step sees them as one
+   point. Only the wire list keeps each wire on the screw that its row
+   names. A plus pin and a minus pin are never one source.
 5. Returns. The steps above read no `ret=`, and no `ret=` removes a
-   connection that they kept. The wire that a `ret=` asks for lands only on
-   a Return pin that nothing else places. A `.pin()` that names another
-   point stays, and a conflict reports it. When the `ret=`s name different
-   points, or the pin is tied to another source, no wire lands on the pin,
-   and the model lists it in `ret_apart`. The name that a `ret=` writes on a
+   connection that they kept. Each group of tied pins is judged as one
+   pin. The wire that a `ret=` asks for lands only on a Return pin that
+   nothing else places. A `.pin()` that names another point stays, and a
+   conflict reports it. When the `ret=`s name different points, or the pin
+   is tied to another source, no wire lands on the pin, and the model lists
+   it in `ret_apart`. Two `ret=` that name two pins of one group of step 4
+   name one point. The name that a `ret=` writes on a
    supply output stays on the output's wires, whether or not the `ret=`
    lands.
 6. Points: the groups of nodes that the remaining connections join.
@@ -108,6 +114,8 @@ if TYPE_CHECKING:
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 _DIGITS = "0123456789"
+# The connections that a device makes between its own pins, or between its pins and a host's.
+_TIES = ("mount", "jumper", "join")
 # A finding lists this many paths at most for each contact that feeds the place.
 _PATHS = 4
 
@@ -290,14 +298,17 @@ class ModelLink:
 
 @dataclass(frozen=True, eq=False)
 class Apart:
-    """A group of pins that *device* joins inside, which other connections put on different points.
+    """A group of tied pins with a `Joins`, which other connections put on different points.
 
-    `pins` are the pins of the group that something else connects, in the
-    order that the type lists them.
+    `nodes` are the pins of the group that a row, a `.pin()` or a source
+    puts on a point. They come in order of device tag, and the pins of one
+    device in the order that its type lists them. `inside` is the device
+    when every pin of the group is a pin of that one device, and None when
+    mounting or a jumper to a host ties the group across devices.
     """
 
-    device: DeviceRec
-    pins: tuple[str, ...]
+    inside: DeviceRec | None
+    nodes: tuple[int, ...]
 
 
 @dataclass(frozen=True, eq=False)
@@ -319,16 +330,14 @@ class RetApart:
 
 @dataclass(frozen=True, eq=False)
 class _Group:
-    """The pins *nodes* that *device* joins inside, and those that other connections reach."""
+    """Pins that ties connect, with at least one `Joins` among the ties (`_closed`).
 
-    device: DeviceRec
+    `nodes` are the pins, lowest first. `joins` are the connections of the
+    `Joins` among them.
+    """
+
     nodes: tuple[int, ...]
-    reached: tuple[int, ...]
-
-    @property
-    def pairs(self) -> set[frozenset[int]]:
-        """The pairs of pins that the group's joins connect."""
-        return {frozenset(pair) for pair in zip(self.nodes, self.nodes[1:], strict=False)}
+    joins: tuple[Connection, ...]
 
 
 @dataclass
@@ -558,7 +567,6 @@ class _Resolver:
         self.conflicts: list[Conflict] = []
         self.apart: list[Apart] = []
         self.ret_apart: list[RetApart] = []
-        self.ret_judged: set[int] = set()
         self.meets: list[Meet] = []
         self.paths_meet: list[PathsMeet] = []
         self.shared: set[int] = set()
@@ -570,7 +578,10 @@ class _Resolver:
         self.claims: dict[int, list[Claim]] = {}
         self.tied: dict[int, list[int]] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
-        self.joined = _same_sources(project, collected)
+        self.joined = _same_sources(collected)
+        # Every tie is closed here, once, before any step judges a pin or a ret=.
+        self.closed = self._united([c for c in collected.connections if c.kind in _TIES])
+        self.groups = _closed(collected, self.closed)
 
     def run(self) -> Model:
         col = self.col
@@ -581,9 +592,9 @@ class _Resolver:
         self.claims = self._claims(galvanic)
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
-        standing, waiting = self._joins(standing)
-        standing, settled = self._land(standing)
-        standing = self._finish_joins(standing, waiting, settled)
+        standing, groups = self._joins(standing)
+        standing = self._land(standing, groups)
+        standing = self._stand_joins(standing, groups)
         standing = self._keep_names(standing)
         uf = self._united([c for c in standing if not is_bond(col, c)])
         drawn = self._drawn(standing, uf)
@@ -998,8 +1009,8 @@ class _Resolver:
         """Return the circuits, and the starts that a `Joins` alone would bring to each pin.
 
         The circuits leave out the wires of an `Or` at a terminal. `_terminals` adds them.
-        Starts that a device joins inside are one circuit, unless *rest*
-        puts pins of the group on different points. A start that no
+        Starts in one group of tied pins (`_closed`) are one circuit, unless
+        *rest* puts pins of the group on different points. A start that no
         connection reaches is on no point of its own, so a `Joins` would put
         it on the point of the other pins of its group.
         """
@@ -1008,15 +1019,13 @@ class _Resolver:
         drawn = {n for c in rest for n in (c.a, c.b)}
         reached = {n for c in col.connections if c.kind != "join" for n in (c.a, c.b)}
         inside: dict[int, list[int]] = {}
-        for rec in self.project.devices:
-            for names in rec.joins:
-                nodes = [col.pin(rec, name) for name in names]
-                joined = [n for n in nodes if n in starts]
-                if len({point.find(n) for n in nodes if n in drawn}) < 2:
-                    for n in joined[1:]:
-                        circuit.union(joined[0], n)
-                for pin in nodes:
-                    inside.setdefault(pin, []).extend(n for n in joined if n not in reached)
+        for group in self.groups:
+            joined = [n for n in group.nodes if n in starts]
+            if len({point.find(n) for n in group.nodes if n in drawn}) < 2:
+                for n in joined[1:]:
+                    circuit.union(joined[0], n)
+            for pin in group.nodes:
+                inside.setdefault(pin, []).extend(n for n in joined if n not in reached)
         return circuit, inside
 
     # ── conflicts ───────────────────────────────────────────────────────
@@ -1249,70 +1258,43 @@ class _Resolver:
                 self.conflicts.append(Conflict("linked-apart", node, run.decl, gone, "cut"))
 
     def _joins(self, standing: list[Connection]) -> tuple[list[Connection], list[_Group]]:
-        """Return the connections with the joins that stand, and the groups that wait for `ret=`.
+        """Return the connections without joins, and the groups whose joins are not apart.
 
-        A group's joins stand when the other connections put the pins of the
-        group that they reach on one point. With two points, the pins are on
-        no point together: the group is apart, and a finding reports it. Two
-        kinds of group wait. Either no other connection reaches a pin of the
-        group, or other connections put its pins on several points, and at
-        most one of those points has more than mounting and jumpers on it.
+        Each group of tied pins (`_closed`) is judged once, as one pin. When
+        the other connections put its pins on two firm points or more, the
+        group is apart. Its joins then stand nowhere, and one finding reports
+        it. The joins of every other group stand once something reaches one
+        of its pins (`_stand_joins`). A `ret=` wire can reach one.
         """
-        others = [c for c in standing if c.kind != "join" and not is_bond(self.col, c)]
-        uf = self._united(others)
-        firm = self._firm(others, uf)
+        others = [c for c in standing if c.kind != "join"]
+        points = [c for c in others if not is_bond(self.col, c)]
+        uf = self._united(points)
         # A cable joins a port's pins to no point, so only a connection puts a pin on one.
-        reached = {c.a for c in others} | {c.b for c in others}
-        waiting: list[_Group] = []
-        stands: set[frozenset[int]] = set()
-        for rec in self.project.devices:
-            for names in rec.joins:
-                nodes = tuple(self.col.pin(rec, name) for name in names)
-                group = _Group(rec, nodes, tuple(n for n in nodes if n in reached))
-                points = {uf.find(n) for n in group.reached}
-                if len(points) == 1:
-                    stands |= group.pairs
-                elif len(points & firm) < 2:
-                    waiting.append(group)
-                else:
-                    self._part(group)
-        kept = [c for c in standing if c.kind != "join" or frozenset((c.a, c.b)) in stands]
-        return kept, waiting
+        reached = {n for c in points for n in (c.a, c.b)}
+        firm = self._firm(points, uf)
+        # The pins that a finding names: those that something other than a tie puts on a point.
+        placed = {n for c in points if c.kind not in _TIES for n in (c.a, c.b)}
+        together: list[_Group] = []
+        for group in self.groups:
+            on = [n for n in group.nodes if n in reached and uf.find(n) in firm]
+            if len({uf.find(n) for n in on}) < 2:
+                together.append(group)
+                continue
+            # Ties are closed, so each firm point holds a pin of the group that one of these places.
+            self._part(group, [n for n in on if n in placed or self.nodes[n].source])
+        self.apart.sort(key=lambda apart: [self._pin_key(n) for n in apart.nodes])
+        return others, together
 
-    def _finish_joins(
-        self, standing: list[Connection], waiting: list[_Group], settled: set[int]
-    ) -> list[Connection]:
-        """Return the connections with the joins of the *waiting* groups that stand after `ret=`.
+    def _stand_joins(self, standing: list[Connection], groups: list[_Group]) -> list[Connection]:
+        """Return *standing* with the joins of each group in *groups* that a connection reaches.
 
-        The wires of `ret=` can settle a group, or reach a Source pin of a
-        group that nothing reached before. A group that is not settled is
-        apart when other connections put its pins on several points. When
-        they reach none of its pins, its joins would make a point that
-        nothing uses. When a finding about `ret=` already covers the pins, and
-        at most one of their points is firm, a second finding would mislead.
+        A group that no connection reaches gets no joins, because they would
+        make a point that nothing uses. `_land` lands no `ret=` wire that puts
+        a group on a second firm point, so every group in *groups* stands.
         """
-        others = [c for c in standing if c.kind != "join" and not is_bond(self.col, c)]
-        uf = self._united(others)
-        firm = self._firm(others, uf)
-        reached = {c.a for c in others} | {c.b for c in others}
-        stands: set[frozenset[int]] = set()
-        for group in waiting:
-            on = tuple(n for n in group.nodes if n in reached)
-            points = {uf.find(n) for n in on}
-            if group.nodes[0] in settled or len(points) == 1:
-                stands |= group.pairs
-            elif on and not (group.nodes[0] in self.ret_judged and len(points & firm) < 2):
-                self._part(_Group(group.device, group.nodes, on))
-        device = {id(rec): i for i, rec in enumerate(self.project.devices)}
-        self.apart.sort(key=lambda apart: device[id(apart.device)])
-        have = {id(c) for c in standing}
-        standing += [
-            c
-            for c in self.col.connections
-            if c.kind == "join" and frozenset((c.a, c.b)) in stands and id(c) not in have
-        ]
-        standing.sort(key=lambda c: c.order)
-        return standing
+        reached = {n for c in standing if not is_bond(self.col, c) for n in (c.a, c.b)}
+        joins = [c for group in groups if reached.intersection(group.nodes) for c in group.joins]
+        return sorted([*standing, *joins], key=lambda c: c.order)
 
     def _keep_names(self, standing: list[Connection]) -> list[Connection]:
         """Return the connections with each supply name that a `ret=` writes but does not wire.
@@ -1332,11 +1314,22 @@ class _Resolver:
         standing.sort(key=lambda c: c.order)
         return standing
 
-    def _part(self, group: _Group) -> None:
-        """Note that the pins of *group* are apart, which a finding reports."""
-        pins = tuple(self.nodes[n].pin or "" for n in group.reached)
-        self.apart.append(Apart(group.device, pins))
+    def _part(self, group: _Group, on: list[int]) -> None:
+        """Note that the pins of *group* are apart, which one finding reports.
+
+        *on* are the pins of the group that a row, a `.pin()` or a source puts
+        on a point.
+        """
+        devices = {id(self.nodes[n].device): self.nodes[n].device for n in group.nodes}
+        inside = next(iter(devices.values())) if len(devices) == 1 else None
+        self.apart.append(Apart(inside, tuple(sorted(on, key=self._pin_key))))
         self.unresolved.update(group.nodes)
+
+    def _pin_key(self, node: int) -> tuple[str, int]:
+        """Return the device tag of the pin *node*, and its place in the type's list of pins."""
+        rec, pin = self.nodes[node].device, self.nodes[node].pin
+        assert rec is not None and pin is not None
+        return rec.tag, list(rec.pins).index(pin)
 
     def _united(self, connections: list[Connection]) -> _UnionFind:
         """Return the groups of nodes that *connections* join.
@@ -1408,8 +1401,8 @@ class _Resolver:
 
     # ── ret= ────────────────────────────────────────────────────────────
 
-    def _land(self, base: list[Connection]) -> tuple[list[Connection], set[int]]:
-        """Return *base* with the `ret=` wires that land, and the pins that `ret=` settles.
+    def _land(self, base: list[Connection], groups: list[_Group]) -> list[Connection]:
+        """Return *base* with the `ret=` wires that land.
 
         *base* is final: no `ret=` removes a connection from it. Pins that
         mounting, jumpers or joins tie together are judged as one pin. A wire
@@ -1419,40 +1412,44 @@ class _Resolver:
         wire lands. A wire can therefore join no two points. The order in
         which groups are judged changes nothing.
 
+        *groups* are the groups of tied pins that are not apart. The joins of
+        each one that *base* reaches stand, whatever `ret=` does. The joins of
+        the others stand once a `ret=` wire reaches them. So two `ret=` that
+        name two pins of one such group name one point. A `ret-two-points`
+        or `pin-two-points` finding names that point.
+
         A pin can be a Return and a Source. It is judged as a Return when a
         row lands on it or a `.pin()` puts it on a point, and otherwise as a
         Source.
-
-        Tied pins are settled when every `ret=` on them names one point, and
-        they are on no other point.
         """
         col = self.col
         points = [c for c in base if not is_bond(col, c)]
-        uf = self._united(points)
+        reached = {n for c in points for n in (c.a, c.b)}
+        joins = [c for group in groups if reached.intersection(group.nodes) for c in group.joins]
+        uf = self._united([*points, *joins])
+        same = self._united([*points, *(c for group in groups for c in group.joins)])
         drawn, pinned = self._placings(base)
         # Findings cover these pins before any ret= is judged.
         covered = self.unresolved | {conflict.pin for conflict in self.conflicts}
-        ties = self._united([c for c in col.connections if c.kind in ("mount", "jumper", "join")])
+        ties = self.closed
         asked: dict[int, list[Ret]] = {}
         for ret in col.rets:
             asked.setdefault(ties.find(ret.connection.b), []).append(ret)
-        groups: dict[int, list[int]] = {root: [] for root in asked}
+        tied_pins: dict[int, list[int]] = {root: [] for root in asked}
         for node in self.nodes:
-            if ties.find(node.index) in groups:
-                groups[ties.find(node.index)].append(node.index)
+            if ties.find(node.index) in tied_pins:
+                tied_pins[ties.find(node.index)].append(node.index)
 
         landed: dict[int, Connection] = {}
-        agreed: list[tuple[list[int], int]] = []
-        for root in sorted(groups, key=lambda r: min(self.nodes[n].key for n in groups[r])):
-            tied, rets = groups[root], asked[root]
+        for root in sorted(tied_pins, key=lambda r: min(self.nodes[n].key for n in tied_pins[r])):
+            tied, rets = tied_pins[root], asked[root]
             if covered.intersection(tied):
                 self._cover(tied, rets)
                 continue
-            returns = {ret.connection.b for ret in rets}
             own = [
                 n
                 for n in tied
-                if not self.nodes[n].source or (n in returns and (n in drawn or n in pinned))
+                if not self.nodes[n].source or (self._return(n) and (n in drawn or n in pinned))
             ]
             at = {id(ret): uf.find(self._ret_pin(ret)) for ret in rets}
             placed = {uf.find(n) for n in own if n in drawn or n in pinned}
@@ -1469,30 +1466,23 @@ class _Resolver:
                 targets = {at[id(ret)] for ret in left}
                 source = self._tied_source(tied, own, uf, targets)
                 if source is None and pinned.keys() & set(own):
-                    self._ret_pins(left, own, pinned, uf)
+                    self._ret_pins(left, own, pinned, same)
                     self._cover(tied, rets)
                     continue
-                if source is not None or len(targets) > 1:
-                    self._ret_conflict(left, uf, source)
+                if source is not None or len({same.find(t) for t in targets}) > 1:
+                    self._ret_conflict(left, same, source)
                     self._cover(tied, rets)
                     continue
                 first = min(left, key=self._ret_key)
                 for c in (first.supply, first.connection):
                     if c is not None:
                         landed[id(c)] = c
-            if len(set(at.values())) == 1:
-                agreed.append((tied, self._ret_pin(rets[0])))
+        return base + list(landed.values())
 
-        points += landed.values()
-        uf = self._united(points)
-        firm = self._firm(points, uf)
-        settled = {
-            n
-            for tied, target in agreed
-            if {uf.find(n) for n in tied} & firm <= {uf.find(target)}
-            for n in tied
-        }
-        return base + list(landed.values()), settled
+    def _return(self, node: int) -> bool:
+        """Say whether the pin *node* is a Return pin."""
+        rec, pin = self.nodes[node].device, self.nodes[node].pin
+        return rec is not None and pin is not None and rec.pins[pin].function == "Return"
 
     def _placings(self, base: list[Connection]) -> tuple[set[int], dict[int, list[PinDecl]]]:
         """Return the nodes that rows place, and the other pins that `.pin()`s place.
@@ -1567,7 +1557,6 @@ class _Resolver:
 
     def _cover(self, tied: list[int], rets: list[Ret]) -> None:
         """Mark the *tied* pins and the points of *rets* as covered by a finding."""
-        self.ret_judged.update(tied)
         self.unresolved.update(tied)
         self.unresolved.update(self._ret_pin(ret) for ret in rets)
 
@@ -1890,25 +1879,41 @@ def _reach(start: set[int], links: list[Connection]) -> set[int]:
     return reached
 
 
-def _same_sources(project: RecordedProject, col: Collected) -> dict[int, int]:
-    """Return each Source pin that a `Joins` puts with another, mapped to the first of its group.
+def _same_sources(col: Collected) -> dict[int, int]:
+    """Return each Source pin that `Joins` put with another, mapped to the first of its group.
 
     Such pins are one source, such as the two + screws of a DIN-rail supply.
     The pins of a group are all plus or all minus, so a type that joins a
-    plus pin to a minus pin makes no group of them. Groups that share a pin
-    are one group.
+    plus pin to a minus pin makes no group of them. `Joins` that share a pin
+    make one group, whether or not the shared pin is a Source pin.
     """
+    joins = [c for c in col.connections if c.kind == "join"]
     uf = _UnionFind(len(col.nodes), {})
-    pins: set[int] = set()
-    for rec in project.devices:
-        for names in rec.joins:
-            sources = [n for n in (col.pin(rec, name) for name in names) if col.nodes[n].source]
-            for minus in (False, True):
-                same = [n for n in sources if col.nodes[n].minus == minus]
-                for n in same[1:]:
-                    uf.union(same[0], n)
-                    pins |= {same[0], n}
-    return {n: uf.find(n) for n in sorted(pins)}
+    for c in joins:
+        uf.union(c.a, c.b)
+    groups: dict[tuple[int, bool], set[int]] = {}
+    for n in {n for c in joins for n in (c.a, c.b)}:
+        if col.nodes[n].source:
+            groups.setdefault((uf.find(n), col.nodes[n].minus), set()).add(n)
+    return {n: min(same) for same in groups.values() if len(same) > 1 for n in sorted(same)}
+
+
+def _closed(col: Collected, ties: _UnionFind) -> list[_Group]:
+    """Return each group of pins that *ties* connect, with a `Joins` among its ties.
+
+    *ties* holds every tie of *col*: mounting, a device's jumper and a
+    `Joins`. Pins that ties connect through other pins are in one group too.
+    The groups come in order of their lowest pin.
+    """
+    joins: dict[int, list[Connection]] = {}
+    for c in col.connections:
+        if c.kind == "join":
+            joins.setdefault(ties.find(c.a), []).append(c)
+    nodes: dict[int, list[int]] = {}
+    for n in range(len(col.nodes)):
+        if ties.find(n) in joins:
+            nodes.setdefault(ties.find(n), []).append(n)
+    return [_Group(tuple(nodes[root]), tuple(joins[root])) for root in sorted(joins)]
 
 
 def _inside(c: Connection) -> bool:
