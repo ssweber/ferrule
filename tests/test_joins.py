@@ -327,9 +327,7 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
 
 
 # A jumper ties M to N inside K, between two Joins. .pin()s put A2 and B2 on two rails.
-JUMPERED = typed(
-    'K = Jumpered("K").pin("A2", N1).pin("B2", N2)', NO_RET
-)
+JUMPERED = typed('K = Jumpered("K").pin("A2", N1).pin("B2", N2)', NO_RET)
 
 
 def test_an_apart_group_names_the_pins_that_rows_and_pins_place(tmp_path: Path) -> None:
@@ -350,8 +348,12 @@ def test_not_started_covers_a_pin_that_a_joins_ties_to_the_load_side(tmp_path: P
     _, built = build_text(tmp_path, TAIL, "panel.py")
     assert messages(built) == [("not-started", "No power() starts from D1.")]
     # The hint names 9 too, so that following it leaves no finding.
-    assert built.findings[0].hint.endswith('declare D1.unused("2", "9") if its load side is left open')
-    _, followed = build_text(tmp_path, TAIL.replace('Tail("D1")', 'Tail("D1").unused("2", "9")'), "panel.py")
+    assert built.findings[0].hint.endswith(
+        'declare D1.unused("2", "9") if its load side is left open'
+    )
+    _, followed = build_text(
+        tmp_path, TAIL.replace('Tail("D1")', 'Tail("D1").unused("2", "9")'), "panel.py"
+    )
     assert messages(followed) == []
     _, jumper = build_text(tmp_path, TAIL.replace("Tail(", "TailJumper("), "panel.py")
     assert messages(jumper) == messages(built)
