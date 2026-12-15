@@ -541,7 +541,9 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
                     any(over(page))
                     for page in splice(whole, built, [*prefix, *ends], found.columns)
                     if page.piece[0] == len(prefix)
-                ), f"a page ends after an orphan at track {track}, and the page could run on to {stop}"
+                ), (
+                    f"a page ends after an orphan at track {track}, and the page could run on to {stop}"
+                )
     assert set(warnings) <= split
 
 
