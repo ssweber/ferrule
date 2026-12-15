@@ -313,12 +313,12 @@ def _ports(grid: Grid, node: Node) -> tuple[Port, ...]:
     return (at,) if at is not None else ()
 
 
-def _labels(port_: Port) -> tuple[str | None, ...]:
-    """Return each end of a wire that *port_* is on: its pin and each name that it lists.
+def _labels(port_: Port) -> tuple[str, ...]:
+    """Return the pin of *port_* and each name that it lists.
 
-    The first item is None when the port is on no pin, such as the port of a name.
+    `_holds()` matches the end of a wire against these.
     """
-    return (port_.pin, *port_.names)
+    return port_.names if port_.pin is None else (port_.pin, *port_.names)
 
 
 def _on(port_: Port, end: str) -> bool:
@@ -342,8 +342,9 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
 class _Holding:
     """Finds the nets that hold an end of a wire.
 
-    It runs `_holds()` only on the nets that may hold the end. It finds
-    those nets by the end and by the point of the wire.
+    It runs `_holds()` only on the nets that may hold the end. It looks
+    the nets up by the end, and by the point of the wire for a port with
+    no pin.
     """
 
     def __init__(self, whole: Sequence[Joined], here: set[str]) -> None:
@@ -356,8 +357,7 @@ class _Holding:
         for i, net in enumerate(whole):
             for p in net.ports:
                 for name in _labels(p):
-                    if name is not None:
-                        self.on.setdefault(name, set()).add(i)
+                    self.on.setdefault(name, set()).add(i)
                 if p.pin is None:
                     self.by_point.setdefault(p.point, set()).add(i)
 
@@ -1041,7 +1041,7 @@ class _Reasons:
         # A name stands for both ends of each wire of its point.
         if {p.point for p in ports if p.pin is None} & self.points:
             return True
-        drawn = {name for p in ports for name in _labels(p) if name is not None}
+        drawn = {name for p in ports for name in _labels(p)}
         if any(self.ends.get(start, set()) & drawn for start in drawn):
             return True
         for link in self.links:
