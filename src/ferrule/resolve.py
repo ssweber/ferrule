@@ -1262,9 +1262,9 @@ class _Resolver:
 
         Each group of tied pins (`_closed`) is judged once, as one pin. When
         the other connections put its pins on two firm points or more, the
-        group is apart. Its joins then stand nowhere, and a finding reports
+        group is apart. Its joins then stand nowhere, and one finding reports
         it. The joins of every other group stand once something reaches one
-        of its pins (`_stand_joins`), which a `ret=` wire can do.
+        of its pins (`_stand_joins`). A `ret=` wire can reach one.
         """
         others = [c for c in standing if c.kind != "join"]
         points = [c for c in others if not is_bond(self.col, c)]
@@ -1421,8 +1421,8 @@ class _Resolver:
         *groups* are the groups of tied pins that are not apart. The joins of
         each one that *base* reaches stand, whatever `ret=` does. The joins of
         the others stand once a `ret=` wire reaches them. So two `ret=` that
-        name two pins of one such group name one point, and their names in a
-        finding are the names of that point.
+        name two pins of one such group name one point. A `ret-two-points`
+        or `pin-two-points` finding names that point.
 
         A pin can be a Return and a Source. It is judged as a Return when a
         row lands on it or a `.pin()` puts it on a point, and otherwise as a
