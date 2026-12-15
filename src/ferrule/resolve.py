@@ -301,10 +301,12 @@ class Apart:
     """A group of tied pins with a `Joins`, which other connections put on different points.
 
     `nodes` are the pins of the group that a row, a `.pin()` or a source
-    puts on a point. They come in device order, and the pins of one device
-    in the order that its type lists them in `Joins`. `devices` are the
-    devices that own those pins or a `Joins` of the group, in device order.
-    Mounting or a jumper to the host ties a group across devices.
+    puts on a point. They come in the order of `devices`, and the pins of
+    one device in the order that its type lists them in `Joins`. `devices`
+    are the devices that own those pins or a `Joins` of the group. A host
+    comes before the devices fitted to it, and devices otherwise come in
+    device order. Mounting or a jumper to the host ties a group across
+    devices.
     """
 
     devices: tuple[DeviceRec, ...]
@@ -1280,8 +1282,8 @@ class _Resolver:
             if len({uf.find(n) for n in on}) < 2:
                 together.append(group)
                 continue
-            named = [n for n in on if n in placed or self.nodes[n].source]
-            self._part(group, named if len({uf.find(n) for n in named}) > 1 else on)
+            # Ties are closed, so each firm point holds a pin of the group that one of these places.
+            self._part(group, [n for n in on if n in placed or self.nodes[n].source])
         device = {id(rec): i for i, rec in enumerate(self.project.devices)}
         self.apart.sort(key=lambda apart: [device[id(rec)] for rec in apart.devices])
         return others, together
@@ -1323,7 +1325,14 @@ class _Resolver:
         """
         owners = {id(self.nodes[n].device) for n in on}
         owners |= {id(self.nodes[c.a].device) for c in group.joins}
-        devices = tuple(rec for rec in self.project.devices if id(rec) in owners)
+        found = [rec for rec in self.project.devices if id(rec) in owners]
+
+        def depth(rec: DeviceRec) -> int:
+            hosts = [host for host in rec.hosts if id(host) in owners]
+            return 1 + max(map(depth, hosts)) if hosts else 0
+
+        # A host comes before the devices fitted to it.
+        devices = tuple(sorted(found, key=depth))
         listed: dict[int, int] = {}
         for rec in devices:
             for names in rec.joins:

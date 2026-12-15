@@ -317,11 +317,12 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     assert messages(built) == [
         (
             "linked-apart",
-            "LEDB and K tie LEDB:2i, K:A2 and K:B2 together inside, and they are on N2 and N1.",
+            "K and LEDB, which is fitted to it, tie K:A2, K:B2 and LEDB:2i together, and they are "
+            "on N1 and N2.",
         )
     ]
     (finding,) = built.findings
-    assert finding.hint == "connect LEDB:2i, K:A2 and K:B2 to one point"
+    assert finding.hint == "connect K:A2, K:B2 and LEDB:2i to one point"
     assert point_of(built, "K:A2") == point_of(built, "K:B2") == "N1"
     assert point_of(built, "LEDB:2i") == "N2"
 

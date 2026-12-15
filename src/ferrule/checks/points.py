@@ -15,7 +15,7 @@ from ferrule.checks._common import (
 from ferrule.connect import Connection, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
-from ferrule.project import Element, py_name
+from ferrule.project import DeviceRec, Element, py_name
 from ferrule.resolve import Conflict, Model, ModelPoint
 
 
@@ -467,7 +467,7 @@ def joined_apart(model: Model) -> list[Finding]:
             problem = f"{apart.devices[0].tag} joins {pins} inside"
         else:
             pins = joined([model.text(n) for n in apart.nodes])
-            problem = f"{joined([rec.tag for rec in apart.devices])} tie {pins} together inside"
+            problem = f"{_fitted(apart.devices)} tie {pins} together"
         found.append(
             finding(
                 "linked-apart",
@@ -477,3 +477,13 @@ def joined_apart(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def _fitted(devices: tuple[DeviceRec, ...]) -> str:
+    """Return how a finding names *devices*, which fitting ties together, host first."""
+    host, *rest = devices
+    if not all(any(h is host for h in rec.hosts) for rec in rest):
+        return f"{joined([rec.tag for rec in devices])}, which are fitted together,"
+    if len(rest) == 1:
+        return f"{host.tag} and {rest[0].tag}, which is fitted to it,"
+    return f"{host.tag} and the devices fitted to it, {joined([rec.tag for rec in rest])},"
