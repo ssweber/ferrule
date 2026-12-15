@@ -94,13 +94,12 @@ class DeviceRec:
     parts and pins. Once it fits, rows name its parts on the device at the
     bottom of its stack, the first device down the stack that is not a block.
     `named_on` is that device, and `named_as` maps each part of the block
-    to its name there. `names` maps each name that a row can write on a
-    device, its own parts' included, to the device and part it names. It is
-    empty when no block adds a part. The device's own declaration and the
-    blocks in its `fitted=` decide it, so a later declaration that fits the
-    device does not change it. Rows use only the names of the device at the
-    bottom of a stack, and the build reports a row that uses the names of a
-    block. `shown_on` is the device whose tag shows the
+    to its name there. `names` maps each name of a part on the device, its
+    own parts' included, to the device and part it names. It is empty when
+    no block adds a part. The device's own declaration and the blocks in its
+    `fitted=` decide it, so a later declaration that fits the device does
+    not change it. A row should use the names of the device at the bottom
+    of a stack. The build reports a row that uses the names of a block. `shown_on` is the device whose tag shows the
     block's pins, such as `M1:53`. It is None when a pin of the block shares
     a name or a printed label with a pin already shown under that tag.
     A block in the stack of more than one device has no single device at
