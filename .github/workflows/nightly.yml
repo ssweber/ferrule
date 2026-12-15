@@ -1,10 +1,10 @@
 name: Nightly
 
-# Run every test marked `hypothesis` each night, on examples that no run has tried before: the
-# `nightly` profile (tests/conftest.py) draws new ones each time. Each failing test opens an
+# Run every test marked `hypothesis` each night. The `nightly` profile (tests/conftest.py) draws
+# new random examples on each run. Each failing test opens an
 # issue labelled `nightly`, or comments on the one that is open (devtools/nightly_issues.py).
-# A failure before the tests start, such as the install, opens no issue; GitHub's email about
-# the failed run covers it. GitHub pauses this schedule after 60 days with no commit to the
+# A failure before the tests start, such as the install, opens no issue. GitHub's email about
+# the failed run reports it. GitHub pauses this schedule after 60 days with no commit to the
 # repo.
 on:
   schedule:

@@ -59,7 +59,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
   3.14, and only on Linux.
 - `make test-hypothesis` runs every test marked `hypothesis`. Never pass it a fixed
-  `--hypothesis-seed`: every shard of a sharded test would then draw the same examples.
+  `--hypothesis-seed`. With a fixed seed, every shard of a sharded test draws the same examples.
   - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
     page checks) runs it once in its gate, on the grid files: `make test-hypothesis
     PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py

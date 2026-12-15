@@ -78,7 +78,10 @@ def body(failure: Failure, others: int) -> str:
             "",
         ]
     else:
-        lines += ["Hypothesis printed no `@reproduce_failure` blob; see the output.", ""]
+        lines += [
+            "Hypothesis printed no `@reproduce_failure` line. The output below shows the failure.",
+            "",
+        ]
     lines += [
         "```",
         f'uv run pytest -m hypothesis "{failure.test}"',
@@ -87,7 +90,7 @@ def body(failure: Failure, others: int) -> str:
         f"Run: {run_url()}",
     ]
     if others:
-        lines += ["", f"{others} other failing tests got no issue of their own; see the run."]
+        lines += ["", f"{others} other tests failed and got no issue. The run lists them."]
     lines += ["", "<details><summary>Output</summary>", "", "~~~~", text, "~~~~", "", "</details>"]
     return "\n".join(lines)
 
