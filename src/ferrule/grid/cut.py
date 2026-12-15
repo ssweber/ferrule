@@ -1010,8 +1010,8 @@ class _Tracker:
         line that goes on below it. A page that runs on to a later stop
         can have fewer of those arrows, and the last page of the sheet
         has none. So a page can fit up to a later stop when it does not
-        fit up to *stop*. The stop of a later run beside these tracks in
-        the same run is not tried.
+        fit up to *stop*. The stop of a later piece beside these tracks,
+        inside the run that holds them, is not tried.
         """
         fits = self.pager.fits
         ends = (stop, *outer)
