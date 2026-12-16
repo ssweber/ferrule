@@ -527,6 +527,59 @@ def test_two_rets_on_two_joined_screws_of_two_relays_name_one_point(tmp_path: Pa
     assert len({point_of(built, pin) for pin in pins}) == 1
 
 
+# ── an accessory that reaches nothing past its host ─────────────────────
+
+LEDA = 'LEDA = Led("LEDA").unused("1")\n'
+LEDB = 'LEDB = LedB("LEDB").unused("1")\n'
+ONE_HOST = "with power(P): load(K)"
+# Each LED's pin 1 is unused, so the LED leads nowhere past the host's pin that it is mounted
+# on. No row, .pin() or ret= reaches that pin. Each shape gives the drawing with the LEDs, the
+# drawing without them, and the findings of both.
+REACH_NOTHING = {
+    "one host, one LED": (
+        typed(LEDA + 'K = Host("K", fitted=[LEDA])', ONE_HOST),
+        typed('K = Host("K")', ONE_HOST),
+        [("unconnected-pin", "K:A2 (Return) is unconnected")],
+    ),
+    "two hosts, one LED": (
+        typed(LEDA + 'K = TwoHosts("K", fitted=[LEDA])', NO_RET),
+        typed('K = TwoHosts("K")', NO_RET),
+        [
+            ("unconnected-pin", "K:A2 (Return) is unconnected"),
+            ("unconnected-pin", "K:B2 (Return) is unconnected"),
+        ],
+    ),
+    "two hosts, two LEDs": (
+        typed(LEDA + LEDB + 'K = TwoHosts("K", fitted=[LEDA, LEDB])', NO_RET),
+        typed('K = TwoHosts("K")', NO_RET),
+        [
+            ("unconnected-pin", "K:A2 (Return) is unconnected"),
+            ("unconnected-pin", "K:B2 (Return) is unconnected"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(REACH_NOTHING))
+def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
+    tmp_path: Path, name: str
+) -> None:
+    fitted, bare, expected = REACH_NOTHING[name]
+    _, with_leds = build_text(tmp_path, fitted, "panel.py")
+    _, without = build_text(tmp_path, bare, "panel.py")
+    assert messages(with_leds) == messages(without) == expected
+
+
+# The LED's pin 1 is on N1, so the LED leads from K's A2 to a rail.
+LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K", fitted=[LEDA])', ONE_HOST)
+
+
+def test_an_accessory_that_reaches_a_rail_connects_its_hosts_pin(tmp_path: Path) -> None:
+    _, built = build_text(tmp_path, LED_TO_RAIL, "panel.py")
+    assert messages(built) == []
+    assert point_of(built, "K:A2") == point_of(built, "LEDA:2")
+
+
 ORDER_CASES = {
     **{f"joins, {name}": text for name, (text, _, _) in CHAINS.items()},
     **{f"joins, {name}, one Joins": one_joins(text) for name, (text, _, _) in CHAINS.items()},
@@ -544,4 +597,6 @@ ORDER_CASES = {
     "joins, a Return and Source alone": BOTH_ALONE,
     "joins, two joined screws": SCREWS_PINNED,
     "joins, two joined screws alone": SCREWS_ALONE,
+    **{f"joins, {name}": text for name, (text, _, _) in REACH_NOTHING.items()},
+    "joins, an accessory to a rail": LED_TO_RAIL,
 }

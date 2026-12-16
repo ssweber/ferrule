@@ -57,6 +57,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
 - A block's part is moved by what moves its family on the host, and draws as the host's part (#160). [engine]
 - A mount or a jumper ties pins but does not place them. [engine]
+- A fitted device connects its host's pin only when it leads past the host. It has a Source pin there, or a part of it leads to a pin outside the host that has a wire or needs one. A suppressor or an LED module across a coil doesn't connect the coil. A pole that leads past the host to a spare pin leaves the host's pin spare (#205). [engine]
 - The build closes every tie before it judges any pin or `ret=`. The ties are mounting, a device's jumper and a `Joins`. Pins that ties connect, also through other pins, are judged as one pin. Two `Joins` that share a pin act as one `Joins` (#200). [engine]
 
 ## T6 Points, wires and numbering

@@ -778,14 +778,6 @@ NAMED_THROUGH = {
         ],
     ),
 }
-# The same drawings with every host after the rows, for the tests of order in test_resolve.
-ORDER_CASES = {
-    **{f"fitting, {name}": text for name, (text, _, _) in NAMED_THROUGH.items()},
-    **{
-        f"fitting, {name}, hosts after the rows": host_after_rows(text, hosts)
-        for name, (text, hosts, _) in NAMED_THROUGH.items()
-    },
-}
 
 
 @pytest.mark.parametrize(("text", "hosts", "expected"), NAMED_THROUGH.values(), ids=NAMED_THROUGH)
@@ -1031,8 +1023,21 @@ FIT_TYPES = TYPES.replace(
     "class Socket(Device):\n"
     + "".join(f'    p{n} = Pin("{n}")\n' for n in ("A1", "A2", "11", "12", "14"))
     + '    face = Attach("A1", "A2", "11", "12", "14", kind="socket", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class LedModule(Device):\n"
+    '    led = Load("1", Return("2"))\n'
+    '    across = Attach("1", "2", kind="coil", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Pump(Device):\n"
+    '    windings = Load("U", "V", "W", default=True)\n'
     "\n\nMAIN = Location",
 )
+
+# An overload on a contactor, and a motor. The overload's trip contact guards the coil.
+OVERLOADED = (
+    '    OL1 = Overload("OL1")\n    C1 = Contactor("C1", fitted=[OL1])\n    MTR1 = Pump("MTR1")\n'
+)
+TRIP = "    with power(DC_24V, ret=DC_0V):\n        with wire(~OL1.trip): load(C1)\n"
 
 # Drawings with no mistake: a fitted part carries the current, or a pin is spare.
 GOOD_FITS = {
@@ -1059,6 +1064,14 @@ GOOD_FITS = {
         "    with power(DC_24V, ret=DC_0V): load(K1)\n"
         "    with power(DC_24V):\n        with wire(~K1.contact): load(R1)\n",
     ),
+    "LED module on a coil whose return is wired": (
+        '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1", fitted=[LED1]).unused("poles")\n',
+        "    with power(DC_24V, ret=DC_0V): load(C1)\n",
+    ),
+    "overload, motor wired": (
+        OVERLOADED,
+        TRIP + "    with power(L1, L2, L3):\n        with wire(C1, OL1): load(MTR1)\n",
+    ),
 }
 
 
@@ -1079,6 +1092,74 @@ def test_a_socket_does_not_hide_a_coil_with_no_wire(tmp_path: Path) -> None:
         "K1:A1 is unconnected",
         "K1:A2 (Return) is unconnected",
     ]
+
+
+def fit_text(devices: str, rows: str) -> str:
+    """Return a drawing file with the types of FIT_TYPES, *devices* in Main and *rows* in S."""
+    return f'{FIT_TYPES}with MAIN:\n{devices}with Sheet("S"):\n{rows}'
+
+
+# An LED module across C1's coil. A row reaches A1, and nothing else reaches A2.
+LED_ON_COIL = (
+    '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1", fitted=[LED1]).unused("poles")\n',
+    "    with power(DC_24V): load(C1)\n",
+)
+
+
+def test_an_accessory_across_a_coil_does_not_connect_its_return(tmp_path: Path) -> None:
+    # Both ends of the LED are on C1's own pins, so it reaches no circuit past C1.
+    text = fit_text(*LED_ON_COIL)
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [(f.code, f.where.line, f.message) for f in built.findings] == [
+        ("unconnected-pin", line_of(text, "C1 = "), "C1:A2 (Return) is unconnected")
+    ]
+    devices, rows = LED_ON_COIL
+    bare = devices.replace('    LED1 = LedModule("LED1")\n', "").replace("fitted=[LED1]", "")
+    _, without = build_text(tmp_path, fit_text(bare, rows), "panel.py")
+    assert [(f.code, f.message) for f in without.findings] == [
+        (f.code, f.message) for f in built.findings
+    ]
+
+
+# The row ends at C1's load side, which the overload is mounted on. Nothing is wired past it.
+NOTHING_PAST = TRIP + "    with power(L1, L2, L3):\n        with wire(C1) as (A, B, C): ...\n"
+NO_MOTOR = OVERLOADED.replace('    MTR1 = Pump("MTR1")\n', "")
+
+
+@pytest.mark.parametrize(
+    ("overload", "pins"),
+    [
+        ('Overload("OL1")', ["OL1:2T1", "OL1:4T2", "OL1:6T3"]),
+        ('Overload("OL1").unused("2T1", "4T2", "6T3")', []),
+    ],
+    ids=["outputs open", "outputs unused"],
+)
+def test_an_overload_with_nothing_wired_past_it(
+    tmp_path: Path, overload: str, pins: list[str]
+) -> None:
+    # With its outputs open, the overload leads to pins that need a wire, and the finding is
+    # on them, not on C1. With its outputs unused, each pole leads to a spare pin, so C1's load
+    # side is open on purpose.
+    devices = NO_MOTOR.replace('Overload("OL1")', overload)
+    _, built = build_all(tmp_path, fit_text(devices, NOTHING_PAST))
+    assert sorted((f.code, f.message) for f in built.findings) == [
+        *(("unconnected-pin", f"{pin} is unconnected") for pin in pins),
+        ("unused-point", "nothing uses A, B, C"),
+    ]
+
+
+# Drawings for the tests of order in test_resolve. The rows that name a fitted block are also
+# built with every host after the rows.
+ORDER_CASES = {
+    **{f"fitting, {name}": text for name, (text, _, _) in NAMED_THROUGH.items()},
+    **{
+        f"fitting, {name}, hosts after the rows": host_after_rows(text, hosts)
+        for name, (text, hosts, _) in NAMED_THROUGH.items()
+    },
+    **{f"fitting, {name}": fit_text(*case) for name, case in GOOD_FITS.items()},
+    "fitting, LED module on a coil with no return": fit_text(*LED_ON_COIL),
+    "fitting, overload with nothing past it": fit_text(NO_MOTOR, NOTHING_PAST),
+}
 
 
 @pytest.mark.parametrize(
