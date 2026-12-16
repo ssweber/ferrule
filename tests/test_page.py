@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import page_drawings as pages
 import pytest
@@ -28,10 +29,9 @@ from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtEnd, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import overlaps, place, reworded
-from ferrule.grid.refs import entries, room
+from ferrule.grid.place import Placed, overlaps, place, reworded
 from ferrule.grid.sheet import composed, placed
-from ferrule.ids import NodeId, PinId
+from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
 from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
@@ -457,39 +457,38 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
 @pytest.mark.parametrize("name", sweep(DRAWINGS, {CROSSING, *set(DRAWINGS) - set(SHAPES)}))
 @WAYS
 def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
-    tmp_path: Path, name: str, upright: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, upright: bool
 ) -> None:
     """The cut measures a page with a stand-in for each reference, so no reference may print wider.
 
-    A reference to a pin of a block names each figure that draws the pin.
-    `package()` makes room for every page whose figures draw a pin, when
-    more than one page does. So the stand-ins here count those pages too.
-    The package's own room also keeps the pages that an earlier cut gave
-    such a figure. So its stand-ins are at least as wide as these.
+    The test records the entries that `package()` places each page with.
+    It compares each reference that the page prints with the stand-in at
+    the same index. A reference to a pin of a block lists each figure that
+    draws the pin (decisions #206), so its stand-in needs room for each.
 
     A text of the rows may reach past the border only on a page that an
     error of the package reports.
     """
+    stand_ins: dict[str, tuple[Entry, ...]] = {}
+
+    def recorded(grid: Grid, *args: Any, **kwargs: Any) -> Placed:
+        assert grid.label not in stand_ins, grid.label
+        found = place(grid, *args, **kwargs)
+        stand_ins[grid.label] = found.entries
+        return found
+
+    monkeypatch.setattr(ferrule.grid.page, "place", recorded)
     if name in SHAPES:
         built = ferrule.build(shapes._record(SHAPES[name]))
     else:
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
     found = package(built, STYLE, upright)
-    grids = [composed(built, sheet) for sheet in built.sheets]
-    figured: dict[PinId, set[str]] = {}
-    for page in found.pages:
-        for figure in page.figures:
-            for terminal in figure.terminals:
-                figured.setdefault(PinId(figure.device, terminal.pin), set()).add(page.label)
-    shared = {pin: frozenset(pages) for pin, pages in figured.items() if len(pages) > 1}
-    held = room(built, grids, {page.label for page in found.pages}, STYLE, shared)
     edges = frame.Frame(STYLE)
     inner, foot = edges.inner, edges.title.y
     errors = [f for f in found.findings if f.level == "error"]
     for page in found.pages:
         put = page.placed
-        stand_ins = entries(put.grid, built, held)[0]
-        for entry, stand_in in zip(put.entries, stand_ins, strict=True):
+        for entry, stand_in in zip(put.entries, stand_ins[page.label], strict=True):
             if entry.layer != "references":
                 continue
             wide = fonts.text_width(stand_in.text, "xref", STYLE)

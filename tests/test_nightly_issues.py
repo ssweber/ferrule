@@ -157,3 +157,25 @@ def test_the_body_fits_in_an_issue_with_many_cases_and_a_long_output(nightly) ->
     assert f"- {500 - nightly.IDS} more." in text
     # The output keeps its end, where Hypothesis prints the falsifying example.
     assert text.endswith("x\n~~~~\n\n</details>")
+
+
+def short_body(nightly: ModuleType, cases: list, count: str) -> None:
+    """Check that the body of *cases* is the short one, under the limit, and names the test and the run."""
+    text = nightly.body("tests/test_x.py::test_y", cases, 2)
+    assert len(text) <= nightly.LIMIT
+    assert text == nightly.short("tests/test_x.py::test_y", cases, 2)
+    assert f"failed {count} of `tests/test_x.py::test_y`." in text
+    assert "Run: " in text and "2 other tests failed" in text
+
+
+def test_a_body_with_a_long_reproduce_line_is_the_short_body(nightly) -> None:
+    blob = "@reproduce_failure('6.0', b'" + "A" * 70_000 + "')"
+    output = f"E   AssertionError\n{blob}\n"
+    short_body(nightly, [nightly.Failure("tests/test_x.py::test_y[a]", output)], "1 case")
+
+
+def test_a_body_with_many_long_ids_is_the_short_body(nightly) -> None:
+    cases = [
+        nightly.Failure(f"tests/test_x.py::test_y[{k:04}{'i' * 1000}]", "E") for k in range(150)
+    ]
+    short_body(nightly, cases, "150 cases")

@@ -25,9 +25,14 @@ from pathlib import Path
 LABEL = "nightly"
 # A broken main fails many tests at once. One issue each for the first few is enough.
 MOST = 5
-# GitHub refuses an issue body or a comment over 65536 characters. The body keeps the end of
-# the output, where Hypothesis prints the falsifying example, and cuts the rest.
-LIMIT = 65_536
+# GitHub refuses an issue body or a comment over 65536 characters. No one has checked whether
+# it counts a character that is not ASCII as one, so the body stays well under that limit. The
+# body keeps the end of the output, where Hypothesis prints the falsifying example, and cuts
+# the rest.
+LIMIT = 60_000
+# If the rest of the body leaves less room than this for the output, the issue gets a short
+# body that sends the reader to the run.
+LEAST = 2_000
 # The body lists the ids of this many failing cases of one test, and counts the others.
 IDS = 100
 # GitHub refuses a title over 256 characters. The body holds the full test id.
@@ -140,12 +145,33 @@ def body(function: str, cases: Sequence[Failure], others: int) -> str:
     head = "\n".join(lines) + "\n"
     tail = "\n~~~~\n\n</details>"
     room = LIMIT - len(head) - len(tail)
+    if room < LEAST:
+        return short(function, cases, others)
     if len(first.text) > room:
-        kept = max(0, room - len("…\n"))
-        text = "…\n" + first.text[len(first.text) - kept :]
+        text = "…\n" + first.text[len(first.text) - (room - len("…\n")) :]
     else:
         text = first.text
     return head + text + tail
+
+
+def short(function: str, cases: Sequence[Failure], others: int) -> str:
+    """Return a short text of the issue for test *function*, for when `body()` would be too long.
+
+    It names the test and the run, and counts the failing cases.
+    """
+    name = function if len(function) <= TITLE else function[: TITLE - 1] + "…"
+    count = f"{len(cases)} case" if len(cases) == 1 else f"{len(cases)} cases"
+    lines = [
+        f"The nightly Hypothesis run failed {count} of `{name}`.",
+        "",
+        "The ids of the cases, the `@reproduce_failure` line and the output are too long for an"
+        " issue. The run lists them.",
+        "",
+        f"Run: {run_url()}",
+    ]
+    if others:
+        lines += ["", f"{others} other tests failed and got no issue. The run lists them."]
+    return "\n".join(lines)
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
