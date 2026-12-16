@@ -956,7 +956,7 @@ def _data(items: Iterable[object], key: str) -> list[str]:
 
 def test_a_supply_output_named_like_a_pin_keeps_its_wires_apart_from_the_pins() -> None:
     built = ferrule.build(_record(NAMED_LIKE_A_PIN))
-    assert [f.code for f in built.findings] == ["rail-name"]
+    assert [f.code for f in built.findings] == ["name-colon"]
     to_name = WireId(PinId("PWS1", "+"), SupplyId("R2:A1"))
     to_pin = WireId(PinId("PWS1", "+"), PinId("R2", "A1"), nth=2)
     assert {to_name, to_pin} <= {w.id for w in built.wires}

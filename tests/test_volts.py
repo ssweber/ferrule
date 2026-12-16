@@ -572,7 +572,7 @@ def test_a_rail_name_with_a_colon_is_a_warning_and_the_rail_keeps_it(
     # SV1:2 is the text of a pin of SV1. The rail prints like the pin, but its id is apart.
     devices = 'SV1 = GasValve("SV1", va=12, volts="120vac")'
     built = build(tmp_path, panel(devices, row, rails))
-    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert found.level == "warning"
     assert (found.frames[0].token, found.frames[0].label) == (
         '"SV1:2"',
@@ -583,6 +583,8 @@ def test_a_rail_name_with_a_colon_is_a_warning_and_the_rail_keeps_it(
         "The wire list and the pages print a pin as tag:pin, such as R1:A1"
     )
     assert "SV1:2" in {r.name for r in built.rails}
+    # rail-name is only for a rail name that is not text.
+    assert "rail-name" not in {f.code for f in built.findings}
     ids = [p.id for p in built.points]
     assert len(set(ids)) == len(ids)
 
@@ -647,7 +649,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_pat
     # Two rows use the name, and the finding is reported once, at its declaration.
     sheet = "with power(DC, ret=OV):\n    load(R1)\n    load(R2)\nwith power(DC, ret=OV): ..."
     built = build(tmp_path, panel(devices, sheet, ""))
-    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert found.level == "warning"
     assert (found.frames[0].token, found.frames[0].label) == (
         '"R2:A1"',
@@ -698,7 +700,7 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_warning(
     sheet = "with power(L1, ret=N): load(PS.input)\nwith power(DC, ret=OV): load(R1)"
     text = panel(devices, sheet, SUPPLY_TYPE)
     built = build(tmp_path, text)
-    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert found.level == "warning"
     assert (found.frames[0].token, found.frames[0].label) == (
         '"R1:A2"',
@@ -723,15 +725,15 @@ TWO_DEFAULTS = SUPPLY_TYPE.replace(
 def test_a_bare_supply_name_with_a_colon_is_a_warning_only_where_it_names_an_output(
     tmp_path: Path,
 ) -> None:
-    # In load(), PS means the Transform. Its "W:1" is a wire number, so no rail-name.
+    # In load(), PS means the Transform. Its "W:1" is a wire number, so no name-colon.
     devices = 'PS = Supply("PS")\nR1 = ControlRelay("R1").unused("contact")'
     sheet = 'with power(L1, ret=N): load(PS("W:1"))'
     built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
-    assert "rail-name" not in {f.code for f in built.findings}
+    assert "name-colon" not in {f.code for f in built.findings}
     # In power(), PS means the Source out, and "W:1" names the output.
     sheet = 'with power(L1, ret=N): load(PS.input)\nwith power(PS("W:1"), ret=PS.neg): load(R1)'
     built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
-    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert (found.level, found.frames[0].token) == ("warning", '"W:1"')
     assert found.hint.startswith('write the name without a colon, such as PS("W1"). ')
 

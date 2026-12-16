@@ -1672,7 +1672,7 @@ def test_a_tag_with_a_colon_is_a_warning_and_the_build_keeps_it(
     path.write_text(NAMES.format(**{**GOOD_NAMES, field: f'"{tag}"'}), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     (found,) = built.findings
-    assert (found.code, found.level, found.where.line) == ("rail-name", "warning", line)
+    assert (found.code, found.level, found.where.line) == ("name-colon", "warning", line)
     assert (found.frames[0].token, found.frames[0].label) == (
         f'"{tag}"',
         f"a colon makes '{tag}' read like a pin",

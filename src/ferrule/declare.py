@@ -136,8 +136,9 @@ class Rail:
     findings, and so is a voltage on an earth rail. `_rail_call()` lists
     these findings, and each hint is fixed text. After a finding, the rail
     has no voltage and is not a neutral. It is an earth rail only when
-    `earth=True`. A name that is not a non-empty str, or that has a colon,
-    is a `rail-name` finding (`_declare()`).
+    `earth=True`. A name that is not a non-empty str is a `rail-name`
+    finding, and a name with a colon is a `name-colon` finding
+    (`_declare()`).
     """
 
     def __init__(
@@ -158,7 +159,7 @@ class Rail:
         *role* is "rail", "earth", "line" or "neutral", and picks the fixed
         hint when the name is wrong. A name that is not a non-empty str is a
         `rail-name` error, and the rail gets a stand-in name in angle
-        brackets, such as `<1>`. A name with a colon is a `rail-name`
+        brackets, such as `<1>`. A name with a colon is a `name-colon`
         warning, and the rail keeps the name. Two rails that the file names
         alike in text are a `duplicate-tag` finding. *lines* are the names
         that the file writes for the lines of the neutral's own supply.
@@ -226,9 +227,9 @@ class Rail:
         the neutral too. A load sees a voltage only between rails of one
         supply. A voltage that doesn't fit the supply is a `rating-value`
         finding, and the lines then have no voltage. A supply with no lines
-        is a `rail-supply` finding. A name that is not a non-empty str, or
-        that has a colon, is a `rail-name` finding. A name used twice is a
-        `duplicate-tag` finding.
+        is a `rail-supply` finding. A name that is not a non-empty str is a
+        `rail-name` finding, and a name with a colon is a `name-colon`
+        finding. A name used twice is a `duplicate-tag` finding.
         """
         at = where()
         rails = []

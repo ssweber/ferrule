@@ -471,10 +471,10 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
       - a neutral: `give the neutral a name in quotes, such as neutral="N"`;
       - an earth rail: `give the rail a name in quotes, such as Rail("PE", earth=True)`;
       - any other `Rail()`: `give the rail a name in quotes, such as Rail("L1")`.
-    - A rail name with a colon is a `rail-name` warning, and the rail keeps the name as the file writes it:
+    - A rail name with a colon is a `name-colon` warning, and the rail keeps the name as the file writes it:
 
       ```
-      [rail-name] warning
+      [name-colon] warning
        --> panel.py:5:10
         |
         |  X = Rail("R1:A1")
@@ -485,7 +485,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
 
       The wire list, the lock and the pages print the pin A1 of R1 as `R1:A1`, and they print this rail the same way. The build still tells the two apart, because their ids are of two kinds (#208). The hint gives the example for the kind of rail from the list above.
     - The name of a supply's output with a colon, such as `PWS1.pos("R2:A1")`, is the same warning. The caret points at the name in the call that writes it, and the hint's example is that call without the colon, such as `PWS1.pos("R2A1")`. The build checks the name where a row in `power()`, a `ret=` or a `.pin()` uses the output. There a bare name means the part that the type marks as the default for `power()`. So `PS("W:1")` gets the warning where it means the supply's output. In `load(PS("W:1"))` it means the part that the type marks for `load()`, "W:1" names no output, and the build does not warn. A part that a fitted block adds to its host is checked the same way.
-    - A device, strip or cable tag with a colon, such as `ControlRelay("K:1")`, is the same warning. The hint's example is the call without the colon, such as `ControlRelay("K1")`.
+    - A device, strip or cable tag with a colon, such as `ControlRelay("K:1")`, is the same warning. The end of a wire prints a strip or cable tag as tag:terminal, so it reads like a pin too. The hint's example is the call without the colon, such as `ControlRelay("K1")`.
     - Two rails that the file names alike in text are `duplicate-tag`, also when the name has a colon. Two rails whose names are not text share a stand-in, so two `Rail(1)` are both `<1>`. Each rail stays a point of its own, and `number-two-points` reports the name that the two points share, as it does for two `Rail("L1")`.
     - `Rail.supply()` accepts a DC voltage, such as `"24vdc"`. Each point on a line of the supply shows that voltage. A load between two rails of a DC supply gets no voltage, because the build works out the voltage between AC lines only. For a DC supply in the panel, declare the supply as a device and state its voltage with its options, such as `volts_out="24vdc"`.
   - `Rail("L1")` declares a rail with no voltage, and `Rail("PE", earth=True)` declares the earth rail. The hints on `Rail()` are fixed text, and none is built from the values in the call:
@@ -1031,7 +1031,7 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
   - Figures on each page that uses a figured device (#206).
   - Symbols that declare their own text: what each prints and whether it spans the rows of a span. Each kind of name states whether its references stand beside it.
   - The profile round for compose.
-  - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` splits text at a colon. A colon in a rail name, a supply output's name or a tag is a `rail-name` warning, and the build keeps the name as written.
+  - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` splits text at a colon. A colon in a rail name, a supply output's name or a tag is a `name-colon` warning, and the build keeps the name as written.
 - **Settle the model first.**
   - **The rest of the parts migration.**
     - A broken data file becomes a finding.
@@ -1515,7 +1515,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
 | A voltage or a neutral outside `Rail.supply` | Error | `Rail("L1", volts="480vac")` or `Rail("N", neutral=True)`. A call gets one finding, even with both keywords. The hint is fixed text: `remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")`. A supply with no lines, such as `Rail.supply(neutral="N", volts="120vac")`, is the same error. The code is `rail-supply` (§4) |
 | A rail name that is not text | Error | `Rail(True)`, `Rail("")`, `Rail.supply("L1", 2, volts="480vac")` or `Rail.supply("L1", neutral=True, volts="120vac")`. The hint is fixed for each kind of rail, such as `Rail("L1")`, `Rail("PE", earth=True)` or `neutral="N"`. The code is `rail-name` (§4) |
-| A name with a colon | Warning | `Rail("R1:A1")`, `PWS1.pos("R2:A1")`, `ControlRelay("K:1")`, `Strip("TB:1")` or `Cable("CBL:1", ...)`. The wire list and the pages print a pin as tag:pin, so the name reads like a pin. The build keeps the name. The code is `rail-name` (§4, #208) |
+| A name with a colon | Warning | `Rail("R1:A1")`, `PWS1.pos("R2:A1")`, `ControlRelay("K:1")`, `Strip("TB:1")` or `Cable("CBL:1", ...)`. The wire list and the pages print a pin as tag:pin, so the name reads like a pin. The build keeps the name. The code is `name-colon` (§4, #208) |
 | Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |

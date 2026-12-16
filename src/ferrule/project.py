@@ -70,7 +70,7 @@ def is_supply(rec: DeviceRec) -> bool:
 
 
 def colon_finding(name: str, at: Where, token: str, example: str) -> Finding | None:
-    """Return a `rail-name` warning when *name* has a colon, or None when it has none.
+    """Return a `name-colon` warning when *name* has a colon, or None when it has none.
 
     *name* is the name of a rail or of a supply's output, or a tag. The wire
     list, the lock and the pages print a pin as its tag, a colon and its
@@ -82,7 +82,7 @@ def colon_finding(name: str, at: Where, token: str, example: str) -> Finding | N
     if ":" not in name:
         return None
     return finding(
-        "rail-name",
+        "name-colon",
         site(at, f"a colon makes {shown(name)} read like a pin", token),
         hint=f"write the name without a colon, such as {example}. "
         "The wire list and the pages print a pin as tag:pin, such as R1:A1",
@@ -583,7 +583,7 @@ class RecordedProject:
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def report_colon(self, name: str, at: Where, token: str, example: str) -> None:
-        """Add a `rail-name` warning when *name* has a colon (`colon_finding()`)."""
+        """Add a `name-colon` warning when *name* has a colon (`colon_finding()`)."""
         found = colon_finding(name, at, token, example)
         if found is not None:
             self.findings.append(found)
