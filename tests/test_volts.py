@@ -510,6 +510,140 @@ def test_a_rail_name_that_is_not_text_is_a_finding(
 
 
 @pytest.mark.parametrize(
+    ("rails", "row", "example"),
+    [
+        ('X = Rail("SV1:2")', "with power(X): load(SV1)", 'Rail("L1")'),
+        (
+            'X = Rail("SV1:2", earth=True)\nL1 = Rail("L1")',
+            "with power(L1): load(SV1)",
+            'Rail("PE", earth=True)',
+        ),
+        (
+            'L1, X = Rail.supply("L1", "SV1:2", volts="480vac")',
+            "with power(L1, ret=X): load(SV1)",
+            'Rail.supply("L1", "L2", volts="480vac")',
+        ),
+        (
+            'L1, X = Rail.supply("L1", neutral="SV1:2", volts="120vac")',
+            "with power(L1, ret=X): load(SV1)",
+            'neutral="N"',
+        ),
+    ],
+    ids=["rail", "earth", "line", "neutral"],
+)
+def test_a_rail_name_with_a_colon_is_a_finding(
+    tmp_path: Path, rails: str, row: str, example: str
+) -> None:
+    # SV1:2 is the text of a pin of SV1. A rail named so would share its point's id.
+    devices = 'SV1 = GasValve("SV1", va=12, volts="120vac")'
+    built = build(tmp_path, panel(devices, row, rails))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ('"SV1:2"', "'SV1:2' has a colon")
+    assert found.hint == f"write the name without a colon, such as {example}"
+    assert "<SV1:2>" in {r.name for r in built.rails}
+    ids = [p.id for p in built.points]
+    assert len(set(ids)) == len(ids)
+
+
+# Two relays, each fed by a rail of its own. The file declares both rails A and B with one name.
+TWO_RAILS = (
+    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
+    "with power(A, ret=N): load(R1)\nwith power(B, ret=N): load(R2)",
+)
+
+
+@pytest.mark.parametrize("swap", [False, True], ids=["A first", "B first"])
+@pytest.mark.parametrize(
+    ("name", "shown", "twice"),
+    [("L1", "L1", True), ("X:1", "<X:1>", True), (1, "<1>", False)],
+    ids=["text", "colon", "not text"],
+)
+def test_two_rails_with_one_name_are_two_points_with_two_ids(
+    tmp_path: Path, name: object, shown: str, twice: bool, swap: bool
+) -> None:
+    declared = [f"A = Rail({name!r})", f"B = Rail({name!r})"]
+    rails = "\n".join([*(reversed(declared) if swap else declared), 'N = Rail("N")'])
+    built = build(tmp_path, panel(*TWO_RAILS, rails))
+    # Both rails show the name, or share its stand-in, in either order. Two points have
+    # the name, so neither takes it as its id.
+    assert {p.id: p.name for p in built.points if p.id != "N"} == {
+        "R1:A1": shown,
+        "R2:A1": shown,
+    }
+    codes = {f.code for f in built.findings}
+    assert "number-two-points" in codes
+    # A name that is not text is a rail-name finding only, as it was before decisions #202.
+    assert ("duplicate-tag" in codes) is twice
+
+
+def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
+    devices = (
+        'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+        'DC, OV = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
+        'R1 = ControlRelay("R1").unused("contact")\n'
+        'R2 = ControlRelay("R2").unused("contact")'
+    )
+    # Two rows use the name, and the finding is reported once, at its declaration.
+    sheet = "with power(DC, ret=OV):\n    load(R1)\n    load(R2)\nwith power(DC, ret=OV): ..."
+    built = build(tmp_path, panel(devices, sheet, ""))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ("R2:A1", "'R2:A1' has a colon")
+    assert found.where is not None and found.where.line == 7
+    assert found.hint == 'write the name without a colon, such as PWS1.pos("R2A1")'
+    # No wire is named as if it ran to the pin R2:A1.
+    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R2:A1>"}
+    assert "R2:A1" not in {w.start for w in built.wires}
+
+
+SUPPLY_TYPE = (
+    "from dataclasses import dataclass\n"
+    "from ferrule import Device, Source, Transform\n"
+    'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
+    "@dataclass(kw_only=True)\n"
+    "class Supply(Device):\n"
+    '    input = Transform("L1", "L2")\n'
+    '    out = Source("+", default=True)\n'
+    '    neg = Source("-", minus=True)\n'
+    "@dataclass(kw_only=True)\n"
+    "class Base(Device):\n"
+    '    socket = Attach(kind="supply")\n'
+    "@dataclass(kw_only=True)\n"
+    "class SupplyBlock(Supply):\n"
+    "    parts_on_host = True\n"
+    '    plug = Attach(kind="supply", plug=True)'
+)
+
+
+@pytest.mark.parametrize(
+    ("declared", "output"),
+    [
+        # A bare name means the default part, the Source out.
+        ('PS = Supply("PS")', 'PS("R1:A2")'),
+        # The block's parts and pins are named on the host that it fits, so its + is PS:+.
+        ('BLK = SupplyBlock("BLK")\nPS = Base("PS", fitted=[BLK])', 'PS.out("R1:A2")'),
+    ],
+    ids=["default part", "block part"],
+)
+def test_a_supply_name_with_a_colon_on_any_source_part_is_a_finding(
+    tmp_path: Path, declared: str, output: str
+) -> None:
+    devices = (
+        f'{declared}\nR1 = ControlRelay("R1").unused("contact")\nDC, OV = {output}, PS.neg("0v")'
+    )
+    sheet = "with power(L1, ret=N): load(PS.input)\nwith power(DC, ret=OV): load(R1)"
+    text = panel(devices, sheet, SUPPLY_TYPE)
+    built = build(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ("R1:A2", "'R1:A2' has a colon")
+    assert found.where is not None
+    assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
+    assert found.hint == f"write the name without a colon, such as {output.replace(':', '')}"
+    # The output's point is not named after the coil's pin R1:A2, which is on the 0 V point.
+    assert {p.name for p in built.points if "PS:+" in p.pins} == {"<R1:A2>"}
+    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R1:A2>"}
+
+
+@pytest.mark.parametrize(
     "rails",
     [
         'L1, N = Rail.supply("L1", neutral="L1", volts="120vac")',

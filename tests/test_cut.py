@@ -1172,8 +1172,8 @@ def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> 
     third = found.pages[2]
     down = {_point(third, g): (g.track, g.text, g.page) for g in third.glyphs if g.kind == "onward"}
     last = len(third.tracks) - 1
-    assert down["CB1:1L1"] == (last, "L1", "2.3")
-    assert set(down) == {"CB1:1L1", "CB1:3L2", "CB1:5L3"}
+    assert down["L1"] == (last, "L1", "2.3")
+    assert set(down) == {"L1", "L2", "L3"}
     first = {
         g.text: (g.track, g.page) for g in found.pages[3].glyphs if g.kind == "from" and g.text
     }

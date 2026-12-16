@@ -9,7 +9,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A drawing is a Python file of `with` blocks that reads like the drawing. [dsl]
 - Every pin is connected by a row or a declaration, and the build never guesses one. [engine]
 - Running the file only records, and the build resolves everything from the complete set. [engine]
-- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, and where a finding points (#201). Design §12 lists results that still break this when devices, rails or strips are declared in another order. [engine]
+- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, and where a finding points (#201). The build sorts devices, strips and cables by tag and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and `duplicate-tag` reports them (#202). [engine]
 - Every mistake is to be a finding with its `file:line` and a hint, and only a Python error is to stop a run (#163, not built). Today some mistakes stop the run before the build: an unknown part, pin, screw label, terminal or core, an option value that the type does not allow, a bank name that Python cannot use, a device or strip declared outside a Location block, and a `wire` outside a `power`. The run then prints one finding for the mistake and writes nothing. [engine]
 - No check names a maker's part. [engine]
 - Calculations return facts and Options, and an agent picks (not built). [engine]
@@ -61,6 +61,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 ## T6 Points, wires and numbering
 
 - A wire number belongs to the point, not the wire. [engine]
+- A point's id is its first Source pin. A point with none takes its first rail or supply whose name no other rail or supply has, then its first pin. Pins sort by device tag, then by their place in the device's type. A rail name or a supply output name with a colon is `rail-name`. Two rails with one wrong name share its stand-in, such as `<X:1>` (#202). [engine]
 - Derived numbers count up and never fill a gap. [style]
 - Extra wires on a screw chain device to device. [engine]
 - Once the lock holds a chain, reordering the rows does not change it (#177). [engine]

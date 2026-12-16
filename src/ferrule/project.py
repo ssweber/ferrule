@@ -39,6 +39,17 @@ def part_name(tag: str, part: str) -> str:
     return py_name(tag) + (part if part.startswith("[") else f".{part}")
 
 
+def name_order(text: str) -> tuple[list[int | str], str]:
+    """Return a sort key for a name, with the numbers in it in order: TB:9, TB:10.
+
+    Messages sort names with it, so that they do not follow the declarations.
+    The build sorts devices, rails, strips and cables by it too (decisions #202).
+    """
+    parts = re.split(r"(\d+)", text)
+    # Two names can have equal parts, such as TB:1 and TB:01.
+    return [int(t) if t.isdecimal() else t for t in parts], text
+
+
 def lines_text(names: Sequence[str]) -> str:
     """Return how a row writes the places *names*, one for each line.
 
@@ -49,6 +60,11 @@ def lines_text(names: Sequence[str]) -> str:
     if len(names) > 1 and len(owners) == 1 and None not in owners:
         return f"{names[0].split('[')[0]}[{', '.join(m[2] for m in numbered if m)}]"
     return names[0] if len(names) == 1 else f"({', '.join(names)})"
+
+
+def is_supply(rec: DeviceRec) -> bool:
+    """Say whether *rec* is a supply: a device with a Transform part, whose labelled outputs name rails."""
+    return any(part.role == "Transform" for part in rec.parts.values())
 
 
 @dataclass(frozen=True, eq=False)

@@ -579,6 +579,9 @@ class _Resolver:
         self.tied: dict[int, list[int]] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
         self.joined = _same_sources(collected)
+        # Names that two rails or supplies share, such as two `Rail("L1")` (`_point_id`).
+        named = Counter(n.text for n in self.nodes if n.kind in ("rail", "supply"))
+        self.named_twice = {text for text, count in named.items() if count > 1}
         # Every tie is closed here, once, before any step judges a pin or a ret=.
         self.closed = self._united([c for c in collected.connections if c.kind in _TIES])
         self.groups = _closed(collected, self.closed)
@@ -1771,7 +1774,6 @@ class _Resolver:
             for n in nodes:
                 point_of[n] = index
             wired = root in first_wire
-            pins = [self.nodes[n] for n in nodes if self.nodes[n].kind == "pin"]
             hits = [
                 (key, number)
                 for key, number in self.lock.numbers.items()
@@ -1780,7 +1782,7 @@ class _Resolver:
             points.append(
                 ModelPoint(
                     index=index,
-                    id=(pins[0] if pins else self.nodes[nodes[0]]).text,
+                    id=self._point_id(nodes),
                     nodes=nodes,
                     sources=self._sources(nodes),
                     rails=tuple(n for n in nodes if self.nodes[n].kind in ("rail", "supply")),
@@ -1796,6 +1798,28 @@ class _Resolver:
                 )
             )
         return points, point_of
+
+    def _point_id(self, nodes: tuple[int, ...]) -> str:
+        """Return the id of the point that holds *nodes*, which are sorted by key.
+
+        The id is the first Source pin. A point with none takes its first rail
+        or supply whose name no other rail or supply has, then its first pin,
+        then its first terminal or core, then its first node (decisions
+        #202). Two rails declared with one name are two points, so neither
+        name is an id. A pin's text has a colon. A rail or supply name with a
+        colon is a `rail-name` finding, so that no rail's id equals a pin's.
+        """
+        found = [self.nodes[n] for n in nodes]
+        for wanted in (
+            lambda node: node.kind == "pin" and node.source,
+            lambda node: node.kind in ("rail", "supply") and node.text not in self.named_twice,
+            lambda node: node.kind == "pin",
+            lambda node: node.kind == "terminal",
+        ):
+            for node in found:
+                if wanted(node):
+                    return node.text
+        return found[0].text
 
     def _sources(self, nodes: tuple[int, ...]) -> tuple[int, ...]:
         """Return the rails and Source pins among *nodes*, with one pin for each joined group.

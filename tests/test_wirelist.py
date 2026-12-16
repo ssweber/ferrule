@@ -193,7 +193,7 @@ def test_tumbler_supplied_jumpers(built: BuiltProject) -> None:
 
 def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> None:
     unwired = [p.pins for p in built.points if not p.wired]
-    assert ("OL1:1L1", "C1:2T1") in unwired
+    assert ("C1:2T1", "OL1:1L1") in unwired
     assert all(p.name is None for p in built.points if not p.wired)
     assert [(p.name, p.origin, p.anchor) for p in built.points if p.origin == "derived"] == [
         ("27", "derived", "TS2:2")

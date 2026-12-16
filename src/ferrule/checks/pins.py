@@ -6,11 +6,11 @@ import json
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import connection_at, joined, name_order, what_at
+from ferrule.checks._common import connection_at, joined, what_at
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, Element, py_name
+from ferrule.project import DeviceRec, Element, name_order, py_name
 from ferrule.resolve import Meet, Model, OtherStart
 
 

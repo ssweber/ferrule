@@ -141,10 +141,10 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
     }
     # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7.
     assert after(found) == {
-        (6, "R5-8:11"): "(8-A-1)",
-        (6, "R5-8:12"): "(7-B-1)",
-        (7, "R5-8:12"): "(6-E-6)",
-        (8, "R5-8:11"): "(6-D-6)",
+        (6, "LS3:1"): "(8-A-1)",
+        (6, "AS1:A1"): "(7-B-1)",
+        (7, "AS1:A1"): "(6-E-6)",
+        (8, "LS3:1"): "(6-D-6)",
     }
 
 
