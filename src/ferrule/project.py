@@ -8,6 +8,7 @@ wires: that is the build's job.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -69,22 +70,26 @@ def is_supply(rec: DeviceRec) -> bool:
     return any(part.role == "Transform" for part in rec.parts.values())
 
 
-def colon_finding(name: str, at: Where, token: str, example: str) -> Finding | None:
+def colon_finding(
+    name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+) -> Finding | None:
     """Return a `name-colon` warning when *name* has a colon, or None when it has none.
 
-    *name* is the name of a rail or of a supply's output, or a tag. The wire
-    list, the lock and the pages print a pin as its tag, a colon and its
-    name, such as R1:A1. So a name with a colon reads like a pin there. The
-    build keeps the name as the file writes it (decisions #208). The caret
-    underlines *token* at *at*. *example* is the same call with a name that
-    has no colon.
+    *name* is the name of a rail or of a supply's output, a tag, a pin name
+    or a terminal's marking. The wire list, the lock and the pages print a
+    pin as its tag, a colon and its name, such as R1:A1. So a name with a
+    colon reads like a pin there. The build keeps the name as the file
+    writes it (decisions #208). The caret underlines *token* at *at*.
+    *example* is the same call with a name that has no colon. A pin name and
+    a marking pass their own *label* and *hint*.
     """
     if ":" not in name:
         return None
     return finding(
         "name-colon",
-        site(at, f"a colon makes {shown(name)} read like a pin", token),
-        hint=f"write the name without a colon, such as {example}. "
+        site(at, label or f"a colon makes {shown(name)} read like a pin", token),
+        hint=hint
+        or f"write the name without a colon, such as {example}. "
         "The wire list and the pages print a pin as tag:pin, such as R1:A1",
         level="warning",
     )
@@ -563,6 +568,9 @@ class RecordedProject:
         self._seq = 0
         self._sources: dict[str, str] = {}
         self._with_items: dict[str, Any] = {}
+        # Each pin name with a colon, the place that declares it, and the device when that
+        # place is the device's declaration (`report_colon_pins`).
+        self._colon_pins: list[tuple[Where, str, DeviceRec | None]] = []
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""
@@ -582,11 +590,42 @@ class RecordedProject:
         """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
-    def report_colon(self, name: str, at: Where, token: str, example: str) -> None:
+    def report_colon(
+        self, name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+    ) -> None:
         """Add a `name-colon` warning when *name* has a colon (`colon_finding()`)."""
-        found = colon_finding(name, at, token, example)
+        found = colon_finding(name, at, token, example, label=label, hint=hint)
         if found is not None:
             self.findings.append(found)
+
+    def report_colon_pins(self) -> None:
+        """Add a `name-colon` warning for each pin name with a colon, once for each place that declares it.
+
+        The project calls it once the file has run, when each block has its
+        host. A class body declares the pin for every device of the type, so
+        its warning names no tag. A device's declaration names the tag that
+        the wire list prints, such as the host's tag for a block on a host.
+        """
+        seen: set[tuple[Where, str]] = set()
+        for place, name, rec in self._colon_pins:
+            if (place, name) in seen:
+                continue
+            seen.add((place, name))
+            tag = "<tag>" if rec is None else rec.pin_id(name).tag
+            fixed = name.replace(":", "")
+            first, _, last = name.rpartition(":")
+            each = " on each device of the type" if rec is None else ""
+            self.report_colon(
+                name,
+                place,
+                json.dumps(name, ensure_ascii=False),
+                json.dumps(fixed, ensure_ascii=False),
+                label=f"the lock and the wire list print this pin as {tag}:{name}{each}",
+                hint=f'name the pin without a colon, such as "{fixed}". The lock reads {tag}:{name} '
+                f"as the pin {last} of {tag}:{first}. So the lock holds no number and no chain for "
+                "this pin. The number of its point can change from one build to the next",
+            )
+        self._colon_pins = []
 
     def report_named(
         self,

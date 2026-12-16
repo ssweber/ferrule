@@ -50,7 +50,7 @@ from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
-from ferrule.ids import BankId, NodeId, RailId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -312,8 +312,8 @@ def built_project(model: Model) -> BuiltProject:
         terminals=terminals,
         chains=[
             BuiltChain(
-                model.id(c.hub),
-                tuple(model.id(n) for n in c.path),
+                model.pin_id(c.hub),
+                tuple(model.pin_id(n) for n in c.path),
                 "lock" if c.locked else "stale" if c.hub in stale else "derived",
             )
             for c in model.chains
@@ -427,7 +427,7 @@ def _listed(symbol: str) -> str:
     return symbol if symbol in NAMES else BOX
 
 
-def _gauge(entries: list[tuple[str, str]]) -> str | None:
+def _gauge(entries: list[tuple[PinId, str]]) -> str | None:
     """Return the size that the lock entries of one point set, or None when they set none or differ."""
     sizes = {size for _, size in entries}
     return sizes.pop() if len(sizes) == 1 else None

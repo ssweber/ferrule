@@ -433,6 +433,7 @@ class Places:
     """
 
     tag: str
+    where: Where
     _rec: DeviceRec
     _keys: dict[int | str, str]
     _ref: ClassVar[type[TerminalRef]] = TerminalRef
@@ -483,6 +484,22 @@ class Places:
         if not _is_marking(marking, wrong):
             return None
         return self._add(marking, self._key(marking), wrong, twice)
+
+    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
+        """Add a `name-colon` warning when the marking *mark* of a terminal or a core has a colon."""
+        fixed = mark.replace(":", "")
+        first, _, last = mark.rpartition(":")
+        printed = f"{self.tag}:{mark}"
+        kind = self._ref.kind
+        project.report_colon(
+            mark,
+            self.where,
+            json.dumps(mark, ensure_ascii=False),
+            json.dumps(fixed, ensure_ascii=False),
+            label=f"the lock and the wire list print this {kind} as {printed}",
+            hint=f'mark the {kind} without a colon, such as "{fixed}". {printed} reads like '
+            f"the pin {last} of {self.tag}:{first}",
+        )
 
     def _key(self, marking: int | str) -> str:
         """Return how a row names a place marked *marking*: "GND" after a dot, "[7]" in brackets."""
@@ -670,6 +687,8 @@ class Strip(Places):
         )
         listed = list(items) if isinstance(items, list | tuple) else [items]
         parts: dict[str, Terminal] = {}
+        # A marking that repeats has one warning for its colon.
+        colons: set[str] = set()
         number = 1
         for i, item in enumerate(listed):
             if isinstance(item, Comb):
@@ -710,6 +729,10 @@ class Strip(Places):
                 )
             if not marks and isinstance(item, Terminals):
                 continue
+            for mark in marks:
+                if isinstance(mark, str) and mark not in colons:
+                    colons.add(mark)
+                    self._colon_mark(project, mark)
             counted = type(item.wires) is int and item.wires > 0
             if not counted:
                 wrong(
@@ -1127,6 +1150,8 @@ class Cable(Places):
             )
             return {}
         pins: dict[str, Pin] = {}
+        for core in dict.fromkeys(c for c in cores if isinstance(c, str)):
+            self._colon_mark(project, core)
         for core in cores:
             key = self._mark(core, wrong, "give each core its own marking")
             if key is not None:

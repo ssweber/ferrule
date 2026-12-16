@@ -7,6 +7,7 @@ from typing import assert_never
 from ferrule.checks._common import amps_text, joined, load_level, rating_at, share_text
 from ferrule.data import Source, awg_order, protection_max
 from ferrule.findings import Finding, Level, finding, site
+from ferrule.ids import PinId
 from ferrule.protection import (
     Protection,
     covered_sizes,
@@ -108,8 +109,8 @@ def wire_gauge(model: Model) -> list[Finding]:
                 found.append(
                     finding(
                         "two-gauges",
-                        site(lock.gauge_where(other), token=other),
-                        site(lock.gauge_where(key), token=key),
+                        site(lock.gauge_where(other), token=str(other)),
+                        site(lock.gauge_where(key), token=str(key)),
                         problem=f"The lock sets one point to {other_size} AWG and {size} AWG.",
                         hint=f'keep one entry for the point: delete "{other}" or "{key}"',
                     )
@@ -149,7 +150,7 @@ def _too_thin(
     guard: Protection,
     rating: Value,
     amps: float,
-    key: str,
+    key: PinId,
     gauge: str,
     limit: float,
 ) -> Finding:
@@ -175,7 +176,7 @@ def _too_thin(
         )
     return finding(
         "wire-gauge",
-        site(model.lock.gauge_where(key), f"{gauge} AWG", key),
+        site(model.lock.gauge_where(key), f"{gauge} AWG", str(key)),
         rating_at(rating, f"{guard.text} is rated {amps_text(amps)}"),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}, and NEC 240.4(D) "
         f"allows {amps_text(limit)} at most on {gauge} AWG copper.",
@@ -183,12 +184,12 @@ def _too_thin(
     )
 
 
-def _unchecked(model: Model, guard: Protection, amps: float, key: str, gauge: str) -> Finding:
+def _unchecked(model: Model, guard: Protection, amps: float, key: PinId, gauge: str) -> Finding:
     """Return the note for a locked gauge that NEC 240.4(D) has no limit for, at the entry."""
     sizes = covered_sizes()
     return finding(
         "gauge-unchecked",
-        site(model.lock.gauge_where(key), f"{gauge} AWG", key),
+        site(model.lock.gauge_where(key), f"{gauge} AWG", str(key)),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}. The build checks "
         f"a wire against its protection only from {sizes[0]} AWG to {sizes[-1]} AWG copper, "
         "under NEC 240.4(D), so it did not check this wire.",
@@ -197,7 +198,7 @@ def _unchecked(model: Model, guard: Protection, amps: float, key: str, gauge: st
     )
 
 
-def _thin(model: Model, key: str, gauge: str, least: tuple[str, str, Source]) -> Finding:
+def _thin(model: Model, key: PinId, gauge: str, least: tuple[str, str, Source]) -> Finding:
     """Return the warning for a locked gauge thinner than the thinnest control wire, at the entry.
 
     *least* is the thinnest control wire, as `thinnest()` returns it. The
@@ -218,23 +219,21 @@ def _thin(model: Model, key: str, gauge: str, least: tuple[str, str, Source]) ->
         )
     return finding(
         "thin-gauge",
-        site(model.lock.gauge_where(key), f"{gauge} AWG is thinner than {floor} AWG", key),
+        site(model.lock.gauge_where(key), f"{gauge} AWG is thinner than {floor} AWG", str(key)),
         hint=hint,
         level="warning",
     )
 
 
-def _stale(model: Model, key: str) -> Finding:
+def _stale(model: Model, key: PinId) -> Finding:
     """Return the `lock-stale` warning for a gauge entry whose pin is on no point."""
-    right = None
     if key in model.printed:
-        what = f"nothing is wired to {key}"
+        what, fix = f"nothing is wired to {key}", "correct the pin"
     else:
-        what, right = lock_miss(model.project, key)
-    fix = "correct the pin" if right is None else f'rename the key to "{right}"'
+        what, fix = lock_miss(model.project, key)
     return finding(
         "lock-stale",
-        site(model.lock.gauge_where(key), f"{what}, so the gauge sets no wire", key),
+        site(model.lock.gauge_where(key), f"{what}, so the gauge sets no wire", str(key)),
         hint=f'{fix}, or delete the entry "{key}"',
         level="warning",
     )

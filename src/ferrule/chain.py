@@ -94,6 +94,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ferrule.connect import Node
+    from ferrule.ids import PinId
     from ferrule.resolve import Model, ModelWire
 
 MOVABLE = frozenset({"row", "or", "pin", "ret"})
@@ -192,12 +193,12 @@ def chain(model: Model) -> None:
                 on.setdefault(end, []).append(wire)
     full = sorted((n for n in on if len(on[n]) > screws[n]), key=lambda n: nodes[n].key)
     locked = model.lock.chains
-    stale: dict[str, Stale] = {}
+    stale: dict[PinId, Stale] = {}
     options = {hub: found for hub in full if (found := _options(hub, nodes, on, screws))}
     plans: list[_Plan] = []
     followed: set[int] = set()
     for hub in full:
-        key = nodes[hub].text
+        key = model.pin_id(hub)
         entry = locked.get(key)
         plan = None if hub not in options else _plan(options[hub], on, screws)
         if entry is not None and hub not in options:
@@ -225,7 +226,7 @@ def chain(model: Model) -> None:
         if not all(shared[n] == 1 for n in plan.seen):
             if plan.hub in followed:
                 other = _sharer(plan.hub, {p.hub: p.seen for p in plans})
-                stale[nodes[plan.hub].text] = Stale(
+                stale[model.pin_id(plan.hub)] = Stale(
                     "the chain shares a screw with another chain", other, plan.hub
                 )
             continue
@@ -238,8 +239,8 @@ def chain(model: Model) -> None:
         model.chains.append(Chain(plan.hub, tuple(path), wires[id(first)], plan.hub in followed))
     if moved:
         model.wires = [moved.get(id(wire), wire) for wire in model.wires]
-    hubs = {nodes[n].text for n in full}
-    wired = {nodes[n].text for n in on}
+    hubs = {model.pin_id(n) for n in full}
+    wired = {model.pin_id(n) for n in on}
     for key in sorted(locked.keys() - hubs):
         if key in wired:
             stale[key] = Stale("the screw has room for its wires, so no wire moves")
@@ -341,7 +342,7 @@ def _plan(
 
 def _follow(
     options: _Options,
-    entry: tuple[str, ...],
+    entry: tuple[PinId, ...],
     nodes: list[Node],
     on: dict[int, list[ModelWire]],
     screws: dict[int, float],
@@ -350,7 +351,7 @@ def _follow(
     for start in options.starts:
         rest = list(entry)
         if start != options.hub:
-            if rest[:1] != [nodes[start].text]:
+            if rest[:1] != [nodes[start].id]:
                 continue
             rest = rest[1:]
         links = _match(rest, options.groups, nodes)
@@ -362,11 +363,11 @@ def _follow(
 
 
 def _match(
-    texts: list[str], groups: list[_Group], nodes: list[Node]
+    screws: list[PinId], groups: list[_Group], nodes: list[Node]
 ) -> list[tuple[ModelWire, list[int]]] | None:
-    """Return the links that pass every group in the order that *texts* names their screws.
+    """Return the links that pass every group in the order that *screws* lists them.
 
-    Return None when *texts* is not the walks of one end of each group, one
+    Return None when *screws* is not the walks of one end of each group, one
     after another.
     """
     links: list[tuple[ModelWire, list[int]]] = []
@@ -378,7 +379,7 @@ def _match(
                 (group, wire, walk)
                 for group in left
                 for (wire, _), walk in zip(group.ends, group.walks, strict=True)
-                if [nodes[n].text for n in walk] == texts[at : at + len(walk)]
+                if [nodes[n].id for n in walk] == screws[at : at + len(walk)]
             ),
             None,
         )
@@ -388,7 +389,7 @@ def _match(
         left = [g for g in left if g is not group]
         links.append((wire, walk))
         at += len(walk)
-    return links if at == len(texts) else None
+    return links if at == len(screws) else None
 
 
 def _fits(plan: _Plan, on: dict[int, list[ModelWire]], screws: dict[int, float]) -> bool:

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
-from ferrule.ids import TerminalId
+from ferrule.ids import BankId, NodeId, PinId, StripId, TerminalId
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
@@ -114,19 +114,34 @@ class Picks:
         return [*self.bare.values(), *self.banks.values()]
 
 
+@dataclass(frozen=True)
+class Locked:
+    """A `[terminals]` entry of the lock, read against the drawing.
+
+    `key` is the entry's key as the lock writes it, and `number` is the
+    terminal that it names. `pins` holds each device pin that the key names
+    after its strip. The key names a pin when a run of its words after the
+    strip is the pin's text, and no other end prints that text. A rail named
+    LS1:2 and the pin LS1:2 print alike, so a key with the text LS1:2 names
+    neither of them. A run inside a longer run that an end prints names
+    nothing either: in "Tank LS1:2", the run LS1:2 is part of the pin of the
+    device Tank LS1.
+    """
+
+    key: str
+    number: str
+    pins: frozenset[PinId]
+
+
 def pick(model: Model) -> None:
     """Pick the terminals of *model*, and store them in `model.picks`."""
     strips = [strip for strip in model.project.strips if strip._rec.parts]
-    starts = [f"{s._rec.tag} " for s in strips]
-    starts += [f"{s._rec.tag}:{bank.name} " for s in strips for bank in s._banks]
-    entries: dict[str, dict[str, str]] = {start: {} for start in starts}
-    for key, number in model.lock.terminals.items():
-        # A tag may have a space, so "TB 1" also starts with "TB ".
-        if fits := [start for start in starts if key.startswith(start)]:
-            entries[max(fits, key=len)][key] = number
+    ons: list[StripId | BankId] = [StripId(s._rec.tag) for s in strips]
+    ons += [BankId(s._rec.tag, bank.name) for s in strips for bank in s._banks]
+    entries = _read(model, ons)
     used: set[str] = set()
     for strip in strips:
-        used |= _separate(model, strip, entries[f"{strip._rec.tag} "])
+        used |= _separate(model, strip, entries[StripId(strip._rec.tag)])
     # A wire between a bank and a bare strip is keyed by the number that the strip got.
     for strip in strips:
         spares = {terminal for _, terminal in strip._spares if terminal is not None}
@@ -134,7 +149,41 @@ def pick(model: Model) -> None:
     model.picks.stale = [key for key in model.lock.terminals if key not in used]
 
 
-def _separate(model: Model, strip: Strip, entries: dict[str, str]) -> set[str]:
+def _read(model: Model, ons: list[StripId | BankId]) -> dict[StripId | BankId, dict[str, Locked]]:
+    """Read each `[terminals]` entry of the lock, by the strip or the bank in *ons* that it starts with.
+
+    This is the one place that parses the text of a `[terminals]` key. A key
+    starts with a strip's tag or a bank, such as TB2:P, and a space. A tag
+    may have a space, so "TB 1" also starts with "TB ". When several starts
+    fit, the entry goes to the longest. An entry that starts with no strip
+    or bank in *ons* is left out, and the build reports it as stale.
+    """
+    starts = {f"{on} ": on for on in ons}
+    printed: dict[str, set[NodeId]] = {}
+    for node in model.collected.nodes:
+        printed.setdefault(node.text, set()).add(node.id)
+    entries: dict[StripId | BankId, dict[str, Locked]] = {on: {} for on in ons}
+    for key, number in model.lock.terminals.items():
+        fits = [start for start in starts if key.startswith(start)]
+        if not fits:
+            continue
+        start = max(fits, key=len)
+        # An end's text may have a space too, so each run of words may be one end.
+        words = key[len(start) :].split(" ")
+        size = len(words)
+        spans = [(i, j) for i in range(size) for j in range(i + 1, size + 1)]
+        ends = {(i, j) for i, j in spans if " ".join(words[i:j]) in printed}
+        # A run inside a longer run that an end prints is part of that end's text.
+        outer = [(i, j) for i, j in ends if not any(a <= i and j <= b for a, b in ends - {(i, j)})]
+        named = [
+            next(iter(ids)) for i, j in outer if len(ids := printed[" ".join(words[i:j])]) == 1
+        ]
+        pins = frozenset(id_ for id_ in named if isinstance(id_, PinId))
+        entries[starts[start]][key] = Locked(key, number, pins)
+    return entries
+
+
+def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str]:
     """Pick a terminal for each bare *strip* in the rows, and return the *entries* they match."""
     col, picks, rec = model.collected, model.picks, strip._rec
     bare = [n for n, el in col.bare.items() if el.device is rec]
@@ -160,7 +209,7 @@ def _separate(model: Model, strip: Strip, entries: dict[str, str]) -> set[str]:
     spares = {str(marks[part]) for part, terminal in strip._spares if terminal is None}
     taken: set[str] = set()
     for node, key in match.items():
-        number = entries[key]
+        number = entries[key].number
         if number in spares:
             picks.marked[key] = f"{rec.tag}:{number}"
             continue
@@ -171,7 +220,8 @@ def _separate(model: Model, strip: Strip, entries: dict[str, str]) -> set[str]:
         picks.bare[node] = Pick(rec, unnamed[number], key, new=False)
         if key != keys[node]:
             picks.rewired.append((key, keys[node]))
-    free = [mark for text, mark in unnamed.items() if text not in entries.values()]
+    locked = {entry.number for entry in entries.values()}
+    free = [mark for text, mark in unnamed.items() if text not in locked]
     short = []
     for node, key in keys.items():
         if node in match:
@@ -187,25 +237,26 @@ def _separate(model: Model, strip: Strip, entries: dict[str, str]) -> set[str]:
 
 def _match(
     model: Model,
-    entries: dict[str, str],
+    entries: dict[str, Locked],
     ends: dict[int, tuple[int, ...]],
     keys: dict[int, str],
 ) -> dict[int, str]:
     """Return the lock entry of each bare strip that has one.
 
     An entry with the strip's key goes first. After that, an entry and a strip
-    match when they have a device pin in common, and neither has one in common
-    with another entry or strip that is still left.
+    match when the entry names a device pin that the strip is wired to
+    (`Locked.pins`), and neither has such a pin in common with another entry
+    or strip that is still left.
     """
     match = {node: key for node, key in keys.items() if key in entries}
     nodes = model.collected.nodes
     pairs = [
         (node, key)
         for node, wired in ends.items()
-        for key in entries
+        for key, entry in entries.items()
         if node not in match
         and key not in keys.values()
-        and any(nodes[n].kind == "pin" and f" {nodes[n].text} " in f"{key} " for n in wired)
+        and any(nodes[n].id in entry.pins for n in wired)
     ]
     of_node = Counter(node for node, _ in pairs)
     of_key = Counter(key for _, key in pairs)
@@ -228,7 +279,7 @@ def _banks(
     rec: DeviceRec,
     listed: list[BankRec],
     combs: list[tuple[str, str]],
-    entries: dict[str, dict[str, str]],
+    entries: dict[StripId | BankId, dict[str, Locked]],
     spares: set[TerminalId],
 ) -> set[str]:
     """Pick a terminal for each wire on a bank of *rec*, and return the lock entries they match.
@@ -309,8 +360,11 @@ def _banks(
     for place, mark in enumerate(marks):
         if TerminalId(rec.tag, str(mark)) in spares:
             room[place] = min(room[place], 0)
-    locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
-    for key, text in locked:
+    locked = [
+        entry for bank in spots for entry in entries[BankId(rec.tag, of_node[bank].name)].values()
+    ]
+    for entry in locked:
+        key, text = entry.key, entry.number
         if key in picks.named:
             continue
         wire, bank, allowed = lands.get(key, (None, 0, tuple(room)))

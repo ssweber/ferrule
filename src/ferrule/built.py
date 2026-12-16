@@ -253,8 +253,8 @@ class BuiltChain:
       `lock-chain` warning says why.
     """
 
-    screw: NodeId
-    path: tuple[NodeId, ...]
+    screw: PinId
+    path: tuple[PinId, ...]
     origin: Literal["lock", "derived", "stale"]
 
 

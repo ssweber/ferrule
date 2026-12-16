@@ -614,8 +614,9 @@ class Device:
             if f.name not in _BASE_FIELDS and f.name not in cls.takes and f.name not in hosts
         }
         _check_literals(self, options, at)
+        defs = self.define()
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
-            cls, self.define(), tuple(self.terminals)
+            cls, defs, tuple(self.terminals)
         )
         # A limit that a part class states for another part number does not hold here.
         groups = {
@@ -681,6 +682,7 @@ class Device:
             ),
         )
         self._rec = rec
+        _colon_pins(project, cls, defs, rec, at)
         for key, colour in (self.leads or {}).items():
             if not isinstance(key, str):
                 # A key that is not text names no pin, so the colour is left out.
@@ -1604,6 +1606,52 @@ def _check_moves(cls: type[Device]) -> None:
                     f"{cls.__name__}.moves: {other!r} and {mover!r} both move {part!r}. "
                     "List each part under the one part that moves it."
                 )
+
+
+def _colon_pins(
+    project: RecordedProject,
+    cls: type[Device],
+    defs: Mapping[str, Decl],
+    rec: DeviceRec,
+    at: Where,
+) -> None:
+    """Note each pin name of *rec* that has a colon, with the place that declares it.
+
+    The place is the class body that declares the pin. When no class body
+    declares it, such as a pin that `define()` makes in place of a class
+    part, the place is *at*, the device's declaration. The project reports
+    the warnings once the file has run (`RecordedProject.report_colon_pins`).
+    """
+    for name in rec.pins:
+        if ":" in name:
+            declared = _pin_declared_at(cls, defs, name)
+            project._colon_pins.append((declared or at, name, None if declared else rec))
+
+
+def _pin_declared_at(cls: type[Device], defs: Mapping[str, Decl], pin: str) -> Where | None:
+    """Return where a class body of *cls* declares *pin*, or None when no class body does.
+
+    The pin is declared in the first part or pin of *defs* that names it, or
+    else in the class's `terminals`. A class body declares a part or a pin
+    when it assigns that very object. A part that `define()` makes in place
+    of a class part has the class part's name, but no class body declares it.
+    """
+    items: list[tuple[str, object]] = [
+        (name, item)
+        for name, item in defs.items()
+        if (isinstance(item, Part) and any(p.name == pin for p in item.pins))
+        or (isinstance(item, Pin) and item.name == pin)
+    ]
+    for name, item in items:
+        owner = next((k for k in cls.__mro__ if vars(k).get(name) is item), None)
+        if owner is not None and (found := line_of(owner, name)) is not None:
+            return found
+    listed = (t.name if isinstance(t, Pin) else str(t) for t in cls.terminals)
+    if pin in listed:
+        owner = next((k for k in cls.__mro__ if "terminals" in vars(k)), None)
+        if owner is not None:
+            return line_of(owner, "terminals")
+    return None
 
 
 def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:

@@ -403,7 +403,7 @@ def test_the_lock_records_each_chain_and_reads_it_back(tmp_path: Path) -> None:
     assert lock.read_text(encoding="utf-8").endswith(
         '\n[chains]\n"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]\n'
     )
-    assert read_lock(lock).chains == {"SS1:14": ("R1:A1", "R2:A1", "R3:A1")}
+    assert printed(read_lock(lock).chains) == {"SS1:14": ("R1:A1", "R2:A1", "R3:A1")}
     again = ferrule.build(ferrule.record(path))
     assert printed([(c.screw, c.origin) for c in again.chains]) == [("SS1:14", "lock")]
     assert ferrule.new_chains(again) == {}

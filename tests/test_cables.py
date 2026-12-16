@@ -303,6 +303,18 @@ def test_an_input_row_and_a_starter_row(tmp_path: Path) -> None:
     assert {" ".join(sorted(p.split())) for p in expected.split(", ")} <= set(pairs(built))
 
 
+def test_a_core_marking_with_a_colon_is_one_warning(tmp_path: Path) -> None:
+    # The wire list and the lock print the core as C:A:1, like the pin 1 of C:A.
+    cables = 'C = Cable("C", cores=["A:1", "BU"], ends=(PANEL, FIELD))\n'
+    _, built = build_any(tmp_path, drawing(R1N, "with power(P): load(R1)", cables))
+    (warned,) = [f for f in built.findings if f.code == "name-colon"]
+    assert (warned.level, warned.where.line, caret_text(warned)) == ("warning", 6, '"A:1"')
+    assert warned.frames[0].label == "the lock and the wire list print this core as C:A:1"
+    assert warned.hint == (
+        'mark the core without a colon, such as "A1". C:A:1 reads like the pin 1 of C:A'
+    )
+
+
 def test_a_core_has_no_wire_limit(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["five devices"], "panel.py")
     assert len([w for w in built.wires if "CBL1:1" in (str(w.start), str(w.end))]) == 6

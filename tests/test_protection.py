@@ -570,7 +570,7 @@ def test_a_mistake_in_the_gauges_does_not_stop_the_lock_taking_new_numbers(
     assert [f.code for f in built.findings] == ["lock-value"]
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
-    assert written.numbers == {"FU1:2T1": "1", "R1:14": "2"}
+    assert written.numbers == {PinId("FU1", "2T1"): "1", PinId("R1", "14"): "2"}
     assert '"SV1:1" = "16"' in written.text
 
 
@@ -578,8 +578,9 @@ def test_a_gauge_and_a_number_keyed_by_one_pin_keep_their_own_lines(tmp_path: Pa
     path = tmp_path / "ferrule.lock"
     path.write_text('[gauges]\n"SV1:1" = "1/0 AWG"\n\n[numbers]\n"SV1:1" = "5"\n', encoding="utf-8")
     lock = read_lock(path)
-    assert (lock.gauges, lock.numbers) == ({"SV1:1": "1/0"}, {"SV1:1": "5"})
-    assert (lock.gauge_where("SV1:1").line, lock.where("SV1:1").line) == (2, 5)
+    pin = PinId("SV1", "1")
+    assert (lock.gauges, lock.numbers) == ({pin: "1/0"}, {pin: "5"})
+    assert (lock.gauge_where(pin).line, lock.where(pin).line) == (2, 5)
     assert lock.findings == []
 
 
@@ -590,5 +591,5 @@ def test_writing_the_lock_keeps_the_gauges(tmp_path: Path) -> None:
     built = build(tmp_path, devices("amps=2"), sheet, lock=lock)
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
-    assert written.gauges == {"SV1:1": "16"}
-    assert written.numbers == {"FU1:2T1": "1", "R1:14": "2"}
+    assert written.gauges == {PinId("SV1", "1"): "16"}
+    assert written.numbers == {PinId("FU1", "2T1"): "1", PinId("R1", "14"): "2"}

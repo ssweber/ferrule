@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ from typing import Any
 from ferrule.built import BuiltProject
 from ferrule.data import listed_size
 from ferrule.findings import Finding, Level, Where, finding, site
-from ferrule.ids import pin_key
+from ferrule.ids import PinId, keyable, pin_key
 
 LOCK_NAME = "ferrule.lock"
 
@@ -70,10 +71,18 @@ _AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
-    `numbers` are the wire numbers, and `terminals` the terminals, as
-    the strips mark them. `gauges` maps a pin to the size of the wires on
-    its point in AWG, such as "16" for an entry "16 AWG". `chains` maps a
-    full screw to the screws of its chain, in order.
+    The reader turns each key and screw of `[numbers]`, `[gauges]` and
+    `[chains]` into the `PinId` that it names (`ids.pin_key`). No code after
+    the reader parses their text.
+
+    `numbers` maps a pin to the wire number of its point. `terminals` maps
+    the text of a `[terminals]` key to the terminal, as the strip marks it.
+    Its key stays text, because only the drawing can tell where the strip's
+    tag ends and what kind of end each name is. `terminals.pick` reads the
+    key against the drawing.
+    `gauges` maps a pin to the size of the wires on its point in AWG, such
+    as "16" for an entry "16 AWG". `chains` maps a full screw to the screws
+    of its chain, in order.
     `lines` holds the line of each number and terminal, `chain_lines` the
     line of each chain, and `gauge_lines` the line of each gauge. `tables`
     holds the line of each table.
@@ -84,33 +93,35 @@ class Lock:
 
     path: Path | None
     text: str = ""
-    numbers: dict[str, str] = field(default_factory=dict)
+    numbers: dict[PinId, str] = field(default_factory=dict)
     terminals: dict[str, str] = field(default_factory=dict)
-    gauges: dict[str, str] = field(default_factory=dict)
-    chains: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    lines: dict[str, int] = field(default_factory=dict)
-    gauge_lines: dict[str, int] = field(default_factory=dict)
-    chain_lines: dict[str, int] = field(default_factory=dict)
+    gauges: dict[PinId, str] = field(default_factory=dict)
+    chains: dict[PinId, tuple[PinId, ...]] = field(default_factory=dict)
+    lines: dict[PinId | str, int] = field(default_factory=dict)
+    gauge_lines: dict[PinId, int] = field(default_factory=dict)
+    chain_lines: dict[PinId, int] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     ok: bool = True
 
-    def where(self, key: str) -> Where:
-        """Return the file and line of the number or the terminal for *key*."""
-        table = "terminals" if key in self.terminals else "numbers"
+    def where(self, key: PinId | str) -> Where:
+        """Return the file and line of the number for the pin *key*, or of the terminal for the text *key*."""
+        table = "numbers" if isinstance(key, PinId) else "terminals"
         return Where(_file(self), self.line(key, table))
 
-    def gauge_where(self, key: str) -> Where:
+    def gauge_where(self, key: PinId) -> Where:
         """Return the file and line of the gauge for *key*."""
         return Where(_file(self), self.line(key, "gauges"))
 
-    def chain_where(self, key: str) -> Where:
+    def chain_where(self, key: PinId) -> Where:
         """Return the file and line of the chain for *key*."""
         return Where(_file(self), self.line(key, "chains"))
 
-    def line(self, key: str, table: str) -> int:
+    def line(self, key: PinId | str, table: str) -> int:
         """Return the line of the entry for *key*, or of its *table* when the entry has no line."""
-        lines = {"gauges": self.gauge_lines, "chains": self.chain_lines}.get(table, self.lines)
+        lines: Mapping[Any, int] = {"gauges": self.gauge_lines, "chains": self.chain_lines}.get(
+            table, self.lines
+        )
         return lines.get(key, self.tables.get(table, 0))
 
 
@@ -152,55 +163,63 @@ def read_lock(path: str | Path | None) -> Lock:
         )
         return lock
     lines, top, lock.tables = _entry_lines(text)
-    lock.lines = lines["numbers"] | lines["terminals"]
-    lock.chain_lines, lock.gauge_lines = lines["chains"], lines["gauges"]
+
+    def not_a(table: str, key: str, label: str, hint: str) -> None:
+        line = lines[table].get(key, lock.tables.get(table, 0))
+        _report(lock, "lock-value", line, label, hint, token=key)
+
     for key, value in _table(lock, data, "numbers", _NUMBERS_FIX).items():
-        if pin_key(key) is None:
+        pin = pin_key(key)
+        if pin is None:
             hint = 'key each number by a pin on its point, such as "LS1:14" = "1"'
-            _not_a(lock, "numbers", key, "not a pin", hint)
+            not_a("numbers", key, "not a pin", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or str(value) == "":
             label = f"{value!r} is not a wire number"
             hint = f'write the number as text, such as "{key}" = "27"'
-            _not_a(lock, "numbers", key, label, hint)
+            not_a("numbers", key, label, hint)
         else:
-            lock.numbers[key] = str(value)
+            lock.numbers[pin] = str(value)
+            _keep_line(lock.lines, pin, lines["numbers"], key)
     for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
         if " " not in key:
             hint = 'key each terminal by its strip and a wire end, such as "TB4 LS1:14" = "1"'
-            _not_a(lock, "terminals", key, "no wire end", hint)
+            not_a("terminals", key, "no wire end", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
             label = f"{value!r} is not a terminal number"
             hint = f'write the number as text, such as "{key}" = "3"'
-            _not_a(lock, "terminals", key, label, hint)
+            not_a("terminals", key, label, hint)
         else:
             lock.terminals[key] = str(value)
+            _keep_line(lock.lines, key, lines["terminals"], key)
     for key, value in _table(lock, data, "chains", _CHAINS_FIX).items():
-        screws = _screws(value)
-        if pin_key(key) is None:
+        pin, screws = pin_key(key), _screws(value)
+        if pin is None:
             hint = 'key each chain by its full screw, such as "SS1:2" = ["R1:A1", "R2:A1"]'
-            _not_a(lock, "chains", key, "not a pin", hint)
+            not_a("chains", key, "not a pin", hint)
         elif screws is None:
             hint = f'write the screws of the chain as a list, such as "{key}" = ["R1:A1", "R2:A1"]'
-            _not_a(lock, "chains", key, f"{value!r} is not a list of screws", hint)
+            not_a("chains", key, f"{value!r} is not a list of screws", hint)
         elif twice := next((s for s in screws if screws.count(s) > 1), None):
-            _not_a(lock, "chains", key, f"lists {twice} twice", "name each screw once")
+            not_a("chains", key, f"lists {twice} twice", "name each screw once")
         else:
-            lock.chains[key] = screws
+            lock.chains[pin] = screws
+            _keep_line(lock.chain_lines, pin, lines["chains"], key)
     if any(f.code == "lock-value" for f in lock.findings):
         # Adding to the file could repeat a key that the build skipped. The build
         # writes no gauge, so a mistake in [gauges] can't cause that.
         lock.ok = False
     for key, value in _table(lock, data, "gauges", _GAUGES_FIX).items():
-        size = _gauge(value)
-        if pin_key(key) is None:
+        pin, size = pin_key(key), _gauge(value)
+        if pin is None:
             hint = 'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"'
-            _not_a(lock, "gauges", key, "not a pin", hint)
+            not_a("gauges", key, "not a pin", hint)
         elif size is None:
             label = f"{value!r} is not a wire size"
             hint = f'write the size as text in AWG, such as "{key}" = "16 AWG"'
-            _not_a(lock, "gauges", key, label, hint)
+            not_a("gauges", key, label, hint)
         else:
-            lock.gauges[key] = size
+            lock.gauges[pin] = size
+            _keep_line(lock.gauge_lines, pin, lines["gauges"], key)
     for key, value in data.items():
         hint = "remove it, or update ferrule"
         if key == "numbering":
@@ -227,11 +246,11 @@ _CHAINS_FIX = 'write the chains as a table: [chains], then "SS1:2" = ["R1:A1", "
 _AWG = re.compile(r"(\d+|\d/0) AWG")
 
 
-def _screws(value: object) -> tuple[str, ...] | None:
+def _screws(value: object) -> tuple[PinId, ...] | None:
     """Return the screws that a chain entry lists, or None when the entry is not a list of pins."""
     if not isinstance(value, list) or not value:
         return None
-    screws = tuple(s for s in value if isinstance(s, str) and pin_key(s) is not None)
+    screws = tuple(pin for s in value if isinstance(s, str) and (pin := pin_key(s)) is not None)
     return screws if len(screws) == len(value) else None
 
 
@@ -254,27 +273,48 @@ def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, A
     return {}
 
 
-def _not_a(lock: Lock, table: str, key: str, label: str, hint: str) -> None:
-    _report(lock, "lock-value", lock.line(key, table), label, hint, token=key)
+def _keep_line(lines: dict[Any, int], key: PinId | str, read: dict[str, int], text: str) -> None:
+    """Store the line of the entry *text*, from the lines *read* of its table, under its *key*."""
+    if text in read:
+        lines[key] = read[text]
 
 
-Entry = str | tuple[str, ...]
+Key = PinId | str
+"""The key of a lock entry: the pin of a number or a chain, or the text of a terminal's key."""
+
+Entry = str | tuple[PinId, ...]
 """The value of a lock entry: a number, a terminal, or the screws of a chain."""
 
 
-def render_lock(new: dict[str, dict[str, Entry]]) -> str:
+def render_lock(new: dict[str, dict[Key, Entry]]) -> str:
     """Return the text of a new lock file with the entries of each table in *new*."""
     return _insert(_HEADER + "\n[numbers]\n", new)
 
 
-def new_numbers(built: BuiltProject) -> dict[str, str]:
-    """Return the numbers that *built* derived, keyed by each point's anchor pin.
+def _numbers(built: BuiltProject) -> dict[PinId, str]:
+    """Return the numbers that *built* derived, keyed by each point's anchor pin."""
+    return {p.anchor: p.name for p in built.points if p.origin == "derived" and p.anchor and p.name}
 
-    These are the entries that `write_lock()` adds to the lock.
+
+def _chains(built: BuiltProject) -> dict[PinId, tuple[PinId, ...]]:
+    """Return the chains that *built* made and its lock did not have, keyed by each full screw.
+
+    A chain that names a pin whose name has a colon is left out, because the
+    lock can't key an entry by that pin (`ids.keyable`).
     """
     return {
-        str(p.anchor): p.name for p in built.points if p.origin == "derived" and p.anchor and p.name
+        c.screw: c.path
+        for c in built.chains
+        if c.origin == "derived" and all(map(keyable, (c.screw, *c.path)))
     }
+
+
+def new_numbers(built: BuiltProject) -> dict[str, str]:
+    """Return the numbers that *built* derived, keyed by the text of each point's anchor pin.
+
+    These are the entries that `write_lock()` adds to the lock, as it writes them.
+    """
+    return {str(pin): number for pin, number in _numbers(built).items()}
 
 
 def new_terminals(built: BuiltProject) -> dict[str, str]:
@@ -283,12 +323,12 @@ def new_terminals(built: BuiltProject) -> dict[str, str]:
 
 
 def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
-    """Return the chains that *built* made and its lock did not have, keyed by each full screw."""
-    return {
-        str(c.screw): tuple(str(screw) for screw in c.path)
-        for c in built.chains
-        if c.origin == "derived"
-    }
+    """Return the chains that *built* made and its lock did not have, as the lock writes them.
+
+    The key is the text of each full screw, and the value lists the text of
+    each screw of the chain.
+    """
+    return {str(hub): tuple(map(str, path)) for hub, path in _chains(built).items()}
 
 
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
@@ -304,22 +344,16 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     if path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
-    new: dict[str, dict[str, Entry]] = {
-        "numbers": dict(new_numbers(built)),
-        "terminals": dict(new_terminals(built)),
-        "chains": dict(new_chains(built)),
+    # A missing file reads as an empty lock.
+    lock = read_lock(target)
+    new: dict[str, dict[Key, Entry]] = {
+        "numbers": {k: v for k, v in _numbers(built).items() if k not in lock.numbers},
+        "terminals": {k: v for k, v in new_terminals(built).items() if k not in lock.terminals},
+        "chains": {k: v for k, v in _chains(built).items() if k not in lock.chains},
     }
     if not target.exists():
         target.write_text(render_lock(new), encoding="utf-8", newline="\n")
         return True
-    lock = read_lock(target)
-    olds: dict[str, Any] = {
-        "numbers": lock.numbers,
-        "terminals": lock.terminals,
-        "chains": lock.chains,
-    }
-    for name, old in olds.items():
-        new[name] = {key: value for key, value in new[name].items() if key not in old}
     if not lock.ok or not any(new.values()):
         return False
     text = add_entries(lock.text, new)
@@ -329,7 +363,7 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     return True
 
 
-def add_entries(text: str, new: dict[str, dict[str, Entry]]) -> str | None:
+def add_entries(text: str, new: dict[str, dict[Key, Entry]]) -> str | None:
     """Return the lock *text* with the *new* entries of each table, or None if that is not safe.
 
     The result must read back as the old entries plus the new ones. That fails
@@ -346,15 +380,17 @@ def add_entries(text: str, new: dict[str, dict[str, Entry]]) -> str | None:
     for name, added in new.items():
         table = old.get(name, {})
         if added:
-            if not isinstance(table, dict) or set(table) & set(added):
+            # tomllib reads each key as text, and a TOML array as a list of text.
+            read = {
+                str(k): list(map(str, v)) if isinstance(v, tuple) else v for k, v in added.items()
+            }
+            if not isinstance(table, dict) or set(table) & set(read):
                 return None
-            # tomllib reads a TOML array as a list.
-            read = {k: list(v) if isinstance(v, tuple) else v for k, v in added.items()}
             expected[name] = {**table, **read}
     return result if after == expected else None
 
 
-def _insert(text: str, new: dict[str, dict[str, Entry]]) -> str:
+def _insert(text: str, new: dict[str, dict[Key, Entry]]) -> str:
     """Return *text* with the *new* entries of each table added at the end of that table."""
     lines = text.splitlines()
     for name, entries in new.items():
@@ -427,11 +463,14 @@ def _key_text(found: re.Match[str]) -> str:
     return found[2] or found[3]
 
 
-def lock_entry(key: str, value: Entry) -> str:
-    """Return the line of the entry *key* in a lock file. A tuple is written as an array."""
+def lock_entry(key: Key, value: str | tuple[PinId | str, ...]) -> str:
+    """Return the line of the entry *key* in a lock file. A tuple is written as an array.
+
+    A pin is written as its text, with `str()`.
+    """
     if isinstance(value, tuple):
-        return f"{_quote(key)} = [{', '.join(map(_quote, value))}]"
-    return f"{_quote(key)} = {_quote(value)}"
+        return f"{_quote(str(key))} = [{', '.join(_quote(str(each)) for each in value)}]"
+    return f"{_quote(str(key))} = {_quote(value)}"
 
 
 def _quote(text: str) -> str:
