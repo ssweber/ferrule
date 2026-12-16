@@ -140,16 +140,18 @@ def test_the_figures_of_an_example_pass_every_check(path: Path) -> None:
     check(built, package(built, ZONES))
 
 
-def test_tumbler_draws_each_block_on_the_first_page_whose_rows_draw_it(
+def test_tumbler_draws_each_block_on_each_page_whose_rows_draw_it(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
+    # Sheet 4 draws the coils of R5-8 and sheet 6 its contacts, so each draws its figure
+    # (decisions #206).
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
         "2": ["PWS1"],
         "3": [],
         "4": ["PLC1", "R5-8"],
         "5": ["AI2"],
-        "6": [],
+        "6": ["R5-8"],
         "7": ["HMI1"],
         "8": [],
         "9": [],
@@ -216,6 +218,12 @@ def test_a_figure_marks_the_terminals_that_the_rows_of_its_own_page_draw(
     # Sheet 4 draws the coils of R5-8, and sheet 6 draws its contacts.
     relays = figure(found, "4", "R5-8")
     assert [t.pin for t in relays.terminals if t.here] == ["1", "2", "3", "4", "5", "6", "7", "8"]
+    contacts = figure(found, "6", "R5-8")
+    assert [t.pin for t in contacts.terminals if t.here] == [
+        *("9", "13", "10", "14", "11", "15", "12", "16")
+    ]
+    # Each figure of R5-8 names the first row that draws each pin, on any page.
+    assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-G-7)"]
     supply = figure(found, "2", "PWS1")
     assert [t.pin for t in supply.terminals if t.here] == ["L1", "L2", "L3"]
 
@@ -412,6 +420,31 @@ def shown(tmp_path: Path, show: str) -> tuple[BuiltProject, Package]:
     return built, package(built, ZONES)
 
 
+def box_references(page: Page, device: str) -> list[tuple[list[str], str]]:
+    """Return the pins and the reference to its figures of each box of *device* on *page*."""
+    grid = page.placed.grid
+    return [
+        (page_checks.ports(grid, grid.glyphs[entry.at.glyph]), entry.text)
+        for entry in page.placed.entries
+        if entry.layer == "references"
+        and entry.mark == "figure"
+        and isinstance(entry.at, AtSlot)
+        and grid.glyphs[entry.at.glyph].device == device
+    ]
+
+
+def cites_of(found: Package, device: str, pin: str) -> list[str]:
+    """Return the reference to the terminal of *pin* on each figure of *device*, in page order."""
+    return [
+        cite(spot(page.label, terminal), ZONES)
+        for page in found.pages
+        for place in page.figures
+        if place.device == device
+        for terminal in place.terminals
+        if terminal.pin == pin
+    ]
+
+
 def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_path: Path) -> None:
     built, found = shown(tmp_path, ", show=[PLC1.outputs]")
     assert built.sheets[4].show == ("PLC1.outputs",)
@@ -419,29 +452,43 @@ def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_pat
     first, second = figure(found, "4", "PLC1"), figure(found, "6", "PLC1")
     outputs = ["V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6"]
     assert [t.pin for t in second.terminals] == outputs
-    # The inputs and the port are on the west face, C0 on the east and the power on the south.
-    assert [t.pin for t in first.terminals] == [
-        *("C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8", "ETH"),
-        *("C0", "24vdc", "0V", "GRD"),
-    ]
-    assert [(run.first, run.last) for run in first.rest] == [("V1", "Y6")]
+    # The rows of sheet 4 draw the inputs and the outputs, so its figure draws them too
+    # (decisions #206). The terminals in no group go with that first figure.
+    (device,) = [d for d in built.devices if d.tag == "PLC1"]
+    assert sorted(t.pin for t in first.terminals) == sorted(device.points)
+    assert first.rest == () and first.note is None
     assert [(run.first, run.last) for run in second.rest] == [("C1", "X8"), ("C0", "ETH")]
-    assert first.note is not None and second.note is not None
-    assert first.note.text.startswith("rest: V1..Y6 (6-A-")
-    assert second.note.text == "rest: C1..X8 (4-A-13), C0..ETH (4-A-14)"
+    assert second.note is not None
+    c1, c0 = cites_of(found, "PLC1", "C1"), cites_of(found, "PLC1", "C0")
+    assert second.note.text == f"rest: C1..X8 {c1[0]}, C0..ETH {c0[0]}"
     # The rows of sheet 4 draw the outputs, so their terminals on sheet 6 are not marked.
     assert not any(t.here for t in second.terminals)
+    # The span of the outputs on sheet 4 has its pins on both figures, so its reference lists
+    # both. The span of the inputs lists the figure on sheet 4 alone.
+    said = dict((pins[0], text) for pins, text in box_references(found.page("4"), "PLC1"))
+    assert said["PLC1:V1"] == " ".join(cites_of(found, "PLC1", "V1"))
+    assert len(cites_of(found, "PLC1", "V1")) == 2
+    assert said["PLC1:X1"] == " ".join(cites_of(found, "PLC1", "X1"))
+    assert len(cites_of(found, "PLC1", "X1")) == 1
 
 
 def test_show_places_a_whole_block_on_a_sheet_whose_rows_do_not_draw_it(tmp_path: Path) -> None:
     built, found = shown(tmp_path, ", show=[PLC1]")
     check(built, found)
-    assert [f.device for f in found.page("4").figures] == ["R5-8"]
-    assert [f.device for f in found.page("6").figures] == ["PLC1"]
+    # Sheet 4 draws the groups that its rows draw, and sheet 6 the whole block.
+    assert [f.device for f in found.page("4").figures] == ["PLC1", "R5-8"]
+    assert [f.device for f in found.page("6").figures] == ["R5-8", "PLC1"]
     place = figure(found, "6", "PLC1")
     assert place.rest == () and not any(t.here for t in place.terminals)
     zone = terminal_of(place, "X1").zone
     assert zone is not None and zone.text == "(4-B-7)"
+    own = figure(found, "4", "PLC1")
+    assert [(run.first, run.last) for run in own.rest] == [("C0", "ETH")]
+    # Each box on sheet 4 lists the figure on its own page and the one on sheet 6.
+    for pins, text in box_references(found.page("4"), "PLC1"):
+        pin = pins[0].partition(":")[2]
+        assert text == " ".join(cites_of(found, "PLC1", pin))
+        assert [word[1] for word in page_checks.cites(text)] == ["4", "6"]
 
 
 def record_shown(tmp_path: Path, show: str) -> ferrule.RecordedProject:
@@ -561,6 +608,52 @@ def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
     assert at["A1"].here and at["A1"].zone is not None and at["A1"].zone.text == "(2-B-7)"
     # The sheet draws the figure inside the frame, and the row's box names it.
     assert figure_lines(found.page("2"), "M1", "power") == [True]
+
+
+TWO_SHEETS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    drawn_as = "block"
+    a = Through("V", "A")
+    b = Through("V", "B")
+    c = Through("W", "C")
+    outs = Group("a", "b", common="V")
+    more = Group("c", common="W")
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    K1 = Card("K1").pin(("V", "W"), P)
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+with Sheet("One"):
+    with power(P, ret=N1):
+        with wire(K1.a): load(R1)
+with Sheet("Two"):
+    with power(P, ret=N1):
+        with wire(K1.b): load(R2)
+        with wire(K1.c): load(R3)
+"""
+
+
+def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: Path) -> None:
+    built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
+    found = package(built, ZONES)
+    check(built, found)
+    one, two = figure(found, "2", "K1"), figure(found, "3", "K1")
+    # Sheet 2 draws a part of the group outs. Sheet 3 draws parts of both groups.
+    assert [t.pin for t in one.terminals] == ["V", "A", "B"]
+    assert [t.pin for t in two.terminals] == ["V", "A", "B", "W", "C"]
+    assert [t.pin for t in one.terminals if t.here] == ["V", "A"]
+    assert [t.pin for t in two.terminals if t.here] == ["V", "B", "W", "C"]
+    assert one.note is not None and two.note is None
+    assert one.note.text == f"rest: W..C {cites_of(found, 'K1', 'W')[0]}"
+    # Both figures draw V, so the box on each sheet lists both, in the order of the pages.
+    both = " ".join(cites_of(found, "K1", "V"))
+    assert [text for _, text in box_references(found.page("2"), "K1")] == [both]
+    assert [text for _, text in box_references(found.page("3"), "K1")] == [both]
 
 
 def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:

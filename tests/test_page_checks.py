@@ -21,6 +21,7 @@ import page_checks
 import probes
 import pytest
 from test_build import build_text
+from test_figures import TWO_SHEETS
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
 from test_shapes import _record, check_grid
@@ -359,6 +360,46 @@ def test_a_box_whose_reference_names_no_figure_is_reported(
 
     patched = patched_page(found, "4", change)
     assert any("no figure draws a pin" in f for f in page_checks.figure_faults(built, patched))
+
+
+@pytest.fixture(scope="module")
+def two_sheets(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, Package]:
+    """Return the drawing whose block has a figure on each of its two sheets, and its package."""
+    built = build_text(tmp_path_factory.mktemp("two"), TWO_SHEETS, "panel.py")[1]
+    return built, package(built)
+
+
+def test_a_box_whose_reference_leaves_out_a_figure_of_its_pins_is_reported(
+    two_sheets: tuple[BuiltProject, Package],
+) -> None:
+    built, found = two_sheets
+    assert page_checks.figure_faults(built, found) == []
+    (entry,) = (
+        e for e in found.page("2").placed.entries if e.layer == "references" and e.mark == "figure"
+    )
+    first = page_checks.cites(entry.text)[0]
+
+    def change(page: Page) -> Page:
+        return patched_entry(page, lambda e: e.mark == "figure", first)
+
+    faults = page_checks.figure_faults(built, patched_page(found, "2", change))
+    assert any("and the figures on pages 2, 3 draw its pins" in f for f in faults)
+
+
+def test_a_rest_note_that_leaves_out_a_figure_is_reported(
+    two_sheets: tuple[BuiltProject, Package],
+) -> None:
+    built, found = two_sheets
+
+    def change(page: Page) -> Page:
+        def short(place: FigurePlace) -> FigurePlace:
+            assert place.note is not None
+            return replace(place, note=replace(place.note, text="rest: W..C"))
+
+        return patched_figure(page, "K1", short)
+
+    faults = page_checks.figure_faults(built, patched_page(found, "2", change))
+    assert any("notes 'rest: W..C', not 'rest: W..C (3-" in f for f in faults)
 
 
 @pytest.mark.parametrize("text", ["(2-99)", ""], ids=["another", "none"])

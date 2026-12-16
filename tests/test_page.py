@@ -84,42 +84,46 @@ def test_the_text_after_an_arrow_names_an_arrow_of_the_other_side(
 def test_each_box_of_a_block_device_names_its_figure(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """Each screw cell of a block device has a figure on its page, or a line that names the figure's page."""
+    """Each screw cell of a block device has a figure on its page.
+
+    A box whose reference names its figure lists the page of each figure
+    that draws one of its pins, once each and in the order of the pages
+    (decisions #206).
+    """
     blocks = {device.tag for device in tumbler.devices if device.drawn_as == "block"}
     ids = figures.pin_ids(tumbler)
-    home = {
-        (figure.device, terminal.pin): page.label
-        for page in tumbler_pages.pages
-        for figure in page.figures
-        for terminal in figure.terminals
-    }
+    order = [page.label for page in tumbler_pages.pages]
+    home: dict[tuple[str, str], set[str]] = {}
+    for page in tumbler_pages.pages:
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                home.setdefault((figure.device, terminal.pin), set()).add(page.label)
     count = 0
     for page in tumbler_pages.pages:
         grid = page.placed.grid
-        here = {figure.device for figure in page.figures}
         refs = {
             entry.at.glyph: entry
             for entry in page.placed.entries
-            if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.text
+            if entry.layer == "references"
+            and isinstance(entry.at, AtSlot)
+            and entry.mark == "figure"
         }
         for index, glyph in enumerate(grid.glyphs):
             if glyph.device not in blocks or glyph.kind in NAME_KINDS:
                 continue
-            # A span draws several parts and names the figure of its first.
             count += len(parts_of(glyph))
-            if glyph.device in here:
-                continue
             pins = [
                 ids[port.pin]
                 for at in cells_of(glyph)
                 for port in grid.cells[at].ports
                 if port.pin in ids
             ]
-            pages = {home[key] for key in pins if key in home}
-            assert pages, f"no figure draws a pin of {glyph.text} of page {page.label}"
+            pages = set().union(*(home.get(key, set()) for key in pins))
+            assert page.label in pages, f"{glyph.text} of page {page.label} has no figure there"
             entry = refs.get(index)
-            assert entry is not None, f"{glyph.text} of page {page.label} prints no reference"
-            assert any(entry.text.startswith(f"({label}-") for label in pages), entry.text
+            if entry is not None:
+                cited = [word.strip("()").split("-")[0] for word in cites(entry.text)]
+                assert cited == [label for label in order if label in pages], entry.text
     assert count > 20
 
 
@@ -192,8 +196,15 @@ def groups(items: Iterable[Item], name: str) -> list[Group]:
     return found
 
 
-# The figures of each page of Tumbler that draws one.
-TUMBLER_FIGURES = {"2": ["PWS1"], "4": ["PLC1", "R5-8"], "5": ["AI2"], "7": ["HMI1"]}
+# The figures of each page of Tumbler that draws one. Sheet 6 draws the contacts of R5-8, so it
+# draws a figure of R5-8 too (decisions #206).
+TUMBLER_FIGURES = {
+    "2": ["PWS1"],
+    "4": ["PLC1", "R5-8"],
+    "5": ["AI2"],
+    "6": ["R5-8"],
+    "7": ["HMI1"],
+}
 
 
 def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
