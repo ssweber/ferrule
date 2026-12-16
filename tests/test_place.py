@@ -19,6 +19,7 @@ import random
 from collections.abc import Iterable
 from dataclasses import replace
 from itertools import combinations, pairwise
+from types import MappingProxyType
 from typing import Any, cast, get_args
 
 import pytest
@@ -30,15 +31,16 @@ from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
 import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Token, Track
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, SIDES, Cell, Glyph, Grid, Token, Track
 from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
 from ferrule.grid.nets import check
 from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
+from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
-from ferrule.style import PRESETS, STYLE, Style, Texts
+from ferrule.style import PRESETS, STYLE, Style, SymbolSet, Texts
 from ferrule.svg import svg
 
 DIRECTIONS = {"level": False, "upright": True}
@@ -915,6 +917,56 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
 
 
+def _without(slot_name: str, monkeypatch: pytest.MonkeyPatch) -> Style:
+    """List a set of the ANSI symbols with no slots named *slot_name*, and return a style that draws with it."""
+
+    def bare(entry: symbols.Entry) -> symbols.Entry:
+        def draw(lines: int, nc: bool, style: Style) -> symbols.Symbol:
+            sym = entry.draw(lines, nc, style)
+            return replace(sym, slots=tuple(s for s in sym.slots if s.name != slot_name))
+
+        return replace(entry, draw=draw, spread=None)
+
+    # `symbols.symbol()` caches by the style, so each set takes a name of its own.
+    named = f"no-{slot_name}"
+    drawn = MappingProxyType({name: bare(each) for name, each in symbols.ANSI.items()})
+    monkeypatch.setattr(symbols, "SYMBOLS", MappingProxyType({**symbols.SYMBOLS, named: drawn}))
+    return replace(STYLE, symbol_set=cast(SymbolSet, named))
+
+
+def test_a_symbol_with_no_slot_for_a_tag_prints_none(tumbler, monkeypatch) -> None:
+    # A symbol may leave out its tag by design. Its pages still place.
+    style = _without("tag", monkeypatch)
+    for page in pages(tumbler, False, style):
+        tags = [e for e in page.entries if isinstance(e.at, AtSlot) and e.at.name == "tag"]
+        assert tags == []
+        assert [e for e in page.entries if e.layer == "pins"]
+
+
+def test_a_symbol_with_no_slot_for_a_pin_name_that_its_glyph_prints_raises(
+    tumbler, monkeypatch
+) -> None:
+    # A missing pin slot is a mismatch between the symbol and its glyph, not a choice.
+    style = _without("pin", monkeypatch)
+    with pytest.raises(LookupError, match="has no such slot"):
+        pages(tumbler, False, style)
+
+
+def test_each_kind_of_name_states_its_mark_and_where_its_references_stand() -> None:
+    assert set(NAME_MARKS) == NAME_KINDS
+    # Each end of a page cut keeps its references beside its name, as an arrow does.
+    assert {kind for kind, mark in NAME_MARKS.items() if mark.beside} == CUT_KINDS | {"arrow"}
+    # An arrow prints the number of its line after its words, as "CALL_HEAT 15".
+    assert {kind for kind, mark in NAME_MARKS.items() if mark.numbered} == {"arrow"}
+    sides: frozenset[symbols.Side] = frozenset({"left"})
+    for kind, mark in NAME_MARKS.items():
+        glyph = Glyph(kind, None, 0, 0, 1, "N1")
+        drawn = name_mark(glyph, sides, ((0.0, 0.0),), STYLE)
+        assert drawn == symbols.name_mark(sides, ((0.0, 0.0),), mark.mark, STYLE, mark.beside)
+        refs = drawn.slot("refs")
+        assert refs is not None and refs.beside == mark.beside, kind
+
+
 # ── Stub slots ────────────────────────────────────────────────────────
 
 TWO_EARTHS = """\
@@ -1031,6 +1083,7 @@ def test_at_returns_the_place_of_each_kind_of_anchor(tumbler, upright: bool) -> 
     assert found.at(AtPort(index, "earth")) == (earth.x, earth.y)
     # A motor with an earth stub has its description where the stub puts it.
     described = sym.earth.description
+    assert described is not None
     assert found.at(AtSlot(index, "description")) == (described.x, described.y)
     glyph = found.grid.glyphs[index]
     assert found.at(AtCell(glyph.track, glyph.column)) == found.middle(glyph.track, glyph.column)

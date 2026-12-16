@@ -4,13 +4,21 @@
 says, and it takes the default style's text settings when a caller passes
 none. `symbol()` here always passes `style.texts`, so each page of the grid
 puts the texts where its own style says. `tests/test_layers.py` checks that
-no other module of the grid calls `symbols.symbol()` or `symbols.stubs()`.
+no other module of the grid calls `symbols.symbol()`, `symbols.spread()`,
+`symbols.stubs()` or `symbols.name_mark()`.
+
+A name has no symbol in a set. `NAME_MARKS` says what each kind of name
+draws and where its references stand, and `name_mark()` draws it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+
 from ferrule import symbols
-from ferrule.grid.cells import Glyph
+from ferrule.grid.cells import Glyph, GlyphKind
 from ferrule.style import Style
 
 
@@ -32,15 +40,68 @@ def spread(
     return symbols.spread(glyph.symbol, ys, style, upright, style.texts)
 
 
-def boxed(name: str, style: Style) -> bool:
-    """Say whether symbol *name* draws as a box in *style*, so that it can span rows."""
-    try:
-        symbols.spread(name, (0.0,), style)
-    except LookupError:
-        return False
-    return True
+def spreads(name: str, style: Style) -> bool:
+    """Say whether symbol *name* in *style* can stand as one box over the rows of a span.
+
+    Its entry in the set says so (`symbols.Entry.spread`).
+    """
+    return symbols.entry(name, style.symbol_set).spread is not None
 
 
 def stubs(name: str, lines: int, style: Style) -> frozenset[symbols.StubName]:
     """Return the stubs that symbol *name* on *lines* lines has a pin for in *style*."""
     return symbols.stubs(name, lines, style)
+
+
+@dataclass(frozen=True)
+class NameMark:
+    """What a name of one kind draws, and where its references stand.
+
+    `mark` is what stands at the end of each line of the name: nothing, an
+    arrow or a terminal (`symbols.Mark`). When `beside` is True and the
+    name stands beside its line, its references stand beside the name, on
+    the side away from the line, such as "CALL_HEAT 15 (8-06)". Otherwise
+    they stand under the name, or over it when the name stands over its
+    line (`symbols.name_mark`).
+
+    A name of one line prints the number of its line after its words,
+    such as "CALL_HEAT 15", when no line runs into it. When `numbered` is
+    True, it does so when a line runs into it too
+    (`ferrule.grid.layers`).
+    """
+
+    mark: symbols.Mark
+    beside: bool = False
+    numbered: bool = False
+
+
+NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
+    {
+        "rail": NameMark("name"),
+        "point": NameMark("name"),
+        # The Tumbler PDF prints the references of an arrow to another sheet beside its
+        # name. The arrow prints the number of its line after its words, as "CALL_HEAT 15".
+        "arrow": NameMark("arrow", beside=True, numbered=True),
+        "return": NameMark("return"),
+        # The references of each end of a page cut stand beside its name. Then the ends
+        # of a cut of three lines, one pole pitch apart, print their references apart.
+        "onward": NameMark("arrow", beside=True),
+        "from": NameMark("name", beside=True),
+    }
+)
+"""What each kind of glyph of `ferrule.grid.cells.NAME_KINDS` draws at its name."""
+
+
+def name_mark(
+    glyph: Glyph,
+    sides: frozenset[symbols.Side],
+    ends: tuple[tuple[float, float], ...],
+    style: Style,
+) -> symbols.Symbol:
+    """Return what the name *glyph* draws, as `symbols.name_mark` returns it for the kind of the glyph.
+
+    *sides* holds each side of the page on which a line leaves the name,
+    and *ends* where each line of the name ends, from the end of line 0.
+    """
+    found = NAME_MARKS[glyph.kind]
+    return symbols.name_mark(sides, ends, found.mark, style, found.beside)

@@ -321,7 +321,7 @@ def test_a_module_of_the_grid_package_imports_exactly_its_list(name: str) -> Non
 
 # The functions of `ferrule.symbols` that only `ferrule.grid.symbol` calls in the grid package.
 # Each passes the text settings of the page's style, which a direct call can leave out.
-DRAWN = {"symbol", "stubs"}
+DRAWN = {"symbol", "spread", "stubs", "name_mark"}
 
 
 @pytest.mark.parametrize("path", sorted((SRC / "grid").glob("*.py")), ids=module_name)

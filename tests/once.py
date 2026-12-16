@@ -319,7 +319,7 @@ Span = tuple[str, int, int, tuple[str, ...]]
 
 
 def unspanned(
-    found: Grid, built: BuiltProject, sheet: BuiltSheet, boxed: Callable[[str], bool]
+    found: Grid, built: BuiltProject, sheet: BuiltSheet, spreads: Callable[[str], bool]
 ) -> list[str]:
     """Return each run of parts that decisions #190 makes a span and *found* does not, as a sentence.
 
@@ -330,8 +330,9 @@ def unspanned(
     composer.
 
     A part can join a run when it is a part of a block device, alone on
-    its line and on a track that reaches the device once, drawn as a box
-    (*boxed* says which symbols are), printing only the reference to the
+    its line and on a track that reaches the device once, with a symbol
+    that can stand as one box over the rows (*spreads* says which
+    symbols can), printing only the reference to the
     figure, and hanging no stub. Each part of a run is a head, which its
     row starts from, or each is an end, where its row ends. The parts of
     a run stand on tracks that follow each other, in one column. A run
@@ -366,7 +367,7 @@ def unspanned(
             glyph.kind == ("end" if kind == "end" else "part")
             and (glyph.parts or glyph.lines == 1)
             and index not in hung
-            and boxed(glyph.symbol or "box")
+            and spreads(glyph.symbol or "box")
             and reach[track, ref.device] == 1
         ):
             can[ref.device, kind, glyph.column].append((track, ref.part))

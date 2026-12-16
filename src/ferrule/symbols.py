@@ -20,9 +20,13 @@ level symbol, so current enters at the top and line i runs at x = i *
 
 A symbol says where its text goes, and the sheet says what the text is.
 Each `Slot` has a name: "tag", "description", "refs", "pin", and on a
-terminal "strip" and "screw". A level symbol and an upright symbol state
-their slots by different rules (`_level_slots` and `_upright_slots`). Both
-have the same slot names.
+terminal "strip" and "screw". A symbol has a slot for each text that a
+sheet prints with it, and for no other. So a box has no "description"
+slot, and a terminal has no "tag" and no "pin" slot. A level symbol and
+an upright symbol state their slots by different rules (`_level_slots`
+and `_upright_slots`). Both have the same slot names. The entry of a
+symbol says whether it prints a rating, and whether it can draw one box
+over the rows of a span (`Entry`).
 
 `SYMBOLS[set][name]` is the `Entry` of each symbol of each set. The sets
 are "ansi" and "iec". Where IEC 60617 draws a symbol as the ANSI set
@@ -33,7 +37,9 @@ entry. `Style.symbol_set` names the set that a sheet draws with.
 Some symbols, such as a contact, repeat a pole on each line, with a dashed
 link between the poles of one device. Others, such as a motor, span all
 the lines. Every set lists the symbol "box". A name that the set does not
-list is drawn as a box. `boxed()` says whether a set draws a name as a box.
+list is drawn as a box. A box prints each pin's name inside it
+(`Symbol.names` "inside"), and its entry can spread over the rows of a
+span (`Entry.spread`).
 
 The symbols are built from a small kit of pieces that several symbols share:
 the leads, the posts of a switch or a breaker, a contact's plates and the
@@ -84,7 +90,8 @@ Names = Literal["outside", "inside", "marking"]
 
 - "outside": by each pin, outside the symbol.
 - "inside": inside the symbol, by each pin, as on a box.
-- "marking": the symbol is a terminal, and it prints its strip and its screw.
+- "marking": the symbol is a terminal. It prints its strip and its screw,
+  and no pin name.
 """
 
 FONTS: dict[SlotName, Font] = {
@@ -214,7 +221,8 @@ class Stub:
     references move to. On a level path, an earth stub puts the description
     beside the symbol and the references under the description. A return
     stub puts both under the name of the return. On an upright path, they
-    stay in the stack left of the symbol.
+    stay in the stack left of the symbol. `description` is None on a symbol
+    that prints no description, such as a box.
 
     `name` is the slot of the return's name, at the end of the stub, which
     is `earth_stub` from the pin. An earth stub has no name slot, because
@@ -227,7 +235,7 @@ class Stub:
     """
 
     lead: Line
-    description: Slot
+    description: Slot | None
     refs: Slot
     name: Slot | None = None
     pin: Slot | None = None
@@ -243,7 +251,7 @@ class Stub:
 
         return Stub(
             lead,
-            self.description.moved(dx, dy),
+            slot(self.description),
             self.refs.moved(dx, dy),
             slot(self.name),
             slot(self.pin),
@@ -321,7 +329,7 @@ class Symbol:
         """
         if stub is None:
             return self.slots
-        found = [stub.description, stub.refs] + ([] if stub.name is None else [stub.name])
+        found = [slot for slot in (stub.description, stub.refs, stub.name) if slot is not None]
         moved = {slot.name for slot in found}
         return tuple(slot for slot in self.slots if slot.name not in moved) + tuple(found)
 
@@ -347,7 +355,12 @@ class Symbol:
         def stub(found: Stub | None) -> Stub | None:
             if found is None:
                 return None
-            return replace(found, description=moved(found.description), refs=moved(found.refs))
+            described = found.description
+            return replace(
+                found,
+                description=None if described is None else moved(described),
+                refs=moved(found.refs),
+            )
 
         return self.reslotted(
             tuple(moved(slot) for slot in self.slots), stub(self.earth), stub(self.ret)
@@ -396,19 +409,31 @@ class Symbol:
 Draw = Callable[[int, bool, Style], Symbol]
 """A function that returns a level symbol, from its number of lines, whether it is normally closed, and the style."""
 
+Spread = Callable[[Sequence[float], Style], Symbol]
+"""A function that returns a level symbol over lines at the given ys, which may stand any distance apart."""
+
 
 @dataclass(frozen=True)
 class Entry:
-    """How one symbol is drawn.
+    """How one symbol is drawn, whether it prints a rating, and whether it spans rows.
 
     `draw` returns the level symbol. `per_line` is True for a symbol that
     repeats on each line, such as a contact. `nc` is True for a symbol that
     has a normally closed form. `symbol()` passes False to any other.
+
+    `rated` is True for a symbol that prints the rating of its part above
+    its description, such as "5 A" at a fuse.
+
+    `spread` draws the symbol as one box over the rows of a span, whose
+    lines stand as far apart as their rows (decisions #190). It is None
+    for a symbol that joins no span. `spread()` calls it.
     """
 
     draw: Draw
     per_line: bool
     nc: bool = False
+    rated: bool = False
+    spread: Spread | None = None
 
 
 @cache
@@ -448,15 +473,15 @@ def spread(
 
     That is the box of a span, whose lines are rows of their own heights
     (decisions #190). *ys* holds how far each line stands below the first,
-    or right of it on an upright path. Raise `LookupError` when the set
-    draws *name* as anything but its box.
+    or right of it on an upright path. Raise `LookupError` when the entry
+    of *name* in the set has no `Entry.spread`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)
-    if entry(name, style.symbol_set).draw is not entry("box", style.symbol_set).draw:
-        raise LookupError(f"the symbol set draws {name!r} as no box, so it spans no rows")
-    w = _snap(style.sizes.width, style)
-    level = _finish(_rect(list(ys), w, style), w, _pins(len(ys), w, style, ys=ys), style, "inside")
+    draw = entry(name, style.symbol_set).spread
+    if draw is None:
+        raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
+    level = draw(ys, style)
     return _upright(level, style) if upright else level
 
 
@@ -471,11 +496,6 @@ def stubs(name: str, lines: int, style: Style) -> frozenset[StubName]:
     found = symbol(name, lines, style=style)
     names: tuple[StubName, ...] = ("earth", "return")
     return frozenset(pin for pin in names if found.stub(pin) is not None)
-
-
-def boxed(name: str, style: Style) -> bool:
-    """Say whether the set that *style* names draws symbol *name* as a box, with each pin's name inside."""
-    return symbol(name, style=style).names == "inside"
 
 
 def ref_mark_width(style: Style = STYLE) -> float:
@@ -638,7 +658,7 @@ def name_mark(
     offsets: tuple[tuple[float, float], ...] = ((0.0, 0.0),),
     mark: Mark = "name",
     style: Style = STYLE,
-    cut: bool = False,
+    beside: bool = False,
 ) -> Symbol:
     """Return what the grid draws at a name: an arrow or a terminal on each line, a bracket, and the slots of the text.
 
@@ -651,12 +671,10 @@ def name_mark(
     on the side that `_name_side()` picks, clear of every line. The
     references follow the name. Over a line, the name stands over the
     references, so that it grows away from the line. Beside a line, the
-    references of an arrow stand beside its name, on the side away from
-    the line, such as "CALL_HEAT 15 (8-06)". So do the references of the
-    name where a line comes from another page, which *cut* says. So each
-    end of a page cut of three lines, one pole pitch apart, keeps its
-    reference by its name. The references of any other name stand under
-    it.
+    references stand under the name. With *beside*, they stand beside
+    the name instead, on the side away from the line, such as
+    "CALL_HEAT 15 (8-06)". `ferrule.grid.symbol` says which kinds of
+    name ask for that.
 
     A name of several lines has a bracket between its lines and its
     text, when the lines stand side by side along the text's side. With
@@ -756,7 +774,7 @@ def name_mark(
             anchor: Anchor = "end" if side == "left" else "start"
             slots = [
                 Slot("rail", x, cy + rail / 3, anchor),
-                Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=mark == "arrow" or cut),
+                Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=beside),
             ]
     pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
@@ -790,7 +808,7 @@ def _upright(sym: Symbol, style: Style) -> Symbol:
         pin = next(p for p in pins if p.name == ("return" if named else "earth"))
         beside, mark = _stub_slots(pin, style)
         return Stub(
-            lead, stack["description"], stack["refs"], name, beside, None if named else mark
+            lead, stack.get("description"), stack["refs"], name, beside, None if named else mark
         )
 
     return replace(
@@ -1014,34 +1032,36 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
 
     With *names* "inside", as on a box, each pin's name goes inside the box
     on its line instead. Each line then also has a slot in the middle, with
-    `pin` None, for a line whose pins have one name. The description goes
-    under the ink.
+    `pin` None, for a line whose pins have one name. A box prints no
+    description, so it has no slot for one, and its references go under
+    the ink.
 
     With *names* "marking", as on a terminal, the strip and the screw print
-    as one text over the terminal, such as "TB4-1". The tag goes over that
-    text, and the description under the ink, as on a box. When
-    `Style.texts.terminals` is "split", the strip prints over the terminal
-    and the screw under it, and the description and the references start
-    under the screw.
+    as one text over the terminal, such as "TB4-1". A terminal prints no
+    tag, no pin name and no description, so it has no slot for them. Its
+    references go under the ink. When `Style.texts.terminals` is "split",
+    the strip prints over the terminal and the screw under it, and the
+    references start under the screw.
     """
     pin_size = style.types["pin"].size
     split = names == "marking" and style.texts.terminals == "split"
     mark = box.y - style.pin_gap
-    top = mark - pin_size - style.text_gap if names == "marking" else box.y - style.label_gap
-    slots = [Slot("tag", w / 2, top, "middle", grow="up")]
     inside = names == "inside"
-    for pin in pins:
-        right = pin.side == "right"
-        anchor: Anchor
-        if inside:
-            x = pin.x - style.text_gap if right else pin.x + style.text_gap
-            y = pin.y + pin_size / 3
-            anchor = "end" if right else "start"
-        else:
-            x = pin.x + style.pin_gap if right else pin.x - style.pin_gap
-            y = pin.y + pin_size + style.pin_gap
-            anchor = "start" if right else "end"
-        slots.append(Slot("pin", x, y, anchor, pin.name, pin.line))
+    slots: list[Slot] = []
+    if names != "marking":
+        slots.append(Slot("tag", w / 2, box.y - style.label_gap, "middle", grow="up"))
+        for pin in pins:
+            right = pin.side == "right"
+            anchor: Anchor
+            if inside:
+                x = pin.x - style.text_gap if right else pin.x + style.text_gap
+                y = pin.y + pin_size / 3
+                anchor = "end" if right else "start"
+            else:
+                x = pin.x + style.pin_gap if right else pin.x - style.pin_gap
+                y = pin.y + pin_size + style.pin_gap
+                anchor = "start" if right else "end"
+            slots.append(Slot("pin", x, y, anchor, pin.name, pin.line))
     if inside:
         lines = sorted({(p.line, p.y) for p in pins})
         slots += [Slot("pin", w / 2, y + pin_size / 3, "middle", None, i) for i, y in lines]
@@ -1050,18 +1070,16 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
     # start under the screw.
     under = bottom + style.pin_gap + pin_size
     foot = under if split else bottom
-    size = style.types["description"].size
-    if names != "outside":
-        slots.append(Slot("description", w / 2, foot + style.label_gap + size, "middle"))
-    else:
+    if names == "outside":
+        # The references follow the lines of the description.
         last = max(p.y for p in pins)
         low = max(bottom, last + pin_size + style.pin_gap)
-        slots.append(Slot("description", w / 2, low + style.label_gap + size, "middle"))
-    # The references follow the lines of the description. A box and a terminal print no
-    # description on a sheet, so their references start under the ink.
-    below = slots[-1]
-    refs = below.y if names == "outside" else foot + style.label_gap + style.types["xref"].size
-    slots.append(Slot("refs", below.x, refs, "middle", after="description"))
+        size = style.types["description"].size
+        below = Slot("description", w / 2, low + style.label_gap + size, "middle")
+        slots += [below, Slot("refs", w / 2, below.y, "middle", after="description")]
+    else:
+        refs = foot + style.label_gap + style.types["xref"].size
+        slots.append(Slot("refs", w / 2, refs, "middle"))
     if split:
         slots.append(Slot("strip", w / 2, mark, "middle"))
         slots.append(Slot("screw", w / 2, under, "middle"))
@@ -1077,10 +1095,11 @@ def _upright_slots(
     """Return the slots of a symbol on an upright path, from the box of its upright ink and its upright pins.
 
     The tag, the description and the references stand in one stack left of
-    the ink, right-aligned to it, from the top of the ink down. A pin's name
-    stands beside its line, just outside the pin, on the side that
-    `Style.texts.upright_pins` names. On the left, it stands between the
-    stack and the line, and the stack stays clear of it (`Slot.clear`).
+    the ink, right-aligned to it, from the top of the ink down. A box has no
+    description in its stack, and a terminal has only its references. A
+    pin's name stands beside its line, just outside the pin, on the side
+    that `Style.texts.upright_pins` names. On the left, it stands between
+    the stack and the line, and the stack stays clear of it (`Slot.clear`).
     With *names* "inside", the name stands inside the box, right of its
     line, and each line has a slot in the middle with `pin` None.
 
@@ -1097,24 +1116,23 @@ def _upright_slots(
     # The baseline of the text left of a terminal, with the room under it that a descender takes.
     top = middle + style.text_gap if names == "marking" and (split or on_left) else box.y
     clear: SlotName | None = "pin" if on_left else None
-    slots = [
-        Slot("tag", left, top + style.types["tag"].size, "end", clear=clear),
-        Slot(
-            "description",
-            left,
-            top + style.types["description"].size,
-            "end",
-            after="tag",
-            clear=clear,
-        ),
-        Slot("refs", left, top + style.types["xref"].size, "end", after="description", clear=clear),
-    ]
+    # Each slot of the stack follows the slot above it that the symbol has.
+    stack: list[Slot] = []
+    if names != "marking":
+        stack.append(Slot("tag", left, top + style.types["tag"].size, "end", clear=clear))
+    if names == "outside":
+        size = style.types["description"].size
+        stack.append(Slot("description", left, top + size, "end", after="tag", clear=clear))
+    after = stack[-1].name if stack else None
+    refs = Slot("refs", left, top + style.types["xref"].size, "end", after=after, clear=clear)
+    slots = [*stack, refs]
     inside = names == "inside"
     # A name inside a box stands right of its line, where the box has room on every line.
     anchor: Anchor = "end" if on_left and not inside else "start"
     beside = -style.pin_gap if anchor == "end" else style.pin_gap
     for pin in pins:
-        if pin.side not in ("top", "bottom"):
+        # A terminal prints no pin name.
+        if pin.side not in ("top", "bottom") or names == "marking":
             continue
         first = pin.side == "top"
         if inside:
@@ -1247,13 +1265,33 @@ def _spans(body: Span, names: Names = "outside") -> Draw:
 
     *names* says where the symbol prints its pins' names.
     """
+    return _evenly(_spread(body, names))
+
+
+def _evenly(spread: Spread) -> Draw:
+    """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
-        w = _snap(style.sizes.width, style)
-        shapes = body(_ys(lines, style), w, style)
-        return _finish(shapes, w, _pins(lines, w, style), style, names)
+        return spread(_ys(lines, style), style)
 
     return draw
+
+
+def _spread(body: Span, names: Names = "outside") -> Spread:
+    """Return a symbol whose *body* spans lines at any ys, with a pin at each end of each line."""
+
+    def spread(ys: Sequence[float], style: Style) -> Symbol:
+        w = _snap(style.sizes.width, style)
+        shapes = body(list(ys), w, style)
+        return _finish(shapes, w, _pins(len(ys), w, style, ys=ys), style, names)
+
+    return spread
+
+
+def _box(body: Span) -> Entry:
+    """Return the entry of a box: *body* over every line, each pin's name inside, and a spread for a span."""
+    spread = _spread(body, names="inside")
+    return Entry(_evenly(spread), per_line=False, spread=spread)
 
 
 # ── Poles ──────────────────────────────────────────────────────────────
@@ -1672,7 +1710,7 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Symbol:
 
 # ── The table ──────────────────────────────────────────────────────────
 
-_BOX = Entry(_spans(_rect, names="inside"), per_line=False)
+_BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
 
@@ -1689,9 +1727,9 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "prox": Entry(
             _returned(_poles_nc(_prox), lambda k, nc: k.diamond_half), per_line=True, nc=True
         ),
-        "fuse": Entry(_poles(_fuse, link=False), per_line=True),
-        "breaker": Entry(_poles(_breaker), per_line=True),
-        "overload": Entry(_poles(_overload), per_line=True),
+        "fuse": Entry(_poles(_fuse, link=False), per_line=True, rated=True),
+        "breaker": Entry(_poles(_breaker), per_line=True, rated=True),
+        "overload": Entry(_poles(_overload), per_line=True, rated=True),
         "terminal": Entry(
             _poles(_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"),
             per_line=True,
@@ -1751,9 +1789,9 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
             nc=True,
         ),
-        "fuse": Entry(_poles(_iec_fuse, link=False), per_line=True),
-        "breaker": Entry(_poles(_iec_breaker), per_line=True),
-        "overload": Entry(_poles(_iec_overload), per_line=True),
+        "fuse": Entry(_poles(_iec_fuse, link=False), per_line=True, rated=True),
+        "breaker": Entry(_poles(_iec_breaker), per_line=True, rated=True),
+        "overload": Entry(_poles(_iec_overload), per_line=True, rated=True),
         "terminal": Entry(
             _poles(
                 _iec_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"

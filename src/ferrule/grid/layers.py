@@ -32,8 +32,9 @@ The layers:
 - "links": a dashed line between two cells. `layers()` returns none.
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
-stubs of a grid print. It reads the style only for the symbol set, which
-says whether a part is drawn as a box.
+stubs of a grid print. It reads the style only for the symbol set. A part
+prints no tag, description, rating or screw when its symbol in that set
+has no slot for it.
 """
 
 from __future__ import annotations
@@ -45,9 +46,9 @@ from ferrule import symbols
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.screws import Screws
-from ferrule.grid.symbol import symbol
+from ferrule.grid.symbol import NAME_MARKS, symbol
 from ferrule.style import Style
-from ferrule.under import PRINTED, Under
+from ferrule.under import Under
 
 Layer = Literal["labels", "pins", "numbers", "references", "stubs", "links"]
 RefMark = Literal["no", "nc", "figure"]
@@ -61,6 +62,12 @@ class AtSlot:
     name: symbols.SlotName
     pin: symbols.PinName | None = None
     line: int = 0
+
+    def names(self, slot: symbols.Slot) -> bool:
+        """Say whether *slot* of the glyph's symbol is the slot that this anchor names."""
+        if slot.name != self.name:
+            return False
+        return self.name != "pin" or (slot.pin, slot.line) == (self.pin, self.line)
 
 
 @dataclass(frozen=True)
@@ -137,10 +144,10 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         cells = [grid.cells[at] for at in cells_of(glyph)]
         if glyph.kind in NAME_KINDS:
             # A line into a name has its number over it. A name of one line prints the
-            # number after its words too, such as "CALL_HEAT 15", when it is an arrow or
-            # no line runs into it.
+            # number after its words too, such as "CALL_HEAT 15", when no line runs into
+            # it or its kind is `numbered`.
             into = ["W" in cell.sides for cell in cells]
-            alone = len(cells) == 1 and (glyph.kind == "arrow" or not into[0])
+            alone = len(cells) == 1 and (NAME_MARKS[glyph.kind].numbered or not into[0])
             number = cells[0].number if alone else None
             text = " ".join(t for t in (glyph.text, number) if t)
             found.append(Entry("labels", AtSlot(index, "rail"), text))
@@ -158,44 +165,51 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
 
 
 def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) -> list[Entry]:
-    """Return what a part, a terminal or a core prints.
+    """Return what a part, a terminal or a core prints, in the slots that its symbol has.
 
-    A symbol that prints a marking, such as a terminal, prints its strip
-    and its screw. A full bank prints its text alone where the strip
-    goes, "TB:P", as the wire list writes it (decisions #197). A box whose pins have one
-    name prints its tag and that name as one text, such as "PLC1:X1". A
-    box prints one name in the middle of a line whose two pins have one
-    name. Any other symbol prints its tag, the name of each pin, and its
-    rating and its description when the symbol prints a description.
+    Each text goes in one slot. A tag, a description, a rating or a screw
+    whose slot the symbol leaves out does not print (`_OPTIONAL`). A text
+    of any other slot that the symbol lacks raises `LookupError` when the
+    page places it. A symbol with a slot for a screw, such as a terminal,
+    prints its strip and its screw. A full bank prints its text alone
+    where the strip goes, "TB:P", as the wire list writes it (decisions
+    #197). A symbol with a slot in the middle of each line, such as a
+    box, prints its tag and the name of its pins as one text, such as
+    "PLC1:X1", when its pins have one name. It prints one name in the
+    middle of a line whose two pins have one name. A symbol prints its
+    tag and the name of each pin otherwise, and the description, after
+    the rating when its entry is `rated`.
     """
     assert glyph.symbol is not None
-    names = symbol(glyph, style).names
-    if "screw" in PRINTED[names]:
+    sym = symbol(glyph, style)
+    found: list[Entry] = []
+    if sym.slot("screw") is not None:
         names = ", ".join(w for w, _ in glyph.pins if w)
         if glyph.device is not None and screws.bank(f"{glyph.device}:{names}"):
-            return [Entry("pins", AtSlot(index, "strip"), glyph.text)]
-        return [
-            Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text),
-            Entry("pins", AtSlot(index, "screw"), names),
-        ]
-    box = names == "inside"
+            found.append(Entry("pins", AtSlot(index, "strip"), glyph.text))
+        else:
+            found.append(Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text))
+            found.append(Entry("pins", AtSlot(index, "screw"), names))
+        return _held(sym, found)
+    middle = any(slot.name == "pin" and slot.pin is None for slot in sym.slots)
     named = {name for line in glyph.pins for name in line if name}
-    if box and len(named) == 1:
-        return [Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}")]
-    found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
+    if middle and len(named) == 1:
+        found.append(Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}"))
+        return _held(sym, found)
+    found.append(Entry("labels", AtSlot(index, "tag"), glyph.text))
     for line, (first, last) in enumerate(glyph.pins):
         if first is None:
             # The line of a span under a pin that a line above draws names only its own pin.
             if last is not None:
                 found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
             continue
-        if box and last in (None, first):
+        if middle and last in (None, first):
             found.append(Entry("pins", AtSlot(index, "pin", None, line), first))
             continue
         found.append(Entry("pins", AtSlot(index, "pin", "in", line), first))
         if last is not None and last != first:
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
-    if "description" in PRINTED[names] and glyph.device is not None:
+    if glyph.device is not None:
         rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
         if rating:
             found.append(Entry("labels", AtSlot(index, "description"), rating))
@@ -203,7 +217,27 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             found.append(
                 Entry("labels", AtSlot(index, "description"), glyph.description, wrap=True)
             )
-    return found
+    return _held(sym, found)
+
+
+_OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "description", "screw"})
+"""The slots that a symbol may leave out by design.
+
+Without them it prints no tag, no description and no rating, or no
+screw. A symbol that lacks a slot of another name, such as the name of a
+pin, does not match its glyph. Placing that text raises `LookupError`.
+"""
+
+
+def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:
+    """Return *found* without each entry whose slot *sym* leaves out by design (`_OPTIONAL`)."""
+    return [
+        entry
+        for entry in found
+        if not isinstance(entry.at, AtSlot)
+        or entry.at.name not in _OPTIONAL
+        or any(entry.at.names(slot) for slot in sym.slots)
+    ]
 
 
 def _stubs(grid: Grid, built: BuiltProject) -> list[Entry]:
