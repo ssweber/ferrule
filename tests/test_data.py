@@ -13,6 +13,7 @@ import test_protection
 
 import ferrule
 import ferrule.data
+from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
 from ferrule.data import (
     TABLES,
@@ -29,6 +30,9 @@ from ferrule.data import (
     unread,
 )
 from ferrule.findings import Finding, count
+from ferrule.grid.page import draw, package
+from ferrule.style import STYLE
+from ferrule.svg import svg
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
 
@@ -169,10 +173,15 @@ def test_the_shipped_files_have_no_problem() -> None:
 
 
 def clear() -> None:
-    """Empty the cache of each reader in ferrule.data."""
-    for value in vars(ferrule.data).values():
-        if hasattr(value, "cache_clear"):
-            value.cache_clear()
+    """Empty the caches that hold what the data files give.
+
+    These are the readers of ferrule.data, the font tables of fonts, and
+    the symbols, whose boxes hold the width of their texts.
+    """
+    for module in (ferrule.data, fonts, symbols):
+        for value in vars(module).values():
+            if hasattr(value, "cache_clear"):
+                value.cache_clear()
 
 
 @pytest.fixture
@@ -331,3 +340,17 @@ def test_a_tolerance_in_two_files_is_a_problem(folder: Path) -> None:
         ("tolerances.toml", "tolerances", "tolerance ac-supply is in lamps.toml too. Keep one."),
     ]
     assert (tolerance("motor"), tolerance("lamp")) == (None, (0.15, 0.10))
+
+
+def test_a_page_draws_when_the_build_can_read_no_font_table(folder: Path) -> None:
+    for name, table in (("helvetica", "widths"), ("helvetica", "extents"), ("stems", "stems")):
+        edit(folder, name, f'[{table}]\ncolumns = ["', f'[{table}]\ncolumns = ["x", "')
+    clear()
+    built = ferrule.build(ferrule.record(PUMP))
+    assert len(data_errors(built)) == 3
+    size = STYLE.types["tag"].size
+    assert fonts.text_width("CR1", "tag") == pytest.approx(3 * 0.65 * size)
+    assert fonts.stem("tag") is None
+    pages = package(built)
+    assert pages.pages
+    assert all("<svg" in svg(draw(built, page)) for page in pages.pages)

@@ -5,6 +5,12 @@ extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
 The placement of a page uses them to keep each text clear of the others. `stem()`
 returns the width of the stroke of a letter. Principle 3 of
 docs/symbols.md compares that width with the pen.
+
+A data table with a problem reads as missing (ferrule.data), and the build
+reports it as a `data-file` error. A page still draws then. Without the
+widths, each character counts as `_PLAIN_WIDTH` wide. Without the
+extents, a font takes `_PLAIN_EXTENTS`. Without the stems, `stem()`
+returns None.
 """
 
 from __future__ import annotations
@@ -19,6 +25,12 @@ from ferrule.style import STYLE, Style
 # The width of a character that the table does not list, in thousandths of the size.
 # It is one em. The widest characters in the table are one em wide.
 _UNKNOWN = 1000
+
+# The width of each character, and the ascent and descent of a font, in thousandths of the
+# size, when the build can't read them from the data file. No source gives these numbers. They
+# keep a page drawable until the user corrects the file.
+_PLAIN_WIDTH = 650
+_PLAIN_EXTENTS = (750, -250)
 
 
 @cache
@@ -39,23 +51,28 @@ def _stems() -> dict[str, float]:
     return {row["font"]: row["stem"] / row["em"] for row in rows("stems", "stems")}
 
 
-def stem(role: Font, style: Style = STYLE) -> float:
+def stem(role: Font, style: Style = STYLE) -> float | None:
     """Return the width of the stem of a letter set in the size of *role*, in points.
 
     The stem is that of Liberation Sans, from `data/stems.toml`, which
-    stands in for Helvetica's.
+    stands in for Helvetica's. Return None when the build can't read it.
     """
     kind = style.types[role]
-    return _stems()["bold" if kind.bold else "regular"] * kind.size
+    share = _stems().get("bold" if kind.bold else "regular")
+    return None if share is None else share * kind.size
 
 
 def text_width(text: str, role: Font, style: Style = STYLE) -> float:
     """Return the width of *text*, in points, set in the size of *role*.
 
-    A character that the table does not list counts as one em wide.
+    A character that the table does not list counts as one em wide. When
+    the build can't read the table, each character counts as
+    `_PLAIN_WIDTH` wide.
     """
     kind = style.types[role]
     widths = _widths()
+    if not widths:
+        return len(text) * _PLAIN_WIDTH * kind.size / 1000
     bold = 1 if kind.bold else 0
     total = sum(widths[c][bold] if c in widths else _UNKNOWN for c in text)
     return total * kind.size / 1000
@@ -78,7 +95,8 @@ def text_box(
     text. A text at -90 reads from the bottom up.
     """
     kind = style.types[role]
-    ascent, descent = _extents()["Helvetica-Bold" if kind.bold else "Helvetica"]
+    font = "Helvetica-Bold" if kind.bold else "Helvetica"
+    ascent, descent = _extents().get(font, _PLAIN_EXTENTS)
     w = text_width(text, role, style)
     if not angle:
         left = {"start": x, "middle": x - w / 2, "end": x - w}[anchor]

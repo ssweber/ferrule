@@ -127,7 +127,11 @@ def _strokes(style: Style) -> list[Broken]:
     seen = set()
     for role in DRAWING:
         kind = style.types[role]
-        stroke = fonts.stem(role, style) / width
+        letter = fonts.stem(role, style)
+        if letter is None:
+            # The build can't read the stems, and the data-file error says so.
+            continue
+        stroke = letter / width
         if kind not in seen and not STROKE[0] <= stroke <= STROKE[1]:
             seen.add(kind)
             found.append(

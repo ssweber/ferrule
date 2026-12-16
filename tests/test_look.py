@@ -168,7 +168,9 @@ def test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_
     width = style.pens.line.width
     assert 0.03 <= width / gap_of(style) <= 0.04
     for role in DRAWING:
-        assert 0.75 <= fonts.stem(role, style) / width <= 1.1, role
+        letter = fonts.stem(role, style)
+        assert letter is not None
+        assert 0.75 <= letter / width <= 1.1, role
 
 
 # ── Principle 4: one weight ───────────────────────────────────────────
