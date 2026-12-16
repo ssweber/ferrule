@@ -471,8 +471,22 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
       - a neutral: `give the neutral a name in quotes, such as neutral="N"`;
       - an earth rail: `give the rail a name in quotes, such as Rail("PE", earth=True)`;
       - any other `Rail()`: `give the rail a name in quotes, such as Rail("L1")`.
-    - A rail name with a colon, such as `Rail("R1:A1")`, is a `rail-name` error too. A pin's text has a colon, so the rail and the pin could share the id of a point or a wire (#202). The rail gets the stand-in name `<R1:A1>`. The hint is `write the name without a colon, such as Rail("L1")`, with the example for its kind of rail from the list above. The name of a supply's output with a colon, such as `PWS1.pos("R2:A1")`, is `rail-name` at the call that writes it. Its stand-in is `<R2:A1>`, and its hint writes the name without the colon, such as `PWS1.pos("R2A1")`. The check reads the part that a row in `power()` names. So it also covers a bare name such as `PS("R1:A2")` on a supply whose default part is an output, and an output that a fitted block adds to its host.
-    - Two rails that the file names alike in text are `duplicate-tag`, also when the name has a colon. Two rails with one wrong name share its stand-in. So two `Rail("X:1")` are both `<X:1>`, and two `Rail(1)` are both `<1>`. Each rail stays a point of its own, and `number-two-points` reports the name that the two points share, as it does for two `Rail("L1")`.
+    - A rail name with a colon is a `rail-name` warning, and the rail keeps the name as the file writes it:
+
+      ```
+      [rail-name] warning
+       --> panel.py:5:10
+        |
+        |  X = Rail("R1:A1")
+        |           ^^^^^^^ a colon makes 'R1:A1' read like a pin
+        |
+        = hint: write the name without a colon, such as Rail("L1"). The wire list and the pages print a pin as tag:pin, such as R1:A1
+      ```
+
+      The wire list, the lock and the pages print the pin A1 of R1 as `R1:A1`, and they print this rail the same way. The build still tells the two apart, because their ids are of two kinds (#208). The hint gives the example for the kind of rail from the list above.
+    - The name of a supply's output with a colon, such as `PWS1.pos("R2:A1")`, is the same warning. The caret points at the name in the call that writes it, and the hint's example is that call without the colon, such as `PWS1.pos("R2A1")`. The build checks the name where a row in `power()`, a `ret=` or a `.pin()` uses the output. There a bare name means the part that the type marks as the default for `power()`. So `PS("W:1")` gets the warning where it means the supply's output. In `load(PS("W:1"))` it means the part that the type marks for `load()`, "W:1" names no output, and the build does not warn. A part that a fitted block adds to its host is checked the same way.
+    - A device, strip or cable tag with a colon, such as `ControlRelay("K:1")`, is the same warning. The hint's example is the call without the colon, such as `ControlRelay("K1")`.
+    - Two rails that the file names alike in text are `duplicate-tag`, also when the name has a colon. Two rails whose names are not text share a stand-in, so two `Rail(1)` are both `<1>`. Each rail stays a point of its own, and `number-two-points` reports the name that the two points share, as it does for two `Rail("L1")`.
     - `Rail.supply()` accepts a DC voltage, such as `"24vdc"`. Each point on a line of the supply shows that voltage. A load between two rails of a DC supply gets no voltage, because the build works out the voltage between AC lines only. For a DC supply in the panel, declare the supply as a device and state its voltage with its options, such as `volts_out="24vdc"`.
   - `Rail("L1")` declares a rail with no voltage, and `Rail("PE", earth=True)` declares the earth rail. The hints on `Rail()` are fixed text, and none is built from the values in the call:
     - `earth=` and `neutral=` take `True` or `False`. Any other value, a string included, is `rating-value`. The hint for `earth=` is `write earth=True` when the value is true, and `remove earth=` otherwise. The hint for `neutral=` is `remove neutral=`. The rail is an earth rail only when `earth=True`, but any true value picks the earth rail's hints for the other keywords, so they agree with `write earth=True`.
@@ -1017,9 +1031,8 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
   - Figures on each page that uses a figured device (#206).
   - Symbols that declare their own text: what each prints and whether it spans the rows of a span. Each kind of name states whether its references stand beside it.
   - The profile round for compose.
-  - Typed ids for points and wires (#208), and part classes with their ratings (#209, #210).
+  - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` splits text at a colon. A colon in a rail name, a supply output's name or a tag is a `rail-name` warning, and the build keeps the name as written.
 - **Settle the model first.**
-  - **The rest of typed ids (#208).** The ends of each wire, the pins of each point and the spares become typed ids. After this step, only the lock's `ids.pin_key` splits text at a colon. Then a colon in a rail name, a supply output's name or a device tag becomes a `rail-name` warning, and the build keeps the name as written.
   - **The rest of the parts migration.**
     - A broken data file becomes a finding.
     - The generic types use standard markings. Contacts are numbered by position under EN 50005, such as 13-14 for a first NO contact. Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. Tumbler's printed labels move to stand-in part classes.
@@ -1501,7 +1514,8 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Earth pin off the earth rail | Error | `HMI1.pin(Earth, DC_0V)`: "earth pin on 0vdc". Hint: pin it to PE |
 | No earth rail | Error | An earth pin in a project with no `Rail(..., earth=True)`: declare one |
 | A voltage or a neutral outside `Rail.supply` | Error | `Rail("L1", volts="480vac")` or `Rail("N", neutral=True)`. A call gets one finding, even with both keywords. The hint is fixed text: `remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")`. A supply with no lines, such as `Rail.supply(neutral="N", volts="120vac")`, is the same error. The code is `rail-supply` (§4) |
-| A rail name that is not text, or that has a colon | Error | `Rail(True)`, `Rail("")`, `Rail("R1:A1")`, `PWS1.pos("R2:A1")`, `Rail.supply("L1", 2, volts="480vac")` or `Rail.supply("L1", neutral=True, volts="120vac")`. The hint is fixed for each kind of rail, such as `Rail("L1")`, `Rail("PE", earth=True)` or `neutral="N"`. The code is `rail-name` (§4) |
+| A rail name that is not text | Error | `Rail(True)`, `Rail("")`, `Rail.supply("L1", 2, volts="480vac")` or `Rail.supply("L1", neutral=True, volts="120vac")`. The hint is fixed for each kind of rail, such as `Rail("L1")`, `Rail("PE", earth=True)` or `neutral="N"`. The code is `rail-name` (§4) |
+| A name with a colon | Warning | `Rail("R1:A1")`, `PWS1.pos("R2:A1")`, `ControlRelay("K:1")`, `Strip("TB:1")` or `Cable("CBL:1", ...)`. The wire list and the pages print a pin as tag:pin, so the name reads like a pin. The build keeps the name. The code is `rail-name` (§4, #208) |
 | Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
@@ -1566,7 +1580,7 @@ For the renderer, it also lists these:
 - **Cables**, in the order of their declarations. Each has its two ends, its cores, and the location of its shield, if any.
 - **Strips**, in the order of their declarations. Each has its location, its combs, and its terminals in strip order. A terminal has its marking, the part it belongs to, its bank if any, and the id of its point.
 
-The order of the sheets and of the rows is the drawing itself. Cables, strips and `.pin()` entries follow their declarations. A point's id is its first Source pin. A point with none takes its first rail or supply whose name no other rail or supply has, then its first pin. Pins sort by device tag, with C2 before C10, and then by their place in the device's type (#202). Nothing else depends on the order of declarations. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, I/O list, BOM, the check report), marker print files, and SVG sheets (PDF and printing follow from SVG). ferrule writes no TagMap and no nickname file. It reads the CLICK nickname file that the PLC program exports, which pyrung reads and writes too (#211).
+The order of the sheets and of the rows is the drawing itself. Cables, strips and `.pin()` entries follow their declarations. A point's id is its first Source pin. A point with none takes its first rail or supply output whose id no other rail or supply output has, then its first pin. A rail and a supply output with one name have two ids. Pins sort by device tag, with C2 before C10, and then by their place in the device's type (#202, #208). Nothing else depends on the order of declarations. `new_numbers(built)` and `new_terminals(built)` list the numbers and terminals that the lock does not have yet. `write_lock(built)` adds them to the lock. Every output reads the built project: tables (wire list, terminal plan, I/O list, BOM, the check report), marker print files, and SVG sheets (PDF and printing follow from SVG). ferrule writes no TagMap and no nickname file. It reads the CLICK nickname file that the PLC program exports, which pyrung reads and writes too (#211).
 
 **Commands.**
 

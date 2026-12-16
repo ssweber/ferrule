@@ -22,6 +22,7 @@ from __future__ import annotations
 import itertools
 import re
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 import oracle
@@ -43,6 +44,8 @@ from ferrule.grid.page import draw, package
 from ferrule.grid.place import Placed, overlaps, wires
 from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import spreads
+from ferrule.ids import PinId, SupplyId, WireId
+from ferrule.scene import Group
 from ferrule.style import STYLE
 
 RAILS = """\
@@ -924,6 +927,45 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
     built = ferrule.build(_record(text))
     assert [w.kind for w in built.wires if w.point is None] == ["bar"]
     check_grid(text)
+
+
+# A supply output named like the coil pin R2:A1, on the point of that pin (decisions #208).
+# The wire from PWS1:+ to the output's name and the wire from PWS1:+ to the pin print alike.
+NAMED_LIKE_A_PIN = RAILS + (
+    'with Location("Main"):\n'
+    '    PWS1 = PowerSupply("PWS1").pin(Earth, PE)\n'
+    '    R1 = ControlRelay("R1").unused("contact")\n'
+    '    R2 = ControlRelay("R2").unused("contact")\n'
+    'DC, DC0 = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
+    'with Sheet("S"):\n'
+    "    with power(L1, L2, L3): load(PWS1)\n"
+    "    with power(DC, ret=DC0): load(R1)\n"
+    '    with power(PWS1["+"], ret=DC0): load(R2)\n'
+)
+
+
+def _data(items: Iterable[object], key: str) -> list[str]:
+    """Return the value of each pair named *key* in the data of the groups in *items*, nested ones too."""
+    found: list[str] = []
+    for item in items:
+        if isinstance(item, Group):
+            found += [value for name, value in item.data if name == key]
+            found += _data(item.items, key)
+    return found
+
+
+def test_a_supply_output_named_like_a_pin_keeps_its_wires_apart_from_the_pins() -> None:
+    built = ferrule.build(_record(NAMED_LIKE_A_PIN))
+    assert [f.code for f in built.findings] == ["rail-name"]
+    to_name = WireId(PinId("PWS1", "+"), SupplyId("R2:A1"))
+    to_pin = WireId(PinId("PWS1", "+"), PinId("R2", "A1"), nth=2)
+    assert {to_name, to_pin} <= {w.id for w in built.wires}
+    assert (str(to_name), str(to_pin)) == ("PWS1:+>R2:A1", "PWS1:+>R2:A1#2")
+    drawn = [
+        value for page in package(built).pages for value in _data(draw(built, page).items, "wire")
+    ]
+    assert {"PWS1:+>R2:A1", "PWS1:+>R2:A1#2"} <= set(drawn)
+    check_grid(NAMED_LIKE_A_PIN)
 
 
 def test_the_generator_makes_a_few_hundred_drawings() -> None:

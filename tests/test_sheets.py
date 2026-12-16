@@ -1655,6 +1655,33 @@ def test_a_name_that_is_not_text_is_reported_and_stands_in_as_text(
     json.dumps(built.as_dict())
 
 
+@pytest.mark.parametrize(
+    ("field", "line", "example"),
+    [
+        ("cable", 6, 'Cable("CBL1", ...)'),
+        ("device", 8, 'ControlRelay("R1")'),
+        ("strip", 9, 'Strip("TB1")'),
+    ],
+)
+def test_a_tag_with_a_colon_is_a_warning_and_the_build_keeps_it(
+    tmp_path: Path, field: str, line: int, example: str
+) -> None:
+    # The tag with its colon left out is the good tag, so the hint's example is that tag.
+    tag = {"cable": "CBL:1", "device": "R:1", "strip": "TB:1"}[field]
+    path = tmp_path / "panel.py"
+    path.write_text(NAMES.format(**{**GOOD_NAMES, field: f'"{tag}"'}), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    (found,) = built.findings
+    assert (found.code, found.level, found.where.line) == ("rail-name", "warning", line)
+    assert (found.frames[0].token, found.frames[0].label) == (
+        f'"{tag}"',
+        f"a colon makes '{tag}' read like a pin",
+    )
+    assert found.hint.startswith(f"write the name without a colon, such as {example}. ")
+    tags = {"cable": built.cables[0].tag, "device": built.devices[0].tag}
+    assert {**tags, "strip": built.strips[0].tag}[field] == tag
+
+
 def test_a_symbol_that_is_not_text_is_refused() -> None:
     from ferrule.parts import Load
 

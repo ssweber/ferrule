@@ -69,6 +69,27 @@ def is_supply(rec: DeviceRec) -> bool:
     return any(part.role == "Transform" for part in rec.parts.values())
 
 
+def colon_finding(name: str, at: Where, token: str, example: str) -> Finding | None:
+    """Return a `rail-name` warning when *name* has a colon, or None when it has none.
+
+    *name* is the name of a rail or of a supply's output, or a tag. The wire
+    list, the lock and the pages print a pin as its tag, a colon and its
+    name, such as R1:A1. So a name with a colon reads like a pin there. The
+    build keeps the name as the file writes it (decisions #208). The caret
+    underlines *token* at *at*. *example* is the same call with a name that
+    has no colon.
+    """
+    if ":" not in name:
+        return None
+    return finding(
+        "rail-name",
+        site(at, f"a colon makes {shown(name)} read like a pin", token),
+        hint=f"write the name without a colon, such as {example}. "
+        "The wire list and the pages print a pin as tag:pin, such as R1:A1",
+        level="warning",
+    )
+
+
 @dataclass(frozen=True, eq=False)
 class BusPower:
     """The power that one draw of a device takes through another device's bus.
@@ -259,7 +280,9 @@ class Element:
     `via` is the name with its brackets. `terminal` is the one terminal of a
     bank that the row names, such as `TerminalId("X1", "1.1")`.
     `part` is then the bank, and `via` is the name the row wrote, such as
-    `X1["1.1"]`.
+    `X1["1.1"]`. `labels_at` is where the call that wrote `labels` is, such
+    as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
+    None when the element has no labels.
     """
 
     device: DeviceRec
@@ -273,6 +296,7 @@ class Element:
     via_device: DeviceRec | None = None
     screw: str | None = None
     terminal: TerminalId | None = None
+    labels_at: Where | None = None
 
     @property
     def text(self) -> str:
@@ -557,6 +581,12 @@ class RecordedProject:
     ) -> None:
         """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
+
+    def report_colon(self, name: str, at: Where, token: str, example: str) -> None:
+        """Add a `rail-name` warning when *name* has a colon (`colon_finding()`)."""
+        found = colon_finding(name, at, token, example)
+        if found is not None:
+            self.findings.append(found)
 
     def report_named(
         self,

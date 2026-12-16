@@ -15,7 +15,7 @@ from texts import printed
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
 from ferrule.findings import Finding
-from ferrule.ids import PinId
+from ferrule.ids import PinId, RailId, SupplyId
 from ferrule.quantities import (
     Ambiguous,
     Amps,
@@ -566,16 +566,23 @@ def test_a_rail_name_that_is_not_text_is_a_finding(
     ],
     ids=["rail", "earth", "line", "neutral"],
 )
-def test_a_rail_name_with_a_colon_is_a_finding(
+def test_a_rail_name_with_a_colon_is_a_warning_and_the_rail_keeps_it(
     tmp_path: Path, rails: str, row: str, example: str
 ) -> None:
-    # SV1:2 is the text of a pin of SV1. A rail named so would share its point's id.
+    # SV1:2 is the text of a pin of SV1. The rail prints like the pin, but its id is apart.
     devices = 'SV1 = GasValve("SV1", va=12, volts="120vac")'
     built = build(tmp_path, panel(devices, row, rails))
     (found,) = [f for f in built.findings if f.code == "rail-name"]
-    assert (found.frames[0].token, found.frames[0].label) == ('"SV1:2"', "'SV1:2' has a colon")
-    assert found.hint == f"write the name without a colon, such as {example}"
-    assert "<SV1:2>" in {r.name for r in built.rails}
+    assert found.level == "warning"
+    assert (found.frames[0].token, found.frames[0].label) == (
+        '"SV1:2"',
+        "a colon makes 'SV1:2' read like a pin",
+    )
+    assert found.hint == (
+        f"write the name without a colon, such as {example}. "
+        "The wire list and the pages print a pin as tag:pin, such as R1:A1"
+    )
+    assert "SV1:2" in {r.name for r in built.rails}
     ids = [p.id for p in built.points]
     assert len(set(ids)) == len(ids)
 
@@ -590,7 +597,7 @@ TWO_RAILS = (
 @pytest.mark.parametrize("swap", [False, True], ids=["A first", "B first"])
 @pytest.mark.parametrize(
     ("name", "shown", "twice"),
-    [("L1", "L1", True), ("X:1", "<X:1>", True), (1, "<1>", False)],
+    [("L1", "L1", True), ("X:1", "X:1", True), (1, "<1>", False)],
     ids=["text", "colon", "not text"],
 )
 def test_two_rails_with_one_name_are_two_points_with_two_ids(
@@ -599,8 +606,8 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     declared = [f"A = Rail({name!r})", f"B = Rail({name!r})"]
     rails = "\n".join([*(reversed(declared) if swap else declared), 'N = Rail("N")'])
     built = build(tmp_path, panel(*TWO_RAILS, rails))
-    # Both rails show the name, or share its stand-in, in either order. Two points have
-    # the name, so neither takes it as its id.
+    # Both rails show the name, or share the stand-in of a name that is not text, in either
+    # order. Two points have the name, so neither takes it as its id.
     assert {str(p.id): p.name for p in built.points if str(p.id) != "N"} == {
         "R1:A1": shown,
         "R2:A1": shown,
@@ -611,7 +618,26 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     assert ("duplicate-tag" in codes) is twice
 
 
-def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
+def test_a_rail_named_like_a_supply_output_keeps_its_name_as_its_id(
+    tmp_path: Path,
+) -> None:
+    devices = (
+        'PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3").pin(Earth, PE)\n'
+        'DC, OV = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
+        'R1 = ControlRelay("R1").unused("contact")\n'
+        'R2 = ControlRelay("R2").unused("contact")'
+    )
+    sheet = "with power(X, ret=N): load(R1)\nwith power(DC, ret=OV): load(R2)"
+    rails = 'X, N = Rail("24vdc"), Rail("N")\nPE = Rail("PE", earth=True)'
+    built = build(tmp_path, panel(devices, sheet, rails))
+    # The rail's id is RailId, and the supply output's id is its Source pin. Two points
+    # have the name, and number-two-points reports it.
+    ids = {p.id for p in built.points if p.name == "24vdc"}
+    assert ids == {RailId("24vdc"), PinId("PWS1", "+")}
+    assert "number-two-points" in {f.code for f in built.findings}
+
+
+def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_path: Path) -> None:
     devices = (
         'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
         'DC, OV = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
@@ -622,12 +648,16 @@ def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
     sheet = "with power(DC, ret=OV):\n    load(R1)\n    load(R2)\nwith power(DC, ret=OV): ..."
     built = build(tmp_path, panel(devices, sheet, ""))
     (found,) = [f for f in built.findings if f.code == "rail-name"]
-    assert (found.frames[0].token, found.frames[0].label) == ("R2:A1", "'R2:A1' has a colon")
+    assert found.level == "warning"
+    assert (found.frames[0].token, found.frames[0].label) == (
+        '"R2:A1"',
+        "a colon makes 'R2:A1' read like a pin",
+    )
     assert found.where is not None and found.where.line == 7
-    assert found.hint == 'write the name without a colon, such as PWS1.pos("R2A1")'
-    # No wire is named as if it ran to the pin R2:A1.
-    assert {str(w.start) for w in built.wires if str(w.end) == "R1:A1"} == {"<R2:A1>"}
-    assert "R2:A1" not in {str(w.start) for w in built.wires}
+    assert found.hint.startswith('write the name without a colon, such as PWS1.pos("R2A1"). ')
+    # The output's wire to R1 starts at the supply's name, which prints like the pin R2:A1.
+    assert {w.start for w in built.wires if w.end == PinId("R1", "A1")} == {SupplyId("R2:A1")}
+    assert {p.name for p in built.points if PinId("PWS1", "+") in p.pins} == {"R2:A1"}
 
 
 SUPPLY_TYPE = (
@@ -659,7 +689,7 @@ SUPPLY_TYPE = (
     ],
     ids=["default part", "block part"],
 )
-def test_a_supply_name_with_a_colon_on_any_source_part_is_a_finding(
+def test_a_supply_name_with_a_colon_on_any_source_part_is_a_warning(
     tmp_path: Path, declared: str, output: str
 ) -> None:
     devices = (
@@ -669,13 +699,41 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_finding(
     text = panel(devices, sheet, SUPPLY_TYPE)
     built = build(tmp_path, text)
     (found,) = [f for f in built.findings if f.code == "rail-name"]
-    assert (found.frames[0].token, found.frames[0].label) == ("R1:A2", "'R1:A2' has a colon")
+    assert found.level == "warning"
+    assert (found.frames[0].token, found.frames[0].label) == (
+        '"R1:A2"',
+        "a colon makes 'R1:A2' read like a pin",
+    )
     assert found.where is not None
     assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
-    assert found.hint == f"write the name without a colon, such as {output.replace(':', '')}"
-    # The output's point is not named after the coil's pin R1:A2, which is on the 0 V point.
-    assert {p.name for p in built.points if "PS:+" in printed(p.pins)} == {"<R1:A2>"}
-    assert {str(w.start) for w in built.wires if str(w.end) == "R1:A1"} == {"<R1:A2>"}
+    example = output.replace(":", "")
+    assert found.hint.startswith(f"write the name without a colon, such as {example}. ")
+    # The output's point keeps the name, and its id is the + pin, not the coil's pin R1:A2.
+    (point,) = [p for p in built.points if "PS:+" in printed(p.pins)]
+    assert (point.name, point.id) == ("R1:A2", PinId("PS", "+"))
+    assert {w.start for w in built.wires if w.end == PinId("R1", "A1")} == {SupplyId("R1:A2")}
+
+
+# A supply type that marks a default part for load() and another for power().
+TWO_DEFAULTS = SUPPLY_TYPE.replace(
+    'input = Transform("L1", "L2")', 'input = Transform("L1", "L2", default=True)'
+)
+
+
+def test_a_bare_supply_name_with_a_colon_is_a_warning_only_where_it_names_an_output(
+    tmp_path: Path,
+) -> None:
+    # In load(), PS means the Transform. Its "W:1" is a wire number, so no rail-name.
+    devices = 'PS = Supply("PS")\nR1 = ControlRelay("R1").unused("contact")'
+    sheet = 'with power(L1, ret=N): load(PS("W:1"))'
+    built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
+    assert "rail-name" not in {f.code for f in built.findings}
+    # In power(), PS means the Source out, and "W:1" names the output.
+    sheet = 'with power(L1, ret=N): load(PS.input)\nwith power(PS("W:1"), ret=PS.neg): load(R1)'
+    built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.level, found.frames[0].token) == ("warning", '"W:1"')
+    assert found.hint.startswith('write the name without a colon, such as PS("W1"). ')
 
 
 @pytest.mark.parametrize(

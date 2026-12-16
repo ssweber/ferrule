@@ -82,7 +82,6 @@ from ferrule.project import (
     Side,
     UnusedDecl,
     Verb,
-    is_supply,
     misused_point,
     part_name,
     py_name,
@@ -221,43 +220,7 @@ class Ref:
 
     def __call__(self, *labels: str | int) -> Ref:
         """Label the wire that leaves this part, or name a supply output: `C1("L4,L5,L6")`."""
-        return Ref(self.device, self.part, self._named(_called(labels)), self.nc, where())
-
-    def _named(self, labels: tuple[str, ...]) -> tuple[str, ...]:
-        """Return *labels*, with a stand-in for each supply output name that has a colon.
-
-        The part is the one that a row in power() resolves the reference to,
-        as `to_element()` does. A bare name means the default part for
-        power(), and a part that a fitted block adds means the block's own
-        part. The labels name a supply output when that part is a Source of
-        a device with a Transform part.
-        """
-        rec = self.device._rec
-        name = self.part if self.part is not None else default_part(rec, "power")
-        if name is None:
-            return labels
-        owner, key = rec.names.get(name, (rec, name))
-        part = owner.parts.get(key)
-        if part is None or part.role != "Source" or not is_supply(owner):
-            return labels
-        return tuple(self._supply_name(text) for text in labels)
-
-    def _supply_name(self, text: str) -> str:
-        """Return *text* as the name of a supply output, or a stand-in in angle brackets.
-
-        A pin's text, such as R1:A1, has a colon. A supply output named so
-        could share a wire's id with the pin, so a name with a colon is a
-        `rail-name` finding.
-        """
-        if ":" not in text:
-            return text
-        example = f"{self.text}({json.dumps(text.replace(':', ''), ensure_ascii=False)})"
-        current().report(
-            "rail-name",
-            site(where(), f"{shown(text)} has a colon", text),
-            hint=f"write the name without a colon, such as {example}",
-        )
-        return f"<{text}>"
+        return Ref(self.device, self.part, _called(labels), self.nc, where())
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""
@@ -615,6 +578,9 @@ class Device:
         project = current()
         at = where()
         cls = type(self)
+        if isinstance(self.tag, str):
+            example = f'{cls.__name__}("{self.tag.replace(":", "")}")'
+            project.report_colon(self.tag, at, f'"{self.tag}"', example)
         self.tag = project.stated_name(self.tag, at, example=f'{cls.__name__}("R1")')
         _use_identity(cls)
         if not project._locations:
@@ -2248,6 +2214,7 @@ def to_element(
             written=written,
             via=ref.text,
             terminal=ref.terminal,
+            labels_at=ref.where if ref.labels else None,
         )
     part = ref.part if ref.part is not None else default_part(rec, verb)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
@@ -2267,6 +2234,7 @@ def to_element(
         written=written,
         via=via,
         via_device=via_device,
+        labels_at=ref.where if ref.labels else None,
     )
 
 
