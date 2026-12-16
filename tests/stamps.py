@@ -126,7 +126,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     # The ends that the whole sheet draws, on this page or another.
     drawn = on if sheet is None else _drawn(sheet)
     cut = _cut_places(found, held)
-    rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
+    rails = _rails(built)
     alone = _alone(found, built)
     listed = _listed(found, built)
     label = (sheet or found).label
@@ -188,18 +188,26 @@ def _named(port: Port, wire: BuiltWire) -> bool:
     return port.pin is None and wire.point is not None and port.point == wire.point
 
 
-def _listed(found: Grid, built: BuiltProject) -> dict[NodeId, list[set[str]]]:
+def _rails(built: BuiltProject) -> dict[NodeId, frozenset[NodeId]]:
+    """Return the rails and the supplies that name each point that a rail names, by its point."""
+    return {
+        p.id: frozenset(rail for rail in p.rails if rail.name == p.name)
+        for p in built.points
+        if p.origin == "rail"
+    }
+
+
+def _listed(found: Grid, built: BuiltProject) -> dict[NodeId, list[set[NodeId]]]:
     """Return the names that each name and arrow of *found* lists, with the rail of its point, by its point."""
-    rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
-    listed: dict[NodeId, list[set[str]]] = {}
+    rails = _rails(built)
+    listed: dict[NodeId, list[set[NodeId]]] = {}
     for cell in found.cells.values():
         for group in groups(cell):
             port = cell.port(group)
             if cell.token in ("wire", "crossing") or port is None:
                 continue
             if port.pin is None and port.point is not None:
-                rail = rails.get(port.point)
-                names = {*port.names, *([rail] if rail is not None else [])}
+                names = {*port.names, *rails.get(port.point, ())}
                 listed.setdefault(port.point, []).append(names)
     return listed
 
@@ -337,14 +345,14 @@ def count_faults(pages: list[Grid], sheet: Grid) -> list[str]:
     ]
 
 
-def _drawn(found: Grid) -> set[str]:
+def _drawn(found: Grid) -> set[NodeId]:
     """Return the ends that *found* draws: each pin of a part or a screw, and each name that a name lists."""
     return {
         name
         for cell in found.cells.values()
         for port in cell.ports
         for name in (port.pin, *port.names)
-        if name
+        if name is not None
     }
 
 
@@ -365,9 +373,9 @@ def _cut_places(found: Grid, held: dict[tuple[int, int, Side], Link]) -> dict[Wi
 def _places(
     ports: dict[Node, Port],
     wire: BuiltWire,
-    end: str,
-    on: set[str],
-    rails: dict[NodeId, str],
+    end: NodeId,
+    on: set[NodeId],
+    rails: dict[NodeId, frozenset[NodeId]],
 ) -> set[Node]:
     """Return the nets of the ports that hold *end* of *wire*: its pin, a name that lists it, or a name of the point.
 
@@ -379,7 +387,7 @@ def _places(
         for node, port in ports.items()
         if port.pin == end
         or end in port.names
-        or (port.pin is None and port.point is not None and rails.get(port.point) == end)
+        or (port.pin is None and port.point is not None and end in rails.get(port.point, ()))
     }
     if found or end in on:
         return found

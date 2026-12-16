@@ -38,7 +38,7 @@ from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
-from ferrule.ids import NodeId
+from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -88,8 +88,8 @@ def references(page: Page) -> dict[int, list[Entry]]:
     return found
 
 
-def ports(grid: Grid, glyph: Glyph) -> list[str]:
-    """Return the id of each pin on the cells of *glyph*, such as "PLC1:X1"."""
+def ports(grid: Grid, glyph: Glyph) -> list[NodeId]:
+    """Return the id of each pin on the cells of *glyph*, such as PLC1:X1."""
     return [
         port.pin for at in cells_of(glyph) for port in grid.cells[at].ports if port.pin is not None
     ]
@@ -150,7 +150,7 @@ def references_of(
                 for entry in found:
                     if entry.mark == "figure":
                         # A reference to a figure lists every figure that draws a pin of the part.
-                        among = ports(grid, glyph)
+                        among = [str(pin) for pin in ports(grid, glyph)]
                         words = cites(entry.text)
                         names = tuple(
                             sorted({n for word in words for n in named(word, among, places, style)})
@@ -249,7 +249,7 @@ def _first_rows(
     place there, with the pages in the order of the package. On a page,
     the places run from the top track down and then from left to right.
     """
-    ids = figures.pin_ids(built)
+    devices = figures.blocks(built)
     first: dict[tuple[str, str], dict[str, str]] = {}
     for page in pages.pages:
         put = page.placed
@@ -270,21 +270,23 @@ def _first_rows(
                     else xref.Spot(page.label, box.x + box.w / 2, my)
                 )
                 for port in put.grid.cells[track, column].ports:
-                    if port.pin in ids:
-                        on = first.setdefault(ids[port.pin], {})
+                    if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
+                        on = first.setdefault(key, {})
                         on.setdefault(page.label, xref.cite(spot, style))
     return first
 
 
 def _named_by_rows(built: BuiltProject, style: Style) -> set[tuple[str, str]]:
     """Return each pin of a block that a row of a sheet names, before the cut sets any row aside."""
-    ids = figures.pin_ids(built)
+    devices = figures.blocks(built)
     found: set[tuple[str, str]] = set()
     for sheet in built.sheets:
         grid = composed(built, sheet, style)
         for glyph in grid.glyphs:
             if glyph.kind not in NAME_KINDS:
-                found.update(ids[pin] for pin in ports(grid, glyph) if pin in ids)
+                found.update(
+                    key for pin in ports(grid, glyph) if (key := figures.block_pin(devices, pin))
+                )
     return found
 
 
@@ -343,30 +345,29 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     """
     found: list[str] = []
     blocks = figures.blocks(built)
-    ids = figures.pin_ids(built)
     first = _first_rows(built, pages, style)
     in_rows = _named_by_rows(built, style)
     rows = Frame(style).rows
     unit = style.pitch.unit
     # Where a figure draws each pin of a block, as references, and the pages whose figures
     # draw each pin, in the order of the pages.
-    terminal_cites: dict[str, set[str]] = {}
+    terminal_cites: dict[NodeId, set[str]] = {}
     order = [page.label for page in pages.pages]
-    on: dict[str, dict[str, str]] = {}
+    on: dict[NodeId, dict[str, str]] = {}
     for page in pages.pages:
         for figure in page.figures:
             for terminal in figure.terminals:
-                pin = f"{figure.device}:{terminal.pin}"
+                pin = PinId(figure.device, terminal.pin)
                 cited = xref.cite(figures.spot(page.label, terminal), style)
                 terminal_cites.setdefault(pin, set()).add(cited)
                 on.setdefault(pin, {})[page.label] = cited
     for page in pages.pages:
         here = {
-            ids[pin]
+            key
             for glyph in page.placed.grid.glyphs
             if glyph.kind not in NAME_KINDS
             for pin in ports(page.placed.grid, glyph)
-            if pin in ids
+            if (key := figures.block_pin(blocks, pin))
         }
         drawn = {each.device: each for each in drawn_figures(draw(built, page, style), style)}
         for figure in page.figures:
@@ -464,7 +465,10 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
 
 
 def _note(
-    module: list[str], figure: figures.FigurePlace, on: dict[str, dict[str, str]], order: list[str]
+    module: list[str],
+    figure: figures.FigurePlace,
+    on: dict[NodeId, dict[str, str]],
+    order: list[str],
 ) -> str | None:
     """Return the note that *figure* must print, or None for a figure of every terminal.
 
@@ -486,7 +490,7 @@ def _note(
     said: list[str] = []
     for run in (run for run in runs if run):
         first, last = run[0], run[-1]
-        where = on.get(f"{figure.device}:{first}", {})
+        where = on.get(PinId(figure.device, first), {})
         zones = " ".join(where[label] for label in order if label in where) or xref.NOT_DRAWN
         said.append(f"{first} {zones}" if first == last else f"{first}..{last} {zones}")
     return "rest: " + ", ".join(said) if said else None
@@ -497,8 +501,8 @@ def _page(cited: str) -> str:
     return cited.strip("()").split("-")[0]
 
 
-def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[str]:
-    """Return the id of each pin of a supply output that the rail *glyph* stands for, such as "PWS1:+".
+def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[PinId]:
+    """Return the id of each pin of a supply output that the rail *glyph* stands for, such as PWS1:+.
 
     The rail stands for the output that its name names (design.md §5,
     "Rails"). The name of a rail from a part of a block starts with the
@@ -528,7 +532,7 @@ def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[str]:
             if port.point is not None
         }
         outputs = [each for each in sources if device.points.get(each) in points]
-    return [f"{tag}:{each}" for each in outputs]
+    return [PinId(tag, each) for each in outputs]
 
 
 def _jumper_faults(

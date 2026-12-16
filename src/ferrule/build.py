@@ -50,7 +50,7 @@ from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
-from ferrule.ids import BankId, TerminalId, WireId
+from ferrule.ids import BankId, NodeId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -136,13 +136,20 @@ def built_project(model: Model) -> BuiltProject:
     fed = worked.feeds
     guarded = protections(model)
     gauges, _ = point_gauges(model)
+    rail_ids: dict[int, RailId | SupplyId] = {}
+    for p in model.points:
+        for n in p.rails:
+            # The node of a rail has a `RailId`, and the node of a supply output a `SupplyId`.
+            made = nodes[n].id
+            assert isinstance(made, RailId | SupplyId), made
+            rail_ids[n] = made
     points = [
         BuiltPoint(
             id=p.id,
             name=p.name,
             origin=p.origin,
-            pins=tuple(model.text(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
-            rails=tuple(nodes[n].text for n in p.rails),
+            pins=tuple(model.id(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
+            rails=tuple(rail_ids[n] for n in p.rails),
             wired=p.wired,
             anchor=p.anchor,
             as_names=p.as_names,
@@ -174,15 +181,15 @@ def built_project(model: Model) -> BuiltProject:
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
-            start=model.ends(w)[0],
-            end=model.ends(w)[1],
+            start=model.end_ids(w)[0],
+            end=model.end_ids(w)[1],
             kind="jumper" if w.connection.kind == "jumper" else "wire",
             sheet=drawing.number(asker.sheet),
             file=asker.where.file,
             line=asker.where.line,
             point=model.points[w.point].id,
-            chain=None if w.chain is None else model.text(w.chain),
-            drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
+            chain=None if w.chain is None else model.id(w.chain),
+            drawn=None if w.drawn is None else (model.id(w.drawn.a), model.id(w.drawn.b)),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
         )
@@ -245,6 +252,7 @@ def built_project(model: Model) -> BuiltProject:
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
+    stale = {s.hub for s in model.stale_chains.values()}
     built = BuiltProject(
         project=project.name,
         file=project.file,
@@ -304,13 +312,9 @@ def built_project(model: Model) -> BuiltProject:
         terminals=terminals,
         chains=[
             BuiltChain(
-                model.text(c.hub),
-                tuple(model.text(n) for n in c.path),
-                "lock"
-                if c.locked
-                else "stale"
-                if model.text(c.hub) in model.stale_chains
-                else "derived",
+                model.id(c.hub),
+                tuple(model.id(n) for n in c.path),
+                "lock" if c.locked else "stale" if c.hub in stale else "derived",
             )
             for c in model.chains
         ],
@@ -343,12 +347,12 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     for the terminal that the bank lacks, so a bar runs into it from the
     last terminal of the chain.
     """
-    # The ends of the wires are text, so the terminals of a bank are looked up by their text.
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
-    # A bar whose id would print like the id of a wire is set apart by "#bar".
+    # A bar whose id would print like the id of a wire is set apart by "#bar". The wire ids of
+    # a build differ in their text (`sheets.wire_ids`), so the bar's must differ from them too.
     printed = {str(wire.id) for wire in built.wires}
     # The places of the wires' ends at each terminal.
-    at: dict[str, set[BuiltPlace]] = {}
+    at: dict[NodeId, set[BuiltPlace]] = {}
     for wire in built.wires:
         for end, places in zip(wire.drawn or (wire.start, wire.end), wire.places, strict=True):
             at.setdefault(end, set()).update(places)
@@ -361,7 +365,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
                 banks.setdefault(terminal.bank, []).append(terminal)
         for bank, terminals in banks.items():
             pins = list(dict.fromkeys(TerminalId(strip.tag, t.marking) for t in terminals))
-            used: list[TerminalId | BankId] = [pin for pin in pins if str(pin) in ends]
+            used: list[TerminalId | BankId] = [pin for pin in pins if pin in ends]
             if not used:
                 continue
             # The span of the bars: the used run, from the first terminal that a wire uses to the
@@ -369,21 +373,21 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             chain = used
             # A full bank's own pin stands for the next terminal to add, so the chain goes on into it.
             whole = BankId(strip.tag, bank)
-            if bank not in markings and str(whole) in ends:
+            if bank not in markings and whole in ends:
                 chain = [*chain, whole]
-            # The point is None when another bank of the strip repeats the marking, and a wire
-            # ends on that other bank's terminal.
-            point = next(
-                t.point for t in terminals if str(TerminalId(strip.tag, t.marking)) in ends
-            )
+            # A `TerminalId` holds the strip's tag and the marking, not the bank. When two banks
+            # of a strip repeat a marking, their terminals share an id. A wire to the other
+            # bank's terminal then counts here too. The point is None when this bank's terminal
+            # is on no point.
+            point = next(t.point for t in terminals if TerminalId(strip.tag, t.marking) in ends)
             for start, end in zip(chain, chain[1:], strict=False):
                 wire_id = WireId(start, end)
-                into = tuple(sorted(at.get(str(end), ()), key=place_order))
+                into = tuple(sorted(at.get(end, ()), key=place_order))
                 found.append(
                     BuiltWire(
                         number=None,
-                        start=str(start),
-                        end=str(end),
+                        start=start,
+                        end=end,
                         kind="bar",
                         sheet=None,
                         file=strip.file,

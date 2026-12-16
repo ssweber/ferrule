@@ -18,7 +18,8 @@ from ferrule.built import (
     BuiltWire,
     part_refs,
 )
-from ferrule.ends import Ends, other_end
+from ferrule.ends import Ends, end_order, other_end
+from ferrule.ids import PinId
 from ferrule.project import name_order, part_name
 from ferrule.tables import csv_text
 
@@ -52,9 +53,9 @@ class Channel:
     pins: tuple[str, ...]
 
     @property
-    def ids(self) -> list[str]:
-        """The channel's terminals, written `"TAG:PIN"`."""
-        return [f"{self.device.tag}:{pin}" for pin in self.pins]
+    def ids(self) -> list[PinId]:
+        """The id of each of the channel's terminals."""
+        return [PinId(self.device.tag, pin) for pin in self.pins]
 
     @property
     def text(self) -> str:
@@ -181,7 +182,7 @@ def io_list(built: BuiltProject) -> list[Row]:
                 for wire in ends.wires_at(pin)
                 for far in _reached(ends, pin, wire)
             },
-            key=name_order,
+            key=end_order,
         )
         tags, texts = ends.described(reached)
         if not reached and all(pin in spares for pin in channel.ids):
@@ -206,7 +207,7 @@ def io_list(built: BuiltProject) -> list[Row]:
     return rows
 
 
-def _reached(ends: Ends, pin: str, wire: BuiltWire) -> list[str]:
+def _reached(ends: Ends, pin: PinId, wire: BuiltWire) -> list[PinId]:
     """Return the device pins that *wire* reaches from *pin*, leaving out *pin* itself."""
     return [p for p in ends.beyond(other_end(wire, pin), wire) if p != pin]
 

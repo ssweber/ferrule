@@ -326,7 +326,7 @@ with Sheet("B"):
 """
     project = ferrule.record(write(tmp_path, text))
     built = ferrule.build(project)
-    (wire,) = [w for w in built.wires if w.end == "R2:A1"]
+    (wire,) = [w for w in built.wires if w.end == PinId("R2", "A1")]
     assert wire.sheets == (3,)
 
 
@@ -402,7 +402,7 @@ def test_the_json_of_the_built_project_prints_each_id_as_its_text() -> None:
     value = {
         RailId("L1"): [_Pair(RailId("L1"), wire)],
         "pins": (PinId("R1", "A1"), None),
-        "at": BuiltPinAt("R1:A1", PinId("R1", "A1"), wire),
+        "at": BuiltPinAt(PinId("R1", "A1"), PinId("R1", "A1"), wire),
     }
     found = _plain(value)
     assert found == {
@@ -503,7 +503,7 @@ with Sheet("S2"):
     assert built.findings == []
     row = built.sheets[1].blocks[0].body[0]
     assert isinstance(row, BuiltRow)
-    assert row.pinned == ("C1:A2",)
+    assert row.pinned == (PinId("C1", "A2"),)
     (pin,) = device(built, "C1").pinned
     assert (pin.what, pin.pins, pin.line) == ("Return", ("A2",), 16)
     assert isinstance(pin.target, BuiltPointRef)
@@ -840,7 +840,7 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
     item = ref.item if isinstance(ref, BuiltEnd) else ref
     assert isinstance(item, BuiltPartRef | BuiltBankRef)
     names: dict[NodeId | None, str | None] = {p.id: p.name for p in built.points}
-    return [[(at.pin, names.get(at.point)) for at in line] for line in item.pins]
+    return [[(str(at.pin), names.get(at.point)) for at in line] for line in item.pins]
 
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
@@ -911,9 +911,11 @@ def test_each_input_of_a_load_lists_the_return_pin_that_they_share(tmp_path: Pat
     (coil,) = find_row(built, 25).body
     assert pins(built, coil) == [[("R1:A1", "3"), ("R1:A2", "N")]]
     # The wire list has one wire to the shared pin.
-    assert [(w.number, w.start, w.end) for w in built.wires if "K1:A2" in (w.start, w.end)] == [
-        ("N", "N", "K1:A2")
-    ]
+    assert [
+        (w.number, str(w.start), str(w.end))
+        for w in built.wires
+        if "K1:A2" in (str(w.start), str(w.end))
+    ] == [("N", "N", "K1:A2")]
 
 
 def test_a_pin_on_a_block_is_left_out_of_the_row_of_its_point(tmp_path: Path) -> None:
@@ -1211,7 +1213,7 @@ with Sheet("S"):
 """,
         "panel.py",
     )
-    ends = {(w.start, w.end) for w in built.wires}
+    ends = printed({(w.start, w.end) for w in built.wires})
     assert {("L1", "TB1:3"), ("TB1:3", "LS1:1"), ("TB1:4", "R2:A1")} <= ends
     # Each row's bank lists the terminal that the wire list gives its wires.
     assert pins(built, find_row(built, 12).items[0]) == [[("TB1:3", "L1")]]
@@ -1239,7 +1241,7 @@ def wire_ends(built: BuiltProject, bank: str) -> set[str]:
     """Return how the wire list writes each end of a wire on TB1's *bank*."""
     (strip,) = [s for s in built.strips if s.tag == "TB1"]
     names = {f"TB1:{t.marking}" for t in strip.terminals if t.bank == bank} | {f"TB1:{bank}"}
-    return {end for w in built.wires for end in (w.start, w.end) if end in names}
+    return {str(end) for w in built.wires for end in (w.start, w.end) if str(end) in names}
 
 
 BANKS = """\
@@ -1361,11 +1363,13 @@ def test_a_bank_named_whole_lists_the_terminals_of_the_wire_list(
     for bank in banks:
         refs = bank_refs(built, bank)
         (ref,) = [r for r in refs if isinstance(r, BuiltBankRef)]
-        whole = {pick.terminal for pick in ref.picks}
+        whole = {str(pick.terminal) for pick in ref.picks}
         # Its cell draws the terminal of its first pick.
         assert [line[0].pin for line in ref.pins] == [ref.picks[0].terminal]
         # A terminal that a row names, such as TB1[3], lists its own wires.
-        listed = whole | {at.pin for r in refs if r is not ref for line in r.pins for at in line}
+        listed = whole | {
+            str(at.pin) for r in refs if r is not ref for line in r.pins for at in line
+        }
         assert listed == wire_ends(built, bank)
         # The build picked a terminal for each wire on the bank named whole.
         assert f"TB1:{bank}" not in whole
@@ -1401,7 +1405,7 @@ def test_a_full_bank_lists_the_bank_for_each_wire_that_got_no_terminal(tmp_path:
     )
     built = ferrule.build(ferrule.record(path))
     rows = [
-        {pick.terminal for pick in ref.picks}
+        {str(pick.terminal) for pick in ref.picks}
         for ref in bank_refs(built, "P")
         if isinstance(ref, BuiltBankRef)
     ]
@@ -1426,7 +1430,7 @@ def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: P
     (ref,) = bank_refs(built, "P")
     assert isinstance(ref, BuiltBankRef)
     # The row's own wire and the two that leave through FED, each with its terminal.
-    assert [(pick.terminal, str(pick.wire)) for pick in ref.picks] == [
+    assert [(str(pick.terminal), str(pick.wire)) for pick in ref.picks] == [
         ("TB1:3", "L1>TB1:3"),
         ("TB1:3", "TB1:3>LS1:1"),
         ("TB1:4", "TB1:4>LS2:1"),
@@ -1454,7 +1458,7 @@ def test_a_pin_target_on_a_screw_lists_the_screws_pin(tmp_path: Path) -> None:
     entry = next(p for p in device(built, "R2").pinned if p.pins == ("A1",))
     assert isinstance(entry.target, BuiltPartRef)
     (line,) = entry.target.pins
-    assert line == (BuiltPinAt("R1:A1", device(built, "R1").points["A1"]),)
+    assert line == (BuiltPinAt(PinId("R1", "A1"), device(built, "R1").points["A1"]),)
 
 
 def test_a_pin_target_that_is_not_a_point_is_reported_and_has_no_pins(tmp_path: Path) -> None:

@@ -25,7 +25,7 @@ from ferrule.built import BuiltProject, BuiltWire
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
-from ferrule.ids import WireId
+from ferrule.ids import PinId, WireId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import (
     Arc,
@@ -224,7 +224,7 @@ def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> Non
     ids = [str(w.id) for w in small.wires]
     assert all(ids)
     assert len(ids) == len(set(ids))
-    fuse = next(w for w in small.wires if w.end == "FU1:1L1")
+    fuse = next(w for w in small.wires if w.end == PinId("FU1", "1L1"))
     assert str(fuse.id) == "L1>FU1:1L1"
 
 
@@ -281,7 +281,7 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     assert set(wires) == {str(w.id) for w in built.wires}
     # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
     # ids name the ends as the row draws them, although the chain moves where the wires start.
-    leaves = next(w for w in built.wires if w.end == "CR1:1")
+    leaves = next(w for w in built.wires if w.end == PinId("CR1", "1"))
     assert str(leaves.id) == "LS1:2>CR1:1"
     joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:2")}
     assert joins == {"LS2:2>LS1:2", "LS3:2>LS1:2"}
@@ -979,7 +979,9 @@ def test_tumbler_draws_plc1_on_sheet_4_as_two_boxes_and_v1_once(tumbler: BuiltPr
         ),
         ("y[1]", "y[2]", "y[3]", "y[4]"): (("V1", "Y1"), (None, "Y2"), (None, "Y3"), (None, "Y4")),
     }
-    v1 = [at for at, cell in found.cells.items() for p in cell.ports if p.pin == "PLC1:V1"]
+    v1 = [
+        at for at, cell in found.cells.items() for p in cell.ports if p.pin == PinId("PLC1", "V1")
+    ]
     assert len(v1) == 1
     # Each box prints the line to its figure once, under its last row.
     refs = Counter(

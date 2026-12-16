@@ -47,9 +47,10 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from ferrule.built import BuiltProject, BuiltWire
 from ferrule.grid.cells import BACK, SIDES, Cell, Link, Port, Side, groups
+from ferrule.ids import NodeId
 
 if TYPE_CHECKING:
-    from ferrule.ids import NodeId, WireId
+    from ferrule.ids import WireId
 
 # One net of a cell: its track, its column and the sides that it joins.
 _Node = tuple[int, int, str]
@@ -59,7 +60,7 @@ _Key = tuple[int, int, Side]
 # every name of the point.
 _Place = (
     tuple[Literal["net"], _Node]
-    | tuple[Literal["end"], str]
+    | tuple[Literal["end"], NodeId]
     | tuple[Literal["text"], str]
     | tuple[Literal["across"], str]
 )
@@ -180,12 +181,12 @@ class _Sheet:
     def __init__(self, cells: Mapping[tuple[int, int], Cell], texts: Callable[[int], str]) -> None:
         self.cells = cells
         # The ends that each net of a glyph holds: its pin and what it lists.
-        self.holds: dict[_Node, frozenset[str]] = {}
+        self.holds: dict[_Node, frozenset[NodeId]] = {}
         # The text of each name and arrow of each point, by its net.
         self.names: dict[NodeId, dict[_Node, str]] = {}
-        self.drawn: set[str] = set()
+        self.drawn: set[NodeId] = set()
         # The nets of the glyphs that hold each end.
-        self.at: dict[str, list[_Node]] = {}
+        self.at: dict[NodeId, list[_Node]] = {}
         # The net of each open side of each cell.
         nets: dict[tuple[int, int, Side], _Node] = {}
         # The links from each net.

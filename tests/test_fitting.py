@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from test_build import build_all, build_text, caret_text, found
+from texts import printed
 
 import ferrule
 
@@ -225,7 +226,7 @@ def test_a_bare_name_means_the_one_part_it_can(
     # A host's own part stays the bare name when a block is fitted beside it.
     _, built = build_text(tmp_path, bare(devices, row), "panel.py")
     assert built.findings == []
-    assert ("DC_24V", start) in [(w.start, w.end) for w in built.wires]
+    assert ("DC_24V", start) in printed([(w.start, w.end) for w in built.wires])
 
 
 @pytest.mark.parametrize(
@@ -257,7 +258,7 @@ def test_a_bare_name_with_two_blocks_names_none(tmp_path: Path, devices: str, hi
 def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, STACK, "panel.py")
     assert built.findings == []
-    ends = [(w.start, w.end) for w in built.wires]
+    ends = printed([(w.start, w.end) for w in built.wires])
     assert {("DC_24V", "PB1:13"), ("DC_24V", "PB1:21"), ("DC_24V", "PB1:33")} <= set(ends)
     assert ("PB1:14", "R1:A1") in ends
     # Each block keeps its part, and PB1 gains a name for it.
@@ -365,7 +366,7 @@ def test_a_block_adds_its_contact_to_the_hosts_family(tmp_path: Path) -> None:
     assert parts["AUX1"] == [("aux", ("53", "54"))]
     assert parts["AUX2"] == [("aux", ("61", "62"))]
     # The wire list writes the block's pins under the host's tag, with the block's labels.
-    wires = [(w.number, w.start, w.end) for w in built.wires]
+    wires = printed([(w.number, w.start, w.end) for w in built.wires])
     assert ("DC_24V", "DC_24V", "M1:53") in wires
     assert ("7", "M1:54", "R1:A1") in wires
 
@@ -386,12 +387,12 @@ def test_a_block_declared_unused(tmp_path: Path) -> None:
     unused = text.replace('AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),')
     _, built = build_text(tmp_path, unused, "panel.py")
     assert built.findings == []
-    assert {"M1:53", "M1:54"} <= set(built.spares)
+    assert {"M1:53", "M1:54"} <= set(printed(built.spares))
     # A declaration on the block after its host, or on the host by the name rows use, does too.
     for later in ("AUX1.unused()\n", 'AUX1.unused("53", "54")\n', 'M1.unused("aux[2]")\n'):
         _, built = build_text(tmp_path, text + later, "panel.py")
         assert built.findings == []
-        assert {"M1:53", "M1:54"} <= set(built.spares)
+        assert {"M1:53", "M1:54"} <= set(printed(built.spares))
 
 
 @pytest.mark.parametrize(
@@ -552,7 +553,7 @@ def test_a_block_fitted_inside_a_block(tmp_path: Path) -> None:
         "block[1]": ("B2", "block"),
         "block[2]": ("B3", "block"),
     }
-    ends = {(w.start, w.end) for w in built.wires}
+    ends = printed({(w.start, w.end) for w in built.wires})
     assert {("DC_24V", "PB1:21"), ("DC_24V", "PB1:33"), ("PB1:34", "R2:A1")} <= ends
 
 
@@ -560,7 +561,7 @@ def test_a_declaration_on_a_block_inside_a_block_stays_on_it(tmp_path: Path) -> 
     text = CHAIN.replace("        with wire(PB1.block[2]): load(R2)\n", "        load(R2)\n")
     _, built = build_text(tmp_path, text + "B3.unused()\n", "panel.py")
     assert built.findings == []
-    assert {"PB1:33", "PB1:34"} <= set(built.spares)
+    assert {"PB1:33", "PB1:34"} <= set(printed(built.spares))
 
 
 UNROWED = CHAIN.replace(
@@ -936,7 +937,7 @@ SUPPRESSED = TYPES + (
 
 
 def points_of(built: ferrule.BuiltProject) -> dict[str, tuple[str | None, set[str]]]:
-    return {pin: (p.name, set(p.pins)) for p in built.points for pin in p.pins}
+    return printed({pin: (p.name, set(p.pins)) for p in built.points for pin in p.pins})
 
 
 def test_a_suppressor_across_a_coil_whose_return_is_pinned(tmp_path: Path) -> None:
@@ -1230,8 +1231,8 @@ def test_two_pins_that_put_a_mounted_point_on_two_rails(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
     assert {f.code for f in built.findings} == {"pin-two-points"}
     # Neither .pin() stands, so the point is on neither rail.
-    point = next(p for p in built.points if "SUP1:2" in p.pins)
-    assert (point.rails, set(point.pins)) == ((), {"C1:A2", "SUP1:2"})
+    point = next(p for p in built.points if "SUP1:2" in printed(p.pins))
+    assert (point.rails, set(printed(point.pins))) == ((), {"C1:A2", "SUP1:2"})
 
 
 OVERLOAD = """\

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from test_build import build_text, caret_text, codes, found
 from test_ret import ends, panel, point_of
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -121,7 +122,7 @@ FEED_TEXTS = {
 
 def wires(built: BuiltProject) -> list[tuple[str, str, str]]:
     """Return the number and ends of each wire, in alphabetical order."""
-    return sorted((w.number or "", w.start, w.end) for w in built.wires)
+    return sorted((w.number or "", str(w.start), str(w.end)) for w in built.wires)
 
 
 @pytest.mark.parametrize("text", list(FEED_TEXTS.values()), ids=list(FEED_TEXTS))
@@ -472,7 +473,7 @@ def test_a_mounted_overload_follows_a_fed_contactor(tmp_path: Path) -> None:
         "MTR1:V",
         "MTR1:W",
     ]
-    assert [w for w in built.wires if "C1:2T1" in (w.start, w.end)] == []
+    assert [w for w in built.wires if "C1:2T1" in (str(w.start), str(w.end))] == []
 
 
 def test_contacts_unused_counts_a_power_on_the_contact(tmp_path: Path) -> None:
@@ -583,7 +584,7 @@ def test_a_fed_single_phase_contactor_has_its_jumper(tmp_path: Path) -> None:
     _, headed = build_text(tmp_path, passed, "passed.py")
     assert built.findings == []
     assert wires(built) == wires(headed)
-    jumpers = [(w.start, w.end) for w in built.wires if w.kind == "jumper"]
+    jumpers = printed([(w.start, w.end) for w in built.wires if w.kind == "jumper"])
     assert jumpers == [("OL1:4T2", "C1:5L3")]
 
 
@@ -943,7 +944,9 @@ def test_a_wrong_pin_does_not_make_two_rows_one_point(tmp_path: Path) -> None:
     errors = [f.code for f in built.findings if f.code != "unconnected-pin"]
     assert sorted(errors) == ["pin-two-points", "rows-joined"]
     assert point_of(built, "R1:A1") == point_of(built, "LS1:2")
-    assert "LS2:2" not in [pin for p in built.points if "R1:A1" in p.pins for pin in p.pins]
+    assert "LS2:2" not in [
+        str(pin) for p in built.points if "R1:A1" in printed(p.pins) for pin in p.pins
+    ]
 
 
 @pytest.mark.parametrize(("text", "code"), list(OTHER_JOINS.values()), ids=list(OTHER_JOINS))

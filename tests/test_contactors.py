@@ -166,7 +166,7 @@ def test_other_shapes_stay_an_error(tmp_path: Path, rows: str, unused: str) -> N
     built = build(tmp_path, text)
     assert {"contact-twice", "rows-joined"} & {f.code for f in built.errors}
     # None of the rows lands, so the contactors and the overload are not joined.
-    assert not [w for w in built.wires if w.end in ("OL1:1L1", "OL1:3L2", "OL1:5L3")]
+    assert not [w for w in built.wires if str(w.end) in ("OL1:1L1", "OL1:3L2", "OL1:5L3")]
 
 
 def test_an_overload_mounted_on_a_third_contactor_is_refused(tmp_path: Path) -> None:
@@ -285,7 +285,7 @@ def unchained(built: BuiltProject) -> list[str]:
     THREE, each pole of OL1 gets a wire from all three contactors, so the
     build chains them.
     """
-    return sorted(" ".join(w.drawn or (w.start, w.end)) for w in built.wires)
+    return sorted(" ".join(map(str, w.drawn or (w.start, w.end))) for w in built.wires)
 
 
 @pytest.mark.parametrize("text", list(ORDERS.values()), ids=list(ORDERS))

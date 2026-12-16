@@ -57,19 +57,19 @@ class Takes:
     `into` maps the id of each wire into a pin of `several` to that pin.
     """
 
-    lines: dict[tuple[str, str | None, int], set[tuple[str, WireId | None]]]
-    several: frozenset[str]
-    into: dict[WireId, str]
+    lines: dict[tuple[str, str | None, int], set[tuple[NodeId, WireId | None]]]
+    several: frozenset[NodeId]
+    into: dict[WireId, NodeId]
 
 
 def takes(built: BuiltProject, sheet: BuiltSheet) -> Takes:
     """Return the pins that the headers of *sheet* bring a wire into, at the parts of block devices."""
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
-    rails = {name: point.id for point in built.points for name in point.rails}
-    lines: defaultdict[tuple[str, str | None, int], set[tuple[str, WireId | None]]] = defaultdict(
-        set
+    rails = {rail.name: point.id for point in built.points for rail in point.rails}
+    lines: defaultdict[tuple[str, str | None, int], set[tuple[NodeId, WireId | None]]] = (
+        defaultdict(set)
     )
-    parts: defaultdict[str, set[str | None]] = defaultdict(set)
+    parts: defaultdict[NodeId, set[str | None]] = defaultdict(set)
     for block in sheet.blocks:
         for row in _rows(block):
             for ref in _refs(header(row.items, rails)) if row.items else []:
@@ -122,7 +122,7 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     above or left of others hold the higher lines.
     """
     found = takes(built, sheet)
-    lines: defaultdict[tuple[str, WireId], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
+    lines: defaultdict[tuple[NodeId, WireId], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
         defaultdict(list)
     )
     for where, page, track, cell, device, part, at in _part_lines(pages):
@@ -168,8 +168,8 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
         if g.kind in PARTS
         for _, part in parts_of(g)
     )
-    cells: defaultdict[str, list[str]] = defaultdict(list)
-    wires: defaultdict[str, Counter[WireId]] = defaultdict(Counter)
+    cells: defaultdict[NodeId, list[str]] = defaultdict(list)
+    wires: defaultdict[NodeId, Counter[WireId]] = defaultdict(Counter)
     for page in pages:
         for (track, _), cell in page.cells.items():
             if cell.glyph is None:
@@ -209,7 +209,11 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     """
     into = takes(built, sheet).into
     here = [{port.pin for cell in page.cells.values() for port in cell.ports} for page in pages]
-    rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
+    rails = {
+        p.id: frozenset(rail for rail in p.rails if rail.name == p.name)
+        for p in built.points
+        if p.origin == "rail"
+    }
     joined = [edges(page) for page in pages]
     index = {page.label: k for k, page in enumerate(pages)}
     # The nodes of each arrow and name of a cut, by its page, the other page and its point.
@@ -224,7 +228,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
                         (k, (glyph.track, glyph.column, group))
                     )
 
-    def holds(k: int, port: Port | None, wire: BuiltWire, end: str) -> bool:
+    def holds(k: int, port: Port | None, wire: BuiltWire, end: NodeId) -> bool:
         # A name or an arrow of the wire's point stands for an end that its page does not draw.
         if port is None:
             return False
@@ -234,11 +238,11 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
             return True
         if port.pin is not None:
             return False
-        return (port.point is not None and rails.get(port.point) == end) or (
+        return (port.point is not None and end in rails.get(port.point, ())) or (
             end not in here[k] and wire.point is not None and port.point == wire.point
         )
 
-    def ends(wire: BuiltWire, end: str) -> set[tuple[int, Node]]:
+    def ends(wire: BuiltWire, end: NodeId) -> set[tuple[int, Node]]:
         return {
             (k, (track, column, group))
             for k, page in enumerate(pages)

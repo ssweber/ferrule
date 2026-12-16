@@ -119,7 +119,7 @@ def _unsure(model: Model) -> set[int]:
     spares = set(model.spares)
     pins = {n.index for n in col.nodes if n.kind == "pin"}
     open_pins = pins - model.connected - set(model.unused)
-    return unsure | {node for node in open_pins if model.text(node) not in spares}
+    return unsure | {node for node in open_pins if model.id(node) not in spares}
 
 
 def _supplies(

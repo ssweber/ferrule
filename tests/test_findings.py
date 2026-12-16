@@ -222,7 +222,7 @@ def test_separate_wire_numbers_label_the_wires_as_one_string() -> None:
     finding = found(built.findings, "label-args", TUMBLER, 92)
     assert finding.message == "wire numbers in 3 arguments"
     assert finding.hint == 'write "L4,L5,L6"'
-    numbered = {w.number for w in built.wires if "OL1:" in w.start + w.end}
+    numbered = {w.number for w in built.wires if "OL1:" in f"{w.start} {w.end}"}
     assert {"L4", "L5", "L6"} <= numbered
 
 

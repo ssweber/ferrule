@@ -121,7 +121,7 @@ class Pen:
         self.glyphs[track, column] = cell
 
     def find(
-        self, pin: str, column: int | None = None
+        self, pin: NodeId, column: int | None = None
     ) -> tuple[int, int, Literal["W", "E"]] | None:
         """Return the topmost cell that draws *pin*, and the side of the cell that the pin is on.
 

@@ -76,7 +76,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
 from ferrule.boxes import Box, box, header
 from ferrule.built import (
@@ -111,11 +111,21 @@ from ferrule.grid.cells import (
     cells_of,
 )
 from ferrule.grid.pen import Column, Pen
-from ferrule.grid.screws import Screws, pins
+from ferrule.grid.screws import Screws, StripEnd, pins
 from ferrule.grid.stamp import stamp
+from ferrule.ids import (
+    BankId,
+    CoreId,
+    NodeId,
+    PinId,
+    RailId,
+    StripId,
+    SupplyId,
+    TerminalId,
+)
 
 if TYPE_CHECKING:
-    from ferrule.ids import NodeId, WireId
+    from ferrule.ids import WireId
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltRef
@@ -188,8 +198,8 @@ def grid(
     round can name as few as one pin, so the worst case is the square of
     that number of walks.
     """
-    known: dict[str, _Where] = {}
-    names: frozenset[str] = frozenset()
+    known: dict[NodeId, _Where] = {}
+    names: frozenset[NodeId] = frozenset()
     walks = 0
     while True:
         composer = _Composer(built, sheet, known, names, carries, spreads)
@@ -220,7 +230,7 @@ class _At:
     lane beside what it feeds. `pins` holds the screws that the line
     leaves: the pin of its cell, the screws of the branches that it joins,
     or the screws that the name of its rail gives. `bank` is the bank,
-    such as "TB:P", whose rail's name starts the line, or None.
+    such as TB:P, whose rail's name starts the line, or None.
     """
 
     point: NodeId | None
@@ -228,15 +238,15 @@ class _At:
     column: Column
     lane: Column | None = None
     keep: bool = False
-    pins: frozenset[str] = frozenset()
-    bank: str | None = None
+    pins: frozenset[NodeId] = frozenset()
+    bank: BankId | None = None
 
 
 @dataclass(frozen=True)
 class _Pin:
     """A pin that a block starts at, when a load, a sense or a feed of the sheet draws it."""
 
-    pin: str
+    pin: NodeId
 
 
 @dataclass(frozen=True)
@@ -250,7 +260,7 @@ class _Ret:
     point: NodeId | None
     head: int
     depth: int
-    names: frozenset[str] = frozenset()
+    names: frozenset[NodeId] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -289,9 +299,9 @@ class _Composer:
     built: BuiltProject
     sheet: BuiltSheet
     # Where the walk before this one put the topmost header cell of each pin.
-    known: dict[str, _Where] = field(default_factory=dict)
+    known: dict[NodeId, _Where] = field(default_factory=dict)
     # The pins of headers that a line cannot run from. A line starts at a name of such a pin.
-    names: frozenset[str] = frozenset()
+    names: frozenset[NodeId] = frozenset()
     # The stubs that each symbol has a pin for, or None when every part can have every stub.
     carries: Carries | None = None
     # Which symbols can stand as one box over the rows of a span, or None when every symbol can.
@@ -300,8 +310,8 @@ class _Composer:
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
     # The pins that a line looked up in `known`, and where this walk put each pin of a header.
-    asked: set[str] = field(default_factory=set)
-    places: dict[str, _Where] = field(default_factory=dict)
+    asked: set[NodeId] = field(default_factory=set)
+    places: dict[NodeId, _Where] = field(default_factory=dict)
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     cursor: int = 0
@@ -311,20 +321,24 @@ class _Composer:
     # The glyph of the part that each row with a header starts from.
     heads: set[int] = field(default_factory=set)
     # Each pin of `several`, with each wire into it that a row above already draws.
-    brought: set[tuple[str, WireId]] = field(default_factory=set)
+    brought: set[tuple[NodeId, WireId]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
-        # The name of each point that is a rail, by the point's id (`_whole`).
-        self.rail_names = {
-            p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None
+        # For each point that is a rail, by its id: the rails and supplies that have the point's
+        # name (`_whole`).
+        self.rail_ids: dict[NodeId, tuple[RailId | SupplyId, ...]] = {
+            p.id: tuple(rail for rail in p.rails if rail.name == p.name)
+            for p in built.points
+            if p.origin == "rail" and p.name
         }
         self.points: dict[NodeId, BuiltPoint] = {p.id: p for p in built.points}
+        # The point of each rail and supply, by the name that a row gives it.
         self.rails: dict[str, NodeId] = {}
         for point in built.points:
-            for name in point.rails:
-                self.rails.setdefault(name, point.id)
+            for rail in point.rails:
+                self.rails.setdefault(rail.name, point.id)
         self.symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
         self.described = {d.tag: d.description for d in built.devices}
         self.cables = self.screws.cables
@@ -343,10 +357,10 @@ class _Composer:
         self.moving = {
             (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
         }
-        # The line of each bank, such as "TB:P", that a block outside the one being composed
+        # The line of each bank, such as TB:P, that a block outside the one being composed
         # draws, so that a block from the bank goes on from it through a block from another
         # bank between them (decisions #198).
-        self.bank_lines: dict[str, _At] = {}
+        self.bank_lines: dict[BankId, _At] = {}
         # How many times the blocks of the project start from each `as` name.
         self.starts: dict[str, int] = {}
         for other in built.sheets:
@@ -377,7 +391,7 @@ class _Composer:
             for pin in self._cell_pins(ref)
         }
         # The pins of block devices that the headers of several parts take a line in at.
-        takers: dict[str, set[str | None]] = {}
+        takers: dict[NodeId, set[str | None]] = {}
         for block in self.sheet.blocks:
             for row in _rows(block):
                 for item in row.items:
@@ -640,7 +654,7 @@ class _Composer:
             self.kinds[top] = "block"
         base = self._lanes(column) if depth else 0
         ats: list[_At | None] = []
-        given: frozenset[str] = frozenset()
+        given: frozenset[NodeId] = frozenset()
         for i, line in enumerate(lines):
             if not isinstance(line, tuple):
                 ats.append(line)
@@ -655,7 +669,7 @@ class _Composer:
                         break
                     run.append(each[2])
                 given = self._name(source, head, lane, tuple(run), block.body, across=True)
-            bank = f"{source.device}:{source.part}" if isinstance(source, BuiltBankRef) else None
+            bank = BankId(source.device, source.part) if isinstance(source, BuiltBankRef) else None
             at = _At(point, head, lane, lane, True, given, bank)
             ats.append(at)
             if shared is not None:
@@ -713,7 +727,7 @@ class _Composer:
             found.append((pin, where))
         return found or None
 
-    def _drawn(self, pin: str) -> _Where | Literal["name", "wait", "draw"]:
+    def _drawn(self, pin: NodeId) -> _Where | Literal["name", "wait", "draw"]:
         """Return where the page draws *pin*, for a line that starts at it.
 
         The value is the cell to run the line from, or one of three
@@ -739,11 +753,11 @@ class _Composer:
             return "name"
         return self.pen.find(pin) or "draw"
 
-    def _cell_of(self, pin: str) -> bool:
+    def _cell_of(self, pin: NodeId) -> bool:
         """Say whether the page draws *pin* already: a cell put so far, a name, or an end."""
         return pin in self.names or pin in self.ending or self.pen.find(pin) is not None
 
-    def _tap(self, pin: str, point: NodeId | None, cell: _Where, to: int) -> _At:
+    def _tap(self, pin: NodeId, point: NodeId | None, cell: _Where, to: int) -> _At:
         """Return a line of *point* from the cell that draws *pin*, in a lane of its own.
 
         *to* is the first track that the line feeds.
@@ -841,7 +855,7 @@ class _Composer:
                 g = self._symbol_column(column)
                 at = self._drop(feed, top + i)
                 if cell == "name":
-                    text = self.screws.text(screw) or screw
+                    text = self.screws.text(screw) or str(screw)
                     self._put_name(top + i, g, "rail", text, feed.point, (screw,))
                     if at is not None:
                         self.pen.level(top + i, at.column, g, feed.point)
@@ -856,7 +870,7 @@ class _Composer:
         )
         return tuple(starts), column
 
-    def _starts_at(self, found: Box, feed: _At) -> str | None:
+    def _starts_at(self, found: Box, feed: _At) -> StripEnd | None:
         """Return the terminal or core that the line from *feed* into *found* starts at, or None.
 
         It is the far end of the wire that the row draws to each pin of
@@ -873,28 +887,26 @@ class _Composer:
         own = {pin.pin for pin in first}
         refs = _parts(found.item) if found.item is not None else []
         left = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
-        screws = {
-            far
-            for pin in first
-            if _same(pin.point, feed.point)
-            and pin.pin not in left
-            and (far := self.screws.far(pin.wire, pin.pin)) is not None
-            and far not in own
-            and self.screws.terminal(far)
-        }
-        if len(screws) != 1 or screws & feed.pins:
+        screws: set[StripEnd] = set()
+        for pin in first:
+            if not _same(pin.point, feed.point) or pin.pin in left:
+                continue
+            far = self.screws.far(pin.wire, pin.pin)
+            if far is not None and far not in own and self.screws.terminal(far):
+                screws.add(far)
+        if len(screws) != 1 or not feed.pins.isdisjoint(screws):
             return None
         return screws.pop()
 
     def _screw(
-        self, pin: str, point: NodeId | None, track: int, column: int, at: _At | None
+        self, pin: StripEnd, point: NodeId | None, track: int, column: int, at: _At | None
     ) -> None:
         """Put terminal or core *pin*, which no row names, and join the line at *at* to it.
 
         A full bank is such a screw too, and its text is the bank as the
         wire list writes it, "TB:P" (decisions #197).
         """
-        tag = pin.partition(":")[0]
+        tag = pin.tag
         index = len(self.glyphs)
         self.pen.put(track, column, Cell("screw", "", index, 0, Port(pin, point)))
         self.glyphs.append(
@@ -904,7 +916,7 @@ class _Composer:
                 track,
                 column,
                 1,
-                self.screws.text(pin) or pin,
+                self.screws.text(pin) or str(pin),
                 pins=((_pin_name(pin), None),),
                 device=tag,
                 part=self.screws.part(pin),
@@ -1186,20 +1198,20 @@ class _Composer:
         on: tuple[NodeId | None, ...],
         body: tuple[_Body, ...],
         across: bool = False,
-    ) -> frozenset[str]:
+    ) -> frozenset[NodeId]:
         """Put the name that the lines of points *on* start at, as one glyph.
 
         Return the screws that the name gives. The cell of line 0 is (*track*, *column*). The other
         lines stand below it, or right of it when *across* is True. *body*
         holds what hangs on the rail of a supply output.
         """
-        given: frozenset[str] = frozenset()
+        given: frozenset[NodeId] = frozenset()
         match source:
             case BuiltRailRef():
                 kind: GlyphKind = "rail"
                 text = source.name
                 points: tuple[NodeId | None, ...] = (self.rails.get(source.name),)
-                names: tuple[str, ...] = (source.name,)
+                names: tuple[NodeId, ...] = (RailId(source.name),)
             case BuiltPointRef():
                 kind = "point" if source.name in self.named else "arrow"
                 text = source.name or ""
@@ -1207,7 +1219,7 @@ class _Composer:
                 names = ()
             case _Pin():
                 kind = "rail"
-                text = self.screws.text(source.pin) or source.pin
+                text = self.screws.text(source.pin) or str(source.pin)
                 points = on or (None,)
                 names = (source.pin,)
                 given = frozenset(names)
@@ -1219,10 +1231,10 @@ class _Composer:
                 assert all(line[0].point == points[0] for line in source.pins if line), source
                 label = self._number(points[0]) or ""
                 text, given = self.screws.rail(source, points[0], label, body, self._cell_of)
-                # The names hold the rail's name, and not a wire number, such as "1" of an
-                # unfed bank's point.
-                rail = self.rail_names.get(points[0]) if points[0] is not None else None
-                names = (rail, *sorted(given)) if rail else tuple(sorted(given))
+                # The names hold the rail, not the point's wire number (such as "1" on the point
+                # of an unfed bank).
+                rails = self.rail_ids.get(points[0], ()) if points[0] is not None else ()
+                names = (*rails, *sorted(given))
         index = len(self.glyphs)
         for i, point in enumerate(points):
             at = (track, column + i) if across else (track + i, column)
@@ -1242,7 +1254,7 @@ class _Composer:
         kind: GlyphKind,
         text: str,
         point: NodeId | None,
-        names: tuple[str, ...] = (),
+        names: tuple[NodeId, ...] = (),
     ) -> None:
         """Put a name of one line that stands for *point*, and for each of *names*."""
         cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
@@ -1250,16 +1262,15 @@ class _Composer:
         wire = self._whole(names, point)
         self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
 
-    def _whole(self, names: tuple[str, ...], point: NodeId | None) -> WireId | None:
+    def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
 
         The name draws a wire when it lists both of its ends. The name of
         a rail lists the rail too. The smallest such id counts.
         """
         listed = set(names)
-        rail = self.rail_names.get(point) if point is not None else None
-        if rail is not None:
-            listed.add(rail)
+        if point is not None:
+            listed.update(self.rail_ids.get(point, ()))
         wires = sorted(
             wire.id
             for wire in self.built.wires
@@ -1310,7 +1321,7 @@ class _Composer:
             if not waiting.load:
                 continue
             # The track of the first contact of each odd return of the load, by its pin.
-            switches: dict[str, int] = {}
+            switches: dict[NodeId, int] = {}
             for i, line in enumerate(waiting.item.pins):
                 if len(line) < 2:
                     continue
@@ -1390,7 +1401,7 @@ class _Composer:
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or (str(point) if point is not None else "?")
-        text = ", ".join(self.screws.text(s) or s for s in screws)
+        text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         self._put_name(
             track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
         )
@@ -1441,7 +1452,7 @@ class _Composer:
             if glyph.kind in ("part", "end", "source") and glyph.device is not None:
                 for name in glyph.stubs:
                     first.setdefault((glyph.device, name), i)
-        on: dict[NodeId | None, list[tuple[WireId, tuple[str, ...]]]] = {}
+        on: dict[NodeId | None, list[tuple[WireId, tuple[NodeId, ...]]]] = {}
         for wire in self.built.wires:
             # A bar on no point is on no stub's point (`BuiltWire.point`).
             if wire.point is not None:
@@ -1477,14 +1488,14 @@ class _Composer:
                     continue
                 ports = self._ports(device.tag, entry.pins, device.points, drawn)
                 if ports:
-                    to = Port(None, self.rails.get(entry.target.name), (entry.target.name,))
+                    to = Port(None, self.rails.get(entry.target.name), (RailId(entry.target.name),))
                     found.append(stub(earthed, "earth", ports, to))
             if returned is None:
                 continue
             returns = self._ports(device.tag, device.returns, device.points, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                screws = self.screws.lands([p.pin for p in ports if p.pin], None)
+                screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None)
                 to = Port(None, point, tuple(screws))
                 found.append(stub(returned, "return", ports, to))
         return tuple(found)
@@ -1494,13 +1505,11 @@ class _Composer:
         tag: str,
         names: tuple[str, ...],
         points: dict[str, NodeId | None],
-        drawn: set[str],
+        drawn: set[NodeId],
     ) -> tuple[Port, ...]:
         """Return a port for each pin of *names* on device *tag* that no cell draws."""
         return tuple(
-            Port(f"{tag}:{name}", points.get(name))
-            for name in names
-            if f"{tag}:{name}" not in drawn
+            Port(pin, points.get(name)) for name in names if (pin := PinId(tag, name)) not in drawn
         )
 
     # ── Lookups ────────────────────────────────────────────────────────
@@ -1545,7 +1554,7 @@ class _Composer:
         """
         if not isinstance(item, BuiltBankRef) or self._bare(item):
             return inherited.get(point)
-        bank = f"{item.device}:{item.part}"
+        bank = BankId(item.device, item.part)
         at = self.bank_lines.get(bank)
         if at is not None and at.point == point:
             return at
@@ -1554,7 +1563,7 @@ class _Composer:
             return None
         return at
 
-    def _banks(self, at: _At) -> set[str]:
+    def _banks(self, at: _At) -> set[BankId]:
         """Return the banks whose line *at* is: the bank of its rail's name, and of each screw it leaves."""
         found = {bank for pin in at.pins if (bank := self.screws.bank_of.get(pin)) is not None}
         return found | ({at.bank} if at.bank is not None else set())
@@ -1563,7 +1572,7 @@ class _Composer:
         """Say whether each line of *ref* leaves a bank that no wire ends at (`Screws.bare`)."""
         return bool(ref.pins) and all(line and self.screws.bare(line[0].pin) for line in ref.pins)
 
-    def _cell_pins(self, ref: BuiltRef) -> list[str]:
+    def _cell_pins(self, ref: BuiltRef) -> list[NodeId]:
         """Return the pins that the cells of *ref* draw: the first and the last of each line."""
         return [pin.pin for line in ref.pins for pin in line[:1] + line[1:][-1:]]
 
@@ -1606,11 +1615,11 @@ class _Composer:
             case BuiltPartRef() | BuiltBankRef():
                 return ref.pins[0][0].point if ref.pins and ref.pins[0] else None
 
-    def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[str]]:
+    def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[NodeId]]:
         """Return the name of the right rail that `ret=` names as *ref*, and the screws that it gives."""
         match ref:
             case BuiltRailRef():
-                return ref.name, frozenset({ref.name})
+                return ref.name, frozenset({RailId(ref.name)})
             case BuiltPointRef():
                 text = " ".join(t for t in (ref.name, self._number(self._point_of(ref))) if t)
                 return text, frozenset()
@@ -1761,5 +1770,12 @@ def _parts(item: BuiltItem) -> list[BuiltRef]:
             return []
 
 
-def _pin_name(pin: str) -> str:
-    return pin.partition(":")[2] or pin
+def _pin_name(pin: NodeId) -> str:
+    """Return the name that a glyph prints at *pin*: the pin, the marking or the core, else the whole id."""
+    match pin:
+        case PinId(_, name) | TerminalId(_, name) | BankId(_, name) | CoreId(_, name):
+            return name or str(pin)
+        case StripId() | RailId() | SupplyId():
+            return str(pin)
+        case _:
+            assert_never(pin)

@@ -170,6 +170,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.screws import Screws
+from ferrule.ids import PinId, RailId, tag_of
 
 if TYPE_CHECKING:
     from ferrule.ids import NodeId, WireId
@@ -317,7 +318,7 @@ def _ports(grid: Grid, node: Node) -> tuple[Port, ...]:
     return (at,) if at is not None else ()
 
 
-def _labels(port_: Port) -> tuple[str, ...]:
+def _labels(port_: Port) -> tuple[NodeId, ...]:
     """Return the pin of *port_* and each name that it lists.
 
     `_holds()` matches the end of a wire against these.
@@ -325,11 +326,11 @@ def _labels(port_: Port) -> tuple[str, ...]:
     return port_.names if port_.pin is None else (port_.pin, *port_.names)
 
 
-def _on(port_: Port, end: str) -> bool:
+def _on(port_: Port, end: NodeId) -> bool:
     return end in _labels(port_)
 
 
-def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> bool:
+def _holds(ports: Sequence[Port], wire: BuiltWire, end: NodeId, here: set[NodeId]) -> bool:
     """Say whether the net of *ports* holds *end* of *wire*.
 
     The net holds a pin of *here*, the pins that the sheet names or its
@@ -352,12 +353,12 @@ class _Holding:
     no pin.
     """
 
-    def __init__(self, whole: Sequence[Joined], here: set[str]) -> None:
+    def __init__(self, whole: Sequence[Joined], here: set[NodeId]) -> None:
         self.whole = whole
         self.here = here
         # The nets of a port on each pin or name, and the nets of a port with no pin, by point.
         # `_holds()` returns True only for a net in one of these.
-        self.on: dict[str, set[int]] = {}
+        self.on: dict[NodeId, set[int]] = {}
         self.by_point: dict[NodeId | None, set[int]] = {}
         for i, net in enumerate(whole):
             for p in net.ports:
@@ -366,17 +367,21 @@ class _Holding:
                 if p.pin is None:
                     self.by_point.setdefault(p.point, set()).add(i)
 
-    def of(self, wire: BuiltWire, end: str) -> set[int]:
+    def of(self, wire: BuiltWire, end: NodeId) -> set[int]:
         """Return the index of each net that holds *end* of *wire*."""
         held = self.by_point.get(wire.point, set()) if wire.point is not None else set()
         maybe = self.on.get(end, set()) | held
         return {i for i in maybe if _holds(self.whole[i].ports, wire, end, self.here)}
 
 
-def _names_other(name: Port, end: str) -> bool:
+def _names_other(name: Port, end: NodeId) -> bool:
     """Say whether the name *name* lists another pin of the device of *end*, and not *end*."""
-    tag = end.partition(":")[0]
-    return end not in name.names and any(each.partition(":")[0] == tag for each in name.names)
+    tag = tag_of(end)
+    return (
+        tag is not None
+        and end not in name.names
+        and any(tag_of(each) == tag for each in name.names)
+    )
 
 
 def joined(pages: Sequence[Grid]) -> list[Joined]:
@@ -482,8 +487,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given = {name for p in ports for name in p.names}
     given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
-    found += [Fault("undrawn", pin) for pin in sorted(asked.named - cells)]
-    found += [Fault("undrawn", pin) for pin in sorted(asked.started - asked.named - cells - given)]
+    found += [Fault("undrawn", str(pin)) for pin in sorted(asked.named - cells)]
+    found += [
+        Fault("undrawn", str(pin)) for pin in sorted(asked.started - asked.named - cells - given)
+    ]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
     placed: dict[tuple[str, str | None], int] = {}
     for page in pages:
@@ -506,7 +513,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         ]
     for k, at, cell in every:
         port = cell.w
-        if port is None or port.pin not in asked.into:
+        if port is None or port.pin is None or port.pin not in asked.into:
             continue
         wires = asked.into[port.pin]
         if port.wire in wires or (port.wire is None and not wires):
@@ -520,13 +527,13 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     by_id = {wire.id: wire for wire in built.wires}
     # The cells right of the loads that draw the pin after the last contact of an odd return,
     # by the pin: those whose net has a name of the pin's point, and the others.
-    landed: dict[str, int] = {}
-    open_cells: dict[str, list[Fault]] = {}
+    landed: dict[NodeId, int] = {}
+    open_cells: dict[NodeId, list[Fault]] = {}
     for k, (track, column), cell in every:
         label = pages[k].label
         # The line leaves a part on its E side. A terminal that ends an odd return is one net.
         leaves = cell.e if cell.token == "part" else cell.w if cell.token == "screw" else None
-        if leaves is not None and leaves.pin in asked.returns:
+        if leaves is not None and leaves.pin is not None and leaves.pin in asked.returns:
             net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
             point = asked.returns[leaves.pin]
             lands = net is not None and any(p.pin is None and p.point == point for p in net.ports)
@@ -563,7 +570,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         asks = sheet.number in wire.sheets
         if asks and not holding.of(wire, start) & holding.of(wire, end):
             found.append(Fault("undrawn", str(wire.id)))
-    found += [Fault("undrawn", pin) for pin in _unstubbed(pages, built)]
+    found += [Fault("undrawn", str(pin)) for pin in _unstubbed(pages, built)]
     for k, (track, column), cell in every:
         page = pages[k]
         for group in groups(cell):
@@ -725,15 +732,15 @@ class _Asked:
     an end names, by the pin.
     """
 
-    named: set[str] = field(default_factory=set)
-    rails: set[str] = field(default_factory=set)
-    started: set[str] = field(default_factory=set)
+    named: set[NodeId] = field(default_factory=set)
+    rails: set[NodeId] = field(default_factory=set)
+    started: set[NodeId] = field(default_factory=set)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
-    returns: dict[str, NodeId] = field(default_factory=dict)
-    switched: dict[str, int] = field(default_factory=dict)
+    returns: dict[NodeId, NodeId] = field(default_factory=dict)
+    switched: dict[NodeId, int] = field(default_factory=dict)
     away: set[NodeId] = field(default_factory=set)
-    screws: set[str] = field(default_factory=set)
-    into: dict[str, set[WireId]] = field(default_factory=dict)
+    screws: set[NodeId] = field(default_factory=set)
+    into: dict[NodeId, set[WireId]] = field(default_factory=dict)
 
 
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
@@ -759,7 +766,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         of the last contact.
         """
         contacts: list[BuiltRef] = []
-        seen: set[str] = set()
+        seen: set[NodeId] = set()
         for line in ref.pins:
             if len(line) < 2 or line[-1].pin in seen:
                 continue
@@ -792,7 +799,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 heads = ()
                 for source in (*item.sources, item.ret):
                     if isinstance(source, BuiltRailRef):
-                        found.rails.add(source.name)
+                        found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
                 # never a cell (decisions #197).
@@ -825,7 +832,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         found.screws.update(
             end
             for end, places in zip(ends, wire.places, strict=True)
-            if end.partition(":")[0] in strips and any(p.sheet == sheet.number for p in places)
+            if tag_of(end) in strips and any(p.sheet == sheet.number for p in places)
         )
     return found
 
@@ -852,7 +859,7 @@ def _ends(
     port: Port,
     net: Joined | None,
     wires: dict[WireId, BuiltWire],
-    here: set[str],
+    here: set[NodeId],
     at: tuple[int, int] | None,
     page: str | None,
 ) -> list[Fault]:
@@ -867,7 +874,7 @@ def _ends(
     """
     found: list[Fault] = []
     # A name is told by what it lists, as its text prints it, or by its point.
-    where = port.pin or " / ".join(port.names) or port.point
+    where = port.pin or " / ".join(str(name) for name in port.names) or port.point
     for name in sorted({*port.wires, *([port.wire] if port.wire is not None else [])}):
         wire = wires.get(name)
         ends = (wire.drawn or (wire.start, wire.end)) if wire is not None else ()
@@ -923,7 +930,7 @@ def _parts(item: BuiltItem) -> list[BuiltRef]:
             return []
 
 
-def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[PinId]:
     """Return each earth pin and each Return pin of a device on *pages* that nothing draws.
 
     A device counts when it is not drawn as a block, and a glyph of one of
@@ -950,7 +957,7 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     }
     drawn |= {p.pin for grid in pages for stub in grid.stubs for p in stub.pins}
     earth = {rail.name for rail in built.rails if rail.earth}
-    found: list[str] = []
+    found: list[PinId] = []
     for device in built.devices:
         if device.drawn_as == "block":
             continue
@@ -964,7 +971,7 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
             ]
         if (device.tag, "return") in on_page:
             pins += [pin for pin in device.returns if device.points.get(pin) is not None]
-        found += [f"{device.tag}:{pin}" for pin in pins if f"{device.tag}:{pin}" not in drawn]
+        found += [each for pin in pins if (each := PinId(device.tag, pin)) not in drawn]
     return found
 
 
@@ -1024,7 +1031,7 @@ class _Reasons:
         self.unwired = {p.id for p in built.points if not p.wired}
         # The point of each wire, and the other end of each wire by the end that it starts at.
         self.points = {wire.point for wire in built.wires if wire.point is not None}
-        self.ends: dict[str, set[str]] = {}
+        self.ends: dict[NodeId, set[NodeId]] = {}
         for wire in built.wires:
             start, end = wire.drawn or (wire.start, wire.end)
             self.ends.setdefault(start, set()).add(end)
@@ -1053,6 +1060,6 @@ class _Reasons:
         if any(self.ends.get(start, set()) & drawn for start in drawn):
             return True
         for link in self.links:
-            if all(any(_on(p, f"{link.device}:{pin}") for p in ports) for pin in link.pins):
+            if all(any(_on(p, PinId(link.device, pin)) for p in ports) for pin in link.pins):
                 return True
         return False

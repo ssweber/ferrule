@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ferrule.built import BuiltProject, BuiltWire
 from ferrule.ends import Ends, other_end
+from ferrule.ids import CoreId, NodeId
 from ferrule.project import name_order
 from ferrule.tables import csv_text
 
@@ -59,8 +60,10 @@ def field_list(built: BuiltProject) -> list[Row]:
         reached = [p for p in ends.beyond(run.far, run.into) if ends.location(p) == there]
         device, description = ends.described(reached)
         number = run.leaves.number or run.into.number or ""
-        cores = ", ".join(run.cores)
-        rows.append((here, run.near, number, cores, run.far, there or "", device, description))
+        cores = ", ".join(str(core) for core in run.cores)
+        rows.append(
+            (here, str(run.near), number, cores, str(run.far), there or "", device, description)
+        )
     return sorted(
         rows,
         key=lambda r: (name_order(r[0]), name_order(r[1]), name_order(r[4]), r[3], r[2]),
@@ -76,10 +79,10 @@ class _Run:
     `cores` lists the cores on the way, from the near end on.
     """
 
-    near: str
+    near: NodeId
     leaves: BuiltWire
-    cores: tuple[str, ...]
-    far: str
+    cores: tuple[NodeId, ...]
+    far: NodeId
     into: BuiltWire
 
 
@@ -89,17 +92,17 @@ def _runs(ends: Ends) -> Iterator[_Run]:
         if wire.kind == "bar":
             continue
         for near in dict.fromkeys((wire.start, wire.end)):
-            if ends.end(near).kind != "core":
+            if not isinstance(near, CoreId):
                 yield from _walk(ends, near, wire)
 
 
-def _walk(ends: Ends, near: str, wire: BuiltWire) -> Iterator[_Run]:
+def _walk(ends: Ends, near: NodeId, wire: BuiltWire) -> Iterator[_Run]:
     """Yield each run that starts at the end *near* of *wire*, through any number of cores."""
-    todo: list[tuple[str, BuiltWire, tuple[str, ...]]] = [(other_end(wire, near), wire, ())]
-    seen: set[str] = set()
+    todo: list[tuple[NodeId, BuiltWire, tuple[NodeId, ...]]] = [(other_end(wire, near), wire, ())]
+    seen: set[NodeId] = set()
     while todo:
         here, came, cores = todo.pop()
-        if ends.end(here).kind != "core":
+        if not isinstance(here, CoreId):
             yield _Run(near, wire, cores, here, came)
             continue
         if here in seen:

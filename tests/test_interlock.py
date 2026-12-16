@@ -429,7 +429,7 @@ def outcome(tmp_path: Path, text: str) -> dict[str, object]:
             (d.tag, d.host, sorted(d.hosts), sorted(pin for pin, p in d.points.items() if p))
             for d in built.devices
         ),
-        "points": sorted(sorted(p.pins) for p in built.points),
+        "points": sorted(sorted(map(str, p.pins)) for p in built.points),
         "names": sorted(
             (rec.tag, sorted((name, owner.tag, key) for name, (owner, key) in rec.names.items()))
             for rec in project.devices

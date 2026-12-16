@@ -233,7 +233,9 @@ def pairs(built: BuiltProject) -> list[str]:
 
     The bars of a bank are no wires of the list, and are left out.
     """
-    return sorted(" ".join(sorted((w.start, w.end))) for w in built.wires if w.kind != "bar")
+    return sorted(
+        " ".join(sorted((str(w.start), str(w.end)))) for w in built.wires if w.kind != "bar"
+    )
 
 
 # Each connection of a core is a line of the wire list.
@@ -303,7 +305,7 @@ def test_an_input_row_and_a_starter_row(tmp_path: Path) -> None:
 
 def test_a_core_has_no_wire_limit(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["five devices"], "panel.py")
-    assert len([w for w in built.wires if "CBL1:1" in (w.start, w.end)]) == 6
+    assert len([w for w in built.wires if "CBL1:1" in (str(w.start), str(w.end))]) == 6
     assert built.findings == []
 
 

@@ -54,7 +54,7 @@ from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import spreads
-from ferrule.ids import NodeId
+from ferrule.ids import NodeId, PinId
 from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
@@ -983,12 +983,12 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: b
     text = bank("with wire(PLC1.y[1]): load(R1)\nwith wire(TB2[1], PLC1.y[2]): load(R2)\n")
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
-    into = sorted(w.id for w in built.wires if w.end == "PLC1:V1")
+    into = sorted(w.id for w in built.wires if w.end == PinId("PLC1", "V1"))
     assert printed(into) == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
     for style in (STYLE, SMALL):
         found = cut_clean(built, sheet, style, upright)
         drawn = {
-            (glyph.part, cell.w.pin)
+            (glyph.part, str(cell.w.pin))
             for page in found.pages
             for cell in page.cells.values()
             if cell.glyph is not None and cell.w is not None and "W" in cell.sides
@@ -1035,7 +1035,7 @@ def test_the_checks_catch_a_missing_or_an_extra_line_into_a_shared_pin(
             glyph = None if cell.glyph is None else page.glyphs[cell.glyph]
             if glyph is None or glyph.device != "PLC1" or glyph.kind != "part":
                 continue
-            if cell.w is not None and cell.w.pin == "PLC1:V1":
+            if cell.w is not None and cell.w.pin == PinId("PLC1", "V1"):
                 owners += 1
                 assert cell.w.wire is not None
                 cut_off = replace(cell, sides=cell.sides.replace("W", ""))
@@ -1048,14 +1048,14 @@ def test_the_checks_catch_a_missing_or_an_extra_line_into_a_shared_pin(
             # The wire that the row brings into V1, which a row above draws.
             ((_, wire),) = lines["PLC1", part, 0]
             for extra in (
-                replace(cell, w=Port("PLC1:V1", None, wire=wire), sides="W" + cell.sides),
+                replace(cell, w=Port(PinId("PLC1", "V1"), None, wire=wire), sides="W" + cell.sides),
                 replace(cell, sides="W" + cell.sides),
             ):
                 more = _changed(found, k, at, extra)
                 assert shared_faults(more, built, sheet), (at, extra)
                 if extra.w is not None:
                     assert drawn_twice(more, built), (at, extra)
-    wires = {w.id for w in built.wires if w.end == "PLC1:V1"}
+    wires = {w.id for w in built.wires if w.end == PinId("PLC1", "V1")}
     assert owners == len(wires)
     assert others == 3 + (name == "a rail and a terminal") - len(wires)
 
@@ -1267,7 +1267,7 @@ def test_a_cut_through_a_glyph_is_refused() -> None:
         splice(whole, built, columns=[glyph.column + 1])
 
 
-def _drawn(found: Cut) -> tuple[list[object], set[frozenset[str]]]:
+def _drawn(found: Cut) -> tuple[list[object], set[frozenset[NodeId]]]:
     """Return what the pages of *found* draw and join, with no place and no wire number.
 
     The arrows and names of the cut are left out, because their number
@@ -1280,7 +1280,7 @@ def _drawn(found: Cut) -> tuple[list[object], set[frozenset[str]]]:
         if g.kind not in CUT_KINDS
     )
     nets = {
-        frozenset(name for p in net.ports for name in (p.pin, *p.names) if name)
+        frozenset(name for p in net.ports for name in (p.pin, *p.names) if name is not None)
         for net in joined(found.pages)
     }
     return list(glyphs), {net for net in nets if net}
@@ -2051,7 +2051,7 @@ def test_a_line_of_no_point_through_a_cut_prints_the_first_pin_of_its_wires(tumb
     cells = {(t, 0): Cell("wire", "NS", south=Link(None, (wire.id,))) for t in range(4)}
     found = Grid(label="1", title="", tracks=(), columns=1, cells=cells, glyphs=(), end=0)
     (line,) = _through(found, tumbler, {2}, set())
-    assert (line.point, line.text) == (None, min(wire.start, wire.end))
+    assert (line.point, line.text) == (None, str(min(wire.start, wire.end)))
     # A line that carries no wire either prints "?".
     bare = {at: replace(cell, south=Link(None)) for at, cell in cells.items()}
     (line,) = _through(replace(found, cells=bare), tumbler, {2}, set())

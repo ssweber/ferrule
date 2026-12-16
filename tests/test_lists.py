@@ -361,6 +361,74 @@ def test_a_rail_keeps_its_location_when_the_file_is_reordered(tmp_path: Path) ->
     assert field_list(again) == field_list(first)
 
 
+# The rail TB in the field has the tag of the strip TB in the panel. Each keeps its own kind.
+STRIP_NAMED = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN, FIELD = Location("Main"), Location("Field")
+PE = Rail("PE", earth=True)
+with FIELD:
+    Q, N = Rail("TB"), Rail("N")
+    LS1 = LimitSwitch("LS1", "Door")
+with MAIN:
+    T = Strip("TB", [Terminals(4)])
+    R1 = ControlRelay("R1", "Run").unused("contact")
+with Sheet("S"):
+    with power(Q, ret=N):
+        with wire(T[1], LS1): load(R1)
+"""
+
+
+def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -> None:
+    built = build_text(tmp_path, STRIP_NAMED, "named.py")[1]
+    assert built.findings == []
+    # The strip lists its four terminals and nothing more. The rail TB is the far end of TB:1.
+    assert terminal_list(built) == [
+        ("TB", "Main", "1", "TB", "LS1:1", ""),
+        ("TB", "Main", "1", "TB", "TB", ""),
+        ("TB", "Main", "2", "", "spare", ""),
+        ("TB", "Main", "3", "", "spare", ""),
+        ("TB", "Main", "4", "", "spare", ""),
+    ]
+    # The wire from the rail TB in the field to TB:1 in the panel has a row under each end.
+    assert field_list(built) == [
+        ("Field", "LS1:1", "TB", "", "TB:1", "Main", "", ""),
+        ("Field", "LS1:2", "1", "", "R1:A1", "Main", "R1", "Run"),
+        ("Field", "N", "N", "", "R1:A2", "Main", "R1", "Run"),
+        ("Field", "TB", "TB", "", "TB:1", "Main", "", ""),
+        ("Main", "R1:A1", "1", "", "LS1:2", "Field", "LS1", "Door"),
+        ("Main", "R1:A2", "N", "", "N", "Field", "", ""),
+        ("Main", "TB:1", "TB", "", "LS1:1", "Field", "LS1", "Door"),
+        ("Main", "TB:1", "TB", "", "TB", "Field", "", ""),
+    ]
+
+
+def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -> None:
+    text = STRIP_NAMED.replace('    Q, N = Rail("TB"), Rail("N")\n', "").replace(
+        "with MAIN:\n",
+        "with MAIN:\n"
+        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")\n'
+        '    Q, N = PWS1.pos("TB"), PWS1.neg("0vdc")\n',
+    )
+    built = build_text(tmp_path, text, "named.py")[1]
+    assert built.findings == []
+    assert terminal_list(built) == [
+        ("TB", "Main", "1", "TB", "LS1:1", ""),
+        ("TB", "Main", "1", "TB", "TB", ""),
+        ("TB", "Main", "2", "", "spare", ""),
+        ("TB", "Main", "3", "", "spare", ""),
+        ("TB", "Main", "4", "", "spare", ""),
+    ]
+    # The supply's name stands for PWS1:+, in the panel with TB:1.
+    assert field_list(built) == [
+        ("Field", "LS1:1", "TB", "", "TB:1", "Main", "PWS1", ""),
+        ("Field", "LS1:2", "1", "", "R1:A1", "Main", "R1", "Run"),
+        ("Main", "PWS1:PE", "PE", "", "PE", "", "", ""),
+        ("Main", "R1:A1", "1", "", "LS1:2", "Field", "LS1", "Door"),
+        ("Main", "TB:1", "TB", "", "LS1:1", "Field", "LS1", "Door"),
+    ]
+
+
 def test_each_tumbler_connection_is_listed_under_both_of_its_locations(
     tumbler: BuiltProject,
 ) -> None:

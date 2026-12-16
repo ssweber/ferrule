@@ -81,6 +81,7 @@ from ferrule.grid.place import Placed, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
+from ferrule.ids import NodeId, PinId
 from ferrule.scene import Group, Item, Scene
 from ferrule.style import STYLE, Style
 
@@ -145,7 +146,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
-    figured: dict[str, frozenset[str]] = {}
+    figured: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
@@ -232,9 +233,9 @@ def _wider(labels: set[str], than: set[str], style: Style) -> bool:
     return xref.widest(labels, style) > xref.widest(than, style) + 1e-9
 
 
-def _pins(grid: Grid) -> list[str]:
+def _pins(grid: Grid) -> list[NodeId]:
     """Return each pin that the rows of *grid* draw, from the top track down and then from left to right."""
-    found: list[str] = []
+    found: list[NodeId] = []
     for _, glyph in _in_order(grid):
         if glyph.kind in NAME_KINDS:
             continue
@@ -267,13 +268,13 @@ def _figures(
     return drawn
 
 
-def _figured(drawn: Mapping[str, tuple[FigurePlace, ...]]) -> dict[str, frozenset[str]]:
-    """Return the pages whose figures in *drawn* draw each pin, by the pin's id, such as "PLC1:X1"."""
-    found: dict[str, set[str]] = {}
+def _figured(drawn: Mapping[str, tuple[FigurePlace, ...]]) -> dict[PinId, frozenset[str]]:
+    """Return the pages whose figures in *drawn* draw each pin, by the pin's id, such as PLC1:X1."""
+    found: dict[PinId, set[str]] = {}
     for label, placed in drawn.items():
         for figure in placed:
             for terminal in figure.terminals:
-                found.setdefault(f"{figure.device}:{terminal.pin}", set()).add(label)
+                found.setdefault(PinId(figure.device, terminal.pin), set()).add(label)
     return {pin: frozenset(pages) for pin, pages in found.items()}
 
 
@@ -285,7 +286,7 @@ def _refer(
     style: Style,
 ) -> tuple[Page, ...]:
     """Return the pages of *placed* with the text of each reference, and the figures with their zones."""
-    ids = figures.pin_ids(built)
+    devices = figures.blocks(built)
     # Where the pages draw each part, each pin of a block and each arrow, and where a figure
     # draws each pin.
     parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
@@ -315,8 +316,8 @@ def _refer(
                     mx, my = put.middle(track, column)
                     spot = xref.Spot(label, mx, cy) if put.upright else xref.Spot(label, cx, my)
                     for port in grid.cells[track, column].ports:
-                        if port.pin in ids:
-                            rows.setdefault(ids[port.pin], []).append(spot)
+                        if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
+                            rows.setdefault(key, []).append(spot)
             where = xref.Spot(label, *put.middle(glyph.track, glyph.column))
             found = end(grid, index, where)
             if found is not None:
@@ -360,10 +361,10 @@ def _refer(
                 return Entry("references", at, ref.text, mark=ref.contact)
             case "figure":
                 pins = [
-                    ids[port.pin]
+                    key
                     for cell in cells_of(glyph)
                     for port in grid.cells[cell].ports
-                    if port.pin in ids
+                    if port.pin is not None and (key := figures.block_pin(devices, port.pin))
                 ]
                 return Entry("references", at, on(pins), mark="figure")
             case "arrow":
@@ -374,7 +375,7 @@ def _refer(
                 said = xref.arrow_text(own, ends, named, style, seen)
                 return None if said is None else Entry("references", at, said)
             case "output":
-                key = ids.get(cite.pin or "")
+                key = figures.block_pin(devices, cite.pin) if cite.pin is not None else None
                 if key is None or key not in on_figure:
                     return None
                 return Entry("references", at, on([key]))
@@ -481,7 +482,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
     those symbols has an earth pin, and no row draws a pin of the entry.
     """
     earth = {rail.name for rail in built.rails if rail.earth}
-    drawn: set[str] = set()
+    drawn: set[NodeId] = set()
     shown: set[str] = set()
     stubbed: set[str] = set()
     for grid in grids:
@@ -490,7 +491,9 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
                 shown.add(glyph.device)
                 if "earth" in glyph.stubs:
                     stubbed.add(glyph.device)
-        drawn |= {port.pin for cell in grid.cells.values() for port in cell.ports if port.pin}
+        drawn |= {
+            port.pin for cell in grid.cells.values() for port in cell.ports if port.pin is not None
+        }
     found: list[Finding] = []
     for device in built.devices:
         if device.drawn_as == "block" or device.tag not in shown or device.tag in stubbed:
@@ -498,7 +501,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
         for entry in device.pinned:
             if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
                 continue
-            if any(f"{device.tag}:{pin}" in drawn for pin in entry.pins):
+            if any(PinId(device.tag, pin) in drawn for pin in entry.pins):
                 continue
             pins = ", ".join(entry.pins)
             found.append(

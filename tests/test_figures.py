@@ -27,6 +27,7 @@ from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.refs import PART_KINDS, references, room
 from ferrule.grid.sheet import composed
+from ferrule.ids import PinId, RailId
 from ferrule.scene import Circle, Group, Text
 from ferrule.style import IEC, STYLE, Style
 from ferrule.xref import cite
@@ -427,7 +428,7 @@ def box_references(page: Page, device: str) -> list[tuple[list[str], str]]:
     """Return the pins and the reference to its figures of each box of *device* on *page*."""
     grid = page.placed.grid
     return [
-        (page_checks.ports(grid, grid.glyphs[entry.at.glyph]), entry.text)
+        ([str(pin) for pin in page_checks.ports(grid, grid.glyphs[entry.at.glyph])], entry.text)
         for entry in page.placed.entries
         if entry.layer == "references"
         and entry.mark == "figure"
@@ -663,7 +664,7 @@ def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path)
     built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
     grids = [composed(built, sheet, ZONES) for sheet in built.sheets]
 
-    def stand_ins(figured: dict[str, frozenset[str]]) -> list[int]:
+    def stand_ins(figured: dict[PinId, frozenset[str]]) -> list[int]:
         held = room(built, grids, ["1", "2", "3"], ZONES, figured)
         return [
             len(page_checks.cites(entry.text))
@@ -672,7 +673,9 @@ def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path)
         ]
 
     assert stand_ins({}) == [1]
-    assert stand_ins({"K1:V": frozenset({"2", "3"}), "K1:A": frozenset({"2"})}) == [2]
+    assert stand_ins(
+        {PinId("K1", "V"): frozenset({"2", "3"}), PinId("K1", "A"): frozenset({"2"})}
+    ) == [2]
 
 
 def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:
@@ -834,7 +837,7 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     board(found.page("4").figures)
     first, *rest = relays.jumpers
     # The link names another point than the stubs that it has its dots on.
-    wrong = replace(relays, jumpers=(replace(first, point="no such point"), *rest))
+    wrong = replace(relays, jumpers=(replace(first, point=RailId("no such point")), *rest))
     with pytest.raises(Short):
         board([wrong])
     # The link is one terminal lower, so that a dot is on the stub of a pin of another point.

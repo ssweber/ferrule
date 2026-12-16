@@ -15,6 +15,7 @@ from test_cables import drawing, pairs
 from test_ret import LS1, R1, R2, panel
 from test_strips import M1, R1N, START, build_any, wires
 from test_terminals import again, lock_of, picks
+from texts import printed
 
 import ferrule
 from ferrule.findings import RecordError
@@ -132,8 +133,8 @@ def test_the_wire_lands_on_the_terminal_that_the_row_names(
     # The other wire on the bank still gets a terminal from the build.
     assert picks(built) == {"TB:A R1:A1": 3}
     # The terminal is on the bank's point.
-    (point,) = [p for p in built.points if "TB:A" in p.pins]
-    assert "R1:A1" in point.pins
+    (point,) = [p for p in built.points if "TB:A" in printed(p.pins)]
+    assert "R1:A1" in printed(point.pins)
 
 
 @pytest.mark.parametrize(
@@ -326,9 +327,11 @@ def test_a_wire_between_two_terminals_of_one_bank(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, LOOP)
     assert built.findings == []
     (loop,) = [
-        w for w in built.wires if {w.start, w.end} == {"TB:1.1", "TB:GND"} and w.kind == "wire"
+        w
+        for w in built.wires
+        if {str(w.start), str(w.end)} == {"TB:1.1", "TB:GND"} and w.kind == "wire"
     ]
-    assert loop.point == next(p.id for p in built.points if "TB:A" in p.pins)
+    assert loop.point == next(p.id for p in built.points if "TB:A" in printed(p.pins))
 
 
 def test_a_wire_from_the_bank_repeats_one_from_its_terminal(tmp_path: Path) -> None:

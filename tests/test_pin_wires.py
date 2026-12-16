@@ -193,7 +193,7 @@ def test_the_count_is_the_wires_of_the_wire_list(tmp_path: Path, text: str) -> N
     _, built = build_any(tmp_path, text)
     for message in full(built):
         screw = message.split(" has ")[0]
-        listed = [w for w in built.wires if screw in (w.start, w.end)]
+        listed = [w for w in built.wires if screw in (str(w.start), str(w.end))]
         assert message.startswith(f"{screw} has {len(listed)} wires,")
 
 

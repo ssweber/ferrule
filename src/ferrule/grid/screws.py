@@ -10,7 +10,7 @@ where a line starts and where a Return pin lands.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING, TypeAlias, TypeGuard, assert_never
 
 from ferrule.built import (
     BuiltBankRef,
@@ -27,11 +27,24 @@ from ferrule.built import (
     BuiltRow,
     BuiltWire,
 )
+from ferrule.ids import (
+    BankId,
+    CoreId,
+    NodeId,
+    PinId,
+    RailId,
+    StripId,
+    SupplyId,
+    TerminalId,
+    tag_of,
+)
 
 if TYPE_CHECKING:
-    from ferrule.ids import NodeId, WireId
+    from ferrule.ids import WireId
 
 Body = BuiltPower | BuiltRow | BuiltEnd
+StripEnd: TypeAlias = TerminalId | BankId | CoreId
+"""An end of a wire on a strip or a cable: a terminal, a whole bank or a core."""
 
 
 def pins(item: BuiltItem) -> list[BuiltPinAt]:
@@ -63,29 +76,29 @@ class Screws:
         self.bars = {w.end: w for w in built.wires if w.kind == "bar"}
         # A full bank's own pin stands after the bank's last terminal, where its bar comes from
         # (decisions #198), so it sorts there among the screws of a line.
-        self.order: dict[str, float] = {}
+        self.order: dict[NodeId, float] = {}
         for s in built.strips:
             for i, t in enumerate(s.terminals):
                 if t.bank and t.bank not in self.markings[s.tag]:
-                    self.order[f"{s.tag}:{t.bank}"] = i + 0.5
-                self.order[f"{s.tag}:{t.marking}"] = i
-        self.bank_of = {
-            f"{s.tag}:{name}": f"{s.tag}:{t.bank}"
-            for s in built.strips
-            for t in s.terminals
-            if t.bank
-            for name in (t.marking, t.bank)
-        }
+                    self.order[BankId(s.tag, t.bank)] = i + 0.5
+                self.order[TerminalId(s.tag, t.marking)] = i
+        self.bank_of: dict[NodeId, BankId] = {}
+        for s in built.strips:
+            for t in s.terminals:
+                if t.bank:
+                    bank = BankId(s.tag, t.bank)
+                    self.bank_of[TerminalId(s.tag, t.marking)] = bank
+                    self.bank_of[bank] = bank
 
-    def place(self, pin: str) -> float:
+    def place(self, pin: NodeId) -> float:
         """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list.
 
         A bank's own pin stands just after the bank's last terminal.
         """
         return self.order.get(pin, -1)
 
-    def in_bank(self, pin: str, bank: str) -> bool:
-        """Say whether *pin* is a terminal of *bank*, such as "TB:P", or the bank itself."""
+    def in_bank(self, pin: NodeId, bank: BankId) -> bool:
+        """Say whether *pin* is a terminal of *bank*, such as TB:P, or the bank itself."""
         return self.bank_of.get(pin) == bank
 
     def leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
@@ -106,11 +119,11 @@ class Screws:
                 leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
         return leaves
 
-    def bar_into(self, pin: str) -> BuiltWire | None:
+    def bar_into(self, pin: NodeId) -> BuiltWire | None:
         """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
         return self.bars.get(pin)
 
-    def far(self, wire: WireId | None, pin: str) -> str | None:
+    def far(self, wire: WireId | None, pin: NodeId) -> NodeId | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
         found = self.wires.get(wire) if wire is not None else None
         if found is None:
@@ -120,7 +133,9 @@ class Screws:
             return None
         return end if start == pin else start
 
-    def wire_to(self, pin: str, point: NodeId | None, skip: WireId | None = None) -> WireId | None:
+    def wire_to(
+        self, pin: NodeId, point: NodeId | None, skip: WireId | None = None
+    ) -> WireId | None:
         """Return the id of the wire that a line from *pin* on *point* draws, or None.
 
         A wire that a row asks for comes before a wire that only a
@@ -139,7 +154,7 @@ class Screws:
             return None
         return min(found, key=lambda wire: (wire.sheet is None, wire.id)).id
 
-    def text(self, pin: str) -> str | None:
+    def text(self, pin: NodeId) -> str | None:
         """Return how a sheet writes *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
 
         A rail, a supply name and a bare strip are not screws. A bank is a
@@ -148,60 +163,72 @@ class Screws:
         that no wire ends at is never a cell, and a line from it starts at
         a name of the bank's rail (decisions #197).
         """
-        tag, colon, name = pin.partition(":")
-        if not colon:
-            return None
-        if self.bank(pin):
-            return pin if self.landed(pin) else None
-        if tag in self.strips:
-            return f"{tag}-{name}"
-        return f"{tag} {name}"
+        match pin:
+            case BankId() if self.bank(pin):
+                return str(pin) if self.landed(pin) else None
+            case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
+                return f"{tag}-{name}"
+            case PinId(tag, name):
+                return f"{tag} {name}"
+            case StripId() | RailId() | SupplyId():
+                return None
+            case _:
+                assert_never(pin)
 
-    def bank(self, pin: str) -> bool:
-        """Say whether *pin* names a whole bank of a strip, such as "TB:P", and no terminal of it.
+    def bank(self, pin: NodeId) -> bool:
+        """Say whether *pin* names a whole bank of a strip, such as TB:P, and no terminal of it.
 
         The build gives a line the bank in place of a terminal when it
         picks none: the bank is full (`strip-too-small`), or no wire of the
-        line leaves the bank.
+        line leaves the bank. A bank whose name is also the marking of a
+        terminal of its strip is read as that terminal.
         """
-        tag, _, name = pin.partition(":")
-        return name in self.banks.get(tag, ()) and name not in self.markings[tag]
+        match pin:
+            case BankId(tag, name):
+                return name in self.banks.get(tag, ()) and name not in self.markings[tag]
+            case _:
+                return False
 
-    def bare(self, pin: str) -> bool:
+    def bare(self, pin: NodeId) -> bool:
         """Say whether *pin* is a bank that no wire of the build ends at. No cell draws it."""
         return self.bank(pin) and not self.landed(pin)
 
-    def terminal(self, pin: str) -> bool:
+    def terminal(self, pin: NodeId) -> TypeGuard[StripEnd]:
         """Say whether *pin* is a terminal of a strip, a core of a cable, or a full bank (`text`)."""
-        return pin.partition(":")[0] in self.strips and self.text(pin) is not None
+        return isinstance(pin, StripEnd) and self.text(pin) is not None
 
-    def part(self, pin: str) -> str:
+    def part(self, pin: StripEnd) -> str:
         """Return the name that a row gives terminal or core *pin*, such as "[3]"."""
-        tag, _, name = pin.partition(":")
-        return next((t.part for t in self.terminals.get(tag, ()) if t.marking == name), name)
+        match pin:
+            case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
+                return next(
+                    (t.part for t in self.terminals.get(tag, ()) if t.marking == name), name
+                )
+            case _:
+                assert_never(pin)
 
-    def landed(self, pin: str) -> bool:
+    def landed(self, pin: NodeId) -> bool:
         """Say whether a wire of the build starts or ends at *pin*."""
         return pin in self.ends
 
-    def on(self, tag: str, point: NodeId | None) -> set[str]:
+    def on(self, tag: str, point: NodeId | None) -> set[NodeId]:
         """Return the screws of device, strip or cable *tag* that are on *point*."""
         found = self.points.get(point) if point is not None else None
         if found is None:
             return set()
-        screws = {p for p in found.pins if p.partition(":")[0] == tag and self.text(p)}
+        screws = {p for p in found.pins if tag_of(p) == tag and self.text(p)}
         for terminal in self.terminals.get(tag, ()):
             if terminal.point == point:
-                screws.add(f"{tag}:{terminal.marking}")
+                screws.add(TerminalId(tag, terminal.marking))
         return screws
 
-    def joined(self, tag: str, point: NodeId | None, body: Sequence[Body]) -> set[str]:
+    def joined(self, tag: str, point: NodeId | None, body: Sequence[Body]) -> set[NodeId]:
         """Return the screws of *tag* that a wire joins to a pin on *point* of a part in *body*.
 
         The parts of nested blocks and of the bodies of rows count. Each pin
         counts the wire that its line draws.
         """
-        found: set[str] = set()
+        found: set[NodeId] = set()
         for item in body:
             match item:
                 case BuiltPower():
@@ -218,7 +245,7 @@ class Screws:
                 if pin.point is None or pin.point != point:
                     continue
                 far = self.far(pin.wire or self.wire_to(pin.pin, point), pin.pin)
-                if far is not None and far.partition(":")[0] == tag:
+                if far is not None and tag_of(far) == tag:
                     found.add(far)
         return found
 
@@ -228,8 +255,8 @@ class Screws:
         point: NodeId | None,
         name: str,
         body: Sequence[Body],
-        drawn: Callable[[str], bool] = lambda pin: False,
-    ) -> tuple[str, frozenset[str]]:
+        drawn: Callable[[NodeId], bool] = lambda pin: False,
+    ) -> tuple[str, frozenset[NodeId]]:
         """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
 
         *name* is the name of the point, and *body* holds what hangs on
@@ -254,7 +281,8 @@ class Screws:
             screws = self.joined(tag, point, body)
             firsts = screws
             if isinstance(ref, BuiltBankRef):
-                firsts = {pick.terminal for pick in _picked(body, ref)} & screws or screws
+                picked: set[NodeId] = {pick.terminal for pick in _picked(body, ref)}
+                firsts = picked & screws or screws
             first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
             bar = self.bars.get(first) if first is not None else None
             if bar is not None:
@@ -272,14 +300,14 @@ class Screws:
             return f"{text} / {name}", frozenset({one})
         return f"{tag} / {name}", frozenset(on)
 
-    def lands(self, pins: Sequence[str], wire: WireId | None) -> list[str]:
+    def lands(self, pins: Sequence[NodeId], wire: WireId | None) -> list[NodeId]:
         """Return the screws that the wires from *pins* land on, sorted.
 
         These are the far end of *wire*, and the far end of each wire at
         one of *pins* that only a declaration asks for. No row draws such a
         wire, so the sheet names its far end where the pin's line ends.
         """
-        found: set[str] = set()
+        found: set[NodeId] = set()
         for each in self.built.wires:
             if each.id != wire and each.sheet is not None:
                 continue

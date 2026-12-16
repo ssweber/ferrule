@@ -47,6 +47,7 @@ from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
+from ferrule.ids import BankId, PinId
 from ferrule.style import Style
 from ferrule.under import Under
 
@@ -185,7 +186,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     found: list[Entry] = []
     if sym.slot("screw") is not None:
         names = ", ".join(w for w, _ in glyph.pins if w)
-        if glyph.device is not None and screws.bank(f"{glyph.device}:{names}"):
+        if glyph.device is not None and screws.bank(BankId(glyph.device, names)):
             found.append(Entry("pins", AtSlot(index, "strip"), glyph.text))
         else:
             found.append(Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text))
@@ -254,12 +255,12 @@ def _stubs(grid: Grid, built: BuiltProject) -> list[Entry]:
     found: list[Entry] = []
     for index, stub in enumerate(grid.stubs):
         found.append(Entry("stubs", AtPort(stub.glyph, stub.name), stub=index))
-        pins = ", ".join(p.pin.partition(":")[2] for p in stub.pins if p.pin)
+        pins = ", ".join(p.pin.pin for p in stub.pins if isinstance(p.pin, PinId))
         found.append(Entry("pins", AtSlot(stub.glyph, "pin", stub.name), pins))
         if stub.name == "earth":
-            text = ", ".join(stub.to.names) if len(earths) > 1 else ""
+            text = ", ".join(str(name) for name in stub.to.names) if len(earths) > 1 else ""
         else:
-            lands = ", ".join(screws.text(s) or s for s in stub.to.names)
+            lands = ", ".join(screws.text(s) or str(s) for s in stub.to.names)
             point = stub.to.point
             name = "" if point is None else points.get(point) or str(point)
             text = f"{lands} / {name}" if lands and name else lands or name

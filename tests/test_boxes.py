@@ -19,7 +19,7 @@ def boxes(tmp_path: Path, rows: str) -> tuple[BuiltProject, Box]:
     built = ferrule.build(ferrule.record(path))
     row = built.sheets[0].blocks[-1].body[0]
     assert isinstance(row, BuiltRow)
-    rails = {name: p.id for p in built.points for name in p.rails}
+    rails = {rail.name: p.id for p in built.points for rail in p.rails}
     return built, header(row.items, rails)
 
 
@@ -90,7 +90,7 @@ def test_a_rail_named_in_a_header_is_a_name_on_the_rails_point(tmp_path: Path) -
         tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1, Q), LS2): load(R1)\n"
     )
     rail = found.boxes[0].boxes[1]
-    (point,) = (p.id for p in built.points if "Q" in p.rails)
+    (point,) = (p.id for p in built.points if "Q" in printed(p.rails))
     assert (rail.kind, rail.outs) == ("name", (point,))
 
 

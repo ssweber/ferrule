@@ -774,9 +774,9 @@ def _through(
     be None when the caller reads no text.
     """
     names: dict[NodeId, str] = {}
-    ends: dict[WireId, tuple[str, ...]] = {}
+    ends: dict[WireId, tuple[NodeId, ...]] = {}
     if built is not None:
-        names = {p.id: (p.rails[0] if p.rails else p.name) or str(p.id) for p in built.points}
+        names = {p.id: (p.rails[0].name if p.rails else p.name) or str(p.id) for p in built.points}
         ends = {w.id: (w.start, w.end) for w in built.wires}
     found: list[_Through] = []
     for (track, column), cell in sorted(grid.cells.items()):
@@ -794,7 +794,7 @@ def _through(
                 link = cell.east if side == "E" else cell.south
                 point = link.point if link is not None else None
                 wires = link.wires if link is not None else ()
-                pins = sorted(pin for wire in wires for pin in ends.get(wire, ()))
+                pins = [str(pin) for wire in wires for pin in ends.get(wire, ())]
                 text = names.get(point, str(point)) if point is not None else min(pins, default="?")
                 found.append(_Through(track, column, side, point, wires, text))
     return found
