@@ -260,7 +260,7 @@ def test_a_broken_table_is_a_data_file_error_at_its_header(folder: Path) -> None
     assert error.message == (
         "Row 1 of conductor_protection: write amps as a number, such as 10. Until you correct "
         "nec.toml, the build ignores this table. The wire-gauge check compares no gauge with "
-        "its protection, and the build sizes no wire for a fuse or a breaker."
+        "its protection. The build sizes no wire for a fuse or a breaker."
     )
     assert error.hint == (
         "correct nec.toml, or install ferrule again to restore the file that it ships with"
@@ -326,7 +326,7 @@ def test_each_table_that_ferrule_reads_is_ignored_when_it_is_broken(
         assert (Path(error.where.file).name, error.where.line) == (f"{name}.toml", line)
         assert error.message.startswith(f"Row 1 of {table} has ")
         assert f"columns. The table has {more}. Until you correct" in error.message
-        assert error.message.endswith(EFFECTS[table])
+        assert error.message.endswith(" ".join(EFFECTS[table]))
         # The other checks skip what they can't check. They give no new error or warning.
         assert codes(built) - before <= {"data-file", *NOTES}
         assert SKIPPED.get(table) not in codes(built)
@@ -368,7 +368,7 @@ def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
     built = ferrule.build(ferrule.record(PUMP))
     message = data_errors(built)[0].message
     assert "Until you correct nec.toml, the build ignores the whole file. " in message
-    assert all(EFFECTS[table] in message for table in TABLES["nec"])
+    assert all(s in message for table in TABLES["nec"] for s in EFFECTS[table])
 
 
 def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
@@ -386,7 +386,7 @@ def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
     built = ferrule.build(ferrule.record(PUMP))
     assert data_errors(built)[0].message == (
         "Source nec-310-16 has no page. Until you correct nec.toml, the build ignores each table "
-        f"that cites this source. {EFFECTS['ampacity']}"
+        f"that cites this source. {EFFECTS['ampacity'][0]}"
     )
 
 
@@ -399,7 +399,7 @@ def test_a_missing_file_and_a_missing_table_are_problems(folder: Path) -> None:
     ]
     table, file = data_errors(ferrule.build(ferrule.record(PUMP)))
     assert (table.message, table.hint) == (
-        f"The file nec.toml has no table overload_max. {EFFECTS['overload_max']}",
+        f"The file nec.toml has no table overload_max. {EFFECTS['overload_max'][0]}",
         "add the table overload_max to nec.toml, or install ferrule again to restore the file "
         "that it ships with",
     )
@@ -463,7 +463,7 @@ def test_a_tolerance_in_two_files_hides_every_tolerances_table(folder: Path) -> 
     (error,) = data_errors(ferrule.build(ferrule.record(PUMP)))
     assert (error.message, error.hint) == (
         "Tolerance motor is in extra.toml and tolerances.toml. Until you keep one, the build "
-        f"ignores every tolerances table. {EFFECTS['tolerances']}",
+        f"ignores every tolerances table. {EFFECTS['tolerances'][0]}",
         "keep the tolerance in one file: remove its row from extra.toml",
     )
 
