@@ -45,7 +45,7 @@ from ferrule.data import (
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
-from ferrule.resolve import Model, lock_node
+from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize
 
 FACTOR = 1.25
@@ -215,7 +215,7 @@ def point_gauges(model: Model) -> tuple[dict[int, list[tuple[str, str]]], list[s
     on: dict[int, list[tuple[str, str]]] = {}
     stale: list[str] = []
     for key in sorted(lock.gauges, key=lambda k: lock.line(k, "gauges")):
-        node = lock_node(model.project, model.collected, key)
+        node = model.printed.get(key)
         point = None if node is None else model.point_of.get(node)
         if point is None:
             stale.append(key)

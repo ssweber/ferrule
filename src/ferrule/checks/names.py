@@ -181,13 +181,14 @@ def lock_stale(model: Model) -> list[Finding]:
     for key, node in model.lock_nodes.items():
         if node is not None:
             continue
-        what = lock_miss(model.project, key)
+        what, right = lock_miss(model.project, key)
+        fix = "correct the pin" if right is None else f'rename the key to "{right}"'
         number = model.lock.numbers[key]
         found.append(
             finding(
                 "lock-stale",
                 site(model.lock.where(key), f"{what}, so {number} stays unused", key),
-                hint=f'correct the pin, or delete the entry "{key}" to free {number}',
+                hint=f'{fix}, or delete the entry "{key}" to free {number}',
                 level="warning",
             )
         )

@@ -53,12 +53,40 @@ OWN_TAG = (
     "        load(M1)\n"
 )
 
+OPERATORS = (
+    TYPES
+    + "with MAIN:\n"
+    + RELAY.format(n=1)
+    + RELAY.format(n=2)
+    + '    PB1 = Operator("PB1", fitted=[NOBlock("B1")])\n'
+    '    PB2 = Operator("PB2", fitted=[NOBlock("B2")])\n'
+)
+# The terminal keys "TB PB1:14 R1:A1" and "TB PB2:14 R2:A1" end at a block's pin.
+THROUGH_A_STRIP = (
+    OPERATORS + '    TB = Strip("TB", [Terminals(4)])\n'
+    'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        with wire(PB1, TB): load(R1)\n"
+    "        with wire(PB2, TB): load(R2)\n"
+)
+# The terminal keys "TB:P PB1:13" and "TB:P PB2:13" end at a block's pin.
+FROM_A_BANK = (
+    OPERATORS + '    TB = Strip("TB", [Bank("P", 3)])\n'
+    'with Sheet("S"):\n'
+    "    with power(DC_24V): feed(TB.P)\n"
+    "    with power(TB.P):\n"
+    "        with wire(PB1): load(R1)\n"
+    "        with wire(PB2): load(R2)\n"
+)
+
 DRAWINGS = {
     "tumbler": TUMBLER.read_text(encoding="utf-8"),
     "pump": PUMP.read_text(encoding="utf-8"),
     "a block shown under its host's tag": ONE_BLOCK,
     "a block shown under its own tag": OWN_TAG,
     "a block in two hosts": NAMED_THROUGH["a block in two hosts"][0],
+    "blocks through a bare strip": THROUGH_A_STRIP,
+    "blocks fed from a bank": FROM_A_BANK,
     "a stack of three blocks": STACK,
     "a block fitted inside a block": CHAIN,
     "blocks that add to the host's family": AUX,
@@ -124,13 +152,35 @@ def test_the_lock_keys_a_blocks_pin_as_the_wire_list_prints_it(
     assert (edited.point("7").origin, edited.point("7").gauge) == ("lock", "16")
 
 
-@pytest.mark.parametrize("table", ["numbers", "gauges"])
+@pytest.mark.parametrize(
+    ("text", "keys"),
+    [
+        (THROUGH_A_STRIP, {"TB PB1:14 R1:A1": "1", "TB PB2:14 R2:A1": "2"}),
+        (FROM_A_BANK, {"TB:P DC_24V": "1", "TB:P PB1:13": "1", "TB:P PB2:13": "2"}),
+    ],
+    ids=["a bare strip", "a bank"],
+)
+def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(
+    tmp_path: Path, text: str, keys: dict[str, str]
+) -> None:
+    first = build(tmp_path / "panel.py", text)
+    assert first.findings == []
+    assert {t.key: str(t.number) for t in first.terminals} == keys
+
+
+@pytest.mark.parametrize(
+    ("table", "value", "hint"),
+    [
+        ("numbers", "7", 'rename the key to "PB1:14", or delete the entry "B1:14" to free 7'),
+        ("gauges", "16 AWG", 'rename the key to "PB1:14", or delete the entry "B1:14"'),
+    ],
+)
 def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
-    tmp_path: Path, table: str
+    tmp_path: Path, table: str, value: str, hint: str
 ) -> None:
     path = tmp_path / "panel.py"
-    value = {"numbers": "7", "gauges": "16 AWG"}[table]
     (tmp_path / "ferrule.lock").write_text(f'[{table}]\n"B1:14" = "{value}"\n', encoding="utf-8")
     built = build(path, ONE_BLOCK)
     [stale] = [f for f in built.findings if f.code == "lock-stale"]
     assert stale.message.startswith("the wire list writes B1's pin 14 as PB1:14, so ")
+    assert stale.hint == hint
