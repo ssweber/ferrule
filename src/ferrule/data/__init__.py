@@ -20,12 +20,12 @@ In any table, an `awg` column holds a wire size as text, such as "18" or
 such as "1/2" or "7-1/2". `RULES` lists each table that ferrule reads: the
 kind of each column that ferrule reads from it, and the rows that ferrule
 looks up by key. A number is finite. `nec.toml` and `nfpa79.toml` hold the
-standards tables that size a wire and its protection. `awg_sizes()`, `protection_max()` and
-`standard_ratings()` read them. `motor_current()`, `motor_columns()` and
-`overload_max()` read the motor tables of `nec.toml`.
+standards tables that size a wire and its protection. `awg_sizes()`,
+`protection_max()` and `standard_ratings()` read them. `motor_current()`,
+`motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
 
-`problems(data, file)` lists what breaks these rules in one file. `tolerance(kind)`
-returns the minus and plus of one kind.
+`problems(data, file)` lists what breaks these rules in one file.
+`tolerance(kind)` returns the minus and plus of one kind.
 
 A run never stops on a data file that breaks the rules. `data_problems()`
 lists each problem of each file that ferrule reads, and the build reports
