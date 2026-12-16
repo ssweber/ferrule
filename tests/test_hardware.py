@@ -11,8 +11,10 @@ import pytest
 import ferrule
 import ferrule.hardware
 from ferrule import Device
+from ferrule.built import BuiltDevice
 
 FOLDER = Path(ferrule.hardware.__file__).parent
+TUMBLER = FOLDER.parents[2] / "examples" / "tumbler" / "tumbler.py"
 FILES = sorted(FOLDER.rglob("*.py"))
 CATALOG = [p for p in FILES if p.name != "__init__.py"]
 
@@ -104,3 +106,74 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
     assert listed["C0_10DD2E_D"] == "ferrule.hardware.automationdirect"
     assert listed["PlcModule"] == "ferrule.hardware.generic"
     assert listed["Contactor"] == "ferrule.hardware.generic"
+
+
+# The labels of each part of the generic types that carry standard markings (decisions #213),
+# and of each pin that is in no part, such as an earth, by the tag that GENERICS declares.
+STANDARD = {
+    "R1": {"coil": ("A1", "A2"), "contact": ("13", "14")},
+    "LS1": {"contact": ("13", "14")},
+    "TS1": {"contact": ("11", "12")},
+    "TH1": {"junction": ("+", "-")},
+    "HMI1": {"power": ("+", "-"), "ethernet": ("ETH",), "": ("FG",)},
+}
+GENERICS = """\
+from ferrule import *
+from ferrule.hardware.generic import HMI, ControlRelay, LimitSwitch, TempSwitch, Thermocouple
+with Location("Main"):
+    R1 = ControlRelay("R1").unused()
+    LS1 = LimitSwitch("LS1").unused()
+    TS1 = TempSwitch("TS1").unused()
+    TH1 = Thermocouple("TH1").unused()
+    HMI1 = HMI("HMI1").unused()
+"""
+# The labels that the Tumbler PDF prints for the devices of its stand-in classes, and the
+# tag in GENERICS of the generic type that each stand-in restates.
+TUMBLER_PRINTS = {
+    "R4": ("R1", {"coil": ("A1", "A2"), "contact": ("1", "2")}),
+    "LS1": ("LS1", {"contact": ("1", "2")}),
+    "TS1": ("TS1", {"contact": ("1", "2")}),
+    "TH1": ("TH1", {"junction": ("1", "2")}),
+    "HMI1": ("HMI1", {"power": ("1", "2"), "ethernet": ("ETH",), "": ("3",)}),
+}
+
+
+@pytest.fixture(scope="module")
+def generics(tmp_path_factory: pytest.TempPathFactory) -> dict[str, BuiltDevice]:
+    path = tmp_path_factory.mktemp("generics") / "panel.py"
+    path.write_text(GENERICS, encoding="utf-8")
+    return {d.tag: d for d in ferrule.build(ferrule.record(path)).devices}
+
+
+def labels(device: BuiltDevice) -> dict[str, tuple[str, ...]]:
+    """Return the pins of each part of *device*, and under "" the pins that are in no part."""
+    found = {part.name: part.pins for part in device.parts}
+    loose = tuple(pin for pin in device.points if not any(pin in p for p in found.values()))
+    return found | ({"": loose} if loose else {})
+
+
+@pytest.mark.parametrize("tag", STANDARD)
+def test_a_generic_switch_or_relay_carries_the_standard_markings(
+    generics: dict[str, BuiltDevice], tag: str
+) -> None:
+    assert labels(generics[tag]) == STANDARD[tag]
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> dict[str, BuiltDevice]:
+    built = ferrule.build(ferrule.record(TUMBLER), lock=Path("no-such-folder") / "ferrule.lock")
+    return {d.tag: d for d in built.devices}
+
+
+@pytest.mark.parametrize("tag", TUMBLER_PRINTS)
+def test_a_stand_in_of_tumbler_changes_only_the_labels_of_its_type(
+    generics: dict[str, BuiltDevice], tumbler: dict[str, BuiltDevice], tag: str
+) -> None:
+    device = tumbler[tag]
+    generic_tag, printed = TUMBLER_PRINTS[tag]
+    generic = generics[generic_tag]
+    assert labels(device) == printed
+    assert [(p.name, p.role, p.symbol) for p in device.parts] == [
+        (p.name, p.role, p.symbol) for p in generic.parts
+    ]
+    assert (device.drawn_as, device.moves) == (generic.drawn_as, generic.moves)
