@@ -1,7 +1,7 @@
 """The bill of materials: one line for each part number, with its devices and tags.
 
-The Maker and Description columns hold the maker and the catalog text that
-the part's class states (decisions #209).
+The Maker and Description columns hold the maker and the short description
+that the part's class states (decisions #209).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def bom(built: BuiltProject) -> list[Row]:
 
     A line holds the part number, and the generic type of each device that
     uses it, such as PlcModule for a `C0_04THM`. It holds the maker and the
-    catalog text that the class of its first device states, or empty
+    short description that the class of its first device states, or empty
     cells where the class states none. Then come the number of devices that
     use it, their tags, and the ratings that the build read from the data
     files under the part number, each with its unit. A device with no part

@@ -379,6 +379,14 @@ def test_a_part_fact_that_is_not_text_is_refused(name: str) -> None:
         type("Bad", (Breaker,), {name: 5})
 
 
+@pytest.mark.parametrize("name", ["part", "maker", "catalog"])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_part_fact_is_refused(name: str, blank: str) -> None:
+    # A blank part number would put the device on a BOM line with no part number.
+    with pytest.raises(TypeError, match=rf"Bad\.{name}: the text is blank"):
+        type("Bad", (Breaker,), {name: blank})
+
+
 def test_part_named_like_a_device_method_is_refused() -> None:
     with pytest.raises(TypeError, match="Rename the part"):
 

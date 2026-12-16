@@ -151,8 +151,8 @@ class DeviceView:
     no mistake in those listings.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
-    maker's catalog text that the device's class states, or None where it
-    states none. `values` lists each draw, rating and voltage that the
+    part's short description that the device's class states, or None where
+    it states none. `values` lists each draw, rating and voltage that the
     declaration or the device type states, with the line that states it.
     """
 

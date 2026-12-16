@@ -109,11 +109,11 @@ class DeviceRec:
     a cable is None.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
-    maker's catalog text that the type's class states. Each is None when
-    the class states none. `generic` is the name of the type that a part
-    class derives from, such as "PlcModule" for `C0_04THM`. For a type that
-    states no part, it is the type's own name. It is empty for a strip or a
-    cable.
+    part's short description that the device's class states. Each is None
+    when the class states none. `generic` is the name of the first class in
+    the MRO of the device's class whose `part` is None, such as "PlcModule"
+    for a `C0_04THM`. It equals `type` when the device has no part number.
+    It is empty for a strip or a cable.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the

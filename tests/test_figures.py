@@ -734,8 +734,21 @@ with Location("Main"):
             "Meter: sides() returns dict. "
             'Return a Faces, such as Faces(west="1 2 3", east="4 5 6").',
         ),
+        (
+            'drawn_as = "block"\n    def sides(self):\n        return Faces(west="A1 A2")',
+            "Meter: S1 is in no list. Put each terminal on one face of the Faces that sides() "
+            'returns, such as Faces(west="1 2 3").',
+        ),
     ],
-    ids=["missing", "twice", "unknown", "not a block", "not a string", "not a Faces"],
+    ids=[
+        "missing",
+        "twice",
+        "unknown",
+        "not a block",
+        "not a string",
+        "not a Faces",
+        "missing from sides()",
+    ],
 )
 def test_a_type_whose_side_lists_do_not_hold_each_terminal_once_stops_the_run(
     tmp_path: Path, body: str, said: str

@@ -9,8 +9,10 @@ a drawing declares the part class:
 
 A part class needs no `@dataclass` unless it adds an option. `maker` names
 the company that makes the part. AutomationDirect also sells the Fuji
-Electric RS4N-DE and the Hammond PH50MLI. The catalog texts were read from
-the spec sheets on 2026-12-16.
+Electric RS4N-DE and the Hammond PH50MLI. `catalog` is the part's short
+description, worded from the maker's sheet. The comment above each class
+names the sheet and says whether the text is quoted from it or composed
+from its cells. The sheets were read on 2026-12-16.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from ferrule.hardware.generic import PlcModule, PowerSupply, RelayModule, Transf
 __all__ = ["C0_04THM", "C0_10DD2E_D", "PH50MLI", "PSR_24_120_3", "RS4N_DE"]
 
 
-# The catalog text is the heading of the spec sheet, page tCLP-97:
+# The catalog text is quoted from the heading of the spec sheet, page tCLP-97:
 # https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf
 class C0_10DD2E_D(PlcModule):
     """A CLICK Ethernet CPU with 8 DC inputs and 6 sourcing DC outputs (PLC1).
@@ -92,7 +94,7 @@ class C0_10DD2E_D(PlcModule):
         return parts
 
 
-# The catalog text is the heading of the spec sheet, page tCLP-161:
+# The catalog text is quoted from the heading of the spec sheet, page tCLP-161:
 # https://cdn.automationdirect.com/static/specs/c004thm.pdf
 class C0_04THM(PlcModule):
     """A CLICK 4-channel thermocouple input module (AI2). It names its CPU with `cpu=`.
@@ -131,8 +133,8 @@ class C0_04THM(PlcModule):
         }
 
 
-# The catalog text is the description of the RS4N-DE in "Relays RS Series Specifications",
-# page tREL-12: https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
+# The catalog text is quoted from the Description cell of the RS4N-DE in "Relays RS Series
+# Specifications", page tREL-12: https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
 class RS4N_DE(RelayModule):
     """A Fuji Electric RS4N-DE card relay module, with four relays and 24 VDC coils (R5-8)."""
 
@@ -144,7 +146,7 @@ class RS4N_DE(RelayModule):
     )
 
 
-# The sheet prints no catalog text for one part. This text is made from the cells of the
+# The sheet has no catalog text for each part. This composed text joins the cells of the
 # PSR-24-120-3 row of the selection chart in "PSR Series DC Switching Power Supplies", page
 # tPWR-130: https://cdn.automationdirect.com/static/specs/rhinopsr.pdf
 class PSR_24_120_3(PowerSupply):
@@ -155,7 +157,7 @@ class PSR_24_120_3(PowerSupply):
     catalog = "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W"
 
 
-# The sheet prints no catalog text for one part. This text is made from the title of the table
+# The sheet has no catalog text for each part. This composed text joins the title of the table
 # and its PH50MLI row in "HPS Imperator 480x240 / 120x25 Control Transformer Specifications",
 # page tTXF-10:
 # https://cdn.automationdirect.com/static/specs/oldspec/hpsxformers480240mli_2026_09_23.pdf

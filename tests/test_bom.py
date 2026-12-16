@@ -25,7 +25,7 @@ def tumbler() -> BuiltProject:
 
 def test_tumbler_bom(tumbler: BuiltProject) -> None:
     lines = bom(tumbler)
-    # The parts that the drawing names, with the maker and the catalog text of each part class.
+    # The parts that the drawing names, with the maker and the short description of each part class.
     assert [line for line in lines if line[0]] == [
         (
             "C0-04THM",
@@ -167,6 +167,24 @@ def test_the_type_of_a_subclass_of_a_part_class_is_the_generic_type(tmp_path: Pa
     assert ("Y-2", "ControlRelay", "", "", "1", "R3", "") in bom(built)
     (r3,) = [d for d in built.devices if d.tag == "R3"]
     assert (r3.type, r3.generic, r3.part) == ("Tall", "ControlRelay", "Y-2")
+
+
+@pytest.mark.parametrize(
+    ("body", "catalog"),
+    [("", ""), ('    catalog = "Relay, 12 VDC coil"\n', "Relay, 12 VDC coil")],
+    ids=["no-text", "own-text"],
+)
+def test_a_subclass_that_states_another_part_keeps_the_maker_and_not_the_text(
+    tmp_path: Path, body: str, catalog: str
+) -> None:
+    # X12 is another part number than X1. Its line never shows the X-1's text, so a shop
+    # can't print one part's description on another part's line (decisions #209).
+    part_class = f'class X12(X1):\n    part = "X-12"\n{body}\n\n'
+    text = RELAYS.replace("\nMAIN = ", f"{part_class}MAIN = ", 1)
+    text = text.replace('R3 = Y2("R3")', 'R3 = X12("R3")')
+    assert ("X-12", "ControlRelay", "Maker A", catalog, "1", "R3", "") in bom(
+        built_relays(tmp_path, text)
+    )
 
 
 def test_the_bom_does_not_change_when_the_file_is_reordered(tmp_path: Path) -> None:

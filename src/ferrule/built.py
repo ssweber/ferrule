@@ -668,10 +668,11 @@ class BuiltDevice:
     that holds this one, or None.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
-    maker's catalog text that the device's class states, or None where it
-    states none. `type` is the class that the declaration names, such as
-    "C0_04THM". `generic` is the type that a part class derives from, such
-    as "PlcModule". It equals `type` for a class that states no part.
+    part's short description that the device's class states, or None where
+    it states none. `type` is the class that the declaration names, such as
+    "C0_04THM". `generic` is the name of the first class in the MRO of the
+    device's class whose `part` is None, such as "PlcModule" for a
+    `C0_04THM`. It equals `type` when the device has no part number.
 
     `ratings` lists the ratings of the device's part number, each with the
     page it was read from. The build looks the part number up in every data

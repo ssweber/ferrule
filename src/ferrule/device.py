@@ -475,14 +475,18 @@ class Device:
 
     A part class is a subclass that names one part that you can buy. It sets
     `part` to the part number, `maker` to the name of the company that makes
-    it, and `catalog` to the maker's catalog text for it:
-    `class C0_04THM(PlcModule): part = "C0-04THM"`. A declaration of the
-    class is a device of that part: `C0_04THM("AI2", cpu=PLC1)`. A subclass
-    writes the three as plain class attributes, each text or None. Python
-    raises TypeError at the class statement for any other value, and for an
-    annotation of one of them, such as `part: str = "X"`. An annotation under
-    `@dataclass` would make it a keyword of the declaration again
-    (decisions #209).
+    it, and `catalog` to the part's short description, worded from the
+    maker's sheet: `class C0_04THM(PlcModule): part = "C0-04THM"`. A
+    declaration of the class is a device of that part:
+    `C0_04THM("AI2", cpu=PLC1)`. A subclass writes the three as plain class
+    attributes, each text or None. `Device` raises TypeError at the class
+    statement for any other value, for blank text, and for an annotation of
+    one of them, such as `part: str = "X"`. An annotation under `@dataclass`
+    would make it a keyword of the declaration again (decisions #209).
+
+    A subclass of a part class that sets its own `part` names another part.
+    It inherits `maker`, and it states its own `catalog` or has none. The
+    same holds for each fact that describes one part number.
 
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
@@ -1332,28 +1336,48 @@ _TEXT = (str, str | None, "str", "str | None")
 
 
 _PART_FACTS = ("part", "maker", "catalog")
+# The facts that describe one part number. A class that states its own `part` does not
+# inherit them. Each fact that describes one part, such as a rating on the class, belongs here.
+_PER_PART = ("catalog",)
 
 
 def _check_part_facts(cls: type[Device]) -> None:
-    """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to a non-text.
+    """Check the part facts that *cls* states, and drop the ones that describe another part.
 
-    Under `@dataclass`, an annotation would make the name a field. The
-    generated `__init__` would then write the field's default on each
-    device and hide the class's value.
+    Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets
+    one to a value that is not text or to blank text. Under `@dataclass`, an
+    annotation would make the name a field. The generated `__init__` would
+    then write the field's default on each device and hide the class's value.
+
+    A class that sets `part` in its own body names another part than its
+    parent does. So each fact in `_PER_PART` that the class doesn't state
+    itself is set to None, and the class never shows its parent's text for
+    another part number. `maker` is inherited, because a variant of a part
+    usually has the same maker.
     """
     annotated = inspect.get_annotations(cls)
+    own = vars(cls)
+    if "part" in own:
+        for name in _PER_PART:
+            if name not in own:
+                setattr(cls, name, None)
     for name in _PART_FACTS:
         if name in annotated:
             raise TypeError(
                 f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
-                f'{name} = "...", with no annotation. An annotation makes it a keyword of '
-                "the declaration."
+                f'{name} = "...", with no annotation. Under @dataclass, an annotation makes it '
+                "a keyword of the declaration."
             )
         value = getattr(cls, name)
         if value is not None and not isinstance(value, str):
             raise TypeError(
                 f"{cls.__name__}.{name}: {value!r} is not text. Write it in quotes, such as "
                 f'{name} = "{value}".'
+            )
+        if value is not None and not value.strip():
+            raise TypeError(
+                f"{cls.__name__}.{name}: the text is blank. Write the {name}, or leave "
+                f"{name} out of the class."
             )
 
 
