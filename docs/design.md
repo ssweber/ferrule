@@ -828,7 +828,7 @@ The generic types use standard markings (#213). EN 50005 numbers a contact by it
 | `Thermocouple` | + and -, by polarity |
 | `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
 
-No standard marks an HMI's terminals, so its labels are unconfirmed. `ControlRelay` has one NO contact until the `contacts=` word of batch 0 is built. Breakers, fuses, motors, supplies and transformers keep their labels for now.
+No standard marks an HMI's terminals, so its labels are unconfirmed. `ControlRelay` has one NO contact until the `contacts=` word of batch 0 is built. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
 
 When a drawing's parts print other labels, and you don't know the part, declare a stand-in. A stand-in is a subclass of the generic type that restates the type's parts with the printed labels and changes nothing else. Tumbler's limit switches print 1-2:
 
