@@ -260,7 +260,14 @@ def _first_rows(
                 continue
             box = put.glyphs[index].box
             for track, column in cells_of(glyph):
-                spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
+                # A box that spans several cells names each pin at its own line: its track
+                # on a level page, its column on an upright one.
+                mx, my = put.middle(track, column)
+                spot = (
+                    xref.Spot(page.label, mx, box.y + box.h / 2)
+                    if put.upright
+                    else xref.Spot(page.label, box.x + box.w / 2, my)
+                )
                 for port in put.grid.cells[track, column].ports:
                     if port.pin in ids:
                         on = first.setdefault(ids[port.pin], {})
@@ -326,8 +333,9 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
       run of the others, with the reference to the run's first terminal on
       every figure that draws it.
     - The name of a rail that stands for a supply output of a block, such
-      as "PWS1 / 24vdc" or "PS1 - / 2", prints references to that
-      output's terminal. No other rail prints a reference.
+      as "PWS1 / 24vdc" or "PS1 - / 2", prints the reference to that
+      output's terminal on each figure that draws it, once each and in
+      the order of the pages. No other rail prints a reference.
     - The body, each terminal, each stub and each jumper of a figure stand
       a whole number of grid units right of and below the corner of the
       room of the rows (decisions #178).
@@ -432,13 +440,22 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             f"and the figures on pages {', '.join(pages_of)} draw its pins"
                         )
             elif glyph.kind == "rail":
-                outputs = _outputs(built, grid, glyph, terminal_cites)
+                pins = [pin for pin in _outputs(built, grid, glyph) if pin in on]
+                outputs = {cited for pin in pins for cited in on[pin].values()}
+                # The reference lists the output's terminal on each figure that draws it, once
+                # each, in the order of the pages (decisions #206).
+                wanted = [[on[pin][label] for label in order if label in on[pin]] for pin in pins]
                 for entry in entries:
                     words = cites(entry.text)
                     if not words or any(word not in outputs for word in words):
                         found.append(
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             "which names no terminal of its supply output"
+                        )
+                    elif words not in wanted:
+                        found.append(
+                            f"{glyph.text} on page {page.label} reads {entry.text}, "
+                            f"not {' or '.join(' '.join(each) for each in wanted)}"
                         )
                 if outputs and not entries:
                     found.append(f"{glyph.text} on page {page.label} names no zone of its output")
@@ -479,10 +496,8 @@ def _page(cited: str) -> str:
     return cited.strip("()").split("-")[0]
 
 
-def _outputs(
-    built: BuiltProject, grid: Grid, glyph: Glyph, terminal_cites: dict[str, set[str]]
-) -> set[str]:
-    """Return the references to the terminals of the supply output that the rail *glyph* stands for.
+def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[str]:
+    """Return the id of each pin of a supply output that the rail *glyph* stands for, such as "PWS1:+".
 
     The rail stands for the output that its name names (design.md §5,
     "Rails"). The name of a rail from a part of a block starts with the
@@ -500,7 +515,7 @@ def _outputs(
     tag, _, pin = glyph.text.partition(" / ")[0].partition(" ")
     device = figures.blocks(built).get(tag)
     if device is None:
-        return set()
+        return []
     sources = [pin for part in device.parts if part.role == "Source" for pin in part.pins]
     if pin:
         outputs = [pin] if pin in sources else []
@@ -512,7 +527,7 @@ def _outputs(
             if port.point is not None
         }
         outputs = [each for each in sources if device.points.get(each) in points]
-    return {cite for each in outputs for cite in terminal_cites.get(f"{tag}:{each}", set())}
+    return [f"{tag}:{each}" for each in outputs]
 
 
 def _jumper_faults(

@@ -1549,6 +1549,9 @@ PAGE_CASES = {
         _RET + f"        with wire(Or({', '.join(f'LS{n}' for n in range(1, 10))})): load(R1)\n"
     ),
     "the guards of Tumbler and 14 more": pages.tumbler_guards(14),
+    # A reference under a box of a block lists each figure that draws its pins (#206).
+    "a block on two sheets": pages.TWO_SHEETS,
+    "a block whose groups run over pages and sheets": pages.card(20),
 }
 DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.items()}
 # The drawings with a row whose header alone is taller than a page.

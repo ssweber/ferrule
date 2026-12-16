@@ -38,9 +38,12 @@ which part moves which, where the rows name each part, and the arrows of
 every sheet. `room()` reads it from the grids of the sheets before any
 sheet is cut into pages. A cut moves no glyph from its sheet, so the
 count holds for the pages. How many figures draw a pin is known only once
-the pages are cut and the figures placed. So `Room.figures` holds the
-pages that earlier cuts gave each pin's figures, and `ferrule.grid.page`
-cuts again while a reference names more figures than that.
+the pages are cut and the figures placed. So `Room.figures` holds every
+page that any earlier cut gave a figure of each pin, and
+`ferrule.grid.page` cuts again while a reference names more figures
+than that. A page that a later cut no longer draws a figure on stays in
+the set, so the room is an upper bound, and a reference can print in
+less width than it holds.
 """
 
 from __future__ import annotations
@@ -69,8 +72,10 @@ class Room:
     sheet or comes from one. `blocks` holds the tag of each device drawn
     as a block, and `outputs` each pin of a supply output of such a
     device, such as "PWS1:+". `widest` is the widest reference to any
-    place on a page of the project. `figures` holds the pages whose
-    figures draw each pin of a block, by the pin's id, such as "PLC1:X1".
+    place on a page of the project. `figures` holds each page that any
+    earlier cut gave a figure of each pin of a block, by the pin's id,
+    such as "PLC1:X1". It can hold a page that the last cut no longer
+    draws that figure on.
     """
 
     moves: xref.Moves
@@ -82,7 +87,7 @@ class Room:
     figures: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
     def on_figures(self, pins: Iterable[str]) -> int:
-        """Return how many figures draw one of *pins*, or 1 when no figure is known to."""
+        """Return how many pages `figures` gives the figures of *pins*, at least 1."""
         return max(1, len(set().union(*(self.figures.get(pin, ()) for pin in pins))))
 
 
@@ -119,9 +124,9 @@ def room(
     """Return the room for references that *grids*, the grid of each sheet of *built*, need.
 
     *labels* holds the number of each page as it prints, such as "4.1".
-    *figures* holds the pages whose figures draw each pin of a block, by
-    the pin's id. Without it, each reference to a figure gets room for
-    one figure.
+    *figures* holds each page that an earlier cut gave a figure of each
+    pin of a block, by the pin's id. Without it, each reference to a
+    figure gets room for one figure.
     """
     named: dict[xref.Key, list[bool]] = {}
     ends: list[xref.End] = []

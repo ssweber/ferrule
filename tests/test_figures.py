@@ -13,6 +13,7 @@ from pathlib import Path
 import oracle
 import page_checks
 import pytest
+from page_drawings import TWO_SHEETS, card
 from test_build import TUMBLER, build_text
 
 import ferrule
@@ -223,7 +224,7 @@ def test_a_figure_marks_the_terminals_that_the_rows_of_its_own_page_draw(
     assert [t.pin for t in contacts.terminals if t.here] == [
         *("9", "13", "10", "14", "11", "15", "12", "16")
     ]
-    # Each figure of R5-8 names the first row that draws each pin, on any page.
+    # No row on sheet 6 draws pin 5, so both figures name its row on sheet 4.
     assert beside(contacts, "5") == beside(relays, "5") == ["9", "(4-G-7)"]
     supply = figure(found, "2", "PWS1")
     assert [t.pin for t in supply.terminals if t.here] == ["L1", "L2", "L3"]
@@ -611,34 +612,6 @@ def test_a_type_can_put_terminals_on_all_four_faces(tmp_path: Path) -> None:
     assert figure_lines(found.page("2"), "M1", "power") == [True]
 
 
-TWO_SHEETS = """\
-from ferrule import *
-from ferrule.hardware.generic import *
-
-class Card(Device):
-    drawn_as = "block"
-    a = Through("V", "A")
-    b = Through("V", "B")
-    c = Through("W", "C")
-    outs = Group("a", "b", common="V")
-    more = Group("c", common="W")
-
-P, N1 = Rail("P"), Rail("N1")
-with Location("Main"):
-    K1 = Card("K1").pin(("V", "W"), P)
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
-with Sheet("One"):
-    with power(P, ret=N1):
-        with wire(K1.a): load(R1)
-with Sheet("Two"):
-    with power(P, ret=N1):
-        with wire(K1.b): load(R2)
-        with wire(K1.c): load(R3)
-"""
-
-
 def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: Path) -> None:
     built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
     found = package(built, ZONES)
@@ -665,6 +638,24 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     a_two, a_three = terminal_of(one, "A").zone, terminal_of(two, "A").zone
     assert a_two is not None and a_three is not None
     assert a_three.text == a_two.text and a_two.text.startswith("(2-")
+
+
+@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, upright: bool) -> None:
+    built = build_text(tmp_path, card(14), "panel.py")[1]
+    found = package(built, ZONES, upright)
+    check(built, found)
+    # Sheet 2 runs onto page 2.1, and the rows of both pages draw the group outs.
+    assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
+        "2": ["K1"],
+        "2.1": ["K1"],
+        "3": ["K1"],
+    }
+    # The row from C1 ends page 2.1, so the box there lists the figures of V on pages 2 and 2.1
+    # and the figure of C1 on page 3. Its reference lists all three.
+    texts = [text for _, text in box_references(found.page("2.1"), "K1")]
+    pages = [[word.strip("()").split("-")[0] for word in page_checks.cites(t)] for t in texts]
+    assert ["2", "2.1", "3"] in pages, texts
 
 
 def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path) -> None:

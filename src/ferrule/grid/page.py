@@ -29,9 +29,11 @@ of the sheets. Then it repeats steps 2 and 3. It stops when no page has
 figures wider than the cut left room for, no page number is longer than
 the cut counted, and no pin is on more figures than the cut counted. The
 room for the figures of a page, the width of the widest reference and the
-pages of each pin's figures only grow from one pass to the next, so the
-passes end. A page can then keep room for figures that an earlier pass
-put on it and a later pass did not.
+pages counted for each pin's figures only grow from one pass to the next,
+so the passes end. A page can then keep room for figures that an earlier
+pass put on it and a later pass did not. In the same way, a reference can
+keep room for a figure that an earlier pass drew and a later pass did
+not. That room stays blank.
 
 Where things stand on a page:
 
