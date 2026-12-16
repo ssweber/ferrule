@@ -183,11 +183,17 @@ class DeviceRec:
 
     `relabeled` maps each pin that the class's `labels` renames, by its
     name in the type, to its new label, such as {"5L3": "L3"}. It is empty
-    when the class sets no `labels` (decisions #214). `labels_by` is the
+    when the class sets no `labels` (decisions #214). `unprinted` lists the
+    labels that the type prints on the pins that `labels` renames, such as
+    "IN" on a pin x1 that the type labels IN. No pin of the device prints
+    them. `labels_by` is the
     name of the class that writes `labels`. `labels_findings` holds the
-    findings about the labels of this device. A run that stops on a name
-    of one of its pins prints them with the stop, because a key that the
-    build drops can be the cause.
+    `labels-twice` findings of this device. `labels_missing` pairs the
+    label of each key that names no pin of this device with its
+    `labels-pin` finding. A run that stops on a name of one of its pins
+    prints the `labels-twice` findings with the stop, because a key that
+    the build drops can be the cause. It prints a `labels-pin` finding only
+    when the name that stopped it is the label of that key.
     """
 
     tag: str
@@ -228,8 +234,10 @@ class DeviceRec:
     motors: tuple[str, ...] = ()
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     relabeled: dict[str, str] = field(default_factory=dict)
+    unprinted: tuple[str, ...] = ()
     labels_by: str = ""
     labels_findings: tuple[Finding, ...] = ()
+    labels_missing: tuple[tuple[str, Finding], ...] = ()
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"

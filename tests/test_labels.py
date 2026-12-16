@@ -74,6 +74,23 @@ class ClashSwitch(LimitSwitch):
 
 class SwapSwitch(LimitSwitch):
     labels = {"13": "14", "14": "13"}
+
+class RepeatSwitch(LimitSwitch):
+    labels = {"13": "1", "14": "2", "13": "3"}
+
+class SharedThm(C0_04THM):
+    labels = {"Common-1": "Common"}
+
+class Coiled(Device):
+    coil = Load(Pin("x1", label="IN"), Return("x2"))
+    socket = Attach(kind="trip-block")
+
+class PrintedCoiled(Coiled):
+    labels = {"x1": "1"}
+
+class TripBlock(Device):
+    plug = Attach(kind="trip-block", plug=True)
+    trip = Contact(nc=("95", "96"), guards="host:IN")
 """
 
 
@@ -368,6 +385,100 @@ def test_a_stop_on_a_device_prints_the_findings_about_its_labels(tmp_path: Path)
     assert related.code == "labels-pin"
     assert related.problem == "TypoSwitch.labels renames 41, and LS1 has no pin 41."
     assert caret_text(related) == '"41"'
+
+
+def test_a_stop_prints_only_the_missing_key_whose_label_it_names(tmp_path: Path) -> None:
+    # CB1 has pins 3 to 6, so keys 3 to 6 are no mistake. Key 3 gives L2, the name that stops.
+    devices = (
+        'CB1 = PrintedBreaker("CB1", poles=3).unused()\n'
+        'CB2 = PrintedBreaker("CB2", poles=1).pin("L2", P)'
+    )
+    err = stopped(tmp_path, devices)
+    assert [f.problem for f in err.related] == [
+        "PrintedBreaker.labels renames 3, and CB2 has no pin 3."
+    ]
+
+
+def test_a_stop_on_a_name_that_no_missing_key_gives_prints_no_labels_pin(tmp_path: Path) -> None:
+    err = stopped(tmp_path, 'LS1 = TypoSwitch("LS1").pin("9", P)')
+    assert err.related == ()
+
+
+def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:
+    project = record(tmp_path, 'LS1 = RepeatSwitch("LS1").unused()')
+    (found,) = coded(project, "labels-twice")
+    assert found.frames[0].label == "13 again"
+    line = found.frames[0].lines[0]
+    assert found.frames[0].caret == (0, line.rindex('"13"'), 4)
+    assert found.problem == (
+        "RepeatSwitch.labels lists the key 13 twice, and Python keeps only its last label, 3."
+    )
+    assert found.hint == "write 13 once"
+    assert list(project.device("LS1").pins) == ["3", "2"]
+
+
+def test_a_label_that_a_kept_pin_prints_is_another_pin(tmp_path: Path) -> None:
+    devices = 'PLC1 = C0_10DD2E_D("PLC1").unused()\nAI1 = SharedThm("AI1", cpu=PLC1).unused()'
+    project = record(tmp_path, devices)
+    (found,) = coded(project, "labels-twice")
+    assert found.frames[0].label == "Common is another pin"
+    assert caret_text(found) == '"Common-1"'
+    assert found.problem == (
+        "SharedThm.labels gives Common-1 the label Common, and the pin Common-2 prints that label."
+    )
+    assert found.hint == "rename Common-2 too, or give Common-1 another label"
+    assert "Common-1" in project.device("AI1").pins
+
+
+@pytest.mark.parametrize(
+    ("labels", "key"),
+    [('{"13": "µµµµ", "41": "2"}', '"41"'), ('{"13": "1", "−": "2"}', '"−"')],
+    ids=["text before", "key"],
+)
+def test_a_caret_on_a_key_counts_characters(tmp_path: Path, labels: str, key: str) -> None:
+    devices = f'class Wide(LimitSwitch):\n    labels = {labels}\nLS1 = Wide("LS1").unused()'
+    (found,) = coded(record(tmp_path, devices), "labels-pin")
+    assert caret_text(found) == key
+
+
+def test_a_caret_on_the_labels_line_counts_characters(tmp_path: Path) -> None:
+    # A dict that is not written in place has no keys to point at, so the caret is on `labels`.
+    devices = 'class Ünit(LimitSwitch): labels = dict(Z9="1")\nLS1 = Ünit("LS1").unused()'
+    (found,) = coded(record(tmp_path, devices), "labels-pin")
+    assert caret_text(found) == "labels"
+
+
+def test_a_face_that_names_a_new_label_says_which_name_to_write(tmp_path: Path) -> None:
+    devices = (
+        "class FacedCard(RelayModule):\n"
+        '    labels = {"1": "C1", "2": "C2"}\n'
+        '    west = "C1 C2 3 4 5 6 7 8"\n'
+        'K1 = FacedCard("K1").unused()'
+    )
+    with pytest.raises(
+        TypeError,
+        match="Write the type's names 1 and 2, which FacedCard.labels renames to C1 and C2.",
+    ):
+        record(tmp_path, devices)
+
+
+@pytest.mark.parametrize(
+    ("host", "misfits"),
+    [("Coiled", []), ("PrintedCoiled", ["H1 has no pin IN for TB1.trip to guard"])],
+)
+def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
+    tmp_path: Path, host: str, misfits: list[str]
+) -> None:
+    # TripBlock guards host:IN, the label that Coiled prints on x1. PrintedCoiled prints 1 there.
+    devices = f'TB1 = TripBlock("TB1").unused()\nH1 = {host}("H1", fitted=[TB1]).unused()'
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(devices), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    found = [f for f in built.findings if f.code == "fitted-misfit"]
+    assert [f.frames[0].label for f in found] == misfits
+    assert [f.hint for f in found] == [
+        "remove TB1 from fitted=, or fit it to a device with a pin IN" for _ in misfits
+    ]
 
 
 def test_a_label_with_a_colon_is_warned_at_its_key(tmp_path: Path) -> None:

@@ -464,7 +464,8 @@ class Device:
     their names. The type's parts, roles, symbols and moves stay as they
     are. A pin that gets a new label is confirmed, because the class states
     it. A key that no device of the class has is `labels-pin`. A label that
-    two keys give, or that a pin which keeps its name has, is `labels-twice`
+    two keys give, or that is the name or the printed label of a pin that
+    keeps its name, is `labels-twice`, and so is a key written twice
     (decisions #214).
 
     A subclass sets `terminals` when the drawing order of its pins differs
@@ -633,7 +634,9 @@ class Device:
         sides = _sides(cls, self.sides(), pins)
         links = cls.links
         typed = tuple(pins)
-        names, twice, missing = _relabels(cls, typed, at)
+        names, twice, missing = _relabels(cls, {n: p.label for n, p in pins.items()}, at)
+        # The labels that the type prints on the pins that `labels` renames, which no pin prints now.
+        unprinted = tuple(p.label for n, p in pins.items() if names.get(n, n) != n and p.label)
         if names:
             parts, pins, attach, jumpers, joins, groups, sides, links = _relabel(
                 names, parts, pins, attach, jumpers, joins, groups, sides, links
@@ -700,13 +703,14 @@ class Device:
                 for part in on
             ),
             relabeled={old: new for old, new in names.items() if old != new},
+            unprinted=unprinted,
         )
         if cls.labels:
             owner = _labels_owner(cls)
             rec.labels_by = owner.__name__
-            rec.labels_findings = (
-                *twice,
-                *(_no_pin(owner, key, [self.tag], typed, at) for key in missing),
+            rec.labels_findings = tuple(twice)
+            rec.labels_missing = tuple(
+                (cls.labels[key], _no_pin(owner, key, [self.tag], typed, at)) for key in missing
             )
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
@@ -888,7 +892,7 @@ class Device:
             hint = f"name one of them by its own name: {', '.join(found)}"
         else:
             self._check_renamed([key], at, token)
-        raise self._unknown(at, problem, hint, token)
+        raise self._unknown(at, problem, hint, token, [key])
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}("{self.tag}")'
@@ -1053,20 +1057,31 @@ class Device:
             f"use a pin ({', '.join(p.text for p in self._pins.values())}) "
             f"or a part ({_part_list(self)})",
             f'"{key}"',
+            [key],
         )
 
     def _labeled(self) -> list[DeviceRec]:
         """Return the record of this device and of each block whose pins it names."""
         return list(dict.fromkeys([self._rec, *(rec for rec, _ in self._owners.values())]))
 
-    def _unknown(self, at: Where, problem: str, hint: str, token: str) -> UnknownName:
-        """Return the `unknown-pin` stop, with the findings about the labels of the device.
+    def _unknown(
+        self, at: Where, problem: str, hint: str, token: str, names: Sequence[str]
+    ) -> UnknownName:
+        """Return the `unknown-pin` stop on *names*, with the findings that can explain it.
 
         A key that the build dropped from `labels` can be why a name is
-        unknown, so the stop carries those findings (`RecordError.related`).
+        unknown, so the stop carries each `labels-twice` finding of the
+        device (`RecordError.related`). A key that names no pin of the device
+        explains the stop only when one of *names* is its label, so the stop
+        carries its `labels-pin` finding only then. Another declaration of
+        the class may have that pin.
         """
         err = UnknownName("unknown-pin", at, problem, hint, token=token)
-        err.related = tuple(found for rec in self._labeled() for found in rec.labels_findings)
+        recs = self._labeled()
+        err.related = (
+            *(found for rec in recs for found in rec.labels_findings),
+            *(found for rec in recs for label, found in rec.labels_missing if label in names),
+        )
         return err
 
     def _check_renamed(self, members: list[str], at: Where, token: str) -> None:
@@ -1098,6 +1113,7 @@ class Device:
             f"{owner}.labels renames {_and(old)} to {_and([renamed[n][1] for n in old])}",
             f"write {written}, the label{'s' if len(new) > 1 else ''} that {self.tag} prints",
             token,
+            members,
         )
 
     def _lead_pin(self, key: str, at: Where) -> str:
@@ -1121,6 +1137,7 @@ class Device:
             f"{key!r} is not one of {self.tag}'s pins",
             f"use a pin ({', '.join(self._pins)}), or 'in' and 'out' for a one-pole part",
             f'"{key}"',
+            [key],
         )
 
 
@@ -1733,7 +1750,7 @@ def _colon_pins(
         if ":" in name:
             if name in renamed:
                 owner = _labels_owner(cls)
-                key = keys_of(owner, "labels").get(renamed[name])
+                key = dict(keys_of(owner, "labels")).get(renamed[name])
                 declared = key or line_of(owner, "labels")
             else:
                 declared = _pin_declared_at(cls, defs, name)
@@ -2070,9 +2087,19 @@ def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Sid
     listed = Counter(name for names in sides.values() for name in names)
     unknown = [name for name in listed if name not in pins]
     if unknown:
+        # The side lists are read before `labels` renames the pins, so they use the type's names.
+        given_by = {new: old for old, new in (cls.labels or {}).items() if old in pins}
+        labeled = [name for name in unknown if name in given_by]
+        olds = [given_by[name] for name in labeled]
+        why = (
+            f" Write the type's name{'s' if len(olds) > 1 else ''} {_and(olds)}, which "
+            f"{_labels_owner(cls).__name__}.labels renames to {_and(labeled)}."
+            if labeled
+            else ""
+        )
         raise TypeError(
             f"{cls.__name__}: the side lists name {', '.join(unknown)}, and the type has no "
-            f"such terminal. Its terminals are {', '.join(pins)}."
+            f"such terminal. Its terminals are {', '.join(pins)}.{why}"
         )
     twice = [name for name, n in listed.items() if n > 1]
     missing = [name for name in pins if name not in listed]
@@ -2098,21 +2125,24 @@ def _labels_owner(cls: type[Device]) -> type:
 
 def _labels_key(owner: type, key: str, label: str, at: Where) -> Frame:
     """Return a frame at *key* in the `labels` of *owner*, or at its line, or else at *at*."""
-    spot = keys_of(owner, "labels").get(key) or line_of(owner, "labels")
+    spot = dict(keys_of(owner, "labels")).get(key) or line_of(owner, "labels")
     return site(spot, label) if spot is not None else site(at, label, owner.__name__)
 
 
 def _relabels(
-    cls: type[Device], pins: tuple[str, ...], at: Where
+    cls: type[Device], pins: Mapping[str, str | None], at: Where
 ) -> tuple[dict[str, str], list[Finding], tuple[str, ...]]:
     """Return the label that `labels` gives each pin of a device of *cls*.
 
-    The dict is keyed by each pin's name in the type. *pins* are the
-    device's pins by those names, and *at* is its declaration. Also return
-    the `labels-twice` findings, and the keys that name none of *pins*. A
-    key is `labels-twice` when an earlier key gives its label, or when a pin
-    that keeps its name has that label. Its pin then keeps its name. Each
-    finding points at the key in the class that writes `labels`.
+    The dict is keyed by each pin's name in the type. *pins* maps the
+    device's pins by those names to the labels that they print, or None.
+    *at* is the declaration. Also return the `labels-twice` findings, and
+    the keys that name none of *pins*. A key is `labels-twice` when an
+    earlier key gives its label, or when its label is the name or the
+    printed label of a pin that keeps its name. Its pin then keeps its name.
+    A key that the class body writes twice is `labels-twice` too, because
+    Python keeps only its last label. Each finding points at the key in the
+    class that writes `labels`.
     """
     given = cls.labels
     if not given:
@@ -2121,6 +2151,19 @@ def _relabels(
     by = owner.__name__
     names: dict[str, str] = {}
     found: list[Finding] = []
+    written: set[str] = set()
+    for key, spot in keys_of(owner, "labels"):
+        if key in written:
+            found.append(
+                finding(
+                    "labels-twice",
+                    site(spot, f"{key} again"),
+                    problem=f"{by}.labels lists the key {key} twice, and Python keeps only its "
+                    f"last label, {given[key]}.",
+                    hint=f"write {key} once",
+                )
+            )
+        written.add(key)
     first: dict[str, str] = {}
     for key, new in given.items():
         if key not in pins:
@@ -2138,17 +2181,24 @@ def _relabels(
             continue
         first[new] = key
         names[key] = new
-    # A pin that keeps its name keeps it as its label. Dropping one key can make another
-    # key clash in turn, so look again until none does.
-    while clash := next((k for k, new in names.items() if new in pins and new not in names), None):
-        new = names.pop(clash)
+
+    def kept(label: str) -> str | None:
+        # The pin that keeps its name and is known by *label*, by its name or its printed label.
+        return next(
+            (n for n, printed in pins.items() if n not in names and label in (n, printed)), None
+        )
+
+    # Dropping one key can make another key clash in turn, so look again until none does.
+    while clash := next(((k, other) for k, new in names.items() if (other := kept(new))), None):
+        key, other = clash
+        new = names.pop(key)
+        keeps = "keeps that name" if other == new else "prints that label"
         found.append(
             finding(
                 "labels-twice",
-                _labels_key(owner, clash, f"{new} is another pin", at),
-                problem=f"{by}.labels gives {clash} the label {new}, and the pin {new} keeps "
-                "that name.",
-                hint=f"rename {new} too, or give {clash} another label",
+                _labels_key(owner, key, f"{new} is another pin", at),
+                problem=f"{by}.labels gives {key} the label {new}, and the pin {other} {keeps}.",
+                hint=f"rename {other} too, or give {key} another label",
             )
         )
     return names, found, tuple(key for key in given if key not in pins)
