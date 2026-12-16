@@ -30,13 +30,14 @@ from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
 import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Token, Track
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, SIDES, Cell, Glyph, Grid, Token, Track
 from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
 from ferrule.grid.nets import check
 from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
+from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
 from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
@@ -913,6 +914,19 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     names = {e.text for e in found.entries if e.at in [AtSlot(i, "rail") for i in range(13)]}
     assert {"CALL_HEAT 15", "HORN 16", "T1 / 24vac-A"} <= names
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
+
+
+def test_each_kind_of_name_states_its_mark_and_where_its_references_stand() -> None:
+    assert set(NAME_MARKS) == NAME_KINDS
+    # Each end of a page cut keeps its references beside its name, as an arrow does.
+    assert {kind for kind, mark in NAME_MARKS.items() if mark.beside} == CUT_KINDS | {"arrow"}
+    sides: frozenset[symbols.Side] = frozenset({"left"})
+    for kind, mark in NAME_MARKS.items():
+        glyph = Glyph(kind, None, 0, 0, 1, "N1")
+        drawn = name_mark(glyph, sides, ((0.0, 0.0),), STYLE)
+        assert drawn == symbols.name_mark(sides, ((0.0, 0.0),), mark.mark, STYLE, mark.beside)
+        refs = drawn.slot("refs")
+        assert refs is not None and refs.beside == mark.beside, kind
 
 
 # ── Stub slots ────────────────────────────────────────────────────────

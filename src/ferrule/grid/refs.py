@@ -19,7 +19,9 @@ of a glyph:
   as a block, one entry that names the output's terminal on the figure.
 
 Slot "refs" of a name stands under the name, or over the name when the
-name stands over its line (`ferrule.symbols.name_mark`).
+name stands over its line (`ferrule.symbols.name_mark`). Beside its line,
+the references of an arrow and of each end of a page cut stand beside the
+name (`ferrule.grid.symbol.NAME_MARKS`).
 
 A reference names a place on a page, and a page has its places only when
 it is placed. So `references()` returns each entry with a stand-in for

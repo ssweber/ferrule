@@ -41,7 +41,7 @@ from ferrule.grid.nets import check_pages
 from ferrule.grid.page import draw, package
 from ferrule.grid.place import Placed, overlaps, wires
 from ferrule.grid.sheet import composed
-from ferrule.grid.symbol import boxed
+from ferrule.grid.symbol import spreads
 from ferrule.style import STYLE
 
 RAILS = """\
@@ -850,7 +850,7 @@ def check_grid(text: str) -> None:
             for each in grids:
                 assert span_faults(each) == [], each.label
                 assert leg_faults(each, built, whole) == [], each.label
-            assert unspanned(whole, built, sheet, lambda name: boxed(name, STYLE)) == []
+            assert unspanned(whole, built, sheet, lambda name: spreads(name, STYLE)) == []
             assert pieces(grids, whole) == [], labels
     for page in found.pages:
         # Where a reference stands on a drawing that the build rejects needs no rule.

@@ -127,10 +127,11 @@ answers this for the symbol set of a style.
 """
 _ANY = frozenset({"earth", "return"})
 
-Boxed = Callable[[str], bool]
-"""A function that says whether the symbol of a name draws as a box, with each pin's name inside.
+Spreads = Callable[[str], bool]
+"""A function that says whether the symbol of a name can stand as one box over the rows of a span.
 
-`ferrule.symbols.boxed` answers this for the symbol set of a style.
+`ferrule.grid.symbol.spreads` answers this for the symbol set of a style,
+from the entry of the symbol (`ferrule.symbols.Entry.spread`).
 """
 
 
@@ -143,7 +144,7 @@ def grid(
     built: BuiltProject,
     sheet: BuiltSheet,
     carries: Carries | None = None,
-    boxed: Boxed | None = None,
+    spreads: Spreads | None = None,
 ) -> Grid:
     """Return the grid of *sheet*.
 
@@ -161,10 +162,10 @@ def grid(
     composes the grid that a page is drawn from, with the symbols of one
     style.
 
-    *boxed* says which symbols draw as a box. Only parts drawn as a box
-    join a span (decisions #190). Without it, every part of a block
-    device can join one. The grid knows no pages. The cut splits a span
-    that a page ends in.
+    *spreads* says which symbols can stand as one box over the rows of a
+    span. Only their parts join a span (decisions #190). Without it,
+    every part of a block device can join one. The grid knows no pages.
+    The cut splits a span that a page ends in.
 
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
@@ -185,7 +186,7 @@ def grid(
     names: frozenset[str] = frozenset()
     walks = 0
     while True:
-        composer = _Composer(built, sheet, known, names, carries, boxed)
+        composer = _Composer(built, sheet, known, names, carries, spreads)
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
         if not moved:
@@ -287,8 +288,8 @@ class _Composer:
     names: frozenset[str] = frozenset()
     # The stubs that each symbol has a pin for, or None when every part can have every stub.
     carries: Carries | None = None
-    # Which symbols draw as a box, or None when every symbol may.
-    boxed: Boxed | None = None
+    # Which symbols can stand as one box over the rows of a span, or None when every symbol can.
+    spreads: Spreads | None = None
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -461,14 +462,15 @@ class _Composer:
     def _spanned(self, found: Grid) -> Grid:
         """Return *found* with each run of parts of a block device that stand one under the other as one span.
 
-        A part can join a span when it stands alone on its line, is drawn
-        as a box, prints only the reference to its figure, and hangs no
-        stub. Its track must reach the device once. It is a head when its
-        row starts from it, and an end when its row ends at it. A part in
-        the middle of a row joins no span. The parts of a run are of one
-        device and one class, in one column, on tracks that follow each
-        other. No part appears twice in a run (decisions #190). The cut
-        splits a span that a page ends in.
+        A part can join a span when it stands alone on its line, has a
+        symbol that can spread over the rows (`Spreads`), prints only the
+        reference to its figure, and hangs no stub. Its track must reach
+        the device once. It is a head when its row starts from it, and an
+        end when its row ends at it. A part in the middle of a row joins
+        no span. The parts of a run are of one device and one class, in
+        one column, on tracks that follow each other. No part appears
+        twice in a run (decisions #190). The cut splits a span that a page
+        ends in.
         """
         reach: dict[tuple[int, str], int] = {}
         for glyph in found.glyphs:
@@ -488,7 +490,7 @@ class _Composer:
                 or (device, glyph.part) in self.moving
                 or index in hung
                 or reach[glyph.track, device] != 1
-                or (self.boxed is not None and not self.boxed(glyph.symbol or BOX))
+                or (self.spreads is not None and not self.spreads(glyph.symbol or BOX))
             ):
                 continue
             runs.setdefault((device, kind, glyph.column), []).append(index)

@@ -31,7 +31,6 @@ from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
-from ferrule.under import PRINTED
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -492,19 +491,28 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
     box = sym.box
-    (tag,) = [s for s in sym.slots if s.name == "tag"]
-    assert (tag.x, tag.anchor, tag.grow) == (sym.width / 2, "middle", "up") and tag.y < box.y
-    (description,) = [s for s in sym.slots if s.name == "description"]
     (refs,) = [s for s in sym.slots if s.name == "refs"]
     size = STYLE.types["description"].size
-    for under in (description, refs):
-        assert (under.x, under.anchor) == (sym.width / 2, "middle")
-        assert under.y - size > box.y + box.h
+    assert (refs.x, refs.anchor) == (sym.width / 2, "middle")
+    assert refs.y - size > box.y + box.h
+    tags = [s for s in sym.slots if s.name == "tag"]
+    descriptions = [s for s in sym.slots if s.name == "description"]
+    if sym.names != "outside":
+        # A box and a terminal print no description, so they have no slot for one, and their
+        # references start under the ink. A terminal prints no tag either.
+        assert (len(tags), descriptions) == (int(sym.names == "inside"), [])
+        assert refs.after is None
+        if not tags:
+            return
+    (tag,) = tags
+    assert (tag.x, tag.anchor, tag.grow) == (sym.width / 2, "middle", "up") and tag.y < box.y
+    if sym.names != "outside":
+        return
+    (description,) = descriptions
+    assert (description.x, description.anchor) == (sym.width / 2, "middle")
+    assert description.y - size > box.y + box.h
     # The references follow the lines of the description.
     assert refs.after == "description"
-    if sym.names != "outside":
-        # A box and a terminal print no description, so their references start under the ink.
-        return
     assert refs.y == description.y
     for slot in sym.slots:
         if slot.name == "pin":
@@ -556,7 +564,8 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
     inside = sym.names == "inside"
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
-    side = [p for p in sym.pins if p.side != "bottom"]
+    # A terminal prints its strip and its screw, and no pin name.
+    side = [p for p in sym.pins if p.side != "bottom" and sym.names != "marking"]
     assert set(named) == {(p.name, p.line) for p in side}
     for pin in side:
         slot = named[pin.name, pin.line]
@@ -627,6 +636,34 @@ def test_only_a_symbol_with_a_normally_closed_form_draws_one(symbol_set: SymbolS
         assert (closed != symbols.symbol(name, style=style)) == entry.nc, name
 
 
+@pytest.mark.parametrize("symbol_set", SETS)
+def test_a_symbol_that_prints_a_rating_has_a_slot_for_it(symbol_set: SymbolSet) -> None:
+    # The rating prints in the slot of the description, above the description.
+    style = styled(symbol_set)
+    rated = {name for name, entry in symbols.SYMBOLS[symbol_set].items() if entry.rated}
+    assert {"fuse", "breaker", "overload"} <= rated
+    for name in rated:
+        for upright in (False, True):
+            assert symbols.symbol(name, style=style, upright=upright).slot("description"), name
+
+
+@pytest.mark.parametrize("symbol_set", SETS)
+@pytest.mark.parametrize("lines", LINES)
+def test_a_symbol_that_spreads_over_rows_one_line_gap_apart_is_its_own_symbol(
+    symbol_set: SymbolSet, lines: int
+) -> None:
+    style = styled(symbol_set)
+    ys = tuple(i * style.line_gap for i in range(lines))
+    for name, entry in symbols.SYMBOLS[symbol_set].items():
+        if entry.spread is None:
+            with pytest.raises(LookupError):
+                symbols.spread(name, ys, style)
+            continue
+        for upright in (False, True):
+            found = symbols.spread(name, ys, style, upright)
+            assert found == symbols.symbol(name, lines, style=style, upright=upright), name
+
+
 def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
     sym = symbols.symbol("coil")
     moved = symbols.place(sym, 50, 100)
@@ -643,9 +680,9 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     # A pin's name goes outside the symbol, under its line, anchored away from it.
     assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
-    # A box puts each pin's name inside. The sheet prints nothing in its description slot.
+    # A box puts each pin's name inside. It prints no description, so it has no slot for one.
     box = symbols.symbol("plc_input")
-    assert {s.name for s in box.slots} == {"tag", "pin", "description", "refs"}
+    assert {s.name for s in box.slots} == {"tag", "pin", "refs"}
     assert box.names == "inside"
     # A transformer on one line is drawn as a box, but it is not a module.
     transformer = symbols.symbol("transformer")
@@ -687,8 +724,15 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
 
 # ── The registry and the two paths ─────────────────────────────────────
 
-REQUIRED = {"tag", "description", "refs", "pin"}
-"""The slots that every symbol of every set states, on a level path and on an upright path."""
+REQUIRED: dict[str, set[str]] = {
+    "outside": {"tag", "description", "refs", "pin"},
+    "inside": {"tag", "refs", "pin"},
+    "marking": {"refs", "strip", "screw"},
+}
+"""The slots of a symbol of every set, by where it prints its pins' names, on a level path and on an upright path.
+
+A symbol has a slot for each text that a sheet prints with it, and no other.
+"""
 
 
 FLIPPED: dict[str, Entry] = {
@@ -761,7 +805,7 @@ def test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths(
     assert contract(level) == contract(upright)
     assert (level.upright, upright.upright) == (False, True)
     for sym in (level, upright):
-        assert REQUIRED <= {slot.name for slot in sym.slots}
+        assert {slot.name for slot in sym.slots} == REQUIRED[sym.names]
 
 
 def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
@@ -837,7 +881,10 @@ def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_in
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set), upright=True)
     stack = {s.name: s for s in sym.slots if s.name in ("tag", "description", "refs")}
-    assert [stack[n].after for n in ("tag", "description", "refs")] == [None, "tag", "description"]
+    # Each slot of the stack follows the slot above it that the symbol has.
+    order = [s.name for s in sym.slots if s.name in stack]
+    assert [stack[n].after for n in order] == [None, *order[:-1]]
+    assert order == [n for n in ("tag", "description", "refs") if n in stack]
     for slot in stack.values():
         # Right-aligned to the line: each text ends left of the ink, and more lines go down.
         assert (slot.anchor, slot.grow) == ("end", "down")
@@ -862,7 +909,8 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     style = styled(symbol_set, upright_pins=side)
     sym = symbols.symbol(name, lines, nc, style, True, style.texts)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
-    ends = [p for p in sym.pins if p.side in ("top", "bottom")]
+    # A terminal prints its strip and its screw, and no pin name.
+    ends = [p for p in sym.pins if p.side in ("top", "bottom") and sym.names != "marking"]
     assert set(named) == {(p.name, p.line) for p in ends}
     size = STYLE.types["pin"].size
     for pin in ends:
@@ -942,15 +990,16 @@ def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     # The strip prints with the screw, such as "TB4-1".
     assert screw.into is None and strip == replace(screw, name="strip", into="screw")
-    tag = sym.slot("tag")
-    assert tag is not None
+    # The stack of a terminal holds only its references.
+    refs = sym.slot("refs")
+    assert refs is not None
     if side == "left":
         assert screw.anchor == "end" and screw.x < sym.box.x
         # The stack starts under the text.
-        assert tag.y - STYLE.types["tag"].size > screw.y
+        assert refs.y - STYLE.types["xref"].size > screw.y
     else:
         assert screw.anchor == "start" and screw.x > sym.box.x + sym.box.w
-        assert tag.y - STYLE.types["tag"].size == pytest.approx(sym.box.y)
+        assert refs.y - STYLE.types["xref"].size == pytest.approx(sym.box.y)
 
 
 @SIDES
@@ -965,8 +1014,8 @@ def test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right(
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     assert (strip.anchor, strip.into, screw.anchor, screw.into) == ("end", None, "start", None)
     assert strip.x < sym.box.x and screw.x > sym.box.x + sym.box.w and strip.y == screw.y
-    tag = sym.slot("tag")
-    assert tag is not None and tag.y - STYLE.types["tag"].size > strip.y
+    refs = sym.slot("refs")
+    assert refs is not None and refs.y - STYLE.types["xref"].size > strip.y
 
 
 @pytest.mark.parametrize("nc", [False, True])
@@ -1039,19 +1088,14 @@ SAMPLES = {
 """A text of a usual length for each slot."""
 
 
-# The slots that `PRINTED` says a symbol prints or not. The others print on every symbol.
-PRINTED_ANY = frozenset().union(*PRINTED.values())
-
-
 def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     """Return each slot of *sym* that prints, with *stub*, and the box of its sample text.
 
     A slot that stands clear of the names of the pins (`Slot.clear`) is
     where `Symbol.cleared()` moves it for the sample names. The symbol
-    prints its own texts in the slots that `PRINTED` lists for where it
-    prints the names of its pins. So a level terminal prints its strip
-    and its screw, and no tag, pin name or description. Every symbol
-    prints its references.
+    has a slot only for each text that it prints. So a terminal prints
+    its strip and its screw, and no tag, pin name or description. Every
+    symbol prints its references.
     """
     pins = [
         text_box(slot.x, slot.y, SAMPLES["pin"], slot.font, slot.anchor)
@@ -1067,8 +1111,6 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     one: dict[Any, int] = {s.name: 1 for s in slots}
     found = []
     for slot in slots:
-        if slot.name in PRINTED_ANY and slot.name not in PRINTED[sym.names]:
-            continue
         if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
             # The strip of a level terminal prints in its screw. The middle of a line of a
             # box holds a name in place of the names of its two pins.

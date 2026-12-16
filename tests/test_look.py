@@ -268,10 +268,9 @@ def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_th
     style = PRESETS[name]
     for symbol, nc in _forms(style):
         sym = symbols.symbol(symbol, 1, nc, style)
-        # A terminal prints its marking in the slot "strip", and no tag.
-        names = ("strip", "pin") if sym.names == "marking" else ("tag", "pin")
+        # A terminal prints its marking in the slot "strip", and has no slot for a tag.
         for slot in sym.slots:
-            if slot.name not in names:
+            if slot.name not in ("tag", "strip", "pin"):
                 continue
             role = "pin" if slot.name == "pin" else "tag"
             text = Text(slot.x, slot.y, "X1", role, slot.anchor)

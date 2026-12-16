@@ -93,9 +93,9 @@ from typing import assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
-from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
+from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
-from ferrule.grid.symbol import spread, symbol
+from ferrule.grid.symbol import name_mark, spread, symbol
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
@@ -105,12 +105,6 @@ _LEVEL: dict[str, symbols.Side] = {"N": "top", "E": "right", "S": "bottom", "W":
 _UPRIGHT: dict[str, symbols.Side] = {"N": "left", "E": "bottom", "S": "right", "W": "top"}
 # The angle of a text that reads from the bottom up.
 _UP = -90.0
-_MARKS: dict[str, symbols.Mark] = {
-    "arrow": "arrow",
-    "return": "return",
-    "onward": "arrow",
-    "from": "name",
-}
 
 
 @dataclass(frozen=True)
@@ -705,8 +699,7 @@ class _Placer:
         ends = tuple(
             (across, along) if self.upright else (along, across) for along, across in offsets
         )
-        mark = _MARKS.get(glyph.kind, "name")
-        return symbols.name_mark(sides, ends, mark, st, glyph.kind in CUT_KINDS)
+        return name_mark(glyph, sides, ends, st)
 
     def _stub(self, at: AtPort) -> None:
         """Note the stub that an entry draws at port *at*, when the glyph's symbol has the pin."""

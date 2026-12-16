@@ -52,7 +52,7 @@ from ferrule.grid.nets import check, check_pages, joined
 from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
-from ferrule.grid.symbol import boxed
+from ferrule.grid.symbol import spreads
 from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
@@ -611,7 +611,7 @@ def cut_clean(
     assert shared_faults(found.pages, built, sheet) == []
     for page in found.pages:
         assert span_faults(page) == []
-    assert unspanned(whole, built, sheet, lambda name: boxed(name, style)) == []
+    assert unspanned(whole, built, sheet, lambda name: spreads(name, style)) == []
     assert pieces(found.pages, whole) == []
     full(found, whole, built, over)
     rulings(found, whole, built, over)
@@ -757,11 +757,11 @@ def test_a_run_of_a_span_ends_where_a_part_would_appear_twice(
     assert apart is not None
     for wrong in (apart, (longer,)):
         glyphs = (*whole.glyphs[:index], *wrong, *whole.glyphs[index + 1 :])
-        assert unspanned(replace(whole, glyphs=glyphs), built, sheet, _boxed)
+        assert unspanned(replace(whole, glyphs=glyphs), built, sheet, _spreads)
 
 
-def _boxed(name: str) -> bool:
-    return boxed(name, STYLE)
+def _spreads(name: str) -> bool:
+    return spreads(name, STYLE)
 
 
 def test_the_check_reports_a_span_split_on_its_page(tumbler) -> None:

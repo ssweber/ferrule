@@ -32,8 +32,8 @@ The layers:
 - "links": a dashed line between two cells. `layers()` returns none.
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
-stubs of a grid print. It reads the style only for the symbol set, which
-says whether a part is drawn as a box.
+stubs of a grid print. It reads the style only for the symbol set. A part
+prints a text only in a slot that its symbol in that set has.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import symbol
 from ferrule.style import Style
-from ferrule.under import PRINTED, Under
+from ferrule.under import Under
 
 Layer = Literal["labels", "pins", "numbers", "references", "stubs", "links"]
 RefMark = Literal["no", "nc", "figure"]
@@ -158,19 +158,20 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
 
 
 def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) -> list[Entry]:
-    """Return what a part, a terminal or a core prints.
+    """Return what a part, a terminal or a core prints, in the slots that its symbol has.
 
-    A symbol that prints a marking, such as a terminal, prints its strip
+    A symbol with a slot for a screw, such as a terminal, prints its strip
     and its screw. A full bank prints its text alone where the strip
     goes, "TB:P", as the wire list writes it (decisions #197). A box whose pins have one
     name prints its tag and that name as one text, such as "PLC1:X1". A
     box prints one name in the middle of a line whose two pins have one
-    name. Any other symbol prints its tag, the name of each pin, and its
-    rating and its description when the symbol prints a description.
+    name. Any other symbol prints its tag and the name of each pin. A
+    symbol with a slot for a description prints the description there,
+    after the rating when its entry is `rated`.
     """
     assert glyph.symbol is not None
-    names = symbol(glyph, style).names
-    if "screw" in PRINTED[names]:
+    sym = symbol(glyph, style)
+    if sym.slot("screw") is not None:
         names = ", ".join(w for w, _ in glyph.pins if w)
         if glyph.device is not None and screws.bank(f"{glyph.device}:{names}"):
             return [Entry("pins", AtSlot(index, "strip"), glyph.text)]
@@ -178,7 +179,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text),
             Entry("pins", AtSlot(index, "screw"), names),
         ]
-    box = names == "inside"
+    box = sym.names == "inside"
     named = {name for line in glyph.pins for name in line if name}
     if box and len(named) == 1:
         return [Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}")]
@@ -195,7 +196,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         found.append(Entry("pins", AtSlot(index, "pin", "in", line), first))
         if last is not None and last != first:
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
-    if "description" in PRINTED[names] and glyph.device is not None:
+    if sym.slot("description") is not None and glyph.device is not None:
         rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
         if rating:
             found.append(Entry("labels", AtSlot(index, "description"), rating))
