@@ -326,8 +326,8 @@ class _Composer:
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
-        # The rails and the supplies whose name is the name of each point that is a rail, by the
-        # point's id (`_whole`).
+        # For each point that is a rail, by its id: the rails and supplies that have the point's
+        # name (`_whole`).
         self.rail_ids: dict[NodeId, tuple[RailId | SupplyId, ...]] = {
             p.id: tuple(rail for rail in p.rails if rail.name == p.name)
             for p in built.points
@@ -1231,8 +1231,8 @@ class _Composer:
                 assert all(line[0].point == points[0] for line in source.pins if line), source
                 label = self._number(points[0]) or ""
                 text, given = self.screws.rail(source, points[0], label, body, self._cell_of)
-                # The names hold the rail, and not a wire number, such as "1" of an unfed bank's
-                # point.
+                # The names hold the rail, not the point's wire number (such as "1" on the point
+                # of an unfed bank).
                 rails = self.rail_ids.get(points[0], ()) if points[0] is not None else ()
                 names = (*rails, *sorted(given))
         index = len(self.glyphs)

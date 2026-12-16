@@ -342,11 +342,13 @@ class Drawing:
         """
         model = self.model
         nodes = {node for path in paths for node in path}
-        picks = tuple(
-            BuiltPick(_on_bank(model.end_id(wire, node)), self.wire_ids[index])
-            for wire, node, index in self.on_bank.get(id(el), ())
-            if node in nodes
-        )
+        picks: list[BuiltPick] = []
+        for wire, node, index in self.on_bank.get(id(el), ()):
+            if node in nodes:
+                # The end is the terminal that the build picked, or the bank when it is full.
+                end = model.end_id(wire, node)
+                assert isinstance(end, TerminalId | BankId), end
+                picks.append(BuiltPick(end, self.wire_ids[index]))
         pins: list[tuple[BuiltPinAt, ...]] = []
         for path in paths:
             line: list[BuiltPinAt] = []
@@ -365,7 +367,7 @@ class Drawing:
             written=el.written,
             labels=el.labels,
             pins=tuple(pins),
-            picks=picks,
+            picks=tuple(picks),
         )
 
     def wire_to(self, el: Element, node: int, label: str | None) -> WireId | None:
@@ -513,15 +515,6 @@ def askers(model: Model) -> list[Connection]:
         if held is None or key(c) < key(held):
             first[index] = c
     return [first.get(index, wire.connection) for index, wire in enumerate(model.wires)]
-
-
-def _on_bank(end: NodeId) -> TerminalId | BankId:
-    """Return *end*, the end of a wire on a bank: the terminal that the build picked, or the bank when it is full."""
-    match end:
-        case TerminalId() | BankId():
-            return end
-        case _:
-            raise AssertionError(f"{end!r} is no end on a bank")
 
 
 def wire_ids(model: Model) -> list[WireId]:

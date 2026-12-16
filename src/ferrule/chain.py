@@ -167,11 +167,13 @@ class Stale:
 
     `label` says why, in a few words. `shares` is the other full screw when
     the chain would pass a screw of that screw's chain. It is None for any
-    other reason.
+    other reason. `hub` is the full screw that the entry names. It is None
+    when the entry names no full screw.
     """
 
     label: str
     shares: int | None = None
+    hub: int | None = None
 
 
 def chain(model: Model) -> None:
@@ -199,17 +201,17 @@ def chain(model: Model) -> None:
         entry = locked.get(key)
         plan = None if hub not in options else _plan(options[hub], on, screws)
         if entry is not None and hub not in options:
-            stale[key] = Stale("no wire from this screw to a device can move")
+            stale[key] = Stale("no wire from this screw to a device can move", hub=hub)
         elif entry is not None:
             found = _follow(options[hub], entry, nodes, on, screws)
             other = _sharer(hub, {n: o.seen for n, o in options.items()})
             if isinstance(found, str):
-                stale[key] = Stale(found)
+                stale[key] = Stale(found, hub=hub)
             elif plan is None and other is not None:
                 # The rules make no chain here, so the screws of this one would count
                 # against the other full screw's chain. That chain must stay as it is
                 # without the entry.
-                stale[key] = Stale("the chain shares a screw with another chain", other)
+                stale[key] = Stale("the chain shares a screw with another chain", other, hub)
             else:
                 plan = found
                 followed.add(hub)
@@ -224,7 +226,7 @@ def chain(model: Model) -> None:
             if plan.hub in followed:
                 other = _sharer(plan.hub, {p.hub: p.seen for p in plans})
                 stale[nodes[plan.hub].text] = Stale(
-                    "the chain shares a screw with another chain", other
+                    "the chain shares a screw with another chain", other, plan.hub
                 )
             continue
         wires = _moves(plan)

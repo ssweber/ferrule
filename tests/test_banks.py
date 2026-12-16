@@ -489,5 +489,5 @@ def test_the_lock_and_the_wire_list_leave_the_bars_out(tmp_path: Path) -> None:
     for name, bar in bars(built).items():
         assert name not in lock
         assert f"{bar.start}>{bar.end}" not in lock
-        assert (bar.start, bar.end) not in {row[1:3] for row in listed}
-        assert (bar.end, bar.start) not in {row[1:3] for row in listed}
+        assert (str(bar.start), str(bar.end)) not in {row[1:3] for row in listed}
+        assert (str(bar.end), str(bar.start)) not in {row[1:3] for row in listed}

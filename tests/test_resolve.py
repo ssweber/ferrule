@@ -1055,7 +1055,7 @@ def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CROSS_RAIL, "panel.py")
     assert [f.code for f in built.errors] == ["pin-two-points", "pin-two-points"]
     assert {"R1:A1", "R2:A1"} <= set(printed(built.point("DC_24V").pins))
-    assert not {"R1:A1", "R2:A1"} & set(built.point("DC_0V").pins)
+    assert not {"R1:A1", "R2:A1"} & set(printed(built.point("DC_0V").pins))
 
 
 def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: Path) -> None:

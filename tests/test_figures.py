@@ -27,7 +27,7 @@ from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.refs import PART_KINDS, references, room
 from ferrule.grid.sheet import composed
-from ferrule.ids import PinId
+from ferrule.ids import PinId, RailId
 from ferrule.scene import Circle, Group, Text
 from ferrule.style import IEC, STYLE, Style
 from ferrule.xref import cite
@@ -837,7 +837,7 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     board(found.page("4").figures)
     first, *rest = relays.jumpers
     # The link names another point than the stubs that it has its dots on.
-    wrong = replace(relays, jumpers=(replace(first, point="no such point"), *rest))
+    wrong = replace(relays, jumpers=(replace(first, point=RailId("no such point")), *rest))
     with pytest.raises(Short):
         board([wrong])
     # The link is one terminal lower, so that a dot is on the stub of a pin of another point.

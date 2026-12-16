@@ -136,13 +136,20 @@ def built_project(model: Model) -> BuiltProject:
     fed = worked.feeds
     guarded = protections(model)
     gauges, _ = point_gauges(model)
+    rail_ids: dict[int, RailId | SupplyId] = {}
+    for p in model.points:
+        for n in p.rails:
+            # The node of a rail has a `RailId`, and the node of a supply output a `SupplyId`.
+            made = nodes[n].id
+            assert isinstance(made, RailId | SupplyId), made
+            rail_ids[n] = made
     points = [
         BuiltPoint(
             id=p.id,
             name=p.name,
             origin=p.origin,
             pins=tuple(model.id(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
-            rails=tuple(_rail_id(nodes[n].id) for n in p.rails),
+            rails=tuple(rail_ids[n] for n in p.rails),
             wired=p.wired,
             anchor=p.anchor,
             as_names=p.as_names,
@@ -245,6 +252,7 @@ def built_project(model: Model) -> BuiltProject:
         BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
+    stale = {s.hub for s in model.stale_chains.values()}
     built = BuiltProject(
         project=project.name,
         file=project.file,
@@ -306,12 +314,7 @@ def built_project(model: Model) -> BuiltProject:
             BuiltChain(
                 model.id(c.hub),
                 tuple(model.id(n) for n in c.path),
-                "lock"
-                if c.locked
-                else "stale"
-                # The lock keys a chain by the text of its screw.
-                if model.text(c.hub) in model.stale_chains
-                else "derived",
+                "lock" if c.locked else "stale" if c.hub in stale else "derived",
             )
             for c in model.chains
         ],
@@ -372,9 +375,9 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             whole = BankId(strip.tag, bank)
             if bank not in markings and whole in ends:
                 chain = [*chain, whole]
-            # A terminal's id holds the strip's tag and the marking, and not the bank. So when
-            # another bank of the strip repeats a marking, a wire that ends on that other bank's
-            # terminal ends on this bank's too, and the point is None when this bank's terminal
+            # A `TerminalId` holds the strip's tag and the marking, not the bank. When two banks
+            # of a strip repeat a marking, their terminals share an id. A wire to the other
+            # bank's terminal then counts here too. The point is None when this bank's terminal
             # is on no point.
             point = next(t.point for t in terminals if TerminalId(strip.tag, t.marking) in ends)
             for start, end in zip(chain, chain[1:], strict=False):
@@ -395,15 +398,6 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
                     )
                 )
     return found
-
-
-def _rail_id(made: NodeId) -> RailId | SupplyId:
-    """Return *made*, the id of a rail or a supply node, as the type that says so."""
-    match made:
-        case RailId() | SupplyId():
-            return made
-        case _:
-            raise AssertionError(f"{made!r} is no rail and no supply")
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

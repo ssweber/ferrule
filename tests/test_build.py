@@ -1432,7 +1432,7 @@ def test_a_pin_stays_where_an_option_adds_no_jumper(tmp_path: Path, pin: str, la
     assert [f.code for f in built.findings] == ["line-count"]
     assert ("L1", pin) in printed([(w.start, w.end) for w in built.wires])
     point = next(p for p in built.points if pin in printed(p.pins))
-    assert not {"C1:5L3", "OL1:4T2"} <= set(point.pins)
+    assert not {"C1:5L3", "OL1:4T2"} <= set(printed(point.pins))
 
 
 def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
@@ -2098,7 +2098,7 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
     assert wires[("T1:24v-3", "24vac-B")] == "24vac-B"
     assert "PWS1:-" in printed(built.point("0vdc").pins)
     assert "T1:24v-3" in printed(built.point("24vac-B").pins)
-    assert not {"PWS1:-", "T1:24v-3"} & set(built.point("PE").pins)
+    assert not {"PWS1:-", "T1:24v-3"} & set(printed(built.point("PE").pins))
 
 
 # ── a token written twice on one line (review 1, blocking 1) ────────────

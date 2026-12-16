@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import get_args
+from typing import assert_never, get_args
 
 import page_checks
 import probes
@@ -77,7 +77,18 @@ from ferrule.grid.nets import Fault, check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
-from ferrule.ids import BankId, NodeId, PinId, TerminalId, WireId, tag_of
+from ferrule.ids import (
+    BankId,
+    CoreId,
+    NodeId,
+    PinId,
+    RailId,
+    StripId,
+    SupplyId,
+    TerminalId,
+    WireId,
+    tag_of,
+)
 from ferrule.style import PRESETS, STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -125,8 +136,17 @@ def _named(
     return found
 
 
-def _strips(built: BuiltProject) -> set[str]:
-    return {s.tag for s in built.strips} | {c.tag for c in built.cables}
+def _pin_of(node: NodeId | None) -> str | None:
+    """Return the pin, the marking or the core of *node*, "" for a rail or a supply, or None."""
+    match node:
+        case None:
+            return None
+        case PinId(_, name) | TerminalId(_, name) | BankId(_, name) | CoreId(_, name):
+            return name
+        case StripId() | RailId() | SupplyId():
+            return ""
+        case _:
+            assert_never(node)
 
 
 def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
@@ -167,13 +187,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         cells = [found.cells[at] for at in cells_of(glyph)]
         if any(cell.glyph != index or cell.line != i for i, cell in enumerate(cells)):
             out.append(f"the cells of glyph {index} ({glyph.text}) name another glyph or line")
-        ports = [
-            tuple(
-                str(port.pin).partition(":")[2] if port and port.pin is not None else None
-                for port in (c.w, c.e)
-            )
-            for c in cells
-        ]
+        ports = [tuple(_pin_of(port.pin if port else None) for port in (c.w, c.e)) for c in cells]
         if glyph.pins and list(glyph.pins) != ports:
             out.append(f"{glyph.text} names the pins {glyph.pins}, and its ports are {ports}")
         if not glyph.pins and any(pin for line in ports for pin in line):
@@ -987,12 +1001,12 @@ def test_the_probe_that_is_left_out_has_no_ladder_sheet(tmp_path: Path) -> None:
     assert not ladders(build_text(tmp_path, probes.SOURCES["ODD"], "panel.py")[1])
 
 
-def _printed(found: Grid, strips: set[str]) -> set[str]:
+def _printed(found: Grid) -> set[str]:
     """Return each text that a sheet prints for a screw or a name of *found*.
 
     A name prints its text, and the parts of the text between " / " and
-    ", " are texts too. A cell prints its pin as `TB-4` on a strip and as
-    `R1 A2` on a device.
+    ", " are texts too. A cell prints its pin as `TB-4` on a strip or a
+    cable and as `R1 A2` on a device.
     """
     out: set[str] = set()
     for glyph in found.glyphs:
@@ -1001,9 +1015,13 @@ def _printed(found: Grid, strips: set[str]) -> set[str]:
             out.update(part for each in glyph.text.split(" / ") for part in each.split(", "))
     for cell in found.cells.values():
         for port in cell.ports:
-            if port.pin is not None:
-                tag, _, pin = str(port.pin).partition(":")
-                out.add(f"{tag}-{pin}" if tag in strips else f"{tag} {pin}")
+            match port.pin:
+                case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
+                    out.add(f"{tag}-{name}")
+                case PinId(tag, name):
+                    out.add(f"{tag} {name}")
+                case _:
+                    pass
     return out
 
 
@@ -1012,9 +1030,7 @@ def test_the_grid_prints_each_text_that_the_probe_shows_for_a_screw(
     tmp_path: Path, name: str
 ) -> None:
     built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
-    printed = set().union(
-        *(_printed(grid(built, sheet), _strips(built)) for sheet in ladders(built))
-    )
+    printed = set().union(*(_printed(grid(built, sheet)) for sheet in ladders(built)))
     assert set(probes.SHOWN[name][1]) <= printed
 
 

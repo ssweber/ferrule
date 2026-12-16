@@ -627,7 +627,7 @@ def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
     assert found.hint == 'write the name without a colon, such as PWS1.pos("R2A1")'
     # No wire is named as if it ran to the pin R2:A1.
     assert {str(w.start) for w in built.wires if str(w.end) == "R1:A1"} == {"<R2:A1>"}
-    assert "R2:A1" not in {w.start for w in built.wires}
+    assert "R2:A1" not in {str(w.start) for w in built.wires}
 
 
 SUPPLY_TYPE = (
