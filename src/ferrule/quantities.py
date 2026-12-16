@@ -262,8 +262,8 @@ class UnreadTolerance(Quantity):
 
     The recorder reports it as `rating-value` and keeps this in its place,
     so the type's tolerance doesn't stand in for it. The build lists no
-    tolerance for the part, and the `volts-mismatch` check skips the part.
-    A drawing never writes one.
+    tolerance for the part. The `volts-mismatch` check gives the part the
+    widest tolerance that reads. A drawing never writes one.
     """
 
 

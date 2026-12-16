@@ -32,10 +32,14 @@ def volts_mismatch(model: Model) -> list[Finding]:
     When the build can't read the tolerances from the data files, it skips
     the check. A type that takes its tolerance from them then has none, so
     the check would report a part whose tolerance holds the voltage across
-    it. The `data-file` error reports the problem. For the same reason, the
-    check skips a part whose own tolerance doesn't read: a `tolerance_of()`
-    kind that no table lists, or a `tolerance=` such as 1.5. The
-    `rating-value` error reports it.
+    it. The `data-file` error reports the problem.
+
+    A part whose own tolerance doesn't read, such as a `tolerance_of()`
+    kind that no table lists or `tolerance=1.5`, has a band that the build
+    can't tell. The check widens it to `Tolerance(1, 1)`, the widest that
+    reads. A part that fails even then fails under any band, so it is
+    reported, with no band in the message and no tolerance in the hint.
+    The `rating-value` error reports the tolerance.
     """
     supply = tolerance("ac-supply")
     if supply is None:
@@ -49,12 +53,13 @@ def volts_mismatch(model: Model) -> list[Finding]:
         rec = load.rec
         stated = [v for v in rec.values if describes(v, load.part)]
         mine = list(with_tolerances(stated))
-        if _banded(stated) and not _banded(mine):
-            # A tolerance that doesn't read leaves the part's band unknown, not exact.
-            continue
         band = next((v.quantity for v in mine if isinstance(v.quantity, Tolerance)), None)
         if band == Tolerance(0, 0):
             band = None
+        # A tolerance that doesn't read leaves the part's band unknown, not exact. The part
+        # is checked with the widest band that reads, and the finding names no band.
+        unknown = _banded(stated) and not _banded(mine)
+        widest = Tolerance(1, 1) if unknown else band
         for value in mine:
             if value.kind != "volts" or not isinstance(value.quantity, Voltage):
                 continue
@@ -64,7 +69,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
             else:
                 # The caret marks the name of the class in the declaration.
                 written_as, where = rec.type, rec.where
-            if holds(own, volts, band):
+            if holds(own, volts, widest):
                 continue
             text = load.text
             sources = joined(list(load.across.sources))

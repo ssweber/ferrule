@@ -1578,12 +1578,42 @@ def test_a_tolerance_that_does_not_read_leaves_the_band_unknown(
     assert [v.quantity for v in device.values if v.kind == "tolerance"] == expected
 
 
-def test_a_type_tolerance_that_no_table_lists_leaves_the_band_unknown(tmp_path: Path) -> None:
+@pytest.mark.parametrize("given", ['tolerance_of("motr")', "1.5"], ids=["unlisted-kind", "over-1"])
+def test_a_part_that_no_band_could_hold_is_reported_with_no_band(
+    tmp_path: Path, given: str
+) -> None:
+    # No tolerance lets a 24 VDC motor run on 480 VAC, so the unknown band changes nothing.
+    devices = f'MTR1 = Motor("MTR1", volts="24vdc", tolerance={given})'
+    built = build(tmp_path, panel(devices, MOTOR_ROW, three_phase("480vac")))
+    assert [f.code for f in built.findings if f.code in ("rating-value", "volts-mismatch")] == [
+        "rating-value",
+        "volts-mismatch",
+    ]
+    assert [(message, hint) for _, message, hint in mismatches(built)] == [
+        (
+            "MTR1 is built for 24 VDC but is wired across 480 VAC from L1, L2 and L3",
+            'change volts= to "480vac", or wire MTR1 across 24 VDC',
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("volts", "found"),
+    [
+        ("277vac", []),
+        ("120vac", ["PL1 is built for 120 VAC but is wired across 277 VAC from L1 and N"]),
+    ],
+    ids=["holds", "never-holds"],
+)
+def test_a_type_tolerance_that_no_table_lists_leaves_the_band_unknown(
+    tmp_path: Path, volts: str, found: list[str]
+) -> None:
     text = panel(
-        'PL1 = Lamp("PL1", volts="120vac")', "with power(L1, ret=N): load(PL1)", LAMP + RAILS
+        f'PL1 = Lamp("PL1", volts="{volts}")', "with power(L1, ret=N): load(PL1)", LAMP + RAILS
     )
     built = build(tmp_path, text)
-    assert [f.code for f in built.findings if f.level == "error"] == ["rating-value"]
+    assert [f.code for f in built.findings if f.code == "rating-value"] == ["rating-value"]
+    assert [message for _, message, _ in mismatches(built)] == found
 
 
 # ── Order ───────────────────────────────────────────────────────────────
