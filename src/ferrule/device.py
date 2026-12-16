@@ -99,6 +99,7 @@ from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
     from ferrule.declare import Places
+    from ferrule.ids import TerminalId
     from ferrule.view import DeviceView
 
 ROLES: dict[Verb, tuple[str, ...]] = {
@@ -283,8 +284,8 @@ class Ref:
         return self.text + _labels_code(self.labels)
 
     @property
-    def terminal(self) -> str | None:
-        """The one terminal of a bank that the row names, as the wire list prints it, or None."""
+    def terminal(self) -> TerminalId | None:
+        """The one terminal of a bank that the row names, or None."""
         return None
 
     def __repr__(self) -> str:

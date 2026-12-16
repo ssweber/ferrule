@@ -32,12 +32,22 @@ import math
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import groupby, zip_longest
 from typing import Any, Literal
 
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
+from ferrule.ids import (
+    BankId,
+    CoreId,
+    NodeId,
+    RailId,
+    StripId,
+    SupplyId,
+    TerminalId,
+)
 from ferrule.parts import (
     HOST,
     Fit,
@@ -109,8 +119,8 @@ class Node:
     `kind` is `"pin"` for a device pin, `"rail"` for a Rail, `"supply"` for the
     name of a labelled supply output, such as 24vdc on PWS1:+, and `"terminal"`
     for a terminal or a bank of a strip, such as TB4:9 or TB2:P, and for a
-    core of a cable, such as CBL3:BN. `text` is how the wire list writes the
-    node. `source` is True for a rail and for
+    core of a cable, such as CBL3:BN. `id` says what the node is, and `text`
+    is how the wire list writes it. `source` is True for a rail and for
     a pin of a Source part. `minus` is True for a pin of a Source part
     declared with `minus=True`. A supply node is not a source itself, because the
     pin it names is one. `supply_of` is that pin's node. `where` is the
@@ -127,7 +137,7 @@ class Node:
 
     index: int
     kind: NodeKind
-    text: str
+    id: NodeId
     device: DeviceRec | None = None
     pin: str | None = None
     rail: Rail | None = None
@@ -135,6 +145,10 @@ class Node:
     minus: bool = False
     supply_of: int | None = None
     where: Where | None = None
+
+    @cached_property
+    def text(self) -> str:
+        return str(self.id)
 
     @property
     def key(self) -> tuple[int, int, str]:
@@ -224,8 +238,8 @@ class Connection:
     element: Element | None = None
     line: bool = False
     screw: bool = False
-    a_at: str | None = None
-    b_at: str | None = None
+    a_at: TerminalId | None = None
+    b_at: TerminalId | None = None
     row_or: int | None = None
     a_by: Element | None = None
     b_by: Element | None = None
@@ -264,7 +278,7 @@ class Run:
     group: tuple[str, ...]
     order: int
     screw: bool = False
-    at: str | None = None
+    at: TerminalId | None = None
     by: Element | None = None
     named: Place | None = None
 
@@ -455,9 +469,9 @@ class _Spot(_Mark):
     `Connection.a_at` and `Connection.b_at`.
     """
 
-    terminal: str
+    terminal: TerminalId
 
-    def __new__(cls, node: int, terminal: str) -> _Spot:
+    def __new__(cls, node: int, terminal: TerminalId) -> _Spot:
         made = super().__new__(cls, node)
         made.terminal = terminal
         return made
@@ -514,7 +528,7 @@ def _as(line: _Line) -> Place | None:
     return line.named if isinstance(line, _Mark) else None
 
 
-def _at(line: _Line) -> str | None:
+def _at(line: _Line) -> TerminalId | None:
     """Return the terminal of a bank that *line* is on, or None."""
     return line.terminal if isinstance(line, _Spot) else None
 
@@ -603,7 +617,7 @@ class _Collector:
             for name in rec.pins:
                 node = self._node(
                     "pin",
-                    rec.pin_text(name),
+                    rec.pin_id(name),
                     device=rec,
                     pin=name,
                     source=name in sources,
@@ -613,19 +627,26 @@ class _Collector:
         self.rails: dict[int, int] = {}
         for rail in sorted(project.rails, key=lambda rail: name_order(rail.name)):
             self.rails[id(rail)] = self._node(
-                "rail", rail.name, rail=rail, source=True, where=rail.where
+                "rail", RailId(rail.name), rail=rail, source=True, where=rail.where
             )
             if rail.earth:
                 out.earth.add(self.rails[id(rail)])
         for strip in self.strips:
             rec = strip._rec
+            banks = {
+                name
+                for part in rec.parts.values()
+                if isinstance(part, Terminal) and part.bank
+                for name in part.pin_names
+            }
             for name, pin in rec.pins.items():
-                out.pins[(id(rec), name)] = self._node("terminal", f"{rec.tag}:{pin.text}")
+                made = BankId if name in banks else TerminalId
+                out.pins[(id(rec), name)] = self._node("terminal", made(rec.tag, pin.text))
                 out.terminals.add(out.pin(rec, name))
             out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
         for rec in (cable._rec for cable in self.cables):
             for name, core in rec.pins.items():
-                node = self._node("terminal", f"{rec.tag}:{core.text}")
+                node = self._node("terminal", CoreId(rec.tag, core.text))
                 out.pins[(id(rec), name)] = node
                 out.terminals.add(node)
                 out.limits[node] = math.inf
@@ -708,16 +729,16 @@ class _Collector:
             for node in {node for path in paths for node in path}:
                 self.out.drawn.setdefault(node, set()).add(self.place)
 
-    def _node(self, kind: NodeKind, text: str, **fields: Any) -> int:
+    def _node(self, kind: NodeKind, made: NodeId, **fields: Any) -> int:
         index = len(self.out.nodes)
-        self.out.nodes.append(Node(index, kind, text, **fields))
+        self.out.nodes.append(Node(index, kind, made, **fields))
         return index
 
     def _supply(self, pin: int, text: str, where: Where) -> int:
         """Return the supply node that names the output *pin* as *text*."""
         key = (pin, text)
         if key not in self.supplies:
-            self.supplies[key] = self._node("supply", text, supply_of=pin, where=where)
+            self.supplies[key] = self._node("supply", SupplyId(text), supply_of=pin, where=where)
         node = self.out.nodes[self.supplies[key]]
         if node.where is None or (where.file, where.line) < (node.where.file, node.where.line):
             # The first place in the files, so that the order of the rows does not matter.
@@ -1476,7 +1497,8 @@ class _Collector:
             return (3, 0, "", False, "")
         kind = 2 if node in out.limits else 1 if node in out.terminals else 0
         at = _at(node)
-        return (kind, -out.limits.get(node, 0), out.nodes[node].text, at is None, at or "")
+        text = "" if at is None else str(at)
+        return (kind, -out.limits.get(node, 0), out.nodes[node].text, at is None, text)
 
     def _meet(self, item: Or, ends: _Ends) -> list[_Line]:
         """Join the *ends* of the branches of *item* on each line. Return where each line leaves.
@@ -1497,7 +1519,7 @@ class _Collector:
                     if isinstance(e, _Bank):
                         whole.setdefault(e, e)
                 at = sorted(at, key=self._rank)
-                seen: dict[int, str | None] = {}
+                seen: dict[int, TerminalId | None] = {}
                 at = [e for e in at if e is None or seen.setdefault(e, _at(e)) == _at(e)]
                 # A branch's own wire stays on the bank terminal it names. The wires that
                 # join the branches and leave the `Or` go to the bank, so the build picks.
@@ -1665,7 +1687,7 @@ class _Collector:
         if part is not None:
             node = out.pin(el.device, part.pin_names[0])
         else:
-            node = self._node("terminal", el.device.tag)
+            node = self._node("terminal", StripId(el.device.tag))
             out.terminals.add(node)
             out.bare[node] = el
             # The build may put a bare strip on any of its separate terminals.

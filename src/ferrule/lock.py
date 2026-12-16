@@ -44,6 +44,7 @@ from typing import Any
 from ferrule.built import BuiltProject
 from ferrule.data import awg_sizes
 from ferrule.findings import Finding, Level, Where, finding, site
+from ferrule.ids import pin_key
 
 LOCK_NAME = "ferrule.lock"
 
@@ -154,7 +155,7 @@ def read_lock(path: str | Path | None) -> Lock:
     lock.lines = lines["numbers"] | lines["terminals"]
     lock.chain_lines, lock.gauge_lines = lines["chains"], lines["gauges"]
     for key, value in _table(lock, data, "numbers", _NUMBERS_FIX).items():
-        if ":" not in key:
+        if pin_key(key) is None:
             hint = 'key each number by a pin on its point, such as "LS1:2" = "1"'
             _not_a(lock, "numbers", key, "not a pin", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or str(value) == "":
@@ -175,7 +176,7 @@ def read_lock(path: str | Path | None) -> Lock:
             lock.terminals[key] = str(value)
     for key, value in _table(lock, data, "chains", _CHAINS_FIX).items():
         screws = _screws(value)
-        if ":" not in key:
+        if pin_key(key) is None:
             hint = 'key each chain by its full screw, such as "SS1:2" = ["R1:A1", "R2:A1"]'
             _not_a(lock, "chains", key, "not a pin", hint)
         elif screws is None:
@@ -191,7 +192,7 @@ def read_lock(path: str | Path | None) -> Lock:
         lock.ok = False
     for key, value in _table(lock, data, "gauges", _GAUGES_FIX).items():
         size = _gauge(value)
-        if ":" not in key:
+        if pin_key(key) is None:
             hint = 'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"'
             _not_a(lock, "gauges", key, "not a pin", hint)
         elif size is None:
@@ -230,7 +231,7 @@ def _screws(value: object) -> tuple[str, ...] | None:
     """Return the screws that a chain entry lists, or None when the entry is not a list of pins."""
     if not isinstance(value, list) or not value:
         return None
-    screws = tuple(s for s in value if isinstance(s, str) and ":" in s)
+    screws = tuple(s for s in value if isinstance(s, str) and pin_key(s) is not None)
     return screws if len(screws) == len(value) else None
 
 

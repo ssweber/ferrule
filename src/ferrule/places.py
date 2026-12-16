@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING
 from ferrule.connect import Collected, Connection, Place
 
 if TYPE_CHECKING:
+    from ferrule.ids import TerminalId
     from ferrule.resolve import Model
 
 Ends = tuple[frozenset[Place], frozenset[Place]]
@@ -141,7 +142,7 @@ class _Drawn:
         return found | rows
 
 
-def fits(node: int, at: str | None, other: int, other_at: str | None) -> bool:
+def fits(node: int, at: TerminalId | None, other: int, other_at: TerminalId | None) -> bool:
     """Say whether one end of a connection can be the same end as another's.
 
     An end that names a bank whole, with no terminal, fits any terminal of the bank.

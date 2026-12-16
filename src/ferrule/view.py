@@ -215,7 +215,7 @@ def device_views(model: Model) -> list[DeviceView]:
         nodes = [col.nodes[n] for n in p.nodes]
         points.append(
             PointView(
-                id=p.id,
+                id=str(p.id),
                 name=p.name,
                 pins=tuple(n.text for n in nodes if n.kind == "pin"),
                 rails=tuple(col.nodes[n].text for n in p.rails),

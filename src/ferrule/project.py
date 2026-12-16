@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
+from ferrule.ids import PinId, TerminalId
 from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
 
@@ -209,9 +210,13 @@ class DeviceRec:
         """Say whether pin *name* is in a `Port`. A plug fills a port, so it holds no loose wire."""
         return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
 
+    def pin_id(self, name: str) -> PinId:
+        """Return the id of pin *name*, under the tag that the build prints: M1:53 for a block on M1."""
+        return PinId((self.shown_on or self).tag, name)
+
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
-        return f"{(self.shown_on or self).tag}:{name}"
+        return str(self.pin_id(name))
 
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
@@ -238,7 +243,7 @@ class Element:
     the row used, such as M1. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and
     `via` is the name with its brackets. `terminal` is the one terminal of a
-    bank that the row names, as the wire list prints it, such as `X1:1.1`.
+    bank that the row names, such as `TerminalId("X1", "1.1")`.
     `part` is then the bank, and `via` is the name the row wrote, such as
     `X1["1.1"]`.
     """
@@ -253,7 +258,7 @@ class Element:
     via: str | None = None
     via_device: DeviceRec | None = None
     screw: str | None = None
-    terminal: str | None = None
+    terminal: TerminalId | None = None
 
     @property
     def text(self) -> str:
