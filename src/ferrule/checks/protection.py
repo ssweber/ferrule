@@ -18,7 +18,7 @@ from ferrule.protection import (
     thinnest_electronic,
 )
 from ferrule.quantities import Ambiguous, Unusable, Value
-from ferrule.resolve import Model, lock_pin
+from ferrule.resolve import Model, lock_miss, lock_pin
 
 
 def protection_current(model: Model) -> list[Finding]:
@@ -216,11 +216,8 @@ def _thin(model: Model, key: str, gauge: str) -> Finding:
 
 def _stale(model: Model, key: str) -> Finding:
     """Return the `lock-stale` warning for a gauge entry whose pin is on no point."""
-    tag, name, rec = lock_pin(model.project, key)
-    if rec is None:
-        what = f"no device {tag} is declared"
-    elif name not in rec.pins:
-        what = f"{tag} has no pin {name}"
+    if lock_pin(model.project, key) is None:
+        what = lock_miss(model.project, key)
     else:
         what = f"nothing is wired to {key}"
     return finding(

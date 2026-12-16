@@ -487,21 +487,34 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     )
 
 
-def lock_pin(project: RecordedProject, key: str) -> tuple[str, str, DeviceRec | None]:
-    """Return the tag and the pin's name in a lock key such as "LS3:C", and the device with that tag.
+def lock_pin(project: RecordedProject, key: str) -> tuple[DeviceRec, str] | None:
+    """Return the device and the name of the pin that a lock key such as "LS3:C" names.
 
-    The device is None when no device has the tag.
+    A key names a pin as the wire list prints it (`DeviceRec.pin_text`). So
+    "M1:53" names pin 53 of a block that M1 shows, and the block's own tag
+    names that pin in no key. Return None when no pin prints as *key*.
     """
+    name = key.rpartition(":")[2]
+    return next(
+        ((d, name) for d in project.devices if name in d.pins and d.pin_text(name) == key), None
+    )
+
+
+def lock_miss(project: RecordedProject, key: str) -> str:
+    """Return why no pin prints as the lock key *key*, such as "LS9 has no pin 2"."""
     tag, _, name = key.rpartition(":")
-    return tag, name, next((d for d in project.devices if d.tag == tag), None)
+    rec = next((d for d in project.devices if d.tag == tag), None)
+    if rec is None:
+        return f"no device {tag} is declared"
+    if name in rec.pins:
+        return f"the wire list writes {tag}'s pin {name} as {rec.pin_text(name)}"
+    return f"{tag} has no pin {name}"
 
 
 def lock_node(project: RecordedProject, col: Collected, key: str) -> int | None:
-    """Return the node of the pin that a lock key names, or None when no device declares that pin."""
-    _, name, rec = lock_pin(project, key)
-    if rec is None or name not in rec.pins:
-        return None
-    return col.pin(rec, name)
+    """Return the node of the pin that a lock key names, or None when no pin prints as the key."""
+    found = lock_pin(project, key)
+    return None if found is None else col.pin(*found)
 
 
 def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
