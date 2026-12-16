@@ -77,6 +77,7 @@ from ferrule.project import (
     Side,
     UnusedDecl,
     Verb,
+    is_supply,
     misused_point,
     part_name,
     py_name,
@@ -213,7 +214,29 @@ class Ref:
 
     def __call__(self, *labels: str | int) -> Ref:
         """Label the wire that leaves this part, or name a supply output: `C1("L4,L5,L6")`."""
-        return Ref(self.device, self.part, _called(labels), self.nc, where())
+        called = _called(labels)
+        rec = self.device._rec
+        part = rec.parts.get(self.part) if self.part is not None else None
+        if part is not None and part.role == "Source" and is_supply(rec):
+            called = tuple(self._supply_name(text) for text in called)
+        return Ref(self.device, self.part, called, self.nc, where())
+
+    def _supply_name(self, text: str) -> str:
+        """Return *text* as the name of a supply output, or a stand-in in angle brackets.
+
+        A pin's text, such as R1:A1, has a colon. A supply output named so
+        could share a wire's id with the pin, so a name with a colon is a
+        `rail-name` finding.
+        """
+        if ":" not in text:
+            return text
+        example = f"{self.text}({json.dumps(text.replace(':', ''), ensure_ascii=False)})"
+        current().report(
+            "rail-name",
+            site(where(), f"{shown(text)} has a colon", text),
+            hint=f"write the name without a colon, such as {example}",
+        )
+        return f"<{text}>"
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""

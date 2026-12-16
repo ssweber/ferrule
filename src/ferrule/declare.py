@@ -153,8 +153,10 @@ class Rail:
         *role* is "rail", "earth", "line" or "neutral", and picks the fixed
         hint when the name is wrong. A name that is not a non-empty str, or
         that has a colon, is a `rail-name` finding, and the rail gets a
-        stand-in name in angle brackets. *lines* are the names of the lines
-        of the neutral's own supply.
+        stand-in name in angle brackets (`_stand_in()`). Two rails that the
+        file names alike are a `duplicate-tag` finding, also when the name
+        has a colon. *lines* are the names that the file writes for the
+        lines of the neutral's own supply.
         """
         project = current()
         self.earth = earth
@@ -169,19 +171,11 @@ class Rail:
             "line": 'Rail.supply("L1", "L2", volts="480vac")',
             "neutral": 'neutral="N"',
         }
-        if isinstance(given, str) and ":" in given:
-            # A pin's text, such as R1:A1, has a colon. A rail named so could share a
-            # point's id or a wire's id with a pin.
-            self.name = f"<{given}>"
-            label = f"{shown(given)} has a colon"
-            hint = f"write the name without a colon, such as {examples[role]}"
-            project.report("rail-name", site(at, label, f'"{given}"'), hint=hint)
-            project.rails.append(self)
-            return
-        if isinstance(given, str) and given.strip():
-            self.name = given
-        else:
-            self.name = f"<{shown(given)}>"
+        # The name as the file writes it. A stand-in replaces a name with a colon, but two
+        # rails that the file names alike are still declared twice.
+        self._written = given if isinstance(given, str) and given.strip() else None
+        if self._written is None:
+            self.name = _stand_in(shown(given), project.rails)
             whom = {"line": "each line", "neutral": "the neutral"}.get(role, "the rail")
             hint = f"give {whom} a name in quotes, such as {examples[role]}"
             token = "neutral=" if role == "neutral" else '""' if given == "" else shown(given)
@@ -189,10 +183,20 @@ class Rail:
             project.report("rail-name", site(at, label, token), hint=hint)
             project.rails.append(self)
             return
+        written = self._written
+        if ":" in written:
+            # A pin's text, such as R1:A1, has a colon. A rail named so could share a
+            # point's id or a wire's id with a pin.
+            self.name = _stand_in(written, project.rails)
+            label = f"{shown(written)} has a colon"
+            hint = f"write the name without a colon, such as {examples[role]}"
+            project.report("rail-name", site(at, label, f'"{written}"'), hint=hint)
+        else:
+            self.name = written
         for other in project.rails:
-            if other.name == self.name:
-                token = f'"{self.name}"'
-                if role == "neutral" and self.name in lines:
+            if other._written == written:
+                token = f'"{written}"'
+                if role == "neutral" and written in lines:
                     project.report(
                         "duplicate-tag",
                         site(at, "the neutral has the name of a line", "neutral="),
@@ -203,7 +207,7 @@ class Rail:
                     "duplicate-tag",
                     site(at, token=token),
                     site(other.where, token=token),
-                    problem=f"The rail {self.name} is declared twice.",
+                    problem=f"The rail {written} is declared twice.",
                     hint="declare each rail once, and use the same name everywhere",
                 )
                 break
@@ -232,9 +236,9 @@ class Rail:
             rails.append(cls.__new__(cls))
             rails[-1]._declare(given, "line", at)
         if neutral is not None:
-            names = [rail.name for rail in rails]
+            written = [rail._written for rail in rails if rail._written is not None]
             rails.append(cls.__new__(cls))
-            rails[-1]._declare(neutral, "neutral", at, lines=names)
+            rails[-1]._declare(neutral, "neutral", at, lines=written)
         names = tuple(rail.name for rail in rails)
         for rail in rails:
             rail.supply_names = names
@@ -262,6 +266,20 @@ class Rail:
     def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
+
+
+def _stand_in(text: str, rails: Sequence[Rail]) -> str:
+    """Return the stand-in name `<text>`, or `<text (2)>` when a rail of *rails* has that name.
+
+    Each stand-in is a name that no other rail has, so that two rails with
+    wrong names stay two points with two ids.
+    """
+    taken = {rail.name for rail in rails}
+    name, n = f"<{text}>", 1
+    while name in taken:
+        n += 1
+        name = f"<{text} ({n})>"
+    return name
 
 
 SUPPLY_HINT = (

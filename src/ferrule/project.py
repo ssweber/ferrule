@@ -62,6 +62,11 @@ def lines_text(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"({', '.join(names)})"
 
 
+def is_supply(rec: DeviceRec) -> bool:
+    """Say whether *rec* is a supply: a device with a Transform part, whose labelled outputs name rails."""
+    return any(part.role == "Transform" for part in rec.parts.values())
+
+
 @dataclass(frozen=True, eq=False)
 class BusPower:
     """The power that one draw of a device takes through another device's bus.

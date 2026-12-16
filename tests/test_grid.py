@@ -72,7 +72,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtSlot, layers
-from ferrule.grid.nets import check, check_pages, nets
+from ferrule.grid.nets import Fault, check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
@@ -648,6 +648,36 @@ def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
     (index,) = [i for i, g in enumerate(found.glyphs) if g.text == "R6"]
     kinds = {(f.kind, f.text) for f in check(without(found, index), built, sheet)}
     assert {("undrawn", "R6:A1"), ("undrawn", "R6:A2"), ("undrawn", "R6.coil")} <= kinds
+
+
+TWO_L1 = """from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+A = Rail("L1")
+B = Rail("L1")
+N = Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+with Sheet("S"):
+    with power(A, ret=N): load(R1)
+    with power(B, ret=N): load(R2)
+"""
+
+
+def test_the_check_reports_the_row_of_the_second_of_two_rails_with_one_name() -> None:
+    # The build reports duplicate-tag, and keeps R1:A1 and R2:A1 on two points. The page
+    # draws both rows from one rail L1, so it puts R2:A1 on the point of R1:A1, and the
+    # wire from L1 to R2:A1 is drawn on no page. Neither point takes L1 as its id, so the
+    # check tells the two points apart (decisions #202).
+    built = ferrule.build(shapes._record(TWO_L1))
+    assert "duplicate-tag" in {f.code for f in built.findings}
+    (sheet,) = ladders(built)
+    grids = [page.placed.grid for page in package(built).pages if page.number == sheet.number]
+    assert check_pages(grids, built, sheet) == [
+        Fault("undrawn", "the line of L1>R2:A1 at R2:A1", (3, 1), "2"),
+        Fault("undrawn", "L1>R2:A1", None, None),
+    ]
 
 
 def test_a_name_beside_a_name_that_says_the_same_is_spare() -> None:

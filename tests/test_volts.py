@@ -545,6 +545,54 @@ def test_a_rail_name_with_a_colon_is_a_finding(
     assert len(set(ids)) == len(ids)
 
 
+# Two relays, each fed by a rail of its own. The file declares both rails A and B with one name.
+TWO_RAILS = (
+    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
+    "with power(A, ret=N): load(R1)\nwith power(B, ret=N): load(R2)",
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "names", "ids", "twice"),
+    [
+        # L1 names two points, so neither point takes it as its id.
+        ('"L1"', ["L1", "L1"], ["R1:A1", "R2:A1"], True),
+        # Each stand-in is a name of its own.
+        ('"X:1"', ["<X:1>", "<X:1 (2)>"], ["<X:1>", "<X:1 (2)>"], True),
+        ("1", ["<1>", "<1 (2)>"], ["<1>", "<1 (2)>"], False),
+    ],
+    ids=["text", "colon", "not text"],
+)
+def test_two_rails_with_one_name_are_two_points_with_two_ids(
+    tmp_path: Path, name: str, names: list[str], ids: list[str], twice: bool
+) -> None:
+    rails = f'A = Rail({name})\nB = Rail({name})\nN = Rail("N")'
+    built = build(tmp_path, panel(*TWO_RAILS, rails))
+    assert [r.name for r in built.rails] == [*names, "N"]
+    # A name that is not text is a rail-name finding only, as it was before decisions #202.
+    assert ("duplicate-tag" in {f.code for f in built.findings}) is twice
+    assert sorted(p.id for p in built.points) == sorted([*ids, "N"])
+
+
+def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
+    devices = (
+        'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+        'DC, OV = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
+        'R1 = ControlRelay("R1").unused("contact")\n'
+        'R2 = ControlRelay("R2").unused("contact")'
+    )
+    # Two rows use the name, and the finding is reported once, at its declaration.
+    sheet = "with power(DC, ret=OV):\n    load(R1)\n    load(R2)\nwith power(DC, ret=OV): ..."
+    built = build(tmp_path, panel(devices, sheet, ""))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ("R2:A1", "'R2:A1' has a colon")
+    assert found.where is not None and found.where.line == 7
+    assert found.hint == 'write the name without a colon, such as PWS1.pos("R2A1")'
+    # No wire is named as if it ran to the pin R2:A1.
+    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R2:A1>"}
+    assert "R2:A1" not in {w.start for w in built.wires}
+
+
 @pytest.mark.parametrize(
     "rails",
     [

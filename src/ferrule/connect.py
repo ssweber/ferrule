@@ -64,6 +64,7 @@ from ferrule.project import (
     SheetBlock,
     Switched,
     WireBlock,
+    is_supply,
     lines_text,
     name_order,
     part_name,
@@ -2300,11 +2301,6 @@ def _and(items: Sequence[str]) -> str:
     if len(items) <= 1:
         return "".join(items)
     return f"{', '.join(items[:-1])} and {items[-1]}"
-
-
-def is_supply(rec: DeviceRec) -> bool:
-    """Say whether *rec* is a supply: a device with a Transform part, whose labelled outputs name rails."""
-    return any(part.role == "Transform" for part in rec.parts.values())
 
 
 def _header_points(items: Sequence[Any]) -> list[Point]:
