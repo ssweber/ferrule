@@ -19,6 +19,7 @@ import random
 from collections.abc import Iterable
 from dataclasses import replace
 from itertools import combinations, pairwise
+from types import MappingProxyType
 from typing import Any, cast, get_args
 
 import pytest
@@ -39,7 +40,7 @@ from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
-from ferrule.style import PRESETS, STYLE, Style, Texts
+from ferrule.style import PRESETS, STYLE, Style, SymbolSet, Texts
 from ferrule.svg import svg
 
 DIRECTIONS = {"level": False, "upright": True}
@@ -916,10 +917,32 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
 
 
+def test_a_symbol_with_no_slot_for_a_text_prints_none(
+    tumbler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A set whose symbols have no slot for a tag prints no tag, and its pages still place.
+    def untagged(entry: symbols.Entry) -> symbols.Entry:
+        def draw(lines: int, nc: bool, style: Style) -> symbols.Symbol:
+            sym = entry.draw(lines, nc, style)
+            return replace(sym, slots=tuple(s for s in sym.slots if s.name != "tag"))
+
+        return replace(entry, draw=draw, spread=None)
+
+    drawn = MappingProxyType({name: untagged(each) for name, each in symbols.ANSI.items()})
+    monkeypatch.setattr(symbols, "SYMBOLS", MappingProxyType({**symbols.SYMBOLS, "bare": drawn}))
+    style = replace(STYLE, symbol_set=cast(SymbolSet, "bare"))
+    for page in pages(tumbler, False, style):
+        tags = [e for e in page.entries if isinstance(e.at, AtSlot) and e.at.name == "tag"]
+        assert tags == []
+        assert [e for e in page.entries if e.layer == "pins"]
+
+
 def test_each_kind_of_name_states_its_mark_and_where_its_references_stand() -> None:
     assert set(NAME_MARKS) == NAME_KINDS
     # Each end of a page cut keeps its references beside its name, as an arrow does.
     assert {kind for kind, mark in NAME_MARKS.items() if mark.beside} == CUT_KINDS | {"arrow"}
+    # An arrow prints the number of its line after its words, as "CALL_HEAT 15".
+    assert {kind for kind, mark in NAME_MARKS.items() if mark.numbered} == {"arrow"}
     sides: frozenset[symbols.Side] = frozenset({"left"})
     for kind, mark in NAME_MARKS.items():
         glyph = Glyph(kind, None, 0, 0, 1, "N1")
@@ -1045,6 +1068,7 @@ def test_at_returns_the_place_of_each_kind_of_anchor(tumbler, upright: bool) -> 
     assert found.at(AtPort(index, "earth")) == (earth.x, earth.y)
     # A motor with an earth stub has its description where the stub puts it.
     described = sym.earth.description
+    assert described is not None
     assert found.at(AtSlot(index, "description")) == (described.x, described.y)
     glyph = found.grid.glyphs[index]
     assert found.at(AtCell(glyph.track, glyph.column)) == found.middle(glyph.track, glyph.column)

@@ -63,21 +63,28 @@ class NameMark:
     the side away from the line, such as "CALL_HEAT 15 (8-06)". Otherwise
     they stand under the name, or over it when the name stands over its
     line (`symbols.name_mark`).
+
+    A name of one line prints the number of its line after its words,
+    such as "CALL_HEAT 15", when no line runs into it. When `numbered` is
+    True, it does so when a line runs into it too
+    (`ferrule.grid.layers`).
     """
 
     mark: symbols.Mark
     beside: bool = False
+    numbered: bool = False
 
 
 NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
     {
         "rail": NameMark("name"),
         "point": NameMark("name"),
-        # The Tumbler PDF prints the references of an arrow to another sheet beside its name.
-        "arrow": NameMark("arrow", beside=True),
+        # The Tumbler PDF prints the references of an arrow to another sheet beside its
+        # name. The arrow prints the number of its line after its words, as "CALL_HEAT 15".
+        "arrow": NameMark("arrow", beside=True, numbered=True),
         "return": NameMark("return"),
-        # Each end of a page cut keeps its references by its name, so the ends of a cut of
-        # three lines, one pole pitch apart, keep theirs apart.
+        # The references of each end of a page cut stand beside its name. Then the ends
+        # of a cut of three lines, one pole pitch apart, print their references apart.
         "onward": NameMark("arrow", beside=True),
         "from": NameMark("name", beside=True),
     }

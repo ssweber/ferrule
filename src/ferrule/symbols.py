@@ -25,8 +25,8 @@ sheet prints with it, and for no other. So a box has no "description"
 slot, and a terminal has no "tag" and no "pin" slot. A level symbol and
 an upright symbol state their slots by different rules (`_level_slots`
 and `_upright_slots`). Both have the same slot names. The entry of a
-symbol says whether it prints a rating and whether it spans the rows of a
-span (`Entry`).
+symbol says whether it prints a rating, and whether it can draw one box
+over the rows of a span (`Entry`).
 
 `SYMBOLS[set][name]` is the `Entry` of each symbol of each set. The sets
 are "ansi" and "iec". Where IEC 60617 draws a symbol as the ANSI set
@@ -37,7 +37,9 @@ entry. `Style.symbol_set` names the set that a sheet draws with.
 Some symbols, such as a contact, repeat a pole on each line, with a dashed
 link between the poles of one device. Others, such as a motor, span all
 the lines. Every set lists the symbol "box". A name that the set does not
-list is drawn as a box. `boxed()` says whether a set draws a name as a box.
+list is drawn as a box. A box prints each pin's name inside it
+(`Symbol.names` "inside"), and its entry can spread over the rows of a
+span (`Entry.spread`).
 
 The symbols are built from a small kit of pieces that several symbols share:
 the leads, the posts of a switch or a breaker, a contact's plates and the
@@ -219,7 +221,8 @@ class Stub:
     references move to. On a level path, an earth stub puts the description
     beside the symbol and the references under the description. A return
     stub puts both under the name of the return. On an upright path, they
-    stay in the stack left of the symbol.
+    stay in the stack left of the symbol. `description` is None on a symbol
+    that prints no description, such as a box.
 
     `name` is the slot of the return's name, at the end of the stub, which
     is `earth_stub` from the pin. An earth stub has no name slot, because
@@ -232,7 +235,7 @@ class Stub:
     """
 
     lead: Line
-    description: Slot
+    description: Slot | None
     refs: Slot
     name: Slot | None = None
     pin: Slot | None = None
@@ -248,7 +251,7 @@ class Stub:
 
         return Stub(
             lead,
-            self.description.moved(dx, dy),
+            slot(self.description),
             self.refs.moved(dx, dy),
             slot(self.name),
             slot(self.pin),
@@ -326,7 +329,7 @@ class Symbol:
         """
         if stub is None:
             return self.slots
-        found = [stub.description, stub.refs] + ([] if stub.name is None else [stub.name])
+        found = [slot for slot in (stub.description, stub.refs, stub.name) if slot is not None]
         moved = {slot.name for slot in found}
         return tuple(slot for slot in self.slots if slot.name not in moved) + tuple(found)
 
@@ -352,7 +355,12 @@ class Symbol:
         def stub(found: Stub | None) -> Stub | None:
             if found is None:
                 return None
-            return replace(found, description=moved(found.description), refs=moved(found.refs))
+            described = found.description
+            return replace(
+                found,
+                description=None if described is None else moved(described),
+                refs=moved(found.refs),
+            )
 
         return self.reslotted(
             tuple(moved(slot) for slot in self.slots), stub(self.earth), stub(self.ret)
@@ -472,7 +480,7 @@ def spread(
         style = replace(style, texts=texts)
     draw = entry(name, style.symbol_set).spread
     if draw is None:
-        raise LookupError(f"the symbol set draws {name!r} as no box, so it spans no rows")
+        raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
     level = draw(ys, style)
     return _upright(level, style) if upright else level
 
@@ -488,11 +496,6 @@ def stubs(name: str, lines: int, style: Style) -> frozenset[StubName]:
     found = symbol(name, lines, style=style)
     names: tuple[StubName, ...] = ("earth", "return")
     return frozenset(pin for pin in names if found.stub(pin) is not None)
-
-
-def boxed(name: str, style: Style) -> bool:
-    """Say whether the set that *style* names draws symbol *name* as a box, with each pin's name inside."""
-    return symbol(name, style=style).names == "inside"
 
 
 def ref_mark_width(style: Style = STYLE) -> float:
@@ -805,7 +808,7 @@ def _upright(sym: Symbol, style: Style) -> Symbol:
         pin = next(p for p in pins if p.name == ("return" if named else "earth"))
         beside, mark = _stub_slots(pin, style)
         return Stub(
-            lead, stack["description"], stack["refs"], name, beside, None if named else mark
+            lead, stack.get("description"), stack["refs"], name, beside, None if named else mark
         )
 
     return replace(
@@ -1262,7 +1265,11 @@ def _spans(body: Span, names: Names = "outside") -> Draw:
 
     *names* says where the symbol prints its pins' names.
     """
-    spread = _spread(body, names)
+    return _evenly(_spread(body, names))
+
+
+def _evenly(spread: Spread) -> Draw:
+    """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
         return spread(_ys(lines, style), style)
@@ -1279,6 +1286,12 @@ def _spread(body: Span, names: Names = "outside") -> Spread:
         return _finish(shapes, w, _pins(len(ys), w, style, ys=ys), style, names)
 
     return spread
+
+
+def _box(body: Span) -> Entry:
+    """Return the entry of a box: *body* over every line, each pin's name inside, and a spread for a span."""
+    spread = _spread(body, names="inside")
+    return Entry(_evenly(spread), per_line=False, spread=spread)
 
 
 # ── Poles ──────────────────────────────────────────────────────────────
@@ -1697,7 +1710,7 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Symbol:
 
 # ── The table ──────────────────────────────────────────────────────────
 
-_BOX = Entry(_spans(_rect, names="inside"), per_line=False, spread=_spread(_rect, names="inside"))
+_BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
 

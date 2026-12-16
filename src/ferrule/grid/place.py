@@ -546,9 +546,7 @@ def _slot(
 ) -> symbols.Slot:
     """Return the slot of *sym* that *at* names, when the page draws *stub* from it, or raise `LookupError`."""
     for slot in sym.slots_at(stub):
-        if slot.name == at.name and (
-            at.name != "pin" or (slot.pin, slot.line) == (at.pin, at.line)
-        ):
+        if at.names(slot):
             return slot
     glyph = grid.glyphs[at.glyph]
     raise LookupError(f"{at}: the symbol of {glyph.text} ({glyph.symbol}) has no such slot")

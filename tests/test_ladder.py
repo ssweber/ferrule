@@ -17,7 +17,7 @@ import page_checks
 import pytest
 from test_build import TUMBLER, build_text
 from test_resolve import reverse, shuffle
-from test_symbols import use_flipped, whole_units
+from test_symbols import boxed, use_flipped, whole_units
 
 import ferrule
 from ferrule import symbols
@@ -995,4 +995,4 @@ def test_the_style_picks_the_set_that_says_which_parts_print_as_a_box(
     (page,) = [p for p in package(small, flipped).pages if p.number == number]
     (ls1,) = [g for g in page.placed.grid.glyphs if g.kind == "part" and g.device == "LS1"]
     assert ls1.symbol is not None
-    assert symbols.boxed(ls1.symbol, flipped)
+    assert boxed(ls1.symbol, flipped)
