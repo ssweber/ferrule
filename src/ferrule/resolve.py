@@ -1391,10 +1391,10 @@ class _Resolver:
         changeover contact. Mounting and the `Joins` of a fitted device
         carry this to the other pins, even when that device is also a host.
         The `Joins` of a device that is fitted nowhere does not. So a fitted
-        device changes no finding of a host whose `Joins` has no wire. The pins are spare too when a fitted device's
-        pole leads from them past its hosts to a spare pin. So an overload
-        whose outputs are unused leaves its host's load side open on
-        purpose.
+        device changes no finding of a host whose `Joins` has no wire. The
+        pins are spare too when a fitted device's pole leads from them past
+        its hosts to a spare pin. So an overload whose outputs are unused
+        leaves its host's load side open on purpose.
 
         A missing wire past a pole is reported once. When a pole leads from
         a group to another group that reports its own pins, the first group
