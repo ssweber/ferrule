@@ -89,6 +89,66 @@ def motors(count: int) -> str:
     )
 
 
+# A block whose two groups the rows of two sheets draw, so that each sheet draws a figure of
+# it and a reference lists both figures (decisions #206).
+TWO_SHEETS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    drawn_as = "block"
+    a = Through("V", "A")
+    b = Through("V", "B")
+    c = Through("W", "C")
+    outs = Group("a", "b", common="V")
+    more = Group("c", common="W")
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    K1 = Card("K1").pin(("V", "W"), P)
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    R3 = ControlRelay("R3").unused("contact")
+with Sheet("One"):
+    with power(P, ret=N1):
+        with wire(K1.a): load(R1)
+with Sheet("Two"):
+    with power(P, ret=N1):
+        with wire(K1.b): load(R2)
+        with wire(K1.c): load(R3)
+"""
+
+
+def card(count: int) -> str:
+    """Return a drawing of a block K1 whose groups run over pages and sheets.
+
+    The group `outs` of K1 has *count* outputs A1 and on, from the common
+    V. The group `more` has the outputs C1 to C4, from the common W. Sheet
+    "One" draws a row from each output of `outs` and then a row from C1,
+    so that a large *count* runs it onto more pages. Sheet "Two" draws the
+    rows from C2 to C4. So `more` has a figure on a page of sheet "One" and
+    on sheet "Two", and the reference under each box of it lists both.
+    """
+    outs = [f"a{n}" for n in range(1, count + 1)]
+    more = [f"c{n}" for n in range(1, 5)]
+    text = "from ferrule import *\nfrom ferrule.hardware.generic import *\n\n"
+    text += 'class Card(Device):\n    drawn_as = "block"\n'
+    text += "".join(f'    {name} = Through("V", "{name.upper()}")\n' for name in outs)
+    text += "".join(f'    {name} = Through("W", "{name.upper()}")\n' for name in more)
+    text += f'    outs = Group({", ".join(repr(name) for name in outs)}, common="V")\n'
+    text += f'    more = Group({", ".join(repr(name) for name in more)}, common="W")\n\n'
+    text += 'P, N1 = Rail("P"), Rail("N1")\nwith Location("Main"):\n'
+    text += '    K1 = Card("K1").pin(("V", "W"), P)\n'
+    names = [*outs, *more]
+    text += "".join(
+        f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in range(1, len(names) + 1)
+    )
+    rows = [f"        with wire(K1.{name}): load(R{n})\n" for n, name in enumerate(names, 1)]
+    text += 'with Sheet("One"):\n    with power(P, ret=N1):\n' + "".join(rows[: count + 1])
+    text += 'with Sheet("Two"):\n    with power(P, ret=N1):\n' + "".join(rows[count + 1 :])
+    return text
+
+
 def tumbler_guards(count: int) -> str:
     """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
     text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(

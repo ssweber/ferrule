@@ -9,14 +9,16 @@ of a glyph:
   part moves, such as a contact, one entry for each place where a row
   names the part that moves it.
 - Under a part of a device drawn as a block that prints none of those, one
-  entry with the mark of a figure. It names the place of the part's first
-  pin on the device's figure.
+  entry with the mark of a figure. It names each figure of the device that
+  draws a pin of the part, at the place of the part's first pin on it
+  (decisions #206).
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
 - At the name at an arrow of a page cut, one entry that names the arrow
   at the other end of its line, on the other page.
 - At the name of a rail that stands for a supply output of a device drawn
-  as a block, one entry that names the output's terminal on the figure.
+  as a block, one entry that names the output's terminal on each figure
+  that draws it.
 
 Slot "refs" of a name stands under the name, or over the name when the
 name stands over its line (`ferrule.symbols.name_mark`). Beside its line,
@@ -35,13 +37,19 @@ text of a reference.
 which part moves which, where the rows name each part, and the arrows of
 every sheet. `room()` reads it from the grids of the sheets before any
 sheet is cut into pages. A cut moves no glyph from its sheet, so the
-count holds for the pages.
+count holds for the pages. How many figures draw a pin is known only once
+the pages are cut and the figures placed. So `Room.figures` holds every
+page that any earlier cut gave a figure of each pin, and
+`ferrule.grid.page` cuts again while a reference names more figures
+than that. A page that a later cut no longer draws a figure on stays in
+the set, so the room is an upper bound, and a reference can print in
+less width than it holds.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from ferrule import fonts, xref
@@ -64,7 +72,10 @@ class Room:
     sheet or comes from one. `blocks` holds the tag of each device drawn
     as a block, and `outputs` each pin of a supply output of such a
     device, such as "PWS1:+". `widest` is the widest reference to any
-    place on a page of the project.
+    place on a page of the project. `figures` holds each page that any
+    earlier cut gave a figure of each pin of a block, by the pin's id,
+    such as "PLC1:X1". It can hold a page that the last cut no longer
+    draws that figure on.
     """
 
     moves: xref.Moves
@@ -73,6 +84,11 @@ class Room:
     blocks: frozenset[str]
     outputs: frozenset[str]
     widest: str
+    figures: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    def on_figures(self, pins: Iterable[str]) -> int:
+        """Return how many pages `figures` gives the figures of *pins*, at least 1."""
+        return max(1, len(set().union(*(self.figures.get(pin, ()) for pin in pins))))
 
 
 @dataclass(frozen=True)
@@ -84,12 +100,12 @@ class Cite:
 
     - "part": line `line` of the references under the glyph's part
       (`xref.Moves.refs`).
-    - "figure": the place of the first pin of the glyph on the figure of
-      its device.
+    - "figure": each figure of the glyph's device that draws a pin of the
+      glyph, at the place of the glyph's first pin on it.
     - "arrow": each arrow at the other end of the point of the glyph,
       which is an arrow of a point or of a page cut.
-    - "output": the terminal of supply output `pin` on the figure of its
-      device.
+    - "output": the terminal of supply output `pin` on each figure of its
+      device that draws it.
     """
 
     glyph: int
@@ -99,11 +115,18 @@ class Cite:
 
 
 def room(
-    built: BuiltProject, grids: Sequence[Grid], labels: Iterable[str], style: Style = STYLE
+    built: BuiltProject,
+    grids: Sequence[Grid],
+    labels: Iterable[str],
+    style: Style = STYLE,
+    figures: Mapping[str, frozenset[str]] | None = None,
 ) -> Room:
     """Return the room for references that *grids*, the grid of each sheet of *built*, need.
 
     *labels* holds the number of each page as it prints, such as "4.1".
+    *figures* holds each page that an earlier cut gave a figure of each
+    pin of a block, by the pin's id. Without it, each reference to a
+    figure gets room for one figure.
     """
     named: dict[xref.Key, list[bool]] = {}
     ends: list[xref.End] = []
@@ -131,6 +154,7 @@ def room(
         frozenset(device.tag for device in blocks),
         outputs,
         xref.widest_text(labels, style),
+        dict(figures or {}),
     )
 
 
@@ -185,7 +209,10 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
             for line in range(lines):
                 found.append((Entry("references", at, one, mark=mark), Cite(index, "part", line)))
             if not lines and glyph.device in room.blocks:
-                found.append((Entry("references", at, one, mark="figure"), Cite(index, "figure")))
+                pins = [port.pin for cell in cells_of(glyph) for port in grid.cells[cell].ports]
+                count = room.on_figures(pin for pin in pins if pin is not None)
+                text = " ".join([wide] * (count - 1) + [one])
+                found.append((Entry("references", at, text, mark="figure"), Cite(index, "figure")))
             continue
         own = end(grid, index)
         if own is not None:
@@ -196,7 +223,8 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
             continue
         pin = output(grid, glyph, room)
         if pin is not None:
-            found.append((Entry("references", at, one), Cite(index, "output", pin=pin)))
+            text = " ".join([wide] * (room.on_figures([pin]) - 1) + [one])
+            found.append((Entry("references", at, text), Cite(index, "output", pin=pin)))
     return found
 
 

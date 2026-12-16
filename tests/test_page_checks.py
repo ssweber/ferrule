@@ -20,6 +20,7 @@ from pathlib import Path
 import page_checks
 import probes
 import pytest
+from page_drawings import TWO_SHEETS
 from test_build import build_text
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
@@ -361,6 +362,46 @@ def test_a_box_whose_reference_names_no_figure_is_reported(
     assert any("no figure draws a pin" in f for f in page_checks.figure_faults(built, patched))
 
 
+@pytest.fixture(scope="module")
+def two_sheets(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, Package]:
+    """Return the drawing whose block has a figure on each of its two sheets, and its package."""
+    built = build_text(tmp_path_factory.mktemp("two"), TWO_SHEETS, "panel.py")[1]
+    return built, package(built)
+
+
+def test_a_box_whose_reference_leaves_out_a_figure_of_its_pins_is_reported(
+    two_sheets: tuple[BuiltProject, Package],
+) -> None:
+    built, found = two_sheets
+    assert page_checks.figure_faults(built, found) == []
+    (entry,) = (
+        e for e in found.page("2").placed.entries if e.layer == "references" and e.mark == "figure"
+    )
+    first = page_checks.cites(entry.text)[0]
+
+    def change(page: Page) -> Page:
+        return patched_entry(page, lambda e: e.mark == "figure", first)
+
+    faults = page_checks.figure_faults(built, patched_page(found, "2", change))
+    assert any("and the figures on pages 2, 3 draw its pins" in f for f in faults)
+
+
+def test_a_rest_note_that_leaves_out_a_figure_is_reported(
+    two_sheets: tuple[BuiltProject, Package],
+) -> None:
+    built, found = two_sheets
+
+    def change(page: Page) -> Page:
+        def short(place: FigurePlace) -> FigurePlace:
+            assert place.note is not None
+            return replace(place, note=replace(place.note, text="rest: W..C"))
+
+        return patched_figure(page, "K1", short)
+
+    faults = page_checks.figure_faults(built, patched_page(found, "2", change))
+    assert any("notes 'rest: W..C', not 'rest: W..C (3-" in f for f in faults)
+
+
 @pytest.mark.parametrize("text", ["(2-99)", ""], ids=["another", "none"])
 def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
     tumbler: tuple[BuiltProject, Package], text: str
@@ -372,6 +413,35 @@ def test_a_rail_of_a_supply_output_that_names_another_place_or_none_is_reported(
 
     patched = patched_page(found, "4", change)
     assert any("PWS1 / 24vdc" in f for f in page_checks.figure_faults(built, patched))
+
+
+@pytest.fixture(scope="module")
+def two_supplies(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, Package]:
+    """Return Tumbler with a second figure of PWS1 on sheet 6, and its package."""
+    text = TUMBLER.read_text(encoding="utf-8")
+    shown = text.replace('with Sheet("Control"):', 'with Sheet("Control", show=[PWS1]):')
+    assert shown != text
+    built = build_text(tmp_path_factory.mktemp("supplies"), shown, "panel.py")[1]
+    return built, package(built)
+
+
+@pytest.mark.parametrize("pick", ["first", "last", "both reversed"])
+def test_a_rail_whose_reference_leaves_out_or_reorders_a_figure_is_reported(
+    two_supplies: tuple[BuiltProject, Package], pick: str
+) -> None:
+    built, found = two_supplies
+    assert page_checks.figure_faults(built, found) == []
+    pick_rail = references_of_kind(found.page("4"), {"rail"})
+    (entry, *_) = (e for e in found.page("4").placed.entries if pick_rail(e))
+    words = page_checks.cites(entry.text)
+    assert [word[1] for word in words] == ["2", "6"]
+    text = {"first": words[0], "last": words[1], "both reversed": f"{words[1]} {words[0]}"}[pick]
+
+    def change(page: Page) -> Page:
+        return patched_entry(page, references_of_kind(page, {"rail"}), text)
+
+    faults = page_checks.figure_faults(built, patched_page(found, "4", change))
+    assert any(f"reads {text}, not {entry.text}" in fault for fault in faults), faults
 
 
 def test_a_rail_that_stands_for_no_supply_output_and_prints_a_reference_is_reported(

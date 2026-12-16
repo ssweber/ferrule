@@ -147,8 +147,20 @@ def references_of(
                 key = (glyph.device, glyph.part or "")
                 lines: Lines = []
                 for entry in found:
-                    among = ports(grid, glyph) if entry.mark == "figure" else candidates(key, moves)
-                    lines.append((entry.mark, named(entry.text, among, places, style)))
+                    if entry.mark == "figure":
+                        # A reference to a figure lists every figure that draws a pin of the part.
+                        among = ports(grid, glyph)
+                        words = cites(entry.text)
+                        names = tuple(
+                            sorted({n for word in words for n in named(word, among, places, style)})
+                        )
+                        if any(not named(word, among, places, style) for word in words):
+                            names = ()
+                        lines.append((entry.mark, names))
+                        continue
+                    lines.append(
+                        (entry.mark, named(entry.text, candidates(key, moves), places, style))
+                    )
                 under.setdefault((page.label, f"{key[0]}.{key[1]}"), []).append(lines)
                 continue
             own = end(grid, index)
@@ -227,14 +239,17 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
     return found
 
 
-def _first_rows(built: BuiltProject, pages: Package, style: Style) -> dict[tuple[str, str], str]:
-    """Return the reference to the first place where a row draws each pin of a block.
+def _first_rows(
+    built: BuiltProject, pages: Package, style: Style
+) -> dict[tuple[str, str], dict[str, str]]:
+    """Return the reference to the first place on each page where a row draws each pin of a block.
 
-    The places run in the order of the pages, and on a page from the top
-    track down and then from left to right.
+    Each pin maps the label of each page whose rows draw it to the first
+    place there, with the pages in the order of the package. On a page,
+    the places run from the top track down and then from left to right.
     """
     ids = figures.pin_ids(built)
-    first: dict[tuple[str, str], str] = {}
+    first: dict[tuple[str, str], dict[str, str]] = {}
     for page in pages.pages:
         put = page.placed
         glyphs = sorted(
@@ -245,10 +260,18 @@ def _first_rows(built: BuiltProject, pages: Package, style: Style) -> dict[tuple
                 continue
             box = put.glyphs[index].box
             for track, column in cells_of(glyph):
-                spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
+                # A box that spans several cells names each pin at its own line: its track
+                # on a level page, its column on an upright one.
+                mx, my = put.middle(track, column)
+                spot = (
+                    xref.Spot(page.label, mx, box.y + box.h / 2)
+                    if put.upright
+                    else xref.Spot(page.label, box.x + box.w / 2, my)
+                )
                 for port in put.grid.cells[track, column].ports:
                     if port.pin in ids:
-                        first.setdefault(ids[port.pin], xref.cite(spot, style))
+                        on = first.setdefault(ids[port.pin], {})
+                        on.setdefault(page.label, xref.cite(spot, style))
     return first
 
 
@@ -294,18 +317,25 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     """Return what is wrong with the figures of *pages* and with the references to them.
 
     - Each terminal whose pin a row draws prints the reference to the
-      first place where a row draws the pin. A terminal whose pin no row
+      first place on the figure's own page where a row draws the pin, or
+      else to the first place in the package (decisions #206). A terminal whose pin no row
       draws prints no zone, or "(not drawn)" when a row that the cut sets
       aside names the pin. The second line runs beside a terminal when a
       row of its own page draws the pin (decisions #158).
     - Each jumper has a dot on the stub of each pin that it joins, and
       each such pin is on the jumper's point. A fitted link of the device
       joins each pair of them. The link touches no other stub.
-    - The reference under each part of a block names a terminal of one of
-      its pins on a figure.
+    - The reference under each part of a block lists every figure that
+      draws one of its pins, once each and in the order of the pages, and
+      each reference in it names a terminal of one of those pins
+      (decisions #206).
+    - The note under a figure that does not draw every terminal names each
+      run of the others, with the reference to the run's first terminal on
+      every figure that draws it.
     - The name of a rail that stands for a supply output of a block, such
       as "PWS1 / 24vdc" or "PS1 - / 2", prints the reference to that
-      output's terminal. No other rail prints a reference.
+      output's terminal on each figure that draws it, once each and in
+      the order of the pages. No other rail prints a reference.
     - The body, each terminal, each stub and each jumper of a figure stand
       a whole number of grid units right of and below the corner of the
       room of the rows (decisions #178).
@@ -317,15 +347,18 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     in_rows = _named_by_rows(built, style)
     rows = Frame(style).rows
     unit = style.pitch.unit
-    # Where a figure draws each pin of a block, as references.
+    # Where a figure draws each pin of a block, as references, and the pages whose figures
+    # draw each pin, in the order of the pages.
     terminal_cites: dict[str, set[str]] = {}
+    order = [page.label for page in pages.pages]
+    on: dict[str, dict[str, str]] = {}
     for page in pages.pages:
         for figure in page.figures:
             for terminal in figure.terminals:
-                spot = figures.spot(page.label, terminal)
-                terminal_cites.setdefault(f"{figure.device}:{terminal.pin}", set()).add(
-                    xref.cite(spot, style)
-                )
+                pin = f"{figure.device}:{terminal.pin}"
+                cited = xref.cite(figures.spot(page.label, terminal), style)
+                terminal_cites.setdefault(pin, set()).add(cited)
+                on.setdefault(pin, {})[page.label] = cited
     for page in pages.pages:
         here = {
             ids[pin]
@@ -351,8 +384,12 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                         )
                 elif zone is None:
                     found.append(f"{terminal.pin} of {what} prints no zone, and a row draws it")
-                elif zone.text != first[key]:
-                    found.append(f"{terminal.pin} of {what} reads {zone.text}, not {first[key]}")
+                else:
+                    # A row on the figure's own page first, else the first row of the package.
+                    places = first[key]
+                    want = places.get(page.label, next(iter(places.values())))
+                    if zone.text != want:
+                        found.append(f"{terminal.pin} of {what} reads {zone.text}, not {want}")
             places = [
                 (figure.box.x, figure.box.y),
                 (figure.box.x + figure.box.w, figure.box.y + figure.box.h),
@@ -370,6 +407,9 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 found.append(f"{what} is not drawn")
                 continue
             found += _jumper_faults(built, what, figure.device, shapes.pins, shapes.jumpers)
+            wanted = _note(list(blocks[figure.device].points), figure, on, order)
+            if shapes.note != wanted:
+                found.append(f"{what} notes {shapes.note!r}, not {wanted!r}")
         put = page.placed
         grid = put.grid
         printed = references(page)
@@ -381,31 +421,83 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 for entry in entries:
                     if entry.mark != "figure":
                         continue
-                    targets = set().union(
-                        *(terminal_cites.get(pin, set()) for pin in ports(grid, glyph))
-                    )
-                    if entry.text not in (targets or {xref.NOT_DRAWN}):
+                    pins = ports(grid, glyph)
+                    targets = set().union(*(terminal_cites.get(pin, set()) for pin in pins))
+                    words = cites(entry.text)
+                    if any(word not in (targets or {xref.NOT_DRAWN}) for word in words):
                         found.append(
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             "where no figure draws a pin of it"
                         )
+                    # One reference lists every figure that draws a pin of the part, once each,
+                    # in the order of the pages (decisions #206).
+                    pages_of = [
+                        label for label in order if any(label in on.get(pin, {}) for pin in pins)
+                    ]
+                    if targets and [_page(word) for word in words] != pages_of:
+                        found.append(
+                            f"{glyph.text} on page {page.label} reads {entry.text}, "
+                            f"and the figures on pages {', '.join(pages_of)} draw its pins"
+                        )
             elif glyph.kind == "rail":
-                outputs = _outputs(built, grid, glyph, terminal_cites)
+                pins = [pin for pin in _outputs(built, grid, glyph) if pin in on]
+                outputs = {cited for pin in pins for cited in on[pin].values()}
+                # The reference lists the output's terminal on each figure that draws it, once
+                # each, in the order of the pages (decisions #206).
+                wanted = [[on[pin][label] for label in order if label in on[pin]] for pin in pins]
                 for entry in entries:
-                    if entry.text not in outputs:
+                    words = cites(entry.text)
+                    if not words or any(word not in outputs for word in words):
                         found.append(
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             "which names no terminal of its supply output"
+                        )
+                    elif words not in wanted:
+                        found.append(
+                            f"{glyph.text} on page {page.label} reads {entry.text}, "
+                            f"not {' or '.join(' '.join(each) for each in wanted)}"
                         )
                 if outputs and not entries:
                     found.append(f"{glyph.text} on page {page.label} names no zone of its output")
     return found
 
 
-def _outputs(
-    built: BuiltProject, grid: Grid, glyph: Glyph, terminal_cites: dict[str, set[str]]
-) -> set[str]:
-    """Return the references to the terminals of the supply output that the rail *glyph* stands for.
+def _note(
+    module: list[str], figure: figures.FigurePlace, on: dict[str, dict[str, str]], order: list[str]
+) -> str | None:
+    """Return the note that *figure* must print, or None for a figure of every terminal.
+
+    The note names each run of the terminals in *module*, the terminals of
+    the device in the order of the module, that the figure does not draw.
+    Each run reads its first and its last terminal, then the reference to
+    its first terminal on every figure that draws it, in the order of the
+    pages, such as "rest: V1..Y6 (4-A-13) (6-A-13)" (decisions #206).
+    *on* holds the reference to each pin on each page whose figure draws
+    it, by the pin's id and the page.
+    """
+    drawn = {terminal.pin for terminal in figure.terminals}
+    runs: list[list[str]] = [[]]
+    for pin in module:
+        if pin in drawn:
+            runs.append([])
+        else:
+            runs[-1].append(pin)
+    said: list[str] = []
+    for run in (run for run in runs if run):
+        first, last = run[0], run[-1]
+        where = on.get(f"{figure.device}:{first}", {})
+        zones = " ".join(where[label] for label in order if label in where) or xref.NOT_DRAWN
+        said.append(f"{first} {zones}" if first == last else f"{first}..{last} {zones}")
+    return "rest: " + ", ".join(said) if said else None
+
+
+def _page(cited: str) -> str:
+    """Return the page that the reference *cited* names, such as "4.1" for "(4.1-B-7)"."""
+    return cited.strip("()").split("-")[0]
+
+
+def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[str]:
+    """Return the id of each pin of a supply output that the rail *glyph* stands for, such as "PWS1:+".
 
     The rail stands for the output that its name names (design.md §5,
     "Rails"). The name of a rail from a part of a block starts with the
@@ -423,7 +515,7 @@ def _outputs(
     tag, _, pin = glyph.text.partition(" / ")[0].partition(" ")
     device = figures.blocks(built).get(tag)
     if device is None:
-        return set()
+        return []
     sources = [pin for part in device.parts if part.role == "Source" for pin in part.pins]
     if pin:
         outputs = [pin] if pin in sources else []
@@ -435,7 +527,7 @@ def _outputs(
             if port.point is not None
         }
         outputs = [each for each in sources if device.points.get(each) in points]
-    return {cite for each in outputs for cite in terminal_cites.get(f"{tag}:{each}", set())}
+    return [f"{tag}:{each}" for each in outputs]
 
 
 def _jumper_faults(
