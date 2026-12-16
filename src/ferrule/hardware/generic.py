@@ -3,7 +3,21 @@
 A type lives here when many makers build the device that it describes.
 `RelayModule` has the pins of the RS4N-DE. Its part class `RS4N_DE` is in
 `automationdirect`.
+
+The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` carry the
+standard markings of EN 50005 (decisions #213). The first digit is the
+contact's position on the device, counted from 1. The second digit is its
+function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
+contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2. A
+drawing whose parts print other labels declares a stand-in class, a
+subclass that restates the parts with those labels.
 """
+
+# The table "Terminal Markings According to IEC/EN 60947" in AutomationDirect's
+# WEG CWB catalog, page tMRC-193, shows the rule. It marks the coil A1-A2, the
+# built-in NO contact 13-14 and the built-in NC contact 21-22, and the four NC
+# contacts of the BFB-04 block 51-52 to 81-82.
+# https://cdn.automationdirect.com/static/specs/wegcwbseriescontactors.pdf
 
 from __future__ import annotations
 
@@ -314,12 +328,15 @@ class MechInterlock(Device):
 
 @dataclass(kw_only=True)
 class ControlRelay(Device):
-    """A relay with one NO contact (R4). The PDF shows the coil and the contact."""
+    """A relay with a coil on A1-A2 and one NO contact on 13-14.
+
+    The labels are the standard markings of EN 50005 (decisions #213).
+    """
 
     moves = {"coil": ("contact",)}
     takes = _load_keywords("coil")
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
-    contact = Contact(no=("1", "2"), default=True)
+    contact = Contact(no=("13", "14"), default=True)
 
 
 @dataclass(kw_only=True)
@@ -396,9 +413,9 @@ class Motor(Device):
 
 @dataclass(kw_only=True)
 class LimitSwitch(Device):
-    """A limit switch with one NO contact (LS1 to LS3)."""
+    """A limit switch with one NO contact on 13-14, the standard marking of EN 50005."""
 
-    contact = Contact(no=("1", "2"), symbol="limit_switch")
+    contact = Contact(no=("13", "14"), symbol="limit_switch")
 
 
 @dataclass(kw_only=True)
@@ -416,9 +433,12 @@ class Prox3W(Device):
 
 @dataclass(kw_only=True)
 class TempSwitch(Device):
-    """A high-limit temperature switch, closed when cool (TS1, TS2)."""
+    """A high-limit temperature switch, closed when cool.
 
-    contact = Contact(nc=("1", "2"), symbol="temp_switch")
+    Its NC contact is on 11-12, the standard marking of EN 50005.
+    """
+
+    contact = Contact(nc=("11", "12"), symbol="temp_switch")
 
 
 @dataclass(kw_only=True)
@@ -431,29 +451,27 @@ class GasValve(Device):
 
 @dataclass(kw_only=True)
 class Thermocouple(Device):
-    """A thermocouple (TH1). The PDF draws a sensor with pins 1 to 4 and wires 1 and 2.
-
-    A thermocouple has two leads, so the type lists only 1 and 2.
-    """
+    """A thermocouple, with its two legs named + and - by their polarity."""
 
     type: str | None = None
 
-    junction = Source("1", "2", symbol="thermocouple")
+    junction = Source("+", "-", symbol="thermocouple")
 
 
 @dataclass(kw_only=True)
 class HMI(Device):
-    """An operator panel (HMI1): 24 V on 1, 0 V on 2, earth on 3.
+    """An operator panel: DC power on + and -, functional earth on FG, and an Ethernet port.
 
-    The PDF doesn't draw the Ethernet port, so its pin label is unconfirmed.
-    The type states no faces, so the figure draws every terminal down one
-    face.
+    No standard marks an HMI's terminals, and each maker prints its own
+    labels. So every label here is unconfirmed, and a part class restates
+    the parts with the labels from its sheet. The type states no faces, so
+    the figure draws every terminal down one face.
     """
 
     drawn_as = "block"
     takes = _load_keywords("power")
-    power = Load("1", Return("2"), symbol="hmi", default=True)
-    earth = Earth("3")
+    power = Load("+", Return("-"), symbol="hmi", default=True, confirmed=False)
+    earth = Earth("FG", confirmed=False)
     ethernet = Port("ETH", confirmed=False)
 
 
