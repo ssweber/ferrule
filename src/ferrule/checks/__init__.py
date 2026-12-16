@@ -4,6 +4,9 @@
 one line. A check reads the Model only, so a test can run one alone:
 
     findings = two_sources(resolve(project, collect(project), lock))
+
+The exception is `data_file`, which reads the data files of ferrule.data
+and returns the same findings for every model.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from collections.abc import Callable
 from ferrule.checks.capacity import capacity
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
+from ferrule.checks.data import data_file
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
@@ -74,6 +78,7 @@ from ferrule.resolve import Model
 Check = Callable[[Model], list[Finding]]
 
 CHECKS: tuple[Check, ...] = (
+    data_file,
     sheet_clash,
     fitted_location,
     device_rules,

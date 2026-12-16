@@ -28,7 +28,15 @@ def volts_mismatch(model: Model) -> list[Finding]:
     the class. When the declaration writes a voltage keyword that does not
     parse, the class's voltage is not read, because that keyword has a
     finding of its own.
+
+    When the build can't read the tolerances from the data files, it skips
+    the check. A type that takes its tolerance from them then has none, so
+    the check would report a part whose tolerance holds the voltage across
+    it. The `data-file` error reports the problem.
     """
+    supply = tolerance("ac-supply")
+    if supply is None:
+        return []
     found = []
     names = class_names(model)
     for load in voltages(model).loads:
@@ -57,8 +65,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
             if band is not None:
                 built += f" {band} ({volts_range(*widened(own, band))})"
                 if volts.ac:
-                    swung = Tolerance(*tolerance("ac-supply"))
-                    across += f" {swung} ({volts_range(*swing(volts))})"
+                    across += f" {Tolerance(*supply)} ({volts_range(*swing(volts))})"
             if part_class is None:
                 label = f"{text} is built for {built} but is wired across {across} from {sources}"
                 hint = ", or ".join(fixes(text, written_as, own, volts, band))
@@ -196,9 +203,11 @@ def swing(volts: Voltage) -> tuple[float, float]:
 
     An AC voltage comes from an incoming line or a transformer that the line
     feeds, so it swings by the "ac-supply" tolerance. A DC supply regulates
-    its output, so a DC voltage stays at its nominal value.
+    its output, so a DC voltage stays at its nominal value. When the build
+    can't read the "ac-supply" tolerance, an AC voltage stays at its nominal
+    value too. The `data-file` error reports the problem.
     """
-    minus, plus = tolerance("ac-supply") if volts.ac else (0.0, 0.0)
+    minus, plus = (tolerance("ac-supply") if volts.ac else None) or (0.0, 0.0)
     return volts.low * (1 - minus), volts.high * (1 + plus)
 
 

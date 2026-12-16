@@ -1,18 +1,55 @@
-"""The data files in ferrule.data: every row names its source."""
+"""The data files in ferrule.data: every row names its source, and a broken file is a finding."""
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import tomllib
+from collections.abc import Iterator, Mapping
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
+import test_motors
+import test_protection
 
-from ferrule.data import data_files, problems, tolerance
+import ferrule
+import ferrule.data
+from ferrule import fonts, symbols
+from ferrule.built import BuiltProject
+from ferrule.checks.data import EFFECTS
+from ferrule.data import (
+    RULES,
+    TABLES,
+    awg_sizes,
+    data_files,
+    data_problems,
+    listed_size,
+    overload_max,
+    problems,
+    protection_max,
+    rows,
+    standard_ratings,
+    tolerance,
+    unread,
+)
+from ferrule.findings import Finding, count
+from ferrule.grid.page import draw, package
+from ferrule.quantities import Unusable
+from ferrule.style import STYLE
+from ferrule.svg import svg
+
+PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
+
+
+def shipped(name: str) -> str:
+    # Read through importlib.resources, as an installed wheel would be.
+    return files("ferrule.data").joinpath(f"{name}.toml").read_text(encoding="utf-8")
 
 
 def parsed(name: str) -> dict:
-    # Read through importlib.resources, as an installed wheel would be.
-    return tomllib.loads(files("ferrule.data").joinpath(f"{name}.toml").read_text(encoding="utf-8"))
+    return tomllib.loads(shipped(name))
 
 
 def test_the_data_files_are_found() -> None:
@@ -44,6 +81,12 @@ columns = ["awg", "amps", "source"]
 rows = [["18", 7, "sheet"]]
 """
 
+RATINGS = """
+[standard_ratings]
+columns = ["amps", "fuse_only", "source"]
+rows = [[10, false, "sheet"]]
+"""
+
 URL = 'url = "https://example.com/sheet.pdf"'
 
 # (what the file says, the problem that the check reports)
@@ -71,6 +114,15 @@ BROKEN = [
     (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["18 AWG", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
     (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["5/0", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
     (SOURCE + '[sizes]\ncolumns = ["awg", "source"]\nrows = [["014", "sheet"]]\n', 'row 1 of sizes: write awg as text, such as "18" or "1/0"'),
+    (SOURCE + RATINGS.replace("10,", '"10",'), "row 1 of standard_ratings: write amps as a number, such as 10"),
+    (SOURCE + RATINGS.replace("10,", "true,"), "row 1 of standard_ratings: write amps as a number, such as 10"),
+    (SOURCE + RATINGS.replace("10,", "nan,"), "row 1 of standard_ratings: write amps as a number, such as 10"),
+    (SOURCE + RATINGS.replace("10,", "inf,"), "row 1 of standard_ratings: write amps as a number, such as 10"),
+    (SOURCE + RATINGS.replace("false", '"false"'), "row 1 of standard_ratings: write fuse_only as true or false"),
+    (SOURCE + TABLE.replace("[sizes]", "[minimum_size]"), "table minimum_size has no circuit, run, section column"),
+    (SOURCE + '[minimum_size]\ncolumns = ["circuit", "run", "awg", "section", "source"]\nrows = [["control", "enclosure", "18", 12.6, "sheet"]]\n', "row 1 of minimum_size: write section as text in quotes, not empty"),
+    (SOURCE + '[widths]\ncolumns = ["char", "regular", "bold", "source"]\nrows = [[[" "], 278, 278, "sheet"]]\n', "row 1 of widths: write char as text in quotes, not empty"),
+    (SOURCE + '[stems]\ncolumns = ["font", "stem", "em", "source"]\nrows = [["bold", 295, 0, "sheet"]]\n', "row 1 of stems: write em as a number above 0"),
 ]  # fmt: skip
 
 
@@ -89,12 +141,12 @@ rows = [["motor", 0.1, 0.1, "sheet"]]
 # (what the tolerances table says, the problem that the check reports)
 BROKEN_TOLERANCES = [
     (TOLERANCES.replace('"kind", ', ""), "table tolerances has no kind column"),
-    (TOLERANCES.replace('"motor"', '""'), "row 1 of tolerances needs a kind"),
-    (TOLERANCES.replace("0.1, 0.1", "-0.1, 0.1"), "write minus of motor as a number from 0 to 1"),
-    (TOLERANCES.replace("0.1, 0.1", "0.1, 1.5"), "write plus of motor as a number from 0 to 1"),
-    (TOLERANCES.replace("0.1, 0.1", '"0.1", 0.1'), "write minus of motor as a number from 0 to 1"),
-    (TOLERANCES.replace("0.1, 0.1", "true, 0.1"), "write minus of motor as a number from 0 to 1"),
-    (TOLERANCES.replace("0.1, 0.1", "nan, 0.1"), "write minus of motor as a number from 0 to 1"),
+    (TOLERANCES.replace('"motor"', '""'), "row 1 of tolerances: write kind as text in quotes, not empty"),
+    (TOLERANCES.replace("0.1, 0.1", "-0.1, 0.1"), "row 1 of tolerances: write minus as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "0.1, 1.5"), "row 1 of tolerances: write plus as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", '"0.1", 0.1'), "row 1 of tolerances: write minus as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "true, 0.1"), "row 1 of tolerances: write minus as a number from 0 to 1"),
+    (TOLERANCES.replace("0.1, 0.1", "nan, 0.1"), "row 1 of tolerances: write minus as a number from 0 to 1"),
     (TOLERANCES.replace('"sheet"]]', '"sheet"], ["motor", 0.2, 0.2, "sheet"]]'), "row 2 of tolerances repeats motor"),
 ]  # fmt: skip
 
@@ -129,3 +181,368 @@ def test_a_source_that_is_not_a_table_is_reported() -> None:
 def test_a_book_with_its_edition_follows_the_rules() -> None:
     book = SOURCE.replace(URL, 'book = true\nedition = "2024"')
     assert problems(tomllib.loads(book + TABLE)) == []
+
+
+def test_the_shipped_files_have_no_problem() -> None:
+    assert data_problems() == ()
+
+
+# ── A broken data file ──────────────────────────────────────────────────
+
+
+def clear() -> None:
+    """Empty the caches that hold what the data files give.
+
+    These are the readers of ferrule.data, the font tables of fonts, and
+    the symbols, whose boxes hold the width of their texts.
+    """
+    for module in (ferrule.data, fonts, symbols):
+        for value in vars(module).values():
+            if hasattr(value, "cache_clear"):
+                value.cache_clear()
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Point ferrule.data at a copy of the shipped files, and return the copy's folder."""
+    copy = tmp_path / "data"
+    copy.mkdir()
+    for name in data_files():
+        (copy / f"{name}.toml").write_text(shipped(name), encoding="utf-8")
+    monkeypatch.setattr(ferrule.data, "FOLDER", copy)
+    clear()
+    yield copy
+    monkeypatch.undo()
+    clear()
+
+
+def edit(folder: Path, name: str, old: str, new: str) -> None:
+    """Replace *old* with *new* once in the copy of data file *name*."""
+    path = folder / f"{name}.toml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def header(folder: Path, name: str, table: str) -> int:
+    """Return the line of the header of *table* in the copy of data file *name*."""
+    lines = (folder / f"{name}.toml").read_text(encoding="utf-8").splitlines()
+    return lines.index(f"[{table}]") + 1
+
+
+def data_errors(built: BuiltProject) -> list[Finding]:
+    return [f for f in built.findings if f.code == "data-file"]
+
+
+def drop(folder: Path, name: str, need: Mapping[str, str]) -> None:
+    """Remove the row that starts with the cells of *need* from the copy of data file *name*."""
+    path = folder / f"{name}.toml"
+    start = "[" + ", ".join(f'"{value}"' for value in need.values()) + ","
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [line for line in lines if not line.strip().startswith(start)]
+    assert len(kept) == len(lines) - 1
+    path.write_text("".join(kept), encoding="utf-8")
+
+
+def codes(built: BuiltProject) -> set[str]:
+    return {f.code for f in built.findings}
+
+
+def test_a_broken_table_is_a_data_file_error_at_its_header(folder: Path) -> None:
+    edit(folder, "nec", '["18", "copper", 7,', '["18", "copper", "7",')
+    built = ferrule.build(ferrule.record(PUMP))
+    (error,) = data_errors(built)
+    assert (error.level, error.where.file, error.where.line) == (
+        "error",
+        str(folder / "nec.toml"),
+        header(folder, "nec", "conductor_protection"),
+    )
+    assert error.message == (
+        "Row 1 of conductor_protection: write amps as a number, such as 10. Until you correct "
+        "nec.toml, the build ignores this table. The wire-gauge check compares no gauge with "
+        "its protection. The build sizes no wire for a fuse or a breaker."
+    )
+    assert error.hint == (
+        "correct nec.toml, or install ferrule again to restore the file that it ships with"
+    )
+    assert error.frames[0].lines == ("[conductor_protection]",)
+    # The table reads as missing. The other tables of the file still read.
+    assert protection_max("18") is None
+    assert unread("nec", "conductor_protection") == (
+        "the build can't read the table conductor_protection of nec.toml"
+    )
+    assert standard_ratings() != ()
+
+
+def build_all(tmp_path: Path) -> list[BuiltProject]:
+    """Build the pump, a motor starter, and a fuse whose points the lock sets gauges on."""
+    (tmp_path / "motor").mkdir()
+    (tmp_path / "fuse").mkdir()
+    gauges = '[gauges]\n"SV2:1" = "18 AWG"\n"SV1:1" = "22 AWG"\n'
+    return [
+        ferrule.build(ferrule.record(PUMP)),
+        test_motors.build(tmp_path / "motor", STARTER),
+        test_protection.build(tmp_path / "fuse", test_protection.devices("amps=10"), lock=gauges),
+    ]
+
+
+# A 5 hp, 460 V motor on 480 V, whose overload can't be set below 118 % of its current.
+STARTER = test_motors.starter(
+    'hp=5, fla=7.6, volts="460vac"', overload="amps=(9, 12)", contactor="hp=5"
+)
+
+READ = [(name, table) for name, tables in TABLES.items() for table in tables]
+
+# The finding that each check gives on `build_all()`, by the table that it needs.
+SKIPPED = {
+    "conductor_protection": "wire-gauge",
+    "overload_max": "overload-range",
+    "minimum_size": "thin-gauge",
+}
+
+# The notes that a check gives when it can't check a value. A broken table may add one.
+NOTES = {"gauge-unchecked", "contactor-unchecked", "overload-unchecked"}
+
+
+@pytest.fixture(scope="module")
+def clean(tmp_path_factory: pytest.TempPathFactory) -> list[set[str]]:
+    """Return the codes of the findings of `build_all()` on the shipped files."""
+    return [codes(built) for built in build_all(tmp_path_factory.mktemp("clean"))]
+
+
+@pytest.mark.parametrize(("name", "table"), READ, ids=[f"{n}-{t}" for n, t in READ])
+def test_each_table_that_ferrule_reads_is_ignored_when_it_is_broken(
+    clean: list[set[str]], folder: Path, tmp_path: Path, name: str, table: str
+) -> None:
+    # Each table starts with its header and then its columns, and the last column is source.
+    line = header(folder, name, table)
+    more = count(len(rows(name, table)) - 1, "more problem")
+    edit(folder, name, f'[{table}]\ncolumns = ["', f'[{table}]\ncolumns = ["x", "')
+    clear()
+    builds = build_all(tmp_path)
+    for built, before in zip(builds, clean, strict=True):
+        # One finding for the table, though each of its rows has the problem.
+        (error,) = data_errors(built)
+        assert (Path(error.where.file).name, error.where.line) == (f"{name}.toml", line)
+        assert error.message.startswith(f"Row 1 of {table} has ")
+        assert f"columns. The table has {more}. Until you correct" in error.message
+        assert error.message.endswith(" ".join(EFFECTS[table]))
+        # The other checks skip what they can't check. They give no new error or warning.
+        assert codes(built) - before <= {"data-file", *NOTES}
+        assert SKIPPED.get(table) not in codes(built)
+    if table in SKIPPED:
+        assert any(SKIPPED[table] in before for before in clean)
+    if table in ("motor_current", "motor_columns"):
+        assert test_motors.motor(builds[1]).flc == Unusable(
+            f"the build can't read the table {table} of nec.toml"
+        )
+    assert rows(name, table) == ()
+    assert [(f, t) for f, t in READ if rows(f, t) == ()] == [(name, table)]
+
+
+def test_the_rules_say_what_the_build_does_without_each_table() -> None:
+    assert set(EFFECTS) == set(RULES)
+
+
+NEEDS = [(file, table, need) for table, rule in RULES.items() for need in rule.needs for file in rule.files]  # fmt: skip
+
+
+@pytest.mark.parametrize(("name", "table", "need"), NEEDS, ids=[str(n[2]) for n in NEEDS])
+def test_a_table_without_a_row_that_ferrule_looks_up_is_ignored(
+    folder: Path, name: str, table: str, need: Mapping[str, str]
+) -> None:
+    drop(folder, name, need)
+    cells = " and ".join(f"{column} {value}" for column, value in need.items())
+    assert [(Path(p.path).name, p.table, p.text) for p in data_problems()] == [
+        (f"{name}.toml", table, f"table {table} has no row with {cells}")
+    ]
+    assert rows(name, table) == ()
+
+
+def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
+    edit(folder, "nec", "[ampacity]\n", "[ampacity]\nthis is not toml\n")
+    (problem,) = data_problems()
+    assert (problem.table, problem.line) == ("", header(folder, "nec", "ampacity") + 1)
+    assert problem.text.startswith("the file is not TOML: ")
+    assert overload_max() == ()
+    built = ferrule.build(ferrule.record(PUMP))
+    message = data_errors(built)[0].message
+    assert "Until you correct nec.toml, the build ignores the whole file. " in message
+    # Each sentence once, and none that another one makes moot.
+    assert message.endswith(
+        " the build ignores the whole file. "
+        "The wire-gauge check compares no gauge with its protection. "
+        "The build gives no standard rating or wire size for a fuse or a breaker. "
+        "The build gives no full-load current from the NEC tables for a motor. "
+        "The contactor-hp check skips each rating that states a voltage. "
+        "The overload-range check skips the limit of NEC 430.32(A)(1)."
+    )
+
+
+def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
+    edit(folder, "nec", 'page = "', 'pages = "')
+    (problem,) = data_problems()
+    assert (problem.table, problem.line, problem.text) == (
+        "sources.nec-310-16",
+        header(folder, "nec", "sources.nec-310-16"),
+        "source nec-310-16 has no page",
+    )
+    assert problem.hides == ("ampacity", "ampacity_mi_mtw")
+    assert rows("nec", "ampacity") == ()
+    assert rows("nec", "ampacity_mi_mtw") == ()
+    assert rows("nec", "conductor_protection") != ()
+    built = ferrule.build(ferrule.record(PUMP))
+    assert data_errors(built)[0].message == (
+        "Source nec-310-16 has no page. Until you correct nec.toml, the build ignores each table "
+        f"that cites this source. {EFFECTS['ampacity'][0]}"
+    )
+
+
+def test_a_missing_file_and_a_missing_table_are_problems(folder: Path) -> None:
+    (folder / "nfpa79.toml").unlink()
+    edit(folder, "nec", "[overload_max]", "[overload_most]")
+    assert [(Path(p.path).name, p.table, p.text) for p in data_problems()] == [
+        ("nec.toml", "overload_max", "the file nec.toml has no table overload_max"),
+        ("nfpa79.toml", "", "the file nfpa79.toml is missing"),
+    ]
+    table, file = data_errors(ferrule.build(ferrule.record(PUMP)))
+    assert (table.message, table.hint) == (
+        f"The file nec.toml has no table overload_max. {EFFECTS['overload_max'][0]}",
+        "add the table overload_max to nec.toml, or install ferrule again to restore the file "
+        "that it ships with",
+    )
+    assert file.message.startswith("The file nfpa79.toml is missing. ")
+    assert file.hint == "install ferrule again to restore nfpa79.toml"
+
+
+def test_a_table_of_arrays_is_found_at_its_first_header(folder: Path) -> None:
+    edit(folder, "nec", "[overload_max]", "[[overload_max]]")
+    (problem,) = data_problems()
+    assert problem.line == header(folder, "nec", "[overload_max]")
+
+
+def test_a_gauge_in_the_lock_reads_when_no_ampacity_table_does(folder: Path) -> None:
+    edit(folder, "nec", 'page = "', 'pages = "')
+    edit(folder, "nfpa79", '["30", 75, 0.5, "nfpa79-p45"]', '["30", 75, 0.5, "nfpa"]')
+    assert awg_sizes() == ()
+    # The sizes that the ignored tables write still count, and no other size does.
+    assert listed_size("16") and listed_size("1/0") and listed_size("30")
+    assert not listed_size("17") and not listed_size("5/0")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        ("[ampacity]\n", "[ampacity]\nthis is not toml\n"),
+        ('[ampacity]\ncolumns = ["', '[ampacity]\ncolumns = ["x", "'),
+        ('["22", 60,', "[22, 60,"),
+    ],
+    ids=["not toml", "cells out of line", "a size as a number"],
+)
+def test_any_size_reads_when_the_sizes_of_an_ampacity_table_are_unsure(
+    folder: Path, broken: tuple[str, str]
+) -> None:
+    edit(folder, "nfpa79", *broken)
+    assert listed_size("22") and listed_size("17") and not listed_size("5/0")
+
+
+def test_a_broken_tolerances_table_never_stops_a_run(folder: Path, tmp_path: Path) -> None:
+    edit(folder, "tolerances", '["motor", 0.10', '["motor", 1.10')
+    assert (tolerance("motor"), tolerance("ac-supply"), tolerance("lamp")) == (None, None, None)
+    for built in build_all(tmp_path):
+        assert "volts-mismatch" not in codes(built)
+
+
+def extra_motor(folder: Path) -> None:
+    """Add extra.toml to the copy, with a tolerances table that lists motor only."""
+    text = shipped("tolerances").split("[tolerances]")[0]
+    text += '[tolerances]\ncolumns = ["kind", "minus", "plus", "source"]\n'
+    text += 'rows = [["motor", 0.1, 0.1, "doe-motor-tip-sheet-9"]]\n'
+    (folder / "extra.toml").write_text(text, encoding="utf-8")
+
+
+def test_a_tolerance_in_two_files_hides_every_tolerances_table(folder: Path) -> None:
+    extra_motor(folder)
+    (problem,) = data_problems()
+    assert (Path(problem.path).name, problem.text) == (
+        "extra.toml",
+        "tolerance motor is in extra.toml and tolerances.toml",
+    )
+    assert (tolerance("motor"), tolerance("ac-supply")) == (None, None)
+    (error,) = data_errors(ferrule.build(ferrule.record(PUMP)))
+    assert (error.message, error.hint) == (
+        "Tolerance motor is in extra.toml and tolerances.toml. Until you keep one, the build "
+        f"ignores every tolerances table. {EFFECTS['tolerances'][0]}",
+        "keep the tolerance in one file: remove its row from extra.toml",
+    )
+
+
+# Builds STARTER in a fresh process whose data files are in the folder that it is given, so
+# that `tolerance_of()` runs on them when `ferrule.hardware.generic` is first imported.
+CHILD = """
+import json, sys
+from pathlib import Path
+import ferrule.data
+ferrule.data.FOLDER = Path(sys.argv[1])
+import test_data, test_motors
+built = test_motors.build(Path(sys.argv[2]), test_data.STARTER)
+print(json.dumps(sorted({f.code for f in built.findings})))
+"""
+
+
+BREAKS = {
+    "clean": lambda folder: None,
+    "no motor row": lambda folder: drop(folder, "tolerances", {"kind": "motor"}),
+    "no ac-supply row": lambda folder: drop(folder, "tolerances", {"kind": "ac-supply"}),
+    "motor in two files": extra_motor,
+}
+
+
+@pytest.mark.parametrize("case", BREAKS)
+def test_a_type_takes_no_tolerance_from_a_broken_file_and_volts_mismatch_is_skipped(
+    folder: Path, tmp_path: Path, case: str
+) -> None:
+    BREAKS[case](folder)
+    (tmp_path / "panel").mkdir()
+    run = subprocess.run(
+        [sys.executable, "-c", CHILD, str(folder), str(tmp_path / "panel")],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    found = set(json.loads(run.stdout))
+    assert "volts-mismatch" not in found
+    assert ("data-file" in found) == (case != "clean")
+
+
+def plain_measures() -> tuple[float, float, float | None]:
+    """Return the width of "CR1", the height of its box, and the stem, in the size of a tag."""
+    box = fonts.text_box(0, 0, "CR1", "tag")
+    return fonts.text_width("CR1", "tag"), box.h, fonts.stem("tag")
+
+
+@pytest.mark.parametrize("table", ["widths", "extents", "stems"])
+def test_a_page_draws_when_the_build_can_read_one_font_table(folder: Path, table: str) -> None:
+    shipped_measures = plain_measures()
+    name = "stems" if table == "stems" else "helvetica"
+    edit(folder, name, f'[{table}]\ncolumns = ["', f'[{table}]\ncolumns = ["x", "')
+    clear()
+    built = ferrule.build(ferrule.record(PUMP))
+    assert len(data_errors(built)) == 1
+    size = STYLE.types["tag"].size
+    # Only the measure of the broken table is plain.
+    plain = {"widths": 3 * 0.65 * size, "extents": size, "stems": None}
+    measures = plain_measures()
+    for n, key in enumerate(("widths", "extents", "stems")):
+        if key == "stems" == table:
+            assert measures[n] is None
+        elif key == table:
+            assert measures[n] == pytest.approx(plain[key])
+        else:
+            assert measures[n] == shipped_measures[n]
+    pages = package(built)
+    assert pages.pages
+    assert all("<svg" in svg(draw(built, page)) for page in pages.pages)

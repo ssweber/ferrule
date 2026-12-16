@@ -157,13 +157,14 @@ def overload_range(model: Model) -> list[Finding]:
 
     When the motor states no FLA, the overload gets the note
     `overload-unchecked`. An overload that protects more than one motor is
-    not checked.
+    not checked. When the build can't read the 430.32(A)(1) row of all
+    other motors from `nec.toml`, it makes only the first check.
     """
     found: list[Finding] = []
     driven = motors(model)
     rows = overload_max()
-    others = next(percent for motor, percent, _ in rows if motor == OTHERS)
-    most = max(percent for _, percent, _ in rows)
+    others = next((percent for motor, percent, _ in rows if motor == OTHERS), None)
+    most = max((percent for _, percent, _ in rows), default=None)
     for rec in model.project.devices:
         stated = setting(rec)
         if stated is None or not isinstance(stated.quantity, AmpRange):
@@ -193,6 +194,8 @@ def overload_range(model: Model) -> list[Finding]:
             continue
         hp = motor.horsepower
         if hp is not None and (hp < 1 or math.isclose(hp, 1)):
+            continue
+        if others is None or most is None:
             continue
         low = span.low
         if low < fla * others / 100 or math.isclose(low, fla * others / 100):

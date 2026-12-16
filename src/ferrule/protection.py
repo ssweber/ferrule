@@ -52,19 +52,23 @@ FACTOR = 1.25
 """The protection of a circuit is rated at 1.25 times its continuous load or more (design §7)."""
 
 
-def thinnest() -> tuple[str, str, Source]:
+def thinnest() -> tuple[str, str, Source] | None:
     """Return the thinnest control wire in an enclosure, its section and its source, from NFPA 79 §12.6.
 
     The size is in AWG, such as "18". The build sizes no wire for
     protection below it, and a thinner gauge in the lock is a warning.
     Wiring of electronic I/O may be thinner (`thinnest_electronic()`), but
     the build can't tell an electronic I/O circuit from a control circuit.
+    Return None when the build can't read the row in `nfpa79.toml`.
     """
     return minimum_size("control", "enclosure")
 
 
-def thinnest_electronic() -> tuple[str, str, Source]:
-    """Return the thinnest wire of electronic I/O in an enclosure, its section and its source."""
+def thinnest_electronic() -> tuple[str, str, Source] | None:
+    """Return the thinnest wire of electronic I/O in an enclosure, its section and its source.
+
+    Return None when the build can't read the row in `nfpa79.toml`.
+    """
     return minimum_size("electronic", "enclosure")
 
 
@@ -170,7 +174,8 @@ def standard_rating(minimum: float, fuse: bool) -> float | None:
     """Return the smallest standard rating at or above *minimum*, from NEC Table 240.6(A).
 
     A breaker has no fuse-only rating, so *fuse* is False for a breaker.
-    Return None when *minimum* is above every rating in the table.
+    Return None when *minimum* is above every rating in the table, or when
+    the build can't read the table.
     """
     for amps, fuse_only, _ in standard_ratings():
         if (fuse or not fuse_only) and (amps > minimum or math.isclose(amps, minimum)):
@@ -190,12 +195,17 @@ def needed_gauge(amps: float) -> str | Unusable:
     """Return the thinnest copper wire, from 18 AWG up, that NEC 240.4(D) allows under *amps*.
 
     The size is in AWG, such as "16". NEC 240.4(D) covers 18 AWG to 10 AWG,
-    so a rating above its largest limit gives an `Unusable`.
+    so a rating above its largest limit gives an `Unusable`. So does a
+    problem in the data files that hides 240.4(D) or the thinnest wire of
+    NFPA 79 12.6.3 from the build.
     """
+    floor, sizes = thinnest(), covered_sizes()
+    if floor is None or not sizes:
+        return Unusable("the build can't read NEC 240.4(D) or NFPA 79 12.6.3 from the data files")
     largest = 0.0
-    for size in covered_sizes():
+    for size in sizes:
         row = protection_max(size)
-        if awg_order(size) > awg_order(thinnest()[0]) or row is None:
+        if awg_order(size) > awg_order(floor[0]) or row is None:
             continue
         if row[0] > amps or math.isclose(row[0], amps):
             return size
