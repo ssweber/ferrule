@@ -118,7 +118,7 @@ def built_project(model: Model) -> BuiltProject:
     gauges, _ = point_gauges(model)
     points = [
         BuiltPoint(
-            id=p.id,
+            id=str(p.id),
             name=p.name,
             origin=p.origin,
             pins=tuple(model.text(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
@@ -138,7 +138,7 @@ def built_project(model: Model) -> BuiltProject:
             device=load.rec.tag,
             part=load.part,
             points={
-                pin: model.points[model.point_of[node]].id if node in model.point_of else None
+                pin: str(model.points[model.point_of[node]].id) if node in model.point_of else None
                 for pin in load.pins
                 for node in (col.pin(load.rec, pin),)
             },
@@ -160,7 +160,7 @@ def built_project(model: Model) -> BuiltProject:
             sheet=drawing.number(asker.sheet),
             file=asker.where.file,
             line=asker.where.line,
-            point=model.points[w.point].id,
+            point=str(model.points[w.point].id),
             chain=None if w.chain is None else model.text(w.chain),
             drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
             id=wire_id,
@@ -173,7 +173,7 @@ def built_project(model: Model) -> BuiltProject:
     devices = []
     for rec in project.devices:
         on = {
-            name: model.points[model.point_of[node]].id if node in model.point_of else None
+            name: str(model.points[model.point_of[node]].id) if node in model.point_of else None
             for name in rec.pins
             for node in (col.pin(rec, name),)
         }
@@ -230,7 +230,10 @@ def built_project(model: Model) -> BuiltProject:
         numbering=project.numbering,
         points=points,
         wires=wires,
-        bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
+        bonds=[
+            BuiltBond(str(model.points[b.other].id), str(model.points[b.earth].id))
+            for b in model.bonds
+        ],
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
         devices=devices,
         rails=rails,
@@ -413,7 +416,7 @@ def _protection(model: Model, found: Protection) -> BuiltProtection:
         if amps is None or found.rating is None
         else f"{found.rating.file}:{found.rating.line}",
         poles=found.poles,
-        points=tuple(p.id for p in model.points if p.index in found.points),
+        points=tuple(str(p.id) for p in model.points if p.index in found.points),
         minimum=minimum,
         fuse_rating=None if minimum is None else standard_rating(minimum, fuse=True),
         breaker_rating=None if minimum is None else standard_rating(minimum, fuse=False),

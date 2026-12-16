@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
+from ferrule.ids import TerminalId
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
@@ -48,15 +49,19 @@ class Pick:
     new: bool
 
     @property
+    def id(self) -> TerminalId:
+        return TerminalId(self.strip.tag, str(self.number))
+
+    @property
     def text(self) -> str:
-        return f"{self.strip.tag}:{self.number}"
+        return str(self.id)
 
 
 @dataclass(frozen=True, eq=False)
 class Full:
     """A terminal of a bank that rows name, and that has more wires than it accepts.
 
-    `terminal` is how the wire list prints it, such as `TB:3`. A marking can
+    `terminal` is its id, such as TB:3. A marking can
     repeat in a bank. `combs` has one count for each terminal with that
     marking: the number of combs on it. `room` is the number of wires that
     those terminals accept, after the combs.
@@ -64,7 +69,7 @@ class Full:
 
     strip: DeviceRec
     bank: BankRec
-    terminal: str
+    terminal: TerminalId
     wires: tuple[ModelWire, ...]
     combs: tuple[int, ...]
     room: int
@@ -224,7 +229,7 @@ def _banks(
     listed: list[BankRec],
     combs: list[tuple[str, str]],
     entries: dict[str, dict[str, str]],
-    spares: set[str],
+    spares: set[TerminalId],
 ) -> set[str]:
     """Pick a terminal for each wire on a bank of *rec*, and return the lock entries they match.
 
@@ -240,8 +245,8 @@ def _banks(
     That wire never moves to another terminal or bank. An old lock entry for
     it fills no terminal.
 
-    *spares* holds the terminals that `.unused()` marks, as the wire list
-    prints them. Only the rows that name such a terminal put wires on it.
+    *spares* holds the terminals that `.unused()` marks, by their ids.
+    Only the rows that name such a terminal put wires on it.
     """
     col, picks, lock = model.collected, model.picks, model.lock
     marks = [mark for bank in listed for mark in bank.marks]
@@ -265,8 +270,8 @@ def _banks(
     # Each wire on a bank, by its key, with the terminals that it may land on.
     lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
     joins: list[str] = []
-    # The wires on each terminal that a row names, by its bank and how the wire list prints it.
-    named: dict[tuple[int, str], list[ModelWire]] = {}
+    # The wires on each terminal that a row names, by its bank and its id.
+    named: dict[tuple[int, TerminalId], list[ModelWire]] = {}
     # The keys that the lock may still hold from before a row named the terminal.
     old: list[str] = []
     for wire in model.wires:
@@ -291,7 +296,7 @@ def _banks(
     # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
     picks.named += [key for key in dict.fromkeys(old) if key not in lands]
     for (bank, at), wires in named.items():
-        places = [n for n in spots[bank] if f"{rec.tag}:{marks[n]}" == at]
+        places = [n for n in spots[bank] if TerminalId(rec.tag, str(marks[n])) == at]
         have = sum(max(room[n], 0) for n in places)
         left = len(wires)
         for n in places:
@@ -302,7 +307,7 @@ def _banks(
             combs_on = tuple(combed[n] for n in places)
             picks.full.append(Full(rec, of_node[bank], at, tuple(wires), combs_on, int(have)))
     for place, mark in enumerate(marks):
-        if f"{rec.tag}:{mark}" in spares:
+        if TerminalId(rec.tag, str(mark)) in spares:
             room[place] = min(room[place], 0)
     locked = [item for bank in spots for item in entries[f"{model.text(bank)} "].items()]
     for key, text in locked:
@@ -314,7 +319,7 @@ def _banks(
             room[place] -= 1
             if wire is not None:
                 picks.banks[wire, bank] = Pick(rec, marks[place], key, new=False)
-        elif wire is not None and f"{rec.tag}:{text}" in spares:
+        elif wire is not None and TerminalId(rec.tag, text) in spares:
             picks.marked[key] = f"{rec.tag}:{text}"
         elif wire is not None:
             picks.wrong_banks.append(key)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
@@ -38,6 +39,7 @@ from ferrule.built import (
 )
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
+from ferrule.ids import NodeId, SupplyId, WireId
 from ferrule.parts import Terminal
 from ferrule.places import fits
 from ferrule.project import (
@@ -134,22 +136,23 @@ class Drawing:
             for item in sheet.show:
                 if not isinstance(item, ShownGroup):
                     self.first[id(item)] = self.numbers[id(sheet)]
-        self.wire_ids = wire_ids(model)
+        # The built project holds each wire's id as text (decisions #208).
+        self.wire_ids = [str(made) for made in wire_ids(model)]
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
         # the wire that joins that end. `named` maps a labelled supply output's node and
-        # its name to the wire between them. Each value is an index in `model.wires`.
+        # the id of its name to the wire between them. Each value is an index in `model.wires`.
         self.lands: dict[tuple[int, int], int] = {}
         self.joins: dict[tuple[int, int], int] = {}
-        self.named: dict[tuple[int, str], int] = {}
+        self.named: dict[tuple[int, NodeId], int] = {}
         for c, index in model.wire_of:
             if c.kind in ("row", "ret") and c.element is not None:
                 self.lands.setdefault((id(c.element), c.b), index)
             elif c.kind == "or" and c.joins is not None:
                 self.joins.setdefault((id(c.joins), c.a), index)
             elif c.kind == "supply":
-                self.named.setdefault((c.a, col.nodes[c.b].text), index)
+                self.named.setdefault((c.a, col.nodes[c.b].id), index)
         # The ids of the `Or`s around the item that `item()` reads, outermost first.
         self.ors: list[int] = []
 
@@ -293,7 +296,7 @@ class Drawing:
     def point_id(self, node: int) -> str | None:
         """Return the id of the point that *node* is on, or None when it is on none."""
         model = self.model
-        return model.points[model.point_of[node]].id if node in model.point_of else None
+        return str(model.points[model.point_of[node]].id) if node in model.point_of else None
 
     def lines(self, lines: Lines) -> BuiltLines:
         """Return the places that a row names in parentheses."""
@@ -318,11 +321,11 @@ class Drawing:
             nc=el.nc,
             labels=el.labels,
             screw=el.screw,
-            terminal=el.terminal,
+            terminal=None if el.terminal is None else str(el.terminal),
             pins=tuple(
                 tuple(
                     BuiltPinAt(
-                        el.terminal or self.model.text(node),
+                        self.model.text(node) if el.terminal is None else str(el.terminal),
                         self.point_id(node),
                         self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
                     )
@@ -375,7 +378,7 @@ class Drawing:
         if index is not None:
             return self.wire_ids[index]
         if label is not None:
-            index = self.named.get((node, label))
+            index = self.named.get((node, SupplyId(label)))
             if index is not None:
                 return self.wire_ids[index]
         return None
@@ -513,7 +516,7 @@ def askers(model: Model) -> list[Connection]:
     return [first.get(index, wire.connection) for index, wire in enumerate(model.wires)]
 
 
-def wire_ids(model: Model) -> list[str]:
+def wire_ids(model: Model) -> list[WireId]:
     """Return the id of each wire of *model*, in the order of `model.wires`.
 
     `BuiltWire.id` says how the id is made. A wire's own connection is the
@@ -532,17 +535,18 @@ def wire_ids(model: Model) -> list[str]:
         if forward != backward:
             directions[index].add(forward)
         places[index].append((c.where.file, c.where.line))
-    texts = []
+    ids = []
     for index, wire in enumerate(model.wires):
         drawn = wire.drawn
-        a, b = model.ends(wire) if drawn is None else (model.text(drawn.a), model.text(drawn.b))
+        a, b = model.end_ids(wire) if drawn is None else (model.id(drawn.a), model.id(drawn.b))
         if False in directions[index]:
             # Two connections ask for the wire in opposite directions.
             a, b = sorted((a, b))
-        texts.append(f"{a}>{b}")
+        ids.append(WireId(a, b))
+    # The wires whose ids print alike, so that no two ids print the same text.
     same: dict[str, list[int]] = defaultdict(list)
-    for index, text in enumerate(texts):
-        same[text].append(index)
+    for index, made in enumerate(ids):
+        same[str(made)].append(index)
 
     def order(index: int) -> tuple[bool, list[tuple[str, int]], int]:
         # The index decides only between two wires that agree on all the rest.
@@ -551,10 +555,9 @@ def wire_ids(model: Model) -> list[str]:
         asked = sorted(places[index]) or [(where.file, where.line)]
         return (wire.connection.kind == "jumper", asked, index)
 
-    ids = list(texts)
-    for text, indexes in same.items():
+    for indexes in same.values():
         for n, index in enumerate(sorted(indexes, key=order)[1:], start=2):
-            ids[index] = f"{text}#{n}"
+            ids[index] = replace(ids[index], nth=n)
     return ids
 
 

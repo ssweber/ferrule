@@ -6,6 +6,7 @@ from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
 from ferrule.declare import Spare
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.ids import TerminalId
 from ferrule.parts import Through
 from ferrule.project import Element, part_name
 from ferrule.resolve import Model
@@ -179,17 +180,17 @@ def spare_wired(model: Model) -> list[Finding]:
     return found
 
 
-def _names(el: Element) -> tuple[int, str | None, str | None]:
+def _names(el: Element) -> tuple[int, str | None, TerminalId | None]:
     """Return the strip and the terminal that the row element *el* names."""
     return (id(el.device), el.part, el.terminal)
 
 
-def _marked(model: Model) -> dict[int, dict[tuple[str, str | None], Spare]]:
+def _marked(model: Model) -> dict[int, dict[tuple[str, TerminalId | None], Spare]]:
     """Return the terminals that `.unused()` marks, for each strip by the id of its record."""
     return {id(strip._rec): strip._spares for strip in model.project.strips}
 
 
-def _is_marked(marked: dict[int, dict[tuple[str, str | None], Spare]], el: Element) -> bool:
+def _is_marked(marked: dict[int, dict[tuple[str, TerminalId | None], Spare]], el: Element) -> bool:
     """Say whether the row element *el* names a terminal that `.unused()` marks."""
     return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
 
@@ -231,7 +232,7 @@ def terminal_full(model: Model) -> list[Finding]:
 def _bank_full(full: Full) -> Finding:
     """Return the finding for a terminal of a bank that rows name, when it has too many wires."""
     tag = full.strip.tag
-    mark = full.terminal[len(tag) + 1 :]
+    mark = full.terminal.marking
     wires = len(full.wires)
     room = f"room for {count(full.room, 'wire')}" if full.room else "no room"
     if len(full.combs) == 1:

@@ -98,7 +98,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
-from ferrule.ids import pin_key
+from ferrule.ids import NodeId, TerminalId, pin_key
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.places import Ends, wire_places
@@ -238,7 +238,7 @@ class ModelPoint:
     """
 
     index: int
-    id: str
+    id: NodeId
     nodes: tuple[int, ...]
     sources: tuple[int, ...]
     rails: tuple[int, ...]
@@ -425,24 +425,39 @@ class Model:
         """Say whether *a* and *b* are Source pins that a device joins inside."""
         return a in self.joined and self.joined.get(b) == self.joined[a]
 
+    def id(self, node: int) -> NodeId:
+        """Return the id of *node*. A bare strip has the id of the terminal that the build picked."""
+        bare = self.picks.bare.get(node)
+        return bare.id if bare is not None else self.collected.nodes[node].id
+
     def text(self, node: int) -> str:
         """Return how findings write *node*. A bare strip has the terminal that the build picked."""
-        bare = self.picks.bare.get(node)
-        return bare.text if bare is not None else self.collected.nodes[node].text
+        return str(self.id(node))
 
-    def ends(self, wire: ModelWire) -> tuple[str, str]:
-        """Return how the wire list writes the start and the end of *wire*.
+    def end_ids(self, wire: ModelWire) -> tuple[NodeId, NodeId]:
+        """Return the ids of the start and the end of *wire*.
 
         An end on a bank is a terminal of the bank: the one that the drawing
         names, or the one that the build picked.
         """
         c = wire.connection
-        return (c.a_at or self.end(wire, c.a), c.b_at or self.end(wire, c.b))
+        start = c.a_at if c.a_at is not None else self.end_id(wire, c.a)
+        end = c.b_at if c.b_at is not None else self.end_id(wire, c.b)
+        return start, end
+
+    def ends(self, wire: ModelWire) -> tuple[str, str]:
+        """Return how the wire list writes the start and the end of *wire*."""
+        start, end = self.end_ids(wire)
+        return str(start), str(end)
+
+    def end_id(self, wire: ModelWire, node: int) -> NodeId:
+        """Return the id of the end of *wire* on *node*: in a bank, the terminal."""
+        spot = self.picks.banks.get((wire, node))
+        return spot.id if spot is not None else self.id(node)
 
     def end(self, wire: ModelWire, node: int) -> str:
         """Return how the wire list writes the end of *wire* on *node*: in a bank, the terminal."""
-        spot = self.picks.banks.get((wire, node))
-        return spot.text if spot is not None else self.text(node)
+        return str(self.end_id(wire, node))
 
     def galvanic(self) -> list[Connection]:
         """Return the standing connections that join points, which is every one but a bond."""
@@ -1681,7 +1696,7 @@ class _Resolver:
         c = ret.connection
         row = c.element.where if c.element is not None else c.where
         # A `ret=` that names a terminal of a bank comes before one that names only the bank.
-        at = (c.a_at is None, c.a_at or "")
+        at = (c.a_at is None, "" if c.a_at is None else str(c.a_at))
         return self.nodes[c.b].key, self.nodes[c.a].key, at, _spot(row)
 
     def _ret_name(self, rets: list[Ret], uf: _UnionFind) -> str:
@@ -1803,7 +1818,12 @@ class _Resolver:
 
         def key(c: Connection) -> tuple[Any, ...]:
             # A wire from a terminal of a bank comes before a wire from the bank.
-            return self.nodes[c.b].key, self.nodes[c.a].key, c.a_at is None, c.a_at or ""
+            return (
+                self.nodes[c.b].key,
+                self.nodes[c.a].key,
+                c.a_at is None,
+                "" if c.a_at is None else str(c.a_at),
+            )
 
         for c in sorted(found.values(), key=key):
             if piece.find(c.a) != piece.find(c.b) and not is_bond(self.col, c):
@@ -1906,7 +1926,7 @@ class _Resolver:
             )
         return points, point_of
 
-    def _point_id(self, nodes: tuple[int, ...]) -> str:
+    def _point_id(self, nodes: tuple[int, ...]) -> NodeId:
         """Return the id of the point that holds *nodes*, which are sorted by key.
 
         The id is the first Source pin. A point with none takes its first rail
@@ -1925,8 +1945,8 @@ class _Resolver:
         ):
             for node in found:
                 if wanted(node):
-                    return node.text
-        return found[0].text
+                    return node.id
+        return found[0].id
 
     def _sources(self, nodes: tuple[int, ...]) -> tuple[int, ...]:
         """Return the rails and Source pins among *nodes*, with one pin for each joined group.
@@ -1976,7 +1996,7 @@ class _Resolver:
         return links
 
 
-_Ends = frozenset[tuple[int, str | None]]
+_Ends = frozenset[tuple[int, TerminalId | None]]
 
 
 def _names_less(ends: _Ends, others: list[_Ends]) -> bool:

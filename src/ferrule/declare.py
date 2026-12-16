@@ -19,6 +19,7 @@ from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
 from ferrule.context import current, where
 from ferrule.device import Device, Ref, _arg_places, to_element
 from ferrule.findings import RecordError, UnknownName, Where, site
+from ferrule.ids import TerminalId
 from ferrule.parts import Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
@@ -370,8 +371,8 @@ class Spare:
     """A terminal that `.unused()` marks, because one of its sides is empty on purpose.
 
     `part` is the part of a separate terminal, such as "[6]". For a terminal
-    of a bank, it is the bank's name. `terminal` is how the wire list prints a
-    terminal of a bank, such as "TB:6.3". It is None for a separate terminal.
+    of a bank, it is the bank's name. `terminal` is the id of a terminal of a
+    bank, such as TB:6.3. It is None for a separate terminal.
     A row element names the terminal when its part and its terminal are these
     two. `text` is how a row names the terminal, such as `TB[6]`. `where` is
     the place of the marking in the `.unused()` call. `token` is how the call
@@ -379,7 +380,7 @@ class Spare:
     """
 
     part: str
-    terminal: str | None
+    terminal: TerminalId | None
     text: str
     where: Where
     token: str
@@ -420,8 +421,8 @@ class BankTerminalRef(TerminalRef):
         return part_name(self.device.tag, self.key)
 
     @property
-    def terminal(self) -> str | None:
-        return f"{self.device.tag}:{self.mark}"
+    def terminal(self) -> TerminalId | None:
+        return TerminalId(self.device.tag, self.mark)
 
 
 class CoreRef(TerminalRef):
@@ -638,7 +639,7 @@ class Strip(Places):
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
         # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
-        self._spares: dict[tuple[str, str | None], Spare] = {}
+        self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
         parts = self._read(project, items)
         self._rec = DeviceRec(
             tag=tag,
@@ -888,7 +889,7 @@ class Strip(Places):
             name, text = self._spots[key]
             bank = next(b for b in self._banks if b.name == name)
             if bank.marks.count(marking) == 1:
-                return Spare(name, f"{self.tag}:{text}", part_name(self.tag, key), at, token)
+                return Spare(name, TerminalId(self.tag, text), part_name(self.tag, key), at, token)
             wrong(
                 "pin-what",
                 f"{bank.marks.count(marking)} terminals of {part_name(self.tag, name)} are marked {text}",

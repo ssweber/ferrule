@@ -461,7 +461,7 @@ def joined_apart(model: Model) -> list[Finding]:
                 assert rec is not None
                 sites.append(rec.where)
             point = model.points[model.point_of[node]] if node in model.point_of else None
-            name = (point.name or point.id) if point is not None else model.text(node)
+            name = (point.name or str(point.id)) if point is not None else model.text(node)
             if name not in names:
                 names.append(name)
         if apart.inside is not None:
