@@ -626,7 +626,9 @@ def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -
 # A tap on K's A2, whose pole runs on to its pin T. K's Joins ties A2 to M.
 TAPS = {
     "a plain tap": typed('T = SideTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
-    "a tap with its own Joins": typed('T = JoinedTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
+    "a tap with its own Joins": typed(
+        'T = JoinedTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST
+    ),
 }
 
 

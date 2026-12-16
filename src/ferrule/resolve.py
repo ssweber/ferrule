@@ -1410,8 +1410,7 @@ class _Resolver:
             [
                 c
                 for c in standing
-                if c.kind == "mount"
-                or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
+                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
             ]
         )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
