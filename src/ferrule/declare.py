@@ -136,8 +136,9 @@ class Rail:
     findings, and so is a voltage on an earth rail. `_rail_call()` lists
     these findings, and each hint is fixed text. After a finding, the rail
     has no voltage and is not a neutral. It is an earth rail only when
-    `earth=True`. A name that is not a non-empty str, or that has a colon,
-    is a `rail-name` finding (`_declare()`).
+    `earth=True`. A name that is not a non-empty str is a `rail-name`
+    finding, and a name with a colon is a `name-colon` finding
+    (`_declare()`).
     """
 
     def __init__(
@@ -156,12 +157,12 @@ class Rail:
         """Set up the rail named *given* and add it to the project.
 
         *role* is "rail", "earth", "line" or "neutral", and picks the fixed
-        hint when the name is wrong. A name that is not a non-empty str, or
-        that has a colon, is a `rail-name` finding, and the rail gets a
-        stand-in name in angle brackets, such as `<X:1>`. Two rails that the
-        file names alike are a `duplicate-tag` finding, also when the name
-        has a colon, and they share the stand-in. *lines* are the names that
-        the file writes for the lines of the neutral's own supply.
+        hint when the name is wrong. A name that is not a non-empty str is a
+        `rail-name` error, and the rail gets a stand-in name in angle
+        brackets, such as `<1>`. A name with a colon is a `name-colon`
+        warning, and the rail keeps the name. Two rails that the file names
+        alike in text are a `duplicate-tag` finding. *lines* are the names
+        that the file writes for the lines of the neutral's own supply.
         """
         project = current()
         self.earth = earth
@@ -179,8 +180,8 @@ class Rail:
             "line": 'Rail.supply("L1", "L2", volts="480vac")',
             "neutral": 'neutral="N"',
         }
-        # The name as the file writes it. A stand-in replaces a name with a colon, but two
-        # rails that the file names alike are still declared twice.
+        # The name as the file writes it, or None for a name that is not text. Two rails
+        # whose names are not text share a stand-in, but they are not declared twice.
         self._written = given if isinstance(given, str) and given.strip() else None
         if self._written is None:
             self.name = f"<{shown(given)}>"
@@ -191,16 +192,8 @@ class Rail:
             project.report("rail-name", site(at, label, token), hint=hint)
             project.rails.append(self)
             return
-        written = self._written
-        if ":" in written:
-            # A pin's text, such as R1:A1, has a colon. A rail named so could share a
-            # point's id or a wire's id with a pin.
-            self.name = f"<{written}>"
-            label = f"{shown(written)} has a colon"
-            hint = f"write the name without a colon, such as {examples[role]}"
-            project.report("rail-name", site(at, label, f'"{written}"'), hint=hint)
-        else:
-            self.name = written
+        written = self.name = self._written
+        project.report_colon(written, at, f'"{written}"', examples[role])
         for other in project.rails:
             if other._written == written:
                 token = f'"{written}"'
@@ -234,9 +227,9 @@ class Rail:
         the neutral too. A load sees a voltage only between rails of one
         supply. A voltage that doesn't fit the supply is a `rating-value`
         finding, and the lines then have no voltage. A supply with no lines
-        is a `rail-supply` finding. A name that is not a non-empty str, or
-        that has a colon, is a `rail-name` finding. A name used twice is a
-        `duplicate-tag` finding.
+        is a `rail-supply` finding. A name that is not a non-empty str is a
+        `rail-name` finding, and a name with a colon is a `name-colon`
+        finding. A name used twice is a `duplicate-tag` finding.
         """
         at = where()
         rails = []
@@ -606,6 +599,8 @@ class Strip(Places):
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
         project = current()
+        if isinstance(tag, str):
+            project.report_colon(tag, self.where, f'"{tag}"', f'Strip("{tag.replace(":", "")}")')
         self.tag = tag = project.stated_name(tag, self.where, example='Strip("TB1")')
         if not project._locations:
             raise RecordError(
@@ -1034,6 +1029,10 @@ class Cable(Places):
         self.cores = cores
         self.where = where()
         project = current()
+        if isinstance(tag, str):
+            project.report_colon(
+                tag, self.where, f'"{tag}"', f'Cable("{tag.replace(":", "")}", ...)'
+            )
         self.tag = tag = project.stated_name(tag, self.where, example='Cable("CBL1", ...)')
         self.description = project.text(
             description, self.where, example=f'Cable("{tag}", "Prox", ...)'

@@ -27,9 +27,9 @@ class BuiltPoint:
     """One circuit point: a set of pins and terminals that are connected.
 
     `id` names the point in this build. It is the id of one of the point's
-    nodes: its first Source pin, else its first rail or supply whose name no
-    other rail or supply has, else its first pin, terminal, bank or core
-    (decisions #202). It does not change when rows are reordered.
+    nodes: its first Source pin, else its first rail or supply output whose
+    id no other rail or supply output has, else its first pin, terminal,
+    bank or core (decisions #202, #208). It does not change when rows are reordered.
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor

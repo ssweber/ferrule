@@ -626,9 +626,10 @@ class _Resolver:
         self.tied: dict[int, list[int]] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
         self.joined = _same_sources(collected)
-        # Names that two rails or supplies share, such as two `Rail("L1")` (`_point_id`).
-        named = Counter(n.text for n in self.nodes if n.kind in ("rail", "supply"))
-        self.named_twice = {text for text, count in named.items() if count > 1}
+        # The ids that two rails, or two supply outputs, share, such as two `Rail("L1")`
+        # (`_point_id`). A rail and a supply output with one name have two ids.
+        named = Counter(n.id for n in self.nodes if n.kind in ("rail", "supply"))
+        self.named_twice = {made for made, count in named.items() if count > 1}
         self.printed = printed_pins(collected)
         self.lock_nodes = {key: self.printed.get(key) for key in lock.numbers}
         # Every tie is closed here, once, before any step judges a pin or a ret=.
@@ -1938,15 +1939,16 @@ class _Resolver:
         """Return the id of the point that holds *nodes*, which are sorted by key.
 
         The id is the first Source pin. A point with none takes its first rail
-        or supply whose name no other rail or supply has, then its first pin,
-        then its first terminal or core, then its first node (decisions
-        #202). Two rails declared with one name are two points, so neither
-        name is an id.
+        or supply output whose id no other rail or supply output has, then its
+        first pin, then its first terminal or core, then its first node
+        (decisions #202). Two rails declared with one name are two points, so
+        neither name is an id. A rail and a supply output with one name have
+        two ids of two kinds, so each name can still be an id (#208).
         """
         found = [self.nodes[n] for n in nodes]
         for wanted in (
             lambda node: node.kind == "pin" and node.source,
-            lambda node: node.kind in ("rail", "supply") and node.text not in self.named_twice,
+            lambda node: node.kind in ("rail", "supply") and node.id not in self.named_twice,
             lambda node: node.kind == "pin",
             lambda node: node.kind == "terminal",
         ):
