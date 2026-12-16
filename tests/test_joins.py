@@ -146,6 +146,21 @@ class Tip(Device):
     spare = Pin("2x")
     tie = Joins("2", "2x")
     plug = Attach("2", kind="s5", plug=True)
+class Tap(Device):
+    pole = Through("2", "T")
+    plug = Attach("2", kind="s1", plug=True)
+    socket = Attach("T", kind="s7")
+class Cap(Device):
+    end = Pin("x")
+    plug = Attach("x", kind="s7", plug=True)
+class JoinHost(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    mid = Pin("M")
+    tie = Joins("A2", "M")
+    face = Attach("A1", "A2", kind="s9")
+class Across(Device):
+    led = Load("1", Return("2"))
+    plug = Attach("1", "2", kind="s9", plug=True)
 """
 
 
@@ -557,6 +572,12 @@ REACH_NOTHING = {
             ("unconnected-pin", "K:B2 (Return) is unconnected"),
         ],
     ),
+    # K's Joins ties A2 to M, and .unused() names A2 only. The LED sits across A1 and A2.
+    "an LED across a coil whose Return is joined": (
+        typed('L = Across("L")\nK = JoinHost("K", fitted=[L]).unused("A2")', ONE_HOST),
+        typed('K = JoinHost("K").unused("A2")', ONE_HOST),
+        [("unconnected-pin", "K:M is unconnected")],
+    ),
 }
 
 
@@ -570,14 +591,27 @@ def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
     assert messages(with_leds) == messages(without) == expected
 
 
-# The LED's pin 1 is on N1, so the LED leads from K's A2 to a rail.
+# The LED's pin 1 is on N1, and its pin 2 is mounted on K's A2.
 LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K", fitted=[LEDA])', ONE_HOST)
 
 
-def test_an_accessory_that_reaches_a_rail_connects_its_hosts_pin(tmp_path: Path) -> None:
+def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
+    # The LED is a load beside K's coil, even when its other pin is on a rail.
     _, built = build_text(tmp_path, LED_TO_RAIL, "panel.py")
-    assert messages(built) == []
-    assert point_of(built, "K:A2") == point_of(built, "LEDA:2")
+    assert messages(built) == [("unconnected-pin", "K:A2 (Return) is unconnected")]
+
+
+# T is mounted on K's A2, and its pole leads on to its pin T. C is mounted on T and has no part.
+STACK_PAST = typed('C = Cap("C")\nT = Tap("T", fitted=[C])\nK = Host("K", fitted=[T])', ONE_HOST)
+
+
+def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -> None:
+    # The finding is on T:T, past the pole, and K:A2 gets none.
+    _, built = build_text(tmp_path, STACK_PAST, "panel.py")
+    assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
+    bare = typed('T = Tap("T")\nK = Host("K", fitted=[T])', ONE_HOST)
+    _, without = build_text(tmp_path, bare, "bare.py")
+    assert messages(without) == messages(built)
 
 
 ORDER_CASES = {
@@ -599,4 +633,5 @@ ORDER_CASES = {
     "joins, two joined screws alone": SCREWS_ALONE,
     **{f"joins, {name}": text for name, (text, _, _) in REACH_NOTHING.items()},
     "joins, an accessory to a rail": LED_TO_RAIL,
+    "joins, a stack of poles with nothing past it": STACK_PAST,
 }

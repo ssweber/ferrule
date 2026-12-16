@@ -1378,29 +1378,38 @@ class _Resolver:
         Mounting and a `Joins` tie pins into groups. A group reaches a circuit
         when a wire, a `.pin()` or a port is on one of its pins. It also
         reaches one when a fitted device in it has a Source pin there, or
-        when a part of the device leads from the group past the device's
+        when a pole of the device leads from the group past the device's
         hosts (`_leads_past_hosts`) to a pin that reaches a circuit or that
-        `unconnected-pin` reports on its own. An overload or a cordset leads
-        past its host. An LED module across a coil leads only to the coil's
-        other pin, so it doesn't connect the coil (decisions #205). The host's
-        pin stands for the pins joined to it, so the wire is reported once.
+        gets a finding of its own. An overload or a cordset leads past its
+        host. A fitted load, such as an LED module across a coil, is a load
+        beside the host's part, so it never connects the host's pin
+        (decisions #207). The build reports the host's pins, and not the
+        pins of the devices fitted to it.
 
         The pins are spare when `.unused()` names one of them, when a device
         type declares one spare, or when one is on the unused side of a
-        changeover contact. They are spare too when a fitted device's pole
-        leads from the group past its hosts to a spare pin. So an overload
+        changeover contact. Only mounting carries this to the other pins,
+        not a `Joins`, so a fitted device changes no finding of a host whose
+        `Joins` has no wire. The pins are spare too when a fitted device's
+        pole leads from them past its hosts to a spare pin. So an overload
         whose outputs are unused leaves its host's load side open on
         purpose.
+
+        A missing wire past a pole is reported once. When a pole leads from
+        a group to another group that reports its own pins, the first group
+        reports none. When the poles lead round in a ring, every group of
+        the ring reports its pins.
         """
         col = self.col
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
+        mounted = self._united([c for c in standing if c.kind == "mount"])
         mounts = [c for c in standing if c.kind == "mount"]
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
         wired |= {uf.find(n) for n in col.ports}
         open_sides = _open_sides(self.project, col)
         declared = {
-            uf.find(n.index)
+            n.index
             for n in self.nodes
             if n.index in unused or n.index in open_sides or self._spare_pin(n.index)
         }
@@ -1408,30 +1417,42 @@ class _Resolver:
         open_pins = {
             n.index
             for n in self.nodes
-            if n.kind == "pin" and n.index not in touched and uf.find(n.index) not in declared
+            if n.kind == "pin" and n.index not in touched and n.index not in declared
         }
         sources, leads = self._leads_past_hosts(uf, mounts)
-        reached = _spread(uf, wired | sources, [(g, end) for g, end, _ in leads], open_pins)
-        settled = _spread(uf, declared, [(g, end) for g, end, pole in leads if pole], set())
+        reached = _spread(uf, wired | sources, [(uf.find(a), b) for a, b in leads], open_pins)
+        settled = _spread(
+            mounted,
+            {mounted.find(n) for n in declared},
+            [(mounted.find(a), b) for a, b in leads],
+            set(),
+        )
         groups = {uf.find(n) for c in mounts for n in (c.a, c.b)} - reached
         alone = {n.index for n in self.nodes if uf.find(n.index) in groups}
-        spare = {n for n in alone if uf.find(n) in settled}
+        spare = {n for n in alone if mounted.find(n) in settled}
         plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
-        hosts = {n for n in alone - spare if (uf.find(n), id(self.nodes[n].device)) not in plugged}
+        need = {n for n in alone - spare if (uf.find(n), id(self.nodes[n].device)) not in plugged}
+        reporting = {uf.find(n) for n in need}
+        onward = [
+            (uf.find(a), b)
+            for a, b in leads
+            if uf.find(b) in reporting and uf.find(a) in reporting and uf.find(a) != uf.find(b)
+        ]
+        ends = reporting - {group for group, _ in onward}
+        covered = _spread(uf, ends, onward, set()) - ends
+        hosts = {n for n in need if uf.find(n) not in covered}
         return hosts, spare
 
     def _leads_past_hosts(
         self, uf: _UnionFind, mounts: list[Connection]
-    ) -> tuple[set[int], list[tuple[int, int, bool]]]:
+    ) -> tuple[set[int], list[tuple[int, int]]]:
         """Return where the fitted devices of *mounts* lead past their hosts.
 
         The first item holds the groups of *uf* where a fitted device has a
-        Source pin. The second lists each lead of a fitted device: the group
-        of one of its pins, a pin that a part of the device leads to from
-        there, and whether the part leads across a pole. A Through part leads
-        across each of its poles. A Load, a Transform or an Input part leads
-        from each of its pins to the others. A lead is listed only when its
-        far pin is in no group of the pins of the device's hosts.
+        Source pin. The second lists each pole of a fitted device both ways
+        round, as a pair of its pins. A pair is listed only when its second
+        pin is in no group of the pins of the device's hosts. A fitted load
+        leads nowhere, because it is a load beside the host's part.
         """
         col, nodes = self.col, self.nodes
         plugs: dict[int, DeviceRec] = {}
@@ -1442,22 +1463,18 @@ class _Resolver:
             plugs[id(plug)] = plug
             hosts.setdefault(id(plug), set()).update(uf.find(col.pin(host, n)) for n in host.pins)
         sources: set[int] = set()
-        leads: list[tuple[int, int, bool]] = []
+        leads: list[tuple[int, int]] = []
         for key, rec in plugs.items():
             sources |= {
                 uf.find(n) for n in (col.pin(rec, name) for name in rec.pins) if nodes[n].source
             }
-            pairs = [(a, b, True) for a, b in col.poles if nodes[a].device is rec]
-            for part in rec.parts.values():
-                if part.role in ("Load", "Transform", "Input"):
-                    ends = [col.pin(rec, name) for name in part.pin_names]
-                    pairs += [(a, b, False) for a in ends for b in ends if a != b]
-            for a, b, pole in pairs:
-                leads += [
-                    (uf.find(near), far, pole)
-                    for near, far in ((a, b), (b, a))
-                    if uf.find(far) not in hosts[key]
-                ]
+            for a, b in col.poles:
+                if nodes[a].device is rec:
+                    leads += [
+                        (near, far)
+                        for near, far in ((a, b), (b, a))
+                        if uf.find(far) not in hosts[key]
+                    ]
         return sources, leads
 
     def _spare_pin(self, node: int) -> bool:
