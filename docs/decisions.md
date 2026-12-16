@@ -72,6 +72,10 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - The build follows a locked chain, or chains by the rows and warns `lock-chain` (#177). [engine]
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 - `ferrule build` writes nothing when a mistake stops the run before the build (T1). [engine]
+- The BOM takes each part's maker and description from the row of `parts/parts.csv` keyed by the part number. A part with no row has them blank and an info, `part-not-listed` (#203). `--parts` names another file. The search stops at the folder that holds `.git`, and a file that can't be read is a warning (#204). [engine]
+- The BOM has a line with an empty part for each strip, the bars of each bank and each cable (#204). [engine]
+- The field connection list never guesses where a rail is. A wire to a rail with no Source pin, such as PE or `L1`, is listed under its other end, with an empty Far location (#204). [engine]
+- The terminal list names a terminal's jumper bars in a Jumper column, such as "to TB4:3", and its Wire column holds only wire numbers (#204). [engine]
 
 ## T8 Returns
 

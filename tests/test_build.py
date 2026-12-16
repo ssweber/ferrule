@@ -487,6 +487,10 @@ def build_and_write(path: Path, text: str) -> BuiltProject:
     return built
 
 
+# The lists that `ferrule build` writes, by the name in each file's name, in the order it writes them.
+LISTS = ("wires", "terminals", "field", "io", "bom")
+
+
 def numbers(built: BuiltProject) -> dict[str, str | None]:
     return {w.start: w.number for w in built.wires if w.start.startswith("LS")}
 
@@ -494,35 +498,49 @@ def numbers(built: BuiltProject) -> dict[str, str | None]:
 def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
+    # The search for a parts file stops at the folder that holds .git.
+    (tmp_path / ".git").mkdir()
     assert main(["build", str(path)]) == 0
     lock = tmp_path / "ferrule.lock"
-    wires = tmp_path / "tumbler.wires.csv"
-    first = lock.read_bytes(), wires.read_bytes()
+    files = [lock, *(tmp_path / f"tumbler.{name}.csv" for name in LISTS)]
+    first = [file.read_bytes() for file in files]
     assert b'"TS2:2" = "27"' in first[0]
     assert b"numbering" not in first[0]
-    assert b"\r\n" not in first[0] + first[1]
-    # A clean wire list starts with its header and holds no note.
+    assert all(b"\r\n" not in text for text in first)
+    # A clean list starts with its header and holds no note.
     assert first[1].startswith(b"Wire,From,To,Sheet,Source\nL1,L1,C1:1L1,2,tumbler.py:92\n")
-    assert b"NOT CLEAN" not in first[1]
+    assert first[2].startswith(b"Strip,Location,Terminal,Wire,Far end,Jumper\n")
+    assert first[3].startswith(b"Location,End,Wire,Cable,Far end,Far location,Device,Description\n")
+    assert first[4].startswith(b"Module,Channel,Terminal,Wire,Device,Description\n")
+    # No parts file is in tmp_path, so the BOM has no maker and no description.
+    assert first[5].startswith(
+        b"Part,Type,Maker,Description,Quantity,Tags,From the part number\n"
+        b"C0-04THM,Click,,,1,AI2,logic_draw 25 mA\n"
+    )
+    assert all(b"NOT CLEAN" not in text for text in first)
     assert main(["build", str(path)]) == 0
-    assert (lock.read_bytes(), wires.read_bytes()) == first
+    assert [file.read_bytes() for file in files] == first
 
 
-def test_build_with_an_error_writes_the_wire_list_marked_not_clean(
+def test_build_with_an_error_writes_the_lists_marked_not_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", str(path)]) == 1
     # The lock is not created.
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["tumbler.py", "tumbler.wires.csv"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
+    )
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
     assert "ferrule.lock. Fix the errors, and the next build adds the new numbers.\n" in out
-    assert "tumbler.wires.csv, marked not clean.\n" in out
+    for name in LISTS:
+        assert f"tumbler.{name}.csv, marked not clean.\n" in out
+        lines = (tmp_path / f"tumbler.{name}.csv").read_text(encoding="utf-8").splitlines()
+        assert lines[0] == "NOT CLEAN: the build found 1 error. This output may be wrong."
     lines = (tmp_path / "tumbler.wires.csv").read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "NOT CLEAN: the build found 1 error. This output may be wrong."
     assert lines[1:3] == ["Wire,From,To,Sheet,Source", "L1,L1,C1:1L1,2,tumbler.py:92"]
     assert main(["check", str(path)]) == 1
 
@@ -597,10 +615,15 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
+    # The search for a parts file stops at the folder that holds .git.
+    (tmp_path / ".git").mkdir()
     assert main(["check", str(path)]) == 0
-    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".git", "tumbler.py"]
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
+    # No parts file is in tmp_path, so one info says so for Tumbler's five part numbers.
+    assert out.count("[no-parts-file] info") == 1
+    assert "no parts file describes this part or the 4 other part numbers" in out
+    assert out.splitlines()[-1] == "0 errors, 0 warnings, 2 info."
 
 
 def test_check_and_build_print_the_findings_of_the_pages(

@@ -35,7 +35,11 @@ RECORDER = {
 }
 
 # Each layered module, and the ferrule modules it may import. "__init__" is the package root,
-# which loads build and checks, so no layered module may import it. The data files' reader
+# which loads build and checks, so no layered module may import it. The lists of the package
+# read the built project, and the ends module says what each end of a wire is. They write CSV
+# through the tables module, and sort names with `name_order` from the project module. The
+# wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
+# BOM reads the parts file too, and places the carets of its findings. The data files' reader
 # imports only quantities, for the types that it parses each row into (#124). Quantities
 # imports only recording modules, and they may not import data, so every layer can read
 # ratings. The boxes module reads a wire header of the built project as series-parallel
@@ -64,7 +68,13 @@ RECORDER = {
 # imports findings for the finding of a row that is taller or wider than a page. It asks its
 # caller whether a page fits, and the sheet module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
-    "wirelist": {"built", "findings"},
+    "tables": {"built"},
+    "ends": {"built", "project"},
+    "wirelist": {"built", "tables"},
+    "terminallist": {"built", "ends", "project", "tables"},
+    "fieldlist": {"built", "ends", "project", "tables"},
+    "iolist": {"built", "ends", "project", "tables"},
+    "bom": {"built", "carets", "findings", "project", "tables"},
     "data": {"quantities"},
     "scene": set(),
     "style": {"scene"},

@@ -1,0 +1,552 @@
+"""The terminal list, the field connection list, the I/O list and the page of each wire.
+
+Each list is tested on Tumbler, on the pump and on small drawings.
+
+Tumbler's answer key is the PDF, read through what the other tests already
+hold of it. The strip tables of sheets 7 and 8 give the wires on TB4 and
+TB5 (examples/tumbler/README.md, "Terminals"). Sheets 4 and 5 give the
+wire on each PLC channel (PDF_WIRES in test_wirelist.py). The PDF has no
+terminal list, field connection list or I/O list of its own to compare
+with.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import page_drawings as pages
+import pytest
+from test_banks import loads
+from test_build import build_text
+from test_resolve import reverse, shuffle
+from test_strips import build_any
+
+import ferrule
+from ferrule.built import BuiltProject
+from ferrule.fieldlist import COLUMNS as FIELD_COLUMNS
+from ferrule.fieldlist import field_list, field_list_csv
+from ferrule.grid.page import package
+from ferrule.iolist import COLUMNS as IO_COLUMNS
+from ferrule.iolist import io_list, io_list_csv
+from ferrule.terminallist import COLUMNS as TERMINAL_COLUMNS
+from ferrule.terminallist import terminal_list, terminal_list_csv
+from ferrule.wirelist import wire_list
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
+PUMP = EXAMPLES / "pump" / "pump.py"
+NO_LOCK = Path("no-such-folder") / "ferrule.lock"
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> BuiltProject:
+    return ferrule.build(ferrule.record(TUMBLER), lock=NO_LOCK)
+
+
+@pytest.fixture(scope="module")
+def pump() -> BuiltProject:
+    return ferrule.build(ferrule.record(PUMP), lock=NO_LOCK)
+
+
+# ── The terminal list ─────────────────────────────────────────────────
+
+
+def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: BuiltProject) -> None:
+    main, hmi = "MainPanel", "HMIPanel"
+    assert [row[:5] for row in terminal_list(tumbler)] == [
+        # TB1 to TB3 list no terminals, and no row names them (README).
+        ("TB1", main, "", "", ""),
+        ("TB2", main, "", "", ""),
+        ("TB3", main, "", "", ""),
+        # Sheet 8: 15, 24, 25 and 26 on TB4. Three wires land on TB4-2.
+        ("TB4", main, "1", "15", "LS3:1"),
+        ("TB4", main, "1", "15", "R5-8:11"),
+        ("TB4", main, "2", "24", "LS3:2"),
+        ("TB4", main, "2", "24", "MTR2:1"),
+        ("TB4", main, "2", "24", "R4:A1"),
+        ("TB4", main, "3", "25", "MTR2:2"),
+        ("TB4", main, "3", "25", "TS1:1"),
+        ("TB4", main, "4", "26", "TS1:2"),
+        ("TB4", main, "4", "26", "TS2:1"),
+        # Sheet 7: 24vdc on TB5-1 and 16 on TB5-4. No row lands on the bank N yet (README).
+        ("TB5", hmi, "1", "24vdc", "24vdc"),
+        ("TB5", hmi, "1", "24vdc", "HMI1:1"),
+        ("TB5", hmi, "2", "", "spare"),
+        ("TB5", hmi, "3", "", "spare"),
+        ("TB5", hmi, "4", "16", "AS1:A1"),
+        ("TB5", hmi, "4", "16", "R5-8:12"),
+    ]
+    # Tumbler's strips have no bank with two terminals that wires land on, so no jumper bar.
+    assert {row[5] for row in terminal_list(tumbler)} == {""}
+
+
+def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltProject) -> None:
+    assert terminal_list(pump) == []
+    assert terminal_list_csv(pump) == ",".join(TERMINAL_COLUMNS) + "\n"
+
+
+def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
+    built = build_any(tmp_path, loads('Bank("A", 4)', 5))[1]
+    assert built.findings == []
+    # The Wire column holds only wire numbers. Each row of a terminal names its bars.
+    assert [row[2:] for row in terminal_list(built)] == [
+        ("1", "P", "P", "to TB:2"),
+        ("1", "P", "R1:A1", "to TB:2"),
+        ("2", "P", "R2:A1", "to TB:1, TB:3"),
+        ("2", "P", "R3:A1", "to TB:1, TB:3"),
+        ("3", "P", "R4:A1", "to TB:2"),
+        ("3", "P", "R5:A1", "to TB:2"),
+        ("4", "", "spare", ""),
+    ]
+
+
+def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: Path) -> None:
+    built = build_any(tmp_path, loads('Bank("A", 2)', 7))[1]
+    assert [f.code for f in built.findings] == ["strip-too-small"]
+    rows = [row[2:] for row in terminal_list(built)]
+    assert rows[-4:] == [
+        ("A", "P", "R4:A1", "to TB:2"),
+        ("A", "P", "R5:A1", "to TB:2"),
+        ("A", "P", "R6:A1", "to TB:2"),
+        ("A", "P", "R7:A1", "to TB:2"),
+    ]
+
+
+def test_a_marking_that_repeats_in_a_bank_lists_every_wire_once(tmp_path: Path) -> None:
+    built = build_any(tmp_path, loads('Bank("A", [3] * 4)', 7))[1]
+    assert built.findings == []
+    rows = terminal_list(built)
+    # The build does not say which of the four terminals marked 3 a wire is on.
+    assert {row[2] for row in rows} == {"3"}
+    assert [row[4] for row in rows] == ["P", *(f"R{n}:A1" for n in range(1, 8))]
+
+
+# ── A drawing with a cable, a strip with no wires and spare PLC channels ──
+
+EDGE = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import *
+
+PANEL, FIELD = Location("Panel"), Location("Field")
+PE = Rail("PE", earth=True)
+CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
+
+with PANEL:
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
+    P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
+    PLC1 = (Click("PLC1", part="C0-10DD2E-D")
+            .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
+            .unused("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+    R1 = ControlRelay("R1", "Run").unused("contact")
+    TB9 = Strip("TB9", [Terminals(2)])
+    TB = Strip("TB", [Terminals(3), Bank("A", 2)])
+    TB7 = Strip("TB7", [Terminals(2)])
+with FIELD:
+    LS1 = LimitSwitch("LS1", "Door")
+    PRS1 = Prox3W("PRS1", "Part present").pin(Return, CBL3.BU)
+
+with Sheet("S"):
+    with power(P):
+        with wire(TB[1], LS1, TB[2]): sense(PLC1.x[1])
+        with wire(CBL3.BN, PRS1, CBL3.BK, TB9[1]): sense(PLC1.x[2])
+    with power(N): feed(CBL3.BU)
+    with power(P, ret=N):
+        with wire(PLC1.y[1], TB.A): load(R1)
+"""
+
+
+@pytest.fixture(scope="module")
+def edge(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
+    built = build_text(tmp_path_factory.mktemp("edge"), EDGE, "edge.py")[1]
+    assert built.findings == []
+    return built
+
+
+def test_a_strip_with_no_wires_lists_each_terminal_as_a_spare(edge: BuiltProject) -> None:
+    assert [row for row in terminal_list(edge) if row[0] == "TB7"] == [
+        ("TB7", "Panel", "1", "", "spare", ""),
+        ("TB7", "Panel", "2", "", "spare", ""),
+    ]
+
+
+def test_the_strips_come_in_the_order_of_their_tags(edge: BuiltProject) -> None:
+    # TB9 is declared first. TB comes before TB7 and TB7 before TB9.
+    assert list(dict.fromkeys(row[0] for row in terminal_list(edge))) == ["TB", "TB7", "TB9"]
+
+
+def test_a_core_on_a_terminal_is_its_far_end(edge: BuiltProject) -> None:
+    assert [row for row in terminal_list(edge) if row[0] == "TB9"] == [
+        ("TB9", "Panel", "1", "2", "CBL3:BK", ""),
+        ("TB9", "Panel", "1", "2", "PLC1:X2", ""),
+        ("TB9", "Panel", "2", "", "spare", ""),
+    ]
+
+
+# ── The field connection list ─────────────────────────────────────────
+
+
+def test_the_edge_field_list_runs_through_the_cable_cores(edge: BuiltProject) -> None:
+    assert field_list(edge) == [
+        # A supply's name reaches its supply: 24vdc is PS1:+.
+        ("Field", "LS1:1", "24vdc", "", "TB:1", "Panel", "PS1", ""),
+        ("Field", "LS1:2", "1", "", "TB:2", "Panel", "PLC1", ""),
+        ("Field", "PRS1:BK", "2", "CBL3:BK", "TB9:1", "Panel", "PLC1", ""),
+        ("Field", "PRS1:BN", "24vdc", "CBL3:BN", "24vdc", "Panel", "PS1", ""),
+        ("Field", "PRS1:BU", "0vdc", "CBL3:BU", "0vdc", "Panel", "PS1", ""),
+        ("Panel", "0vdc", "0vdc", "CBL3:BU", "PRS1:BU", "Field", "PRS1", "Part present"),
+        ("Panel", "24vdc", "24vdc", "CBL3:BN", "PRS1:BN", "Field", "PRS1", "Part present"),
+        # PE has no location, so its wires have one row each, under the end that has one.
+        ("Panel", "PLC1:GRD", "PE", "", "PE", "", "", ""),
+        ("Panel", "PS1:PE", "PE", "", "PE", "", "", ""),
+        ("Panel", "TB9:1", "2", "CBL3:BK", "PRS1:BK", "Field", "PRS1", "Part present"),
+        ("Panel", "TB:1", "24vdc", "", "LS1:1", "Field", "LS1", "Door"),
+        ("Panel", "TB:2", "1", "", "LS1:2", "Field", "LS1", "Door"),
+    ]
+
+
+# Two cables spliced core to core in a box: CBL1 from the panel to the box, CBL2 on to the field.
+SPLICE = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.generic import *
+
+PANEL, BOX, FIELD = Location("Panel"), Location("Box"), Location("Field")
+PE = Rail("PE", earth=True)
+CBL1 = Cable("CBL1", "Home run", cores=["1", "2"], ends=(PANEL, BOX))
+CBL2 = Cable("CBL2", "Drop", cores=["1", "2"], ends=(BOX, FIELD))
+
+with PANEL:
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
+    P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
+    PLC1 = (Click("PLC1", part="C0-10DD2E-D")
+            .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
+            .unused("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+with FIELD:
+    LS1 = LimitSwitch("LS1", "Door")
+
+with Sheet("S"):
+    with power(P):
+        with wire(CBL1["1"], CBL2["1"], LS1, CBL2["2"], CBL1["2"]): sense(PLC1.x[1])
+"""
+
+
+def test_a_connection_runs_through_any_number_of_cores(tmp_path: Path) -> None:
+    built = build_text(tmp_path, SPLICE, "splice.py")[1]
+    assert built.findings == []
+    crossing = [r for r in field_list(built) if r[5]]
+    # The Cable column lists the cores from the near end on.
+    assert crossing == [
+        ("Field", "LS1:1", "24vdc", "CBL2:1, CBL1:1", "24vdc", "Panel", "PS1", ""),
+        ("Field", "LS1:2", "1", "CBL2:2, CBL1:2", "PLC1:X1", "Panel", "PLC1", ""),
+        ("Panel", "24vdc", "24vdc", "CBL1:1, CBL2:1", "LS1:1", "Field", "LS1", "Door"),
+        ("Panel", "PLC1:X1", "1", "CBL1:2, CBL2:2", "LS1:2", "Field", "LS1", "Door"),
+    ]
+    assert [r for r in io_list(built) if r[1] == "x[1]"] == [
+        ("PLC1", "x[1]", "X1", "1", "LS1", "Door")
+    ]
+
+
+# A supply that states no output voltage. Its name still stands for its + pin.
+NO_VOLTS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+PANEL, FIELD = Location("Panel"), Location("Field")
+PE = Rail("PE", earth=True)
+with PANEL:
+    PS1 = PowerSupply("PS1").pin(Earth, PE).unused("L1", "L2", "L3")
+    P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
+    CR1 = ControlRelay("CR1", "Run").unused("contact")
+with FIELD:
+    LS9 = LimitSwitch("LS9", "Field switch")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS9): load(CR1)
+"""
+
+
+def test_a_supply_name_is_where_its_supply_is_with_no_stated_voltage(tmp_path: Path) -> None:
+    built = build_text(tmp_path, NO_VOLTS, "novolts.py")[1]
+    assert built.point("24vdc").supplies == ()
+    assert [r for r in field_list(built) if r[5]] == [
+        ("Field", "LS9:1", "24vdc", "", "24vdc", "Panel", "PS1", ""),
+        ("Field", "LS9:2", "1", "", "CR1:A1", "Panel", "CR1", "Run"),
+        ("Panel", "24vdc", "24vdc", "", "LS9:1", "Field", "LS9", "Field switch"),
+        ("Panel", "CR1:A1", "1", "", "LS9:2", "Field", "LS9", "Field switch"),
+    ]
+
+
+def test_each_tumbler_connection_is_listed_under_both_of_its_locations(
+    tumbler: BuiltProject,
+) -> None:
+    rows = [r for r in field_list(tumbler) if r[5]]
+    there = {(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows}
+    back = {(r[5], r[4], r[2], r[3], r[1], r[0]) for r in rows}
+    assert there == back
+    assert len(there) == len(rows)
+
+
+def test_tumbler_field_list_holds_each_wire_to_a_rail_under_its_located_end(
+    tumbler: BuiltProject,
+) -> None:
+    # The list never guesses where a rail is, so a wire to PE or to a line has one row,
+    # with no far location, even when it stays in the panel.
+    assert {(r[0], r[1], r[2], r[4]) for r in field_list(tumbler) if not r[5]} == {
+        ("HMIPanel", "HMI1:3", "PE", "PE"),
+        ("MainPanel", "PLC1:GRD", "PE", "PE"),
+        ("MainPanel", "PWS1:PE", "PE", "PE"),
+        ("Tumbler", "MTR1:E", "PE", "PE"),
+        ("Tumbler", "MTR2:E", "PE", "PE"),
+        *(("MainPanel", f"{tag}:1L1", "L1", "L1") for tag in ("CB1", "C1", "C2")),
+        *(("MainPanel", f"{tag}:3L2", "L2", "L2") for tag in ("CB1", "C1")),
+        *(("MainPanel", f"{tag}:5L3", "L3", "L3") for tag in ("CB1", "C1")),
+        # Sheet 2: C2's row swaps L2 and L3.
+        ("MainPanel", "C2:3L2", "L3", "L3"),
+        ("MainPanel", "C2:5L3", "L2", "L2"),
+    }
+
+
+def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
+    tumbler: BuiltProject,
+) -> None:
+    left = {
+        (r[2], r[1], r[4]) for r in field_list(tumbler) if r[0] == "MainPanel" and r[5] == "Tumbler"
+    }
+    assert left == {
+        # Sheet 2: the motor leads run straight from the overloads.
+        ("L4", "OL1:2T1", "MTR1:U"),
+        ("L5", "OL1:4T2", "MTR1:V"),
+        ("L6", "OL1:6T3", "MTR1:W"),
+        ("L7", "OL2:2T1", "MTR2:U"),
+        ("L8", "OL2:4T2", "MTR2:V"),
+        ("L9", "OL2:6T3", "MTR2:W"),
+        # Sheet 4: the inputs, FU1 at the machine, and LS4's three leads.
+        ("24vdc", "24vdc", "FU1:1L1"),
+        ("1", "PLC1:X1", "LS1:2"),
+        ("2", "PLC1:X2", "LS2:2"),
+        ("24vdc", "24vdc", "LS4:BN"),
+        ("4", "PLC1:X4", "LS4:BK"),
+        ("0vdc", "0vdc", "LS4:BU"),
+        # Sheet 5: the thermocouple.
+        ("22", "AI2:TC1+", "TH1:1"),
+        ("21", "AI2:TC1-", "TH1:2"),
+        # Sheet 8: the burner loop through TB4, and R3 and SV1 on 24vac-B.
+        ("15", "TB4:1", "LS3:1"),
+        ("24", "TB4:2", "LS3:2"),
+        ("24", "TB4:2", "MTR2:1"),
+        ("25", "TB4:3", "MTR2:2"),
+        ("25", "TB4:3", "TS1:1"),
+        ("26", "TB4:4", "TS1:2"),
+        ("26", "TB4:4", "TS2:1"),
+        ("24vac-B", "24vac-B", "R3:A2"),
+        ("24vac-B", "24vac-B", "SV1:2"),
+    }
+
+
+def test_tumbler_field_list_of_the_hmi_panel(tumbler: BuiltProject) -> None:
+    # Sheet 7. 0vdc and 24vdc are PWS1's outputs. PE has no location.
+    assert [r for r in field_list(tumbler) if r[0] == "HMIPanel"] == [
+        ("HMIPanel", "AS1:A2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
+        ("HMIPanel", "HMI1:2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
+        ("HMIPanel", "HMI1:3", "PE", "", "PE", "", "", ""),
+        ("HMIPanel", "TB5:1", "24vdc", "", "24vdc", "MainPanel", "PWS1", ""),
+        ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R5-8", ""),
+    ]
+
+
+def test_a_far_device_is_one_in_the_far_location(tumbler: BuiltProject) -> None:
+    rows = {(r[1], r[4]): (r[6], r[7]) for r in field_list(tumbler)}
+    # TB4-2 joins LS3 to R4 in the panel and to MTR2 back out at the machine.
+    assert rows["LS3:2", "TB4:2"] == ("R4", "SailRelay")
+    assert rows["TB4:2", "LS3:2"] == ("LS3", "Sail")
+    assert rows["TS1:1", "TB4:3"] == ("", "")
+
+
+def test_pump_field_list(pump: BuiltProject) -> None:
+    rows = [r for r in field_list(pump) if r[0] == "Panel" and r[5]]
+    assert rows == [
+        ("Panel", "24vdc", "24vdc", "", "LS1:1", "Field", "LS1", "Door closed"),
+        ("Panel", "24vdc", "24vdc", "", "LS2:1", "Field", "LS2", "Tank has water"),
+        ("Panel", "OL1:2T1", "4", "", "MTR1:U", "Field", "MTR1", "Pump"),
+        ("Panel", "OL1:4T2", "5", "", "MTR1:V", "Field", "MTR1", "Pump"),
+        ("Panel", "OL1:6T3", "6", "", "MTR1:W", "Field", "MTR1", "Pump"),
+        ("Panel", "PLC1:X1", "10", "", "LS1:2", "Field", "LS1", "Door closed"),
+        ("Panel", "PLC1:X2", "11", "", "LS2:2", "Field", "LS2", "Tank has water"),
+    ]
+    assert len([r for r in field_list(pump) if r[5]]) == 2 * len(rows)
+    # The motor's earth lead, and the wires to PE and the incoming lines in the panel.
+    assert [r[1] for r in field_list(pump) if not r[5]] == [
+        "MTR1:E",
+        *(f"{tag}:{pin}" for tag in ("CB1", "CB2") for pin in ("1L1", "3L2", "5L3")),
+        "PLC1:GRD",
+        "PS1:PE",
+    ]
+    assert field_list_csv(pump).splitlines()[0] == ",".join(FIELD_COLUMNS)
+
+
+# ── The I/O list ──────────────────────────────────────────────────────
+
+
+def test_tumbler_io_list_matches_sheets_4_and_5(tumbler: BuiltProject) -> None:
+    assert io_list(tumbler) == [
+        ("AI2", "tc[1]", "TC1+, TC1-", "22, 21", "TH1", ""),
+        ("AI2", "tc[2]", "TC2+, TC2-", "", "spare", ""),
+        ("AI2", "tc[3]", "TC3+, TC3-", "", "spare", ""),
+        ("AI2", "tc[4]", "TC4+, TC4-", "", "spare", ""),
+        ("PLC1", "x[1]", "X1", "1", "LS1", "Door"),
+        ("PLC1", "x[2]", "X2", "2", "LS2", "Lint"),
+        ("PLC1", "x[3]", "X3", "3", "R4", "SailRelay"),
+        ("PLC1", "x[4]", "X4", "4", "LS4", "Rotate"),
+        # The aux blocks' contacts are named on their contactors.
+        ("PLC1", "x[5]", "X5", "5", "C1", "Rotate"),
+        ("PLC1", "x[6]", "X6", "6", "C2", "Blower"),
+        ("PLC1", "x[7]", "X7", "", "spare", ""),
+        ("PLC1", "x[8]", "X8", "", "spare", ""),
+        # The common V1 is not a terminal of an output.
+        ("PLC1", "y[1]", "Y1", "9", "R5-8", ""),
+        ("PLC1", "y[2]", "Y2", "10", "R5-8", ""),
+        ("PLC1", "y[3]", "Y3", "11", "R5-8", ""),
+        ("PLC1", "y[4]", "Y4", "12", "R5-8", ""),
+        ("PLC1", "y[5]", "Y5", "", "spare", ""),
+        ("PLC1", "y[6]", "Y6", "", "spare", ""),
+    ]
+
+
+def test_pump_io_list(pump: BuiltProject) -> None:
+    rows = io_list(pump)
+    assert rows[:4] == [
+        ("PLC1", "x[1]", "X1", "10", "LS1", "Door closed"),
+        ("PLC1", "x[2]", "X2", "11", "LS2", "Tank has water"),
+        ("PLC1", "x[3]", "X3", "12", "M1", "Pump starter"),
+        ("PLC1", "x[4]", "X4", "", "spare", ""),
+    ]
+    assert ("PLC1", "y[1]", "Y1", "13", "CR1", "Pump run") in rows
+    assert [r[1] for r in rows if r[4] == "spare"] == [
+        *(f"x[{n}]" for n in range(4, 9)),
+        *(f"y[{n}]" for n in range(2, 7)),
+    ]
+    assert io_list_csv(pump).splitlines()[0] == ",".join(IO_COLUMNS)
+
+
+def test_a_channel_reaches_its_device_through_terminals_and_a_core(edge: BuiltProject) -> None:
+    rows = {row[1]: row for row in io_list(edge)}
+    assert rows["x[1]"] == ("PLC1", "x[1]", "X1", "1", "LS1", "Door")
+    assert rows["x[2]"] == ("PLC1", "x[2]", "X2", "2", "PRS1", "Part present")
+    assert rows["y[1]"] == ("PLC1", "y[1]", "Y1", "3", "R1", "Run")
+    assert rows["x[3]"][4] == "spare"
+
+
+# A card with isolated relay outputs, which no Group holds, and one input.
+NO_GROUP = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Card(Device):
+    x = Input("X1")
+    y = Through("Y1A", "Y1B")
+MAIN = Location("Main")
+DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
+with MAIN:
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused().pin(Earth, PE)
+    DC_0V = PWS1.neg("0vdc")
+    LS1 = LimitSwitch("LS1", "Door")
+    CR1 = ControlRelay("CR1", "Run").unused("contact")
+    IO1 = Card("IO1")
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(LS1): sense(IO1.x)
+        with wire(IO1.y): load(CR1)
+"""
+
+
+def test_an_output_that_no_group_holds_is_a_channel(tmp_path: Path) -> None:
+    built = build_text(tmp_path, NO_GROUP, "nogroup.py")[1]
+    assert built.groups == []
+    rows = io_list(built)
+    assert [r[:3] for r in rows] == [("IO1", "x", "X1"), ("IO1", "y", "Y1A, Y1B")]
+    assert [r[4:] for r in rows] == [("LS1", "Door"), ("CR1", "Run")]
+
+
+# ── The page of each wire in the wire list ────────────────────────────
+
+
+def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> None:
+    built = build_any(tmp_path, pages.panel(pages.block(1, 30), pages.HORN))[1]
+    drawn = package(built)
+    assert [p.label for p in drawn.pages] == ["2", "2.1", "2.2", "3"]
+    page = {row[0]: row[3] for row in wire_list(built, drawn)}
+    assert [page[str(n)] for n in (1, 12, 13, 24, 25, 30, 31)] == [
+        "2",
+        "2",
+        "2.1",
+        "2.1",
+        "2.2",
+        "2.2",
+        "3",
+    ]
+    # The rail P runs down every page, and a wire from it lists the page of its pin.
+    rails = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "P"}
+    assert rails["LS1:1"] == "2"
+    assert rails["LS13:1"] == "2.1"
+    assert rails["LS30:1"] == "2.2"
+    returns = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "N1"}
+    assert [returns[f"R{n}:A2"] for n in (1, 13, 25)] == ["2", "2.1", "2.2"]
+
+
+def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_draws_it(
+    tumbler: BuiltProject,
+) -> None:
+    paged = wire_list(tumbler, package(tumbler))
+    plain = wire_list(tumbler)
+    assert len(paged) == len(plain)
+    changed = {(a[1], a[2]): b[3] for a, b in zip(plain, paged, strict=True) if a != b}
+    assert all(a[3] == "" for a in plain if (a[1], a[2]) in changed)
+    assert changed == {
+        ("PE", "PWS1:PE"): "2",
+        ("PE", "MTR1:E"): "2",
+        ("PE", "MTR2:E"): "2",
+        ("0vdc", "PLC1:C1"): "4",
+        ("0vdc", "PLC1:C2"): "4",
+        ("0vdc", "PLC1:C0"): "4",
+        ("0vdc", "PLC1:0V"): "4",
+        ("24vdc", "PLC1:V2"): "4",
+        ("24vdc", "PLC1:24vdc"): "4",
+        ("PE", "PLC1:GRD"): "4",
+        ("0vdc", "R5-8:1"): "4",
+        ("0vdc", "LS4:BU"): "4",
+        ("PE", "HMI1:3"): "7",
+    }
+
+
+# ── All three ─────────────────────────────────────────────────────────
+
+
+def test_the_lists_do_not_change_when_a_drawing_is_reordered(tmp_path: Path) -> None:
+    path = tmp_path / "splice.py"
+    path.write_text(SPLICE, encoding="utf-8")
+    first = ferrule.build(ferrule.record(path))
+    project = reverse(ferrule.record(path))
+    project.cables.reverse()
+    again = ferrule.build(project)
+    assert field_list(again) == field_list(first)
+    assert io_list(again) == io_list(first)
+
+
+def test_the_lists_do_not_change_when_the_file_is_reordered() -> None:
+    def lists(built: BuiltProject) -> tuple[object, ...]:
+        return terminal_list(built), field_list(built), io_list(built)
+
+    first = lists(ferrule.build(ferrule.record(TUMBLER), lock=NO_LOCK))
+    for seed in (None, 3):
+        project = ferrule.record(TUMBLER)
+        project = reverse(project) if seed is None else shuffle(project, seed)
+        project.devices.reverse()
+        project.strips.reverse()
+        assert lists(ferrule.build(project, lock=NO_LOCK)) == first
+
+
+def test_a_build_with_an_error_marks_each_list_not_clean(tmp_path: Path) -> None:
+    text = EDGE.replace(".pin(Return, CBL3.BU)", "")
+    built = build_any(tmp_path, text)[1]
+    assert [f.code for f in built.errors] == ["unconnected-pin"]
+    for csv in (terminal_list_csv, field_list_csv, io_list_csv):
+        assert csv(built).splitlines()[0] == built.not_clean_note

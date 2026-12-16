@@ -706,6 +706,8 @@ class BuiltDevice:
     `returns` lists the Return pins that no part of the device holds, such
     as BU of a 3-wire prox. A row through one of its parts lands them on
     the row's `ret=`, and the sheet draws them as a stub (decisions #175).
+
+    `file` and `line` are where the device is declared.
     """
 
     tag: str
@@ -713,6 +715,8 @@ class BuiltDevice:
     description: str | None
     part: str | None
     location: str
+    file: str
+    line: int
     host: str | None
     hosts: tuple[str, ...]
     parts: tuple[BuiltPart, ...]
