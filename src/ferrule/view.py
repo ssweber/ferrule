@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ferrule.findings import Where
 from ferrule.parts import Part, Through
 from ferrule.project import py_name
+from ferrule.quantities import Value
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model
@@ -148,6 +149,11 @@ class DeviceView:
     `fitted` the devices that this one holds. A host holds a fitted device
     when the device fits every host that lists it, and the build reports
     no mistake in those listings.
+
+    `part`, `maker` and `catalog` are the part number, the maker and the
+    maker's catalog text that the device's class states, or None where it
+    states none. `values` lists each draw, rating and voltage that the
+    declaration or the device type states, with the line that states it.
     """
 
     tag: str
@@ -160,6 +166,10 @@ class DeviceView:
     uses: tuple[UseView, ...]
     jumpers: tuple[JumperView, ...]
     parts_on_host: bool = False
+    part: str | None = None
+    maker: str | None = None
+    catalog: str | None = None
+    values: tuple[Value, ...] = ()
     _index: int = field(default=0, repr=False)
     _hosts: tuple[int, ...] = field(default=(), repr=False)
     _fitted: tuple[int, ...] = field(default=(), repr=False)
@@ -260,6 +270,10 @@ def device_views(model: Model) -> list[DeviceView]:
                     if j.a in mine or j.b in mine
                 ),
                 parts_on_host=rec.parts_on_host,
+                part=rec.part,
+                maker=rec.maker,
+                catalog=rec.catalog,
+                values=tuple(rec.values),
                 _index=index,
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts)
                 if id(rec) in col.fits

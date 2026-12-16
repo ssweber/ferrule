@@ -130,8 +130,8 @@ def screw_full(model: Model) -> list[Finding]:
         if len(wires) <= pin.accepts or rec.plugged(name):
             continue
         kind, label = pin.function or "Pin", json.dumps(name, ensure_ascii=False)
-        # You can't edit a catalog type, so the hint names a subclass of it.
-        where = f"a subclass of {rec.type}" if rec.catalog else f"the type {rec.type}"
+        # You can't edit a type that ferrule ships, so the hint names a subclass of it.
+        where = f"a subclass of {rec.type}" if rec.shipped else f"the type {rec.type}"
         other = _screw_with_room(model, node, on)
         start = (
             "" if other is None else f"start one of the wires at another screw, such as {other}, "

@@ -233,9 +233,9 @@ STARTED_OR_OPEN = {
     ),
     # Y1 and Y2 share V1, and Y2's load side is unused.
     "output unused": panel(
-        f'PLC1 = Click("PLC1", part="C0-10DD2E-D").unused("Y2")\n{R1}',
+        f'PLC1 = C0_10DD2E_D("PLC1").unused("Y2")\n{R1}',
         "with power(P):\n    feed(PLC1.y[1])\n    feed(PLC1.y[2])\nwith power(PLC1.y[1]): load(R1)",
-    ).replace("MAIN = ", "from ferrule.hardware.automationdirect import Click\nMAIN = ", 1),
+    ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1),
     "load side pinned": panel(
         f"{FU1}\n{LS1}\n{R1}",
         "with power(P):\n    feed(FU1)\n    with wire(LS1) as X: load(R1)",
@@ -417,7 +417,7 @@ def test_a_source_and_a_through_part_may_both_be_marked(tmp_path: Path) -> None:
 # No terminal of K1's channels is marked as the common. The .pin() on 13 says that 13 is fed.
 SPARE_K1 = '"1", "2", "3", "4", "5", "6", "7", "8", "10", "14", "11", "15", "12", "16"'
 SYMMETRIC = panel(
-    f'K1 = RelayModule("K1", part="RS4N-DE").unused({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
+    f'K1 = RelayModule("K1").unused({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
     "with power(P): feed(K1.ch[1])\nwith power(K1.ch[1]): load(R1)",
 )
 SHARED = form_c(
@@ -508,9 +508,9 @@ def refused(tmp_path: Path, row: str) -> tuple[Path, ferrule.RecordedProject]:
         'R1 = ControlRelay("R1")\n'
         'C1 = Contactor("C1")\n'
         'PWS1 = PowerSupply("PWS1")\n'
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D")',
+        'PLC1 = C0_10DD2E_D("PLC1")',
         row if row.startswith("with ") else f"with power(P): {row}",
-    ).replace("with MAIN:", "from ferrule.hardware.automationdirect import Click\nwith MAIN:", 1)
+    ).replace("with MAIN:", "from ferrule.hardware.automationdirect import *\nwith MAIN:", 1)
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     return path, ferrule.record(path)
@@ -703,7 +703,7 @@ TI = 'D1 = Tied("D1")'
 JO = 'D1 = Joined("D1")'
 CH = 'D1 = Chain("D1")'
 K8 = (
-    'K1 = RelayModule("K1", part="RS4N-DE").unused("1", "2", "3", "4", "5", "6", "7", "8")'
+    'K1 = RelayModule("K1").unused("1", "2", "3", "4", "5", "6", "7", "8")'
     '.unused("10", "14", "11", "15", "12", "16")'
 )
 SIDES = ("with power(CR1): load(R1)", "with power(~CR1): load(R2)")
@@ -850,13 +850,13 @@ ONE_POINT = {
 }
 # LS1 brings X to V1, and LS2 brings Y to it. R1's .pin() says that X and Y are one point.
 WRONG_PIN = panel(
-    f'PLC1 = Click("PLC1", part="C0-10DD2E-D")\n{LS1}\n{LS2}\n{R1}\n{R2}',
+    f'PLC1 = C0_10DD2E_D("PLC1")\n{LS1}\n{LS2}\n{R1}\n{R2}',
     "with power(P):\n"
     "    with wire(LS1) as X:\n        load(R1)\n        feed(PLC1.y[1])\n"
     "    with wire(LS2) as Y: feed(PLC1.y[2])\n"
     "with power(PLC1.y[1]): load(R2)\nwith power(PLC1.y[2]): load(R2)",
     'R1.pin("A1", Y)\n',
-).replace("MAIN = ", "from ferrule.hardware.automationdirect import Click\nMAIN = ", 1)
+).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1)
 # Drawings that have a finding of another kind, and no rows-joined.
 OTHER_JOINS = {
     "joined line pins": (pair(JO, "feed(D1.a)", "feed(D1.b)", *AB), "linked-apart"),
@@ -990,13 +990,13 @@ def test_rows_that_bring_one_point_to_one_line_side(tmp_path: Path, text: str) -
 @pytest.mark.parametrize("one", [True, False], ids=["one rail", "two switches"])
 def test_plc_outputs_that_share_a_supply_terminal(tmp_path: Path, one: bool) -> None:
     text = pair(
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D")',
+        'PLC1 = C0_10DD2E_D("PLC1")',
         "feed(PLC1.y[1])",
         "feed(PLC1.y[2])",
         "with power(PLC1.y[1]): load(R1)",
         "with power(PLC1.y[2]): load(R2)",
         one=one,
-    ).replace("MAIN = ", "from ferrule.hardware.automationdirect import Click\nMAIN = ", 1)
+    ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1)
     _, built = build_text(tmp_path, text, "panel.py")
     joined = [f.problem for f in built.findings if f.code == "rows-joined"]
     expected = (
@@ -1269,7 +1269,7 @@ def test_following_a_hint_to_feed_the_other_side_builds_clean(tmp_path: Path, na
 FU12 = f"{FU1}\n{FU2}"
 LS3 = LS1.replace("LS1", "LS3")
 SW3 = f"{LS1}\n{LS2}\n{LS3}\n{R1}\n{R2}"
-PLC2 = 'PLC1 = Click("PLC1", part="C0-10DD2E-D")'
+PLC2 = 'PLC1 = C0_10DD2E_D("PLC1")'
 # The rows in a loop, and the same rows written out. Each has `{rows}` in its panel.
 LOOPS: dict[str, tuple[str, str, str]] = {
     "headers on one terminal": (
@@ -1387,9 +1387,9 @@ LOOPS: dict[str, tuple[str, str, str]] = {
 
 
 def loop_text(devices: str, rows: str) -> str:
-    """Return a file with *rows*, the types of `TYPES` and the Click PLC."""
+    """Return a file with *rows*, the types of `TYPES` and the CLICK PLC."""
     return types(panel(devices, rows)).replace(
-        "MAIN = ", "from ferrule.hardware.automationdirect import Click\nMAIN = ", 1
+        "MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1
     )
 
 

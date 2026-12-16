@@ -131,7 +131,8 @@ def test_the_kind_of_a_keyword_comes_from_takes(tmp_path: Path) -> None:
 
 
 def test_a_keyword_may_go_with_a_part_number(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, drawing('D1 = GasValve("D1", part="X-1", va=10)'))
+    types = 'class Valve(GasValve): part = "X-1"'
+    _, built = build_any(tmp_path, drawing('D1 = Valve("D1", va=10)', types=types))
     assert rating_findings(built) == []
     assert values(built, "D1") == [(("coil",), "draw", VA(10), 8)]
 

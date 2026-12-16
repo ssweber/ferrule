@@ -5,8 +5,8 @@ A device type writes a quantity on a part:
     coil  = Load("A1", Return("A2"), draw=VA(sealed=7, inrush=70))
     poles = Through(*POLES, rating=HP(5, volts="480vac"))
 
-A drawing that has no `part=` writes a keyword on the declaration instead,
-such as `GasValve("SV1", va=10)`. The type's `takes` says what kind of value
+A drawing can write a keyword on the declaration instead, such as
+`GasValve("SV1", va=10)`. The type's `takes` says what kind of value
 the keyword gives and which part it describes. So `va=10` gives the same
 value as `draw=VA(10)` on the coil. A voltage is text, such as "24vac".
 The recorder keeps each quantity with the line that states it, as a

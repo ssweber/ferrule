@@ -24,7 +24,7 @@ TB = 'TB = Strip("TB", [Terminals(4)])'
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
 VALVE = 'V1 = Valve("V1")'
 CLICK = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D")'
+    'PLC1 = C0_10DD2E_D("PLC1")'
     '.pin({("C1", "C2", "C0", "0V"): N1, ("V1", "V2", "24vdc"): P, Earth: PE})'
 )
 Y_ONLY = CLICK + '.unused("X1..X8", "Y2..Y6", "ETH")'
@@ -42,9 +42,9 @@ def types(text: str, *lines: str, name: str = "Valve", base: str = "Device") -> 
 
 
 def plc(text: str) -> str:
-    """Return *text* with an earth rail and the Click type."""
+    """Return *text* with an earth rail and the AutomationDirect part classes."""
     return three_lines(text).replace(
-        "MAIN = ", "from ferrule.hardware.automationdirect import Click\nMAIN = ", 1
+        "MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1
     )
 
 
@@ -292,7 +292,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "NPN sensor, row": (panel(f"{PRS1}\n{R1}", SENSED + "with power(SIG, ret=P): load(R1)"), []),
     "NPN sensor, relay module": (
         panel(
-            f'{PRS1}\nR5 = RelayModule("R5", part="RS4N-DE")'
+            f'{PRS1}\nR5 = RelayModule("R5")'
             '.unused("coil[2]", "coil[3]", "coil[4]", "ch[1]", "ch[2]", "ch[3]", "ch[4]")',
             SENSED + "with power(P, ret=SIG): load(R5.coil[1])",
         ),

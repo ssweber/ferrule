@@ -750,14 +750,14 @@ def test_a_type_whose_side_lists_do_not_hold_each_terminal_once_stops_the_run(
 SHIPPED = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import *
 
 with Location("Main"):
-    PWS1 = PowerSupply("PWS1")
+    PWS1 = PSR_24_120_3("PWS1")
     HMI1 = HMI("HMI1")
-    R5 = RelayModule("R5", part="RS4N-DE")
-    PLC1 = Click("PLC1", part="C0-10DD2E-D")
-    AI2 = Click("AI2", part="C0-04THM", cpu=PLC1)
+    R5 = RS4N_DE("R5")
+    PLC1 = C0_10DD2E_D("PLC1")
+    AI2 = C0_04THM("AI2", cpu=PLC1)
 """
 
 
@@ -771,7 +771,9 @@ def test_every_terminal_of_a_shipped_block_is_in_one_side_list_or_the_type_has_n
     for module in (generic, automationdirect):
         for kind in vars(module).values():
             if isinstance(kind, type) and issubclass(kind, Device) and kind.drawn_as == "block":
-                assert kind.__name__ in recorded, f"declare {kind.__name__} in SHIPPED"
+                # A part class of a generic type, such as RS4N_DE, covers its generic type.
+                covered = {kind.__name__} | {sub.__name__ for sub in kind.__subclasses__()}
+                assert covered & recorded, f"declare {kind.__name__} in SHIPPED"
     for rec in project.devices:
         listed = [pin for pins in rec.sides.values() for pin in pins]
         assert listed == [] or sorted(listed) == sorted(rec.pins), rec.tag

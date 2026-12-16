@@ -284,7 +284,7 @@ def test_each_connection_of_a_core_is_a_wire(tmp_path: Path, name: str) -> None:
 
 def test_an_input_row_and_a_starter_row(tmp_path: Path) -> None:
     devices = (
-        'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
         'CB1, M1, OL1 = Breaker("CB1", poles=3), Contactor("M1", fitted=[OL := Overload("OL1")]), OL\n'
         f"{PRS1}.pin(Return, CBL3.BU)\n{MTR1}.pin(Earth, CBL2.GNYE)"
     )

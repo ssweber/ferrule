@@ -697,9 +697,7 @@ def _lines(*lines: str) -> str:
 
 _RINGS = [f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in (1, 2, 3, 4)]
 _ELEVEN = ", ".join(f'"{n}"' for n in range(1, 12))
-_RUNS = [
-    f'    {r} = RelayModule("{r}", part="RS4N-DE")\n    {r}.unused({_ELEVEN})' for r in ("R5", "R6")
-]
+_RUNS = [f'    {r} = RelayModule("{r}")\n    {r}.unused({_ELEVEN})' for r in ("R5", "R6")]
 _STARS = [f'    R{n} = ControlRelay("R{n}").pin(Return, N1).unused("contact")' for n in (1, 2, 3)]
 _SS1 = '    SS1 = LimitSwitch("SS1")'
 _FIELD = 'FIELD = Location("Field")\nwith FIELD:\n' + _lines(_SS1)
@@ -1202,3 +1200,23 @@ def test_a_device_view_is_read_only(tmp_path: Path) -> None:
         c1.tag = "C9"  # ty: ignore[invalid-assignment]
     with pytest.raises(TypeError):
         c1.options["aux"] = None  # ty: ignore[invalid-assignment]
+
+
+def test_a_device_view_lists_the_part_facts_and_the_stated_values(tmp_path: Path) -> None:
+    path = tmp_path / "tumbler.py"
+    path.write_text(tumbler(), encoding="utf-8")
+    project = ferrule.record(path)
+    model = resolve(project, collect(project), read_lock(None))
+    views = {view.tag: view for view in device_views(model)}
+    t1 = views["T1"]
+    assert (t1.part, t1.maker, t1.catalog) == (
+        "PH50MLI",
+        "Hammond",
+        "HPS Imperator control transformer, 50 VA",
+    )
+    # C1 is a generic Contactor, whose class states no part.
+    c1 = views["C1"]
+    assert (c1.part, c1.maker, c1.catalog) == (None, None, None)
+    # T1's va=50 is one of the values that its declaration states.
+    assert t1.values == tuple(project.device("T1").values)
+    assert any(v.keyword == "va" for v in t1.values)

@@ -8,7 +8,7 @@ For illustration only, not a design to build from.
 """
 
 from ferrule import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import C0_10DD2E_D
 from ferrule.hardware.generic import Breaker, Contactor, ControlRelay, LimitSwitch, Motor, Overload, PowerSupply
 
 Project("Pump", numbering="sequential")
@@ -29,7 +29,7 @@ with PANEL:
     PUMP_STARTER   = Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
     PUMP_RELAY     = ControlRelay("CR1", "Pump run")
 
-    PLC            = (Click("PLC1", part="C0-10DD2E-D")
+    PLC            = (C0_10DD2E_D("PLC1")
                       .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
                       .unused("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 

@@ -35,9 +35,7 @@ BOTH_ON = "the other side of the supply that PLC1:V1 and PLC1:V2 are on"
 def click(pins: str, spares: str = SPARES) -> str:
     """Return the declaration of a CLICK with the `.pin()` entries *pins* and the spares *spares*."""
     entries = ", ".join(e for e in ('("C1", "C2", "0V"): DC_0V, "24vdc": DC_24V', pins) if e)
-    return (
-        f'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({{{entries}, Earth: PE}}).unused({spares})'
-    )
+    return f'PLC1 = C0_10DD2E_D("PLC1").pin({{{entries}, Earth: PE}}).unused({spares})'
 
 
 def found(built: BuiltProject) -> list[str]:

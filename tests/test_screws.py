@@ -35,13 +35,12 @@ CONTACTORS = (
 COILS = "with power(P, ret=N1):\n    load(C1.coil)\n    load(C2.coil)\n"
 BANK = 'TB = Strip("TB", [Bank("P", 1), Bank("N", 8)])'
 COMMONS = (
-    'R5 = RelayModule("R5", part="RS4N-DE")\n'
+    'R5 = RelayModule("R5")\n'
     'R5.unused("5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")'
 )
 LOW_5 = COMMONS.replace('"5", "6"', '"6"')
 HIGH_5 = (
-    'R5 = RelayModule("R5", part="RS4N-DE")\n'
-    'R5.unused("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
+    'R5 = RelayModule("R5")\nR5.unused("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
 )
 LOW_6, HIGH_6 = LOW_5.replace("R5", "R6"), HIGH_5.replace("R5", "R6")
 HIGH_TWO = HIGH_5.replace('"10", ', "")
@@ -669,7 +668,7 @@ def test_the_example_lists_its_wires(tmp_path: Path) -> None:
 
 def test_a_jumpered_run_starts_at_a_screw(tmp_path: Path) -> None:
     text = panel(
-        f'{R1}\nR5 = RelayModule("R5", part="RS4N-DE")\nR5.pin(("13", "14"), R1["A1"], jumpered=True)',
+        f'{R1}\nR5 = RelayModule("R5")\nR5.pin(("13", "14"), R1["A1"], jumpered=True)',
         "with power(P, ret=N1): load(R1)",
     )
     _, built = build_any(tmp_path, text)

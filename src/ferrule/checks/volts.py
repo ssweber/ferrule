@@ -46,7 +46,8 @@ def volts_mismatch(model: Model) -> list[Finding]:
         unread = keyword is not None and keyword in rec.unread
         row = None if stated or unread else data_volts(rec, load.part)
         if row is not None:
-            stated = [(row, "part=", rec.where)]
+            # The caret marks the name of the part class. The class states the part number.
+            stated = [(row, rec.type, rec.where)]
         for own, written_as, where in stated:
             if holds(own, volts, band):
                 continue

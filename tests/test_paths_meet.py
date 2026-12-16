@@ -323,7 +323,7 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
 
 
 PLC = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D").unused('
+    'PLC1 = C0_10DD2E_D("PLC1").unused('
     + ", ".join(f'"{p}"' for p in ("C1", "C2", "0V", "V2", "C0", "24vdc", "ETH"))
     + ")"
 )
@@ -488,7 +488,7 @@ def test_two_plc_outputs_are_an_error(tmp_path: Path) -> None:
         PLC,
     ).replace(
         "from ferrule.hardware.generic",
-        "from ferrule.hardware.automationdirect import Click\nfrom ferrule.hardware.generic",
+        "from ferrule.hardware.automationdirect import *\nfrom ferrule.hardware.generic",
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
     assert "rows-joined" in {f.code for f in built.errors}

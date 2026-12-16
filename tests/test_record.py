@@ -307,10 +307,12 @@ def test_bad_option_value_lists_the_allowed_values() -> None:
     assert caret_text(finding) == "poles=4"
 
 
-def test_bad_click_part_lists_the_known_parts() -> None:
-    with pytest.raises(OptionError) as caught:
-        ferrule.record(TUMBLER, source=edit(46, 'part="C0-04THM"', 'part="C0-08THM"'))
-    assert "'C0-10DD2E-D', 'C0-04THM'" in caught.value.finding.hint
+def test_a_part_keyword_is_a_type_error() -> None:
+    # The part class names the part (decisions #209), so part= is no keyword of a declaration.
+    with pytest.raises(TypeError, match="part"):
+        ferrule.record(
+            TUMBLER, source=edit(46, '"Therm card", cpu=', '"Therm card", part="X", cpu=')
+        )
 
 
 def test_unknown_option_is_a_type_error() -> None:
@@ -319,6 +321,62 @@ def test_unknown_option_is_a_type_error() -> None:
 
 
 # ── device types ───────────────────────────────────────────────────────
+
+PART_CLASS = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.hardware.generic import ControlRelay
+
+
+class X1(ControlRelay):
+    part = "X-1"
+    maker = "Maker A"
+    catalog = "Relay, 24 VDC coil"
+
+
+@dataclass(kw_only=True)
+class Slow(X1):
+    delay: float = 0.5
+
+
+with Location("Main"):
+    R1 = X1("R1", "Run")
+    R2 = Slow("R2")
+    R3 = ControlRelay("R3")
+"""
+
+
+def test_a_part_class_with_no_decorator_keeps_its_facts_on_each_device(tmp_path: Path) -> None:
+    # A plain class attribute is no dataclass field, so the generated __init__ leaves it alone,
+    # even under a subclass that @dataclass adds an option to (decisions #209).
+    path = tmp_path / "panel.py"
+    path.write_text(PART_CLASS, encoding="utf-8")
+    project = ferrule.record(path)
+    facts = {
+        rec.tag: (rec.type, rec.generic, rec.part, rec.maker, rec.catalog)
+        for rec in project.devices
+    }
+    assert facts == {
+        "R1": ("X1", "ControlRelay", "X-1", "Maker A", "Relay, 24 VDC coil"),
+        "R2": ("Slow", "ControlRelay", "X-1", "Maker A", "Relay, 24 VDC coil"),
+        "R3": ("ControlRelay", "ControlRelay", None, None, None),
+    }
+    assert project.device("R1").description == "Run"
+
+
+def test_an_annotated_part_fact_is_refused() -> None:
+    # Under @dataclass, the annotation would make `part` a keyword of the declaration again.
+    with pytest.raises(TypeError, match=r"Bad\.part: write it as a plain class attribute"):
+
+        @dataclass(kw_only=True)
+        class Bad(Breaker):
+            part: str = "X-1"  # ty: ignore[incompatible-attribute-override]
+
+
+@pytest.mark.parametrize("name", ["part", "maker", "catalog"])
+def test_a_part_fact_that_is_not_text_is_refused(name: str) -> None:
+    with pytest.raises(TypeError, match=rf"Bad\.{name}: 5 is not text"):
+        type("Bad", (Breaker,), {name: 5})
 
 
 def test_part_named_like_a_device_method_is_refused() -> None:

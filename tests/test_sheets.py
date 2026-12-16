@@ -775,11 +775,11 @@ def test_a_wrong_shield_is_reported_and_the_cable_has_none(
 def test_a_link_takes_a_shield_at_the_location_of_either_port(tmp_path: Path) -> None:
     text = """\
 from ferrule import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import HMI
 MAIN, HMIP = Location("Main"), Location("HMIPanel")
 with MAIN:
-    PLC1 = Click("PLC1", part="C0-10DD2E-D")
+    PLC1 = C0_10DD2E_D("PLC1")
 with HMIP:
     HMI1 = HMI("HMI1")
 eth1 = Cable("eth1", ends=(PLC1.ethernet, HMI1.ethernet), shield=HMIP)
@@ -1228,7 +1228,7 @@ with MAIN:
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
     TB1 = Strip("TB1", [Terminals(2), Bank("P", 4), Comb(), Bank("Q", 4), Bank("S", 4), Comb(), Bank("T", 4), Bank("U", 4)])
-    K1 = RelayModule("K1", part="RS4N-DE").unused("coil[1]", "coil[2]", "coil[3]", "coil[4]",
+    K1 = RelayModule("K1").unused("coil[1]", "coil[2]", "coil[3]", "coil[4]",
                                                  "ch[1]", "ch[2]", "ch[3]", "ch[4]")
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
@@ -1447,7 +1447,7 @@ MAIN, FIELD = Location("Main"), Location("Field")
 P, N = Rail("P"), Rail("N")
 CBL1 = Cable("CBL1", {cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
-    R1 = ControlRelay("R1", {device}, part={part}).unused("contact")
+    R1 = ControlRelay("R1", {device}).unused("contact")
 with FIELD:
     LS1 = LimitSwitch("LS1", leads={{"in": {lead}}})
 with Sheet({title}):
@@ -1458,7 +1458,6 @@ with Sheet({title}):
 GOOD = {
     "cable": '"Prox"',
     "device": '"Run"',
-    "part": '"X-1"',
     "lead": '"RED"',
     "title": '"S"',
     "comment": '"Run"',
@@ -1471,13 +1470,6 @@ GOOD = {
     [
         ("title", "5", 10, "5 is not text", 'write the text in quotes, such as Sheet("PLC")'),
         ("title", "object()", 10, None, 'write the text in quotes, such as Sheet("PLC")'),
-        (
-            "part",
-            "5",
-            7,
-            "5 is not text",
-            'write the text in quotes, such as ControlRelay("R1", part="X-1")',
-        ),
         (
             "comment",
             "object()",
@@ -1526,7 +1518,6 @@ def test_stated_text_that_is_not_text_is_reported_and_left_out(
         "lead": device(built, "LS1").leads,
         "cable": built.cables[0].description,
         "device": device(built, "R1").description,
-        "part": device(built, "R1").part,
         "comment": row.comment,
     }
     assert stated == {
@@ -1534,7 +1525,6 @@ def test_stated_text_that_is_not_text_is_reported_and_left_out(
         "lead": {"1": "RED"},
         "cable": "Prox",
         "device": "Run",
-        "part": "X-1",
         "comment": "Run",
         field: {"1": None} if field == "lead" else None,
     }
