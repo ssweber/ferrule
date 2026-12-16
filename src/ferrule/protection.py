@@ -45,7 +45,7 @@ from ferrule.data import (
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
-from ferrule.resolve import Model, lock_node
+from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize
 
 FACTOR = 1.25
@@ -207,14 +207,15 @@ def point_gauges(model: Model) -> tuple[dict[int, list[tuple[str, str]]], list[s
     """Return the gauges that the lock sets on each point, and the keys that name no pin.
 
     The first map is keyed by a point's index, and lists each entry on the
-    point as its key and its size in AWG, in the lock's order. A key whose
-    pin no device declares, or whose pin is on no point, is in the list.
+    point as its key and its size in AWG, in the lock's order. The list
+    holds each key that names no pin as the wire list prints it, and each
+    key whose pin is on no point.
     """
     lock = model.lock
     on: dict[int, list[tuple[str, str]]] = {}
     stale: list[str] = []
     for key in sorted(lock.gauges, key=lambda k: lock.line(k, "gauges")):
-        node = lock_node(model.project, model.collected, key)
+        node = model.printed.get(key)
         point = None if node is None else model.point_of.get(node)
         if point is None:
             stale.append(key)

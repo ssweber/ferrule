@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.checks._common import shorted
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.resolve import Model, ModelPoint
+from ferrule.resolve import Model, ModelPoint, lock_miss
 
 
 def two_names(model: Model) -> list[Finding]:
@@ -176,20 +176,19 @@ def number_no_wire(model: Model) -> list[Finding]:
 
 
 def lock_stale(model: Model) -> list[Finding]:
-    """Report each lock entry keyed by a pin that no device declares."""
+    """Report each lock entry whose key is not a pin as the wire list prints it."""
     found = []
     for key, node in model.lock_nodes.items():
         if node is not None:
             continue
-        tag, _, name = key.rpartition(":")
-        declared = any(d.tag == tag for d in model.project.devices)
-        what = f"{tag} has no pin {name}" if declared else f"no device {tag} is declared"
+        what, right = lock_miss(model.project, key)
+        fix = "correct the pin" if right is None else f'rename the key to "{right}"'
         number = model.lock.numbers[key]
         found.append(
             finding(
                 "lock-stale",
                 site(model.lock.where(key), f"{what}, so {number} stays unused", key),
-                hint=f'correct the pin, or delete the entry "{key}" to free {number}',
+                hint=f'{fix}, or delete the entry "{key}" to free {number}',
                 level="warning",
             )
         )

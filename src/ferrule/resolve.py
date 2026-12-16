@@ -350,8 +350,10 @@ class Model:
     that a standing connection other than a join reaches, or a cable. Both
     leave out a host's pin that mounting reaches and that still needs a wire.
     `wired` also leaves out such pins when they are spare (`_mounted_alone`).
-    `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
-    maps each lock key to its pin node, or None when no such pin is declared.
+    `unresolved` holds pin nodes that a finding already covers. `printed`
+    maps the text that the build prints for each pin to its node
+    (`printed_pins`). `lock_nodes` maps each key of the lock's `[numbers]`
+    to its pin node, or None when no pin prints as the key.
     `unused` maps each pin node that `.unused()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -396,6 +398,7 @@ class Model:
     connected: set[int]
     wired: set[int]
     unresolved: set[int]
+    printed: dict[str, int]
     lock_nodes: dict[str, int | None]
     unused: dict[int, UnusedDecl]
     spares: list[str] = field(default_factory=list)
@@ -487,21 +490,38 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     )
 
 
-def lock_pin(project: RecordedProject, key: str) -> tuple[str, str, DeviceRec | None]:
-    """Return the tag and the pin's name in a lock key such as "LS3:C", and the device with that tag.
+def printed_pins(col: Collected) -> dict[str, int]:
+    """Return each pin node of *col*, keyed by the text that the build prints for it.
 
-    The device is None when no device has the tag.
+    A lock key names a pin as the wire list prints it, such as "LS3:C". If a
+    block shows its pins under its host's tag, key them under that tag, such
+    as "M1:53". A key under the block's own tag then names no pin. `_anchor`
+    writes each key from this text, so the map reads a key back as the pin
+    that it was written for. Two devices with one tag print the same text,
+    and the first node keeps it.
+    """
+    pins: dict[str, int] = {}
+    for node in col.nodes:
+        if node.kind == "pin":
+            pins.setdefault(node.text, node.index)
+    return pins
+
+
+def lock_miss(project: RecordedProject, key: str) -> tuple[str, str | None]:
+    """Return why no pin prints as the lock key *key*, and the key that names the pin if one does.
+
+    The reason reads "LS9 has no pin 2", for example. For the key "B1:14" of
+    a block that shows its pins under PB1's tag, the second value is
+    "PB1:14". Otherwise it is None.
     """
     tag, _, name = key.rpartition(":")
-    return tag, name, next((d for d in project.devices if d.tag == tag), None)
-
-
-def lock_node(project: RecordedProject, col: Collected, key: str) -> int | None:
-    """Return the node of the pin that a lock key names, or None when no device declares that pin."""
-    _, name, rec = lock_pin(project, key)
-    if rec is None or name not in rec.pins:
-        return None
-    return col.pin(rec, name)
+    rec = next((d for d in project.devices if d.tag == tag), None)
+    if rec is None:
+        return f"no device {tag} is declared", None
+    if name in rec.pins:
+        printed = rec.pin_text(name)
+        return f"the wire list writes {tag}'s pin {name} as {printed}", printed
+    return f"{tag} has no pin {name}", None
 
 
 def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
@@ -582,6 +602,8 @@ class _Resolver:
         # Names that two rails or supplies share, such as two `Rail("L1")` (`_point_id`).
         named = Counter(n.text for n in self.nodes if n.kind in ("rail", "supply"))
         self.named_twice = {text for text, count in named.items() if count > 1}
+        self.printed = printed_pins(collected)
+        self.lock_nodes = {key: self.printed.get(key) for key in lock.numbers}
         # Every tie is closed here, once, before any step judges a pin or a ret=.
         self.closed = self._united([c for c in collected.connections if c.kind in _TIES])
         self.groups = _closed(collected, self.closed)
@@ -632,7 +654,8 @@ class _Resolver:
             connected=connected,
             wired=wired,
             unresolved=self.unresolved,
-            lock_nodes={key: lock_node(self.project, self.col, key) for key in self.lock.numbers},
+            printed=self.printed,
+            lock_nodes=self.lock_nodes,
             unused=unused,
         )
         model.joined = self.joined
@@ -1767,6 +1790,12 @@ class _Resolver:
         for point, node in col.bound:
             if point.name:
                 names.setdefault(uf.find(node), []).append(point.name)
+        keys: dict[int, list[str]] = {}
+        rank: dict[str, tuple[int, int]] = {}
+        for order, (key, node) in enumerate(self.lock_nodes.items()):
+            rank[key] = (self.lock.lines.get(key, 0), order)
+            if node is not None:
+                keys.setdefault(node, []).append(key)
         points: list[ModelPoint] = []
         point_of: dict[int, int] = {}
         for index, root in enumerate(roots):
@@ -1775,9 +1804,9 @@ class _Resolver:
                 point_of[n] = index
             wired = root in first_wire
             hits = [
-                (key, number)
-                for key, number in self.lock.numbers.items()
-                if wired and lock_node(self.project, self.col, key) in nodes
+                (key, self.lock.numbers[key])
+                for n in (nodes if wired else ())
+                for key in keys.get(n, ())
             ]
             points.append(
                 ModelPoint(
@@ -1792,7 +1821,7 @@ class _Resolver:
                             key=lambda x: (x.where.file, x.where.line, x.order),
                         )
                     ),
-                    hits=tuple(sorted(hits, key=lambda h: self.lock.lines.get(h[0], 0))),
+                    hits=tuple(sorted(hits, key=lambda h: rank[h[0]])),
                     first_wire=first_wire.get(root),
                     as_names=tuple(sorted(set(names.get(root, [])))),
                 )
