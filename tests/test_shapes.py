@@ -35,6 +35,7 @@ from pinned_shapes import PINNED
 from probes import bank_blocks
 from random_shapes import drawings
 from stamps import count_faults, leg_faults
+from test_banks import loads
 
 import ferrule
 from ferrule.grid.nets import check_pages
@@ -904,6 +905,24 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
 @settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=SLOW)
 @given(text=drawings())
 def test_every_composed_drawing_draws_as_a_package_that_checks_clean(shard: int, text: str) -> None:
+    check_grid(text)
+
+
+@pytest.mark.parametrize(
+    ("items", "n"),
+    [
+        ("Bank('A', [1, 2]), Bank('B', [1, 2])", 2),
+        ("Bank('A', [1, 2, 3]), Bank('B', [2, 3])", 4),
+        ("Bank('A', 2), Bank('B', [1, 2, 3])", 2),
+    ],
+)
+def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: int) -> None:
+    # Bank B repeats markings of bank A, and the wires land on bank A. The build finds the
+    # terminals that the wires use by their text, so it bars bank B's terminals too. Those are
+    # on no point, and so is their bar (`BuiltWire.point`).
+    text = loads(items, n)
+    built = ferrule.build(_record(text))
+    assert [w.kind for w in built.wires if w.point is None] == ["bar"]
     check_grid(text)
 
 

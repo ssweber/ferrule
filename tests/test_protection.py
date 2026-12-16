@@ -8,10 +8,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltCurrent, BuiltProject, BuiltProtection
 from ferrule.data import awg_sizes, protection_max, standard_ratings
+from ferrule.ids import PinId
 from ferrule.lock import read_lock
 from ferrule.protection import needed_gauge, standard_rating
 from ferrule.quantities import Unusable
@@ -173,7 +175,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:13",
         poles=(BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
-        points=("FU1:2T1", "R1:2"),
+        points=(PinId("FU1", "2T1"), PinId("R1", "2")),
         minimum=1.0,
         fuse_rating=1.0,
         breaker_rating=10.0,
@@ -188,7 +190,7 @@ def test_a_fuse_with_no_rating_protects_its_points_and_needs_no_gauge(tmp_path: 
     built = build(tmp_path, devices())
     guard = fuse(built)
     assert (guard.rating, guard.source, guard.gauge) == (None, None, None)
-    assert guard.points == ("FU1:2T1", "R1:2")
+    assert printed(guard.points) == ("FU1:2T1", "R1:2")
     assert guard.minimum == 1.0
     assert found(built, *CHECKED) == []
 
@@ -266,7 +268,7 @@ def test_each_pole_of_a_three_pole_breaker_carries_the_motor(tmp_path: Path) -> 
         ("4T2", 4.0, ("MTR1.windings",)),
         ("6T3", 4.0, ("MTR1.windings",)),
     ]
-    assert guard.points == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
+    assert printed(guard.points) == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
     assert (guard.minimum, guard.breaker_rating, guard.gauge) == (5.0, 10.0, "16")
 
 
@@ -326,7 +328,7 @@ def test_a_row_that_passes_a_pole_from_2t1_to_1l1_protects_the_1l1_side(tmp_path
     built = build(tmp_path, parts.replace("\nSV2 = ", "\n# SV2 = "), sheet)
     guard = fuse(built)
     assert guard.poles == (BuiltCurrent("1L1", 0.5, ("SV1.lamp",), ()),)
-    assert guard.points == ("FU1:1L1",)
+    assert printed(guard.points) == ("FU1:1L1",)
 
 
 def test_a_rating_above_what_240_4_d_covers_needs_no_listed_gauge(tmp_path: Path) -> None:

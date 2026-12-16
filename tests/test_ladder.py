@@ -21,10 +21,11 @@ from test_symbols import boxed, use_flipped, whole_units
 
 import ferrule
 from ferrule import symbols
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltProject, BuiltWire
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
+from ferrule.ids import WireId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import (
     Arc,
@@ -144,8 +145,13 @@ def by_ref(scene: Scene, kind: str) -> dict[str, Group]:
 
 
 def sheet_wires(built: BuiltProject, number: int) -> set[str]:
-    """Return the id of each wire that a row on sheet *number* asks for."""
-    return {w.id for w in built.wires if w.sheet == number}
+    """Return the text of the id of each wire that a row on sheet *number* asks for."""
+    return {str(w.id) for w in built.wires if w.sheet == number}
+
+
+def point_text(wire: BuiltWire) -> str:
+    """Return the text that the group of the point of *wire* carries: empty for a bar on no point."""
+    return "" if wire.point is None else str(wire.point)
 
 
 KINDS = ("part", "terminal", "core", "point", "wire")
@@ -193,13 +199,13 @@ def test_each_part_terminal_wire_and_point_of_a_small_sheet_has_one_group(
     assert set(wires) == sheet_wires(small, number)
     assert {g.classes for g in wires.values()} == {("wire",)}
     points = by_ref(scene, "point")
-    assert set(points) >= {w.point for w in small.wires if w.sheet == number}
+    assert set(points) >= {point_text(w) for w in small.wires if w.sheet == number}
     assert {g.classes for g in points.values()} == {("point",)}
 
 
 def test_a_wire_group_sits_inside_the_group_of_its_point(small: BuiltProject) -> None:
     scene = ladder_sheet(small, small.sheets[0].number)
-    point_of = {w.id: w.point for w in small.wires}
+    point_of = {str(w.id): point_text(w) for w in small.wires}
     for point, group in by_ref(scene, "point").items():
         for wire in groups(group):
             if wire.classes[0] not in ("cell", "layer"):
@@ -215,11 +221,11 @@ def test_a_group_with_no_data_carries_no_kind_class(small: BuiltProject) -> None
 
 
 def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> None:
-    ids = [w.id for w in small.wires]
+    ids = [str(w.id) for w in small.wires]
     assert all(ids)
     assert len(ids) == len(set(ids))
     fuse = next(w for w in small.wires if w.end == "FU1:1L1")
-    assert fuse.id == "L1>FU1:1L1"
+    assert str(fuse.id) == "L1>FU1:1L1"
 
 
 def test_wire_ids_and_places_do_not_change_when_the_rows_and_declarations_are_reordered() -> None:
@@ -240,14 +246,14 @@ def test_a_wire_that_a_row_and_a_declaration_ask_for_keeps_the_row_sheet() -> No
         "24vac-A>R5-8:15": 6,
         "PWS1:->0vdc": 7,
     }
-    sheets = {w.id: w.sheet for w in built.wires}
+    sheets = {str(w.id): w.sheet for w in built.wires}
     assert {wire: sheets[wire] for wire in expected} == expected
     rows = {f"{row[1]}>{row[2]}": row[3] for row in wire_list(built)}
     assert {wire: rows[wire] for wire in expected} == {k: str(v) for k, v in expected.items()}
 
 
 def test_each_pin_that_a_row_lands_on_names_its_wire(small: BuiltProject) -> None:
-    named: set[str] = set()
+    named: set[WireId] = set()
 
     def walk(item: object) -> None:
         for name in ("sources", "items", "body", "places"):
@@ -272,17 +278,17 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     built = build_text(tmp_path, THREE, "three.py")[1]
     scene = ladder_sheet(built, built.sheets[0].number)
     wires = by_ref(scene, "wire")
-    assert set(wires) == {w.id for w in built.wires}
+    assert set(wires) == {str(w.id) for w in built.wires}
     # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
     # ids name the ends as the row draws them, although the chain moves where the wires start.
     leaves = next(w for w in built.wires if w.end == "CR1:1")
-    assert leaves.id == "LS1:2>CR1:1"
-    joins = {w.id for w in built.wires if w.id.endswith(">LS1:2")}
+    assert str(leaves.id) == "LS1:2>CR1:1"
+    joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:2")}
     assert joins == {"LS2:2>LS1:2", "LS3:2>LS1:2"}
     # The line into CR1.contact ends where its symbol starts, and it is in the wire's group.
     part = lines_in(by_ref(scene, "part")["CR1.contact"])
     starts = {end for line in part for end in ((line.x1, line.y1), (line.x2, line.y2))}
-    into = lines_in(wires[leaves.id])
+    into = lines_in(wires[str(leaves.id)])
     assert starts & {(line.x2, line.y2) for line in into}
     top = min(line.y1 for line in into)
     for wire in joins:
@@ -305,9 +311,9 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
     built = build_text(tmp_path, text, "names.py")[1]
     scene = ladder_sheet(built, built.sheets[0].number)
     wires = by_ref(scene, "wire")
-    assert set(wires) == {w.id for w in built.wires}
+    assert set(wires) == {str(w.id) for w in built.wires}
     joins = {"LS2:2>R5:A1", "LS8:2>LS2:2"}
-    assert {w.id for w in built.wires if w.drawn} >= joins
+    assert {str(w.id) for w in built.wires if w.drawn} >= joins
 
     # The line into R5 ends where the coil starts, and it is in the group of LS2:2>R5:A1.
     def ends(lines: list[Line]) -> set[tuple[float, float]]:
@@ -337,10 +343,10 @@ def test_a_wire_into_an_or_is_not_in_the_group_of_the_lane_above_its_branch(tmp_
     built = build_text(tmp_path, text, "seed.py")[1]
     (sheet,) = [sheet for sheet in built.sheets if sheet.blocks]
     found = owners(composed(built, sheet))
-    mine = [node for node, wire in found.cells.items() if wire == "LS8:2>LS3:2"]
+    mine = [node for node, wire in found.cells.items() if str(wire) == "LS8:2>LS3:2"]
     assert mine
     assert min(track for track, _, _ in mine) == 13
-    assert found.cells[12, 12, "ESW"] != "LS8:2>LS3:2"
+    assert str(found.cells[12, 12, "ESW"]) != "LS8:2>LS3:2"
 
 
 def lines_in(group: Group) -> list[Line]:
@@ -435,7 +441,7 @@ def test_a_wire_shows_its_number_and_a_rail_shows_its_name(small: BuiltProject) 
     rails = [p for p in small.points if p.origin == "rail"]
     assert {p.name for p in rails} == {"L1", "N"}
     for rail in rails:
-        assert rail.name in all_text(points[rail.id])
+        assert rail.name in all_text(points[str(rail.id)])
 
 
 def test_the_svg_parses_and_carries_each_group_with_its_data(small: BuiltProject) -> None:

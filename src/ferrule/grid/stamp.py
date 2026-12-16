@@ -43,10 +43,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from heapq import heappop, heappush
 from itertools import count
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from ferrule.built import BuiltProject, BuiltWire
 from ferrule.grid.cells import BACK, SIDES, Cell, Link, Port, Side, groups
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 # One net of a cell: its track, its column and the sides that it joins.
 _Node = tuple[int, int, str]
@@ -69,7 +72,7 @@ _Cost = tuple[int, int]
 
 # One link from a net: its key, its point, the side it leaves by, and the net it reaches. A
 # plain tuple, since a large sheet has tens of thousands.
-_Step = tuple[_Key, str | None, Side, _Node]
+_Step = tuple[_Key, "NodeId | None", Side, _Node]
 
 
 class _Run(NamedTuple):
@@ -83,7 +86,7 @@ class _Run(NamedTuple):
     first: Side
     end: _Node
     last: Side
-    point: str | None
+    point: NodeId | None
     keys: tuple[_Key, ...]
 
 
@@ -92,7 +95,7 @@ def stamp(
     cells: Mapping[tuple[int, int], Cell],
     texts: Callable[[int], str],
     number: int | None,
-) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
+) -> tuple[dict[tuple[int, int], Cell], dict[WireId, int]]:
     """Return *cells* with the wires of each link, and the number of links of each wire.
 
     *texts* gives the text of the glyph of each index that a cell names.
@@ -104,10 +107,10 @@ def stamp(
     """
     sheet = _Sheet(cells, texts)
     # The wires along each run, by the first link of the run.
-    along: dict[_Key, set[str]] = {}
+    along: dict[_Key, set[WireId]] = {}
     # The wires whose way starts or ends at each net of a glyph.
-    met: dict[_Node, set[str]] = {}
-    runs: dict[str, int] = {}
+    met: dict[_Node, set[WireId]] = {}
+    runs: dict[WireId, int] = {}
     for wire in sorted(built.wires, key=lambda w: w.id):
         # Another sheet draws the wire, though this one may draw a pin at its end.
         mine = number is None or number in wire.sheets
@@ -136,7 +139,7 @@ def stamp(
         link = Link(sheet.points[first], tuple(sorted(wires)))
         for track, column, side in keys:
             owned.setdefault((track, column), {})[side] = link
-    ported: dict[tuple[int, int], dict[str, set[str]]] = {}
+    ported: dict[tuple[int, int], dict[str, set[WireId]]] = {}
     for (track, column, group), wires in met.items():
         ported.setdefault((track, column), {})[group] = wires
     out = dict(cells)
@@ -164,7 +167,7 @@ def stamp(
     return out, runs
 
 
-def _listing(port: Port | None, wires: set[str]) -> Port | None:
+def _listing(port: Port | None, wires: set[WireId]) -> Port | None:
     """Return *port* with *wires* among the wires whose end it draws."""
     if port is None:
         return None
@@ -179,7 +182,7 @@ class _Sheet:
         # The ends that each net of a glyph holds: its pin and what it lists.
         self.holds: dict[_Node, frozenset[str]] = {}
         # The text of each name and arrow of each point, by its net.
-        self.names: dict[str, dict[_Node, str]] = {}
+        self.names: dict[NodeId, dict[_Node, str]] = {}
         self.drawn: set[str] = set()
         # The nets of the glyphs that hold each end.
         self.at: dict[str, list[_Node]] = {}
@@ -241,7 +244,7 @@ class _Sheet:
         # links and the point of each run by its first link.
         self._runs: dict[_Node, list[_Run]] = {}
         self.keys: dict[_Key, tuple[_Key, ...]] = {}
-        self.points: dict[_Key, str | None] = {}
+        self.points: dict[_Key, NodeId | None] = {}
         self.turns = {node for node in self.steps if self._turns(node)}
 
     def runs(self, node: _Node) -> list[_Run]:
@@ -417,7 +420,7 @@ class _Ways:
                     # A wire stops at the first glyph that it reaches.
                     return
                 for run in self.sheet.runs(node):
-                    if run.point != self.wire.point:
+                    if self.wire.point is None or run.point != self.wire.point:
                         continue
                     if not (self._into(run.start, run.first) and self._into(run.end, run.last)):
                         continue

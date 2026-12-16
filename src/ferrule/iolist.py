@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ferrule.built import (
     BuiltDevice,
@@ -20,6 +21,9 @@ from ferrule.built import (
 from ferrule.ends import Ends, other_end
 from ferrule.project import name_order, part_name
 from ferrule.tables import csv_text
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId
 
 COLUMNS = (
     "Module",
@@ -164,12 +168,12 @@ def io_list(built: BuiltProject) -> list[Row]:
     """
     ends = Ends(built)
     spares = set(built.spares)
-    names = {p.id: p.name or "" for p in built.points}
+    names: dict[NodeId | None, str] = {p.id: p.name or "" for p in built.points}
     places = uses(built)
     rows: list[Row] = []
     for channel in channels(built):
         device, part, pins = channel.device, channel.part, channel.pins
-        wires = list(dict.fromkeys(names.get(device.points.get(pin) or "", "") for pin in pins))
+        wires = list(dict.fromkeys(names.get(device.points.get(pin), "") for pin in pins))
         reached = sorted(
             {
                 far

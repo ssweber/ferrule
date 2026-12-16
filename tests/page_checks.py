@@ -38,6 +38,7 @@ from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
+from ferrule.ids import NodeId
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -127,7 +128,7 @@ def places_of(pages: Package) -> tuple[Places, Places]:
 
 def references_of(
     built: BuiltProject, pages: Package, style: Style = STYLE
-) -> tuple[dict[tuple[str, str], list[Lines]], dict[tuple[str, str], list[Named]]]:
+) -> tuple[dict[tuple[str, str], list[Lines]], dict[tuple[str, NodeId], list[Named]]]:
     """Return what each reference of *pages* names.
 
     The first value holds the lines under each part, by (page, part). A
@@ -137,7 +138,7 @@ def references_of(
     moves = xref.Moves(built)
     places, arrows = places_of(pages)
     under: dict[tuple[str, str], list[Lines]] = {}
-    after: dict[tuple[str, str], list[Named]] = {}
+    after: dict[tuple[str, NodeId], list[Named]] = {}
     for page in pages.pages:
         grid = page.placed.grid
         for index, found in sorted(references(page).items()):
@@ -574,7 +575,7 @@ def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
     the same line (decisions #156).
     """
     found: list[str] = []
-    ends: dict[str, list[tuple[str | None, frozenset[str], str]]] = {}
+    ends: dict[str, list[tuple[str | None, frozenset[NodeId], str]]] = {}
     for page in pages.pages:
         put = page.placed
         grid = put.grid
@@ -643,7 +644,8 @@ def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
                 continue
             assert stub.glyph not in returns, grid.glyphs[stub.glyph].text
             text = names.get(stub.glyph, "")
-            rail = points.get(stub.to.point or "") or ""
+            point = stub.to.point
+            rail = (points.get(point) if point is not None else None) or ""
             want = rail if len(earths) > 1 else ""
             if text != want:
                 found.append(

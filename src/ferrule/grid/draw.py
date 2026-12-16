@@ -52,14 +52,22 @@ and "on" to the parts that are on.
 
 from __future__ import annotations
 
+from typing import Literal, TypeAlias
+
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Side, cells_of, groups
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
 from ferrule.grid.owners import Owners, owners
 from ferrule.grid.place import Placed
+from ferrule.ids import NodeId, WireId
 from ferrule.scene import Arc, Circle, Group, Item, Line, Scene, Shape
 
-Owner = tuple[str, str] | None
+Owner: TypeAlias = (
+    tuple[Literal["wire"], WireId]
+    | tuple[Literal["point"], NodeId]
+    | tuple[Literal["glyph"], str]
+    | None
+)
 """What a group of a page sits in: ("wire", id), ("point", id), ("glyph", index), or nothing."""
 
 
@@ -165,7 +173,7 @@ def _named(grid: Grid, owned: Owners, track: int, column: int, wire: bool = True
     return None if point is None else ("point", point)
 
 
-def _point(grid: Grid, owned: Owners, track: int, column: int) -> str | None:
+def _point(grid: Grid, owned: Owners, track: int, column: int) -> NodeId | None:
     """Return the point of the first net of a cell that is on one, or None."""
     nets = [(track, column, group) for group in groups(grid.cells[track, column])]
     return next((owned.points[net] for net in nets if net in owned.points), None)
@@ -187,7 +195,7 @@ def _grouped(grid: Grid, built: BuiltProject, pieces: list[tuple[Owner, Item]]) 
     point_of = {w.id: w.point for w in built.wires}
     cables = {cable.tag for cable in built.cables}
     strips = {strip.tag for strip in built.strips}
-    wires: dict[str, dict[str | None, list[Item]]] = {}
+    wires: dict[NodeId | None, dict[WireId | None, list[Item]]] = {}
     glyphs: dict[tuple[str, str, str], list[Item]] = {}
     loose: list[Item] = []
     for owner, item in pieces:
@@ -208,12 +216,14 @@ def _grouped(grid: Grid, built: BuiltProject, pieces: list[tuple[Owner, Item]]) 
     found: list[Item] = []
     for point, held in wires.items():
         items: list[Item] = [
-            Group(("wire",), tuple(shapes), (("wire", wire),))
+            Group(("wire",), tuple(shapes), (("wire", str(wire)),))
             for wire, shapes in held.items()
             if wire is not None
         ]
         items += held.get(None, [])
-        found.append(Group(("point",), tuple(items), (("point", point),)))
+        # A bar can be on no point when two banks repeat a marking (`BuiltWire.point`).
+        text = "" if point is None else str(point)
+        found.append(Group(("point",), tuple(items), (("point", text),)))
     for (kind, tag, name), items in glyphs.items():
         owner = "cable" if kind == "core" else "device"
         found.append(Group((kind,), tuple(items), ((owner, tag), (kind, name))))

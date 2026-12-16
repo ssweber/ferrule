@@ -11,6 +11,7 @@ from ferrule.tables import csv_text
 if TYPE_CHECKING:
     from ferrule.grid.cells import Port
     from ferrule.grid.page import Package, Page
+    from ferrule.ids import WireId
 
 COLUMNS = ("Wire", "From", "To", "Sheet", "Source")
 
@@ -48,7 +49,7 @@ def wire_list(
     ]
 
 
-def wire_pages(built: BuiltProject, pages: Package) -> dict[str, str]:
+def wire_pages(built: BuiltProject, pages: Package) -> dict[WireId, str]:
     """Return the label of the page of each wire of *built*, such as "4.1", by the wire's id.
 
     The page is the page of the wire's sheet that prints the wire's
@@ -69,7 +70,7 @@ def wire_pages(built: BuiltProject, pages: Package) -> dict[str, str]:
     no entry.
     """
     drawn = [_drawn(page) for page in pages.pages]
-    found: dict[str, str] = {}
+    found: dict[WireId, str] = {}
     for wire in built.wires:
         ends = {wire.start, wire.end}
         sheet = [d for d in drawn if wire.sheet is None or d.page.number == wire.sheet]
@@ -99,8 +100,8 @@ class _Drawn(NamedTuple):
     """
 
     page: Page
-    carried: set[str]
-    printed: set[str]
+    carried: set[WireId]
+    printed: set[WireId]
     pins: set[str]
     names: set[str]
 

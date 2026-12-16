@@ -260,7 +260,8 @@ def _stubs(grid: Grid, built: BuiltProject) -> list[Entry]:
             text = ", ".join(stub.to.names) if len(earths) > 1 else ""
         else:
             lands = ", ".join(screws.text(s) or s for s in stub.to.names)
-            name = points.get(stub.to.point or "") or stub.to.point or ""
+            point = stub.to.point
+            name = "" if point is None else points.get(point) or str(point)
             text = f"{lands} / {name}" if lands and name else lands or name
         if text:
             found.append(Entry("stubs", AtSlot(stub.glyph, "rail"), text))

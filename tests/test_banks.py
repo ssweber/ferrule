@@ -393,8 +393,8 @@ def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
 
 
 def bars(built: ferrule.BuiltProject) -> dict[str, BuiltWire]:
-    """Return the jumper bars of *built*, by their ids."""
-    return {wire.id: wire for wire in built.wires if wire.kind == "bar"}
+    """Return the jumper bars of *built*, by the text of their ids."""
+    return {str(wire.id): wire for wire in built.wires if wire.kind == "bar"}
 
 
 def sheets(rows: list[str], items: str = 'Bank("A", 4)', n: int = 3) -> str:
@@ -454,7 +454,7 @@ def test_a_bar_is_on_each_sheet_that_draws_the_terminal_it_runs_into(tmp_path: P
     )
     _, built = build_any(tmp_path, text)
     assert built.errors == []
-    found = {bar.id: bar.sheets for bar in bars(built).values()}
+    found = {name: bar.sheets for name, bar in bars(built).items()}
     sheet_of = {s.title: s.number for s in built.sheets}
     assert found == {
         "TB:1>TB:2": (sheet_of["S"],),
@@ -473,7 +473,7 @@ def test_a_bar_runs_beside_a_wire_between_its_terminals(tmp_path: Path) -> None:
     assert built.errors == []
     assert [(bar.start, bar.end) for bar in bars(built).values()] == [("TB:1", "TB:2")]
     assert set(bars(built)) == {"TB:1>TB:2#bar"}
-    assert "TB:1>TB:2" in {w.id for w in built.wires if w.kind == "wire"}
+    assert "TB:1>TB:2" in {str(w.id) for w in built.wires if w.kind == "wire"}
 
 
 def test_the_lock_and_the_wire_list_leave_the_bars_out(tmp_path: Path) -> None:
@@ -486,8 +486,8 @@ def test_the_lock_and_the_wire_list_leave_the_bars_out(tmp_path: Path) -> None:
     ferrule.write_lock(built)
     lock = (path.parent / "ferrule.lock").read_text(encoding="utf-8")
     listed = wire_list(built)
-    for bar in bars(built).values():
-        assert bar.id not in lock
+    for name, bar in bars(built).items():
+        assert name not in lock
         assert f"{bar.start}>{bar.end}" not in lock
         assert (bar.start, bar.end) not in {row[1:3] for row in listed}
         assert (bar.end, bar.start) not in {row[1:3] for row in listed}

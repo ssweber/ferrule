@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from test_shapes import NAMES, drawing
+from texts import printed
 
 import ferrule
 from ferrule.boxes import Box, header
@@ -49,8 +50,8 @@ def test_a_part_has_the_built_point_of_each_port(tmp_path: Path) -> None:
     assert part.lines == 3
     points = {p.id for p in built.points}
     assert set(part.ins) | set(part.outs) <= points
-    assert part.ins == ("L1", "L2", "L3")
-    assert part.outs == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
+    assert printed(part.ins) == ("L1", "L2", "L3")
+    assert printed(part.outs) == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
 
 
 def test_a_group_has_a_box_for_each_terminal(tmp_path: Path) -> None:
@@ -122,7 +123,7 @@ def test_a_parallel_leaves_on_the_point_that_the_build_states(tmp_path: Path) ->
         tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1, LS2), LS3): load(R1)\n"
     )
     parallel, after = found.boxes
-    assert parallel.outs == ("LS1:2",)
+    assert printed(parallel.outs) == ("LS1:2",)
     assert after.ins == parallel.outs
 
 

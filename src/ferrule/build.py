@@ -51,6 +51,7 @@ from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
 from ferrule.data import ratings
+from ferrule.ids import BankId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
@@ -138,7 +139,7 @@ def built_project(model: Model) -> BuiltProject:
     gauges, _ = point_gauges(model)
     points = [
         BuiltPoint(
-            id=str(p.id),
+            id=p.id,
             name=p.name,
             origin=p.origin,
             pins=tuple(model.text(n) for n in p.nodes if nodes[n].kind in ("pin", "terminal")),
@@ -158,7 +159,7 @@ def built_project(model: Model) -> BuiltProject:
             device=load.rec.tag,
             part=load.part,
             points={
-                pin: str(model.points[model.point_of[node]].id) if node in model.point_of else None
+                pin: model.points[model.point_of[node]].id if node in model.point_of else None
                 for pin in load.pins
                 for node in (col.pin(load.rec, pin),)
             },
@@ -180,7 +181,7 @@ def built_project(model: Model) -> BuiltProject:
             sheet=drawing.number(asker.sheet),
             file=asker.where.file,
             line=asker.where.line,
-            point=str(model.points[w.point].id),
+            point=model.points[w.point].id,
             chain=None if w.chain is None else model.text(w.chain),
             drawn=None if w.drawn is None else (model.text(w.drawn.a), model.text(w.drawn.b)),
             id=wire_id,
@@ -193,7 +194,7 @@ def built_project(model: Model) -> BuiltProject:
     devices = []
     for rec in project.devices:
         on = {
-            name: str(model.points[model.point_of[node]].id) if node in model.point_of else None
+            name: model.points[model.point_of[node]].id if node in model.point_of else None
             for name in rec.pins
             for node in (col.pin(rec, name),)
         }
@@ -253,10 +254,7 @@ def built_project(model: Model) -> BuiltProject:
         numbering=project.numbering,
         points=points,
         wires=wires,
-        bonds=[
-            BuiltBond(str(model.points[b.other].id), str(model.points[b.earth].id))
-            for b in model.bonds
-        ],
+        bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
         devices=devices,
         rails=rails,
@@ -348,8 +346,10 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     for the terminal that the bank lacks, so a bar runs into it from the
     last terminal of the chain.
     """
+    # The ends of the wires are text, so the terminals of a bank are looked up by their text.
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
-    ids = {wire.id for wire in built.wires}
+    # A bar whose id would print like the id of a wire is set apart by "#bar".
+    printed = {str(wire.id) for wire in built.wires}
     # The places of the wires' ends at each terminal.
     at: dict[str, set[BuiltPlace]] = {}
     for wire in built.wires:
@@ -363,31 +363,36 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             if terminal.bank is not None:
                 banks.setdefault(terminal.bank, []).append(terminal)
         for bank, terminals in banks.items():
-            pins = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in terminals))
-            used = [pin for pin in pins if pin in ends]
+            pins = list(dict.fromkeys(TerminalId(strip.tag, t.marking) for t in terminals))
+            used: list[TerminalId | BankId] = [pin for pin in pins if str(pin) in ends]
             if not used:
                 continue
             # The span of the bars: the used run, from the first terminal that a wire uses to the
             # last, with the spares between them under the bars. The whole bank is `chain = pins`.
             chain = used
             # A full bank's own pin stands for the next terminal to add, so the chain goes on into it.
-            if bank not in markings and f"{strip.tag}:{bank}" in ends:
-                chain = [*chain, f"{strip.tag}:{bank}"]
-            point = next(t.point for t in terminals if f"{strip.tag}:{t.marking}" in ends) or ""
+            whole = BankId(strip.tag, bank)
+            if bank not in markings and str(whole) in ends:
+                chain = [*chain, whole]
+            # The point is None when another bank of the strip repeats the marking, and a wire
+            # ends on that other bank's terminal.
+            point = next(
+                t.point for t in terminals if str(TerminalId(strip.tag, t.marking)) in ends
+            )
             for start, end in zip(chain, chain[1:], strict=False):
-                wire_id = f"{start}>{end}"
-                into = tuple(sorted(at.get(end, ()), key=place_order))
+                wire_id = WireId(start, end)
+                into = tuple(sorted(at.get(str(end), ()), key=place_order))
                 found.append(
                     BuiltWire(
                         number=None,
-                        start=start,
-                        end=end,
+                        start=str(start),
+                        end=str(end),
                         kind="bar",
                         sheet=None,
                         file=strip.file,
                         line=strip.line,
                         point=point,
-                        id=f"{wire_id}#bar" if wire_id in ids else wire_id,
+                        id=replace(wire_id, bar=True) if str(wire_id) in printed else wire_id,
                         places=(into, into),
                     )
                 )
@@ -439,7 +444,7 @@ def _protection(model: Model, found: Protection) -> BuiltProtection:
         if amps is None or found.rating is None
         else f"{found.rating.file}:{found.rating.line}",
         poles=found.poles,
-        points=tuple(str(p.id) for p in model.points if p.index in found.points),
+        points=tuple(p.id for p in model.points if p.index in found.points),
         minimum=minimum,
         fuse_rating=None if minimum is None else standard_rating(minimum, fuse=True),
         breaker_rating=None if minimum is None else standard_rating(minimum, fuse=False),

@@ -46,6 +46,7 @@ from ferrule.scene import Line as Stroke
 from ferrule.style import STYLE, Style
 
 if TYPE_CHECKING:
+    from ferrule.ids import NodeId
     from ferrule.project import Side
 
 SPARE = xref.SPARE
@@ -94,7 +95,7 @@ class TerminalPlace:
     side: Side
     x: float
     y: float
-    point: str | None
+    point: NodeId | None
     earth: bool = False
     here: bool = False
     zone: TextPlace | None = None
@@ -124,7 +125,7 @@ class JumperPlace:
     ends: tuple[tuple[float, float], tuple[float, float]]
     dots: tuple[tuple[float, float], ...]
     hops: tuple[tuple[float, float], ...]
-    point: str | None
+    point: NodeId | None
 
 
 @dataclass(frozen=True)
@@ -405,7 +406,7 @@ def _figure(
         point = device.points[pin]
         if point is None or is_earth(pin):
             return None
-        return points[point].name or point
+        return points[point].name or str(point)
 
     def is_earth(pin: str) -> bool:
         point = device.points[pin]
@@ -693,10 +694,10 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
             shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))
         data = [("pin", f"{figure.device}:{terminal.pin}")]
         if terminal.point is not None:
-            data.append(("point", terminal.point))
+            data.append(("point", str(terminal.point)))
         items.append(Group(("pin",), tuple(shapes), tuple(data)))
     for jumper in figure.jumpers:
-        on = (("point", jumper.point),) if jumper.point is not None else ()
+        on = (("point", str(jumper.point)),) if jumper.point is not None else ()
         items.append(Group(("jumper",), tuple(_jumper_shapes(jumper, st)), on))
     note = figure.note
     if note is not None and note.text:

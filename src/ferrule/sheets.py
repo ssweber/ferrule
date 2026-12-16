@@ -136,8 +136,7 @@ class Drawing:
             for item in sheet.show:
                 if not isinstance(item, ShownGroup):
                     self.first[id(item)] = self.numbers[id(sheet)]
-        # The built project holds each wire's id as text (decisions #208).
-        self.wire_ids = [str(made) for made in wire_ids(model)]
+        self.wire_ids = wire_ids(model)
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
@@ -293,10 +292,10 @@ class Drawing:
         ids = [self.point_id(node) for node in self.bound.get(id(point), ())]
         return BuiltPointRef(point.name, tuple(dict.fromkeys(i for i in ids if i is not None)))
 
-    def point_id(self, node: int) -> str | None:
+    def point_id(self, node: int) -> NodeId | None:
         """Return the id of the point that *node* is on, or None when it is on none."""
         model = self.model
-        return str(model.points[model.point_of[node]].id) if node in model.point_of else None
+        return model.points[model.point_of[node]].id if node in model.point_of else None
 
     def lines(self, lines: Lines) -> BuiltLines:
         """Return the places that a row names in parentheses."""
@@ -369,7 +368,7 @@ class Drawing:
             picks=picks,
         )
 
-    def wire_to(self, el: Element, node: int, label: str | None) -> str | None:
+    def wire_to(self, el: Element, node: int, label: str | None) -> WireId | None:
         """Return the id of the wire that the row draws to the pin *node* that *el* names.
 
         *label* is the name that the row writes on the pin's line, or None.
@@ -385,7 +384,7 @@ class Drawing:
 
     def or_wires(
         self, item: Or
-    ) -> tuple[tuple[tuple[str | None, ...], ...], tuple[int | None, ...]]:
+    ) -> tuple[tuple[tuple[WireId | None, ...], ...], tuple[int | None, ...]]:
         """Return `BuiltBranches.joins` and `BuiltBranches.leaves` for *item*.
 
         `item()` has pushed *item* onto `ors`. The wire that joins a
@@ -396,11 +395,11 @@ class Drawing:
         col = self.model.collected
         ends = [col.branch_ends.get((id(item), k), []) for k in range(len(item.branches))]
         leaving = col.leaving.get(id(item), set())
-        joins: list[tuple[str | None, ...]] = []
+        joins: list[tuple[WireId | None, ...]] = []
         leaves: list[int | None] = []
         for i in range(max((len(at) for at in ends), default=0)):
             seen: set[int] = set()
-            wires: list[str | None] = []
+            wires: list[WireId | None] = []
             leave: int | None = None
             for k, branch in enumerate(ends):
                 at = branch[i] if i < len(branch) else []
@@ -417,7 +416,7 @@ class Drawing:
             leaves.append(leave)
         return tuple(joins), tuple(leaves)
 
-    def join_point(self, line: int) -> str | None:
+    def join_point(self, line: int) -> NodeId | None:
         """Return the id of the point that *line* of the innermost `Or` in `ors` joins on, or None.
 
         The collector states the node (`Collected.meets`). It is None when
@@ -427,7 +426,7 @@ class Drawing:
         node = meets[line] if line < len(meets) else None
         return self.point_id(node) if node is not None else None
 
-    def join_wire(self, node: int) -> str | None:
+    def join_wire(self, node: int) -> WireId | None:
         """Return the id of the wire that joins *node*, at the end of a branch, to an `Or` around it."""
         for key in reversed(self.ors):
             index = self.joins.get((key, node))
@@ -459,13 +458,13 @@ class Drawing:
         """Return each strip, in the order of their declarations, with its terminals."""
         model = self.model
         # The point of each separate terminal that the build picked for a bare strip.
-        picked: dict[tuple[int, str], str | None] = {
+        picked: dict[tuple[int, str], NodeId | None] = {
             (id(pick.strip), str(pick.number)): self.point_id(node)
             for node, pick in model.picks.bare.items()
         }
         return [self.strip(strip, picked) for strip in model.project.strips]
 
-    def strip(self, strip: Strip, picked: dict[tuple[int, str], str | None]) -> BuiltStrip:
+    def strip(self, strip: Strip, picked: dict[tuple[int, str], NodeId | None]) -> BuiltStrip:
         """Return *strip* with each of its terminals, left to right."""
         rec = strip._rec
         col = self.model.collected

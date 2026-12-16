@@ -44,9 +44,12 @@ bug in the composer.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from ferrule.grid.cells import SIDES, Cell, Link, Problem, Side
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId
 
 # A lane that `Pen.tap()` made: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
@@ -69,7 +72,7 @@ class _Line:
     column: Lane
     track2: int
     column2: Lane
-    point: str | None
+    point: NodeId | None
 
 
 @dataclass(frozen=True)
@@ -93,7 +96,7 @@ class Pen:
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
 
-    def level(self, track: int, column: Column, column2: Column, point: str | None) -> None:
+    def level(self, track: int, column: Column, column2: Column, point: NodeId | None) -> None:
         """Add a level line of *point* on *track*, between two columns.
 
         No line is added when the two columns are one.
@@ -102,7 +105,7 @@ class Pen:
         if a != b:
             self.lines.append(_Line(track, a, track, b, point))
 
-    def upright(self, column: Column, track: int, track2: int, point: str | None) -> None:
+    def upright(self, column: Column, track: int, track2: int, point: NodeId | None) -> None:
         """Add an upright line of *point* in *column*, between two tracks.
 
         No line is added when the two tracks are one.
@@ -142,7 +145,7 @@ class Pen:
         track: int,
         column: int,
         side: Literal["W", "E"],
-        point: str | None,
+        point: NodeId | None,
         up: bool = False,
     ) -> Lane:
         """Add a lane beside the glyph cell at (*track*, *column*), and return it.
@@ -181,10 +184,10 @@ class Pen:
         glyphs = {(t, numbers[c, 0, 0]): cell for (t, c), cell in self.glyphs.items()}
         # The points of the lines each way through each cell outside a glyph: the first
         # point, and each cell where a line of another point runs the same way.
-        first: dict[bool, dict[tuple[int, int], str | None]] = {True: {}, False: {}}
-        shared: dict[tuple[int, int, str], set[str | None]] = {}
+        first: dict[bool, dict[tuple[int, int], NodeId | None]] = {True: {}, False: {}}
+        shared: dict[tuple[int, int, str], set[NodeId | None]] = {}
         # The points of the lines over each link E and each link S of a cell.
-        links: dict[bool, dict[tuple[int, int], set[str | None]]] = {True: {}, False: {}}
+        links: dict[bool, dict[tuple[int, int], set[NodeId | None]]] = {True: {}, False: {}}
         # The cells that a level line runs through, and those that an upright line runs through.
         through: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
         names = {at for at, cell in glyphs.items() if cell.token in ("name", "arrow")}
@@ -223,7 +226,7 @@ class Pen:
         crossings = through[True] & through[False]
         cells: dict[tuple[int, int], Cell] = dict(glyphs)
         # One `Link` for each point, which every link of the point shares.
-        made: dict[str | None, Link] = {}
+        made: dict[NodeId | None, Link] = {}
         for at, bits in found.items():
             order = _ORDER[bits]
             east, south = links[True].get(at), links[False].get(at)
@@ -245,7 +248,7 @@ _ORDER = tuple("".join(side for i, side in enumerate(SIDES) if bits >> i & 1) fo
 
 def _merged(
     lines: list[_Line], numbers: dict[Lane, int]
-) -> list[tuple[bool, int, int, int, str | None]]:
+) -> list[tuple[bool, int, int, int, NodeId | None]]:
     """Return *lines* in finished columns, with the lines of one point that overlap as one.
 
     Each line is (level, its track or column, the column or track that it
@@ -255,7 +258,7 @@ def _merged(
     the one runs through. Lines that only meet end to end stay apart, so
     the cell where they meet is no cell that a line runs through.
     """
-    spans: dict[tuple[bool, int, str | None], list[tuple[int, int]]] = {}
+    spans: dict[tuple[bool, int, NodeId | None], list[tuple[int, int]]] = {}
     for line in lines:
         level = line.track == line.track2
         if level:
@@ -263,7 +266,7 @@ def _merged(
         else:
             fixed, start, end = numbers[line.column], line.track, line.track2
         spans.setdefault((level, fixed, line.point), []).append((start, end))
-    out: list[tuple[bool, int, int, int, str | None]] = []
+    out: list[tuple[bool, int, int, int, NodeId | None]] = []
     for (level, fixed, point), found in spans.items():
         found.sort()
         start, end = found[0]
@@ -277,7 +280,7 @@ def _merged(
     return out
 
 
-def _link(points: set[str | None], made: dict[str | None, Link]) -> Link:
+def _link(points: set[NodeId | None], made: dict[NodeId | None, Link]) -> Link:
     """Return a link, with no wires yet, from the points of the lines that set it.
 
     When lines of several points set the link, it takes the first of the

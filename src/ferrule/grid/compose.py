@@ -76,7 +76,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 from ferrule.boxes import Box, box, header
 from ferrule.built import (
@@ -114,8 +114,14 @@ from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, pins
 from ferrule.grid.stamp import stamp
 
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
+
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltRef
+# The key under which two blocks share a line: the name of a rail, or the id of the point of
+# any other source.
+_Shared: TypeAlias = "str | NodeId | None"
 # The cell that draws a pin: its track, its column and the side that the pin is on.
 _Where = tuple[int, int, Literal["W", "E"]]
 Carries = Callable[[str, int], frozenset[str]]
@@ -198,7 +204,7 @@ def grid(
         known = composer.places
 
 
-def _same(a: str | None, b: str | None) -> bool:
+def _same(a: NodeId | None, b: NodeId | None) -> bool:
     """Say whether the build has two places on one point. A place on no point joins nothing."""
     return a is not None and a == b
 
@@ -217,7 +223,7 @@ class _At:
     such as "TB:P", whose rail's name starts the line, or None.
     """
 
-    point: str | None
+    point: NodeId | None
     track: int
     column: Column
     lane: Column | None = None
@@ -241,7 +247,7 @@ class _Ret:
     holds the screws that its name gives.
     """
 
-    point: str | None
+    point: NodeId | None
     head: int
     depth: int
     names: frozenset[str] = frozenset()
@@ -305,7 +311,7 @@ class _Composer:
     # The glyph of the part that each row with a header starts from.
     heads: set[int] = field(default_factory=set)
     # Each pin of `several`, with each wire into it that a row above already draws.
-    brought: set[tuple[str, str]] = field(default_factory=set)
+    brought: set[tuple[str, WireId]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         built = self.built
@@ -314,8 +320,8 @@ class _Composer:
         self.rail_names = {
             p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None
         }
-        self.points: dict[str, BuiltPoint] = {p.id: p for p in built.points}
-        self.rails: dict[str, str] = {}
+        self.points: dict[NodeId, BuiltPoint] = {p.id: p for p in built.points}
+        self.rails: dict[str, NodeId] = {}
         for point in built.points:
             for name in point.rails:
                 self.rails.setdefault(name, point.id)
@@ -418,7 +424,7 @@ class _Composer:
 
     def compose(self) -> Grid:
         top = 0
-        shared: dict[str, _At] = {}
+        shared: dict[_Shared, _At] = {}
         names: tuple[str, ...] = ()
         for block in self.sheet.blocks:
             rails = _rail_names(block)
@@ -555,7 +561,7 @@ class _Composer:
         column: int,
         ret: _Ret | None,
         depth: int,
-        shared: dict[str, _At] | None = None,
+        shared: dict[_Shared, _At] | None = None,
     ) -> int:
         """Compose *block* from track *top* down, and return the first track below it.
 
@@ -567,11 +573,11 @@ class _Composer:
         that cell. Or it starts at a part that the block draws on its first
         tracks.
         """
-        inherited: dict[str | None, _At] = {
+        inherited: dict[NodeId | None, _At] = {
             at.point: at for at in feeds if at is not None and at.point is not None
         }
         # What starts each line: a line that is there already, a name to put, or a part to draw.
-        lines: list[_At | tuple[object, _Ref | _Pin, str | None] | None] = []
+        lines: list[_At | tuple[object, _Ref | _Pin, NodeId | None] | None] = []
         parts: list[tuple[int, Box]] = []
         after = column
         for k, source in enumerate(block.sources):
@@ -643,7 +649,7 @@ class _Composer:
             lane = base + fresh.index(i)
             if not _again(lines[i - 1] if i else None, k):
                 # A name of several points is one glyph across the lanes of its rails.
-                run: list[str | None] = []
+                run: list[NodeId | None] = []
                 for each in lines[i:]:
                     if not isinstance(each, tuple) or each[0] != k:
                         break
@@ -737,7 +743,7 @@ class _Composer:
         """Say whether the page draws *pin* already: a cell put so far, a name, or an end."""
         return pin in self.names or pin in self.ending or self.pen.find(pin) is not None
 
-    def _tap(self, pin: str, point: str | None, cell: _Where, to: int) -> _At:
+    def _tap(self, pin: str, point: NodeId | None, cell: _Where, to: int) -> _At:
         """Return a line of *point* from the cell that draws *pin*, in a lane of its own.
 
         *to* is the first track that the line feeds.
@@ -880,7 +886,9 @@ class _Composer:
             return None
         return screws.pop()
 
-    def _screw(self, pin: str, point: str | None, track: int, column: int, at: _At | None) -> None:
+    def _screw(
+        self, pin: str, point: NodeId | None, track: int, column: int, at: _At | None
+    ) -> None:
         """Put terminal or core *pin*, which no row names, and join the line at *at* to it.
 
         A full bank is such a screw too, and its text is the bank as the
@@ -1175,7 +1183,7 @@ class _Composer:
         source: _Ref | _Pin,
         track: int,
         column: int,
-        on: tuple[str | None, ...],
+        on: tuple[NodeId | None, ...],
         body: tuple[_Body, ...],
         across: bool = False,
     ) -> frozenset[str]:
@@ -1190,7 +1198,7 @@ class _Composer:
             case BuiltRailRef():
                 kind: GlyphKind = "rail"
                 text = source.name
-                points: tuple[str | None, ...] = (self.rails.get(source.name),)
+                points: tuple[NodeId | None, ...] = (self.rails.get(source.name),)
                 names: tuple[str, ...] = (source.name,)
             case BuiltPointRef():
                 kind = "point" if source.name in self.named else "arrow"
@@ -1233,7 +1241,7 @@ class _Composer:
         column: int,
         kind: GlyphKind,
         text: str,
-        point: str | None,
+        point: NodeId | None,
         names: tuple[str, ...] = (),
     ) -> None:
         """Put a name of one line that stands for *point*, and for each of *names*."""
@@ -1242,7 +1250,7 @@ class _Composer:
         wire = self._whole(names, point)
         self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
 
-    def _whole(self, names: tuple[str, ...], point: str | None) -> str | None:
+    def _whole(self, names: tuple[str, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
 
         The name draws a wire when it lists both of its ends. The name of
@@ -1381,7 +1389,7 @@ class _Composer:
                 self.pen.upright(lane, ret.head, track, point)
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
-        name = self._number(point) or point or "?"
+        name = self._number(point) or (str(point) if point is not None else "?")
         text = ", ".join(self.screws.text(s) or s for s in screws)
         self._put_name(
             track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
@@ -1433,9 +1441,13 @@ class _Composer:
             if glyph.kind in ("part", "end", "source") and glyph.device is not None:
                 for name in glyph.stubs:
                     first.setdefault((glyph.device, name), i)
-        on: dict[str | None, list[tuple[str, tuple[str, ...]]]] = {}
+        on: dict[NodeId | None, list[tuple[WireId, tuple[str, ...]]]] = {}
         for wire in self.built.wires:
-            on.setdefault(wire.point, []).append((wire.id, wire.drawn or (wire.start, wire.end)))
+            # A bar on no point is on no stub's point (`BuiltWire.point`).
+            if wire.point is not None:
+                on.setdefault(wire.point, []).append(
+                    (wire.id, wire.drawn or (wire.start, wire.end))
+                )
 
         def stub(
             glyph: int, name: Literal["earth", "return"], pins: tuple[Port, ...], to: Port
@@ -1481,7 +1493,7 @@ class _Composer:
         self,
         tag: str,
         names: tuple[str, ...],
-        points: dict[str, str | None],
+        points: dict[str, NodeId | None],
         drawn: set[str],
     ) -> tuple[Port, ...]:
         """Return a port for each pin of *names* on device *tag* that no cell draws."""
@@ -1518,7 +1530,9 @@ class _Composer:
             return point
         return None
 
-    def _on(self, item: object, point: str | None, inherited: dict[str | None, _At]) -> _At | None:
+    def _on(
+        self, item: object, point: NodeId | None, inherited: dict[NodeId | None, _At]
+    ) -> _At | None:
         """Return the line that a block from *item* goes on from on *point*, or None.
 
         A bank's line comes from its own terminals and bars, never from the line of another
@@ -1579,11 +1593,11 @@ class _Composer:
             return "terminal"
         return self.symbols.get((ref.device, ref.part), BOX)
 
-    def _number(self, point: str | None) -> str | None:
+    def _number(self, point: NodeId | None) -> str | None:
         found = self.points.get(point) if point is not None else None
         return found.name if found is not None else None
 
-    def _point_of(self, ref: _Ref) -> str | None:
+    def _point_of(self, ref: _Ref) -> NodeId | None:
         match ref:
             case BuiltRailRef():
                 return self.rails.get(ref.name)
@@ -1650,7 +1664,7 @@ def _entry(found: Box, line: int) -> tuple[BuiltRef, tuple[BuiltPinAt, ...]] | N
             return None
 
 
-def _enters(found: Box, line: int) -> set[str]:
+def _enters(found: Box, line: int) -> set[NodeId]:
     """Return the points of the pins that line *line* can enter *found* at."""
     match found.kind:
         case "part" | "group":
@@ -1670,9 +1684,14 @@ def _again(line: object, source: object) -> bool:
     return isinstance(line, tuple) and line[0] == source
 
 
-def _key(source: _Ref | _Pin, point: str | None) -> str:
-    """Return the name that two blocks share a rail by: the rail's name, or the point of any other source."""
-    return source.name if isinstance(source, BuiltRailRef) else f"point {point}"
+def _key(source: _Ref | _Pin, point: NodeId | None) -> _Shared:
+    """Return the key under which two blocks share a line.
+
+    The key is the name of a rail, or the id of the point of any other
+    source. A rail's name is text and a point's id is not, so the two kinds
+    of key are never equal.
+    """
+    return source.name if isinstance(source, BuiltRailRef) else point
 
 
 def _rail_names(block: BuiltPower) -> tuple[str, ...] | None:

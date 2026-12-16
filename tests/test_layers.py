@@ -277,6 +277,7 @@ GRID = {
         "ferrule.grid.layers",
         "ferrule.grid.owners",
         "ferrule.grid.place",
+        "ferrule.ids",
         "ferrule.scene",
     },
     "grid.owners": {"ferrule.grid.cells"},
