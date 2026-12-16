@@ -210,6 +210,12 @@ class Part:
     the part. `at` is the line that writes it. A Load takes `draw=`, and a
     Through part takes `rating=` and `draw=`. `declared` is the line that
     makes the part, in the device type.
+
+    `address` is the PLC address of a channel, which an Input, a Through or
+    a Source part may state with `address=`, such as
+    `Input("X1", address="X001")`. The part keeps the text as the type
+    writes it, without the spaces around it, because each family of PLC
+    writes its addresses its own way. It is None when the part states none.
     """
 
     role: ClassVar[Role]
@@ -230,6 +236,18 @@ class Part:
         self.attr: str | None = None
         self.stated: dict[Kind, Quantity] = {}
         self.at: Where | None = None
+        self.address: str | None = None
+
+    def _address(self, given: str | None) -> None:
+        """Keep *given* as the part's PLC address. Raise TypeError when it is not text, or blank."""
+        if given is None:
+            return
+        if not isinstance(given, str) or not given.strip():
+            raise TypeError(
+                f"{type(self).__name__}(address={given!r}): write the PLC address in quotes, "
+                'as the PLC writes it, such as address="X001".'
+            )
+        self.address = given.strip()
 
     def _state(self, keyword: Kind, given: object, kinds: tuple[type[Quantity], ...]) -> None:
         """Parse *given* as one of *kinds* and keep it as the part's *keyword*. Otherwise report it."""
@@ -293,6 +311,8 @@ class Through(Part):
     `protects=True` marks a part that protects the wires after it, such as
     a fuse or the poles of a breaker. Its `rating=`, or the keyword that the
     device type maps to it, is what it trips at (design §7, "Protection").
+
+    `address=` is the PLC address of an output channel, such as "Y001".
     """
 
     role = "Through"
@@ -310,6 +330,7 @@ class Through(Part):
         rating: Amps | HP | None = None,
         draw: Watts | VA | Amps | None = None,
         protects: bool = False,
+        address: str | None = None,
     ) -> None:
         if not _check_pins(self, poles, poles=True):
             poles = ()
@@ -320,6 +341,7 @@ class Through(Part):
         super().__init__(_unique(self.poles), symbol=symbol, default=default, guards=guards)
         self._state("rating", rating, (Amps, HP))
         self._state("draw", draw, (Watts, VA, Amps))
+        self._address(address)
 
 
 class Contact(Through):
@@ -453,10 +475,24 @@ class Transform(Load):
 
 
 class Input(_Ends):
-    """An input that something reads: a PLC input or an analog channel."""
+    """An input that something reads: a PLC input or an analog channel.
+
+    `address=` is the PLC address of the channel, such as "X001".
+    """
 
     role = "Input"
     default_symbol = "input"
+
+    def __init__(
+        self,
+        *pins: PinLike,
+        symbol: str | None = None,
+        default: bool = False,
+        confirmed: bool = True,
+        address: str | None = None,
+    ) -> None:
+        super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
+        self._address(address)
 
 
 class Source(_Ends):
@@ -464,6 +500,9 @@ class Source(_Ends):
 
     `minus=True` marks the minus output of a DC supply. The minus outputs of
     several supplies may be one point.
+
+    `address=` is the PLC address of an output channel that the type writes
+    as a Source part, such as "Y001".
     """
 
     role = "Source"
@@ -476,9 +515,11 @@ class Source(_Ends):
         default: bool = False,
         confirmed: bool = True,
         minus: bool = False,
+        address: str | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self.minus = minus
+        self._address(address)
 
 
 class Port(_Ends):

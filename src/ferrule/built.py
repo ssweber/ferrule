@@ -260,12 +260,17 @@ class BuiltPart:
     of its role, such as "path" for a Through part. It is always a name
     that every symbol set lists (`ferrule.symbols.NAMES`). The build turns
     any other name into `BOX`, and reports it (`symbol-unknown`).
+
+    `address` is the PLC address that the device type states for the part
+    with `address=`, as the type writes it, or None. A CLICK CPU states
+    "X001" for its `x[1]`.
     """
 
     name: str
     role: str
     pins: tuple[str, ...]
     symbol: str
+    address: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1005,7 +1010,12 @@ class BuiltMotor:
 
 @dataclass
 class BuiltProject:
-    """Everything the build derived from a recorded project and the lock."""
+    """Everything the build derived from a recorded project and the lock.
+
+    `nicknames` maps each I/O channel that the nickname file names, written
+    as a row names it, such as "PLC1.x[1]", to its nickname
+    (`ferrule.nicknames`). It is empty when the build read no nickname file.
+    """
 
     project: str
     file: str | None
@@ -1027,6 +1037,7 @@ class BuiltProject:
     sheets: list[BuiltSheet] = field(default_factory=list)
     cables: list[BuiltCable] = field(default_factory=list)
     strips: list[BuiltStrip] = field(default_factory=list)
+    nicknames: dict[str, str] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
     @property

@@ -1,0 +1,13 @@
+Address,Data Type,Nickname,Initial Value,Retentive,Address Comment
+X001,BIT,"DoorClosed",0,No,"LS1, closed when the door is shut"
+X002,BIT,"LintScreenIn",0,No,""
+X003,BIT,"AirflowProven",0,No,"Read back through R4"
+X004,BIT,"RotateProx",0,No,""
+X005,BIT,"RotateFB",0,No,"C1 aux"
+X006,BIT,"BlowerFB",0,No,"C2 aux"
+Y001,BIT,"RotateRun",0,No,""
+Y002,BIT,"BlowerRun",0,No,""
+Y003,BIT,"CallForHeat",0,No,""
+Y004,BIT,"Horn",0,No,""
+C1,BIT,"AutoMode",0,No,""
+DS1,INT,"DryMinutes",0,Yes,""

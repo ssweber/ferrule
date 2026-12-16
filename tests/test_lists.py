@@ -268,7 +268,7 @@ def test_a_connection_runs_through_any_number_of_cores(tmp_path: Path) -> None:
         ("Panel", "PLC1:X1", "1", "CBL1:2, CBL2:2", "LS1:2", "Field", "LS1", "Door"),
     ]
     assert [r for r in io_list(built) if r[1] == "x[1]"] == [
-        ("PLC1", "x[1]", "X1", "1", "LS1", "Door")
+        ("PLC1", "x[1]", "X001", "Door", "X1", "1", "LS1", "Door")
     ]
 
 
@@ -467,40 +467,44 @@ def test_pump_field_list(pump: BuiltProject) -> None:
 
 
 def test_tumbler_io_list_matches_sheets_4_and_5(tumbler: BuiltProject) -> None:
+    # Without a nickname file, and with no comment() on a row, a channel's name is the
+    # description of what it reaches. The CLICK addresses are X001 and on (decisions #211). The
+    # thermocouple card's type states no address.
     assert io_list(tumbler) == [
-        ("AI2", "tc[1]", "TC1+, TC1-", "22, 21", "TH1", ""),
-        ("AI2", "tc[2]", "TC2+, TC2-", "", "spare", ""),
-        ("AI2", "tc[3]", "TC3+, TC3-", "", "spare", ""),
-        ("AI2", "tc[4]", "TC4+, TC4-", "", "spare", ""),
-        ("PLC1", "x[1]", "X1", "1", "LS1", "Door"),
-        ("PLC1", "x[2]", "X2", "2", "LS2", "Lint"),
-        ("PLC1", "x[3]", "X3", "3", "R4", "SailRelay"),
-        ("PLC1", "x[4]", "X4", "4", "LS4", "Rotate"),
+        ("AI2", "tc[1]", "", "", "TC1+, TC1-", "22, 21", "TH1", ""),
+        ("AI2", "tc[2]", "", "", "TC2+, TC2-", "", "spare", ""),
+        ("AI2", "tc[3]", "", "", "TC3+, TC3-", "", "spare", ""),
+        ("AI2", "tc[4]", "", "", "TC4+, TC4-", "", "spare", ""),
+        ("PLC1", "x[1]", "X001", "Door", "X1", "1", "LS1", "Door"),
+        ("PLC1", "x[2]", "X002", "Lint", "X2", "2", "LS2", "Lint"),
+        ("PLC1", "x[3]", "X003", "SailRelay", "X3", "3", "R4", "SailRelay"),
+        ("PLC1", "x[4]", "X004", "Rotate", "X4", "4", "LS4", "Rotate"),
         # The aux blocks' contacts are named on their contactors.
-        ("PLC1", "x[5]", "X5", "5", "C1", "Rotate"),
-        ("PLC1", "x[6]", "X6", "6", "C2", "Blower"),
-        ("PLC1", "x[7]", "X7", "", "spare", ""),
-        ("PLC1", "x[8]", "X8", "", "spare", ""),
+        ("PLC1", "x[5]", "X005", "Rotate", "X5", "5", "C1", "Rotate"),
+        ("PLC1", "x[6]", "X006", "Blower", "X6", "6", "C2", "Blower"),
+        ("PLC1", "x[7]", "X007", "", "X7", "", "spare", ""),
+        ("PLC1", "x[8]", "X008", "", "X8", "", "spare", ""),
         # The common V1 is not a terminal of an output.
-        ("PLC1", "y[1]", "Y1", "9", "R5-8", ""),
-        ("PLC1", "y[2]", "Y2", "10", "R5-8", ""),
-        ("PLC1", "y[3]", "Y3", "11", "R5-8", ""),
-        ("PLC1", "y[4]", "Y4", "12", "R5-8", ""),
-        ("PLC1", "y[5]", "Y5", "", "spare", ""),
-        ("PLC1", "y[6]", "Y6", "", "spare", ""),
+        ("PLC1", "y[1]", "Y001", "", "Y1", "9", "R5-8", ""),
+        ("PLC1", "y[2]", "Y002", "", "Y2", "10", "R5-8", ""),
+        ("PLC1", "y[3]", "Y003", "", "Y3", "11", "R5-8", ""),
+        ("PLC1", "y[4]", "Y004", "", "Y4", "12", "R5-8", ""),
+        ("PLC1", "y[5]", "Y005", "", "Y5", "", "spare", ""),
+        ("PLC1", "y[6]", "Y006", "", "Y6", "", "spare", ""),
     ]
 
 
 def test_pump_io_list(pump: BuiltProject) -> None:
     rows = io_list(pump)
+    # The row of x[3] has a comment(), and the name is its text.
     assert rows[:4] == [
-        ("PLC1", "x[1]", "X1", "10", "LS1", "Door closed"),
-        ("PLC1", "x[2]", "X2", "11", "LS2", "Tank has water"),
-        ("PLC1", "x[3]", "X3", "12", "M1", "Pump starter"),
-        ("PLC1", "x[4]", "X4", "", "spare", ""),
+        ("PLC1", "x[1]", "X001", "Door closed", "X1", "10", "LS1", "Door closed"),
+        ("PLC1", "x[2]", "X002", "Tank has water", "X2", "11", "LS2", "Tank has water"),
+        ("PLC1", "x[3]", "X003", "Pump running", "X3", "12", "M1", "Pump starter"),
+        ("PLC1", "x[4]", "X004", "", "X4", "", "spare", ""),
     ]
-    assert ("PLC1", "y[1]", "Y1", "13", "CR1", "Pump run") in rows
-    assert [r[1] for r in rows if r[4] == "spare"] == [
+    assert ("PLC1", "y[1]", "Y001", "Pump run", "Y1", "13", "CR1", "Pump run") in rows
+    assert [r[1] for r in rows if r[6] == "spare"] == [
         *(f"x[{n}]" for n in range(4, 9)),
         *(f"y[{n}]" for n in range(2, 7)),
     ]
@@ -509,10 +513,19 @@ def test_pump_io_list(pump: BuiltProject) -> None:
 
 def test_a_channel_reaches_its_device_through_terminals_and_a_core(edge: BuiltProject) -> None:
     rows = {row[1]: row for row in io_list(edge)}
-    assert rows["x[1]"] == ("PLC1", "x[1]", "X1", "1", "LS1", "Door")
-    assert rows["x[2]"] == ("PLC1", "x[2]", "X2", "2", "PRS1", "Part present")
-    assert rows["y[1]"] == ("PLC1", "y[1]", "Y1", "3", "R1", "Run")
-    assert rows["x[3]"][4] == "spare"
+    assert rows["x[1]"] == ("PLC1", "x[1]", "X001", "Door", "X1", "1", "LS1", "Door")
+    assert rows["x[2]"] == (
+        "PLC1",
+        "x[2]",
+        "X002",
+        "Part present",
+        "X2",
+        "2",
+        "PRS1",
+        "Part present",
+    )
+    assert rows["y[1]"] == ("PLC1", "y[1]", "Y001", "Run", "Y1", "3", "R1", "Run")
+    assert rows["x[3]"][6] == "spare"
 
 
 # A card with isolated relay outputs, which no Group holds, and one input.
@@ -541,8 +554,11 @@ def test_an_output_that_no_group_holds_is_a_channel(tmp_path: Path) -> None:
     built = build_text(tmp_path, NO_GROUP, "nogroup.py")[1]
     assert built.groups == []
     rows = io_list(built)
-    assert [r[:3] for r in rows] == [("IO1", "x", "X1"), ("IO1", "y", "Y1A, Y1B")]
-    assert [r[4:] for r in rows] == [("LS1", "Door"), ("CR1", "Run")]
+    assert [r[:5] for r in rows] == [
+        ("IO1", "x", "", "Door", "X1"),
+        ("IO1", "y", "", "Run", "Y1A, Y1B"),
+    ]
+    assert [r[6:] for r in rows] == [("LS1", "Door"), ("CR1", "Run")]
 
 
 # ── The page of each wire in the wire list ────────────────────────────

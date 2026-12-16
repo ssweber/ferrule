@@ -53,7 +53,8 @@ RECORDER = {
 # the scene and the style. The fonts module measures text from a data file, for the grid and
 # the figures, and the symbols module measures the text inside a symbol with it. The
 # principles module measures a style against the principles of its look (#184). It draws
-# symbols to measure them and reads the stems of the font.
+# symbols to measure them and reads the stems of the font. The nicknames module reads the
+# nickname file of the PLC program and joins it to the channels that the I/O list finds.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
@@ -73,6 +74,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "terminallist": {"built", "ends", "project", "tables"},
     "fieldlist": {"built", "ends", "project", "tables"},
     "iolist": {"built", "ends", "project", "tables"},
+    "nicknames": {"built", "ends", "findings", "iolist", "project"},
     "bom": {"built", "project", "tables"},
     "data": {"quantities"},
     "scene": set(),

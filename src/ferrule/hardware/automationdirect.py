@@ -69,11 +69,15 @@ class C0_10DD2E_D(PlcModule):
 
     def define(self) -> dict[str, Decl]:
         parts = super().define()
+        # CLICK addresses the points of the CPU itself from 001: X1 is X001 and Y1 is Y001.
+        # The project reader of pyclickplc (project.py, `_discrete`) gives them the same addresses.
         for n in range(1, 9):
-            parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input")
+            parts[f"x[{n}]"] = Input(f"X{n}", symbol="plc_input", address=f"X{n:03d}")
         # V1 feeds Y1-Y4 and V2 feeds Y5-Y6, as the CLICK wiring diagram shows.
         for n in range(1, 7):
-            parts[f"y[{n}]"] = Through("V1" if n <= 4 else "V2", f"Y{n}", symbol="plc_output")
+            parts[f"y[{n}]"] = Through(
+                "V1" if n <= 4 else "V2", f"Y{n}", symbol="plc_output", address=f"Y{n:03d}"
+            )
         # The wiring diagram puts X1-X4 on C1 and X5-X8 on C2.
         parts["inputs"] = Group(*(f"x[{n}]" for n in range(1, 5)), common="C1")
         parts["inputs2"] = Group(*(f"x[{n}]" for n in range(5, 9)), common="C2")
@@ -116,7 +120,8 @@ class C0_04THM(PlcModule):
 
     def define(self) -> dict[str, Decl]:
         # The wiring diagram shows cable shields landed on the three COM terminals.
-        # A thermocouple uses only TCn+ and TCn-.
+        # A thermocouple uses only TCn+ and TCn-. The inputs state no address=, because the
+        # CLICK project, not the module, assigns each channel its DF register.
         return super().define() | {
             # The module draws its logic power through the CPU's bus. Its draw is the
             # data row logic_draw, and it counts on the supply that feeds the CPU's logic.

@@ -509,7 +509,7 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert first[1].startswith(b"Wire,From,To,Sheet,Source\nL1,L1,C1:1L1,2,tumbler.py:92\n")
     assert first[2].startswith(b"Strip,Location,Terminal,Wire,Far end,Jumper\n")
     assert first[3].startswith(b"Location,End,Wire,Cable,Far end,Far location,Device,Description\n")
-    assert first[4].startswith(b"Module,Channel,Terminal,Wire,Device,Description\n")
+    assert first[4].startswith(b"Module,Channel,Address,Name,Terminal,Wire,Device,Description\n")
     # The BOM lists the maker and the short description that the part class states.
     assert first[5].startswith(
         b"Part,Type,Maker,Description,Quantity,Tags,From the part number\n"

@@ -9,7 +9,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A drawing is a Python file of `with` blocks that reads like the drawing. [dsl]
 - Every pin is connected by a row or a declaration, and the build never guesses one. [engine]
 - Running the file only records, and the build resolves everything from the complete set. [engine]
-- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, and where a finding points (#201). The build sorts devices, strips and cables by tag and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and `duplicate-tag` reports them (#202). [engine]
+- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, where a finding points, and the comment that a channel's Name falls back to in the I/O list (#201, #211). The build sorts devices, strips and cables by tag and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and `duplicate-tag` reports them (#202). [engine]
 - Every mistake is to be a finding with its `file:line` and a hint, and only a Python error is to stop a run (#163, not built). Today some mistakes stop the run before the build: an unknown part, pin, screw label, terminal or core, an option value that the type does not allow, a bank name that Python cannot use, a device or strip declared outside a Location block, and a `wire` outside a `power`. The run then prints one finding for the mistake and writes nothing. [engine]
 - No check names a maker's part. [engine]
 - Calculations return facts and Options, and an agent picks (not built). [engine]
@@ -81,6 +81,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 - `ferrule build` writes nothing when a mistake stops the run before the build (T1). [engine]
 - The BOM reads the Maker and Description columns from the part's class, and its Type column names the generic type (#209). [engine]
+- The PLC program owns the name of each I/O point. The build reads the CLICK nickname file that `--nicknames` or `nicknames=` names, and joins it to the channels by the address that each Input, Through or Source part states with `address=`. A part keeps its address as the type writes it, and only the join reads it as a CLICK address. The I/O list's Name column holds the nickname, else the first `comment()` among the rows that name the channel, else the devices' descriptions (#211). [engine]
 - The BOM has a line with an empty part for each strip, the bars of each bank and each cable (#204). [engine]
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
 - The terminal list names a terminal's jumper bars in a Jumper column, such as "to TB4:3", on its first row (#204, #205). The bars cover the whole bank, spares too, as the BOM orders them (#198). The Wire column holds only wire numbers. [engine]
@@ -127,6 +128,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A check that depends on contact state only warns. [engine]
 - `.pin()`s that disagree with each other connect nothing. [engine]
 - An empty `power()` block is a warning (#162). [engine]
+- A wired channel with no nickname warns `io-unnamed`. A nickname on the address of a channel that no row wires warns `nickname-unwired`. A nickname on an address that no channel states is not checked. An address that two channels state joins neither, and warns `address-twice` (#211). A mistake in the nickname file is a `nickname-file` warning at its line (#211). [engine]
 - An `Or` with one point or rail as two branches warns (`branch-twice`), and so does an `Or` whose every branch is only terminals or cores (`or-always-closed`). Both build and draw as written. A branch of terminals beside a branch with a part stays the error `bypassed` (#96, #181). [engine]
 
 ## T13 Calculations and data
@@ -192,7 +194,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - A new decision takes the next history number and is folded in here. [process]
 - Tumbler is the answer key; ask Sam about shop practice. [process]
-- Milestone 6 follows design §5, "Milestone 6 plan". Milestone 7 is the symbol library, and milestone 8 the pyrung exports; WireViz and uniwire are dropped for now (#194). [process]
+- Milestone 6 follows design §5, "Milestone 6 plan". Milestone 7 is the symbol library. Milestone 8 reads the I/O names from the CLICK nickname file, which pyrung reads and writes too, and has no TagMap export (#211). WireViz and uniwire are dropped for now (#194). [process]
 - The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). [process]
 
 ## Open questions for Sam
