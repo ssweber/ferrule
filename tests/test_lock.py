@@ -188,7 +188,7 @@ def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
 
 
 # The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A. The points of
-# LS1:2 and LS2:2 are keyed by those pins. The point of R1:1:4 and R2:A:1, between them in the
+# LS1:14 and LS2:14 are keyed by those pins. The point of R1:1:4 and R2:A:1, between them in the
 # rows, has no pin to key it by.
 COLON_PINS = (
     "from ferrule import *\n"
@@ -294,7 +294,7 @@ def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> No
     ]
     assert ferrule.write_lock(first)
     lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
-    assert lock.endswith('[numbers]\n"LS1:2" = "1"\n"LS2:2" = "3"\n')
+    assert lock.endswith('[numbers]\n"LS1:14" = "1"\n"LS2:14" = "3"\n')
     # The lock holds no number for the point between them, so that point gets the next number
     # after those that the lock holds. The hint of the warning says that it can change. The
     # build adds nothing to the lock, and the next build gives the point the same number.
@@ -313,7 +313,7 @@ def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> No
     [
         ("numbers", '"7"', "7 stays unused", " to free 7"),
         ("gauges", '"16 AWG"', "the gauge sets no wire", ""),
-        ("chains", '["R1:A2", "R2:A2"]', "the rows chain its wires", ""),
+        ("chains", '["R1:A2", "R2:A2"]', "the build does not follow the entry", ""),
     ],
 )
 def test_a_key_on_a_pin_name_with_a_colon_is_stale(
@@ -334,3 +334,80 @@ def test_a_key_on_a_pin_name_with_a_colon_is_stale(
     assert "lock-chain" not in {f.code for f in built.findings}
     assert "7" not in {p.name for p in built.points}
     assert {p.gauge for p in built.points} == {None}
+
+
+# B1 is a block on PB1, and its pin names have colons. The wire list prints its pin 1:4 as
+# PB1:1:4.
+COLON_BLOCK = ONE_BLOCK.replace(
+    "with MAIN:\n",
+    "\n\n@dataclass(kw_only=True)\n"
+    "class ColonBlock(NOBlock):\n"
+    '    block = Contact(no=("1:3", "1:4"), default=True)\n'
+    "\n\nwith MAIN:\n",
+).replace('NOBlock("B1")', 'ColonBlock("B1")')
+
+
+@pytest.mark.parametrize("key", ["PB1:1:4", "B1:1:4"], ids=["host's tag", "block's own tag"])
+def test_a_key_on_a_blocks_pin_with_a_colon_is_fixed_under_its_hosts_tag(
+    tmp_path: Path, key: str
+) -> None:
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(f'[numbers]\n"{key}" = "7"\n', encoding="utf-8")
+    built = build(tmp_path / "panel.py", COLON_BLOCK)
+    stale = found(built.findings, "lock-stale", lock, 2)
+    first, _, last = key.rpartition(":")
+    assert stale.frames[0].label == (
+        f"the lock reads this key as the pin {last} of {first}, because B1's pin 1:4 has a "
+        "colon, so 7 stays unused"
+    )
+    assert stale.hint == (
+        'name the pin 1:4 of ColonBlock without a colon, such as "14", and key the entry by '
+        f'"PB1:14", or delete the entry "{key}" to free 7'
+    )
+
+
+# R2's coil pin is A:1, so the chain from SS1:14 passes R2:A:1, which the lock can't key.
+COLON_CHAIN = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    "\n"
+    "\n"
+    "class Card(Device):\n"
+    '    coil = Load("A:1", Return("A2"), default=True)\n'
+    "\n"
+    "\n"
+    'P, N1 = Rail("P"), Rail("N1")\n'
+    'with Location("Main"):\n'
+    '    SS1 = LimitSwitch("SS1")\n'
+    '    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")\n'
+    '    R2 = Card("R2").pin(Return, N1)\n'
+    '    R3 = ControlRelay("R3").pin(Return, N1).unused("contact")\n'
+    'with Sheet("S"):\n'
+    "    with power(P):\n"
+    "        with wire(SS1):\n"
+    "            load(R1)\n"
+    "            load(R2)\n"
+    "            load(R3)\n"
+)
+
+
+def test_the_lock_offers_no_chain_through_a_pin_with_a_colon(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    first = build(path, COLON_CHAIN)
+    assert printed([(c.screw, c.path) for c in first.chains]) == [
+        ("SS1:14", ("R1:A1", "R2:A:1", "R3:A1"))
+    ]
+    assert ferrule.new_chains(first) == {}
+    assert [f.code for f in first.findings] == ["name-colon", "chained"]
+    # An entry that the build can't follow gets a hint that offers no entry in its place.
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('[chains]\n"SS1:14" = ["R3:A1", "R1:A1"]\n', encoding="utf-8")
+    built = build(path, COLON_CHAIN)
+    chain = found(built.findings, "lock-chain", lock, 2)
+    assert chain.frames[0].label == "the entry does not list the devices of the chain"
+    assert chain.hint == (
+        "the build chained the wires by the rows instead. That chain passes a pin whose name "
+        "has a colon, so the lock can't hold it; name the pins without a colon, or change the "
+        "rows so that the entry fits"
+    )
+    assert ferrule.new_chains(built) == {}

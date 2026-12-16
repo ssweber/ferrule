@@ -74,7 +74,11 @@ def lock_chains(model: Model) -> list[Finding]:
             found.append(
                 finding(
                     "lock-stale",
-                    site(lock.chain_where(key), f"{what}, so the rows chain its wires", str(key)),
+                    site(
+                        lock.chain_where(key),
+                        f"{what}, so the build does not follow the entry",
+                        str(key),
+                    ),
                     hint=f'{fix}, or delete the entry "{key}"',
                     level="warning",
                 )

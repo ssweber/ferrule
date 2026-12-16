@@ -561,13 +561,15 @@ def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
 
     The wire list prints the pin A:1 of R1 as R1:A:1, and the lock reads
     that text as the pin 1 of R1:A. The fix is to name the pin without a
-    colon, and to key the entry by the new name. Return None when no pin
-    with a colon prints as the key.
+    colon, and to key the entry by the new name. A key may name a block's
+    pin under the block's own tag, such as B1:1:4 for the pin 1:4 of B1 on
+    PB1, but the fix keys it by the host's tag, as the wire list prints it.
+    Return None when no pin with a colon prints as the key.
     """
     text = str(key)
     for rec in project.devices:
         for pin in rec.pins:
-            if ":" in pin and rec.pin_text(pin) == text:
+            if ":" in pin and text in (rec.pin_text(pin), f"{rec.tag}:{pin}"):
                 fixed = pin.replace(":", "")
                 right = PinId(rec.pin_id(pin).tag, fixed)
                 return (
