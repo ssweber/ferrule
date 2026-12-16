@@ -140,7 +140,7 @@ def test_an_id_does_not_equal_its_text() -> None:
 @pytest.mark.parametrize(
     ("key", "parsed"),
     [
-        ("LS1:2", ("LS1", "2")),
+        ("LS1:14", ("LS1", "2")),
         ("M1:53", ("M1", "53")),
         ("A:B:C", ("A:B", "C")),
         ("TB4", None),

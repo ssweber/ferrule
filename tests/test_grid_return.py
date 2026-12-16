@@ -186,7 +186,7 @@ def test_a_return_pin_on_two_lines_draws_its_contacts_once() -> None:
     texts = [g.text for g in found.glyphs]
     assert texts.count("LS1") == texts.count("LS2") == 1
     # Both lines of the latch join the line into the first contact.
-    (net,) = [net for net in nets(found) if "LS1:1" in {str(p.pin) for p in net.ports}]
+    (net,) = [net for net in nets(found) if "LS1:13" in {str(p.pin) for p in net.ports}]
     assert [str(p.pin) for p in net.ports].count("LR1:A2") == 2
 
 
@@ -286,7 +286,7 @@ def test_a_header_cell_of_the_last_contact_does_not_stand_in_for_the_cell_of_the
     assert len(places) == 2
     (right,) = [at for at in places if at[1] > found.end]
     faults = check(_cut_after(found, right), built, sheet)
-    assert "the name that LS1:2 returns to" in [f.text for f in faults]
+    assert "the name that LS1:14 returns to" in [f.text for f in faults]
 
 
 # ── The symbol of a part that no set lists ────────────────────────────

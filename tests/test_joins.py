@@ -312,7 +312,7 @@ def test_a_pin_that_ret_disagrees_with_keeps_the_whole_chain(tmp_path: Path) -> 
 
 def test_a_switched_return_places_the_whole_chain(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, PIN_B2_SWITCHED, "panel.py")
-    switched = point_of(built, "TS1:2")
+    switched = point_of(built, "TS1:12")
     assert switched not in (None, "N1")
     assert {point_of(built, f"K:{pin}") for pin in ("A2", "M", "B2")} == {switched}
 
@@ -483,8 +483,8 @@ BOTH_ALONE = typed('K = Both("K")', RET_ON_B2)
 def test_a_switched_return_that_is_a_source_keeps_its_row(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BOTH_SWITCHED, "panel.py")
     assert messages(built) == []
-    assert lands(built, "K:0V") == ["TS1:2"]
-    assert point_of(built, "K:B2") == point_of(built, "TS1:2")
+    assert lands(built, "K:0V") == ["TS1:12"]
+    assert point_of(built, "K:B2") == point_of(built, "TS1:12")
     assert "N1" not in lands(built, "K:B2")
 
 

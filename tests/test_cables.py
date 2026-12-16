@@ -272,7 +272,7 @@ WIRES = {
     "group of one": "P TB:1, CBL1:1 TB:1, CBL1:1 R1:A1, N1 R1:A2",
     "group and as": "P TB:1, CBL3:BN N2, TB:1 R1:A1, CBL3:BN R2:A1, N1 R1:A2, N1 R2:A2",
     "start and pin": "CBL1:2 N1, CBL1:2 R1:A2, P R1:A1",
-    "or": "P LS1:1, P LS2:1, CBL1:1 LS1:2, CBL1:2 LS2:2, CBL1:1 CBL1:2, CBL1:1 CBL1:3, "
+    "or": "P LS1:13, P LS2:13, CBL1:1 LS1:14, CBL1:2 LS2:14, CBL1:1 CBL1:2, CBL1:1 CBL1:3, "
     "CBL1:3 R1:A1, N1 R1:A2",
 }
 
@@ -1156,7 +1156,7 @@ def test_the_lock_prints_the_marking(tmp_path: Path) -> None:
     row = "with power(P):\n    with wire(LS1, TB, C.BU_WH): load(R1)"
     devices = f'TB = Strip("TB", [Terminals(4)])\n{LS1}\n{R1N}'
     _, built = build_any(tmp_path, drawing(devices, row, cable))
-    assert list(new_terminals(built)) == ["TB LS1:2 C:BU/WH"]
+    assert list(new_terminals(built)) == ["TB LS1:14 C:BU/WH"]
 
 
 @pytest.mark.parametrize(
@@ -1386,7 +1386,7 @@ def test_a_thermocouple_passes_through_a_group(tmp_path: Path) -> None:
     sheet = "with power(P): load(R1)\nwith power(TC1):\n    with wire(CBL1[1, 2]): feed(TB[1, 2])"
     _, built = build_any(tmp_path, drawing(devices, sheet, CABLES + BOARD))
     assert [f.code for f in built.findings if f.level == "error"] == []
-    assert {"CBL1:1 TC1:1", "CBL1:2 TC1:2", "CBL1:1 TB:1", "CBL1:2 TB:2"} <= set(pairs(built))
+    assert {"CBL1:1 TC1:+", "CBL1:2 TC1:-", "CBL1:1 TB:1", "CBL1:2 TB:2"} <= set(pairs(built))
 
 
 @pytest.mark.parametrize(

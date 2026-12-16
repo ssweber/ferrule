@@ -165,8 +165,8 @@ with Sheet("S"):
                 load(MTR2)
                 load(MTR3)
 """,
-    # LS3:2>LS8:1 runs through the names X2 to LS8:1, the first pin of the Or's first branch.
-    # Its way went from X2 to X4 on one run and on to LS8:1 on another. The two runs share the
+    # LS3:14>LS8:13 runs through the names X2 to LS8:13, the first pin of the Or's first branch.
+    # Its way went from X2 to X4 on one run and on to LS8:13 on another. The two runs share the
     # line into the split, so the wire stood on that line as on a spur, with three legs at the
     # split. Hypothesis seed 177316195191229221435684803104269212595.
     "a wire from a name in a branch of an Or to the first pin of the branch above it": """\

@@ -104,9 +104,9 @@ def test_a_second_build_changes_nothing(tmp_path: Path, text: str) -> None:
 def test_the_build_picks_left_to_right(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["two rows"], "panel.py")
     assert built.findings == []
-    assert {("LS1:2", "TB:1", "1"), ("TB:1", "R1:A1", "1"), ("LS2:2", "TB:2", "2")} <= wires(built)
-    assert ("1", "LS1:2", "TB:1", "2", "panel.py:14") in wire_list(built)
-    assert ferrule.new_terminals(built) == {"TB LS1:2 R1:A1": "1", "TB LS2:2 R2:A1": "2"}
+    assert {("LS1:14", "TB:1", "1"), ("TB:1", "R1:A1", "1"), ("LS2:14", "TB:2", "2")} <= wires(built)
+    assert ("1", "LS1:14", "TB:1", "2", "panel.py:14") in wire_list(built)
+    assert ferrule.new_terminals(built) == {"TB LS1:14 R1:A1": "1", "TB LS2:14 R2:A1": "2"}
 
 
 def test_a_pick_is_never_a_bank_or_a_terminal_that_a_row_names(tmp_path: Path) -> None:
@@ -116,7 +116,7 @@ def test_a_pick_is_never_a_bank_or_a_terminal_that_a_row_names(tmp_path: Path) -
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    assert picks(built) == {"TB LS1:2 R1:A1": 5}
+    assert picks(built) == {"TB LS1:14 R1:A1": 5}
 
 
 @pytest.mark.parametrize("text", [GOOD["branch before"], GOOD["meet after"]])
@@ -126,11 +126,11 @@ def test_rows_with_a_pin_in_common_have_two_terminals(tmp_path: Path, text: str)
 
 def test_a_row_passes_through_several_strips(tmp_path: Path) -> None:
     assert lock_of(tmp_path, THROUGH) == {
-        "TA LS1:2 TB": 1,
+        "TA LS1:14 TB": 1,
         "TB TA TC": 1,
         "TC TB R1:A1": 1,
         "TB:P P": 3,
-        "TB:P LS1:1": 3,
+        "TB:P LS1:13": 3,
     }
 
 
@@ -138,7 +138,7 @@ def test_rows_in_another_order_keep_their_terminals(tmp_path: Path) -> None:
     lock_of(tmp_path, GOOD["two rows"])
     built = again(tmp_path, two("with wire(TB): load(R3)\n    " + TWO, ONE))
     assert built.findings == []
-    assert picks(built) == {"TB LS1:2 R1:A1": 1, "TB LS2:2 R2:A1": 2, "TB P R3:A1": 3}
+    assert picks(built) == {"TB LS1:14 R1:A1": 1, "TB LS2:14 R2:A1": 2, "TB P R3:A1": 3}
 
 
 # ── changes after the lock is written ───────────────────────────────────
@@ -170,7 +170,7 @@ def on(switch: str, x: int) -> str:
 
 
 def key(switch: str, x: int) -> str:
-    return f"TB4 {switch}:2 X{x}:A1"
+    return f"TB4 {switch}:14 X{x}:A1"
 
 
 THREE = [on("LS1", 1), on("LS2", 2), on("LS3", 3)]
@@ -239,18 +239,18 @@ def test_two_outputs_swap(tmp_path: Path) -> None:
 
 def test_the_warnings_say_what_to_write_in_the_lock(tmp_path: Path) -> None:
     lock = tmp_path / "ferrule.lock"
-    lock.write_text('[terminals]\n"TB4 LS9:2 X1:A1" = "7"\n"TB4 LS8:2" = "8"\n', encoding="utf-8")
+    lock.write_text('[terminals]\n"TB4 LS9:14 X1:A1" = "7"\n"TB4 LS8:14" = "8"\n', encoding="utf-8")
     built = again(tmp_path, pump(*THREE))
     rewired = found(built.findings, "lock-rewired", lock, 2)
     stale = found(built.findings, "lock-stale", lock, 3)
     assert rewired.frames[0].label == "the wires on terminal 7 changed"
-    assert rewired.hint.endswith('write its entry as "TB4 LS1:2 X1:A1" = "7"')
+    assert rewired.hint.endswith('write its entry as "TB4 LS1:14 X1:A1" = "7"')
     assert stale.frames[0].label == "nothing in the drawing matches this entry"
     assert "write 8 in its new entry" in stale.hint
-    assert picks(built) == {"TB4 LS9:2 X1:A1": 7, key("LS2", 2): 1, key("LS3", 3): 2}
+    assert picks(built) == {"TB4 LS9:14 X1:A1": 7, key("LS2", 2): 1, key("LS3", 3): 2}
     # After the edit that the hint gives, the warning is gone.
-    text = lock.read_text(encoding="utf-8").replace("LS9:2", "LS1:2")
-    lock.write_text(text.replace('"TB4 LS8:2" = "8"\n', ""), encoding="utf-8")
+    text = lock.read_text(encoding="utf-8").replace("LS9:14", "LS1:14")
+    lock.write_text(text.replace('"TB4 LS8:14" = "8"\n', ""), encoding="utf-8")
     built = again(tmp_path, pump(*THREE))
     assert built.findings == []
     assert picks(built)[key("LS1", 1)] == 7
@@ -279,7 +279,7 @@ SPACES = panel(
 
 def test_names_with_a_space(tmp_path: Path) -> None:
     before = lock_of(tmp_path, SPACES)
-    assert before["TB 24 VAC R3:A1"] == 2 and before["TB 1 LS 1:2 R1:A1"] == 1
+    assert before["TB 24 VAC R3:A1"] == 2 and before["TB 1 LS 1:14 R1:A1"] == 1
     built = again(tmp_path, SPACES)
     assert (built.findings, picks(built)) == ([], before)
     assert not ferrule.write_lock(built)
@@ -304,8 +304,8 @@ def test_too_few_terminals(tmp_path: Path) -> None:
     assert (finding.level, caret_text(finding)) == ("warning", "TB")
     assert finding.problem == "TB has no free terminal for 1 row."
     assert codes(built) == [("strip-too-small", 15)]
-    assert {("LS1:2", "TB:1", "1"), ("LS2:2", "TB", "2"), ("TB", "R2:A1", "2")} <= wires(built)
-    assert ferrule.new_terminals(built) == {"TB LS1:2 R1:A1": "1"}
+    assert {("LS1:14", "TB:1", "1"), ("LS2:14", "TB", "2"), ("TB", "R2:A1", "2")} <= wires(built)
+    assert ferrule.new_terminals(built) == {"TB LS1:14 R1:A1": "1"}
 
 
 # ── a bank ──────────────────────────────────────────────────────────────
@@ -329,7 +329,7 @@ def test_two_wires_on_each_terminal_of_a_bank(tmp_path: Path) -> None:
 def test_a_full_bank_uses_a_bank_that_is_joined_to_it(tmp_path: Path) -> None:
     # The comb takes a place on terminals 2 and 3.
     combed = lock_of(tmp_path, COMBED)
-    assert [combed[f"TB:A {end}"] for end in ("P", "R1:A1", "R2:A1", "LS1:1", "LS2:1")] == [
+    assert [combed[f"TB:A {end}"] for end in ("P", "R1:A1", "R2:A1", "LS1:13", "LS2:13")] == [
         1,
         1,
         2,
@@ -341,7 +341,7 @@ def test_a_full_bank_uses_a_bank_that_is_joined_to_it(tmp_path: Path) -> None:
 def test_a_wire_between_banks_stays_on_both(tmp_path: Path) -> None:
     wired = lock_of(tmp_path, WIRED)
     assert (wired["TB:A TB:B"], wired["TB:B TB:A"]) == (1, 3)
-    assert [wired[f"TB:A {end}"] for end in ("P", "R1:A1", "R2:A1", "LS1:1", "LS2:1")] == [
+    assert [wired[f"TB:A {end}"] for end in ("P", "R1:A1", "R2:A1", "LS1:13", "LS2:13")] == [
         1,
         2,
         2,
@@ -356,13 +356,13 @@ def test_a_full_bank(tmp_path: Path) -> None:
     assert codes(built) == [("strip-too-small", 18)]
     finding = found(built.findings, "strip-too-small", path, 18)
     assert finding.problem == "TB:A has no room for 1 wire."
-    assert ("TB:A", "LS2:1", "P") in wires(built)
+    assert ("TB:A", "LS2:13", "P") in wires(built)
     assert list(picks(built).values()) == [1, 1, 2, 2]
 
 
 # ── the lock ────────────────────────────────────────────────────────────
 
-TERMINALS = '[terminals]\n"TB LS1:2 R1:A1" = {a}\n"TB LS2:2 R2:A1" = {b}\n'
+TERMINALS = '[terminals]\n"TB LS1:14 R1:A1" = {a}\n"TB LS2:14 R2:A1" = {b}\n'
 NAMES_3 = two(ONE, TWO).replace("load(R3)", "with wire(TB[3]): load(R3)")
 
 
@@ -399,7 +399,7 @@ def test_a_bank_terminal_in_the_lock_that_cannot_be_used(tmp_path: Path, entry: 
 
 
 @pytest.mark.parametrize(
-    "line", ['"TB LS1:2" = ""', '"TB LS1:2" = 1.5', '"TB LS1:2" = true', '"TB" = "1"', "x = 0"]
+    "line", ['"TB LS1:14" = ""', '"TB LS1:14" = 1.5', '"TB LS1:14" = true', '"TB" = "1"', "x = 0"]
 )
 def test_a_terminal_in_the_lock_that_is_not_one(tmp_path: Path, line: str) -> None:
     lock = tmp_path / "ferrule.lock"
@@ -411,11 +411,11 @@ def test_a_terminal_in_the_lock_that_is_not_one(tmp_path: Path, line: str) -> No
 
 def test_a_lock_that_cannot_take_new_terminals(tmp_path: Path) -> None:
     lock = tmp_path / "ferrule.lock"
-    lock.write_text('terminals = { "TB LS1:2 R1:A1" = "4" }\n', encoding="utf-8")
+    lock.write_text('terminals = { "TB LS1:14 R1:A1" = "4" }\n', encoding="utf-8")
     _, built = build_text(tmp_path, GOOD["two rows"], "panel.py")
     finding = found(built.findings, "lock-layout", lock, 1)
     assert finding.frames[0].label == "can't add 1 new terminal here"
-    assert picks(built) == {"TB LS1:2 R1:A1": 4, "TB LS2:2 R2:A1": 1}
+    assert picks(built) == {"TB LS1:14 R1:A1": 4, "TB LS2:14 R2:A1": 1}
 
 
 def test_build_writes_the_terminals_only_without_errors(
@@ -430,7 +430,7 @@ def test_build_writes_the_terminals_only_without_errors(
     assert main(["build", str(path)]) == 0
     assert "2 new numbers, 2 new terminals." in capsys.readouterr().out
     text = lock.read_text(encoding="utf-8")
-    assert text.endswith('\n\n[terminals]\n"TB LS1:2 R1:A1" = "1"\n"TB LS2:2 R2:A1" = "2"\n')
+    assert text.endswith('\n\n[terminals]\n"TB LS1:14 R1:A1" = "1"\n"TB LS2:14 R2:A1" = "2"\n')
     assert main(["build", str(path)]) == 0
     assert lock.read_text(encoding="utf-8") == text
 

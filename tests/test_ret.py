@@ -89,7 +89,7 @@ def test_nested_power_names_its_own_ret(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NESTED, "panel.py")
     # The three rows all start from the one screw of LS1, so the build chains
     # them (decisions #112) and the screw is not full.
-    assert [f.message for f in built.findings] == ["LS1:2 is chained to R1:A1, R2:A1, R3:A1."]
+    assert [f.message for f in built.findings] == ["LS1:14 is chained to R1:A1, R2:A1, R3:A1."]
     assert [point_of(built, f"R{n}:A2") for n in (1, 2, 3)] == ["N1", "N2", "N1"]
 
 
@@ -108,7 +108,7 @@ SWITCHED = panel(
 def test_a_return_switched_in_a_row_keeps_its_row(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, SWITCHED, "panel.py")
     assert built.findings == []
-    assert [end for end, *_ in ends(built, "R1:A2")] == ["TS1:2"]
+    assert [end for end, *_ in ends(built, "R1:A2")] == ["TS1:12"]
     assert point_of(built, "R2:A2") == "N1"
 
 
@@ -285,7 +285,7 @@ def test_ret_takes_a_named_point(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NAMED, "panel.py")
     # ret= uses RET, so RET is not an unused point.
     assert built.findings == []
-    assert [end for end, *_ in ends(built, "R1:A2")] == ["TS1:2"]
+    assert [end for end, *_ in ends(built, "R1:A2")] == ["TS1:12"]
 
 
 def test_ret_on_the_earth_rail_is_a_circuit_on_earth(tmp_path: Path) -> None:
@@ -460,7 +460,7 @@ def test_two_parts_under_two_rets_join_no_points(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, TWO_PARTS, "panel.py")
     assert messages(built) == [apart(f"R{n}:A2", "RET1", "RET2") for n in (1, 2)]
     assert [point_of(built, f"R{n}:A2") for n in (1, 2)] == [None, None]
-    assert lands(built, "TS1:2") == lands(built, "TS2:2") == []
+    assert lands(built, "TS1:12") == lands(built, "TS2:12") == []
 
 
 def test_two_parts_under_two_ret_rails_short_nothing(tmp_path: Path) -> None:
@@ -552,7 +552,7 @@ def test_three_ret_points(tmp_path: Path) -> None:
         )
     ]
     # RET2 gets no unconnected-pin of its own, because the finding covers it.
-    assert lands(built, "R1:A2") == lands(built, "TS1:2") == []
+    assert lands(built, "R1:A2") == lands(built, "TS1:12") == []
 
 
 # A row or a `.pin()` to an `as` point, on a pin that is tied to the Return pin, places it.
@@ -593,14 +593,14 @@ AS_JOINS = typed(
 )
 # Each drawing is valid. It names the pin that the row or `.pin()` connects, and the other end.
 SWITCHED_TIES = {
-    "row, jumper": (BY_JUMPER, "K:3", "TS1:2"),
-    "row, jumper, same rail": (BY_JUMPER_SAME, "K:3", "TS1:2"),
-    "row, two mounts": (BY_STACK, "TOP:2", "TS1:2"),
-    "row, joins": (BY_JOINS, "K:C", "TS1:2"),
+    "row, jumper": (BY_JUMPER, "K:3", "TS1:12"),
+    "row, jumper, same rail": (BY_JUMPER_SAME, "K:3", "TS1:12"),
+    "row, two mounts": (BY_STACK, "TOP:2", "TS1:12"),
+    "row, joins": (BY_JOINS, "K:C", "TS1:12"),
     "row, joins, on the rail": (BY_JOINS_DIRECT, "K:C", "N1"),
-    "as, two mounts": (AS_STACK, "TOP:2", "TS1:2"),
-    "as, jumper": (AS_JUMPER, "K:3", "TS1:2"),
-    "as, joins": (AS_JOINS, "K:C", "TS1:2"),
+    "as, two mounts": (AS_STACK, "TOP:2", "TS1:12"),
+    "as, jumper": (AS_JUMPER, "K:3", "TS1:12"),
+    "as, joins": (AS_JOINS, "K:C", "TS1:12"),
 }
 
 
@@ -867,7 +867,7 @@ BOTH_ITSELF = typed(f'K = Both("K")\n{R1}', "with power(P, ret=K.neg): load(K); 
 def test_a_switched_return_on_a_source_pin_keeps_its_row(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BOTH_SWITCHED, "panel.py")
     assert messages(built) == []
-    assert lands(built, "K:0V") == ["TS1:2"]
+    assert lands(built, "K:0V") == ["TS1:12"]
 
 
 @pytest.mark.parametrize("text", [BOTH, BOTH_STARTS], ids=["alone", "starts a row"])

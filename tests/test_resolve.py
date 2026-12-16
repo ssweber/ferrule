@@ -315,8 +315,8 @@ def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict
 
 R5_8 = '.pin("1..4", DC_0V, jumpered=True)'
 FUSED_COMMON = (
-    (64, 'FU1  = Fuse("FU1")', 'FU1  = Fuse("FU1"); FU2 = Fuse("FU2")'),
-    (116, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
+    (84, 'FU1  = Fuse("FU1")', 'FU1  = Fuse("FU1"); FU2 = Fuse("FU2")'),
+    (136, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
 )
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
@@ -328,8 +328,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
-    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("1", "2")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("13", "14")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
@@ -346,8 +346,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2").pin("A1", DC_0V)
-    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("1", "2").pin("A1", DC_0V)
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14").pin("A1", DC_0V)
+    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("13", "14").pin("A1", DC_0V)
 with Sheet("S"):
     with power(DC_24V): load(R1)
     with power(DC_24V): load(R2)
@@ -375,7 +375,7 @@ TWO_AS = rows() + (
 )
 # Two rows join DC_24V and DC_0V through R1's coil.
 COIL_SHORT = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
-CUT = (48, R5_8, R5_8 + '.pin("2", AC_24V_B)')
+CUT = (68, R5_8, R5_8 + '.pin("2", AC_24V_B)')
 
 ORDERS = {
     "tumbler": tumbler(),
@@ -388,16 +388,16 @@ ORDERS = {
     "single phase": SINGLE.format(option=", single_phase=True"),
     "or": rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)'),
     "jumpered function, label after": tumbler(
-        (48, R5_8, '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)')
+        (68, R5_8, '.pin(Return, DC_0V, jumpered=True).pin("4", AC_24V_B)')
     ),
     "jumpered function, label first": tumbler(
-        (48, R5_8, '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)')
+        (68, R5_8, '.pin("4", AC_24V_B).pin(Return, DC_0V, jumpered=True)')
     ),
-    "jumpered label, function after": tumbler((48, R5_8, R5_8 + ".pin(Return, AC_24V_B)")),
+    "jumpered label, function after": tumbler((68, R5_8, R5_8 + ".pin(Return, AC_24V_B)")),
     "fused common": tumbler(*FUSED_COMMON),
     "bypassing row": rows(1, 2, 3) + "        load(R1)\n",
-    "two supplies with one name": tumbler((34, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
-    "number with a rail's name": tumbler((110, 'LS2("2")', 'LS2("0vdc")')),
+    "two supplies with one name": tumbler((54, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
+    "number with a rail's name": tumbler((130, 'LS2("2")', 'LS2("0vdc")')),
     "two cross pins": CROSS,
     "pin on an as point that names another": AS_PINNED + 'C1.pin("2T1", B)\n',
     "pin on an as point that names a rail": AS_PINNED + 'C1.pin("2T1", L2)\n',
@@ -432,15 +432,15 @@ ORDERS = {
     .replace("fitted=[OL1], ", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
-        (36, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
-        (126, ', ~OL1.trip("17")', ""),
+        (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
+        (146, ', ~OL1.trip("17")', ""),
     ),
     "joined pins": tumbler(
-        (46, AI2, '.pin("Common-1", DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")')
+        (66, AI2, '.pin("Common-1", DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")')
     ),
     "joined pins on two points": tumbler(
         (
-            46,
+            66,
             AI2,
             '.pin("Common-1", DC_0V).pin("Common-3", DC_24V)'
             '.unused("tc[2]", "tc[3]", "tc[4]", "Common-2")',
@@ -795,22 +795,22 @@ MEET_PAST_TERMINALS = {
             "a terminal among the screws",
         )
     },
-    "strip, at the coil": [["LS1:2", "LS2:2"]],
-    "cable, or": [["LS1:2", "LS2:2"]],
+    "strip, at the coil": [["LS1:14", "LS2:14"]],
+    "cable, or": [["LS1:14", "LS2:14"]],
     "cable, or of three lines": [[f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")],
     "cable, group in an And and an Or": [
         [f"C1:{pin}", f"C2:{pin}"] for pin in ("2T1", "4T2", "6T3")
     ],
-    "cable, two paths to one core": [["LS1:2", "LS2:2"]],
-    "terminals, branch before": [["LS1:2", "LS2:2"]],
-    "terminals, meet after": [["LS1:2", "LS2:2"]],
-    "strip, or of two points": [["TS1:2", "TS2:2"]],
-    "strip, or wire counts": [["LS1:2", "LS3:2"]],
-    "strip, number on a terminal in an Or in error": [["LS1:2", "LS2:2"]],
-    "spare terminal, Or branch on a bank terminal in error": [["LS1:2", "LS2:2"]],
-    "spare terminal, Or branch in error": [["LS1:2", "LS2:2"]],
+    "cable, two paths to one core": [["LS1:14", "LS2:14"]],
+    "terminals, branch before": [["LS1:14", "LS2:14"]],
+    "terminals, meet after": [["LS1:14", "LS2:14"]],
+    "strip, or of two points": [["TS1:12", "TS2:12"]],
+    "strip, or wire counts": [["LS1:14", "LS3:14"]],
+    "strip, number on a terminal in an Or in error": [["LS1:14", "LS2:14"]],
+    "spare terminal, Or branch on a bank terminal in error": [["LS1:14", "LS2:14"]],
+    "spare terminal, Or branch in error": [["LS1:14", "LS2:14"]],
     **{
-        f"strip, or, {name}": [["M1:2", "START:2"]]
+        f"strip, or, {name}": [["M1:2", "START:14"]]
         for name in (
             "seal-in",
             "seal-in, other order",
@@ -822,46 +822,46 @@ MEET_PAST_TERMINALS = {
         )
     },
     **{
-        f"strip, or, {name}": [["LS2:2", "M1:2", "START:2"]]
+        f"strip, or, {name}": [["LS2:14", "M1:2", "START:14"]]
         for name in ("nested", "nested in an And", "three ends")
     },
     # On two rails these are errors. The build leaves out the rows on the shared terminal,
     # and the wires of the Ors still meet there. On one rail the paths meet.
     **{
-        f"strip, or wires, {name}, {rails}": [["LS1:2", end]]
+        f"strip, or wires, {name}, {rails}": [["LS1:14", end]]
         for name, end in (
-            ("terminals only", "LS2:2"),
-            ("terminals and a bank only", "LS2:2"),
-            ("branches that start at a point", "LS2:2"),
-            ("contacts in one", "LS4:2"),
+            ("terminals only", "LS2:14"),
+            ("terminals and a bank only", "LS2:14"),
+            ("branches that start at a point", "LS2:14"),
+            ("contacts in one", "LS4:14"),
         )
         for rails in ("two rails", "one rail")
     },
-    "strip, or wires, contacts in one, one rail": [["LS1:2", "LS3:2", "LS4:2"]],
+    "strip, or wires, contacts in one, one rail": [["LS1:14", "LS3:14", "LS4:14"]],
     **{
-        f"strip, or meets, {name}": [["M1:2", "START:2"]]
+        f"strip, or meets, {name}": [["M1:2", "START:14"]]
         for name in (
             "two branches on one terminal",
             "two branches on one bank",
             "the end of the Or",
         )
     },
-    **{f"bank terminal, {name}": [["M1:2", "START:2"]] for name in BANK_TERMINAL_OR},
+    **{f"bank terminal, {name}": [["M1:2", "START:14"]] for name in BANK_TERMINAL_OR},
     # The meetings that the paths-meet warning names.
     **{
-        f"paths, {name}": [["M1:14", "START:2"]]
+        f"paths, {name}": [["M1:14", "START:14"]]
         for name in ("example", "named point", "skips the stop button", "a bank", "a comb")
     },
-    "paths, three paths": [["M1:14", "START:2"], ["LS1:2", "LS2:2", "LS3:2"]],
-    "paths, two starters on one rail": [["C1:2", "C2:2", "START1:2", "START2:2"]],
-    "paths, a wire from a fuse": [["LS1:2", "LS2:2"]],
-    "paths, a place farther along": [["M1:14", "START:2"], ["LS1:2", "LS2:2"]],
-    "paths, a terminal at the end of an Or": [["M1:14", "START:2", "STOP:2"]],
-    "paths, a terminal before the coil": [["LS1:2", "LS2:2", "LS3:2"]],
-    "paths, two places at one coil": [["LS1:2", "LS2:2", "LS3:2", "LS4:2"]],
-    "paths, a form C common": [["CR1:14", "LS2:2"]],
+    "paths, three paths": [["M1:14", "START:14"], ["LS1:14", "LS2:14", "LS3:14"]],
+    "paths, two starters on one rail": [["C1:2", "C2:2", "START1:2", "START2:14"]],
+    "paths, a wire from a fuse": [["LS1:14", "LS2:14"]],
+    "paths, a place farther along": [["M1:14", "START:14"], ["LS1:14", "LS2:14"]],
+    "paths, a terminal at the end of an Or": [["M1:14", "START:14", "STOP:12"]],
+    "paths, a terminal before the coil": [["LS1:14", "LS2:14", "LS3:14"]],
+    "paths, two places at one coil": [["LS1:14", "LS2:14", "LS3:14", "LS4:14"]],
+    "paths, a form C common": [["CR1:14", "LS2:14"]],
     **{
-        f"paths, {name}": [["LS1:2", "LS2:2"]]
+        f"paths, {name}": [["LS1:14", "LS2:14"]]
         for name in (
             "two poles of one switch",
             "a ret= on the place",
@@ -869,15 +869,15 @@ MEET_PAST_TERMINALS = {
             "a coil pinned to the place",
         )
     },
-    "paths, an Or and a row": [["LS1:2", "M1:14", "START:2"]],
-    "paths, an Or, a jumper row and a row": [["LS1:2", "M1:14", "START:2"]],
+    "paths, an Or and a row": [["LS1:14", "M1:14", "START:14"]],
+    "paths, an Or, a jumper row and a row": [["LS1:14", "M1:14", "START:14"]],
     **{
-        f"paths, {name}": [["START2:2", "START:2", "TEST:2"]]
+        f"paths, {name}": [["START2:14", "START:14", "TEST:14"]]
         for name in ("another row's Or", "another row's Or through a terminal")
     },
     # The branches of one Or meet here. They get no warning, but their places still join points.
     **{
-        f"one Or, {name}": [["M1:14", "START:2"]]
+        f"one Or, {name}": [["M1:14", "START:14"]]
         for name in (
             "a terminal",
             "a bank",
@@ -890,10 +890,10 @@ MEET_PAST_TERMINALS = {
             "a jumper row from the end of an Or that leaves from a terminal",
         )
     },
-    "one Or, a nested Or": [["LS1:2", "M1:14", "START:2"]],
-    "one Or, an Or inside a branch": [["LS2:2", "M1:14", "START:2"]],
-    "one Or, a core": [["LS1:2", "LS2:2"]],
-    "one Or, branches that start at points": [["LS1:2", "LS2:2"]],
+    "one Or, a nested Or": [["LS1:14", "M1:14", "START:14"]],
+    "one Or, an Or inside a branch": [["LS2:14", "M1:14", "START:14"]],
+    "one Or, a core": [["LS1:14", "LS2:14"]],
+    "one Or, branches that start at points": [["LS1:14", "LS2:14"]],
 }
 
 
@@ -1014,7 +1014,7 @@ def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Pa
 
 
 def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: Path) -> None:
-    edit = (49, "AC_24V_A, jumpered=True)", 'AC_24V_A, jumpered=True).pin("13", DC_24V)')
+    edit = (69, "AC_24V_A, jumpered=True)", 'AC_24V_A, jumpered=True).pin("13", DC_24V)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == ["pin-two-points"]
     finding = found(built.findings, "pin-two-points", path, 49)
@@ -1032,8 +1032,8 @@ def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
     assert built.findings[0].message == "R1:A1 is already on X"
     assert caret_text(built.findings[0]) == "Y"
     on = printed({pin: p.pins for p in built.points for pin in p.pins})
-    assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
-    assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
+    assert set(on["R1:A1"]) == {"LS1:14", "R1:A1"}
+    assert set(on["R2:A1"]) == {"LS2:14", "R2:A1"}
 
 
 @pytest.mark.parametrize(
@@ -1081,29 +1081,29 @@ def test_two_as_names_on_one_point_are_sorted(tmp_path: Path) -> None:
 
 
 def test_two_supplies_with_one_name(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((34, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')))
-    finding = found(built.findings, "number-two-points", path, 34)
+    path, built = build_text(tmp_path, tumbler((54, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')))
+    finding = found(built.findings, "number-two-points", path, 54)
     assert finding.message == "The name 24vdc is on two points."
     # A method call that is not in a chain is underlined with its receiver.
     assert caret_text(finding) == 'T1.x1("24vdc")'
-    assert [f.where.line for f in finding.frames] == [34, 33]
+    assert [f.where.line for f in finding.frames] == [54, 53]
 
 
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
-        (26, 'PE = Rail("PE", earth=True)', 'PE = Rail("PE", earth=True); X = Rail("24vdc")'),
-        (134, "with power(DC_24V,", "with power(X,"),
+        (46, 'PE = Rail("PE", earth=True)', 'PE = Rail("PE", earth=True); X = Rail("24vdc")'),
+        (154, "with power(DC_24V,", "with power(X,"),
     )
     path, built = build_text(tmp_path, text)
-    finding = found(built.findings, "number-two-points", path, 26)
+    finding = found(built.findings, "number-two-points", path, 46)
     assert finding.message == "The name 24vdc is on two points."
-    assert [f.where.line for f in finding.frames] == [26, 33]
+    assert [f.where.line for f in finding.frames] == [46, 53]
     assert "give each rail and supply output its own name" in finding.hint
 
 
 def test_a_number_written_with_a_rails_name(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((110, 'LS2("2")', 'LS2("0vdc")')))
-    finding = found(built.findings, "number-two-points", path, 110)
+    path, built = build_text(tmp_path, tumbler((130, 'LS2("2")', 'LS2("0vdc")')))
+    finding = found(built.findings, "number-two-points", path, 130)
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
 
 

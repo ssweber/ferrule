@@ -645,7 +645,7 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltPro
     # Upright, the two names of the pins of the thermocouple on sheet 5 stand one line gap apart.
     (found,) = [f for f in package(tumbler, STYLE, True).findings if f.code == "page-crowded"]
     assert found.level == "warning"
-    assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 122)
+    assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 142)
     assert found.problem.startswith("on page 5, ")
 
 

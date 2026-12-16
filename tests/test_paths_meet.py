@@ -130,12 +130,12 @@ BANK = text(stopped("START", HOLD, "TB1.A", "TB1.A") + LOAD.replace("[4]", ".A")
 COMB = text(stopped("START", HOLD, "TB1.A", "TB1.B") + LOAD.replace("[4]", ".B"))
 # The rows of a drawing, and the message of each warning.
 MEET = {
-    "example": (EXAMPLE, ["2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux"]),
+    "example": (EXAMPLE, ["2 paths from STOP:12 lead to TB1:4: START / TB1:3, M1.aux"]),
     "named point": (NAMED, ["2 paths from W3 lead to TB1:4: START / TB1:3, M1.aux"]),
     "three paths": (
         THREE,
         [
-            "2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux",
+            "2 paths from STOP:12 lead to TB1:4: START / TB1:3, M1.aux",
             "3 paths from P lead to TB1:5: LS1 / LS2 / LS3",
         ],
     ),
@@ -143,8 +143,8 @@ MEET = {
         SKIPS,
         ["2 paths from P lead to TB1:4: TB1:1, ~STOP, START / TB1:3, M1.aux"],
     ),
-    "a bank": (BANK, ["2 paths from STOP:2 lead to TB1:A: START / TB1:3, M1.aux"]),
-    "a comb": (COMB, ["2 paths from STOP:2 lead to TB1:A and TB1:B: START / TB1:3, M1.aux"]),
+    "a bank": (BANK, ["2 paths from STOP:12 lead to TB1:A: START / TB1:3, M1.aux"]),
+    "a comb": (COMB, ["2 paths from STOP:12 lead to TB1:A and TB1:B: START / TB1:3, M1.aux"]),
     "two starters on one rail": (
         starters("P"),
         ["4 paths from P lead to TB1:4: STOP1, C1 / STOP1, START1 / STOP2, C2 / STOP2, START2"],
@@ -166,7 +166,7 @@ MEET = {
             f"{LS1}\n{LS2}\n{R1}",
         ),
         [
-            "2 paths from STOP:2 lead to TB1:4: START / TB1:3, M1.aux",
+            "2 paths from STOP:12 lead to TB1:4: START / TB1:3, M1.aux",
             "2 paths from M1:14 lead to TB1:5: TB1:4, LS1 / TB1:4, LS2",
         ],
     ),
@@ -246,7 +246,7 @@ MEET |= {
         or_starter(
             START_4, HOLD_4, rows="        with wire(TB1[3], LS1): feed(TB1[4])\n", more=LS1
         ),
-        ["3 paths from STOP:2 lead to TB1:4: START / TB1:3, LS1 / TB1:3, M1.aux"],
+        ["3 paths from STOP:12 lead to TB1:4: START / TB1:3, LS1 / TB1:3, M1.aux"],
     ),
     # The jumper row from TB1[4] to TB1[5] counts as a comb, but LS1's row still meets the Or.
     "an Or, a jumper row and a row": (
@@ -256,7 +256,7 @@ MEET |= {
             rows=f"        with wire(TB1[3], LS1): feed(TB1[5])\n{JUMPER_4_5}",
             more=LS1,
         ),
-        ["3 paths from STOP:2 lead to TB1:4 and TB1:5: START / TB1:3, LS1 / TB1:3, M1.aux"],
+        ["3 paths from STOP:12 lead to TB1:4 and TB1:5: START / TB1:3, LS1 / TB1:3, M1.aux"],
     ),
     # The Or of another row names RUN, a point on TB1[4], so that Or is a path of its own.
     "another row's Or": (
@@ -282,10 +282,10 @@ def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> N
     _, built = build_text(tmp_path, EXAMPLE, "panel.py")
     assert {w[:2] for w in wires(built)} == {
         ("P", "TB1:1"),
-        ("TB1:1", "STOP:1"),
-        ("STOP:2", "START:1"),
-        ("START:2", "TB1:4"),
-        ("STOP:2", "TB1:3"),
+        ("TB1:1", "STOP:11"),
+        ("STOP:12", "START:13"),
+        ("START:14", "TB1:4"),
+        ("STOP:12", "TB1:3"),
         ("TB1:3", "M1:13"),
         ("M1:14", "TB1:4"),
         ("TB1:4", "M1:A1"),
@@ -313,12 +313,12 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
         stopped(f"Or({', '.join(tags)}), START", HOLD) + LOAD, "\n".join(map(switch, tags))
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
-    # The seven branches of the Or meet on STOP:2 and LS1:2. The build chains their wires
+    # The seven branches of the Or meet on STOP:12 and LS1:2. The build chains their wires
     # from switch to switch, so neither screw is full (decisions #112).
     chained = sorted(f.problem.split(" is")[0] for f in built.findings if f.code == "chained")
-    assert chained == ["LS1:2", "STOP:2"]
+    assert chained == ["LS1:14", "STOP:12"]
     (meet,) = [f for f in built.findings if f.code != "chained"]
-    assert meet.message.startswith("More than 5 paths from STOP:2 lead to TB1:4: LS")
+    assert meet.message.startswith("More than 5 paths from STOP:12 lead to TB1:4: LS")
     assert meet.message.endswith(" / TB1:3, M1.aux")
 
 
@@ -384,7 +384,7 @@ JOINED = {
         'FU1 = Fuse("FU1").pin("1L1", N2).pin("2T1", TB1[4])', FEED_R1
     ),
     "a switch pinned to the place": two(
-        'LS3 = LimitSwitch("LS3").pin("1", N2).pin("2", TB1[4])', FEED_R1
+        'LS3 = LimitSwitch("LS3").pin("13", N2).pin("14", TB1[4])', FEED_R1
     ),
     "a ring": plain(
         "with power(TB1[4]):\n    with wire(LS3) as W: ...\n"
@@ -573,7 +573,7 @@ ONE_OR = {
 
 # In the nested Or, three branches start at STOP:2. The build chains the wire to LS1:1 from
 # START:1, so STOP:2 has two wires (decisions #112).
-CHAINED = {"a nested Or": ["STOP:2 is chained to START:1, LS1:1."]}
+CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:1."]}
 
 
 @pytest.mark.parametrize("name", ONE_OR)

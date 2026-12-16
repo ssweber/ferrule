@@ -120,7 +120,7 @@ def test_a_wired_point_with_no_nickname_is_a_warning_at_its_row(tmp_path: Path) 
     [found] = [f for f in built.findings if f.code == "io-unnamed"]
     assert found.level == "warning"
     assert found.concise() == (
-        "tumbler.py:112:51: warning[io-unnamed]: PLC1.x[4] is at X004, which has no nickname"
+        "tumbler.py:132:51: warning[io-unnamed]: PLC1.x[4] is at X004, which has no nickname"
     )
     assert caret_text(found) == "PLC1.x[4]"
     assert found.hint == "name X004 in the PLC program, and export the nickname file again"
@@ -132,7 +132,7 @@ def test_an_output_with_no_nickname_is_a_warning_at_the_row_that_starts_from_it(
 ) -> None:
     built = build(changed(tmp_path, drop="Y002"))
     [found] = [f for f in built.findings if f.code == "io-unnamed"]
-    assert found.where.line == 117
+    assert found.where.line == 137
     assert caret_text(found) == 'PLC1.y[2]("10")'
 
 

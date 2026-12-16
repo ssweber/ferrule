@@ -236,7 +236,7 @@ from ferrule.hardware.generic import AuxBlock, Contactor, ControlRelay
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
     M1 = (Contactor("M1", "Pump", aux="NO", fitted=[AuxBlock("AUX1")])
           .pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
 with Sheet("S"):
@@ -439,7 +439,7 @@ Project("Pinned")
 P, N1, Q = Rail("P"), Rail("N1"), Rail("Q")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").pin("1", P).pin("2", Q)
+    R1 = ControlRelay("R1").pin("13", P).pin("14", Q)
     R2 = ControlRelay("R2").unused("contact")
 
 with Sheet("S"):

@@ -816,6 +816,34 @@ The star import includes no device type. The types that ferrule ships are the ty
 
 The shipped types have no special powers. A module in `ferrule.hardware` imports from `ferrule` only the names that `from ferrule import *` imports. It may also import from another module of the type catalog, so that a part class can subclass a generic type. A type that you write in your own file can therefore do anything that a shipped type does. A test checks each module's imports.
 
+#### Standard markings and stand-ins
+
+The generic types use standard markings (#213). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2.
+
+| Type | Labels |
+| --- | --- |
+| `ControlRelay` | coil A1-A2, NO contact 13-14 |
+| `LimitSwitch` | NO contact 13-14 |
+| `TempSwitch` | NC contact 11-12 |
+| `Thermocouple` | + and -, by polarity |
+| `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
+
+No standard marks an HMI's terminals, so its labels are unconfirmed. `ControlRelay` has one NO contact until the `contacts=` word of batch 0 is built. Breakers, fuses, motors, supplies and transformers keep their labels for now.
+
+When a drawing's parts print other labels, and you don't know the part, declare a stand-in. A stand-in is a subclass of the generic type that restates the type's parts with the printed labels and changes nothing else. Tumbler's limit switches print 1-2:
+
+```python
+class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
+    contact = Contact(no=("1", "2"), symbol="limit_switch")
+
+LS1 = TumblerLimitSwitch("LS1", "Door")
+```
+
+- A part that the subclass restates replaces the type's part of the same name, in the same place. So rows, `moves` and `takes` read it as before.
+- Restate the part's `symbol=` and `default=` as the type writes them. A restated part keeps only what you write.
+- A stand-in states no part number. The BOM's Type column names the first class without a part number, so it prints the stand-in's name, such as `TumblerLimitSwitch`.
+- When you know the part, write a part class with the labels from its sheet instead (Part classes, below).
+
 #### Part classes
 
 ```python
@@ -1032,10 +1060,11 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
   - Symbols that declare their own text: what each prints and whether it spans the rows of a span. Each kind of name states whether its references stand beside it.
   - The profile round for compose.
   - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` splits text at a colon. A colon in a rail name, a supply output's name or a tag is a `name-colon` warning, and the build keeps the name as written.
+  - Standard markings on the relay, the limit switch, the temperature switch, the HMI and the thermocouple, with Tumbler's printed labels in stand-in classes (#213).
 - **Settle the model first.**
   - **The rest of the parts migration.**
     - A broken data file becomes a finding.
-    - The generic types use standard markings. Contacts are numbered by position under EN 50005, such as 13-14 for a first NO contact. Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. Tumbler's printed labels move to stand-in part classes.
+    - The rest of the generic types use standard markings, as the switches and relays do (#213). Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. A motor, a supply and a transformer come next. Tumbler's printed labels move to stand-in classes.
     - A plug-in relay is two devices, a relay fitted to a base with `fitted=`. Each has its own BOM line. The wire lands on the base's screw, and the drawing prints the base's label. A card such as the RS4N-DE is a base with four relay positions. Slim relays sit on slim bases, and a jumper comb bridges the bases.
     - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable.
 - **Then fan out.**

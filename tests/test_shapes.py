@@ -640,7 +640,7 @@ SHAPES = {
         "            load(MTR2)\n"
         "    with power(Z2): load(MTR3)\n"
     ),
-    # The build names the wire LS1:2>LS2:2 at the joins of X2 and X1 in the inner `Or`. The
+    # The build names the wire LS1:14>LS2:14 at the joins of X2 and X1 in the inner `Or`. The
     # join of X1 stands below the join of X2, and no line of the wire runs between the two.
     "one wire at two joins of an or of names in an or": (
         "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"

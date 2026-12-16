@@ -161,8 +161,8 @@ FULL_SCREWS = {
 }
 # Three branches of an Or leave LS1:2 in these drawings, so the build chains them.
 CHAINED = {
-    "or, nested": ["LS1:2 is chained to START:1, LS2:1, M1:1."],
-    "or, three ends": ["LS1:2 is chained to START:1, M1:1, LS2:1."],
+    "or, nested": ["LS1:14 is chained to START:13, LS2:13, M1:1."],
+    "or, three ends": ["LS1:14 is chained to START:13, M1:1, LS2:1."],
 }
 
 
@@ -178,24 +178,24 @@ def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
     assert ends(built, "R1:A2") == [("TB:8", "neutral", None, 10)]
     assert {
         ("hot", "TB:1", "hot"),
-        ("TB:1", "LS1:1", "hot"),
-        ("LS1:2", "TB:11", "1"),
+        ("TB:1", "LS1:13", "hot"),
+        ("LS1:14", "TB:11", "1"),
         ("TB:11", "R1:A1", "1"),
         ("TB:2", "TB:12", "hot"),
-        ("TB:12", "LS2:1", "hot"),
-        ("LS2:2", "TB:13", "2"),
+        ("TB:12", "LS2:13", "hot"),
+        ("LS2:14", "TB:13", "2"),
         ("TB:13", "R2:A1", "2"),
         ("TB:7", "R2:A2", "neutral"),
     } <= wires(built)
     hot = next(p for p in built.points if p.name == "hot")
-    assert printed(hot.pins) == ("LS1:1", "LS2:1", "T1:X1-1", "TB:P", "TB:12")
+    assert printed(hot.pins) == ("LS1:13", "LS2:13", "T1:X1-1", "TB:P", "TB:12")
 
 
 def test_passing_through_builds_the_same_wires_as_feed_and_power(tmp_path: Path) -> None:
     _, one = build_text(tmp_path, THROUGH, "panel.py")
     _, two = build_text(tmp_path, TWO_ROWS, "panel.py")
     assert wires(one) == wires(two)
-    assert {("LS1:2", "TB:2", "1"), ("TB:2", "R1:A1", "1")} <= wires(one)
+    assert {("LS1:14", "TB:2", "1"), ("TB:2", "R1:A1", "1")} <= wires(one)
 
 
 def test_a_comb_makes_no_wire(tmp_path: Path) -> None:
@@ -234,7 +234,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
 
 def or_wires(built: BuiltProject) -> set[frozenset[str]]:
     """Return the two ends of each wire past LS1, except the wire to M1's return."""
-    known = [{"P", "TB:1"}, {"TB:1", "LS1:1"}, {"N1", "M1:A2"}]
+    known = [{"P", "TB:1"}, {"TB:1", "LS1:13"}, {"N1", "M1:A2"}]
     return {
         frozenset((str(w.start), str(w.end)))
         for w in built.wires
@@ -242,20 +242,20 @@ def or_wires(built: BuiltProject) -> set[frozenset[str]]:
     }
 
 
-SEAL_WIRES = "LS1:2 START:1, START:2 TB:4, LS1:2 TB:3, TB:3 M1:1, TB:4 M1:2, M1:2 M1:A1"
+SEAL_WIRES = "LS1:14 START:13, START:14 TB:4, LS1:14 TB:3, TB:3 M1:1, TB:4 M1:2, M1:2 M1:A1"
 # The wires past LS1 of some of the texts in OR_GOOD.
 OR_WIRES = {
     "seal-in": SEAL_WIRES,
     "seal-in, other order": SEAL_WIRES,
-    # The three branches leave from LS1:2, so the build chains them in branch order.
-    "nested": "LS1:2 START:1, START:2 TB:4, START:1 LS2:1, LS2:2 TB:2, LS2:1 M1:1, TB:4 M1:2, "
+    # The three branches leave from LS1:14, so the build chains them in branch order.
+    "nested": "LS1:14 START:13, START:14 TB:4, START:13 LS2:13, LS2:14 TB:2, LS2:13 M1:1, TB:4 M1:2, "
     "TB:2 M1:2, M1:2 M1:A1",
-    "bank": "LS1:2 START:1, START:2 TB:7, LS1:2 M1:1, TB:7 M1:2, M1:2 M1:A1",
+    "bank": "LS1:14 START:13, START:14 TB:7, LS1:14 M1:1, TB:7 M1:2, M1:2 M1:A1",
     # The row leaves from TB[4], which accepts three wires.
-    "room on one": "LS1:2 START:1, START:2 TB:2, LS1:2 M1:1, M1:2 TB:4, TB:2 TB:4, TB:4 M1:A1",
+    "room on one": "LS1:14 START:13, START:14 TB:2, LS1:14 M1:1, M1:2 TB:4, TB:2 TB:4, TB:4 M1:A1",
     # Three terminals meet in a chain, so none has more than three wires.
     # The build also chains the three branches that leave from LS1:2.
-    "three ends": "LS1:2 START:1, START:2 TB:4, M1:1 LS2:1, LS2:2 TB:3, START:1 M1:1, M1:2 TB:2, "
+    "three ends": "LS1:14 START:13, START:14 TB:4, M1:1 LS2:13, LS2:14 TB:3, START:13 M1:1, M1:2 TB:2, "
     "TB:4 TB:3, TB:3 TB:2, TB:2 M1:A1",
 }
 
@@ -401,7 +401,7 @@ def test_a_row_from_the_end_of_an_or_back_to_a_branch(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, OR_END, "panel.py")
     (meet,) = built.findings
     assert meet.code == "paths-meet"
-    assert meet.problem == "2 paths from LS1:2 lead to TB:4: START / TB:3, M1.contact"
+    assert meet.problem == "2 paths from LS1:14 lead to TB:4: START / TB:3, M1.contact"
 
 
 # The terminal would join both sides of a contact in the row.
