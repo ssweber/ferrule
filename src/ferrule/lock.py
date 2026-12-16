@@ -78,7 +78,8 @@ class Lock:
     `numbers` maps a pin to the wire number of its point. `terminals` maps
     the text of a `[terminals]` key to the terminal, as the strip marks it.
     Its key stays text, because only the drawing can tell where the strip's
-    tag ends and what kind of end each name is (`terminals.pick` reads it).
+    tag ends and what kind of end each name is. `terminals.pick` reads the
+    key against the drawing.
     `gauges` maps a pin to the size of the wires on its point in AWG, such
     as "16" for an entry "16 AWG". `chains` maps a full screw to the screws
     of its chain, in order.

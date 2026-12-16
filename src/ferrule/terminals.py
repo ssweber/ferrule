@@ -121,7 +121,7 @@ class Locked:
     `key` is the entry's key as the lock writes it, and `number` is the
     terminal that it names. `pins` holds each device pin that the key names
     after its strip. The key names a pin when the pin's text stands between
-    spaces there, and no other end in the drawing prints that text. A rail
+    spaces there, and nothing else in the drawing prints that text. A rail
     named LS1:2 and the pin LS1:2 print alike, so a key with the text LS1:2
     names neither of them.
     """
@@ -152,9 +152,9 @@ def _read(model: Model, ons: list[StripId | BankId]) -> dict[StripId | BankId, d
 
     This is the one place that parses the text of a `[terminals]` key. A key
     starts with a strip's tag or a bank, such as TB2:P, and a space. A tag
-    may have a space, so "TB 1" also starts with "TB ". The longest start
-    that fits wins. An entry that starts with no strip or bank in *ons*
-    is left out, and the build reports it as stale.
+    may have a space, so "TB 1" also starts with "TB ". When several starts
+    fit, the entry goes to the longest. An entry that starts with no strip
+    or bank in *ons* is left out, and the build reports it as stale.
     """
     starts = {f"{on} ": on for on in ons}
     printed: dict[str, set[NodeId]] = {}

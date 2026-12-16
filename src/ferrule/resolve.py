@@ -352,9 +352,9 @@ class Model:
     leave out a host's pin that mounting reaches and that still needs a wire.
     `wired` also leaves out such pins when they are spare (`_mounted_alone`).
     `unresolved` holds pin nodes that a finding already covers. `printed`
-    maps the id that the build prints for each pin to its node
-    (`printed_pins`). `lock_nodes` maps the pin of each entry of the lock's
-    `[numbers]` to its node, or None when the drawing has no such pin.
+    maps the id of each pin to its node (`printed_pins`). `lock_nodes`
+    maps the pin of each entry of the lock's `[numbers]` to its node, or
+    None when the drawing has no such pin.
     `unused` maps each pin node that `.unused()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -515,7 +515,7 @@ def is_bond(collected: Collected, c: Connection) -> bool:
 
 
 def printed_pins(col: Collected) -> dict[PinId, int]:
-    """Return each pin node of *col*, keyed by the id that the build prints for it.
+    """Return each pin node of *col*, keyed by its id.
 
     A lock key names a pin as the wire list prints it, such as "LS3:C". If a
     block shows its pins under its host's tag, key them under that tag, such
