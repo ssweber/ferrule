@@ -32,6 +32,7 @@ from ferrule.device import (
     family_hint,
     family_members,
     is_point,
+    report_labels,
     to_element,
 )
 from ferrule.findings import RecordError, Where, site
@@ -606,6 +607,7 @@ def finish(project: RecordedProject) -> None:
             rec.named_as = {}
             rec.shown_on = None
     project.report_colon_pins()
+    report_labels(project)
     _report_families(project)
     _name_again(project)
     used = _used_points(project)

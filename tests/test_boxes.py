@@ -51,7 +51,7 @@ def test_a_part_has_the_built_point_of_each_port(tmp_path: Path) -> None:
     points = {p.id for p in built.points}
     assert set(part.ins) | set(part.outs) <= points
     assert printed(part.ins) == ("L1", "L2", "L3")
-    assert printed(part.outs) == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
+    assert printed(part.outs) == ("CB1:2", "CB1:4", "CB1:6")
 
 
 def test_a_group_has_a_box_for_each_terminal(tmp_path: Path) -> None:

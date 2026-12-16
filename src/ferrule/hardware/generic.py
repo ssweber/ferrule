@@ -8,9 +8,15 @@ The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` use the
 standard markings of EN 50005 (decisions #213). The first digit is the
 contact's position on the device, counted from 1. The second digit is its
 function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
-contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2. A
-drawing whose parts print other labels declares a stand-in class, a
-subclass that restates the parts with those labels.
+contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
+
+The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2 (decisions
+#214). The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
+and 5L3-6T3.
+
+A drawing whose parts print other labels declares a stand-in class, a
+subclass that maps the type's pins to the printed labels in `labels`, such
+as `labels = {"13": "1", "14": "2"}` on a limit switch.
 """
 
 # The table "Terminal Markings According to IEC/EN 60947" in AutomationDirect's
@@ -74,6 +80,7 @@ __all__ = [
 ]
 
 _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
+_POLES = (("1", "2"), ("3", "4"), ("5", "6"))
 _TAPS = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
 
 
@@ -84,7 +91,12 @@ def _load_keywords(part: str) -> dict[str, tuple[Literal["draw", "volts"], str]]
 
 @dataclass(kw_only=True)
 class Breaker(Device):
-    """A circuit breaker. The PDF shows the three-pole labels (CB1)."""
+    """A circuit breaker of one to three poles, on 1-2, 3-4 and 5-6 (CB1).
+
+    Each pole runs from its odd screw to its even one. Sam chose these
+    labels for the generic breaker and fuse (decisions #214). No sheet in
+    the repo confirms them yet, so they are marked unconfirmed.
+    """
 
     takes = {"amps": ("rating", "poles")}
     poles: PartOption[Literal[1, 2, 3]] = PartOption()
@@ -92,19 +104,20 @@ class Breaker(Device):
     def define(self) -> dict[str, Decl]:
         parts = super().define()
         poles: int = self.option("poles")
-        # Labels for one or two poles follow the three-pole pattern. No drawing shows them.
-        parts["poles"] = Through(
-            *_THREE_POLES[:poles], symbol="breaker", confirmed=poles == 3, protects=True
-        )
+        parts["poles"] = Through(*_POLES[:poles], symbol="breaker", confirmed=False, protects=True)
         return parts
 
 
 @dataclass(kw_only=True)
 class Fuse(Device):
-    """A fuse in its holder (FU1)."""
+    """A fuse in its holder, from 1 to 2 (FU1).
+
+    The labels are those of a breaker's first pole, and they are marked
+    unconfirmed for the same reason (decisions #214).
+    """
 
     takes = {"amps": ("rating", "path")}
-    path = Through("1L1", "2T1", symbol="fuse", protects=True)
+    path = Through(*_POLES[0], symbol="fuse", protects=True, confirmed=False)
 
 
 @dataclass(kw_only=True)
@@ -467,8 +480,8 @@ class HMI(Device):
     """An operator panel: DC power on + and -, functional earth on FG, and an Ethernet port.
 
     No standard marks an HMI's terminals, and each maker prints its own
-    labels. So every label here is unconfirmed, and a part class restates
-    the parts with the labels from its sheet. The type states no faces, so
+    labels. So every label here is unconfirmed, and a part class lists the
+    labels from its sheet in `labels`. The type states no faces, so
     the figure draws every terminal down one face.
     """
 

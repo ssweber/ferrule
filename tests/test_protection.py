@@ -174,8 +174,8 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         part="path",
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:13",
-        poles=(BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
-        points=(PinId("FU1", "2T1"), PinId("R1", "14")),
+        poles=(BuiltCurrent("2", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
+        points=(PinId("FU1", "2"), PinId("R1", "14")),
         minimum=1.0,
         fuse_rating=1.0,
         breaker_rating=10.0,
@@ -190,7 +190,7 @@ def test_a_fuse_with_no_rating_protects_its_points_and_needs_no_gauge(tmp_path: 
     built = build(tmp_path, devices())
     guard = fuse(built)
     assert (guard.rating, guard.source, guard.gauge) == (None, None, None)
-    assert printed(guard.points) == ("FU1:2T1", "R1:14")
+    assert printed(guard.points) == ("FU1:2", "R1:14")
     assert guard.minimum == 1.0
     assert found(built, *CHECKED) == []
 
@@ -245,11 +245,11 @@ def test_tumbler_states_no_protection_rating_and_gets_no_finding() -> None:
 
 
 def test_a_pole_that_no_row_passes_carries_nothing_and_protects_nothing(tmp_path: Path) -> None:
-    parts = devices("amps=2") + '\nFU1.pin("2T1", DC_0V)'
-    sheet = 'with power(DC_24V, ret=DC_0V):\n    load(SV1)\nFU1.pin("1L1", DC_24V)'
+    parts = devices("amps=2") + '\nFU1.pin("2", DC_0V)'
+    sheet = 'with power(DC_24V, ret=DC_0V):\n    load(SV1)\nFU1.pin("1", DC_24V)'
     built = build(tmp_path, parts, sheet)
     guard = fuse(built)
-    assert guard.poles == (BuiltCurrent("2T1", 0.0, (), ("FU1.path: no row passes it",)),)
+    assert guard.poles == (BuiltCurrent("2", 0.0, (), ("FU1.path: no row passes it",)),)
     assert guard.points == ()
 
 
@@ -264,11 +264,11 @@ def test_each_pole_of_a_three_pole_breaker_carries_the_motor(tmp_path: Path) -> 
     sheet = "with power(L1, L2, L3):\n    with wire(CB1): load(MTR1)"
     guard = fuse(build(tmp_path, parts, sheet), "CB1")
     assert [(p.part, p.amps, p.counted) for p in guard.poles] == [
-        ("2T1", 4.0, ("MTR1.windings",)),
-        ("4T2", 4.0, ("MTR1.windings",)),
-        ("6T3", 4.0, ("MTR1.windings",)),
+        ("2", 4.0, ("MTR1.windings",)),
+        ("4", 4.0, ("MTR1.windings",)),
+        ("6", 4.0, ("MTR1.windings",)),
     ]
-    assert printed(guard.points) == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
+    assert printed(guard.points) == ("CB1:2", "CB1:4", "CB1:6")
     assert (guard.minimum, guard.breaker_rating, guard.gauge) == (5.0, 10.0, "16")
 
 
@@ -285,8 +285,8 @@ def test_each_pole_of_a_two_pole_breaker_carries_its_own_line(tmp_path: Path) ->
     built = build(tmp_path, parts, sheet)
     guard = fuse(built, "CB1")
     assert [(p.part, p.amps, p.counted) for p in guard.poles] == [
-        ("2T1", 0.5, ("SV1.lamp",)),
-        ("4T2", 1.8, ("SV2.lamp",)),
+        ("2", 0.5, ("SV1.lamp",)),
+        ("4", 1.8, ("SV2.lamp",)),
     ]
     assert found(built, *CHECKED) == [
         (
@@ -306,19 +306,19 @@ def test_a_fuse_protects_what_a_feed_and_a_power_reach(tmp_path: Path) -> None:
     )
     built = build(tmp_path, devices("amps=2"), sheet)
     guard = fuse(built)
-    assert guard.poles == (BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),)
+    assert guard.poles == (BuiltCurrent("2", 0.8, ("SV1.lamp", "SV2.lamp"), ()),)
     assert {p.name: p.protection for p in built.points if p.protection} == {
         "1": ("FU1",),
         "2": ("FU1",),
     }
 
 
-def test_a_row_that_passes_a_pole_from_2t1_to_1l1_protects_the_1l1_side(tmp_path: Path) -> None:
+def test_a_row_that_passes_a_pole_from_2_to_1_protects_the_1_side(tmp_path: Path) -> None:
     # The fuse's path is symmetric, so its .pin() decides which side is fed.
     parts = (
         "class TwoWayFuse(Fuse):\n"
-        '    path = Through("1L1", "2T1", symbol="fuse", protects=True, symmetric=True)\n'
-        + devices().replace('Fuse("FU1")', 'TwoWayFuse("FU1", amps=2).pin("2T1", DC_24V)')
+        '    path = Through("1", "2", symbol="fuse", protects=True, symmetric=True)\n'
+        + devices().replace('Fuse("FU1")', 'TwoWayFuse("FU1", amps=2).pin("2", DC_24V)')
     )
     sheet = (
         "with power(DC_24V, ret=DC_0V): feed(FU1)\n"
@@ -327,8 +327,8 @@ def test_a_row_that_passes_a_pole_from_2t1_to_1l1_protects_the_1l1_side(tmp_path
     )
     built = build(tmp_path, parts.replace("\nSV2 = ", "\n# SV2 = "), sheet)
     guard = fuse(built)
-    assert guard.poles == (BuiltCurrent("1L1", 0.5, ("SV1.lamp",), ()),)
-    assert printed(guard.points) == ("FU1:1L1",)
+    assert guard.poles == (BuiltCurrent("1", 0.5, ("SV1.lamp",), ()),)
+    assert printed(guard.points) == ("FU1:1",)
 
 
 def test_a_rating_above_what_240_4_d_covers_needs_no_listed_gauge(tmp_path: Path) -> None:
@@ -472,7 +472,7 @@ def test_a_gauge_on_a_point_with_no_protection_is_not_checked(tmp_path: Path) ->
 
 
 def test_two_entries_on_one_point_give_one_wire_gauge_error(tmp_path: Path) -> None:
-    lock = '[gauges]\n"FU1:2T1" = "18 AWG"\n"SV1:1" = "18 AWG"\n'
+    lock = '[gauges]\n"FU1:2" = "18 AWG"\n"SV1:1" = "18 AWG"\n'
     built = build(tmp_path, devices("amps=15"), lock=lock)
     assert found(built, *CHECKED) == [
         (
@@ -480,21 +480,21 @@ def test_two_entries_on_one_point_give_one_wire_gauge_error(tmp_path: Path) -> N
             "error",
             "FU1 protects 18 AWG wire at 15 A, and NEC 240.4(D) allows 7 A at most "
             "on 18 AWG copper.",
-            'change the entry to "FU1:2T1" = "14 AWG", or use a FU1 rated 7 A or less',
+            'change the entry to "FU1:2" = "14 AWG", or use a FU1 rated 7 A or less',
         )
     ]
     assert built.findings[0].frames[0].where.line == 2
 
 
 def test_two_gauges_on_one_point_are_an_error(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV1:1" = "16 AWG"\n"FU1:2T1" = "14 AWG"\n'
+    lock = '[gauges]\n"SV1:1" = "16 AWG"\n"FU1:2" = "14 AWG"\n'
     built = build(tmp_path, devices("amps=2"), lock=lock)
     assert found(built, *CHECKED) == [
         (
             "two-gauges",
             "error",
             "The lock sets one point to 14 AWG and 16 AWG.",
-            'keep one entry for the point: delete "FU1:2T1" or "SV1:1"',
+            'keep one entry for the point: delete "FU1:2" or "SV1:1"',
         )
     ]
     assert built.point("5").gauge is None
@@ -570,7 +570,7 @@ def test_a_mistake_in_the_gauges_does_not_stop_the_lock_taking_new_numbers(
     assert [f.code for f in built.findings] == ["lock-value"]
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
-    assert written.numbers == {PinId("FU1", "2T1"): "1", PinId("R1", "14"): "2"}
+    assert written.numbers == {PinId("FU1", "2"): "1", PinId("R1", "14"): "2"}
     assert '"SV1:1" = "16"' in written.text
 
 
@@ -592,4 +592,4 @@ def test_writing_the_lock_keeps_the_gauges(tmp_path: Path) -> None:
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
     assert written.gauges == {PinId("SV1", "1"): "16"}
-    assert written.numbers == {PinId("FU1", "2T1"): "1", PinId("R1", "14"): "2"}
+    assert written.numbers == {PinId("FU1", "2"): "1", PinId("R1", "14"): "2"}

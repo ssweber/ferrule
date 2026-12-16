@@ -58,9 +58,51 @@ def line_of(cls: type, name: str) -> Where | None:
     no class statement in it matches *cls*, or when its body doesn't assign
     *name*. Call it while the class's module is in `sys.modules`.
     """
+    found = _assigned(cls, name)
+    if found is None:
+        return None
+    file, lines, target, _ = found
+    return Where(
+        file, target.lineno, _chars(lines, target.lineno, target.col_offset) + 1, len(name)
+    )
+
+
+def keys_of(cls: type, name: str) -> list[tuple[str, Where]]:
+    """Return each key of the dict that the body of *cls* assigns to *name*, and where it is.
+
+    The keys come in the order written, and a key written twice comes
+    twice. The span of each key is the key as written, with its quotes, in
+    characters. Only a key written as text counts. Return no keys when
+    `line_of` finds no assignment, or when the value is not a dict written
+    in place.
+    """
+    found = _assigned(cls, name)
+    if found is None:
+        return []
+    file, lines, _, value = found
+    if not isinstance(value, ast.Dict):
+        return []
+    out: list[tuple[str, Where]] = []
+    for key in value.keys:
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            continue
+        start = _chars(lines, key.lineno, key.col_offset)
+        end = key.end_col_offset if key.end_lineno == key.lineno else None
+        span = _chars(lines, key.lineno, end) - start if end is not None else 0
+        out.append((key.value, Where(file, key.lineno, start + 1, span)))
+    return out
+
+
+def _chars(lines: list[str], line: int, col: int) -> int:
+    """Return the column in characters of *col*, a column in UTF-8 bytes on *line* of *lines*."""
+    return len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "replace"))
+
+
+def _assigned(cls: type, name: str) -> tuple[str, list[str], ast.Name, ast.expr | None] | None:
+    """Return the file, its lines, the target and the value where the body of *cls* assigns *name*."""
     file = getattr(sys.modules.get(cls.__module__), "__file__", None)
     try:
-        classes = _classes(file, os.stat(file).st_mtime_ns) if file else {}
+        lines, classes = _classes(file, os.stat(file).st_mtime_ns) if file else ([], {})
     except OSError:
         return None
     first = getattr(cls, "__firstlineno__", None)  # Python 3.13 and later
@@ -68,26 +110,31 @@ def line_of(cls: type, name: str) -> Where | None:
     if len(found) != 1:
         return None
     for stmt in found[0].body:
-        if isinstance(stmt, ast.Assign):
-            targets = stmt.targets
-        else:
-            targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+        match stmt:
+            case ast.Assign(targets=targets, value=value):
+                pass
+            case ast.AnnAssign(target=target, value=value):
+                targets = [target]
+            case _:
+                continue
         for t in targets:
             if isinstance(t, ast.Name) and t.id == name:
-                return Where(str(file), t.lineno, t.col_offset + 1, len(name))
+                return str(file), lines, t, value
     return None
 
 
 @functools.lru_cache(maxsize=32)
-def _classes(file: str, stamp: int) -> dict[str, list[tuple[ast.ClassDef, int]]]:
-    """Map the qualified name of each class in *file* to its statements and their first lines.
+def _classes(file: str, stamp: int) -> tuple[list[str], dict[str, list[tuple[ast.ClassDef, int]]]]:
+    """Return the lines of *file*, and map the qualified name of each class in it to its statements.
 
+    Each statement comes with its first line, which counts its decorators.
     *stamp* is the file's modification time, so an edited file is parsed again.
     """
     try:
-        tree = ast.parse(Path(file).read_text(encoding="utf-8-sig"))
+        text = Path(file).read_text(encoding="utf-8-sig")
+        tree = ast.parse(text)
     except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
-        return {}
+        return [], {}
     found: dict[str, list[tuple[ast.ClassDef, int]]] = {}
 
     def walk(node: ast.AST, prefix: str) -> None:
@@ -102,7 +149,7 @@ def _classes(file: str, stamp: int) -> dict[str, list[tuple[ast.ClassDef, int]]]
                 walk(child, prefix)
 
     walk(tree, "")
-    return found
+    return text.splitlines(), found
 
 
 def reader(texts: dict[str, str]) -> Read:
@@ -221,7 +268,7 @@ def _expressions(text: str | None) -> _Spots | None:
     lines = text.splitlines()
 
     def chars(line: int, col: int) -> int:
-        return len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "replace"))
+        return _chars(lines, line, col)
 
     out: dict[int, list[_Spot]] = {}
     ends: dict[tuple[int, int], tuple[int, int]] = {}

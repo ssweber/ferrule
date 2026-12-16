@@ -23,7 +23,7 @@ A person can also set the gauge of the wires on a point. Each gauge is keyed
 by one pin on its point, as a number is. The build writes no gauge:
 
     [gauges]
-    "FU1:2T1" = "16 AWG"
+    "FU1:2" = "16 AWG"
 
 The build reads the file with `tomllib`. `write_lock()` writes it by hand,
 because the standard library has no TOML writer. When it adds entries to a

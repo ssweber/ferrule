@@ -479,7 +479,7 @@ def test_a_fuse_that_only_pins_connect_is_listed_as_not_counted(tmp_path: Path) 
         "    with wire(PLC1.y[1]) as Y1: load(SV1)\n"
         "with power(TB[1], ret=DC_0V):\n"
         "    load(SV2)\n"
-        'FU3.pin("1L1", Y1).pin("2T1", TB[1])'
+        'FU3.pin("1", Y1).pin("2", TB[1])'
     )
     built = build(tmp_path, devices, sheet)
     outputs = group(built, "PLC1", "outputs")

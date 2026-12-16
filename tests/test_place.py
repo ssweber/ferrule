@@ -1010,7 +1010,7 @@ def test_the_slots_of_a_stub_print_the_pin_and_the_rail_beside_its_end(tmp_path)
         )
     # The stub draws a line down to that end.
     (stub,) = (put for put in found.puts if found.entries[put.entry].at == AtPort(index, "earth"))
-    assert any(isinstance(s, Line) and (s.x2, s.y2) == end for s in stub.shapes)
+    assert any(isinstance(s, Line) and (s.x2, s.y2) == pytest.approx(end) for s in stub.shapes)
 
 
 # ── Anchors ───────────────────────────────────────────────────────────

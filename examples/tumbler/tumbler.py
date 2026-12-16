@@ -15,24 +15,24 @@ from ferrule.hardware.generic import (
     Motor, Overload, Prox3W, TempSwitch, Thermocouple)
 
 # ── Stand-ins ──────────────────────────────────────────────────────────
-# The PDF names no part for these devices, and it prints other labels than the standard
-# markings of their generic types. Each stand-in restates its type's parts with the PDF's
-# labels, and changes nothing else.
+# The PDF names no part for these devices, and it prints other labels than their generic types.
+# Each stand-in maps the pins of its type that the PDF labels otherwise to the PDF's labels.
+class TumblerBreaker(Breaker):              # CB1, sheet 2
+    labels = {"1": "1L1", "2": "2T1", "3": "3L2", "4": "4T2", "5": "5L3", "6": "6T3"}
+class TumblerFuse(Fuse):                    # FU1, sheet 4
+    labels = {"1": "1L1", "2": "2T1"}
+
 class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
-    contact = Contact(no=("1", "2"), symbol="limit_switch")
-
+    labels = {"13": "1", "14": "2"}
 class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
-    contact = Contact(nc=("1", "2"), symbol="temp_switch")
-
+    labels = {"11": "1", "12": "2"}
 class TumblerRelay(ControlRelay):           # R4: coil A1-A2 on sheet 8, contact 1-2 on sheet 4
-    contact = Contact(no=("1", "2"), default=True)
+    labels = {"13": "1", "14": "2"}
 
-class TumblerHMI(HMI):                      # HMI1, sheet 7
-    power = Load("1", Return("2"), symbol="hmi", default=True)
-    earth = Earth("3")
-
+class TumblerHMI(HMI):                      # HMI1, sheet 7. The PDF draws no Ethernet port, so ETH stays.
+    labels = {"+": "1", "-": "2", "FG": "3"}
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
-    junction = Source("1", "2", symbol="thermocouple")
+    labels = {"+": "1", "-": "2"}
 
 Project("Tumbler", numbering="sequential")
 
@@ -47,7 +47,7 @@ with MAIN:   # ── Incoming supply, mounted in the main panel ─────
 
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
-    CB1  = Breaker("CB1", poles=3)
+    CB1  = TumblerBreaker("CB1", poles=3)
     PWS1 = PSR_24_120_3("PWS1", volts_in="480vac", volts_out="24vdc", amps=5).pin(Earth, PE)   # AutomationDirect PSR-24-120-3 spec sheet. The 240 V delta version of this machine uses a PSA-24-120, also 5 A.
     T1   = PH50MLI("T1", primary="480vac", secondary="24vac", va=50)   # Hammond catalog, PH series
     DC_24V,   DC_0V    = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
@@ -81,7 +81,7 @@ with MACH:
     R3   = IgnitionControl("R3", "Intermittent Burner Control",
                            leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
                                                           # A1-A2, gas valve output 2
-    FU1  = Fuse("FU1")
+    FU1  = TumblerFuse("FU1")
     LS1  = TumblerLimitSwitch("LS1", "Door")         # NO, closed when the door is shut
     LS2  = TumblerLimitSwitch("LS2", "Lint")         # NO
     LS3  = TumblerLimitSwitch("LS3", "Sail",         # NO sail switch, closed by airflow

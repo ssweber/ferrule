@@ -46,9 +46,9 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import line_of
+from ferrule.carets import keys_of, line_of
 from ferrule.context import current, user_frame, where
-from ferrule.findings import Finding, RecordError, UnknownName, Where, site
+from ferrule.findings import Finding, Frame, RecordError, UnknownName, Where, finding, site
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     DEFINING,
@@ -457,6 +457,17 @@ class Device:
     It inherits `maker`, and it states its own `catalog` or has none. The
     same holds for each fact that describes one part number.
 
+    A subclass sets `labels` when its part prints other labels than its type,
+    such as `labels = {"13": "1", "14": "2"}` on a limit switch whose type
+    marks 13-14. The dict maps each pin that the part prints another label
+    for, by its name in the type, to that label. Pins that it leaves out keep
+    their names. The type's parts, roles, symbols and moves stay as they
+    are. A pin that gets a new label is confirmed, because the class states
+    it. A key that no device of the class has is `labels-pin`. A label that
+    two keys give, or that is the name or the printed label of a pin that
+    keeps its name, is `labels-twice`, and so is a key written twice
+    (decisions #214).
+
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
     supplied jumpers can join, and `drawn_as = "block"` for a device drawn as
@@ -523,6 +534,7 @@ class Device:
     catalog: ClassVar[str | None] = None
     takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
     terminals: ClassVar[tuple[PinLike, ...]] = ()
+    labels: ClassVar[Mapping[str, str] | None] = None
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
     drawn_as: ClassVar[Literal["block"] | None] = None
     north: ClassVar[str] = ""
@@ -565,6 +577,7 @@ class Device:
         _check_takes(cls, cls.takes)
         _check_moves(cls)
         _check_part_facts(cls)
+        _check_labels(cls)
         cls._stated = _class_values(cls, _class_statement())
         cls._class_defs = defs
         own = vars(cls).get("define")
@@ -618,13 +631,22 @@ class Device:
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
         )
+        sides = _sides(cls, self.sides(), pins)
+        links = cls.links
+        typed = tuple(pins)
+        names, twice, missing = _relabels(cls, {n: p.label for n, p in pins.items()}, at)
+        # The labels that the type prints on the pins that `labels` renames, which no pin prints now.
+        unprinted = tuple(p.label for n, p in pins.items() if names.get(n, n) != n and p.label)
+        if names:
+            parts, pins, attach, jumpers, joins, groups, sides, links = _relabel(
+                names, parts, pins, attach, jumpers, joins, groups, sides, links
+            )
         # A limit that a part class states for another part number does not hold here.
         groups = {
             name: _unrated(group) if _other_part(cls, group.owner) else group
             for name, group in groups.items()
         }
         _check_moved_parts(cls, parts)
-        sides = _sides(cls, self.sides(), pins)
         self._parts = parts
         self._pins = pins
         # The device that owns each pin in `_pins`, and its name there. A
@@ -654,7 +676,7 @@ class Device:
             pins=pins,
             parts=parts,
             leads={},
-            links=cls.links,
+            links=links,
             drawn_as=cls.drawn_as,
             sides=sides,
             where=at,
@@ -680,7 +702,17 @@ class Device:
                 if name == "hp" and kind == "size"
                 for part in on
             ),
+            relabeled={old: new for old, new in names.items() if old != new},
+            unprinted=unprinted,
         )
+        if cls.labels:
+            owner = _labels_owner(cls)
+            rec.labels_by = owner.__name__
+            rec.labels_findings = tuple(twice)
+            rec.labels_missing = tuple(
+                (cls.labels[key], _no_pin(owner, key, [self.tag], typed, at)) for key in missing
+            )
+            project._labels.append((owner, rec, typed, missing))
         self._rec = rec
         _colon_pins(project, cls, defs, rec, at)
         for key, colour in (self.leads or {}).items():
@@ -853,12 +885,14 @@ class Device:
         found = found or [name for name, pin in self._pins.items() if pin.label == key]
         if len(found) == 1:
             return ScrewRef(self, label, *self._owner(found[0]))
+        token = json.dumps(label, ensure_ascii=False)
         problem = f"{type(self).__name__} has no pin {key!r}"
         if found:
             problem = f"{self.tag} has {len(found)} pins labelled {key}"
             hint = f"name one of them by its own name: {', '.join(found)}"
-        token = json.dumps(label, ensure_ascii=False)
-        raise UnknownName("unknown-pin", at, problem, hint, token=token)
+        else:
+            self._check_renamed([key], at, token)
+        raise self._unknown(at, problem, hint, token, [key])
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}("{self.tag}")'
@@ -1009,19 +1043,77 @@ class Device:
         if named:
             return named
         m = _RANGE.match(key)
-        if m and m[3] in ("", m[1]) and int(m[2]) <= int(m[4]):
-            return [
-                name
-                for i in range(int(m[2]), int(m[4]) + 1)
-                for name in self._names(f"{m[1]}{i}", at)
-            ]
-        raise UnknownName(
-            "unknown-pin",
+        members = (
+            [f"{m[1]}{i}" for i in range(int(m[2]), int(m[4]) + 1)]
+            if m and m[3] in ("", m[1]) and int(m[2]) <= int(m[4])
+            else None
+        )
+        self._check_renamed(members or [key], at, f'"{key}"')
+        if members is not None:
+            return [name for member in members for name in self._names(member, at)]
+        raise self._unknown(
             at,
             f"{type(self).__name__} has no pin or part {key!r}",
             f"use a pin ({', '.join(p.text for p in self._pins.values())}) "
             f"or a part ({_part_list(self)})",
-            token=f'"{key}"',
+            f'"{key}"',
+            [key],
+        )
+
+    def _labeled(self) -> list[DeviceRec]:
+        """Return the record of this device and of each block whose pins it names."""
+        return list(dict.fromkeys([self._rec, *(rec for rec, _ in self._owners.values())]))
+
+    def _unknown(
+        self, at: Where, problem: str, hint: str, token: str, names: Sequence[str]
+    ) -> UnknownName:
+        """Return the `unknown-pin` stop on *names*, with the findings that can explain it.
+
+        A key that the build dropped from `labels` can be why a name is
+        unknown, so the stop carries each `labels-twice` finding of the
+        device (`RecordError.related`). A key that names no pin of the device
+        explains the stop only when one of *names* is its label, so the stop
+        carries its `labels-pin` finding only then. Another declaration of
+        the class may have that pin.
+        """
+        err = UnknownName("unknown-pin", at, problem, hint, token=token)
+        recs = self._labeled()
+        err.related = (
+            *(found for rec in recs for found in rec.labels_findings),
+            *(found for rec in recs for label, found in rec.labels_missing if label in names),
+        )
+        return err
+
+    def _check_renamed(self, members: list[str], at: Where, token: str) -> None:
+        """Raise `unknown-pin` when a name names a pin by a label that a class's `labels` renamed.
+
+        *members* are the names that the name stands for: the names of a
+        range such as "1..4", or the name itself. *token* is the name as the
+        file writes it, for the caret. The error names the class that writes
+        `labels` and the new labels, so that the fix is plain.
+        """
+        renamed = {
+            old: (rec.labels_by, new)
+            for rec in self._labeled()
+            for old, new in rec.relabeled.items()
+        }
+        old = [n for n in members if n in renamed and not pins_named(self._parts, self._pins, n)]
+        if not old:
+            return
+        owner = renamed[old[0]][0]
+        new = [renamed[n][1] if n in renamed else n for n in members]
+        if len(new) == 1:
+            written = f'"{new[0]}"'
+        elif (run := _run_of(new)) is not None:
+            written = f'"{run}"'
+        else:
+            written = "(" + ", ".join(f'"{n}"' for n in new) + ")"
+        raise self._unknown(
+            at,
+            f"{owner}.labels renames {_and(old)} to {_and([renamed[n][1] for n in old])}",
+            f"write {written}, the label{'s' if len(new) > 1 else ''} that {self.tag} prints",
+            token,
+            members,
         )
 
     def _lead_pin(self, key: str, at: Where) -> str:
@@ -1039,12 +1131,13 @@ class Device:
                     return poles[0][0 if side == "in" else 1].name
         if key in self._pins:
             return key
-        raise UnknownName(
-            "unknown-pin",
+        self._check_renamed([key], at, f'"{key}"')
+        raise self._unknown(
             at,
             f"{key!r} is not one of {self.tag}'s pins",
             f"use a pin ({', '.join(self._pins)}), or 'in' and 'out' for a one-pole part",
-            token=f'"{key}"',
+            f'"{key}"',
+            [key],
         )
 
 
@@ -1387,6 +1480,35 @@ def _check_part_facts(cls: type[Device]) -> None:
             )
 
 
+def _check_labels(cls: type[Device]) -> None:
+    """Raise TypeError when *cls* annotates `labels`, or sets it to anything but a dict of text.
+
+    Under `@dataclass`, an annotation would make `labels` a keyword of the
+    declaration, as it would make `part` one. The class statement is the
+    place to fix the others, and no declaration is needed to see them.
+    """
+    example = 'such as labels = {"13": "1", "14": "2"}'
+    if "labels" in inspect.get_annotations(cls):
+        raise TypeError(
+            f"{cls.__name__}.labels: write it as a plain class attribute, {example}, with no "
+            "annotation. Under @dataclass, an annotation makes it a keyword of the declaration."
+        )
+    value = cls.labels
+    if value is None:
+        return
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{cls.__name__}.labels: {shown(value)} is not a dict. Map each pin that the part "
+            f"prints another label for, by its name in the type, to that label, {example}."
+        )
+    for key, label in value.items():
+        if not isinstance(key, str) or not isinstance(label, str) or not key or not label:
+            raise TypeError(
+                f"{cls.__name__}.labels: {shown(key)}: {shown(label)} is not a pin name and a "
+                f"label. Write each of them as text, {example}."
+            )
+
+
 def _generic(cls: type[Device]) -> str:
     """Return the name of the first class up the MRO of *cls* whose `part` is None.
 
@@ -1617,14 +1739,21 @@ def _colon_pins(
 ) -> None:
     """Note each pin name of *rec* that has a colon, with the place that declares it.
 
-    The place is the class body that declares the pin. When no class body
+    The place is the class body that declares the pin. For a label that the
+    class's `labels` gives, it is the key that gives it. When no class body
     declares it, such as a pin that `define()` makes in place of a class
     part, the place is *at*, the device's declaration. The project reports
     the warnings once the file has run (`RecordedProject.report_colon_pins`).
     """
+    renamed = {new: old for old, new in rec.relabeled.items()}
     for name in rec.pins:
         if ":" in name:
-            declared = _pin_declared_at(cls, defs, name)
+            if name in renamed:
+                owner = _labels_owner(cls)
+                key = dict(keys_of(owner, "labels")).get(renamed[name])
+                declared = key or line_of(owner, "labels")
+            else:
+                declared = _pin_declared_at(cls, defs, name)
             project._colon_pins.append((declared or at, name, None if declared else rec))
 
 
@@ -1958,9 +2087,19 @@ def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Sid
     listed = Counter(name for names in sides.values() for name in names)
     unknown = [name for name in listed if name not in pins]
     if unknown:
+        # The side lists are read before `labels` renames the pins, so they use the type's names.
+        given_by = {new: old for old, new in (cls.labels or {}).items() if old in pins}
+        labeled = [name for name in unknown if name in given_by]
+        olds = [given_by[name] for name in labeled]
+        why = (
+            f" Write the type's name{'s' if len(olds) > 1 else ''} {_and(olds)}, which "
+            f"{_labels_owner(cls).__name__}.labels renames to {_and(labeled)}."
+            if labeled
+            else ""
+        )
         raise TypeError(
             f"{cls.__name__}: the side lists name {', '.join(unknown)}, and the type has no "
-            f"such terminal. Its terminals are {', '.join(pins)}."
+            f"such terminal. Its terminals are {', '.join(pins)}.{why}"
         )
     twice = [name for name, n in listed.items() if n > 1]
     missing = [name for name in pins if name not in listed]
@@ -1977,6 +2116,210 @@ def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Sid
         )
         raise TypeError(f"{cls.__name__}: {' and '.join(said)}. {fix}")
     return sides
+
+
+def _labels_owner(cls: type[Device]) -> type:
+    """Return the first class in the MRO of *cls* that writes `labels`."""
+    return next(c for c in cls.__mro__ if "labels" in vars(c))
+
+
+def _labels_key(owner: type, key: str, label: str, at: Where) -> Frame:
+    """Return a frame at *key* in the `labels` of *owner*, or at its line, or else at *at*."""
+    spot = dict(keys_of(owner, "labels")).get(key) or line_of(owner, "labels")
+    return site(spot, label) if spot is not None else site(at, label, owner.__name__)
+
+
+def _relabels(
+    cls: type[Device], pins: Mapping[str, str | None], at: Where
+) -> tuple[dict[str, str], list[Finding], tuple[str, ...]]:
+    """Return the label that `labels` gives each pin of a device of *cls*.
+
+    The dict is keyed by each pin's name in the type. *pins* maps the
+    device's pins by those names to the labels that they print, or None.
+    *at* is the declaration. Also return the `labels-twice` findings, and
+    the keys that name none of *pins*. A key is `labels-twice` when an
+    earlier key gives its label, or when its label is the name or the
+    printed label of a pin that keeps its name. Its pin then keeps its name.
+    A key that the class body writes twice is `labels-twice` too, because
+    Python keeps only its last label. Each finding points at the key in the
+    class that writes `labels`.
+    """
+    given = cls.labels
+    if not given:
+        return {}, [], ()
+    owner = _labels_owner(cls)
+    by = owner.__name__
+    names: dict[str, str] = {}
+    found: list[Finding] = []
+    written: set[str] = set()
+    for key, spot in keys_of(owner, "labels"):
+        if key in written:
+            found.append(
+                finding(
+                    "labels-twice",
+                    site(spot, f"{key} again"),
+                    problem=f"{by}.labels lists the key {key} twice, and Python keeps only its "
+                    f"last label, {given[key]}.",
+                    hint=f"write {key} once",
+                )
+            )
+        written.add(key)
+    first: dict[str, str] = {}
+    for key, new in given.items():
+        if key not in pins:
+            continue
+        if new in first:
+            found.append(
+                finding(
+                    "labels-twice",
+                    _labels_key(owner, key, f"{new} again", at),
+                    problem=f"{by}.labels gives {first[new]} and {key} the label {new}, and each "
+                    "pin needs a label of its own.",
+                    hint=f"give {key} another label",
+                )
+            )
+            continue
+        first[new] = key
+        names[key] = new
+
+    def kept(label: str) -> str | None:
+        # The pin that keeps its name and is known by *label*, by its name or its printed label.
+        return next(
+            (n for n, printed in pins.items() if n not in names and label in (n, printed)), None
+        )
+
+    # Dropping one key can make another key clash in turn, so look again until none does.
+    while clash := next(((k, other) for k, new in names.items() if (other := kept(new))), None):
+        key, other = clash
+        new = names.pop(key)
+        keeps = "keeps that name" if other == new else "prints that label"
+        found.append(
+            finding(
+                "labels-twice",
+                _labels_key(owner, key, f"{new} is another pin", at),
+                problem=f"{by}.labels gives {key} the label {new}, and the pin {other} {keeps}.",
+                hint=f"rename {other} too, or give {key} another label",
+            )
+        )
+    return names, found, tuple(key for key in given if key not in pins)
+
+
+def _no_pin(owner: type, key: str, tags: Sequence[str], pins: Sequence[str], at: Where) -> Finding:
+    """Return the `labels-pin` error for a key of *owner*'s `labels` that no device of *tags* has."""
+    have = "has" if len(tags) == 1 else "have"
+    # The keys name the pins before any `labels`, so the type is the first class above *owner*
+    # that writes none.
+    typed = next(c for c in owner.__mro__[1:] if "labels" not in vars(c))
+    return finding(
+        "labels-pin",
+        _labels_key(owner, key, f"no pin {key}", at),
+        problem=f"{owner.__name__}.labels renames {key}, and {_and(list(tags))} {have} no pin "
+        f"{key}.",
+        hint=f"name a pin by its name in {typed.__name__}: {' '.join(pins)}",
+    )
+
+
+def report_labels(project: RecordedProject) -> None:
+    """Add the findings about `labels`, once the file has run.
+
+    A `labels-twice` finding is added once, however many devices have it. A
+    key that no device of the class has is `labels-pin`. A key that only
+    some devices have is no mistake, such as a breaker's 5 on a breaker of
+    one pole, because the class may have devices of more poles.
+    """
+    seen: set[tuple[str, str, tuple[Frame, ...]]] = set()
+    for _, rec, _, _ in project._labels:
+        for found in rec.labels_findings:
+            key = (found.code, found.problem, found.frames)
+            if found.code == "labels-twice" and key not in seen:
+                seen.add(key)
+                project.findings.append(found)
+    owners: dict[type, list[tuple[DeviceRec, tuple[str, ...], tuple[str, ...]]]] = {}
+    for owner, rec, pins, missing in project._labels:
+        owners.setdefault(owner, []).append((rec, pins, missing))
+    for owner, uses in owners.items():
+        uses.sort(key=lambda use: use[0].tag)
+        for key in uses[0][2]:
+            if all(key in missing for _, _, missing in uses[1:]):
+                tags = list(dict.fromkeys(rec.tag for rec, _, _ in uses))
+                pins = list(dict.fromkeys(pin for _, names, _ in uses for pin in names))
+                project.findings.append(_no_pin(owner, key, tags, pins, uses[0][0].where))
+
+
+def _relabel(
+    names: Mapping[str, str],
+    parts: dict[str, Part],
+    pins: dict[str, Pin],
+    attach: dict[str, Attach],
+    jumpers: dict[str, Jumper],
+    joins: tuple[tuple[str, ...], ...],
+    groups: dict[str, Group],
+    sides: dict[Side, tuple[str, ...]],
+    links: tuple[tuple[str, ...], ...],
+) -> tuple[
+    dict[str, Part],
+    dict[str, Pin],
+    dict[str, Attach],
+    dict[str, Jumper],
+    tuple[tuple[str, ...], ...],
+    dict[str, Group],
+    dict[Side, tuple[str, ...]],
+    tuple[tuple[str, ...], ...],
+]:
+    """Return the assembled device with each pin renamed as *names* says.
+
+    *names* is keyed by each pin's name in the type. A pin that gets a new
+    label prints it, and is confirmed. Everything that named the pin by its
+    old name names it by the new label. A jumper end or a guard that names
+    a part, or a pin of the host, stays as it is.
+    """
+
+    def name(old: str) -> str:
+        return names.get(old, old)
+
+    def end(old: str) -> str:
+        # A jumper end or a guard is read the way `.pin()` reads a name, so it may write a pin's
+        # printed label in place of its name. It then names the pin by its new label.
+        if old.startswith(HOST) or old in parts:
+            return old
+        named = pins_named(parts, pins, old)
+        return name(named[0]) if len(named) == 1 else old
+
+    def pin(old: Pin) -> Pin:
+        new = name(old.name)
+        return old if new == old.name else old._copy(name=new, label=None, confirmed=True)
+
+    def part(old: Part) -> Part:
+        out = copy.copy(old)
+        out.pins = tuple(pin(p) for p in old.pins)
+        if isinstance(old, Through) and isinstance(out, Through):
+            out.poles = tuple((pin(a), pin(b)) for a, b in old.poles)
+            out.nc = tuple((pin(a), pin(b)) for a, b in old.nc)
+        if old.guards is not None:
+            out.guards = end(old.guards)
+        return out
+
+    def jumper(old: Jumper) -> Jumper:
+        out = Jumper(end(old.ends[0]), end(old.ends[1]), when=old.when)
+        out.attr = old.attr
+        return out
+
+    def names_of(old: Iterable[str]) -> tuple[str, ...]:
+        return tuple(name(n) for n in old)
+
+    return (
+        {key: part(p) for key, p in parts.items()},
+        {name(key): pin(p) for key, p in pins.items()},
+        {key: point.resolved(names_of(point.pins)) for key, point in attach.items()},
+        {key: jumper(j) for key, j in jumpers.items()},
+        tuple(names_of(group) for group in joins),
+        {
+            key: group.resolved(group.parts, names_of(group.common), group.output)
+            for key, group in groups.items()
+        },
+        {side: names_of(face) for side, face in sides.items()},
+        tuple(names_of(row) for row in links),
+    )
 
 
 def _assemble(
@@ -2494,6 +2837,25 @@ def _or(items: Sequence[str]) -> str:
     if len(items) <= 1:
         return "".join(items)
     return f"{', '.join(items[:-1])} or {items[-1]}"
+
+
+def _run_of(labels: Sequence[str]) -> str | None:
+    """Return *labels* as a range such as "C1..C4", or None unless `.pin()` reads that range back.
+
+    `.pin()` reads a range as one prefix followed by consecutive numbers,
+    which it writes with no leading zero. So "X01" and "X02" make no range.
+    """
+    found = [re.fullmatch(r"(\D*)(\d+)", label) for label in labels]
+    if not all(found):
+        return None
+    prefixes = {m[1] for m in found if m}
+    numbers = [int(m[2]) for m in found if m]
+    if len(prefixes) != 1 or numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        return None
+    prefix = prefixes.pop()
+    if any(f"{prefix}{n}" != label for n, label in zip(numbers, labels, strict=True)):
+        return None
+    return f"{labels[0]}..{labels[-1]}"
 
 
 def _and(items: Sequence[str]) -> str:

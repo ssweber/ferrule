@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import HOST, Through, pins_named
-from ferrule.project import DeviceRec
+from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model
 from ferrule.view import Circuit, device_views
 
@@ -24,7 +24,10 @@ def unguarded(model: Model) -> list[Finding]:
     A guard is in series when the guarded pins have power with every pole in
     place, and have none without the guard's poles. Its poles are its NC side
     if it has one, because that side opens when the guard trips. Guarded pins
-    that have no power at all are left alone.
+    that have no power at all are left alone. A `host:` guard that names a
+    pin by the label that the host's type prints, where the host's `labels`
+    renamed the pin, is `fitted-misfit`, as a `host:` end of a jumper is. A
+    `host:` guard that names nothing else on the host guards nothing.
     """
     col = model.collected
     circuit = Circuit.of(model)
@@ -35,6 +38,9 @@ def unguarded(model: Model) -> list[Finding]:
                 continue
             target = _guarded(rec, part.guards)
             if target is None:
+                key = part.guards[len(HOST) :]
+                if part.guards.startswith(HOST) and rec.host and key in rec.host.unprinted:
+                    found.append(_misfit(rec, name, rec.host, key))
                 continue
             host, key, pins = target
             points = [model.point_of.get(col.pin(host, pin)) for pin in pins]
@@ -47,6 +53,23 @@ def unguarded(model: Model) -> list[Finding]:
                 continue
             found.append(_unguarded(model, rec, name, part, host, key))
     return found
+
+
+def _misfit(rec: DeviceRec, name: str, host: DeviceRec, key: str) -> Finding:
+    """Return the `fitted-misfit` error for a `host:` guard of *rec* that names a label of *host*.
+
+    The host's type prints *key* on a pin that the host's `labels` renamed,
+    so no pin of the host prints it.
+    """
+    return finding(
+        "fitted-misfit",
+        site(
+            host.where,
+            f"{host.tag} has no pin {key} for {rec.part_text(name)} to guard",
+            py_name(rec.tag),
+        ),
+        hint=f"remove {rec.tag} from fitted=, or fit it to a device with a pin {key}",
+    )
 
 
 def _unguarded(
@@ -74,14 +97,19 @@ def _unguarded(
 def _guarded(rec: DeviceRec, path: str) -> tuple[DeviceRec, str, list[str]] | None:
     """Return the device, the name and the pins that *path* names from *rec*, such as `host:coil`.
 
-    The name is read the way `.pin()` reads one. Return None when the device
-    has nothing by that name, or *path* names the host of a device that is
-    fitted to no host or to more than one.
+    The name is read the way `.pin()` reads one. A `host:` name names a pin
+    of the host's type, so a pin that the host's `labels` renamed is read by
+    its new label. Return None when the device has nothing by that name, or
+    *path* names the host of a device that is fitted to no host or to more
+    than one.
     """
     owner: DeviceRec | None = rec
     key = path
     if path.startswith(HOST):
         owner, key = rec.host, path[len(HOST) :]
+        if owner is not None:
+            # A stand-in host changes only its labels, so a renamed pin is the same screw.
+            key = owner.relabeled.get(key, key)
     if owner is None:
         return None
     pins = pins_named(owner.parts, owner.pins, key)

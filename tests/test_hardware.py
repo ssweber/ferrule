@@ -108,9 +108,11 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
     assert listed["Contactor"] == "ferrule.hardware.generic"
 
 
-# The labels of each part of the generic types that carry standard markings (decisions #213),
+# The labels of each part of the generic types that carry standard markings (decisions #213, #214),
 # and of each pin that is in no part, such as an earth, by the tag that GENERICS declares.
 STANDARD = {
+    "CB1": {"poles": ("1", "2", "3", "4", "5", "6")},
+    "FU1": {"path": ("1", "2")},
     "R1": {"coil": ("A1", "A2"), "contact": ("13", "14")},
     "LS1": {"contact": ("13", "14")},
     "TS1": {"contact": ("11", "12")},
@@ -119,8 +121,12 @@ STANDARD = {
 }
 GENERICS = """\
 from ferrule import *
-from ferrule.hardware.generic import HMI, ControlRelay, LimitSwitch, TempSwitch, Thermocouple
+from ferrule.hardware.generic import (
+    HMI, Breaker, ControlRelay, Fuse, LimitSwitch, TempSwitch, Thermocouple
+)
 with Location("Main"):
+    CB1 = Breaker("CB1", poles=3).unused()
+    FU1 = Fuse("FU1").unused()
     R1 = ControlRelay("R1").unused()
     LS1 = LimitSwitch("LS1").unused()
     TS1 = TempSwitch("TS1").unused()
@@ -128,8 +134,10 @@ with Location("Main"):
     HMI1 = HMI("HMI1").unused()
 """
 # The labels that the Tumbler PDF prints for the devices of its stand-in classes, and the
-# tag in GENERICS of the generic type that each stand-in restates.
+# tag in GENERICS of the generic type that each stand-in relabels.
 TUMBLER_PRINTS = {
+    "CB1": ("CB1", {"poles": ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3")}),
+    "FU1": ("FU1", {"path": ("1L1", "2T1")}),
     "R4": ("R1", {"coil": ("A1", "A2"), "contact": ("1", "2")}),
     "LS1": ("LS1", {"contact": ("1", "2")}),
     "TS1": ("TS1", {"contact": ("1", "2")}),
@@ -153,14 +161,15 @@ def labels(device: BuiltDevice) -> dict[str, tuple[str, ...]]:
 
 
 @pytest.mark.parametrize("tag", STANDARD)
-def test_a_generic_switch_or_relay_carries_the_standard_markings(
+def test_a_generic_type_carries_the_standard_markings(
     generics: dict[str, BuiltDevice], tag: str
 ) -> None:
     assert labels(generics[tag]) == STANDARD[tag]
 
 
 def test_only_the_labels_of_a_standard_are_confirmed(tmp_path: Path) -> None:
-    # HMI and Thermocouple follow maker practice that no source in the repo confirms.
+    # No source in the repo confirms the labels of Breaker and Fuse, which Sam chose, or those
+    # of HMI and Thermocouple, which follow maker practice.
     path = tmp_path / "panel.py"
     path.write_text(GENERICS, encoding="utf-8")
     project = ferrule.record(path)
@@ -169,6 +178,8 @@ def test_only_the_labels_of_a_standard_are_confirmed(tmp_path: Path) -> None:
         for tag in STANDARD
     }
     assert unconfirmed == {
+        "CB1": ["1", "2", "3", "4", "5", "6"],
+        "FU1": ["1", "2"],
         "R1": [],
         "LS1": [],
         "TS1": [],

@@ -502,7 +502,7 @@ def test_option_value_builds_the_part_and_the_name_means_the_part(
     assert declaring.device("C1").options["aux"] == "NO"
     cb1 = Breaker("CB1", poles=2)
     assert assert_type(cb1.poles, Ref).part == "poles"
-    assert list(declaring.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2"]
+    assert list(declaring.device("CB1").pins) == ["1", "2", "3", "4"]
 
 
 def test_a_rule_that_is_not_a_static_method_is_refused() -> None:

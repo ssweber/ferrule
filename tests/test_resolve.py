@@ -315,7 +315,7 @@ def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict
 
 R5_8 = '.pin("1..4", DC_0V, jumpered=True)'
 FUSED_COMMON = (
-    (84, 'FU1  = Fuse("FU1")', 'FU1  = Fuse("FU1"); FU2 = Fuse("FU2")'),
+    (84, 'FU1  = TumblerFuse("FU1")', 'FU1  = TumblerFuse("FU1"); FU2 = TumblerFuse("FU2")'),
     (136, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
 )
 

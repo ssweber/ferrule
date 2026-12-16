@@ -1524,13 +1524,13 @@ def test_a_wrong_count_before_an_or_is_the_only_count(
 
 # One place that starts several lines, the place that a row feeds, and the wires to the breaker.
 SEVERAL = {
-    "bank": ("TB.A, TB.A", "TB.A", "P TB:11, CB4:1L1 TB:11, CB4:3L2 TB:12"),
-    "core": ("CBL1[1], CBL1[1]", "CBL1[1]", "CBL1:1 P, CB4:1L1 CBL1:1, CB4:3L2 CBL1:1"),
-    "named bank": ("HOT, HOT", "TB.A", "P TB:11, CB4:1L1 TB:11, CB4:3L2 TB:12"),
+    "bank": ("TB.A, TB.A", "TB.A", "P TB:11, CB4:1 TB:11, CB4:3 TB:12"),
+    "core": ("CBL1[1], CBL1[1]", "CBL1[1]", "CBL1:1 P, CB4:1 CBL1:1, CB4:3 CBL1:1"),
+    "named bank": ("HOT, HOT", "TB.A", "P TB:11, CB4:1 TB:11, CB4:3 TB:12"),
     "bank, rail, bank": (
         "TB.A, L2, TB.A",
         "TB.A",
-        "P TB:11, CB4:1L1 TB:11, CB4:3L2 L2, CB4:5L3 TB:12",
+        "P TB:11, CB4:1 TB:11, CB4:3 L2, CB4:5 TB:12",
     ),
 }
 
@@ -1542,7 +1542,7 @@ def test_one_place_may_start_several_lines(tmp_path: Path, name: str) -> None:
     sheet = f"with power(P): feed({fed})\nwith power({starts}):\n"
     sheet += f"    with wire(CB4) as ({', '.join(names)}): ..."
     devices = f"CB4 = Breaker('CB4', poles={len(names)})\nHOT = TB.A"
-    for i, (point, load) in enumerate(zip(names, ("2T1", "4T2", "6T3"), strict=False), 1):
+    for i, (point, load) in enumerate(zip(names, ("2", "4", "6"), strict=False), 1):
         sheet += f"\nwith power({point}): load(R{i})"
         devices += "\n" + R1N.replace("R1", f"R{i}")
         expected += f", CB4:{load} R{i}:A1, N1 R{i}:A2"

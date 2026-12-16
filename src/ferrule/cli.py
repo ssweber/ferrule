@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         project = record(file)
     except RecordError as err:
-        _print_findings([err.finding], args.form)
+        _print_findings([*err.related, err.finding], args.form)
         return 1
     finally:
         sys.dont_write_bytecode = writes_bytecode
