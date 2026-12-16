@@ -433,6 +433,7 @@ class Places:
     """
 
     tag: str
+    where: Where
     _rec: DeviceRec
     _keys: dict[int | str, str]
     _ref: ClassVar[type[TerminalRef]] = TerminalRef
@@ -483,6 +484,22 @@ class Places:
         if not _is_marking(marking, wrong):
             return None
         return self._add(marking, self._key(marking), wrong, twice)
+
+    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
+        """Add a `name-colon` warning when the marking *mark* of a terminal or a core has a colon."""
+        fixed = mark.replace(":", "")
+        first, _, last = mark.rpartition(":")
+        printed = f"{self.tag}:{mark}"
+        kind = self._ref.kind
+        project.report_colon(
+            mark,
+            self.where,
+            json.dumps(mark, ensure_ascii=False),
+            json.dumps(fixed, ensure_ascii=False),
+            label=f"the lock and the wire list print this {kind} as {printed}",
+            hint=f'mark the {kind} without a colon, such as "{fixed}". {printed} reads like '
+            f"the pin {last} of {self.tag}:{first}",
+        )
 
     def _key(self, marking: int | str) -> str:
         """Return how a row names a place marked *marking*: "GND" after a dot, "[7]" in brackets."""
@@ -762,21 +779,6 @@ class Strip(Places):
         banks = {bank.name for bank in self._banks}
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
         return parts
-
-    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
-        """Add a `name-colon` warning when the marking *mark* of a terminal has a colon."""
-        fixed = mark.replace(":", "")
-        first, _, last = mark.rpartition(":")
-        printed = f"{self.tag}:{mark}"
-        project.report_colon(
-            mark,
-            self.where,
-            json.dumps(mark, ensure_ascii=False),
-            json.dumps(fixed, ensure_ascii=False),
-            label=f"the lock and the wire list print this terminal as {printed}",
-            hint=f'mark the terminal without a colon, such as "{fixed}". {printed} reads like '
-            f"the pin {last} of {self.tag}:{first}",
-        )
 
     def _check_banks(self, named: set[str], wrong: Callable[[str, str], None], clash: str) -> None:
         """Report each marking of a bank that something else on the strip uses too.
@@ -1148,6 +1150,8 @@ class Cable(Places):
             )
             return {}
         pins: dict[str, Pin] = {}
+        for core in dict.fromkeys(c for c in cores if isinstance(c, str)):
+            self._colon_mark(project, core)
         for core in cores:
             key = self._mark(core, wrong, "give each core its own marking")
             if key is not None:

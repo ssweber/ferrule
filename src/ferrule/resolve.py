@@ -537,24 +537,16 @@ def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
 
     The reason reads "LS9 has no pin 2", for example, and the fix is
     "correct the pin". For the key "B1:14" of a block that shows its pins
-    under PB1's tag, the fix is to rename the key to "PB1:14". For the key
-    "R1:A:1", where R1 has a pin A:1, the lock reads the key as the pin 1 of
-    R1:A. The fix is then to name the pin without a colon.
+    under PB1's tag, the fix is to rename the key to "PB1:14". That key can
+    always be read back, because the pin of a key has no colon. For a key
+    on a pin whose name has a colon, see `colon_miss`.
     """
+    colon = colon_miss(project, key)
+    if colon is not None:
+        return colon
     tag, name = key.tag, key.pin
     rec = next((d for d in project.devices if d.tag == tag), None)
     if rec is None:
-        for at in (i for i, c in enumerate(tag) if c == ":"):
-            own = next((d for d in project.devices if d.tag == tag[:at]), None)
-            pin = f"{tag[at + 1 :]}:{name}"
-            if own is not None and pin in own.pins:
-                fixed = pin.replace(":", "")
-                return (
-                    f"the lock reads this key as the pin {name} of {tag}, because {own.tag}'s pin "
-                    f"{pin} has a colon",
-                    f'name the pin {pin} of {own.type} without a colon, such as "{fixed}", and '
-                    f'key the entry by "{own.tag}:{fixed}"',
-                )
         return f"no device {tag} is declared", "correct the pin"
     if name in rec.pins:
         printed = rec.pin_text(name)
@@ -562,6 +554,29 @@ def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
             f'rename the key to "{printed}"'
         )
     return f"{tag} has no pin {name}", "correct the pin"
+
+
+def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
+    """Return why the lock key *key* misses a pin whose name has a colon, and how to fix it.
+
+    The wire list prints the pin A:1 of R1 as R1:A:1, and the lock reads
+    that text as the pin 1 of R1:A. The fix is to name the pin without a
+    colon, and to key the entry by the new name. Return None when no pin
+    with a colon prints as the key.
+    """
+    text = str(key)
+    for rec in project.devices:
+        for pin in rec.pins:
+            if ":" in pin and rec.pin_text(pin) == text:
+                fixed = pin.replace(":", "")
+                right = PinId(rec.pin_id(pin).tag, fixed)
+                return (
+                    f"the lock reads this key as the pin {key.pin} of {key.tag}, because "
+                    f"{rec.tag}'s pin {pin} has a colon",
+                    f'name the pin {pin} of {rec.type} without a colon, such as "{fixed}", and '
+                    f'key the entry by "{right}"',
+                )
+    return None
 
 
 def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:

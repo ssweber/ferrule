@@ -187,8 +187,9 @@ def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
     assert stale.hint == hint
 
 
-# The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A. The point of
-# LS1:2 and R1:A:1 is keyed by LS1:2, and the point of R1:1:4 and R2:A:1 has no pin to key it by.
+# The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A. The points of
+# LS1:2 and LS2:2 are keyed by those pins. The point of R1:1:4 and R2:A:1, between them in the
+# rows, has no pin to key it by.
 COLON_PINS = (
     "from ferrule import *\n"
     "from ferrule.hardware.generic import *\n"
@@ -203,60 +204,123 @@ COLON_PINS = (
     'with Location("Main"):\n'
     '    R1 = Card("R1").pin(Return, N)\n'
     '    R2 = Card("R2").pin(Return, N).unused("contact")\n'
-    '    LS1 = LimitSwitch("LS1")\n'
+    '    R3 = ControlRelay("R3").pin(Return, N).unused("contact")\n'
+    '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
     "        with wire(LS1): load(R1)\n"
     "        with wire(R1.contact): load(R2)\n"
+    "        with wire(LS2): load(R3)\n"
+)
+
+COLON_HINT = (
+    'name the pin without a colon, such as "A1". The lock reads <tag>:A:1 as the pin 1 of '
+    "<tag>:A. So the lock holds no number and no chain for this pin. The number of its point "
+    "can change from one build to the next"
 )
 
 
-def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_path: Path) -> None:
-    # Two devices of the type share one warning for each pin name.
-    built = build(tmp_path / "panel.py", COLON_PINS)
+def warnings(built: BuiltProject) -> list[tuple[int, str, str]]:
+    """Return the line, the caret's text and the label of each finding of *built*."""
     assert all(f.code == "name-colon" and f.level == "warning" for f in built.findings)
-    assert [(f.where.line, caret_text(f)) for f in built.findings] == [
-        (6, '"A:1"'),
-        (7, '"1:3"'),
-        (7, '"1:4"'),
+    return [(f.where.line, caret_text(f), f.frames[0].label) for f in built.findings]
+
+
+def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_path: Path) -> None:
+    # Two devices of the type share one warning for each pin name. It names no tag, so the
+    # order of the declarations changes nothing.
+    each = "on each device of the type"
+    expected = [
+        (6, '"A:1"', f"the lock and the wire list print this pin as <tag>:A:1 {each}"),
+        (7, '"1:3"', f"the lock and the wire list print this pin as <tag>:1:3 {each}"),
+        (7, '"1:4"', f"the lock and the wire list print this pin as <tag>:1:4 {each}"),
     ]
-    coil = built.findings[0]
-    assert coil.frames[0].label == "the lock and the wire list print this pin as R1:A:1"
-    assert coil.hint == (
-        'name the pin without a colon, such as "A1". The lock reads R1:A:1 as the pin 1 of '
-        "R1:A. So the lock holds no number and no chain for this pin"
+    built = build(tmp_path / "panel.py", COLON_PINS)
+    assert warnings(built) == expected
+    assert built.findings[0].hint == COLON_HINT
+    r1 = '    R1 = Card("R1").pin(Return, N)\n'
+    r2 = '    R2 = Card("R2").pin(Return, N).unused("contact")\n'
+    swapped = COLON_PINS.replace(r1, "").replace(r2, r2 + r1)
+    assert swapped.index(r2) < swapped.index(r1)
+    assert warnings(build(tmp_path / "panel.py", swapped)) == expected
+
+
+# Card's define() puts a part with the pin 1:3 in place of the class's contact.
+REPLACED = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    "\n"
+    "\n"
+    "class Card(Device):\n"
+    '    coil = Load("A1", Return("A2"), default=True)\n'
+    '    contact = Contact(no=("13", "14"))\n'
+    "\n"
+    "    def define(self):\n"
+    "        parts = super().define()\n"
+    '        parts["contact"] = Contact(no=("1:3", "14"))\n'
+    "        return parts\n"
+    "\n"
+    "\n"
+    'P, N = Rail("P"), Rail("N")\n'
+    'with Location("Main"):\n'
+    '    K1 = Card("K1").pin(Return, N).unused("contact")\n'
+    '    K2 = Card("K2").pin(Return, N).unused("contact")\n'
+    'with Sheet("S"):\n'
+    "    with power(P):\n"
+    "        load(K1)\n"
+    "        load(K2)\n"
+)
+
+
+def test_a_pin_that_define_makes_has_its_warning_at_each_device(tmp_path: Path) -> None:
+    # No class body declares the pin 1:3. The line of the class's contact has no colon.
+    built = build(tmp_path / "panel.py", REPLACED)
+    assert [(f.where.line, f.frames[0].label) for f in built.findings] == [
+        (17, "the lock and the wire list print this pin as K1:1:3"),
+        (18, "the lock and the wire list print this pin as K2:1:3"),
+    ]
+    assert built.findings[0].hint == COLON_HINT.replace("A1", "13").replace(
+        "<tag>:A:1 as the pin 1 of <tag>:A", "K1:1:3 as the pin 3 of K1:1"
     )
 
 
 def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     first = build(path, COLON_PINS)
+    assert [(p.name, p.origin) for p in first.points if p.origin == "derived"] == [
+        ("1", "derived"),
+        ("2", "derived"),
+        ("3", "derived"),
+    ]
     assert ferrule.write_lock(first)
     lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
-    assert lock.endswith('[numbers]\n"LS1:2" = "1"\n')
-    # The build reads the lock back as it wrote it. The point that has no key gets the same
-    # number again, and the build adds nothing to the lock.
-    second = build(path, COLON_PINS)
-    assert choices(second) == choices(first)
-    assert [(p.name, p.origin) for p in second.points if p.name in ("1", "2")] == [
-        ("1", "lock"),
-        ("2", "derived"),
-    ]
-    assert not ferrule.write_lock(second)
+    assert lock.endswith('[numbers]\n"LS1:2" = "1"\n"LS2:2" = "3"\n')
+    # The lock holds no number for the point between them, so that point gets the next number
+    # after those that the lock holds. The hint of the warning says that it can change. The
+    # build adds nothing to the lock, and the next build gives the point the same number.
+    for _ in range(2):
+        again = build(path, COLON_PINS)
+        assert sorted((p.name, p.origin) for p in again.points if p.origin != "rail") == [
+            ("1", "lock"),
+            ("3", "lock"),
+            ("4", "derived"),
+        ]
+        assert not ferrule.write_lock(again)
 
 
 @pytest.mark.parametrize(
     ("table", "value", "label", "hint"),
     [
-        ("numbers", "7", "7 stays unused", " to free 7"),
-        ("gauges", "16 AWG", "the gauge sets no wire", ""),
+        ("numbers", '"7"', "7 stays unused", " to free 7"),
+        ("gauges", '"16 AWG"', "the gauge sets no wire", ""),
+        ("chains", '["R1:A2", "R2:A2"]', "the rows chain its wires", ""),
     ],
 )
 def test_a_key_on_a_pin_name_with_a_colon_is_stale(
     tmp_path: Path, table: str, value: str, label: str, hint: str
 ) -> None:
     lock = tmp_path / "ferrule.lock"
-    lock.write_text(f'[{table}]\n"R2:A:1" = "{value}"\n', encoding="utf-8")
+    lock.write_text(f'[{table}]\n"R2:A:1" = {value}\n', encoding="utf-8")
     built = build(tmp_path / "panel.py", COLON_PINS)
     stale = found(built.findings, "lock-stale", lock, 2)
     assert stale.frames[0].label == (
@@ -267,5 +331,6 @@ def test_a_key_on_a_pin_name_with_a_colon_is_stale(
         'name the pin A:1 of Card without a colon, such as "A1", and key the entry by "R2:A1", '
         f'or delete the entry "R2:A:1"{hint}'
     )
+    assert "lock-chain" not in {f.code for f in built.findings}
     assert "7" not in {p.name for p in built.points}
     assert {p.gauge for p in built.points} == {None}

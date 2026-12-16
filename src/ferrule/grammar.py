@@ -605,6 +605,7 @@ def finish(project: RecordedProject) -> None:
             rec.named_on = None
             rec.named_as = {}
             rec.shown_on = None
+    project.report_colon_pins()
     _report_families(project)
     _name_again(project)
     used = _used_points(project)

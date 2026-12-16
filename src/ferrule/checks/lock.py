@@ -5,7 +5,7 @@ from __future__ import annotations
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import keyable
 from ferrule.lock import Entry, Key, add_entries, lock_entry
-from ferrule.resolve import Model
+from ferrule.resolve import Model, colon_miss
 
 
 def lock_layout(model: Model) -> list[Finding]:
@@ -68,7 +68,25 @@ def lock_chains(model: Model) -> list[Finding]:
     made = {model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path) for c in model.chains}
     found = []
     for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line(kv[0], "chains")):
-        if key in made:
+        colon = colon_miss(model.project, key)
+        if colon is not None:
+            what, fix = colon
+            found.append(
+                finding(
+                    "lock-stale",
+                    site(lock.chain_where(key), f"{what}, so the rows chain its wires", str(key)),
+                    hint=f'{fix}, or delete the entry "{key}"',
+                    level="warning",
+                )
+            )
+            continue
+        if key in made and not all(map(keyable, made[key])):
+            hint = (
+                "the build chained the wires by the rows instead. That chain passes a pin whose "
+                "name has a colon, so the lock can't hold it; name the pins without a colon, or "
+                "change the rows so that the entry fits"
+            )
+        elif key in made:
             hint = (
                 "the build chained the wires by the rows instead; to keep that chain, write the "
                 f"entry as {lock_entry(key, made[key])}, or change the rows so that the entry fits"

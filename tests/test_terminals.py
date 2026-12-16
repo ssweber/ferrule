@@ -313,6 +313,35 @@ def test_a_text_that_a_rail_and_a_pin_print_names_neither(
     assert sorted(f.code for f in built.findings) == ["lock-stale", "name-colon"]
 
 
+# The lock holds the terminal of the wire from the pin 2 of "Tank LS1" through TB. That row no
+# longer passes TB, and a new row runs from the pin 2 of LS1 through TB.
+INSIDE = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    'P, N1 = Rail("P"), Rail("N1")\n'
+    'with Location("Main"):\n'
+    '    TB = Strip("TB", [Terminals(4)])\n'
+    '    LSA = LimitSwitch("Tank LS1")\n'
+    '    LS1 = LimitSwitch("LS1")\n'
+    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).unused("contact") for n in (1, 2)}\n'
+    'with Sheet("S"):\n'
+    "    with power(P):\n"
+    "        with wire(LSA): load(R[1])\n"
+    "        with wire(LS1, TB): load(R[2])\n"
+)
+
+
+def test_a_pin_inside_a_longer_end_of_a_key_is_not_named(tmp_path: Path) -> None:
+    # In the key, LS1:2 is part of "Tank LS1:2", so the entry names no pin of LS1. It stays
+    # stale and keeps terminal 1, and the wire from LS1 gets a terminal of its own.
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('[terminals]\n"TB Tank LS1:2 R1:A1" = "1"\n', encoding="utf-8")
+    _, built = build_all(tmp_path, INSIDE)
+    assert picks(built) == {"TB LS1:2 R2:A1": 2}
+    found(built.findings, "lock-stale", lock, 2)
+    assert [f.code for f in built.findings] == ["lock-stale"]
+
+
 # Each of these names has a space. The strip "TB" begins as "TB 1" does.
 SPACES = panel(
     'TB = Strip("TB", [Terminals(3), Bank("P", 2)])\n'

@@ -8,6 +8,7 @@ wires: that is the build's job.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -567,8 +568,9 @@ class RecordedProject:
         self._seq = 0
         self._sources: dict[str, str] = {}
         self._with_items: dict[str, Any] = {}
-        # Each pin name with a colon that has its warning, by the place that declares it.
-        self._colon_pins: set[tuple[Where, str]] = set()
+        # Each pin name with a colon, the place that declares it, and the device when that
+        # place is the device's declaration (`report_colon_pins`).
+        self._colon_pins: list[tuple[Where, str, DeviceRec | None]] = []
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""
@@ -595,6 +597,35 @@ class RecordedProject:
         found = colon_finding(name, at, token, example, label=label, hint=hint)
         if found is not None:
             self.findings.append(found)
+
+    def report_colon_pins(self) -> None:
+        """Add a `name-colon` warning for each pin name with a colon, once for each place that declares it.
+
+        The project calls it once the file has run, when each block has its
+        host. A class body declares the pin for every device of the type, so
+        its warning names no tag. A device's declaration names the tag that
+        the wire list prints, such as the host's tag for a block on a host.
+        """
+        seen: set[tuple[Where, str]] = set()
+        for place, name, rec in self._colon_pins:
+            if (place, name) in seen:
+                continue
+            seen.add((place, name))
+            tag = "<tag>" if rec is None else rec.pin_id(name).tag
+            fixed = name.replace(":", "")
+            first, _, last = name.rpartition(":")
+            each = " on each device of the type" if rec is None else ""
+            self.report_colon(
+                name,
+                place,
+                json.dumps(name, ensure_ascii=False),
+                json.dumps(fixed, ensure_ascii=False),
+                label=f"the lock and the wire list print this pin as {tag}:{name}{each}",
+                hint=f'name the pin without a colon, such as "{fixed}". The lock reads {tag}:{name} '
+                f"as the pin {last} of {tag}:{first}. So the lock holds no number and no chain for "
+                "this pin. The number of its point can change from one build to the next",
+            )
+        self._colon_pins = []
 
     def report_named(
         self,

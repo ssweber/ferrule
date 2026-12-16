@@ -618,7 +618,6 @@ class Device:
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
         )
-        _colon_pins(project, cls, defs, pins, self.tag, at)
         # A limit that a part class states for another part number does not hold here.
         groups = {
             name: _unrated(group) if _other_part(cls, group.owner) else group
@@ -683,6 +682,7 @@ class Device:
             ),
         )
         self._rec = rec
+        _colon_pins(project, cls, defs, rec, at)
         for key, colour in (self.leads or {}).items():
             if not isinstance(key, str):
                 # A key that is not text names no pin, so the colour is left out.
@@ -1612,58 +1612,45 @@ def _colon_pins(
     project: RecordedProject,
     cls: type[Device],
     defs: Mapping[str, Decl],
-    pins: Mapping[str, Pin],
-    tag: str,
+    rec: DeviceRec,
     at: Where,
 ) -> None:
-    """Add a `name-colon` warning for each pin name of the device *tag* that has a colon.
+    """Note each pin name of *rec* that has a colon, with the place that declares it.
 
-    The warning points at the class body that declares the pin, so that each
-    declaration has one warning, however many devices use the type. When no
-    class body declares the pin, such as a pin that `define()` makes, the
-    warning points at *at*, the device's declaration.
+    The place is the class body that declares the pin. When no class body
+    declares it, such as a pin that `define()` makes in place of a class
+    part, the place is *at*, the device's declaration. The project reports
+    the warnings once the file has run (`RecordedProject.report_colon_pins`).
     """
-    for name in pins:
-        if ":" not in name:
-            continue
-        place = _pin_declared_at(cls, defs, name) or at
-        if (place, name) in project._colon_pins:
-            continue
-        project._colon_pins.add((place, name))
-        fixed = name.replace(":", "")
-        first, _, last = name.rpartition(":")
-        project.report_colon(
-            name,
-            place,
-            json.dumps(name, ensure_ascii=False),
-            json.dumps(fixed, ensure_ascii=False),
-            label=f"the lock and the wire list print this pin as {tag}:{name}",
-            hint=f'name the pin without a colon, such as "{fixed}". The lock reads {tag}:{name} '
-            f"as the pin {last} of {tag}:{first}. So the lock holds no number and no chain for "
-            "this pin",
-        )
+    for name in rec.pins:
+        if ":" in name:
+            declared = _pin_declared_at(cls, defs, name)
+            project._colon_pins.append((declared or at, name, None if declared else rec))
 
 
 def _pin_declared_at(cls: type[Device], defs: Mapping[str, Decl], pin: str) -> Where | None:
     """Return where a class body of *cls* declares *pin*, or None when no class body does.
 
     The pin is declared in the first part or pin of *defs* that names it, or
-    else in the class's `terminals`. The class that assigns that name in its
-    own body is the one that declares the pin.
+    else in the class's `terminals`. A class body declares a part or a pin
+    when it assigns that very object. A part that `define()` makes in place
+    of a class part has the class part's name, but no class body declares it.
     """
-    names = [
-        name
+    items: list[tuple[str, object]] = [
+        (name, item)
         for name, item in defs.items()
         if (isinstance(item, Part) and any(p.name == pin for p in item.pins))
         or (isinstance(item, Pin) and item.name == pin)
     ]
-    listed = (t.name if isinstance(t, Pin) else str(t) for t in cls.terminals)
-    if pin in listed:
-        names.append("terminals")
-    for name in names:
-        owner = next((k for k in cls.__mro__ if name in vars(k)), None)
+    for name, item in items:
+        owner = next((k for k in cls.__mro__ if vars(k).get(name) is item), None)
         if owner is not None and (found := line_of(owner, name)) is not None:
             return found
+    listed = (t.name if isinstance(t, Pin) else str(t) for t in cls.terminals)
+    if pin in listed:
+        owner = next((k for k in cls.__mro__ if "terminals" in vars(k)), None)
+        if owner is not None:
+            return line_of(owner, "terminals")
     return None
 
 

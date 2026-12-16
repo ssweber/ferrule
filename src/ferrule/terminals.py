@@ -120,10 +120,12 @@ class Locked:
 
     `key` is the entry's key as the lock writes it, and `number` is the
     terminal that it names. `pins` holds each device pin that the key names
-    after its strip. The key names a pin when the pin's text stands between
-    spaces there, and nothing else in the drawing prints that text. A rail
-    named LS1:2 and the pin LS1:2 print alike, so a key with the text LS1:2
-    names neither of them.
+    after its strip. The key names a pin when a run of its words after the
+    strip is the pin's text, and no other end prints that text. A rail named
+    LS1:2 and the pin LS1:2 print alike, so a key with the text LS1:2 names
+    neither of them. A run inside a longer run that an end prints names
+    nothing either: in "Tank LS1:2", the run LS1:2 is part of the pin of the
+    device Tank LS1.
     """
 
     key: str
@@ -168,10 +170,14 @@ def _read(model: Model, ons: list[StripId | BankId]) -> dict[StripId | BankId, d
         start = max(fits, key=len)
         # An end's text may have a space too, so each run of words may be one end.
         words = key[len(start) :].split(" ")
-        runs = [
-            " ".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, len(words) + 1)
+        size = len(words)
+        spans = [(i, j) for i in range(size) for j in range(i + 1, size + 1)]
+        ends = {(i, j) for i, j in spans if " ".join(words[i:j]) in printed}
+        # A run inside a longer run that an end prints is part of that end's text.
+        outer = [(i, j) for i, j in ends if not any(a <= i and j <= b for a, b in ends - {(i, j)})]
+        named = [
+            next(iter(ids)) for i, j in outer if len(ids := printed[" ".join(words[i:j])]) == 1
         ]
-        named = [next(iter(ids)) for run in runs if len(ids := printed.get(run, set())) == 1]
         pins = frozenset(id_ for id_ in named if isinstance(id_, PinId))
         entries[starts[start]][key] = Locked(key, number, pins)
     return entries
