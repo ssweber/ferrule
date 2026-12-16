@@ -133,8 +133,9 @@ class C0_04THM(PlcModule):
         }
 
 
-# The catalog text is quoted from the Description cell of the RS4N-DE in "Relays RS Series
-# Specifications", page tREL-12: https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
+# This composed text follows the wording of the card relay descriptions in "Relays RS Series
+# Specifications", page tREL-12, and states the RS4N-DE's ratings from that page:
+# https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
 class RS4N_DE(RelayModule):
     """A Fuji Electric RS4N-DE card relay module, with four relays and 24 VDC coils (R5-8)."""
 
