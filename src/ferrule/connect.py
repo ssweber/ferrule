@@ -744,9 +744,9 @@ class _Collector:
         The warning is added once for each call that writes the name. The
         check runs here, where the verb of the row is known. A bare supply
         name, such as `PS("W:1")`, names an output only where it means the
-        device's Source part for that verb. The hint's example names the
-        part, such as `.pos("R2A1")`, and not the device, because a tag
-        with a colon has no variable of the same name.
+        device's Source part for that verb. The hint's example names only
+        the part, such as `.pos("R2A1")`. It leaves out the device, because
+        the file may keep the device in a variable whose name is not its tag.
         """
         at = el.labels_at or el.where
         if ":" not in text or (at, text) in self.colons:
