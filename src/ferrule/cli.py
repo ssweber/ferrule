@@ -13,6 +13,10 @@ drawing a page finds, such as `row-not-drawn`, does not change the lock
 and does not mark the lists not clean. The wire list reads the pages only
 for the page that prints each wire's number.
 
+`--nicknames FILE` reads the nickname file of the CLICK program. The I/O
+list then prints each channel's nickname, and the build warns about each
+wired channel without one and each nickname on a channel that no row wires.
+
 Each command prints every finding as a diagnostic with its source line and
 caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
@@ -67,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         sys.dont_write_bytecode = writes_bytecode
-    built = build(project)
+    built = build(project, nicknames=args.nicknames)
     pages = package(built)
     findings = [*built.findings, *pages.findings]
     _print_findings(findings, args.form)
@@ -97,6 +101,13 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("file", type=Path, help="the drawing file, such as tumbler.py")
         command.add_argument(
             "--strict", action="store_true", help="exit with 1 on warnings as well as errors"
+        )
+        command.add_argument(
+            "--nicknames",
+            type=Path,
+            default=None,
+            metavar="CSV",
+            help="the nickname file of the CLICK program, which names each I/O point",
         )
         form = command.add_mutually_exclusive_group()
         form.add_argument(

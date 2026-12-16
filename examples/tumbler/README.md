@@ -64,3 +64,4 @@ These terminals are on the PDF, and the rows do not name them yet:
 - R3 is an intermittent burner (ignition) control, not a relay. A call for heat goes in, and power for the gas valve comes out. The PDF draws it as a relay. Its other terminals are omitted, as on the PDF.
 - TH1 is type J (not on the drawing).
 - Ratings (HP, VA, watts) aren't on the drawing and are omitted.
+- `tumbler.nicknames.csv` is a CLICK nickname file for the I/O points. The PDF prints no names, so its names are stand-ins. `ferrule build tumbler.py --nicknames tumbler.nicknames.csv` prints them in the Name column of the I/O list.

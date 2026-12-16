@@ -1,7 +1,7 @@
 """Build a recorded project: collect its connections, resolve them, and run the checks.
 
-`build(project)` reads only the recorded project and the lock, in three
-passes:
+`build(project)` reads only the recorded project, the lock and a nickname
+file if you give one, in three passes:
 
 1. `collect()` (connect.py) lists every connection that the rows, the
    `.pin()` declarations, mounting, supplied links and device options ask
@@ -11,6 +11,9 @@ passes:
 3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
    findings. `place()` (carets.py) then reads the source line and the caret
    of each finding.
+
+With a nickname file, `join_nicknames()` (nicknames.py) also joins the
+file's names to the I/O channels of the built project, and compares them.
 
 The result is a BuiltProject: plain data that every output reads.
 """
@@ -50,6 +53,7 @@ from ferrule.connect import collect
 from ferrule.data import ratings
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
+from ferrule.nicknames import Joined, join_nicknames, read_nicknames
 from ferrule.parts import lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
@@ -68,28 +72,44 @@ from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
 
 
-def build(project: RecordedProject, lock: str | Path | None = None) -> BuiltProject:
+def build(
+    project: RecordedProject, lock: str | Path | None = None, nicknames: str | Path | None = None
+) -> BuiltProject:
     """Return the built project for *project*, reading the numbers and terminals in *lock*.
 
     *lock* defaults to `ferrule.lock` next to the drawing file. A missing lock
     is an empty one. The build writes nothing: `write_lock()` adds the new
     numbers and terminals to the lock.
+
+    *nicknames* is the path of a CLICK nickname file, or None for none
+    (`ferrule.nicknames`). The build keeps the nickname of each channel
+    for the I/O list. It adds a warning for each wired channel that the
+    file does not name, for each name on a channel that no row wires, and
+    for each address that two channels state.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
     read = read_lock(lock)
     collected = collect(project)
     model = resolve(project, collected, read)
+    checked = run_checks(model)
+    built = built_project(model)
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text
+    named = Joined()
+    if nicknames is not None:
+        file = read_nicknames(nicknames)
+        named = join_nicknames(built, file, {rec.tag: rec.where for rec in project.devices})
+        if file.text is not None:
+            texts[file.file] = file.text
+    built.nicknames = named.names
     findings = place(
-        [*project.findings, *read.findings, *collected.findings, *run_checks(model)],
+        [*project.findings, *read.findings, *collected.findings, *checked, *named.findings],
         reader(texts),
     )
     # A source used in several rows can repeat a finding word for word.
     unique = list(dict.fromkeys(findings))
-    built = built_project(model)
     built.findings = sorted(unique, key=lambda f: (f.where.file, f.where.line))
     return built
 
@@ -178,7 +198,7 @@ def built_project(model: Model) -> BuiltProject:
             for node in (col.pin(rec, name),)
         }
         parts = tuple(
-            BuiltPart(name, part.role, part.pin_names, _listed(part.symbol))
+            BuiltPart(name, part.role, part.pin_names, _listed(part.symbol), part.address)
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
         # A device whose listings are in error has no hosts.
@@ -389,7 +409,7 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         pins = part.pin_names
         if owner.shown_on is not rec:
             pins = tuple(f"{owner.tag}:{pin}" for pin in pins)
-        out.append(BuiltPart(name, part.role, pins, _listed(part.symbol)))
+        out.append(BuiltPart(name, part.role, pins, _listed(part.symbol), part.address))
     return out
 
 

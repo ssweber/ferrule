@@ -1,6 +1,6 @@
 # ferrule
 
-Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1 to 3 are built. Milestone 4 is built except strip catalog parts, and milestone 5 except `ferrule requirements`. Milestone 6 (rendering) is in progress. Milestone 7 is the symbol library, and milestone 8 the pyrung exports.
+Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1 to 3 are built. Milestone 4 is built except strip catalog parts, and milestone 5 except `ferrule requirements`. Milestone 6 (rendering) is in progress. Milestone 7 is the symbol library, and milestone 8 the I/O names, read from the CLICK nickname file.
 
 ## Read first
 
@@ -27,6 +27,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
   - A choice among equal answers, until the lock holds it: the derived numbers, the new terminal picks, and the device that each wire of a chain starts at (#112, #177).
   - Where a thing is drawn: the number of a sheet without `number=` (#131), the sheet of a block that no `show=` lists (#130, #134), the page that a row lands on (#156), the page of the figure of a block's group that no `show=` lists, the place of each figure on its page, the row that a terminal's zone cites (#158), which row draws a wire into a shared pin of a block device, which wire owns a line that several runs share (the shortest, #189), and the rows that join a span (#190). So the `sheet-number` finding, and the findings that `package()` reports on a page, can change with the order too.
   - Where a finding points: its line (#75), and the order of the names that its message lists.
+  - The comment that a channel's Name falls back to in the I/O list: the first `comment()` among the rows that name the channel (#211).
 - **Pages come from the grid.** Every ladder sheet that ferrule writes is drawn from a grid of cells, in `src/ferrule/grid/` (decisions-history #189). `docs/grid.md` says how. The cells say what joins, and `grid.nets.check` compares them with the build's wires.
 - **Drawing rules.** A page goes through these steps in order: compose, cut, layers, place, draw (`docs/grid.md`, "The steps"). Compose reads the build and knows nothing of pages. The cut decides where pages end. Layers, place and draw turn cells into text and geometry and add no meaning.
   - A step never decides what only a later step knows. Compose never guesses where a page ends.
@@ -50,7 +51,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
 6. **Rendering.** The package in the order of design §5, "Milestone 6 plan": ANSI symbol set, rows and feeders, cross-references, device blocks, title blocks, then the cover, BOM and lists. Compare visually with the PDF.
 7. **Symbol library.** Batch 0 makes a type easy to write: `poles="NO NO NO NC"` and `contacts="NO NC"` in physical order, a side-aux socket, front blocks that stack, one generic aux block, a stable API for a custom symbol, and a page on writing your own type. Then the kinds that the reference drawings use most, from the survey of 16 packages (#194).
-8. **Exports.** pyrung TagMap / I/O list. WireViz YAML and uniwire JSON are dropped for now (#194).
+8. **I/O names.** Read the CLICK nickname file, which pyrung reads and writes too, and join it to the I/O list (#211). There is no TagMap export. WireViz YAML and uniwire JSON are dropped for now (#194).
 
 Work in small vertical steps against Tumbler. Each milestone ends with tests that compare derived output to what the PDF shows.
 
