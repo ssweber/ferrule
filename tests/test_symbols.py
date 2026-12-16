@@ -997,16 +997,19 @@ def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
 ) -> None:
     """The stack names the pin slots only when the pin names stand on its side.
 
-    `cleared()` then moves the stack left of them.
+    `cleared()` then moves the stack left of them. A terminal prints no pin
+    name, so its stack names no slot on either side.
     """
     style = styled(symbol_set, upright_pins=side)
     sym = symbols.symbol(name, lines, nc, style, True, style.texts)
     stack = [s for s in sym.slots if s.name in ("tag", "description", "refs")]
+    named = sym.names != "marking"
     assert {s.clear for s in sym.slots if s not in stack} == {None}
-    assert {s.clear for s in stack} == {"pin" if side == "left" else None}
+    assert {s.clear for s in stack} == {"pin" if side == "left" and named else None}
     wide = [text_box(s.x, s.y, "2T1/L1", s.font, s.anchor) for s in sym.slots if s.name == "pin"]
+    assert bool(wide) == named
     moved = sym.cleared({"pin": wide})
-    if side == "right":
+    if side == "right" or not named:
         assert moved == sym
         return
     edge = min(box.x for box in wide) - STYLE.label_gap
@@ -1042,9 +1045,10 @@ def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     # The strip prints with the screw, such as "TB4-1".
     assert screw.into is None and strip == replace(screw, name="strip", into="screw")
-    # The stack of a terminal holds only its references.
+    # The stack of a terminal holds only its references. A terminal prints no pin name, so its
+    # references name no slot to stand clear of.
     refs = sym.slot("refs")
-    assert refs is not None
+    assert refs is not None and refs.clear is None
     if side == "left":
         assert screw.anchor == "end" and screw.x < sym.box.x
         # The stack starts under the text.
