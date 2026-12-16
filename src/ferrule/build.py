@@ -50,7 +50,6 @@ from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
-from ferrule.data import ratings
 from ferrule.ids import BankId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
@@ -218,8 +217,6 @@ def built_project(model: Model) -> BuiltProject:
                 hosts=hosts,
                 parts=parts,
                 points=on,
-                # With no part number, there is no lookup.
-                ratings=ratings(rec.part) if rec.part is not None else (),
                 values=tuple(rec.values),
                 drawn_as=rec.drawn_as,
                 sides=dict(rec.sides),

@@ -1,6 +1,6 @@
 """Groups of outputs, the current through each output and common, and the capacity check.
 
-The CLICK ratings come from the data file. Every draw in these drawings is made up.
+The CLICK ratings come from the part class C0_10DD2E_D. Every draw in these drawings is made up.
 """
 
 from __future__ import annotations
@@ -10,17 +10,28 @@ from pathlib import Path
 
 import pytest
 from test_resolve import reverse
-from test_totals import give_x1_a_va_row
+from test_totals import X1_VALVE
 
 import ferrule
 from ferrule import Group
 from ferrule.build import _limit
 from ferrule.built import BuiltCurrent, BuiltGroup, BuiltLimit, BuiltProject
 from ferrule.connect import collect
+from ferrule.hardware import automationdirect
 from ferrule.quantities import Amps, Quantity, Unusable, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
-TCLP_97 = "AutomationDirect, CLICK PLCs, tCLP-97"
+
+
+def _outputs_line() -> str:
+    """Return the file and line of the Group that rates the CLICK CPU's outputs (tCLP-97)."""
+    path = Path(automationdirect.__file__)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    line = next(n for n, text in enumerate(lines, 1) if 'parts["outputs"] = Group(' in text)
+    return f"{path}:{line}"
+
+
+TCLP_97 = _outputs_line()
 
 TYPES = """
 class Lamp(Device):
@@ -84,7 +95,7 @@ def capacity(built: BuiltProject) -> list[tuple[str, str, str, str]]:
 # ── Groups ──────────────────────────────────────────────────────────────
 
 
-def test_a_click_lists_its_groups_with_the_ratings_of_its_data_rows(tmp_path: Path) -> None:
+def test_a_click_lists_its_groups_with_the_ratings_of_its_part_class(tmp_path: Path) -> None:
     built = build(tmp_path, PLC, "pass")
     assert [(g.name, g.parts, g.common_pins, g.output) for g in built.groups] == [
         ("inputs", ("x[1]", "x[2]", "x[3]", "x[4]"), ("C1",), False),
@@ -708,7 +719,7 @@ def test_a_line_that_runs_on_through_a_jumper_records_each_pole_it_passes(tmp_pa
 
 RELAYS = """
 class Relays(RS4N_DE):
-    takes = {"ma": ("draw", "coil[1]")}
+    takes = {**RS4N_DE.takes, "ma": ("draw", "coil[1]")}
 """
 
 
@@ -718,9 +729,9 @@ class Relays(RS4N_DE):
         ('RS4N_DE("R5")', Watts(0.2), 0.2 / 24),
         ('Relays("R5", ma=50)', Amps(0.05), 0.05),
     ],
-    ids=["data-row", "drawing"],
+    ids=["part-class", "drawing"],
 )
-def test_a_relay_module_coil_draws_its_data_row_unless_the_drawing_states_a_draw(
+def test_a_relay_module_coil_draws_its_part_class_draw_unless_the_drawing_states_one(
     tmp_path: Path, declaration: str, draw: Quantity, amps: float
 ) -> None:
     devices = f'{RELAYS}\n{PLC}\nR5 = {declaration}.pin("1", DC_0V)'
@@ -737,18 +748,17 @@ def test_a_relay_module_coil_draws_its_data_row_unless_the_drawing_states_a_draw
     )
 
 
-def test_a_data_row_draw_that_gives_no_current_is_listed_with_its_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_part_class_draw_that_gives_no_current_is_listed_with_its_reason(
+    tmp_path: Path,
 ) -> None:
-    give_x1_a_va_row(monkeypatch)
-    devices = f'{PLC}\nclass Valve(GasValve):\n    part = "X-1"\nSV1 = Valve("SV1")'
+    devices = f'{PLC}\n{X1_VALVE}\nSV1 = Valve("SV1")'
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(SV1)"
     built = build(tmp_path, devices, sheet)
     listed = ("SV1.coil: VA on DC give no current, so state watts or amps",)
     assert group(built, "PLC1", "outputs").currents[0] == BuiltCurrent("y[1]", 0.0, (), listed)
 
 
-def test_tumbler_outputs_carry_the_relay_coils_of_the_data_row() -> None:
+def test_tumbler_outputs_carry_the_relay_coils_of_the_part_class() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     outputs = group(built, "PLC1", "outputs")
     # 200 mW at 24 VDC is 0.00833 A per coil.

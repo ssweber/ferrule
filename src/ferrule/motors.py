@@ -7,7 +7,7 @@ the windings of `Motor` (design §7, "Motors"):
   motor and Table 430.248 for a single-phase one, by its `hp=` and the
   column that its voltage falls in. The column of 460 V covers 440 V to
   480 V, as the table's heading says. The voltage is the one that the
-  drawing, the type or a data row states. When none states one, it is the
+  drawing, the type or the part class states. When none states one, it is the
   voltage across the motor.
 - The motor is three-phase when lines feed three or more of its points.
   volts.py counts points in the same way for the current of a load in VA.
@@ -35,7 +35,7 @@ from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Amps, Unusable, Value, Voltage
 from ferrule.resolve import Model
-from ferrule.volts import data_volts, voltages
+from ferrule.volts import voltages
 
 TABLES = {3: "Table 430.250", 1: "Table 430.248"}
 """The NEC table that gives the full-load current of a motor of each number of phases."""
@@ -46,7 +46,7 @@ class MotorLoad:
     """A motor, its table and nameplate currents, and the contactors and overloads on it.
 
     `hp` is the value that states its size, or None. `volts` is the voltage
-    that the drawing, the type or a data row states for the part. When none
+    that the drawing, the type or the part class states for the part. When none
     states one, `volts` is the voltage across the motor, or None. `phases`
     is 3 or 1, or None when the build can't tell the voltage across the
     motor.
@@ -153,8 +153,8 @@ def _motors(model: Model) -> list[MotorLoad]:
 
 
 def _stated_volts(rec: DeviceRec, part: str) -> Voltage | None:
-    """Return the voltage that the drawing, the type or a data row states for *part* of *rec*."""
-    stated = next(
+    """Return the voltage that the drawing, the type or the part class states for *part* of *rec*."""
+    return next(
         (
             v.quantity
             for v in rec.values
@@ -162,7 +162,6 @@ def _stated_volts(rec: DeviceRec, part: str) -> Voltage | None:
         ),
         None,
     )
-    return stated if stated is not None else data_volts(rec, part)
 
 
 def _reached(

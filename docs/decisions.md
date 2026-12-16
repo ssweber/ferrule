@@ -48,6 +48,8 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A device type states its own rules. [engine]
 - A part that you can buy is a subclass of its device type. The class states `part`, `maker` and `catalog`, and the drawing declares the class (#209). [dsl]
 - A subclass of a part class that sets its own `part` inherits `maker`, and states its own `catalog` or has none (#209). [dsl]
+- A part class states its ratings on its parts, such as `draw=` on a `Load` or `per_point=` on a `Group`, and as class keyword values, such as `volts = "24vdc"`. A subclass that sets its own `part` inherits none of them. A subclass that keeps the part number keeps them, and a keyword value that it states raises `TypeError` (#210). [dsl]
+- An agent that selects parts reads the user's module of part classes and writes a part class into the declaration. A part never bought before is a new class (#24, #210). [process]
 - ferrule ships no shop's parts. `ferrule.hardware.automationdirect` is an example of a user's module of parts (#209). [process]
 - A device screw takes two wires unless its type says otherwise (#108). [engine]
 - A switching type lists in `moves` which part moves which (#165). [engine]
@@ -133,7 +135,8 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 ## T13 Calculations and data
 
-- Standards data comes from files that cite their sources. [process]
+- Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#113, #210). [process]
+- A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs`. Two part classes with one part number are the warning `part-twice` (#210). [engine]
 - Every voltage is text, such as `"24vac"`. [dsl]
 - A part's tolerance must hold the supply's swing. [engine]
 - Each supply totals its loads, all on at once. [engine]

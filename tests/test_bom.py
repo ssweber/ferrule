@@ -34,7 +34,6 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "4-Channel Thermocouple Input Module",
             "1",
             "AI2",
-            "logic_draw 25 mA",
         ),
         (
             "C0-10DD2E-D",
@@ -43,8 +42,6 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "8 DC Input/6 Sourcing DC Output Micro PLC",
             "1",
             "PLC1",
-            "output_max_per_point 0.1 A; output_max_per_common 0.6 A; "
-            "output_inrush_max 150 mA; output_inrush_time 10 ms; logic_draw 120 mA",
         ),
         (
             "PSR-24-120-3",
@@ -53,7 +50,6 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W",
             "1",
             "PWS1",
-            "",
         ),
         (
             "RS4N-DE",
@@ -63,7 +59,6 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "4PST, (4) N.O., 5A contact rating, screw terminal(s).",
             "1",
             "R5-8",
-            "coil_draw 200 mW; coil_volts 24 VDC",
         ),
         (
             "PH50MLI",
@@ -72,7 +67,6 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "HPS Imperator control transformer, 50 VA",
             "1",
             "T1",
-            "",
         ),
     ]
     # Each device with no part number has a line of its own, and so does each strip, the bars
@@ -82,12 +76,12 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
         "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8", "SV1", "T1",
         "TB1", "TB2", "TB3", "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
-    assert ("", "Prox3W", "", "", "1", "LS4", "") in lines
+    assert ("", "Prox3W", "", "", "1", "LS4") in lines
     # A strip's line counts the terminals that its declaration lists.
-    assert ("", "Strip", "", "", "", "TB1", "") in lines
-    assert ("", "Strip", "", "", "4", "TB5", "") in lines
-    assert ("", "Jumper bars", "", "", "1", "TB5:N", "") in lines
-    assert ("", "Cable", "", "", "1", "eth1", "") in lines
+    assert ("", "Strip", "", "", "", "TB1") in lines
+    assert ("", "Strip", "", "", "4", "TB5") in lines
+    assert ("", "Jumper bars", "", "", "1", "TB5:N") in lines
+    assert ("", "Cable", "", "", "1", "eth1") in lines
 
 
 def test_pump_bom() -> None:
@@ -105,9 +99,9 @@ def test_pump_bom() -> None:
         ["", "Overload", "OL1"],
     ]
     assert text[9].startswith(
-        "C0-10DD2E-D,PlcModule,AutomationDirect,8 DC Input/6 Sourcing DC Output Micro PLC,1,PLC1,"
+        "C0-10DD2E-D,PlcModule,AutomationDirect,8 DC Input/6 Sourcing DC Output Micro PLC,1,PLC1"
     )
-    assert text[10:] == [",PowerSupply,,,1,PS1,"]
+    assert text[10:] == [",PowerSupply,,,1,PS1"]
 
 
 RELAYS = """\
@@ -152,9 +146,9 @@ def built_relays(tmp_path: Path, text: str = RELAYS) -> BuiltProject:
 
 def test_devices_of_one_part_share_a_line(tmp_path: Path) -> None:
     assert bom(built_relays(tmp_path)) == [
-        ("", "PowerSupply", "", "", "1", "PS1", ""),
-        ("X-1", "ControlRelay", "Maker A", "Relay, 24 VDC coil", "2", "R1, R2", ""),
-        ("Y-2", "ControlRelay", "", "", "1", "R3", ""),
+        ("", "PowerSupply", "", "", "1", "PS1"),
+        ("X-1", "ControlRelay", "Maker A", "Relay, 24 VDC coil", "2", "R1, R2"),
+        ("Y-2", "ControlRelay", "", "", "1", "R3"),
     ]
 
 
@@ -164,7 +158,7 @@ def test_the_type_of_a_subclass_of_a_part_class_is_the_generic_type(tmp_path: Pa
     text = RELAYS.replace("\nMAIN = ", "class Tall(Y2):\n    pass\n\n\nMAIN = ", 1)
     text = text.replace('R3 = Y2("R3")', 'R3 = Tall("R3")')
     built = built_relays(tmp_path, text)
-    assert ("Y-2", "ControlRelay", "", "", "1", "R3", "") in bom(built)
+    assert ("Y-2", "ControlRelay", "", "", "1", "R3") in bom(built)
     (r3,) = [d for d in built.devices if d.tag == "R3"]
     assert (r3.type, r3.generic, r3.part) == ("Tall", "ControlRelay", "Y-2")
 
@@ -182,7 +176,7 @@ def test_a_subclass_that_states_another_part_keeps_the_maker_and_not_the_text(
     part_class = f'class X12(X1):\n    part = "X-12"\n{body}\n\n'
     text = RELAYS.replace("\nMAIN = ", f"{part_class}MAIN = ", 1)
     text = text.replace('R3 = Y2("R3")', 'R3 = X12("R3")')
-    assert ("X-12", "ControlRelay", "Maker A", catalog, "1", "R3", "") in bom(
+    assert ("X-12", "ControlRelay", "Maker A", catalog, "1", "R3") in bom(
         built_relays(tmp_path, text)
     )
 
@@ -205,4 +199,4 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
     assert capsys.readouterr().out.splitlines() == ["0 errors, 0 warnings."]
     assert main(["build", str(path)]) == 0
     text = (tmp_path / "relays.bom.csv").read_text(encoding="utf-8")
-    assert text.splitlines()[2] == 'X-1,ControlRelay,Maker A,"Relay, 24 VDC coil",2,"R1, R2",'
+    assert text.splitlines()[2] == 'X-1,ControlRelay,Maker A,"Relay, 24 VDC coil",2,"R1, R2"'

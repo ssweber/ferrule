@@ -1,0 +1,192 @@
+"""The checks of what a part class states against the drawing and against other part classes."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import fields
+
+from ferrule.checks._common import amps_text, joined
+from ferrule.findings import Finding, Where, finding, site
+from ferrule.project import DeviceRec, name_order
+from ferrule.quantities import HP, VA, Amps, Quantity, Value, Watts
+from ferrule.resolve import Model
+from ferrule.volts import Across, current, voltages
+
+
+def class_names(model: Model) -> dict[str, str]:
+    """Map the key of each part class in *model* to the name that a message gives it.
+
+    The name is the class's own name, such as "RS4N_DE". When two part
+    classes in two modules share it, each message gives the key, with the
+    module, so that the reader can tell which class it means.
+    """
+    devices = model.project.devices
+    keys = {rec.part_class for rec in devices}
+    keys |= {v.part_class for rec in devices for v in (*rec.values, *rec.ratings)}
+    short = {key: key.rsplit(".", 1)[-1] for key in keys if key is not None}
+    names = list(short.values())
+    return {key: key if names.count(name) > 1 else name for key, name in short.items()}
+
+
+def rating_differs(model: Model) -> list[Finding]:
+    """Warn where a declaration states a value that differs from the value of its part class.
+
+    A part class states facts about its part, such as `volts = "24vdc"` or
+    `draw=Watts(0.2)` on a coil (decisions #210). A keyword of the
+    declaration may state the same kind of value for one of the same
+    parts. The build then reads the declaration's value. When the two
+    values differ, one of them is wrong, so the check warns.
+
+    Two values of one type differ when a number or a flag differs. A draw
+    in another unit is compared in amps, at the voltage across the part,
+    with √3 on a three-phase part (`volts.current()`). When the build can't
+    give both in amps, the check reports nothing.
+    """
+    across = {(id(load.rec), load.part): load.across for load in voltages(model).loads}
+    names = class_names(model)
+    found = []
+    for rec in model.project.devices:
+        if rec.part_class is None:
+            continue
+        for value in rec.values:
+            if value.keyword is None or value.part_class is not None:
+                continue
+            for rating in rec.ratings:
+                shared = [p for p in rating.parts if p in value.parts]
+                if rating.kind != value.kind or not shared:
+                    continue
+                if rating.keyword in ("per_point", "per_common"):
+                    continue
+                load = across.get((id(rec), shared[0]))
+                compared = _compared(value.quantity, rating.quantity, load)
+                if compared is not None:
+                    found.append(_differs(rec, value, rating, compared, load, names))
+    return found
+
+
+def _compared(
+    stated: Quantity, rated: Quantity, load: Across | None
+) -> tuple[float, float] | tuple[()] | None:
+    """Return how *stated* and *rated* differ, or None when they are equal or can't be compared.
+
+    Two values of one type are compared field by field. When they differ,
+    the result is an empty tuple. Two draws in other units are compared in
+    amps across *load*. When they differ, the result holds the two currents.
+    """
+    if type(stated) is type(rated):
+        unequal = any(
+            _unequal(getattr(stated, f.name), getattr(rated, f.name)) for f in fields(stated)
+        )
+        return () if unequal else None
+    if not all(isinstance(q, Watts | VA | Amps) for q in (stated, rated)):
+        return None
+    a, b = current(stated, load), current(rated, load)
+    if not isinstance(a, float | int) or not isinstance(b, float | int) or _close(a, b):
+        return None
+    return float(a), float(b)
+
+
+def _unequal(a: object, b: object) -> bool:
+    if isinstance(a, float | int) and isinstance(b, float | int):
+        return not _close(a, b)
+    return a != b
+
+
+def _close(a: float, b: float) -> bool:
+    """Say whether *a* and *b* agree to 1 part in 1000.
+
+    A drawing may round a value that it converts from another unit, such as
+    1202.8 mA for 1000 VA across 480 VAC on three phases. The message gives
+    currents to 4 digits, so two values closer than that would read the same.
+    """
+    return math.isclose(a, b, rel_tol=1e-3)
+
+
+def _differs(
+    rec: DeviceRec,
+    value: Value,
+    rating: Value,
+    compared: tuple[float, float] | tuple[()],
+    load: Across | None,
+    names: dict[str, str],
+) -> Finding:
+    keyword = f"{value.keyword}="
+    name = names[rating.part_class or ""]
+    stated, rated = _text(value.quantity), _text(rating.quantity)
+    if compared and load is not None:
+        # Two draws in other units are compared in amps, so the message gives each current.
+        if not isinstance(value.quantity, Amps):
+            stated += f" ({amps_text(compared[0])} at {load.voltage})"
+        if not isinstance(rating.quantity, Amps):
+            rated += f" ({amps_text(compared[1])} at {load.voltage})"
+    parts = joined(list(value.parts))
+    label = f"{rec.tag} states {stated} for {parts} with {keyword}, but {name} states {rated}"
+    hint = (
+        f"the build reads the drawing's value; remove {keyword} to use the value of "
+        f"{name}, or correct {name} if the part's sheet gives the drawing's value"
+    )
+    at = site(Where(value.file, value.line), label, keyword)
+    there = Where(rating.file, rating.line)
+    if rating.keyword is None:
+        # A value on a part points at its keyword in the class, such as draw=.
+        label = f"{name} states {_text(rating.quantity)}"
+        return finding(
+            "rating-differs",
+            at,
+            site(there, label, f"{rating.kind}="),
+            hint=hint,
+            level="warning",
+        )
+    # A keyword value points at its class statement. A class name is not an expression,
+    # so that frame has no caret, and a label there would replace the problem line.
+    return finding("rating-differs", at, there, hint=hint, level="warning")
+
+
+def _text(quantity: Quantity) -> str:
+    """Return *quantity* as a message writes it, such as "0.2 W" or "24 VDC"."""
+    match quantity:
+        case Watts(watts=watts):
+            return f"{watts:g} W"
+        case VA(sealed=sealed, inrush=None):
+            return f"{sealed:g} VA"
+        case VA(sealed=sealed, inrush=inrush):
+            return f"{sealed:g} VA sealed, {inrush:g} VA inrush"
+        case Amps(amps=amps) if amps is not None:
+            return f"{amps:g} A"
+        case HP(hp=hp):
+            return f"{hp:g} hp"
+        case _:
+            return str(quantity)
+
+
+def part_twice(model: Model) -> list[Finding]:
+    """Warn where two part classes state the same part number.
+
+    A part number names one part that you can buy, so one class describes
+    it. Two classes may state other ratings or other text for it, and the
+    BOM puts both on one line. A subclass that keeps its parent's part
+    number is the same part class, so it is not reported. The finding has
+    a site at the first declaration of each class, in the order of the
+    class names.
+    """
+    names = class_names(model)
+    classes: dict[str, dict[str, DeviceRec]] = {}
+    for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
+        if rec.part is not None and rec.part_class is not None:
+            classes.setdefault(rec.part, {}).setdefault(rec.part_class, rec)
+    found = []
+    for part, first in classes.items():
+        if len(first) < 2:
+            continue
+        keys = sorted(first, key=lambda key: (names[key], key))
+        sites = [
+            site(first[key].where, f"{names[key]} states part number {part}", first[key].type)
+            for key in keys
+        ]
+        shown = [names[key] for key in keys]
+        hint = (
+            f"keep one class for {part}: declare these devices with one of "
+            f"{joined(shown)}, or make the others subclasses of it that leave out part"
+        )
+        found.append(finding("part-twice", *sites, hint=hint, level="warning"))
+    return found

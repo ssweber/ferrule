@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
 
@@ -35,6 +36,16 @@ if TYPE_CHECKING:
     from ferrule.project import DeviceRec
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
+
+DEFINING: ContextVar[type | None] = ContextVar("ferrule.defining", default=None)
+"""The device type whose own `define()` is running, or None.
+
+`Device.__init_subclass__` wraps each type's own `define()` so that this
+names the type while it runs. A `super().define()` runs the parent's
+wrapper, which names the parent. Each Part, Group and Bus that is made
+meanwhile, by `define()` itself or by a function that it calls, keeps the
+type as its `owner`.
+"""
 
 SCREW_WIRES = 2
 """How many wires a device screw accepts when its type does not say (decisions #108)."""
@@ -209,7 +220,9 @@ class Part:
     `stated` maps "draw" or "rating" to the quantity that the type writes on
     the part. `at` is the line that writes it. A Load takes `draw=`, and a
     Through part takes `rating=` and `draw=`. `declared` is the line that
-    makes the part, in the device type.
+    makes the part, in the device type. `owner` is the device type whose own
+    `define()` made the part (`DEFINING`), or the class whose body holds it.
+    It is None for a part made anywhere else.
 
     `address` is the PLC address of a channel, which an Input, a Through or
     a Source part may state with `address=`, such as
@@ -237,6 +250,7 @@ class Part:
         self.stated: dict[Kind, Quantity] = {}
         self.at: Where | None = None
         self.address: str | None = None
+        self.owner: type | None = DEFINING.get()
 
     def _address(self, given: str | None) -> None:
         """Keep *given* as the part's PLC address. Raise TypeError when it is not text, or blank."""
@@ -258,6 +272,10 @@ class Part:
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
+        # A part in a class body belongs to that class. A later class that reuses it
+        # does not take it over.
+        if self.owner is None:
+            self.owner = owner
 
     @overload
     def __get__(self, obj: None, owner: type | None = None) -> Self: ...
@@ -776,10 +794,11 @@ class Group:
     The parts are all Through parts or all Input parts. An output group is
     a group of Through parts. Its ratings are `per_point=` and `per_common=`,
     each an `Amps`: the most that each output carries, and the most that the
-    common carries. The build reads a rating that the type leaves out from
-    the data row `output_max_per_point` or `output_max_per_common` of the
-    device's part number. An input group records its common only, and either
-    keyword on it is `rating-value`.
+    common carries. A generic type leaves them out, and the part class
+    restates the group with them, as `C0_10DD2E_D` does. An input group
+    records its common only, and either keyword on it is `rating-value`.
+    `owner` is the device type whose own `define()` made the group, or
+    whose body holds it, as on a Part.
     """
 
     def __init__(
@@ -807,6 +826,7 @@ class Group:
         self.per_point = self._rating("per_point", per_point)
         self.per_common = self._rating("per_common", per_common)
         self.attr: str | None = None
+        self.owner: type | None = DEFINING.get()
 
     def _rating(self, keyword: str, given: object) -> Amps | None:
         """Read *given*, written as `keyword=`, as one current. Otherwise report it."""
@@ -817,6 +837,10 @@ class Group:
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
+        # A group in a class body belongs to that class. A later class that reuses it
+        # does not take it over.
+        if self.owner is None:
+            self.owner = owner
 
     def __get__(self, obj: object | None, owner: type | None = None) -> Any:
         """Return the group itself on the type, and on a device the name that `show=` takes."""
@@ -842,10 +866,11 @@ class Bus:
     `logic = Bus("cpu", "logic")` says two things. The declaration names
     the host with the option `cpu`, which the type declares with `Host()`.
     The host's Load part `logic` carries the power. The attribute's name is
-    the name of the draw. So the data row `logic_draw`
-    of the device's part number gives the draw, unless the type writes
-    `draw=`. The draw counts on the supply output pair that gives the
-    host's part its voltage. No row names a Bus.
+    the name of the draw. `draw=` states the draw, and a part class
+    restates the Bus with it, as `C0_04THM` does. The draw counts on the
+    supply output pair that gives the host's part its voltage. No row names
+    a Bus. `owner` is the device type whose own `define()` made it, or
+    whose body holds it, as on a Part.
     """
 
     def __init__(self, option: str, part: str, *, draw: Watts | VA | Amps | None = None) -> None:
@@ -858,9 +883,14 @@ class Bus:
             self.stated["draw"] = read
             self.at = written_at()
         self.attr: str | None = None
+        self.owner: type | None = DEFINING.get()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
+        # A Bus in a class body belongs to that class. A later class that reuses it
+        # does not take it over.
+        if self.owner is None:
+            self.owner = owner
 
     def __repr__(self) -> str:
         return f"Bus({self.option!r}, {self.part!r})"

@@ -17,7 +17,6 @@ from ferrule.findings import Finding, count
 from ferrule.ids import NodeId, WireId
 
 if TYPE_CHECKING:
-    from ferrule.data import Rating
     from ferrule.project import Numbering, Side
     from ferrule.quantities import Quantity, Unusable, Value, Voltage
 
@@ -684,10 +683,6 @@ class BuiltDevice:
     device's class whose `part` is None, such as "PlcModule" for a
     `C0_04THM`. It equals `type` when the device has no part number.
 
-    `ratings` lists the ratings of the device's part number, each with the
-    page it was read from. The build looks the part number up in every data
-    file. A device with no part number has no ratings.
-
     `values` lists each draw, rating and voltage that the drawing or
     the device type states, each with the file and line that states it.
     Every number in them is a float above 0.
@@ -737,7 +732,6 @@ class BuiltDevice:
     hosts: tuple[str, ...]
     parts: tuple[BuiltPart, ...]
     points: dict[str, NodeId | None]
-    ratings: tuple[Rating, ...] = ()
     values: tuple[Value, ...] = ()
     drawn_as: Literal["block"] | None = None
     sheet: int | None = None
@@ -779,8 +773,8 @@ class BuiltLoad:
     """A part that draws current, the voltage across it, and the current it draws.
 
     The list holds every Load part, such as a coil. It also holds every
-    other part that has a voltage or a draw from the drawing, its type or a
-    data row, such as a sensor's path. `device` is the tag and `part` the part's name.
+    other part that has a voltage or a draw from the drawing, its type or
+    its part class, such as a sensor's path. `device` is the tag and `part` the part's name.
 
     `points` maps each pin that the voltage is measured on to the id of its
     point, or to None when the pin is on no point. A part with no Return pin
@@ -790,15 +784,14 @@ class BuiltLoad:
     `volts` is None when the build can't tell the voltage across the part,
     and `supplies` is then empty. Otherwise `supplies` lists the rails and
     supplies that the voltage comes from. `draw` is the part's first stated
-    draw, such as `VA(sealed=12)`. When the drawing and the type state none,
-    `draw` is the draw that the data row `<family>_draw` of the device's
-    part number gives, such as `Watts(0.2)` for an RS4N-DE coil. With
-    neither, it is None. `amps` is the current that the draw gives:
+    draw, such as `VA(sealed=12)` or the `Watts(0.2)` that `RS4N_DE` states
+    for each coil. It is None when none is stated. `amps` is the current
+    that the draw gives:
 
     - watts ÷ volts on DC;
     - VA ÷ volts on AC, and VA ÷ (volts × √3) when lines feed three or more
       of the part's points;
-    - the amps that the part or its data row states, such as `ma=` or
+    - the amps that the part states, such as `ma=` or
       `fla=`. These need no voltage.
 
     `amps` is None only when the part has no draw. When the build can't
@@ -828,9 +821,8 @@ class BuiltLoad:
 class BuiltLimit:
     """The most current that each output or each common of a group may carry, and its source.
 
-    `source` cites the page of a data row, such as "AutomationDirect, CLICK
-    PLCs, tCLP-97". For a `per_point=` or `per_common=` in the device type,
-    it is the file and line of the `Group` that writes it.
+    `source` is the file and line of the `Group` that writes the
+    `per_point=` or `per_common=`, in the device type or its part class.
     """
 
     amps: float
@@ -873,7 +865,7 @@ class BuiltGroup:
     group of Input parts.
 
     An output group has its ratings, `per_point` and `per_common`, each
-    None when neither the type nor a data row gives it. A rating is None
+    None when neither the type nor its part class gives it. A rating is None
     too when the build can't give it in amps. The build then reports a
     `rating-value` finding. `currents` has one
     entry for each output, in the order of `parts`, and `common` is the sum
@@ -912,8 +904,7 @@ class BuiltSupply:
     the pair gives its voltage to and that adds nothing to `total`. It also
     holds each load on a point that the pair feeds when the build can't
     tell its source: a load that two sources feed at once, or a load whose
-    voltage the build can't tell. A `<family>_draw` data row whose device
-    type has no such part is on the list of every pair.
+    voltage the build can't tell.
 
     `rating` is the most that the pair supplies, in `unit`, from a keyword
     such as `amps=` or `va=`. `source` is the file and line that state it.
@@ -981,7 +972,7 @@ class BuiltMotor:
     A motor is a part that the device type's `hp=` describes as a size,
     such as the windings of `Motor`. `device` is the tag and `part` the
     part's name. `hp` is the horsepower that `hp=` states, or None. `volts`
-    is the voltage that the drawing, the type or a data row states for the
+    is the voltage that the drawing, the type or the part class states for the
     part. When none states one, `volts` is the voltage across the motor, or
     None. `phases` is 3 when lines feed three or more of the
     motor's points and 1 otherwise. It is None when the build can't tell

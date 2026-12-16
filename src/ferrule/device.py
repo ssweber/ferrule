@@ -22,15 +22,18 @@ is decided by the build.
 from __future__ import annotations
 
 import ast
+import copy
+import functools
 import inspect
 import json
 import re
+import sys
 import types
 import typing
 import weakref
 from collections import ChainMap, Counter
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass, fields, replace
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import KW_ONLY, MISSING, dataclass, fields, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -47,6 +50,7 @@ from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, RecordError, UnknownName, Where, site
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
+    DEFINING,
     HOST,
     HOST_OPTION,
     Attach,
@@ -87,6 +91,7 @@ from ferrule.quantities import (
     NUMBERS,
     Ambiguous,
     Kind,
+    Quantity,
     Unusable,
     Value,
     Voltage,
@@ -564,9 +569,17 @@ class Device:
     contactor: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
+    _stated: ClassVar[Mapping[str, _Stated]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        if "__slots__" in vars(cls):
+            # A slotted copy of the class would hide its keyword values and leave its parts
+            # owned by the first class.
+            raise TypeError(
+                f"{cls.__name__}: a device type has no __slots__. Remove slots=True from its "
+                "@dataclass, or the __slots__ from its body."
+            )
         defs = dict(cls._class_defs)
         for name, value in vars(cls).items():
             if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins | Group | Bus):
@@ -588,7 +601,14 @@ class Device:
         _check_takes(cls, cls.takes)
         _check_moves(cls)
         _check_part_facts(cls)
+        cls._stated = _class_values(cls, _class_statement())
         cls._class_defs = defs
+        own = vars(cls).get("define")
+        if isinstance(own, types.FunctionType):
+            # Each Part, Group and Bus that the class's own define() makes keeps the class
+            # as its owner, so the build knows which class stated its rating.
+            # A wrapper is not the method type that ty reads from the annotation of define().
+            cls.define = _owned_define(cls, own)  # ty: ignore[invalid-assignment]
 
     def __post_init__(self) -> None:
         project = current()
@@ -603,10 +623,19 @@ class Device:
                 "declared outside a Location block, so nothing says where it is mounted",
                 f'declare it inside one: with MAIN: {py_name(self.tag)} = {cls.__name__}("{self.tag}", ...)',
             )
+        # A keyword value that the part class states stands in for a keyword that the
+        # declaration leaves out, as if the declaration wrote it. The class parsed it once.
+        self._from_class = {
+            name: stated for name, stated in cls._stated.items() if self.option(name) is None
+        }
+        for name, stated in self._from_class.items():
+            setattr(self, name, stated.raw)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
         self._read = {
-            name: parse(name, given, cls.takes[name][0])
+            name: self._from_class[name].read
+            if name in self._from_class
+            else parse(name, given, cls.takes[name][0])
             for name in cls.takes
             if (given := self.option(name)) is not None
         }
@@ -621,6 +650,11 @@ class Device:
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, self.define(), tuple(self.terminals)
         )
+        # A limit that a part class states for another part number does not hold here.
+        groups = {
+            name: _unrated(group) if _other_part(cls, group.owner) else group
+            for name, group in groups.items()
+        }
         _check_moved_parts(cls, parts)
         sides = _sides(cls, self.sides(), pins)
         self._parts = parts
@@ -628,16 +662,19 @@ class Device:
         # The device that owns each pin in `_pins`, and its name there. A
         # block's pins are in `_pins` of the device that names its parts.
         self._owners: dict[str, tuple[DeviceRec, str]] = {}
+        description = project.text(
+            self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
+        )
+        values, ratings = _values(self, parts, at, buses, groups)
         rec = DeviceRec(
             tag=self.tag,
             type=cls.__name__,
-            description=project.text(
-                self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
-            ),
+            description=description,
             part=cls.part,
             maker=cls.maker,
             catalog=cls.catalog,
             generic=_generic(cls),
+            part_class=None if (stater := _part_class(cls)) is None else class_key(stater),
             location=project._locations[-1],
             options=options,
             pins=pins,
@@ -659,18 +696,8 @@ class Device:
                 for mover, moved in cls.moves.items()
             },
             shipped=cls.__module__.startswith("ferrule.hardware"),
-            values=_values(self, parts, at, buses),
-            volts_keywords={
-                part: name
-                for name, (kind, *on) in cls.takes.items()
-                if kind == "volts"
-                for part in on
-            },
-            unread=frozenset(
-                name
-                for name, (kind, *_) in cls.takes.items()
-                if kind == "volts" and isinstance(self._read.get(name), Wrong)
-            ),
+            values=values,
+            ratings=ratings,
             bus=_bus_power(self, buses, hosts, at),
             motors=tuple(
                 part
@@ -1337,7 +1364,8 @@ _TEXT = (str, str | None, "str", "str | None")
 
 _PART_FACTS = ("part", "maker", "catalog")
 # The facts that describe one part number. A class that states its own `part` does not
-# inherit them. Each fact that describes one part, such as a rating on the class, belongs here.
+# inherit them. Each keyword value that a part class states, such as `volts = "24vdc"`,
+# describes one part number too, and `_check_part_facts` drops it in the same way.
 _PER_PART = ("catalog",)
 
 
@@ -1350,15 +1378,17 @@ def _check_part_facts(cls: type[Device]) -> None:
     then write the field's default on each device and hide the class's value.
 
     A class that sets `part` in its own body names another part than its
-    parent does. So each fact in `_PER_PART` that the class doesn't state
-    itself is set to None, and the class never shows its parent's text for
-    another part number. `maker` is inherited, because a variant of a part
-    usually has the same maker.
+    parent does. So each fact in `_PER_PART`, and each keyword value of the
+    parent's part class, that the class doesn't state itself is set to
+    None. The class never shows its parent's text or ratings for another
+    part number. `maker` is inherited, because a variant of a part usually
+    has the same maker.
     """
     annotated = inspect.get_annotations(cls)
     own = vars(cls)
     if "part" in own:
-        for name in _PER_PART:
+        # `_stated` is still the parent's here: __init_subclass__ sets the class's own later.
+        for name in (*_PER_PART, *cls._stated):
             if name not in own:
                 setattr(cls, name, None)
     for name in _PART_FACTS:
@@ -1389,6 +1419,204 @@ def _generic(cls: type[Device]) -> str:
     `ControlRelay`, it is the type's own name.
     """
     return next(c for c in cls.__mro__ if getattr(c, "part", None) is None).__name__
+
+
+def _part_class(cls: type) -> type | None:
+    """Return the class that states the part number of *cls*, or None when it has none.
+
+    It is the first class in the MRO that sets `part` in its own body:
+    `RS4N_DE` for `RS4N_DE`, and for a subclass of it that keeps its part.
+    """
+    if getattr(cls, "part", None) is None:
+        return None
+    return next(c for c in cls.__mro__ if "part" in vars(c))
+
+
+def class_key(cls: type) -> str:
+    """Return the name that the build keeps for part class *cls*: its module and qualified name.
+
+    Two classes in two modules may share a name, such as a shop's own
+    `RS4N_DE` beside the shipped one, so the build never keys on `__name__`.
+    """
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+@dataclass(frozen=True)
+class _Stated:
+    """A keyword value that a part class states in its body, such as `volts = "24vdc"`.
+
+    `raw` is the value as the class writes it, and `read` the quantity that
+    it parses to. `kind` and `parts` are the keyword's entry in `takes`. A
+    `tolerance` describes the parts that `volts=` describes. `part_class` is
+    the class's `class_key()`, and `at` the line of its class statement.
+    """
+
+    raw: Any
+    read: Quantity
+    kind: Kind
+    parts: tuple[str, ...]
+    part_class: str
+    at: Where
+
+
+def _class_statement() -> Where:
+    """Return the line of the class statement that runs `Device.__init_subclass__`."""
+    frame = sys._getframe(1)
+    while frame.f_back is not None and frame.f_code.co_name == "__init_subclass__":
+        frame = frame.f_back
+    return Where(frame.f_code.co_filename, frame.f_lineno or 0)
+
+
+def _owned_define(cls: type, define: types.FunctionType) -> Callable[..., Any]:
+    """Return *define* wrapped so that `DEFINING` names *cls* while it runs.
+
+    Each Part, Group and Bus that is made meanwhile keeps *cls* as its
+    `owner`, so the build knows which class stated its rating, even when a
+    helper function makes it.
+    """
+
+    @functools.wraps(define)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        token = DEFINING.set(cls)
+        try:
+            return define(self, *args, **kwargs)
+        finally:
+            DEFINING.reset(token)
+
+    return wrapper
+
+
+def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
+    """Return each keyword value that *cls* states in its body, or inherits from a part class above.
+
+    A keyword value is a plain class attribute named for a keyword that the
+    type takes, such as `volts = "24vdc"` on a relay module's part class.
+    `tolerance` is one too, on a type that takes `volts=`. *at* is the line
+    of the class statement of *cls*.
+
+    Raise TypeError when the class:
+
+    - states a value for a keyword that the type does not take;
+    - states no part number, or keeps the part number of a class above it;
+    - states a value that does not parse;
+    - states two values for the draw or the rating of the same parts;
+    - annotates a rating keyword, such as `volts: str = "24vdc"`;
+    - states a value for an option that each declaration must write;
+    - inherits a value from a class that is not a device type;
+    - inherits a value, keeps its part number, and maps the keyword in
+      `takes` to other parts.
+
+    An annotated option of `takes` is a dataclass field, and its default is
+    not a keyword value.
+    """
+    found: dict[str, _Stated] = {}
+    for name in dict.fromkeys((*KEYWORDS, "tolerance", *cls.takes)):
+        owner = next((k for k in cls.__mro__ if name in vars(k)), None)
+        if owner is None or vars(owner)[name] is None:
+            continue
+        entry = cls.takes.get("volts" if name == "tolerance" else name)
+        if owner is not cls:
+            if name in inspect.get_annotations(owner):
+                continue
+            if not issubclass(owner, Device):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: {owner.__name__} states {name} = "
+                    f"{shown(vars(owner)[name])}, and only a part class states a keyword value. "
+                    f"Move it to the part class {cls.__name__}."
+                )
+            inherited = vars(owner).get("_stated", {}).get(name)
+            if inherited is None:
+                continue
+            if entry is None or tuple(entry[1:]) != inherited.parts:
+                where = f"leaves out {name}=" if entry is None else f"maps {name}= to other parts"
+                raise TypeError(
+                    f"{cls.__name__}.takes {where}, but {owner.__name__} states "
+                    f"{name} = {shown(inherited.raw)} for {_and(list(inherited.parts))}, and "
+                    f"{cls.__name__} keeps its part number {cls.part}. Keep the takes entry of "
+                    f"{owner.__name__}, or set part to name another part."
+                )
+            found[name] = inherited
+            continue
+        if name in inspect.get_annotations(cls):
+            if name in (*KEYWORDS, "tolerance"):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
+                    f"{name} = {shown(vars(cls)[name])}, with no annotation. Device already "
+                    f"declares {name}= as a keyword of the declaration."
+                )
+            continue
+        if entry is None:
+            raise TypeError(
+                f"{cls.__name__}.{name}: {cls.__name__} takes no {name}=, so the value describes "
+                f"no part. Remove it, or map {name!r} to its parts in takes."
+            )
+        stater = _part_class(cls)
+        if stater is None:
+            raise TypeError(
+                f"{cls.__name__}.{name}: only a part class states a keyword value, and "
+                f"{cls.__name__} states no part number. Set part, or write {name}= in each "
+                "declaration."
+            )
+        if stater is not cls:
+            raise TypeError(
+                f"{cls.__name__}.{name}: {cls.__name__} keeps the part number {cls.part} of "
+                f"{stater.__name__}, so its ratings are {stater.__name__}'s. Set part to name "
+                f"another part, or remove {name}."
+            )
+        field = getattr(cls, "__dataclass_fields__", {}).get(name)
+        if field is not None and field.default is MISSING and field.default_factory is MISSING:
+            raise TypeError(
+                f"{cls.__name__}.{name}: each declaration must write {name}=, so a class value "
+                f"never stands in for it. Remove {name}, and write {name}= in each declaration."
+            )
+        raw = vars(cls)[name]
+        kind, *parts = entry
+        if name == "tolerance":
+            kind, read = "tolerance", read_tolerance(name, raw)
+        else:
+            read = parse(name, raw, kind)
+        if isinstance(read, Voltage) and len(parts) == 2 and read.ac and read.dc:
+            # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
+            read = Wrong(f"{name}={shown(raw)} gives AC and DC", "state one of them", f"{name}=")
+        if isinstance(read, Wrong):
+            raise TypeError(f"{cls.__name__}.{name}: {read.message}. Hint: {read.hint}.")
+        found[name] = _Stated(raw, read, kind, tuple(parts), class_key(cls), at)
+    slots: dict[tuple[str, frozenset[str]], list[str]] = {}
+    for name, stated in found.items():
+        if stated.kind in ("draw", "rating"):
+            slots.setdefault((stated.kind, frozenset(stated.parts)), []).append(name)
+    for (kind, _), names in slots.items():
+        if len(names) > 1:
+            raise TypeError(
+                f"{cls.__name__}: {_and(names)} each state the {kind} of the same parts. Keep one."
+            )
+    return found
+
+
+def _stated_by(owner: type | None) -> str | None:
+    """Return the `class_key()` of *owner* when it is a part class, else None."""
+    return class_key(owner) if owner is not None and getattr(owner, "part", None) else None
+
+
+def _other_part(cls: type[Device], owner: type | None) -> bool:
+    """Say whether *owner* is a part class of another part than *cls*.
+
+    A class that sets its own `part` names another part than the classes
+    above it. A rating that a part class above it writes on a part describes
+    that class's part, so it does not hold for *cls*. The rule is the one
+    that `_check_part_facts` applies to keyword values.
+    """
+    if owner is None or getattr(owner, "part", None) is None:
+        return False
+    return _part_class(owner) is not _part_class(cls)
+
+
+def _unrated(group: Group) -> Group:
+    """Return a copy of *group* with no `per_point` and no `per_common`."""
+    out = copy.copy(group)
+    out.per_point = out.per_common = None
+    out.at = None
+    return out
 
 
 def _check_moves(cls: type[Device]) -> None:
@@ -1471,16 +1699,37 @@ def _number(volts: Voltage) -> str:
 
 
 def _values(
-    device: Device, parts: Mapping[str, Part], at: Where, buses: Mapping[str, Bus]
-) -> list[Value]:
-    """Return each draw, rating and voltage that *device* and its type state.
+    device: Device,
+    parts: Mapping[str, Part],
+    at: Where,
+    buses: Mapping[str, Bus],
+    groups: Mapping[str, Group],
+) -> tuple[list[Value], list[Value]]:
+    """Return each draw, rating and voltage that *device* and its type state, and the part's ratings.
 
     A value of a keyword or an option that didn't parse is a finding, and
     the list leaves it out. A keyword that the type does not take is a
     finding too.
+
+    A keyword value of the part class stands in for a keyword that the
+    declaration leaves out. A keyword of the declaration that states a
+    value of the same kind for one of its parts replaces it, whether or not
+    that keyword parses. For example, a declaration's `va=` replaces the
+    class's `watts` on the coil. A value that a part class of another part
+    number writes on a part is left out (`_other_part`). The `owner` of each
+    part, `Group` and `Bus` is the class that writes it.
+
+    The second list holds what the part class states: each keyword value
+    of the class, whether or not the declaration replaces it, each value
+    that it writes on a part or a `Bus`, and each limit of its groups,
+    with the keyword "per_point" or "per_common".
     """
     cls = type(device)
     found: list[Value] = []
+    ratings = [
+        Value(s.parts, s.kind, s.read, s.at.file, s.at.line, name, s.part_class)
+        for name, s in cls._stated.items()
+    ]
     for name in KEYWORDS:
         if getattr(device, name) is not None and name not in cls.takes:
             fits = [f"{k}=" for k in cls.takes if k in KEYWORDS]
@@ -1489,7 +1738,12 @@ def _values(
                 site(at, f"{cls.__name__} takes no {name}=", f"{name}="),
                 hint=f"write {_or(fits)}" if fits else f"remove {name}=",
             )
+    declared: set[tuple[str, str]] = set()
+    from_class: list[Value] = []
     for name, (kind, *on) in cls.takes.items():
+        stated = device._from_class.get(name)
+        if stated is None and name in device._read:
+            declared |= {(kind, p) for p in on}
         read = accepted(device._read[name], at) if name in device._read else None
         if isinstance(read, Voltage) and len(on) == 2 and read.ac and read.dc:
             # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
@@ -1504,9 +1758,17 @@ def _values(
                 hint=f'write "{_number(read)}vac" or "{_number(read)}vdc"',
             )
             continue
-        if read is not None:
+        if read is None:
+            continue
+        if stated is None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
+        else:
+            line = stated.at
+            from_class.append(
+                Value(tuple(on), kind, read, line.file, line.line, name, stated.part_class)
+            )
     found = _one_per_slot(device, found, at)
+    found += [v for v in from_class if not any((v.kind, p) in declared for p in v.parts)]
     for name, (kind, *on) in cls.takes.items():
         # Only a rating of two Source parts is a supply output pair's rating. A rating
         # that didn't parse has its own finding already.
@@ -1532,9 +1794,24 @@ def _values(
                 else f'map a voltage keyword to ("volts", "{on[0]}", "{on[1]}") '
                 f"in {cls.__name__}.takes",
             )
-    # The drawing's tolerance= replaces the type's on the parts that volts= describes.
+    # The tolerance= of the drawing or of the part class replaces the type's on the parts
+    # that volts= describes.
     replaced: tuple[str, ...] = ()
-    if device.tolerance is not None:
+    stated = device._from_class.get("tolerance")
+    if stated is not None:
+        replaced, where = stated.parts, stated.at
+        found.append(
+            Value(
+                replaced,
+                "tolerance",
+                stated.read,
+                where.file,
+                where.line,
+                "tolerance",
+                stated.part_class,
+            )
+        )
+    elif device.tolerance is not None:
         if "volts" not in cls.takes:
             current().report(
                 "rating-keyword",
@@ -1544,16 +1821,29 @@ def _values(
         elif read := accepted(read_tolerance("tolerance", device.tolerance), at):
             replaced = tuple(cls.takes["volts"][1:])
             found.append(Value(replaced, "tolerance", read, at.file, at.line, "tolerance"))
-    for key, part in parts.items():
-        line = part.at or at
-        for kind, quantity in part.stated.items():
+    for key, item in [*parts.items(), *buses.items()]:
+        if _other_part(cls, item.owner):
+            continue
+        line = item.at or at
+        for kind, quantity in item.stated.items():
+            value = Value(
+                (key,), kind, quantity, line.file, line.line, None, _stated_by(item.owner)
+            )
+            if value.part_class is not None:
+                ratings.append(value)
             if not (kind == "tolerance" and key in replaced):
-                found.append(Value((key,), kind, quantity, line.file, line.line))
-    for key, bus in buses.items():
-        line = bus.at or at
-        for kind, quantity in bus.stated.items():
-            found.append(Value((key,), kind, quantity, line.file, line.line))
-    return found
+                found.append(value)
+    for group in groups.values():
+        owner = _stated_by(group.owner)
+        if owner is None or group.at is None:
+            continue
+        for keyword, limit in (("per_point", group.per_point), ("per_common", group.per_common)):
+            if limit is not None:
+                where = group.at
+                ratings.append(
+                    Value(group.parts, "rating", limit, where.file, where.line, keyword, owner)
+                )
+    return found, ratings
 
 
 def _one_per_slot(device: Device, found: list[Value], at: Where) -> list[Value]:
@@ -1562,8 +1852,8 @@ def _one_per_slot(device: Device, found: list[Value], at: Where) -> list[Value]:
     Two keywords that state a draw for one part, or a rating for the same
     parts, are a `rating-value` finding, because the build can't tell which
     one the drawing means. One `Ambiguous` value takes their place. It is
-    still a stated value, so no reader falls back to the type's draw or to
-    the data row, and `normalize()` gives it no number.
+    still a stated value, so no reader falls back to the draw of the type or
+    the part class, and `normalize()` gives it no number.
     """
     slots: dict[tuple[str, frozenset[str]], list[Value]] = {}
     for value in found:

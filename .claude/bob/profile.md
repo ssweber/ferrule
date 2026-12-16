@@ -31,8 +31,9 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - Every mistake in a drawing file becomes a finding with `file:line` and a fix. Only Python
   errors stop a run.
 - The core has no runtime dependencies.
-- Standards data (ampacity, sizes, motor FLA, PLC limits) comes from a current edition or a
-  spec sheet, entered as a data file with its source. Never type it from memory.
+- Standards data (ampacity, sizes, motor FLA) comes from a current edition, entered as a data
+  file with its source. A part's ratings, such as a PLC's limits, go on its part class, from
+  the maker's spec sheet, with the page cited in a comment. Never type either from memory.
 - Terminal labels live in the device types, with their source cited. A label that no drawing
   or datasheet confirms is marked as unconfirmed.
 

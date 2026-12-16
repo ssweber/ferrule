@@ -13,11 +13,19 @@ Electric RS4N-DE and the Hammond PH50MLI. `catalog` is the part's short
 description, worded from the maker's sheet. The comment above each class
 names the sheet and says whether the text is quoted from it or composed
 from its cells. The sheets were read on 2026-12-16.
+
+A part class states its ratings in two ways (decisions #210). A value of one
+part of the type goes on that part, such as `draw=Amps(0.12)` on a `Load` or
+`per_point=` on a `Group`. A value that the type takes as a keyword, such as
+`volts=` on a relay module, is a plain class attribute: `volts = "24vdc"`.
+Each declaration of the class then has it, unless the declaration writes its
+own. The comment above each rating names the page that it comes from.
 """
 
 from __future__ import annotations
 
 from ferrule import (
+    Amps,
     Bus,
     Decl,
     Each,
@@ -31,6 +39,7 @@ from ferrule import (
     Reference,
     Return,
     Through,
+    Watts,
 )
 from ferrule.hardware.generic import PlcModule, PowerSupply, RelayModule, Transformer
 
@@ -81,18 +90,23 @@ class C0_10DD2E_D(PlcModule):
         # The wiring diagram puts X1-X4 on C1 and X5-X8 on C2.
         parts["inputs"] = Group(*(f"x[{n}]" for n in range(1, 5)), common="C1")
         parts["inputs2"] = Group(*(f"x[{n}]" for n in range(5, 9)), common="C2")
-        # The spec sheet lists one common for Y1-Y6. Sam ruled on 2026-12-04 that its
-        # 0.6 A covers all six outputs, although V1 feeds Y1-Y4 and V2 feeds Y5-Y6.
-        parts["outputs"] = Group("y", common=("V1", "V2"))
+        # The spec sheet, page tCLP-97, rates each output at 0.1 A and the common at 0.6 A.
+        # It lists one common for Y1-Y6. Sam ruled on 2026-12-04 that its 0.6 A covers all
+        # six outputs, although V1 feeds Y1-Y4 and V2 feeds Y5-Y6. The same page gives an
+        # inrush of 150 mA for 10 ms, which no calculation reads yet.
+        parts["outputs"] = Group(
+            "y", common=("V1", "V2"), per_point=Amps(0.1), per_common=Amps(0.6)
+        )
         # The wiring diagram puts V1 and V2 on the + of their supplies, and C0 on
         # the 0 V bus that the loads and the minus of both supplies share. No load
         # current flows through C0. If C0 is not on the other side of the supply
         # that V1 or V2 is on, the reference-supply check reports it.
         parts["outputs_v1"] = Reference("V1", "C0")
         parts["outputs_v2"] = Reference("V2", "C0")
-        # The CPU takes its own power from 24vdc and 0V, as the wiring diagram shows.
-        # Its draw is the data row logic_draw.
-        parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power")
+        # The CPU takes its own power from 24vdc and 0V, as the wiring diagram shows. It
+        # draws 120 mA from the 24 VDC supply: the power budget table of the same PDF, page
+        # tCLP-19, read on 2026-12-04.
+        parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power", draw=Amps(0.12))
         parts["grd"] = Earth("GRD")
         parts["ethernet"] = Port("ETH", confirmed=False)
         return parts
@@ -123,9 +137,11 @@ class C0_04THM(PlcModule):
         # A thermocouple uses only TCn+ and TCn-. The inputs state no address=, because the
         # CLICK project, not the module, assigns each channel its DF register.
         return super().define() | {
-            # The module draws its logic power through the CPU's bus. Its draw is the
-            # data row logic_draw, and it counts on the supply that feeds the CPU's logic.
-            "logic": Bus("cpu", "logic"),
+            # The module draws its logic power through the CPU's bus, so its draw counts
+            # on the supply that feeds the CPU's logic. It draws 25 mA: the power budget
+            # table of "CLICK PLCs", page tCLP-20, read on 2026-12-04 from
+            # https://cdn.automationdirect.com/static/specs/c010dd2ed.pdf
+            "logic": Bus("cpu", "logic", draw=Amps(0.025)),
             "com1": Pin("Common-1", label="Common"),
             "com2": Pin("Common-2", label="Common"),
             "com3": Pin("Common-3", label="Common"),
@@ -138,8 +154,8 @@ class C0_04THM(PlcModule):
         }
 
 
-# This composed text follows the wording of the card relay descriptions in "Relays RS Series
-# Specifications", page tREL-12, and states the RS4N-DE's ratings from that page:
+# The catalog text is quoted from the first sentence of the Description cell of the RS4N-DE
+# row in "Relays RS Series Specifications", page tREL-12:
 # https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
 class RS4N_DE(RelayModule):
     """A Fuji Electric RS4N-DE card relay module, with four relays and 24 VDC coils (R5-8)."""
@@ -150,6 +166,20 @@ class RS4N_DE(RelayModule):
         "Fuji Electric card relay, in-socket mount, finger-safe, 24 VDC coil voltage, 4PST, "
         "(4) N.O., 5A contact rating, screw terminal(s)."
     )
+    # The RS4N-DE section of the sheet gives no coil figures. It says that the module holds
+    # RB105 relays, and the RB105-DE section, "RB105-DE Card Relay Specifications" on PDF
+    # page 3, names the RB105-DE as the module's replacement relay. Sam ruled on 2026-12-04
+    # that each coil is built for the RB105-DE's 24 VDC, and draws its operating coil power
+    # of 200 mW. The draw leaves out the current of the module's LED. Read on 2026-12-04.
+    volts = "24vdc"
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        for n in range(1, 5):
+            parts[f"coil[{n}]"] = Load(
+                str(4 + n), Return(str(n)), symbol="relay_coil", draw=Watts(0.2)
+            )
+        return parts
 
 
 # The sheet has no catalog text for each part. This composed text joins the cells of the
@@ -161,6 +191,11 @@ class PSR_24_120_3(PowerSupply):
     part = "PSR-24-120-3"
     maker = "AutomationDirect"
     catalog = "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W"
+    # The PSR-24-120-3 row of the selection chart on page tPWR-130 gives 24 VDC out, 5 A and
+    # 120 W. Read on 2026-12-16. The input voltage depends on how the supply is wired, so each
+    # declaration states volts_in=.
+    volts_out = "24vdc"
+    amps = 5
 
 
 # The sheet has no catalog text for each part. This composed text joins the title of the table
@@ -173,3 +208,6 @@ class PH50MLI(Transformer):
     part = "PH50MLI"
     maker = "Hammond"
     catalog = "HPS Imperator control transformer, 50 VA"
+    # The PH50MLI row on page tTXF-10 gives 50 VA. Read on 2026-12-16. The taps that the
+    # drawing uses are its own choice, so each declaration states primary= and secondary=.
+    va = 50

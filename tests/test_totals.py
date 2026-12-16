@@ -5,7 +5,6 @@ Every draw and rating in these drawings is made up, except the CLICK's, which co
 
 from __future__ import annotations
 
-import functools
 import re
 from pathlib import Path
 
@@ -13,9 +12,7 @@ import pytest
 from test_resolve import reverse
 
 import ferrule
-import ferrule.data
 from ferrule.built import BuiltProject, BuiltSupply
-from ferrule.data import Rating, Source
 from ferrule.quantities import VA, Unusable, Voltage
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -235,17 +232,12 @@ def test_va_on_a_dc_supply_is_listed(tmp_path: Path, volts: str) -> None:
     )
 
 
-def give_x1_a_va_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give part number X-1 a `coil_draw` row of 12 VA. No data file holds a VA row yet.
-
-    The rows go in as a data file gives them, so the build converts the row
-    to `VA` itself.
-    """
-    source = Source("Maker", "Sheet", "1", "2026-12-04", url="https://example.com")
-    rows = {**ferrule.data._ratings(), "X-1": (Rating("coil_draw", 12, "VA", source),)}
-    monkeypatch.setattr(ferrule.data, "_ratings", lambda: rows)
-    # A cache of its own, so that the real cache never holds X-1.
-    monkeypatch.setattr(ferrule.data, "_typed", functools.cache(ferrule.data._typed.__wrapped__))
+# Part number X-1, a gas valve whose part class states a coil draw of 12 VA.
+X1_VALVE = (
+    "class Valve(GasValve):\n"
+    '    part = "X-1"\n'
+    '    coil = Load("1", Return("2"), symbol="valve", draw=VA(12))'
+)
 
 
 @pytest.mark.parametrize(
@@ -261,16 +253,14 @@ def give_x1_a_va_row(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
     ids=["ac", "dc"],
 )
-def test_a_data_row_draw_in_va_counts_on_ac_and_is_listed_on_dc(
+def test_a_part_class_draw_in_va_counts_on_ac_and_is_listed_on_dc(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     power: str,
     device: str,
     counted: tuple[float, tuple[str, ...], tuple[str, ...]],
     amps: float | Unusable,
 ) -> None:
-    give_x1_a_va_row(monkeypatch)
-    devices = 'class Valve(GasValve):\n    part = "X-1"\nSV1 = Valve("SV1")'
+    devices = f'{X1_VALVE}\nSV1 = Valve("SV1")'
     built = build(tmp_path, devices, f"with power({power}): load(SV1)")
     assert facts(built, device) == counted
     sv1 = next(x for x in built.loads if x.device == "SV1")
@@ -377,7 +367,7 @@ def test_two_ratings_for_one_supply_pair_are_a_finding(tmp_path: Path) -> None:
     ("devices", "listed"),
     [
         (
-            'class Valve(GasValve):\n    part = "RS4N-DE"\nSV1 = Valve("SV1", va=10, ma=50)',
+            f'{X1_VALVE}\nSV1 = Valve("SV1", va=10, ma=50)',
             "SV1.coil: states two draws, va= and ma=",
         ),
         (
@@ -388,12 +378,12 @@ def test_two_ratings_for_one_supply_pair_are_a_finding(tmp_path: Path) -> None:
             "SV1.coil: states two draws, ma= and watts=",
         ),
     ],
-    ids=["over-a-data-row", "over-the-type-draw"],
+    ids=["over-the-part-class-draw", "over-the-type-draw"],
 )
 def test_two_draws_for_one_part_fall_back_to_no_other_draw(
     tmp_path: Path, devices: str, listed: str
 ) -> None:
-    # The RS4N-DE has a coil_draw row of 200 mW, and Typed's coil draws 0.3 A.
+    # X-1's coil draws 12 VA, and Typed's coil draws 0.3 A.
     # Neither keyword states those, so the total counts neither.
     built = build(tmp_path, devices, "with power(DC_24V, ret=DC_0V): load(SV1)")
     assert facts(built, "PWS1") == (0.0, (), (listed,))
@@ -546,7 +536,7 @@ CLICK = (
 
 
 def test_a_click_cpu_draws_its_logic_power_from_its_supply(tmp_path: Path) -> None:
-    # The data row logic_draw gives the C0-10DD2E-D 120 mA (tCLP-19).
+    # The part class C0_10DD2E_D gives its logic 120 mA (tCLP-19).
     built = build(tmp_path, CLICK, "pass", supply="amps=0.1")
     assert facts(built, "PWS1") == (0.12, ("PLC1.logic",), ())
     assert [(code, level) for code, level, *_ in totals(built)] == [("supply-current", "error")]
@@ -583,7 +573,7 @@ def line_of(tmp_path: Path, text: str) -> int:
 
 
 def test_a_module_counts_its_logic_draw_on_its_cpus_supply(tmp_path: Path) -> None:
-    # The data rows give the C0-10DD2E-D 120 mA (tCLP-19) and the C0-04THM 25 mA (tCLP-20).
+    # The part classes give the C0-10DD2E-D 120 mA (tCLP-19) and the C0-04THM 25 mA (tCLP-20).
     built = build(tmp_path, f"{CLICK}\n{module('AI2', 'PLC1')}", "pass")
     assert facts(built, "PWS1") == (0.145, ("AI2.logic", "PLC1.logic"), ())
     assert facts(built, "T1") == (0.0, (), ())
@@ -769,7 +759,7 @@ def test_a_rated_supply_names_a_module_draw_that_it_counts(
 
 def test_an_output_that_feeds_a_cpu_counts_the_draw_of_its_module(tmp_path: Path) -> None:
     # PLC1's Y1 feeds PLC2's logic, and AI3 draws through PLC2's bus. The 0.1 A per point
-    # is the row output_max_per_point (tCLP-97).
+    # is the per_point= of C0_10DD2E_D's outputs (tCLP-97).
     devices = (
         f"{CLICK}\n"
         'PLC2 = C0_10DD2E_D("PLC2").pin({("C1", "C2", "C0"): DC_0V, Earth: PE})\n'
@@ -861,8 +851,8 @@ def test_a_host_option_needs_no_other_annotation_to_evaluate(tmp_path: Path) -> 
     assert bus_findings(built) == []
 
 
-def test_a_draw_row_that_no_part_or_bus_takes_is_listed_on_every_pair(tmp_path: Path) -> None:
-    # The type drops the Bus that takes the C0-04THM's logic_draw row.
+def test_a_type_that_drops_the_bus_of_its_part_class_drops_its_draw(tmp_path: Path) -> None:
+    # The draw of the C0-04THM's logic is on its Bus, so it goes with the Bus.
     devices = (
         "@dataclass(kw_only=True)\n"
         "class BareCard(C0_04THM):\n"
@@ -873,9 +863,8 @@ def test_a_draw_row_that_no_part_or_bus_takes_is_listed_on_every_pair(tmp_path: 
         f'AI2 = BareCard("AI2"){SPARE}'
     )
     built = build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
-    why = "AI2.logic: no part of AI2 takes this draw, so the build can't tell which supply feeds it"
-    assert facts(built, "PWS1") == (0.0, (), (why,))
-    assert facts(built, "T1") == (0.0, (), (why,))
+    assert facts(built, "PWS1") == (0.0, (), ())
+    assert facts(built, "T1") == (0.0, (), ())
 
 
 def test_the_order_of_rows_and_devices_changes_no_total(tmp_path: Path) -> None:

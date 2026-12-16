@@ -154,6 +154,10 @@ class DeviceView:
     part's short description that the device's class states, or None where
     it states none. `values` lists each draw, rating and voltage that the
     declaration or the device type states, with the line that states it.
+    `ratings` lists what the part class states, each with `part_class` set:
+    its keyword values, such as `volts = "24vdc"`, the values that it writes
+    on its parts, and the limits of its groups (decisions #210). A keyword
+    value of the declaration replaces the class's in `values` but not here.
     """
 
     tag: str
@@ -170,6 +174,7 @@ class DeviceView:
     maker: str | None = None
     catalog: str | None = None
     values: tuple[Value, ...] = ()
+    ratings: tuple[Value, ...] = ()
     _index: int = field(default=0, repr=False)
     _hosts: tuple[int, ...] = field(default=(), repr=False)
     _fitted: tuple[int, ...] = field(default=(), repr=False)
@@ -273,6 +278,7 @@ def device_views(model: Model) -> list[DeviceView]:
                 part=rec.part,
                 maker=rec.maker,
                 catalog=rec.catalog,
+                ratings=tuple(rec.ratings),
                 values=tuple(rec.values),
                 _index=index,
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts)
