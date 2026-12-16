@@ -165,13 +165,16 @@ class RecordError(Exception):
     outside a Location block, and a `wire` with no enclosing `power`. Every
     other mistake becomes a Finding, so that one run reports them all.
 
-    `finding` is the error as a finding, for the command to print. `record()`
-    fills in its source line and caret before the error leaves it.
+    `finding` is the error as a finding, for the command to print. `related`
+    holds findings that may be its cause, which the command prints before
+    it, such as a `labels` key that the build dropped. `record()` fills in
+    their source lines and carets before the error leaves it.
     """
 
     def __init__(self, code: str, where: Where, label: str, hint: str, token: str = "") -> None:
         super().__init__(f"{where}: {label} (hint: {hint})")
         self.finding = Finding(code, "error", (Frame(where, label, token),), hint=hint)
+        self.related: tuple[Finding, ...] = ()
 
     @property
     def where(self) -> Where:

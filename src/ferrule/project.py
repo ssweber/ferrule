@@ -180,6 +180,14 @@ class DeviceRec:
 
     `motors` lists the part that the type's `hp=` describes as a size, such
     as "windings" on a motor. The build treats that part as a motor.
+
+    `relabeled` maps each pin that the class's `labels` renames, by its
+    name in the type, to its new label, such as {"5L3": "L3"}. It is empty
+    when the class sets no `labels` (decisions #214). `labels_by` is the
+    name of the class that writes `labels`. `labels_findings` holds the
+    findings about the labels of this device. A run that stops on a name
+    of one of its pins prints them with the stop, because a key that the
+    build drops can be the cause.
     """
 
     tag: str
@@ -219,6 +227,9 @@ class DeviceRec:
     bus: dict[str, BusPower] = field(default_factory=dict)
     motors: tuple[str, ...] = ()
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
+    relabeled: dict[str, str] = field(default_factory=dict)
+    labels_by: str = ""
+    labels_findings: tuple[Finding, ...] = ()
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
@@ -571,6 +582,10 @@ class RecordedProject:
         # Each pin name with a colon, the place that declares it, and the device when that
         # place is the device's declaration (`report_colon_pins`).
         self._colon_pins: list[tuple[Where, str, DeviceRec | None]] = []
+        # Each device of a class with `labels`: the class that writes `labels`, the device,
+        # its pins by their names in the type, and the keys that name none of them
+        # (`device.report_labels`).
+        self._labels: list[tuple[type, DeviceRec, tuple[str, ...], tuple[str, ...]]] = []
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""

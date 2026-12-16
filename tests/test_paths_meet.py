@@ -155,7 +155,7 @@ MEET = {
             "        with wire(LS1): feed(TB1[4])\n        with wire(LS2): feed(TB1[4])",
             f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
         ),
-        ["2 paths from FU1:2T1 lead to TB1:4: LS1 / LS2"],
+        ["2 paths from FU1:2 lead to TB1:4: LS1 / LS2"],
     ),
     "a place farther along": (
         text(
@@ -377,11 +377,9 @@ JOINED = {
     ),
     "together": TOGETHER,
     # A `.pin()` brings current that the rows do not show.
-    "a fuse pinned to the place": two(
-        'FU1 = Fuse("FU1").pin("1L1", P).pin("2T1", TB1[4])', FEED_R1
-    ),
+    "a fuse pinned to the place": two('FU1 = Fuse("FU1").pin("1", P).pin("2", TB1[4])', FEED_R1),
     "a fuse pinned from another rail": two(
-        'FU1 = Fuse("FU1").pin("1L1", N2).pin("2T1", TB1[4])', FEED_R1
+        'FU1 = Fuse("FU1").pin("1", N2).pin("2", TB1[4])', FEED_R1
     ),
     "a switch pinned to the place": two(
         'LS3 = LimitSwitch("LS3").pin("13", N2).pin("14", TB1[4])', FEED_R1
@@ -437,7 +435,7 @@ PINNED = {
     "a fuse on a path": plain(
         "with power(P):\n    with wire(LS1, TB1[5], LS3): feed(TB1[4])\n"
         "    with wire(LS2): feed(TB1[4])",
-        f'FU1 = Fuse("FU1").pin("1L1", N2).pin("2T1", TB1[5])\n{LS1}\n{LS2}\n{LS3}',
+        f'FU1 = Fuse("FU1").pin("1", N2).pin("2", TB1[5])\n{LS1}\n{LS2}\n{LS3}',
     ),
 }
 

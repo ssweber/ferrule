@@ -58,6 +58,42 @@ def line_of(cls: type, name: str) -> Where | None:
     no class statement in it matches *cls*, or when its body doesn't assign
     *name*. Call it while the class's module is in `sys.modules`.
     """
+    found = _assigned(cls, name)
+    if found is None:
+        return None
+    file, target, _ = found
+    return Where(file, target.lineno, target.col_offset + 1, len(name))
+
+
+def keys_of(cls: type, name: str) -> dict[str, Where]:
+    """Return where the body of *cls* writes each key of the dict that it assigns to *name*.
+
+    The span of each key is the key as written, with its quotes. Only a key
+    written as text counts. Return no keys when `line_of` finds no
+    assignment, or when the value is not a dict written in place.
+    """
+    found = _assigned(cls, name)
+    if found is None:
+        return {}
+    file, _, value = found
+    if not isinstance(value, ast.Dict):
+        return {}
+    return {
+        key.value: Where(
+            file,
+            key.lineno,
+            key.col_offset + 1,
+            (key.end_col_offset or key.col_offset) - key.col_offset
+            if key.end_lineno == key.lineno
+            else 0,
+        )
+        for key in value.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    }
+
+
+def _assigned(cls: type, name: str) -> tuple[str, ast.Name, ast.expr | None] | None:
+    """Return the file, the target and the value where the body of *cls* assigns *name*."""
     file = getattr(sys.modules.get(cls.__module__), "__file__", None)
     try:
         classes = _classes(file, os.stat(file).st_mtime_ns) if file else {}
@@ -68,13 +104,16 @@ def line_of(cls: type, name: str) -> Where | None:
     if len(found) != 1:
         return None
     for stmt in found[0].body:
-        if isinstance(stmt, ast.Assign):
-            targets = stmt.targets
-        else:
-            targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+        match stmt:
+            case ast.Assign(targets=targets, value=value):
+                pass
+            case ast.AnnAssign(target=target, value=value):
+                targets = [target]
+            case _:
+                continue
         for t in targets:
             if isinstance(t, ast.Name) and t.id == name:
-                return Where(str(file), t.lineno, t.col_offset + 1, len(name))
+                return str(file), t, value
     return None
 
 

@@ -158,9 +158,9 @@ CASES: dict[str, Case] = {
     ),
     "the load side of a fed part": (
         f'FU1 = Fuse("FU1")\n{R1}\n{R2}',
-        'with power(P): feed(FU1)\nwith power(FU1["2T1"], ret=N1):\n    load(R1)\n    load(R2)',
-        {'FU1["2T1"]': "FU1"},
-        {("FU1:2T1", "R1:A1"), ("FU1:2T1", "R2:A1")},
+        'with power(P): feed(FU1)\nwith power(FU1["2"], ret=N1):\n    load(R1)\n    load(R2)',
+        {'FU1["2"]': "FU1"},
+        {("FU1:2", "R1:A1"), ("FU1:2", "R2:A1")},
     ),
     "reversing contactors": (
         CONTACTORS,
@@ -424,7 +424,7 @@ CASES: dict[str, Case] = {
         f'F1 = Fuse("F1")\n{CHANNEL_2}\n{R1}\n{R2}\n{RUN_HIGH}',
         f"with power(P): feed(F1)\n{FROM_14}\n" + ROW_2.replace("power(P", "power(F1"),
         {'R5["14"]': "F1"},
-        {("F1:2T1", "R5:14"), ("R1:A1", "R5:13"), ("R5:14", "R1:A1")},
+        {("F1:2", "R5:14"), ("R1:A1", "R5:13"), ("R5:14", "R1:A1")},
     ),
     "a bank in a loop through a jumpered run": (
         f'{BANK}\n{CHANNEL_2}\n{R2}\nR5.pin("13..16", TB.P, jumpered=True)',
@@ -715,8 +715,8 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
     "fed parts in a ring": (
         panel(
             f'FU1 = Fuse("FU1")\nFU2 = Fuse("FU2")\n{R1}',
-            'with power(FU1["2T1"], ret=N1):\n    feed(FU2)\n    load(R1)\n'
-            'with power(FU2["2T1"]): feed(FU1)',
+            'with power(FU1["2"], ret=N1):\n    feed(FU2)\n    load(R1)\n'
+            'with power(FU2["2"]): feed(FU1)',
         ),
         "not-fed",
         10,
@@ -726,7 +726,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
     "fed parts in a ring, and only one screw": (
         panel(
             f'FU1 = Fuse("FU1")\nFU2 = Fuse("FU2")\n{R1}',
-            'with power(FU1["2T1"], ret=N1):\n    feed(FU2)\n    load(R1)\nwith power(FU2): feed(FU1)',
+            'with power(FU1["2"], ret=N1):\n    feed(FU2)\n    load(R1)\nwith power(FU2): feed(FU1)',
         ),
         "not-fed",
         10,

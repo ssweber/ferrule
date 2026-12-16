@@ -284,8 +284,8 @@ class _Tracer:
     def _started(self) -> list[tuple[Element, int, int]]:
         """Return the fed parts that named screws start from, with the two ends of the pole.
 
-        `power(FU1["2T1"])` starts from the fuse, as `power(FU1)` does. So does a
-        screw that is joined to 2T1 in the fuse, or on a part mounted on it.
+        `power(FU1["2"])` starts from the fuse, as `power(FU1)` does. So does a
+        screw that is joined to 2 in the fuse, or on a part mounted on it.
         """
         col = self.col
         feeds = {id(el) for el in col.feeds}

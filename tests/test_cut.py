@@ -1538,7 +1538,7 @@ PAGE_CASES = {
         _RET + "        with wire(FU1):\n" + pages.rows(1, 16, 12)
     ),
     "sixteen rows from a fuse that a feed lands on": pages.panel(
-        '    with power(P): feed(FU1)\n    with power(FU1["2T1"], ret=N1):\n' + pages.rows(1, 16)
+        '    with power(P): feed(FU1)\n    with power(FU1["2"], ret=N1):\n' + pages.rows(1, 16)
     ),
     "a block from a name of the sheet before": pages.panel(
         "    with power(P):\n        with wire(LS40) as X: ...\n",
@@ -2037,7 +2037,7 @@ def test_a_page_that_the_second_cut_of_the_tracks_makes_too_wide_ends_at_another
     built, sheet = _shape("a name of several points as a nested source")
     # An arrow prints its reference beside its name, so the page is wide enough for the
     # widest arrow and its reference, and narrow enough that the first cut ends at column 4.
-    style = replace(STYLE, page_width=330, page_height=250 + STYLE.row_clear)
+    style = replace(STYLE, page_width=315, page_height=250 + STYLE.row_clear)
     found = cut_clean(built, sheet, style)
     assert found.columns == (4, 8)
     assert "row-too-wide" not in {f.code for f in found.findings if f.level == "error"}

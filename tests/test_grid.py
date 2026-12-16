@@ -1084,7 +1084,7 @@ def test_the_stamper_finds_the_way_that_the_slowest_search_finds(name: str) -> N
             "LS4:14>LS5:14",
             19,
         ),
-        ("a wire that the build names at two places, seed 529", "CB14:2T1>CB1:2T1", 120),
+        ("a wire that the build names at two places, seed 529", "CB14:2>CB1:2", 120),
     ],
 )
 def test_the_way_through_the_names_of_a_point_is_the_shortest(

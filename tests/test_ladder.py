@@ -224,8 +224,8 @@ def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> Non
     ids = [str(w.id) for w in small.wires]
     assert all(ids)
     assert len(ids) == len(set(ids))
-    fuse = next(w for w in small.wires if w.end == PinId("FU1", "1L1"))
-    assert str(fuse.id) == "L1>FU1:1L1"
+    fuse = next(w for w in small.wires if w.end == PinId("FU1", "1"))
+    assert str(fuse.id) == "L1>FU1:1"
 
 
 def test_wire_ids_and_places_do_not_change_when_the_rows_and_declarations_are_reordered() -> None:
@@ -402,7 +402,7 @@ def drawings() -> dict[str, str]:
 def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: BuiltProject) -> None:
     scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border=IEC))
     parts = by_ref(scene, "part")
-    assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
+    assert text_in(parts["FU1.path"]) == ["FU1", "1", "2", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
     # Under the coil, the zone of the contact that it moves (decisions #155): the zone of the

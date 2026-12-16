@@ -52,6 +52,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
         finish(project)
     except RecordError as err:
         err.finding = place([err.finding], reader(project._sources))[0]
+        err.related = tuple(place(err.related, reader(project._sources)))
         raise
     finally:
         _active.reset(token)

@@ -112,8 +112,8 @@ SOURCES: dict[str, dict[int, tuple[str, str]]] = {
         ),
     },
     "screws": {
-        1: ("    with power(L1): feed(FU1)\n", 'FU1["2T1"]'),
-        3: ("    with power(L1, L2, L3): feed(CB1)\n", 'CB1["2T1", "4T2", "6T3"]'),
+        1: ("    with power(L1): feed(FU1)\n", 'FU1["2"]'),
+        3: ("    with power(L1, L2, L3): feed(CB1)\n", 'CB1["2", "4", "6"]'),
     },
     "a name of several points": {
         1: ("    with power(P):\n        with wire(LS3) as X1: ...\n", "X1"),
@@ -122,7 +122,7 @@ SOURCES: dict[str, dict[int, tuple[str, str]]] = {
     "a supply output and screws": {
         3: (
             "    with power(L1, L2, L3): load(PWS1)\n    with power(L1, L2): feed(CB4)\n",
-            'DC, CB4["2T1", "4T2"]',
+            'DC, CB4["2", "4"]',
         ),
     },
     "a column of parts": {
@@ -476,7 +476,7 @@ SHAPES = {
     "multi-line or from screws": (
         "    with power(L1, L2, L3):\n"
         "        feed(CB1)\n"
-        '    with power(CB1["2T1", "4T2", "6T3"]):\n'
+        '    with power(CB1["2", "4", "6"]):\n'
         "        with wire(Or(CB2, CB3)):\n"
         "            load(MTR1)\n"
         "            load(MTR2)\n"

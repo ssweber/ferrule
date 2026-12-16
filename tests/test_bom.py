@@ -79,6 +79,8 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
     assert ("", "Prox3W", "", "", "1", "LS4") in lines
     # A stand-in states no part number, so the Type column names it (decisions #213).
     assert ("", "TumblerLimitSwitch", "", "", "1", "LS1") in lines
+    assert ("", "TumblerBreaker", "", "", "1", "CB1") in lines
+    assert ("", "TumblerFuse", "", "", "1", "FU1") in lines
     # A strip's line counts the terminals that its declaration lists.
     assert ("", "Strip", "", "", "", "TB1") in lines
     assert ("", "Strip", "", "", "4", "TB5") in lines

@@ -133,9 +133,9 @@ def test_a_feed_text_has_no_findings(tmp_path: Path, text: str) -> None:
 
 def test_feed_lands_on_the_line_side_and_power_starts_from_the_load_side(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BASIC, "panel.py")
-    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1L1")] == [("LS1:14", 2, 12)]
-    assert {end[0] for end in ends(built, "FU1:2T1")} == {"R1:A1", "R2:A1"}
-    assert point_of(built, "FU1:1L1") != point_of(built, "FU1:2T1")
+    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1")] == [("LS1:14", 2, 12)]
+    assert {end[0] for end in ends(built, "FU1:2")} == {"R1:A1", "R2:A1"}
+    assert point_of(built, "FU1:1") != point_of(built, "FU1:2")
 
 
 def test_a_fed_part_builds_the_wires_of_a_part_in_a_header(tmp_path: Path) -> None:
@@ -150,9 +150,9 @@ def test_three_lines_land_on_the_poles_in_order(tmp_path: Path) -> None:
     line = ("1L1", "3L2", "5L3")
     load = ("2T1", "4T2", "6T3")
     assert [e[0] for pin in line for e in ends(built, f"C1:{pin}")] == [
-        "CB1:2T1",
-        "CB1:4T2",
-        "CB1:6T3",
+        "CB1:2",
+        "CB1:4",
+        "CB1:6",
     ]
     assert [e[0] for pin in load for e in ends(built, f"C1:{pin}")] == [
         "MTR1:U",
@@ -164,8 +164,8 @@ def test_three_lines_land_on_the_poles_in_order(tmp_path: Path) -> None:
 def test_the_feed_may_be_on_a_later_sheet(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, OTHER_SHEET, "panel.py")
     # Sheet S is number 2, and sheet T is number 3.
-    assert [(e[0], e[2]) for e in ends(built, "FU1:1L1")] == [("P", 3)]
-    assert [(e[0], e[2]) for e in ends(built, "FU1:2T1")] == [("R1:A1", 2)]
+    assert [(e[0], e[2]) for e in ends(built, "FU1:1")] == [("P", 3)]
+    assert [(e[0], e[2]) for e in ends(built, "FU1:2")] == [("R1:A1", 2)]
 
 
 def test_power_says_which_side_of_a_changeover_contact(tmp_path: Path) -> None:
@@ -186,7 +186,7 @@ NOT_STARTED = {
     "fuse": (
         panel(FU1, "with power(P): feed(FU1)"),
         "No power() starts from FU1.",
-        'start a row from it with power(FU1), or declare FU1.unused("2T1") if its load side is '
+        'start a row from it with power(FU1), or declare FU1.unused("2") if its load side is '
         "left open",
     ),
     "poles": (
@@ -230,7 +230,7 @@ NOT_STARTED = {
 # Nothing starts from the part, and a declaration or a shared side says that this is fine.
 STARTED_OR_OPEN = {
     "load side unused": panel(
-        FU1.replace('Fuse("FU1")', 'Fuse("FU1").unused("2T1")'), "with power(P): feed(FU1)"
+        FU1.replace('Fuse("FU1")', 'Fuse("FU1").unused("2")'), "with power(P): feed(FU1)"
     ),
     # Y1 and Y2 share V1, and Y2's load side is unused.
     "output unused": panel(
@@ -240,7 +240,7 @@ STARTED_OR_OPEN = {
     "load side pinned": panel(
         f"{FU1}\n{LS1}\n{R1}",
         "with power(P):\n    feed(FU1)\n    with wire(LS1) as X: load(R1)",
-        'FU1.pin("2T1", X)\n',
+        'FU1.pin("2", X)\n',
     ),
     "one feed, both sides started": form_c(
         "with power(P): feed(CR1.contact)",
@@ -277,8 +277,8 @@ def test_ret_lands_the_return_of_a_row_that_starts_from_a_fed_part(tmp_path: Pat
 
 def test_numbers_in_a_header_and_in_power_name_the_two_sides(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, LABELS, "panel.py")
-    assert point_of(built, "FU1:1L1") == "7"
-    assert point_of(built, "FU1:2T1") == "8"
+    assert point_of(built, "FU1:1") == "7"
+    assert point_of(built, "FU1:2") == "8"
 
 
 def test_a_wire_number_in_feed_is_an_error(tmp_path: Path) -> None:
@@ -449,7 +449,7 @@ def test_a_lock_keeps_the_numbers_of_both_sides(tmp_path: Path) -> None:
     ferrule.write_lock(built)
     path.write_text(BASIC.replace("    load(R1)\n", "", 1), encoding="utf-8")
     again = ferrule.build(ferrule.record(path))
-    for pin in ("FU1:1L1", "FU1:2T1"):
+    for pin in ("FU1:1", "FU1:2"):
         assert point_of(again, pin) == point_of(built, pin)
 
 
@@ -547,7 +547,7 @@ def test_a_supply_output_feeds_a_part(tmp_path: Path, source: str) -> None:
     )
     _, built = build_text(tmp_path, three_lines(text), "panel.py")
     assert "not-fed" not in codes_of(built)
-    assert [e[0] for e in ends(built, "FU1:2T1")] == ["R1:A1"]
+    assert [e[0] for e in ends(built, "FU1:2")] == ["R1:A1"]
 
 
 def test_a_transformer_output_feeds_a_part(tmp_path: Path) -> None:

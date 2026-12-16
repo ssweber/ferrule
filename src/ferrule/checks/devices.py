@@ -74,14 +74,19 @@ def _unguarded(
 def _guarded(rec: DeviceRec, path: str) -> tuple[DeviceRec, str, list[str]] | None:
     """Return the device, the name and the pins that *path* names from *rec*, such as `host:coil`.
 
-    The name is read the way `.pin()` reads one. Return None when the device
-    has nothing by that name, or *path* names the host of a device that is
-    fitted to no host or to more than one.
+    The name is read the way `.pin()` reads one. A `host:` name names a pin
+    of the host's type, so a pin that the host's `labels` renamed is read by
+    its new label. Return None when the device has nothing by that name, or
+    *path* names the host of a device that is fitted to no host or to more
+    than one.
     """
     owner: DeviceRec | None = rec
     key = path
     if path.startswith(HOST):
         owner, key = rec.host, path[len(HOST) :]
+        if owner is not None:
+            # A stand-in host changes only its labels, so a renamed pin is the same screw.
+            key = owner.relabeled.get(key, key)
     if owner is None:
         return None
     pins = pins_named(owner.parts, owner.pins, key)

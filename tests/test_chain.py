@@ -72,7 +72,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             "        with wire(PID1.k1): load(R1)\n        with wire(PID1.k2): load(R2)",
         ),
         [
-            ("FU1:2T1", "PID1:L"),
+            ("FU1:2", "PID1:L"),
             ("PID1:L", "PID1:C1"),
             ("PID1:NO1", "R1:A1"),
             ("PID1:C1", "PID1:C2"),
@@ -180,7 +180,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
 # order. A screw that a row's own wire reaches is in the list too.
 CHAINED = {
     "three coils": ["SS1:14 is chained to R1:A1, R2:A1, R3:A1."],
-    "a controller and its relay commons": ["FU1:2T1 is chained to PID1:L, PID1:C1, PID1:C2."],
+    "a controller and its relay commons": ["FU1:2 is chained to PID1:L, PID1:C1, PID1:C2."],
     "a chain with one link spelled out": ["SS1:14 is chained to R1:A1, R2:A1, R3:A1, R4:A1."],
     "a screw that accepts one wire in the middle": ["SS1:14 is chained to R1:A1, R3:A1, R2:A1."],
     "an Or of three branches from one screw": [

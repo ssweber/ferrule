@@ -310,7 +310,7 @@ def test_a_subclass_sets_the_number_of_a_shipped_type(tmp_path: Path) -> None:
 # The catalog types whose parts depend on the declaration: the arguments of a declaration,
 # and a pin to set the number on.
 DEFINED = {
-    "Breaker": [("poles=3", "1L1")],
+    "Breaker": [("poles=3", "1")],
     "Transformer": [('primary="480vac", secondary="24vac"', "24v-3")],
     "RelayModule": [("", "2")],
     "RS4N_DE": [("", "2")],

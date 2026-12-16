@@ -1033,6 +1033,10 @@ class _Collector:
             device, key = (owner, end[len(HOST) :]) if end.startswith(HOST) else (rec, end)
             if device is None:
                 return
+            if device is owner:
+                # The fitted type names the pin of the host's type. A stand-in host changes only
+                # its labels, so the pin that its `labels` renamed is the same screw.
+                key = device.relabeled.get(key, key)
             named = pins_named(device.parts, device.pins, key)
             if len(named) != 1:
                 if on and not named:

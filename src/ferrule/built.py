@@ -839,7 +839,7 @@ class BuiltCurrent:
 
     `part` is the output's part name, such as "y[1]". It is None for the
     common. For a pole of a protective part, it is the pin on the pole's
-    load side, such as "2T1". `counted` lists the loads whose current is in `amps`, and
+    load side, such as "2" on a fuse. `counted` lists the loads whose current is in `amps`, and
     `uncounted` the loads that state no current the build can use. A
     counted load is written "TAG.part", such as "SV1.coil". An uncounted
     load also gives the reason, such as "SV1.coil: states no draw" or
