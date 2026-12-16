@@ -1,7 +1,7 @@
 """The bill of materials: one line for each part number, with its devices and tags.
 
-The Maker and Description columns are empty. The drawing names a part
-only by its number.
+The Maker and Description columns hold the maker and the short description
+that the part's class states (decisions #209).
 """
 
 from __future__ import annotations
@@ -20,12 +20,14 @@ Row = tuple[str, str, str, str, str, str, str]
 def bom(built: BuiltProject) -> list[Row]:
     """Return a line for each part number of *built*, and for each item that has none.
 
-    A line holds the part number, the device type of each device that uses
-    it, such as Click, an empty maker and description, the number of
-    devices that use it, their tags, and the ratings that the build read
-    from the data files under the part number, each with its unit. A
-    device with no part number has a line of its own with an empty part,
-    so that the list shows what still needs one.
+    A line holds the part number, and the generic type of each device that
+    uses it, such as PlcModule for a `C0_04THM`. It holds the maker and the
+    short description that the class of its first device states, or empty
+    cells where the class states none. Then come the number of devices that
+    use it, their tags, and the ratings that the build read from the data
+    files under the part number, each with its unit. A device with no part
+    number has a line of its own with an empty part, so that the list shows
+    what still needs one.
 
     A strip, the jumper bars of each bank and a cable have no part number
     in the drawing. Each has a line with an empty part, so that none of
@@ -51,9 +53,9 @@ def bom(built: BuiltProject) -> list[Row]:
                 tags[0],
                 (
                     part,
-                    ", ".join(dict.fromkeys(d.type for d in devices)),
-                    "",
-                    "",
+                    ", ".join(dict.fromkeys(d.generic for d in devices)),
+                    devices[0].maker or "",
+                    devices[0].catalog or "",
                     str(len(devices)),
                     ", ".join(tags),
                     "; ".join(f"{r.name} {r.value:g} {r.unit}" for r in devices[0].ratings),

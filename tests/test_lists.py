@@ -150,7 +150,7 @@ def test_a_marking_that_repeats_in_a_bank_lists_every_wire_once(tmp_path: Path) 
 
 EDGE = """\
 from ferrule import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 
 PANEL, FIELD = Location("Panel"), Location("Field")
@@ -160,7 +160,7 @@ CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
 with PANEL:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
-    PLC1 = (Click("PLC1", part="C0-10DD2E-D")
+    PLC1 = (C0_10DD2E_D("PLC1")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
             .unused("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
     R1 = ControlRelay("R1", "Run").unused("contact")
@@ -233,7 +233,7 @@ def test_the_edge_field_list_runs_through_the_cable_cores(edge: BuiltProject) ->
 # Two cables spliced core to core in a box: CBL1 from the panel to the box, CBL2 on to the field.
 SPLICE = """\
 from ferrule import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 
 PANEL, BOX, FIELD = Location("Panel"), Location("Box"), Location("Field")
@@ -244,7 +244,7 @@ CBL2 = Cable("CBL2", "Drop", cores=["1", "2"], ends=(BOX, FIELD))
 with PANEL:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
-    PLC1 = (Click("PLC1", part="C0-10DD2E-D")
+    PLC1 = (C0_10DD2E_D("PLC1")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
             .unused("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 with FIELD:

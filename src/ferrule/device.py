@@ -118,7 +118,7 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
     "feed": (),
     "power": (("Source",), ("Through",)),
 }
-_BASE_FIELDS = ("tag", "description", "part", "fitted", "leads", *KEYWORDS, "tolerance")
+_BASE_FIELDS = ("tag", "description", "fitted", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
 
 
@@ -468,10 +468,25 @@ class Device:
     """Base for device types. Declaring an instance records it in the current project.
 
     `tag` is the name on the drawing. `description` is the text printed under
-    it. `part` is the catalog part number. `fitted` lists accessories and
-    devices mounted on this one. `leads` maps pins to factory lead colours.
+    it. `fitted` lists accessories and devices mounted on this one. `leads`
+    maps pins to factory lead colours.
     A lead key is a pin name, `"in"` or `"out"` for the one pole of the
     device's only Through part, or `"part.in"` and `"part.out"`.
+
+    A part class is a subclass that names one part that you can buy. It sets
+    `part` to the part number, `maker` to the name of the company that makes
+    it, and `catalog` to the part's short description, worded from the
+    maker's sheet: `class C0_04THM(PlcModule): part = "C0-04THM"`. A
+    declaration of the class is a device of that part:
+    `C0_04THM("AI2", cpu=PLC1)`. A subclass writes the three as plain class
+    attributes, each text or None. `Device` raises TypeError at the class
+    statement for any other value, for blank text, and for an annotation of
+    one of them, such as `part: str = "X"`. An annotation under `@dataclass`
+    would make it a keyword of the declaration again (decisions #209).
+
+    A subclass of a part class that sets its own `part` names another part.
+    It inherits `maker`, and it states its own `catalog` or has none. The
+    same holds for each fact that describes one part number.
 
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
@@ -523,7 +538,6 @@ class Device:
     tag: str
     description: str | None = None
     _: KW_ONLY
-    part: str | None = None
     fitted: Sequence[Device] = ()
     leads: Mapping[str, str] | None = None
     watts: float | None = None
@@ -535,6 +549,9 @@ class Device:
     volts: str | None = None
     tolerance: float | tuple[float, float] | None = None
 
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
     takes: ClassVar[Mapping[str, tuple[Kind, *tuple[str, ...]]]] = {}
     terminals: ClassVar[tuple[PinLike, ...]] = ()
     links: ClassVar[tuple[tuple[str, ...], ...]] = ()
@@ -570,6 +587,7 @@ class Device:
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
         _check_moves(cls)
+        _check_part_facts(cls)
         cls._class_defs = defs
 
     def __post_init__(self) -> None:
@@ -577,7 +595,6 @@ class Device:
         at = where()
         cls = type(self)
         self.tag = project.stated_name(self.tag, at, example=f'{cls.__name__}("R1")')
-        self.part = project.text(self.part, at, example=f'{cls.__name__}("R1", part="X-1")')
         _use_identity(cls)
         if not project._locations:
             raise RecordError(
@@ -617,7 +634,10 @@ class Device:
             description=project.text(
                 self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
             ),
-            part=self.part,
+            part=cls.part,
+            maker=cls.maker,
+            catalog=cls.catalog,
+            generic=_generic(cls),
             location=project._locations[-1],
             options=options,
             pins=pins,
@@ -638,7 +658,7 @@ class Device:
                 mover: tuple(part for part in moved if part in parts)
                 for mover, moved in cls.moves.items()
             },
-            catalog=cls.__module__.startswith("ferrule.hardware"),
+            shipped=cls.__module__.startswith("ferrule.hardware"),
             values=_values(self, parts, at, buses),
             volts_keywords={
                 part: name
@@ -1313,6 +1333,62 @@ def _bus_power(
 
 # How a type may annotate an option that `takes` reads as a voltage.
 _TEXT = (str, str | None, "str", "str | None")
+
+
+_PART_FACTS = ("part", "maker", "catalog")
+# The facts that describe one part number. A class that states its own `part` does not
+# inherit them. Each fact that describes one part, such as a rating on the class, belongs here.
+_PER_PART = ("catalog",)
+
+
+def _check_part_facts(cls: type[Device]) -> None:
+    """Check the part facts that *cls* states, and drop the ones that describe another part.
+
+    Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets
+    one to a value that is not text or to blank text. Under `@dataclass`, an
+    annotation would make the name a field. The generated `__init__` would
+    then write the field's default on each device and hide the class's value.
+
+    A class that sets `part` in its own body names another part than its
+    parent does. So each fact in `_PER_PART` that the class doesn't state
+    itself is set to None, and the class never shows its parent's text for
+    another part number. `maker` is inherited, because a variant of a part
+    usually has the same maker.
+    """
+    annotated = inspect.get_annotations(cls)
+    own = vars(cls)
+    if "part" in own:
+        for name in _PER_PART:
+            if name not in own:
+                setattr(cls, name, None)
+    for name in _PART_FACTS:
+        if name in annotated:
+            raise TypeError(
+                f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
+                f'{name} = "...", with no annotation. Under @dataclass, an annotation makes it '
+                "a keyword of the declaration."
+            )
+        value = getattr(cls, name)
+        if value is not None and not isinstance(value, str):
+            raise TypeError(
+                f"{cls.__name__}.{name}: {value!r} is not text. Write it in quotes, such as "
+                f'{name} = "{value}".'
+            )
+        if value is not None and not value.strip():
+            raise TypeError(
+                f"{cls.__name__}.{name}: the text is blank. Write the {name}, or leave "
+                f"{name} out of the class."
+            )
+
+
+def _generic(cls: type[Device]) -> str:
+    """Return the name of the first class up the MRO of *cls* whose `part` is None.
+
+    For a part class such as `C0_04THM(PlcModule)` it is "PlcModule", and so
+    it is for a subclass of `C0_04THM`. For a type with no part, such as
+    `ControlRelay`, it is the type's own name.
+    """
+    return next(c for c in cls.__mro__ if getattr(c, "part", None) is None).__name__
 
 
 def _check_moves(cls: type[Device]) -> None:

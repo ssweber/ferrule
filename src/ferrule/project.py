@@ -103,10 +103,17 @@ class DeviceRec:
     type is a contactor. `moves` is the type's `moves`, with only the
     moved parts that the device has. Once a block fits, its parts that join
     a family that `moves` lists are moved parts of the device too, under
-    their names on the device. `catalog` is True when the type
+    their names on the device. `shipped` is True when the type
     comes from `ferrule.hardware`. The record of a strip or a cable is a
     DeviceRec too. Its parts are terminals or cores, and the `location` of
     a cable is None.
+
+    `part`, `maker` and `catalog` are the part number, the maker and the
+    part's short description that the device's class states. Each is None
+    when the class states none. `generic` is the name of the first class in
+    the MRO of the device's class whose `part` is None, such as "PlcModule"
+    for a `C0_04THM`. It equals `type` when the device has no part number.
+    It is empty for a strip or a cable.
 
     A block is a device whose type sets `parts_on_host`. It keeps its own
     parts and pins. Once it fits, rows name its parts on the device at the
@@ -168,7 +175,10 @@ class DeviceRec:
     parts_on_host: bool = False
     contactor: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    catalog: bool = False
+    shipped: bool = False
+    maker: str | None = None
+    catalog: str | None = None
+    generic: str = ""
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)

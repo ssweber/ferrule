@@ -409,7 +409,7 @@ def test_each_element_of_a_multi_line_header_has_its_line(tmp_path: Path) -> Non
         tmp_path,
         """\
 with MAIN:
-    R9 = RelayModule("R9", part="RS4N-DE")
+    R9 = RelayModule("R9")
 with Sheet("S"):
     with power(DC_24V):
         with wire(

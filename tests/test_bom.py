@@ -25,22 +25,55 @@ def tumbler() -> BuiltProject:
 
 def test_tumbler_bom(tumbler: BuiltProject) -> None:
     lines = bom(tumbler)
-    # The parts that the drawing names. The Maker and Description columns stay empty.
+    # The parts that the drawing names, with the maker and the short description of each part class.
     assert [line for line in lines if line[0]] == [
-        ("C0-04THM", "Click", "", "", "1", "AI2", "logic_draw 25 mA"),
+        (
+            "C0-04THM",
+            "PlcModule",
+            "AutomationDirect",
+            "4-Channel Thermocouple Input Module",
+            "1",
+            "AI2",
+            "logic_draw 25 mA",
+        ),
         (
             "C0-10DD2E-D",
-            "Click",
-            "",
-            "",
+            "PlcModule",
+            "AutomationDirect",
+            "8 DC Input/6 Sourcing DC Output Micro PLC",
             "1",
             "PLC1",
             "output_max_per_point 0.1 A; output_max_per_common 0.6 A; "
             "output_inrush_max 150 mA; output_inrush_time 10 ms; logic_draw 120 mA",
         ),
-        ("PSR-24-120-3", "PowerSupply", "", "", "1", "PWS1", ""),
-        ("RS4N-DE", "RelayModule", "", "", "1", "R5-8", "coil_draw 200 mW; coil_volts 24 VDC"),
-        ("PH50MLI", "Transformer", "", "", "1", "T1", ""),
+        (
+            "PSR-24-120-3",
+            "PowerSupply",
+            "AutomationDirect",
+            "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W",
+            "1",
+            "PWS1",
+            "",
+        ),
+        (
+            "RS4N-DE",
+            "RelayModule",
+            "Fuji Electric",
+            "Fuji Electric card relay, in-socket mount, finger-safe, 24 VDC coil voltage, "
+            "4PST, (4) N.O., 5A contact rating, screw terminal(s).",
+            "1",
+            "R5-8",
+            "coil_draw 200 mW; coil_volts 24 VDC",
+        ),
+        (
+            "PH50MLI",
+            "Transformer",
+            "Hammond",
+            "HPS Imperator control transformer, 50 VA",
+            "1",
+            "T1",
+            "",
+        ),
     ]
     # Each device with no part number has a line of its own, and so does each strip, the bars
     # of each bank and each cable. The lines come in the order of the tags.
@@ -71,7 +104,9 @@ def test_pump_bom() -> None:
         ["", "Motor", "MTR1"],
         ["", "Overload", "OL1"],
     ]
-    assert text[9].startswith("C0-10DD2E-D,Click,,,1,PLC1,")
+    assert text[9].startswith(
+        "C0-10DD2E-D,PlcModule,AutomationDirect,8 DC Input/6 Sourcing DC Output Micro PLC,1,PLC1,"
+    )
     assert text[10:] == [",PowerSupply,,,1,PS1,"]
 
 
@@ -79,14 +114,25 @@ RELAYS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
+
+class X1(ControlRelay):
+    part = "X-1"
+    maker = "Maker A"
+    catalog = "Relay, 24 VDC coil"
+
+
+class Y2(ControlRelay):
+    part = "Y-2"
+
+
 MAIN = Location("Main")
 PE = Rail("PE", earth=True)
 with MAIN:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
-    R2 = ControlRelay("R2", part="X-1").unused("contact")
-    R1 = ControlRelay("R1", part="X-1").unused("contact")
-    R3 = ControlRelay("R3", part="Y-2").unused("contact")
+    R2 = X1("R2").unused("contact")
+    R1 = X1("R1").unused("contact")
+    R3 = Y2("R3").unused("contact")
 
 with Sheet("S"):
     with power(P, ret=N):
@@ -96,9 +142,9 @@ with Sheet("S"):
 """
 
 
-def built_relays(tmp_path: Path) -> BuiltProject:
+def built_relays(tmp_path: Path, text: str = RELAYS) -> BuiltProject:
     path = tmp_path / "relays.py"
-    path.write_text(RELAYS, encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     assert built.findings == []
     return built
@@ -107,9 +153,38 @@ def built_relays(tmp_path: Path) -> BuiltProject:
 def test_devices_of_one_part_share_a_line(tmp_path: Path) -> None:
     assert bom(built_relays(tmp_path)) == [
         ("", "PowerSupply", "", "", "1", "PS1", ""),
-        ("X-1", "ControlRelay", "", "", "2", "R1, R2", ""),
+        ("X-1", "ControlRelay", "Maker A", "Relay, 24 VDC coil", "2", "R1, R2", ""),
         ("Y-2", "ControlRelay", "", "", "1", "R3", ""),
     ]
+
+
+def test_the_type_of_a_subclass_of_a_part_class_is_the_generic_type(tmp_path: Path) -> None:
+    # Tall states no part number of its own, so it is a device of Y-2, and its type is the
+    # first class up from Tall that states no part number.
+    text = RELAYS.replace("\nMAIN = ", "class Tall(Y2):\n    pass\n\n\nMAIN = ", 1)
+    text = text.replace('R3 = Y2("R3")', 'R3 = Tall("R3")')
+    built = built_relays(tmp_path, text)
+    assert ("Y-2", "ControlRelay", "", "", "1", "R3", "") in bom(built)
+    (r3,) = [d for d in built.devices if d.tag == "R3"]
+    assert (r3.type, r3.generic, r3.part) == ("Tall", "ControlRelay", "Y-2")
+
+
+@pytest.mark.parametrize(
+    ("body", "catalog"),
+    [("", ""), ('    catalog = "Relay, 12 VDC coil"\n', "Relay, 12 VDC coil")],
+    ids=["no-text", "own-text"],
+)
+def test_a_subclass_that_states_another_part_keeps_the_maker_and_not_the_text(
+    tmp_path: Path, body: str, catalog: str
+) -> None:
+    # X12 is another part number than X1. Its line never shows the X-1's text, so a shop
+    # can't print one part's description on another part's line (decisions #209).
+    part_class = f'class X12(X1):\n    part = "X-12"\n{body}\n\n'
+    text = RELAYS.replace("\nMAIN = ", f"{part_class}MAIN = ", 1)
+    text = text.replace('R3 = Y2("R3")', 'R3 = X12("R3")')
+    assert ("X-12", "ControlRelay", "Maker A", catalog, "1", "R3", "") in bom(
+        built_relays(tmp_path, text)
+    )
 
 
 def test_the_bom_does_not_change_when_the_file_is_reordered(tmp_path: Path) -> None:
@@ -130,4 +205,4 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
     assert capsys.readouterr().out.splitlines() == ["0 errors, 0 warnings."]
     assert main(["build", str(path)]) == 0
     text = (tmp_path / "relays.bom.csv").read_text(encoding="utf-8")
-    assert text.splitlines()[2] == 'X-1,ControlRelay,,,2,"R1, R2",'
+    assert text.splitlines()[2] == 'X-1,ControlRelay,Maker A,"Relay, 24 VDC coil",2,"R1, R2",'

@@ -53,7 +53,7 @@ CABLE = drawing(
 )
 JUMPERED = panel(
     'TB = Strip("TB", [Bank("N", ["N1", "N2"])])\n'
-    'K = RelayModule("K", part="RS4N-DE").pin("1..4", TB.N2, jumpered=True)'
+    'K = RelayModule("K").pin("1..4", TB.N2, jumpered=True)'
     '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
     "with power(N2): feed(TB.N1)\n"
     "with power(P):\n"

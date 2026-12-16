@@ -407,7 +407,7 @@ with Location("Main"):
     C2 = Contactor("C2", aux="NC")
     R1 = ControlRelay("R1")
     MTR1 = Motor("MTR1", speed_switch="NO")
-    R5 = RelayModule("R5", part="RS4N-DE")
+    R5 = RelayModule("R5")
 """
 
 
@@ -422,7 +422,8 @@ def test_each_part_that_a_shipped_type_moves_exists_with_its_options_on(tmp_path
     recorded = {rec.type: rec for rec in project.devices}
     for module in (generic, automationdirect):
         for kind in vars(module).values():
-            if isinstance(kind, type) and issubclass(kind, Device) and kind.moves:
+            # A part class such as RS4N_DE inherits its generic type's `moves`, and sets none.
+            if isinstance(kind, type) and issubclass(kind, Device) and vars(kind).get("moves"):
                 assert kind.__name__ in recorded, f"declare {kind.__name__} in SHIPPED"
     for rec in project.devices:
         kind = getattr(generic, rec.type)

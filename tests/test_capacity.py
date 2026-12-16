@@ -34,7 +34,7 @@ class Card(Device):
     outs = Group("a", "b", "c", common="V", per_point=Amps(0.5), per_common=Amps(1.0))
 """
 PLC = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+    'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, '
     '("V1", "V2", "24vdc"): DC_24V, Earth: PE})'
 )
 
@@ -44,7 +44,7 @@ def drawing(devices: str, sheet: str) -> str:
     return (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
-        "from ferrule.hardware.automationdirect import Click\n"
+        "from ferrule.hardware.automationdirect import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
         'PE = Rail("PE", earth=True)\n'
@@ -422,7 +422,7 @@ def test_another_output_in_parallel_adds_no_load_from_its_common(
 def test_a_path_back_to_the_outputs_own_common_adds_no_load(tmp_path: Path, feeder: str) -> None:
     # The common sits on SV2's point, and LS1 feeds SV1 from there too.
     devices = (
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+        'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, '
         '("V2", "24vdc"): DC_24V, Earth: PE})\n'
         f'{LOADS}\n{feeder}\nLS1 = LimitSwitch("LS1")'
     )
@@ -442,7 +442,7 @@ def test_an_output_that_feeds_another_common_of_its_group_carries_its_loads(
 ) -> None:
     # y[1] feeds V2, so it carries what y[5] feeds as well as SV1.
     devices = (
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+        'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, '
         '("V1", "24vdc"): DC_24V, Earth: PE})\n'
         'SV1 = GasValve("SV1", ma=60)\nSV2 = GasValve("SV2", ma=60)'
     )
@@ -480,8 +480,7 @@ def test_a_fuse_that_only_pins_connect_is_listed_as_not_counted(tmp_path: Path) 
 
 def test_fla_gives_a_current_on_an_output_whose_voltage_is_unknown(tmp_path: Path) -> None:
     devices = (
-        'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("V1", "V2"): P, Earth: PE})\n'
-        'LP1 = Lamp("LP1", fla=0.2)'
+        'PLC1 = C0_10DD2E_D("PLC1").pin({("V1", "V2"): P, Earth: PE})\nLP1 = Lamp("LP1", fla=0.2)'
     )
     built = build(tmp_path, devices, "with power(P, ret=N):\n    with wire(PLC1.y[2]): load(LP1)")
     lamp = next(x for x in built.loads if x.device == "LP1")
@@ -708,7 +707,7 @@ def test_a_line_that_runs_on_through_a_jumper_records_each_pole_it_passes(tmp_pa
 
 
 RELAYS = """
-class Relays(RelayModule):
+class Relays(RS4N_DE):
     takes = {"ma": ("draw", "coil[1]")}
 """
 
@@ -716,8 +715,8 @@ class Relays(RelayModule):
 @pytest.mark.parametrize(
     ("declaration", "draw", "amps"),
     [
-        ('RelayModule("R5", part="RS4N-DE")', Watts(0.2), 0.2 / 24),
-        ('Relays("R5", part="RS4N-DE", ma=50)', Amps(0.05), 0.05),
+        ('RS4N_DE("R5")', Watts(0.2), 0.2 / 24),
+        ('Relays("R5", ma=50)', Amps(0.05), 0.05),
     ],
     ids=["data-row", "drawing"],
 )
@@ -742,7 +741,7 @@ def test_a_data_row_draw_that_gives_no_current_is_listed_with_its_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     give_x1_a_va_row(monkeypatch)
-    devices = f'{PLC}\nSV1 = GasValve("SV1", part="X-1")'
+    devices = f'{PLC}\nclass Valve(GasValve):\n    part = "X-1"\nSV1 = Valve("SV1")'
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(SV1)"
     built = build(tmp_path, devices, sheet)
     listed = ("SV1.coil: VA on DC give no current, so state watts or amps",)

@@ -189,7 +189,7 @@ SHOWN[EVERY_KIND] = (
     + panel(
         'TB = Strip("TB", [Bank("P", 10), Bank("N", 4)])\n'
         'TB2 = Strip("TB2", [Terminals(2)])\n'
-        'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, 6))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, 4)),
         "with power(P): feed(TB.P)\n"
@@ -302,7 +302,7 @@ def bank(children: str) -> str:
     devices = (
         'TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n'
         'TB2 = Strip("TB2", [Terminals(8)])\n'
-        'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
@@ -440,7 +440,7 @@ def bank_sheet(blocks: str, fed: bool = True, size: int = 80, later: str = "") -
     devices = (
         f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
         + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in both else "")
-        + 'PLC1 = Click("PLC1", "PLC", part="C0-10DD2E-D").unused()\n'
+        + 'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )

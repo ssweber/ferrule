@@ -9,10 +9,10 @@ that no row reaches are declared with `.pin(function_or_label, point)` or `.pin(
 `.unused()`. Pin functions: Return (the always-connected side of a load), Supply, Earth, Shield.
 """
 from ferrule import *
-from ferrule.hardware.automationdirect import Click
+from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PSR_24_120_3, RS4N_DE
 from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
-    Motor, Overload, PowerSupply, Prox3W, RelayModule, TempSwitch, Thermocouple, Transformer)
+    Motor, Overload, Prox3W, TempSwitch, Thermocouple)
 
 Project("Tumbler", numbering="sequential")
 
@@ -28,8 +28,8 @@ with MAIN:   # ── Incoming supply, mounted in the main panel ─────
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:
     CB1  = Breaker("CB1", poles=3)
-    PWS1 = PowerSupply("PWS1", part="PSR-24-120-3", volts_in="480vac", volts_out="24vdc", amps=5).pin(Earth, PE)   # AutomationDirect PSR-24-120-3 spec sheet. The 240 V delta version of this machine uses a PSA-24-120, also 5 A.
-    T1   = Transformer("T1", part="PH50MLI", primary="480vac", secondary="24vac", va=50)   # Hammond catalog, PH series
+    PWS1 = PSR_24_120_3("PWS1", volts_in="480vac", volts_out="24vdc", amps=5).pin(Earth, PE)   # AutomationDirect PSR-24-120-3 spec sheet. The 240 V delta version of this machine uses a PSA-24-120, also 5 A.
+    T1   = PH50MLI("T1", primary="480vac", secondary="24vac", va=50)   # Hammond catalog, PH series
     DC_24V,   DC_0V    = PWS1.pos("24vdc"), PWS1.neg("0vdc")   # supply names are declared, never invented
     AC_24V_A, AC_24V_B = T1.x1("24vac-A"),  T1.x2("24vac-B")
 
@@ -38,13 +38,13 @@ with MAIN:
     C1   = Contactor("C1", "Rotate", fitted=[OL1, AuxBlock("AUX1")], va=7.5)   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
     C2   = Contactor("C2", "Blower", fitted=[OL2, AuxBlock("AUX2")], va=7.5)   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
 
-    PLC1 = (Click("PLC1", "PLC", part="C0-10DD2E-D")
+    PLC1 = (C0_10DD2E_D("PLC1", "PLC")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.
                   ("V1", "V2", "24vdc"):       DC_24V,
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .unused("X7", "X8", "Y5", "Y6"))
-    AI2  = Click("AI2", "Therm card", part="C0-04THM", cpu=PLC1).unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
-    R5_8 = (RelayModule("R5-8", part="RS4N-DE")
+    AI2  = C0_04THM("AI2", "Therm card", cpu=PLC1).unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
+    R5_8 = (RS4N_DE("R5-8")
             .pin("1..4", DC_0V, jumpered=True)       # coil commons
             .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15
     R4   = ControlRelay("R4", "SailRelay")

@@ -312,8 +312,9 @@ def test_a_subclass_sets_the_number_of_a_shipped_type(tmp_path: Path) -> None:
 DEFINED = {
     "Breaker": [("poles=3", "1L1")],
     "Transformer": [('primary="480vac", secondary="24vac"', "24v-3")],
-    "RelayModule": [('part="RS4N-DE"', "2")],
-    "Click": [('part="C0-10DD2E-D"', "C1"), ('part="C0-04THM"', "Common-1")],
+    "RelayModule": [("", "2")],
+    "C0_10DD2E_D": [("", "C1")],
+    "C0_04THM": [("", "Common-1")],
     "Contactor": [('aux="NO"', "A2")],
     "Motor": [('speed_switch="NO"', "U")],
 }
@@ -337,7 +338,7 @@ def subclassed(kind: str, args: str, pin: str) -> str:
         "from dataclasses import dataclass\n"
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
-        "from ferrule.hardware.automationdirect import Click\n"
+        "from ferrule.hardware.automationdirect import *\n"
         "@dataclass(kw_only=True)\n"
         f"class Big({kind}):\n"
         f'    extra = Pin("{pin}", wires=3)\n'
@@ -373,17 +374,12 @@ def test_a_subclass_pin_that_the_type_lacks_is_not_dropped(tmp_path: Path, kind:
     args, pin = DEFINED[kind][0]
     path = tmp_path / "panel.py"
     path.write_text(subclassed(kind, args, pin).replace(f'"{pin}"', '"ZZ"', 1), encoding="utf-8")
-    # A type that lists its terminals refuses the pin. So does the CLICK CPU, whose faces
-    # from sides() put the pin on none, and its message says where to add it. Any other
-    # type gets the pin, and a drawing that uses the device then reports it as unconnected.
+    # A type that lists its terminals refuses the pin. Any other type gets the pin, and a
+    # drawing that uses the device then reports it as unconnected.
     try:
         _, big = ferrule.record(path).devices
     except TypeError as error:
-        if kind == "Click":
-            assert "ZZ is in no list" in str(error)
-            assert "sides() returns" in str(error)
-        else:
-            assert "does not list ZZ" in str(error)
+        assert "does not list ZZ" in str(error)
     else:
         assert big.pins["ZZ"].wires == 3
 

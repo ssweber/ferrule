@@ -1,18 +1,21 @@
-"""The type catalog: the device types that ferrule ships, organized by maker.
+"""The type catalog: the generic device types that ferrule ships, and an example module of parts.
 
 A drawing file imports each type that it uses by name. The file then shows
 which parts come from the type catalog and which are the shop's own:
 
-    from ferrule.hardware.automationdirect import Click
+    from ferrule.hardware.automationdirect import C0_10DD2E_D
     from ferrule.hardware.generic import Contactor, Overload
 
-A type for one maker's parts lives in a module named for that maker. A type
-that many makers build, such as a breaker or a contactor, lives in `generic`.
+`generic` holds the generic types, such as a breaker or a contactor. A
+generic type names no maker and no part number. A part that you can buy is
+a subclass of its generic type that states `part`, `maker` and `catalog`
+(decisions #209). ferrule ships no shop's parts. `automationdirect` is an
+example of a module of parts that a shop writes for itself.
 
 The types here have no special powers. A module in this package imports from
 `ferrule` only names that `ferrule.__all__` lists, the same names that a
 shop's own device types use. A module may also import from another module of
-the type catalog, so that a maker's type can subclass a generic one.
+the type catalog, so that a part class can subclass a generic type.
 tests/test_hardware.py checks the imports of each module.
 
 Each type was first written for a device in the Tumbler package. Terminals

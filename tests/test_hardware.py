@@ -101,5 +101,6 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
         for name in defined:
             assert name not in listed, f"{name} is in {listed.get(name)} and {module.__name__}"
             listed[name] = module.__name__
-    assert listed["Click"] == "ferrule.hardware.automationdirect"
+    assert listed["C0_10DD2E_D"] == "ferrule.hardware.automationdirect"
+    assert listed["PlcModule"] == "ferrule.hardware.generic"
     assert listed["Contactor"] == "ferrule.hardware.generic"

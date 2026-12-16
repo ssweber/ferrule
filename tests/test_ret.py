@@ -164,7 +164,7 @@ def test_one_part_under_two_equal_rets_is_fine(tmp_path: Path) -> None:
 
 # Line 6 jumpers the coil commons 1 to 4 to N2. Line 12 puts coil 2's common, K:2, on N1.
 JUMPERED = panel(
-    'K = RelayModule("K", part="RS4N-DE").pin("1..4", N2, jumpered=True)'
+    'K = RelayModule("K").pin("1..4", N2, jumpered=True)'
     '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
     "with power(P):\n"
     "    load(K.coil[1])\n"
@@ -715,7 +715,7 @@ def test_ret_elsewhere_than_the_source_that_a_join_ties(tmp_path: Path) -> None:
 def run(rets: list[str]) -> str:
     """Return a drawing with a run of four coil commons on N2, and a block for each ret=."""
     devices = (
-        'K = RelayModule("K", part="RS4N-DE").pin("1..4", N2, jumpered=True)'
+        'K = RelayModule("K").pin("1..4", N2, jumpered=True)'
         '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
     )
     rows = [f"with power(P{ret}): load(K.coil[{n}])" for n, ret in enumerate(rets, start=1)]

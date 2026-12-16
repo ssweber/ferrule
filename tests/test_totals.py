@@ -37,7 +37,7 @@ def drawing(devices: str, sheet: str, supply: str = "", xfmr: str = "") -> str:
     return (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
-        "from ferrule.hardware.automationdirect import Click\n"
+        "from ferrule.hardware.automationdirect import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
         'PE = Rail("PE", earth=True)\n'
@@ -270,7 +270,7 @@ def test_a_data_row_draw_in_va_counts_on_ac_and_is_listed_on_dc(
     amps: float | Unusable,
 ) -> None:
     give_x1_a_va_row(monkeypatch)
-    devices = 'SV1 = GasValve("SV1", part="X-1")'
+    devices = 'class Valve(GasValve):\n    part = "X-1"\nSV1 = Valve("SV1")'
     built = build(tmp_path, devices, f"with power({power}): load(SV1)")
     assert facts(built, device) == counted
     sv1 = next(x for x in built.loads if x.device == "SV1")
@@ -377,7 +377,7 @@ def test_two_ratings_for_one_supply_pair_are_a_finding(tmp_path: Path) -> None:
     ("devices", "listed"),
     [
         (
-            'SV1 = GasValve("SV1", part="RS4N-DE", va=10, ma=50)',
+            'class Valve(GasValve):\n    part = "RS4N-DE"\nSV1 = Valve("SV1", va=10, ma=50)',
             "SV1.coil: states two draws, va= and ma=",
         ),
         (
@@ -540,7 +540,7 @@ def test_a_second_supply_on_the_same_0v_carries_none_of_the_load(tmp_path: Path)
 
 
 CLICK = (
-    'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC_0V, '
+    'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, '
     '("V1", "V2", "24vdc"): DC_24V, Earth: PE})'
 )
 
@@ -560,7 +560,7 @@ PWS2 = (
     'DC2_24V, DC2_0V = PWS2.pos("24vdc-2"), PWS2.neg("0vdc-2")'
 )
 CLICK2 = (
-    'PLC2 = Click("PLC2", part="C0-10DD2E-D").pin({("C1", "C2", "C0", "0V"): DC2_0V, '
+    'PLC2 = C0_10DD2E_D("PLC2").pin({("C1", "C2", "C0", "0V"): DC2_0V, '
     '("V1", "V2", "24vdc"): DC2_24V, Earth: PE})'
 )
 
@@ -568,7 +568,7 @@ CLICK2 = (
 def module(tag: str, cpu: str | None) -> str:
     """Return the declaration of a C0-04THM with *cpu* as its `cpu=`, or with no `cpu=`."""
     keyword = "" if cpu is None else f", cpu={cpu}"
-    return f'{tag} = Click("{tag}", part="C0-04THM"{keyword}){SPARE}'
+    return f'{tag} = C0_04THM("{tag}"{keyword}){SPARE}'
 
 
 def bus_findings(built: BuiltProject) -> list[tuple[str, str, int]]:
@@ -625,7 +625,7 @@ def test_the_order_of_cpus_and_modules_changes_no_total(tmp_path: Path) -> None:
 
 def test_a_module_with_no_cpu_is_an_error_and_its_draw_is_listed(tmp_path: Path) -> None:
     built = build(tmp_path, f"{CLICK}\n{module('AI2', None)}", "pass")
-    line = line_of(tmp_path, 'AI2 = Click("AI2"')
+    line = line_of(tmp_path, 'AI2 = C0_04THM("AI2"')
     assert bus_findings(built) == [
         (
             "AI2 takes its logic power through another device's bus, and no cpu= names that device",
@@ -674,7 +674,7 @@ def test_a_wrong_cpu_is_an_error_and_its_draw_is_listed(
     tmp_path: Path, devices: str, message: str, hint: str, reason: str
 ) -> None:
     built = build(tmp_path, f"{CLICK}\n{devices}", "pass")
-    line = line_of(tmp_path, 'AI2 = Click("AI2"')
+    line = line_of(tmp_path, 'AI2 = C0_04THM("AI2"')
     assert bus_findings(built) == [(message, hint, line)]
     ai2 = next(x for x in built.loads if x.device == "AI2")
     assert ai2.bus == Unusable(reason)
@@ -685,9 +685,9 @@ def test_a_wrong_cpu_is_an_error_and_its_draw_is_listed(
 
 
 def test_a_cpu_that_names_a_cpu_is_an_error(tmp_path: Path) -> None:
-    devices = f'{CLICK}\nPLC2 = Click("PLC2", part="C0-10DD2E-D", cpu=PLC1).unused()'
+    devices = f'{CLICK}\nPLC2 = C0_10DD2E_D("PLC2", cpu=PLC1).unused()'
     built = build(tmp_path, devices, "pass")
-    line = line_of(tmp_path, 'PLC2 = Click("PLC2"')
+    line = line_of(tmp_path, 'PLC2 = C0_10DD2E_D("PLC2"')
     assert bus_findings(built) == [
         ("PLC2 takes no power through another device's bus", "remove cpu=", line)
     ]
@@ -697,11 +697,11 @@ def test_a_cpu_that_names_a_cpu_is_an_error(tmp_path: Path) -> None:
     ("cpu", "listed"),
     [
         (
-            'PLC1 = Click("PLC1", part="C0-10DD2E-D").pin({("C1", "C2", "C0"): DC_0V, '
+            'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0"): DC_0V, '
             '"0V": AC_B, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})',
             ("PWS1", "T1"),
         ),
-        ('PLC1 = Click("PLC1", part="C0-10DD2E-D")', ("PWS1", "T1")),
+        ('PLC1 = C0_10DD2E_D("PLC1")', ("PWS1", "T1")),
     ],
     ids=["two-supplies", "unconnected"],
 )
@@ -772,7 +772,7 @@ def test_an_output_that_feeds_a_cpu_counts_the_draw_of_its_module(tmp_path: Path
     # is the row output_max_per_point (tCLP-97).
     devices = (
         f"{CLICK}\n"
-        'PLC2 = Click("PLC2", part="C0-10DD2E-D").pin({("C1", "C2", "C0"): DC_0V, Earth: PE})\n'
+        'PLC2 = C0_10DD2E_D("PLC2").pin({("C1", "C2", "C0"): DC_0V, Earth: PE})\n'
         f"{module('AI3', 'PLC2')}"
     )
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(PLC2.logic)"
@@ -865,12 +865,12 @@ def test_a_draw_row_that_no_part_or_bus_takes_is_listed_on_every_pair(tmp_path: 
     # The type drops the Bus that takes the C0-04THM's logic_draw row.
     devices = (
         "@dataclass(kw_only=True)\n"
-        "class BareCard(Click):\n"
+        "class BareCard(C0_04THM):\n"
         "    def define(self):\n"
         "        parts = super().define()\n"
         '        parts.pop("logic", None)\n'
         "        return parts\n"
-        f'AI2 = BareCard("AI2", part="C0-04THM"){SPARE}'
+        f'AI2 = BareCard("AI2"){SPARE}'
     )
     built = build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
     why = "AI2.logic: no part of AI2 takes this draw, so the build can't tell which supply feeds it"

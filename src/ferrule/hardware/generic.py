@@ -1,8 +1,8 @@
 """Generic device types: a breaker, a contactor, an overload and the like.
 
 A type lives here when many makers build the device that it describes.
-`RelayModule` is here too, because nothing in this repo names the maker of
-the RS4N-DE.
+`RelayModule` has the pins of the RS4N-DE. Its part class `RS4N_DE` is in
+`automationdirect`.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ferrule import (
     Each,
     Earth,
     Finding,
+    Host,
     Jumper,
     Load,
     PartOption,
@@ -49,6 +50,7 @@ __all__ = [
     "MechInterlock",
     "Motor",
     "Overload",
+    "PlcModule",
     "PowerSupply",
     "Prox3W",
     "RelayModule",
@@ -340,6 +342,31 @@ class IgnitionControl(Device):
 
 
 @dataclass(kw_only=True)
+class PlcModule(Device):
+    """A PLC CPU, or an I/O module that plugs into one (PLC1, AI2). It is drawn as a block.
+
+    The type has no pins of its own. A part class lists them with the
+    primitives:
+
+    - A digital input is `Input("X1")`, in a `Group` with its common.
+    - A digital output is `Through(common, "Y1")`, in a `Group` with its
+      common. A transistor output adds `Reference(common, other)`, where
+      *other* is the other side of the output's supply. A relay output
+      writes `symmetric=True` and no `Reference`.
+    - An analog or thermocouple input is `Input("CH1+", "CH1-")`.
+    - A CPU takes its own supply through a `Load` named `logic`. A module
+      that takes its power through the CPU's bus writes
+      `logic = Bus("cpu", "logic")`, and its declaration names the CPU with
+      `cpu=`. A CPU takes no `cpu=`.
+
+    `ferrule.hardware.automationdirect` holds example part classes.
+    """
+
+    drawn_as = "block"
+    cpu: Device | None = Host()
+
+
+@dataclass(kw_only=True)
 class Motor(Device):
     """A three-phase motor, with an optional speed switch (MTR1, MTR2).
 
@@ -440,7 +467,10 @@ class Horn(Device):
 
 @dataclass(kw_only=True)
 class RelayModule(Device):
-    """A four-relay interface module, chosen by `part=` (R5-8, an RS4N-DE).
+    """A four-relay interface module, with the pins of an RS4N-DE (R5-8).
+
+    The part class `RS4N_DE` in `ferrule.hardware.automationdirect` names
+    the part.
 
     Coil n lands on terminal 4+n, with its common on terminal n. Channel n is
     a NO contact between 12+n and 8+n. No terminal is marked as the common, so
@@ -485,7 +515,6 @@ class RelayModule(Device):
     # holds 9 to 16. https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
     west = "1 2 3 4 5 6 7 8"
     east = "9 13 10 14 11 15 12 16"
-    part: Literal["RS4N-DE"]  # ty: ignore[incompatible-mutable-override]
 
     moves = {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
     coil = Each()
