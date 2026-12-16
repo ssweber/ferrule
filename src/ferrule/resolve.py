@@ -1389,9 +1389,9 @@ class _Resolver:
         The pins are spare when `.unused()` names one of them, when a device
         type declares one spare, or when one is on the unused side of a
         changeover contact. Mounting and the `Joins` of a fitted device
-        carry this to the other pins, but a host's own `Joins` does not. So
-        a fitted device changes no finding of a host whose `Joins` has no
-        wire. The pins are spare too when a fitted device's
+        carry this to the other pins, even when that device is also a host.
+        The `Joins` of a device that is fitted nowhere does not. So a fitted
+        device changes no finding of a host whose `Joins` has no wire. The pins are spare too when a fitted device's
         pole leads from them past its hosts to a spare pin. So an overload
         whose outputs are unused leaves its host's load side open on
         purpose.

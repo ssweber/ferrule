@@ -633,7 +633,9 @@ TAPS = {
 
 
 @pytest.mark.parametrize("name", list(TAPS))
-def test_following_the_hint_past_a_tap_adds_no_finding(tmp_path: Path, name: str) -> None:
+def test_following_the_hint_past_a_tap_leaves_only_the_hosts_joined_pin(
+    tmp_path: Path, name: str
+) -> None:
     # The finding is on T:T. Its hint makes T:T unused, and the pole makes K:A2 spare. Only
     # K's Joins ties M to A2, so M still needs a wire. The tap's own Joins changes nothing.
     _, built = build_text(tmp_path, TAPS[name], "panel.py")
