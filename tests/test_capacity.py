@@ -61,7 +61,7 @@ def drawing(devices: str, sheet: str) -> str:
         'PE = Rail("PE", earth=True)\n'
         'P, N = Rail("P"), Rail("N")\n'
         "with MAIN:\n"
-        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -691,7 +691,7 @@ L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1", fitted=[OL1], single_phase=True).pin(Return, N).unused("A1")
-    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")
+    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)

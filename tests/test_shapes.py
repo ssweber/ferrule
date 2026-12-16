@@ -66,7 +66,7 @@ DEVICES = {
     "CB4": 'Breaker("CB4", poles=2)',
     "FU1": 'Fuse("FU1")',
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
-    "PWS1": 'PowerSupply("PWS1").pin(Earth, PE)',
+    "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
     **{f"PX{n}": f'Prox3W("PX{n}")' for n in (1, 2)},
 }
@@ -933,7 +933,7 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
 # The wire from PWS1:+ to the output's name and the wire from PWS1:+ to the pin print alike.
 NAMED_LIKE_A_PIN = RAILS + (
     'with Location("Main"):\n'
-    '    PWS1 = PowerSupply("PWS1").pin(Earth, PE)\n'
+    '    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)\n'
     '    R1 = ControlRelay("R1").unused("contact")\n'
     '    R2 = ControlRelay("R2").unused("contact")\n'
     'DC, DC0 = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'

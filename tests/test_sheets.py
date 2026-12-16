@@ -923,7 +923,7 @@ def test_a_pin_on_a_block_is_left_out_of_the_row_of_its_point(tmp_path: Path) ->
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
 L2, L3 = Rail("L2"), Rail("L3")
 with Sheet("S"):
     with power(L1, L2, L3): load(PWS1)
@@ -946,7 +946,7 @@ def test_a_block_that_no_row_names_has_no_sheet(tmp_path: Path) -> None:
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+", "-")
+    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+", "-")
 PE = Rail("PE", earth=True)
 PWS1.pin(Earth, PE)
 with Sheet("S"):
@@ -971,7 +971,7 @@ def test_show_places_a_block_that_only_pin_reaches(tmp_path: Path) -> None:
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "-")
+    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "-")
     R1 = ControlRelay("R1").unused("contact")
 with Sheet("A"):
     with power(L1, ret=N):
@@ -994,7 +994,7 @@ def test_a_block_with_some_pins_unused_and_no_sheet_is_reported(tmp_path: Path) 
     _, built = build_text(
         tmp_path,
         PANEL
-        + """    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+", "-")
+        + """    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+", "-")
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
@@ -1010,7 +1010,7 @@ def test_a_block_that_only_show_names_keeps_its_sheet(tmp_path: Path) -> None:
     _, built = build_text(
         tmp_path,
         PANEL
-        + """    PWS1 = PowerSupply("PWS1")
+        + """    PWS1 = PowerSupply("PWS1", phases=3)
 with Sheet("S", show=[PWS1]):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
@@ -1028,7 +1028,7 @@ def test_a_block_that_nothing_uses_gets_device_unused_only(tmp_path: Path) -> No
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1")
+    PWS1 = PowerSupply("PWS1", phases=3)
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
@@ -1045,7 +1045,7 @@ def test_a_block_that_a_row_names_stays_on_that_sheet(tmp_path: Path) -> None:
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
 L2, L3 = Rail("L2"), Rail("L3")
 with Sheet("A"):
     with power(N):
@@ -1063,7 +1063,7 @@ PWS1.pin(Earth, EARTHY)
 SHOWN = (
     PANEL
     + """\
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
 L2, L3 = Rail("L2"), Rail("L3")
 with Sheet("A"):
     with power(L1, L2, L3): load(PWS1)

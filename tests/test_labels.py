@@ -227,7 +227,7 @@ def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) ->
     devices = (
         'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
         'C1 = PrintedContactor("C1", fitted=[OL1], single_phase=True).pin(Return, N).unused("A1")\n'
-        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")'
+        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
     )
     sheet = 'with power(P, N):\n    with wire(C1, OL1("1,2")): load(T1)'
     path = tmp_path / "panel.py"

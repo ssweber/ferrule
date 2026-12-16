@@ -429,8 +429,8 @@ PINNED = {
     "a supply on the place": plain(
         "with power(PS1.pos):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])\n"
         "with power(PS1.neg): feed(TB1[5])",
-        f"PE = Rail('PE', earth=True)\n{LS1}\n{LS2}\nPS1 = PowerSupply('PS1'){SUPPLY}\n"
-        f"PS2 = PowerSupply('PS2'){SUPPLY}.pin('+', TB1[4]).pin('-', TB1[5])",
+        f"PE = Rail('PE', earth=True)\n{LS1}\n{LS2}\nPS1 = PowerSupply('PS1', phases=3){SUPPLY}\n"
+        f"PS2 = PowerSupply('PS2', phases=3){SUPPLY}.pin('+', TB1[4]).pin('-', TB1[5])",
     ),
     "a fuse on a path": plain(
         "with power(P):\n    with wire(LS1, TB1[5], LS3): feed(TB1[4])\n"

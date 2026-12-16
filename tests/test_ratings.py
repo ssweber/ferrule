@@ -27,6 +27,8 @@ BIG = reprlib.repr(10**400)
 # A whole number too long for Python to turn into text, and how a finding shows it.
 HUGE = "10**5000"
 HUGE_SHOWN = "<int too long to show>"
+# The import of a part class with taps, for the types of a drawing.
+TAPPED = "from ferrule.hardware.automationdirect import PH50MLI"
 
 
 def drawing(devices: str, types: str = "", rails: str = 'P, N = Rail("P"), Rail("N")') -> str:
@@ -62,10 +64,10 @@ def rating_findings(built: BuiltProject) -> list[ferrule.Finding]:
     return [f for f in built.findings if f.code.startswith("rating")]
 
 
-def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
-    """Return the finding of the OptionError that stops recording *devices*."""
+def option_error(tmp_path: Path, devices: str, types: str = "") -> ferrule.Finding:
+    """Return the finding of the OptionError that stops recording *devices* after *types*."""
     path = tmp_path / "panel.py"
-    path.write_text(drawing(devices), encoding="utf-8")
+    path.write_text(drawing(devices, types), encoding="utf-8")
     with pytest.raises(ferrule.OptionError) as caught:
         ferrule.record(path)
     return caught.value.finding
@@ -86,7 +88,12 @@ def option_error(tmp_path: Path, devices: str) -> ferrule.Finding:
         ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
         ('Motor("D1", hp=12)', ("windings",), "size", HP(12)),
         ('Motor("D1", fla=12)', ("windings",), "draw", Amps(12)),
-        ('PowerSupply("D1", volts_out="24vdc", amps=12)', ("pos", "neg"), "rating", Amps(12)),
+        (
+            'PowerSupply("D1", volts_out="24vdc", amps=12, phases=3)',
+            ("pos", "neg"),
+            "rating",
+            Amps(12),
+        ),
         ('Breaker("D1", poles=3, amps=12)', ("poles",), "rating", Amps(12)),
         ('Fuse("D1", amps=12)', ("path",), "rating", Amps(12)),
         (
@@ -204,7 +211,7 @@ def test_milliamps_are_checked_after_they_become_amps(tmp_path: Path) -> None:
         (f'D1 = GasValve("D1", va={HUGE})', "", f"va={HUGE_SHOWN} is too large"),
         (f'D1 = GasValve("D1", volts={HUGE})', "", f"volts={HUGE_SHOWN} is not a voltage"),
         (
-            f'D1 = PowerSupply("D1", volts_out={HUGE})',
+            f'D1 = PowerSupply("D1", volts_out={HUGE}, phases=3)',
             "",
             f"volts_out={HUGE_SHOWN} is not a voltage",
         ),
@@ -219,7 +226,7 @@ def test_a_huge_whole_number_is_a_finding(
 
 
 def test_a_huge_whole_number_on_a_tap_or_a_literal_option_stops_the_run(tmp_path: Path) -> None:
-    tap = option_error(tmp_path, f'T1 = Transformer("T1", primary={HUGE}, secondary="24vac")')
+    tap = option_error(tmp_path, f'T1 = PH50MLI("T1", primary={HUGE}, secondary="24vac")', TAPPED)
     assert tap.message == f"primary={HUGE_SHOWN} is not a voltage"
     poles = option_error(tmp_path, f'CB1 = Breaker("CB1", poles={HUGE})')
     assert poles.message == f"poles={HUGE_SHOWN} is not allowed"
@@ -473,7 +480,7 @@ def test_an_earth_rail_has_no_voltage(tmp_path: Path) -> None:
 
 def test_a_supply_gives_one_voltage_for_each_output_pair(tmp_path: Path) -> None:
     devices = (
-        'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc")\n'
+        'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc", phases=3)\n'
         'T1 = Transformer("T1", primary="480vac", secondary="115vac")'
     )
     _, built = build_any(tmp_path, drawing(devices))
@@ -495,7 +502,9 @@ def test_a_supply_gives_one_voltage_for_each_output_pair(tmp_path: Path) -> None
     ],
 )
 def test_a_wrong_supply_voltage_is_one_finding(tmp_path: Path, given: str, message: str) -> None:
-    _, built = build_any(tmp_path, drawing(f'PWS1 = PowerSupply("PWS1", volts_out={given})'))
+    _, built = build_any(
+        tmp_path, drawing(f'PWS1 = PowerSupply("PWS1", volts_out={given}, phases=3)')
+    )
     (found,) = rating_findings(built)
     assert (found.code, found.message) == ("rating-value", message)
     assert found.hint == 'write "24vac" or "24vdc"'
@@ -503,23 +512,23 @@ def test_a_wrong_supply_voltage_is_one_finding(tmp_path: Path, given: str, messa
 
 
 def test_a_transformer_tap_may_be_written_any_way_a_voltage_reads(tmp_path: Path) -> None:
-    devices = 'T1 = Transformer("T1", primary="480 VAC", secondary=" 24VAC")'
-    _, built = build_any(tmp_path, drawing(devices))
+    devices = 'T1 = PH50MLI("T1", primary="480 VAC", secondary=" 24VAC")'
+    _, built = build_any(tmp_path, drawing(devices, TAPPED))
     assert rating_findings(built) == []
-    assert values(built, "T1") == [
+    assert [v for v in values(built, "T1") if v[1] == "volts"] == [
         (("primary",), "volts", ac(480), 8),
         (("x1", "x2"), "volts", ac(24), 8),
     ]
 
 
-PRIMARY = 'give primary "240vac" or "480vac"'
+PRIMARY = 'give primary "208vac" or "240vac" or "480vac"'
 
 
 @pytest.mark.parametrize(
     ("wrong", "message", "hint"),
     [
-        ('primary="600vac"', "primary='600vac' fits no tap of Transformer", PRIMARY),
-        ('primary="480vdc"', "primary='480vdc' fits no tap of Transformer", PRIMARY),
+        ('primary="600vac"', "primary='600vac' fits no tap of PH50MLI", PRIMARY),
+        ('primary="480vdc"', "primary='480vdc' fits no tap of PH50MLI", PRIMARY),
         ("primary=480", "primary=480 is not a voltage", PRIMARY),
         ('primary="hot"', "primary='hot' is not a voltage", PRIMARY),
         ('secondary="24"', "secondary='24' is not a voltage", 'give secondary "24vac" or "115vac"'),
@@ -531,7 +540,7 @@ def test_a_transformer_voltage_that_no_tap_fits_lists_the_taps(
     right = {"primary": 'primary="480vac"', "secondary": 'secondary="24vac"'}
     right[wrong.split("=")[0]] = wrong
     taps = ", ".join(right.values())
-    finding = option_error(tmp_path, f'T1 = Transformer("T1", {taps})')
+    finding = option_error(tmp_path, f'T1 = PH50MLI("T1", {taps})', TAPPED)
     assert (finding.code, finding.where.line) == ("option-value", 8)
     assert (finding.message, finding.hint) == (message, hint)
     assert caret_text(finding) == wrong
@@ -539,10 +548,10 @@ def test_a_transformer_voltage_that_no_tap_fits_lists_the_taps(
 
 def test_the_record_keeps_only_the_parsed_voltage_of_an_option(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    text = drawing('PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")')
+    text = drawing('PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)')
     path.write_text(text, encoding="utf-8")
     (rec,) = ferrule.record(path).devices
-    assert rec.options == {}
+    assert rec.options == {"phases": 3}
     assert [v.keyword for v in rec.values] == ["volts_in", "volts_out"]
 
 

@@ -155,9 +155,9 @@ def test_three_lines_land_on_the_poles_in_order(tmp_path: Path) -> None:
         "CB1:6",
     ]
     assert [e[0] for pin in load for e in ends(built, f"C1:{pin}")] == [
-        "MTR1:U",
-        "MTR1:V",
-        "MTR1:W",
+        "MTR1:T1",
+        "MTR1:T2",
+        "MTR1:T3",
     ]
 
 
@@ -469,9 +469,9 @@ def test_a_mounted_overload_follows_a_fed_contactor(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, MOUNTED, "panel.py")
     assert [f.code for f in built.errors] == []
     assert [e[0] for pin in ("2T1", "4T2", "6T3") for e in ends(built, f"OL1:{pin}")] == [
-        "MTR1:U",
-        "MTR1:V",
-        "MTR1:W",
+        "MTR1:T1",
+        "MTR1:T2",
+        "MTR1:T3",
     ]
     assert [w for w in built.wires if "C1:2T1" in (str(w.start), str(w.end))] == []
 
@@ -508,7 +508,7 @@ def refused(tmp_path: Path, row: str) -> tuple[Path, ferrule.RecordedProject]:
         'TS1 = TempSwitch("TS1")\n'
         'R1 = ControlRelay("R1")\n'
         'C1 = Contactor("C1")\n'
-        'PWS1 = PowerSupply("PWS1")\n'
+        'PWS1 = PowerSupply("PWS1", phases=3)\n'
         'PLC1 = C0_10DD2E_D("PLC1")',
         row if row.startswith("with ") else f"with power(P): {row}",
     ).replace("with MAIN:", "from ferrule.hardware.automationdirect import *\nwith MAIN:", 1)
@@ -542,7 +542,7 @@ def test_feed_belongs_in_a_row(tmp_path: Path, text: str, code: str, line: int) 
 @pytest.mark.parametrize("source", ['PWS1.pos("24vdc")', "PWS1.pos"])
 def test_a_supply_output_feeds_a_part(tmp_path: Path, source: str) -> None:
     text = panel(
-        f'PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "-").pin(Earth, PE)\n{FU1}\n{R1}',
+        f'PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "-").pin(Earth, PE)\n{FU1}\n{R1}',
         f"with power({source}): feed(FU1)\nwith power(FU1): load(R1)",
     )
     _, built = build_text(tmp_path, three_lines(text), "panel.py")
@@ -569,7 +569,7 @@ SINGLE_PHASE = three_lines(
     panel(
         'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
         'C1 = Contactor("C1", fitted=[OL1], single_phase=True).unused("A1", "A2")\n'
-        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")',
+        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")',
         "with power(L1, L2): feed(C1.poles)\nwith power(C1.poles):\n    with wire(OL1): load(T1)",
     )
 )
@@ -1155,7 +1155,7 @@ def starter(sheet: str, option: str = "", lines: str = "L1, L2, L3") -> str:
 
 
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
-XFMR = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")'
+XFMR = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
 STRAY = "with power(L1, L2, L3): load(MTR1)"
 STRAY2 = "with power(L1, L2): load(T1)"
 C1_HINT = (

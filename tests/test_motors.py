@@ -226,7 +226,7 @@ def test_a_motor_that_states_no_voltage_reads_the_voltage_across_it(tmp_path: Pa
 
 
 def test_a_motor_whose_voltage_the_build_cant_tell_has_no_phases(tmp_path: Path) -> None:
-    devices = 'MTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE).unused("U", "V", "W")'
+    devices = 'MTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE).unused("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
     assert found_motor.phases is None
     assert found_motor.flc == Unusable(
@@ -235,7 +235,7 @@ def test_a_motor_whose_voltage_the_build_cant_tell_has_no_phases(tmp_path: Path)
 
 
 def test_a_motor_with_no_voltage_anywhere_gets_the_reason(tmp_path: Path) -> None:
-    devices = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE).unused("U", "V", "W")'
+    devices = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE).unused("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
     assert (found_motor.volts, found_motor.phases) == (None, None)
     assert found_motor.flc == Unusable(

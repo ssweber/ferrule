@@ -509,7 +509,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   - The recorder reads a rail's voltage into two `Voltage`s: the voltage between lines and the voltage to neutral. `"480y/277vac"` and `"480vac"` therefore have the same voltage between lines.
   - A supply says what it puts out with its own options. The type's `takes` names the parts that each option describes: `"volts_out": ("volts", "pos", "neg")` on `PowerSupply`. A pair of parts means the voltage is between them. `takes` accepts only an option that the type declares as `str`.
   - The voltage in `HP(5, volts="480vac")` reads the same way.
-  - A transformer's `primary=` and `secondary=` read the same way too, so `primary="480 VAC"` is fine. A voltage that no tap fits, such as `"600vac"`, is the error `option-value`. So is a value that is not a voltage, such as `primary=480`, and its message says so. Both hints list the taps: `give primary "240vac" or "480vac"`. A shop's own type picks its taps the same way, with `self.option_tap()` in `define()`.
+  - A transformer's `primary=` and `secondary=` read the same way too, so `primary="480 VAC"` is fine. The generic `Transformer` has no taps. Its primary is H1-H2 and its secondary X1-X2, whatever the voltages (#215). A part class lists its taps in `primaries` and `secondaries`, each a map from a voltage to a `Tap`: `PH50MLI` lists `primaries = {208: Tap("2", "H1"), 240: Tap("240v-7", "H1"), 480: Tap("480v-3", "H1")}`. On a part class with taps, a voltage that no tap fits, such as `"600vac"`, is the error `option-value`. So is a value that is not a voltage, such as `primary=480`, and its message says so. Both hints list the taps: `give primary "208vac" or "240vac" or "480vac"`. A tap may link pins inside the transformer, as a dual-voltage primary does: `Tap("H1", "H4", links=[("H2", "H3")])`. A link is a `Joins`, so it has no wire and no number, and a pin that only a link names is spare. A shop's own type picks its taps the same way, or with `self.option_tap()` in `define()`.
   - The build lists each rail in `BuiltProject.rails`, and each other voltage in `BuiltDevice.values`. It works out the voltage at each point from them (§7).
 - **Tolerance.** A part's `volts=` is the voltage on its nameplate. Most parts also run a little below or above it. `tolerance=` says how far (#118):
 
@@ -529,6 +529,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   - Each number must be from 0 to 1. Anything else is the error `rating-value`: a negative number, a number over 1, text, a list, or a tuple that does not hold two numbers.
   - A part with no tolerance is exact.
   - A type takes its tolerance from a data file with `tolerance_of()` (§7). `tolerance_of("motor")` names the row. The type holds no number. The build looks the number up in the data files. A drawing may write `tolerance=tolerance_of("contactor-coil")` too. In `ferrule.hardware.generic`, the windings of `Motor` take ±10 %, and the coil of `Contactor` takes -15 % / +10 %. The other generic types have no tolerance, because no source for one has been found yet.
+  - The `contactor-coil` row is one maker's figure, for one series of contactors. The generic `Contactor` uses it as the default for every contactor until Sam enters a standard's figure from its text (#215). A part class restates its coil with the figure from its own sheet: `coil = Load("A1", Return("A2"), symbol="coil", default=True, tolerance=(0.20, 0.10))`.
   - When a tolerances table has a problem, no part gets a tolerance from a data file (§7, Data files).
   - A kind that no tolerances table lists, such as `tolerance_of("lamp")`, is the error `rating-value` at the line that names it. So is a number that does not read, such as `tolerance=1.5`. The build can't tell how far such a part may run from its voltage. So the `volts-mismatch` check gives it the widest tolerance that reads, `(1, 1)`, and reports it only when it fails even then, such as a 24 VDC motor on 480 VAC. That finding names no tolerance. The tolerances table must list each kind that ferrule names. So only a kind that your own type or drawing names can be unlisted.
   - The build lists each tolerance in `BuiltDevice.values`, with the kind "tolerance".
@@ -606,7 +607,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
 - **Contacts.** The plain name is the NO side, `~` the NC side (decisions #36). A form C (changeover) contact is two Through parts sharing the common pin: `PDS1` is C–NO, `~PDS1` is C–NC, and both rows land on the same point at C. Two-position selectors work the same way. With three or more positions, a row picks the contact by its label (decisions #170, form not decided).
 - **Unused on purpose.** `.unused(...)` declares pins that are deliberately left unconnected. It takes pin names (`"WH", "BU"` for cable cores), parts (`"ch[2]"` for a spare relay channel), or nothing for the whole device (a module that is fitted but not used). It clears the unconnected-pin error and counts the pins as spares. An unused device stays on the BOM: it is physically there. Earth pins refuse it. On a strip, `.unused()` takes the markings of terminals instead (§2, Terminal strips).
 - **Spare contacts.** When a row uses one side of a contact set, the other side is a spare without saying so: OL1's NO 97–98 when its NC 95–96 is wired. A contact set no row uses still needs `.unused()`.
-- **Spare taps.** A terminal that the device's configuration doesn't use is a spare without saying so, such as the 240 V and 115 V taps of a transformer declared with `primary="480vac", secondary="24vac"`.
+- **Spare taps.** A terminal that the device's configuration doesn't use is a spare without saying so, such as the 240 V and 115 V taps of a `PH50MLI` declared with `primary="480vac", secondary="24vac"`.
 - **Wire numbers** go inline when they matter to the reader, as a call on the device the wire leaves: `C1("L6,L7,L8")`, `R1.ch[1]("13")`. Otherwise the build derives them, continuing after the highest inline number in source order, and records them in the lock. The format is a project setting: plain sequential (Tumbler: 1, 2, 3) or sheet-line with a letter for a second point on the same line (the washer: 20-1, 17-1A).
 - **A number belongs to the circuit point, not a wire.** New wires on a locked point inherit its number; a new point gets the next free one. A point on a rail is named by the rail; a number written on it is a warning.
 
@@ -820,7 +821,7 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 
 #### Standard markings and stand-ins
 
-The generic switches and relays use standard markings (#213), and so do the breaker and the fuse (#214). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2. A breaker numbers its poles 1-2, 3-4 and 5-6, and a fuse is 1-2. An overload and a contactor keep the marks of a starter's main poles, 1L1-2T1, 3L2-4T2 and 5L3-6T3.
+The generic switches and relays use standard markings (#213), and so do the breaker and the fuse (#214), the motor, the supply and the transformer (#215). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2. A breaker numbers its poles 1-2, 3-4 and 5-6, and a fuse is 1-2. An overload and a contactor keep the marks of a starter's main poles, 1L1-2T1, 3L2-4T2 and 5L3-6T3. A motor's leads are T1, T2 and T3, as NEMA MG 1 marks them and US makers print them.
 
 | Type | Labels |
 | --- | --- |
@@ -831,8 +832,13 @@ The generic switches and relays use standard markings (#213), and so do the brea
 | `TempSwitch` | NC contact 11-12 |
 | `Thermocouple` | + and -, by polarity |
 | `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
+| `Motor` | leads T1, T2 and T3, earth GND |
+| `PowerSupply` | input L and N, or L1, L2 and L3 with `phases=3`; output + and -; earth PE |
+| `Transformer` | primary H1-H2, secondary X1-X2 |
 
-Sam chose the labels of `Breaker` and `Fuse`. The labels of `Thermocouple` and `HMI` follow common maker practice. No source in the repo confirms the labels of these four types yet, so they are marked unconfirmed. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order. Motors, supplies and transformers keep their labels until the step that gives them standard markings.
+Sam chose the labels of `Breaker` and `Fuse`. The labels of `Thermocouple` and `HMI`, the single-phase input of `PowerSupply` and the windings of `Transformer` follow common maker practice. No source in the repo confirms them yet, so they are marked unconfirmed. So is the motor's GND, and the supply's PE. AutomationDirect's IronHorse motor manual marks the leads T1 to T9 (page 2-13), and the Tumbler PDF prints L1, L2 and L3 on its three-phase supply. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order.
+
+`phases` on `PowerSupply` is a plain option, `1` or `3`, and it builds no part of that name. A part class narrows it to what the part takes: `PSR_24_120_3` writes `phases: Literal[3] = 3` under `@dataclass(kw_only=True)`, and `phases=1` on its declaration is the error `option-value`. ty reports the narrowed field as an unsafe override, so the line carries `# ty: ignore[incompatible-mutable-override]`. A motor that prints U, V and W, as IEC 60034-8 marks them, is a subclass with `labels = {"T1": "U", "T2": "V", "T3": "W", "GND": "PE"}`.
 
 When a drawing's parts print other labels, and you don't know the part, declare a stand-in (#214). A stand-in is a subclass of the generic type. Its `labels` maps each pin that the part prints another label for, by the pin's name in the type, to the printed label. Tumbler's limit switches print 1-2:
 
@@ -1071,10 +1077,10 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
   - The profile round for compose.
   - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` reads an id from text at a colon. A colon in a rail name, a supply output's name, a tag, a pin name, or the marking of a terminal or a core is a `name-colon` warning, and the build keeps the name as written.
   - Standard markings on the relay, the limit switch, the temperature switch, the HMI, the thermocouple, the breaker and the fuse (#213, #214). Breaker poles are 1-2, 3-4 and 5-6, and a fuse is 1-2. An overload and a contactor keep 1L1 to 6T3. Tumbler's printed labels are in stand-in classes, and each stand-in maps the pins of its type to them in `labels`.
+  - Standard markings on the motor, the supply and the transformer (#215). A motor's leads are T1, T2 and T3. A supply's input is L and N, or L1, L2 and L3 with `phases=3`. The generic transformer is H1-H2 and X1-X2, and a part class lists its taps. The contactor's coil keeps the tolerance of one maker's row as its default.
 - **Settle the model first.**
   - **The rest of the parts migration.**
     - A broken data file becomes a finding.
-    - The motor, the supply and the transformer use standard markings too, as the switches, relays, breakers and fuses do (#213, #214).
     - A plug-in relay is two devices, a relay fitted to a base with `fitted=`. Each has its own BOM line. The wire lands on the base's screw, and the drawing prints the base's label. A card such as the RS4N-DE is a base with four relay positions. Slim relays sit on slim bases, and a jumper comb bridges the bases.
     - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable.
 - **Then fan out.**

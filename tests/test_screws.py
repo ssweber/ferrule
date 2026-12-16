@@ -254,10 +254,10 @@ CASES: dict[str, Case] = {
     "supply output": (
         f'T1 = Transformer("T1", primary="480vac", secondary="24vac")\n{R1}\n{R2}',
         "with power(P, N1): load(T1)\n"
-        'with power(T1["X1-1"], ret=T1["24v-3"]): load(R1)\n'
+        'with power(T1["X1"], ret=T1["X2"]): load(R1)\n'
         'with power(R1["A1"], ret=R1["A2"]): load(R2)',
-        {'T1["X1-1"]': "T1.x1", 'T1["24v-3"]': "T1.x2", 'R1["A1"]': "T1.x1", 'R1["A2"]': "T1.x2"},
-        {("T1:X1-1", "R1:A1"), ("R1:A1", "R2:A1"), ("T1:24v-3", "R1:A2"), ("R1:A2", "R2:A2")},
+        {'T1["X1"]': "T1.x1", 'T1["X2"]': "T1.x2", 'R1["A1"]': "T1.x1", 'R1["A2"]': "T1.x2"},
+        {("T1:X1", "R1:A1"), ("R1:A1", "R2:A1"), ("T1:X2", "R1:A2"), ("R1:A2", "R2:A2")},
     ),
     # ── loops ───────────────────────────────────────────────────────────
     "a loop of returns through a bank": (
@@ -532,7 +532,7 @@ CASES: dict[str, Case] = {
         f"with power(C1[{LOAD_SIDES}]): feed(C2.poles)\n"
         f"with power(C2[{LOAD_SIDES}]): load(MTR1)",
         {f"C1[{LOAD_SIDES}]": "C1.poles", f"C2[{LOAD_SIDES}]": "C2.poles"},
-        {("C1:2T1", "C2:1L1"), ("C1:4T2", "C2:3L2"), ("C1:6T3", "C2:5L3"), ("C2:2T1", "MTR1:U")},
+        {("C1:2T1", "C2:1L1"), ("C1:4T2", "C2:3L2"), ("C1:6T3", "C2:5L3"), ("C2:2T1", "MTR1:T1")},
     ),
     "the second load screw of a fuse": (
         f"{JOINED_FUSE}\n{R1}",
@@ -551,7 +551,7 @@ CASES: dict[str, Case] = {
         MOUNTED,
         'with power(X1, X2, X3): feed(C1.poles)\nwith power(B1["a", "b", "c"]): load(MTR1)',
         {'B1["a", "b", "c"]': "C1.poles"},
-        {("B1:a", "MTR1:U"), ("B1:b", "MTR1:V"), ("B1:c", "MTR1:W")},
+        {("B1:a", "MTR1:T1"), ("B1:b", "MTR1:T2"), ("B1:c", "MTR1:T3")},
     ),
     "the second screw of both sides of a changeover contact": (
         "class FormC(Device):\n"
@@ -566,7 +566,7 @@ CASES: dict[str, Case] = {
         {("K1:12b", "R1:A1"), ("K1:14b", "R2:A1")},
     ),
     "0 V bonded to the earth screw of its supply": (
-        f'PE = Rail("PE", earth=True)\nPS1 = PowerSupply("PS1").pin(Earth, PE)\n{R1}\n'
+        f'PE = Rail("PE", earth=True)\nPS1 = PowerSupply("PS1", phases=3).pin(Earth, PE)\n{R1}\n'
         'PS1.pin("-", PS1["PE"])',
         "with power(P, N1, N2): load(PS1)\nwith power(PS1.pos, ret=PS1.neg): load(R1)",
         {'PS1["PE"]': "PE"},

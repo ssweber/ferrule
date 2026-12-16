@@ -982,7 +982,7 @@ def _named_instead(found: Grid, pin: str) -> Grid:
 @pytest.mark.parametrize(
     ("name", "pin"),
     [
-        ("supply output", "T1:X1-1"),
+        ("supply output", "T1:X1"),
         ("rows from both minus screws of a supply", "PS1:+"),
     ],
 )
