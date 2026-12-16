@@ -296,6 +296,8 @@ def write(cells: list[Cell], out: Path) -> None:
 
 def page(cells: list[Cell]) -> str:
     """Return one SVG with every cell, a row for each entry of the set under its names."""
+    from ferrule.svg import FONT
+
     ET.register_namespace("", SVG_NS)
     unit = 7.2
     w, h = CELL_W * unit, (CELL_H + HEADING) * unit
@@ -308,7 +310,7 @@ def page(cells: list[Cell]) -> str:
             "width": f"{width / 72:.2f}in",
             "height": f"{height / 72:.2f}in",
             "viewBox": f"0 0 {width:.2f} {height:.2f}",
-            "font-family": "Helvetica, Arial, sans-serif",
+            "font-family": FONT,
         },
     )
     ET.SubElement(root, f"{{{SVG_NS}}}rect", {"width": "100%", "height": "100%", "fill": "white"})

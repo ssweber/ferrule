@@ -170,6 +170,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - Drawing styles are settings applied at emission (#159). [style]
 - Styles follow existing conventions, never new ones (#171). [process]
 - A build with no style preset draws `us` (#180). [engine]
+- Text is Helvetica. The PDF package uses the standard Helvetica of PDF and embeds no font. The SVG names Helvetica, its copies, then fonts with Arial's widths (#212). [engine]
 - `ferrule init` is to ask a few questions, preview each style in the terminal and write the preset into pyproject.toml or ferrule.toml. A build with no preset is to say that it drew `us` (#173, not built). [engine]
 - Each style preset has its own grid unit, and density changes only the gaps (#171). The unit and the gap counts are one record (#176). #176 also placed every line a whole number of units below the top rail and right of the left rail. That rule held for the layout, and the layout is deleted. The figure of a device drawn as a block is on the same grid, and its sizes are counts of the same record (#178). Only the ANSI unit and the normal density are built. [engine]
 - Where two lines of a row cross, the level line hops over the upright one in a cell of its own (#185). So a rail never hops. On a figure, a jumper hops over each stub that it crosses (#176). [engine]
