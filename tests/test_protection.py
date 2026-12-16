@@ -543,7 +543,7 @@ def test_a_gauge_on_no_pin_is_stale(tmp_path: Path, key: str, message: str) -> N
         (
             '"SV1" = "16 AWG"',
             "not a pin",
-            'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"',
+            'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"',
         ),
     ],
 )

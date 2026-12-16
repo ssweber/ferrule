@@ -153,13 +153,13 @@ GOOD = {
 }
 
 
-# An Or brings three wires to M1:2 in these drawings. Two of the wires come
+# An Or brings three wires to M1:14 in these drawings. Two of the wires come
 # from terminals, so the build can't chain them (decisions #112).
 FULL_SCREWS = {
     "or, nested": ["M1:14"],
     "or, nested in an And": ["M1:14"],
 }
-# Three branches of an Or leave LS1:2 in these drawings, so the build chains them.
+# Three branches of an Or leave LS1:14 in these drawings, so the build chains them.
 CHAINED = {
     "or, nested": ["LS1:14 is chained to START:13, LS2:13, M1:13."],
     "or, three ends": ["LS1:14 is chained to START:13, M1:13, LS2:13."],

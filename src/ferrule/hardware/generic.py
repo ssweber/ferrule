@@ -4,7 +4,7 @@ A type lives here when many makers build the device that it describes.
 `RelayModule` has the pins of the RS4N-DE. Its part class `RS4N_DE` is in
 `automationdirect`.
 
-The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` carry the
+The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` use the
 standard markings of EN 50005 (decisions #213). The first digit is the
 contact's position on the device, counted from 1. The second digit is its
 function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
@@ -451,11 +451,15 @@ class GasValve(Device):
 
 @dataclass(kw_only=True)
 class Thermocouple(Device):
-    """A thermocouple, with its two legs named + and - by their polarity."""
+    """A thermocouple, with its two legs named + and - by their polarity.
+
+    The labels follow common maker practice, which no source in the repo
+    confirms yet, so they are unconfirmed (decisions #213).
+    """
 
     type: str | None = None
 
-    junction = Source("+", "-", symbol="thermocouple")
+    junction = Source("+", "-", symbol="thermocouple", confirmed=False)
 
 
 @dataclass(kw_only=True)

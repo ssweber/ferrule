@@ -31,8 +31,8 @@ class TumblerHMI(HMI):                      # HMI1, sheet 7
     power = Load("1", Return("2"), symbol="hmi", default=True)
     earth = Earth("3")
 
-class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4, and
-    junction = Source("1", "2", symbol="thermocouple")   # its wires land on 1 and 2.
+class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
+    junction = Source("1", "2", symbol="thermocouple")
 
 Project("Tumbler", numbering="sequential")
 

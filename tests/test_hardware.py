@@ -159,6 +159,24 @@ def test_a_generic_switch_or_relay_carries_the_standard_markings(
     assert labels(generics[tag]) == STANDARD[tag]
 
 
+def test_only_the_labels_of_a_standard_are_confirmed(tmp_path: Path) -> None:
+    # HMI and Thermocouple follow maker practice that no source in the repo confirms.
+    path = tmp_path / "panel.py"
+    path.write_text(GENERICS, encoding="utf-8")
+    project = ferrule.record(path)
+    unconfirmed = {
+        tag: sorted(n for n, p in project.device(tag).pins.items() if not p.confirmed)
+        for tag in STANDARD
+    }
+    assert unconfirmed == {
+        "R1": [],
+        "LS1": [],
+        "TS1": [],
+        "TH1": ["+", "-"],
+        "HMI1": ["+", "-", "ETH", "FG"],
+    }
+
+
 @pytest.fixture(scope="module")
 def tumbler() -> dict[str, BuiltDevice]:
     built = ferrule.build(ferrule.record(TUMBLER), lock=Path("no-such-folder") / "ferrule.lock")

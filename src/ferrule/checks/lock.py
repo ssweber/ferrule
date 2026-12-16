@@ -47,8 +47,8 @@ def lock_layout(model: Model) -> list[Finding]:
 
 
 _EXAMPLE = {
-    "numbers": '"LS1:2" = "27"',
-    "terminals": '"TB4 LS1:2" = "1"',
+    "numbers": '"LS1:14" = "27"',
+    "terminals": '"TB4 LS1:14" = "1"',
     "chains": '"SS1:2" = ["R1:A1", "R2:A1"]',
 }
 

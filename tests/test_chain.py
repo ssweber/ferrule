@@ -459,7 +459,7 @@ def test_a_locked_chain_from_a_named_wire_is_followed(tmp_path: Path) -> None:
 
 R5 = RELAY.format(n=5)
 SS2 = 'SS2 = LimitSwitch("SS2")'
-# Two full screws: SS1:2 feeds R1, R2 and R3, and SS2:2 feeds R3, R4 and R5.
+# Two full screws: SS1:14 feeds R1, R2 and R3, and SS2:14 feeds R3, R4 and R5.
 SHARED = panel(
     f"{SS1}\n{SS2}\n{R1}\n{R2}\n{R3}\n{R4}\n{R5}",
     "with power(P):\n    with wire(SS1):\n        load(R1)\n        load(R2)\n        load(R3)\n"

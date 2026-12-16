@@ -818,7 +818,7 @@ The shipped types have no special powers. A module in `ferrule.hardware` imports
 
 #### Standard markings and stand-ins
 
-The generic types use standard markings (#213). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2.
+The generic switches and relays use standard markings (#213). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2.
 
 | Type | Labels |
 | --- | --- |
@@ -828,7 +828,7 @@ The generic types use standard markings (#213). EN 50005 numbers a contact by it
 | `Thermocouple` | + and -, by polarity |
 | `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
 
-No standard marks an HMI's terminals, so its labels are unconfirmed. `ControlRelay` has one NO contact until the `contacts=` word of batch 0 is built. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
+The labels of `Thermocouple` and `HMI` follow common maker practice, which no source in the repo confirms yet, so they are unconfirmed. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
 
 When a drawing's parts print other labels, and you don't know the part, declare a stand-in. A stand-in is a subclass of the generic type that restates the type's parts with the printed labels and changes nothing else. Tumbler's limit switches print 1-2:
 
@@ -1666,8 +1666,8 @@ You give the file to the build with `ferrule build tumbler.py --nicknames tumble
 "TS2:2" = "27"
 
 [terminals]
-"TB4 LS1:2 PLC1:X1" = "1"
-"TB2:P LS1:1" = "3"
+"TB4 LS1:14 PLC1:X1" = "1"
+"TB2:P LS1:13" = "3"
 
 [chains]
 "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
@@ -1720,7 +1720,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - Which wire should a terminal's number follow when a row changes? The build does not choose. Two rows that swap their switches both get new terminals, with two warnings.
   - In what order should the build pick? It picks left to right, in source order, and it fills a bank's terminal before it uses the next one.
   - Should the terminal of a deleted row stay taken? It stays taken, with a warning, until you delete the entry.
-  - Is the form of the lock's entries right? `"TB4 LS1:2 PLC1:X1" = "1"`, and `"TB2:P LS1:1" = "3"` for a bank.
+  - Is the form of the lock's entries right? `"TB4 LS1:14 PLC1:X1" = "1"`, and `"TB2:P LS1:13" = "3"` for a bank.
   - Should a bare `feed(TB4)` be allowed? It is an error.
   - Two rows from one bank through the same two bare strips must name their terminals. Should the build pick them instead?
   - What should happen to the bank's end of a wire when a redline moves the strip's terminal? Its entry is stale, because the entry names the strip's number.

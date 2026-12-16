@@ -571,8 +571,8 @@ ONE_OR = {
 }
 
 
-# In the nested Or, three branches start at STOP:2. The build chains the wire to LS1:1 from
-# START:1, so STOP:2 has two wires (decisions #112).
+# In the nested Or, three branches start at STOP:12. The build chains the wire to LS1:13 from
+# START:13, so STOP:12 has two wires (decisions #112).
 CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:13."]}
 
 
