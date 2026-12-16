@@ -393,18 +393,22 @@ def _refer(
                 raise AssertionError(f"{name} prints {len(lines)} references in room for {count}")
         pages.append((number, reworded(put, new)))
 
-    def referred(figure: FigurePlace) -> FigurePlace:
-        """Return *figure* with the text of each zone and of its note."""
+    def row_of(label: str, key: tuple[str, str]) -> str:
+        """Return the zone of the row that the terminal of *key* on page *label* names.
+
+        That is the first row on the page that draws the pin, or else the
+        first row in the order of the package (decisions #206).
+        """
+        places = rows.get(key)
+        if not places:
+            return xref.NOT_DRAWN
+        own = next((spot for spot in places if spot.sheet == label), places[0])
+        return xref.cite(own, style, seen)
+
+    def referred(label: str, figure: FigurePlace) -> FigurePlace:
+        """Return *figure*, on page *label*, with the text of each zone and of its note."""
         terminals = tuple(
-            replace(
-                t,
-                zone=replace(
-                    t.zone,
-                    text=xref.cite(places[0], style, seen)
-                    if (places := rows.get((figure.device, t.pin)))
-                    else xref.NOT_DRAWN,
-                ),
-            )
+            replace(t, zone=replace(t.zone, text=row_of(label, (figure.device, t.pin))))
             if t.zone is not None
             else t
             for t in figure.terminals
@@ -415,7 +419,9 @@ def _refer(
             note = replace(note, text=figures.note_text(runs))
         return replace(figure, terminals=terminals, note=note)
 
-    shown = {label: tuple(referred(figure) for figure in found) for label, found in drawn.items()}
+    shown = {
+        label: tuple(referred(label, figure) for figure in found) for label, found in drawn.items()
+    }
     # A reference can name a place on a page before or after its own, so the lines of
     # each page are known only when every page has its references.
     lines: dict[str, set[int]] = {}

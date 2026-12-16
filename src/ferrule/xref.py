@@ -25,9 +25,11 @@ reference names the line instead. These are the references:
   draws one of the part's pins, in the order of the pages (`XRef.figure`,
   decisions #158, #206). A part that prints one of the lines above prints
   no such line.
-- At each terminal of a figure, the zone of the first place where a row
-  draws the pin. After the name of a rail on a supply output of a block,
-  the zone of the output's terminal on each figure that draws it.
+- At each terminal of a figure, the zone of the first row on the
+  figure's own page that draws the pin, or else of the first row in the
+  package that draws it (decisions #206). After the name of a rail on a
+  supply output of a block, the zone of the output's terminal on each
+  figure that draws it.
 
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A

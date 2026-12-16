@@ -239,14 +239,17 @@ def _missing_references(built: BuiltProject, pages: Package) -> list[str]:
     return found
 
 
-def _first_rows(built: BuiltProject, pages: Package, style: Style) -> dict[tuple[str, str], str]:
-    """Return the reference to the first place where a row draws each pin of a block.
+def _first_rows(
+    built: BuiltProject, pages: Package, style: Style
+) -> dict[tuple[str, str], dict[str, str]]:
+    """Return the reference to the first place on each page where a row draws each pin of a block.
 
-    The places run in the order of the pages, and on a page from the top
-    track down and then from left to right.
+    Each pin maps the label of each page whose rows draw it to the first
+    place there, with the pages in the order of the package. On a page,
+    the places run from the top track down and then from left to right.
     """
     ids = figures.pin_ids(built)
-    first: dict[tuple[str, str], str] = {}
+    first: dict[tuple[str, str], dict[str, str]] = {}
     for page in pages.pages:
         put = page.placed
         glyphs = sorted(
@@ -260,7 +263,8 @@ def _first_rows(built: BuiltProject, pages: Package, style: Style) -> dict[tuple
                 spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
                 for port in put.grid.cells[track, column].ports:
                     if port.pin in ids:
-                        first.setdefault(ids[port.pin], xref.cite(spot, style))
+                        on = first.setdefault(ids[port.pin], {})
+                        on.setdefault(page.label, xref.cite(spot, style))
     return first
 
 
@@ -306,7 +310,8 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     """Return what is wrong with the figures of *pages* and with the references to them.
 
     - Each terminal whose pin a row draws prints the reference to the
-      first place where a row draws the pin. A terminal whose pin no row
+      first place on the figure's own page where a row draws the pin, or
+      else to the first place in the package (decisions #206). A terminal whose pin no row
       draws prints no zone, or "(not drawn)" when a row that the cut sets
       aside names the pin. The second line runs beside a terminal when a
       row of its own page draws the pin (decisions #158).
@@ -371,8 +376,12 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                         )
                 elif zone is None:
                     found.append(f"{terminal.pin} of {what} prints no zone, and a row draws it")
-                elif zone.text != first[key]:
-                    found.append(f"{terminal.pin} of {what} reads {zone.text}, not {first[key]}")
+                else:
+                    # A row on the figure's own page first, else the first row of the package.
+                    places = first[key]
+                    want = places.get(page.label, next(iter(places.values())))
+                    if zone.text != want:
+                        found.append(f"{terminal.pin} of {what} reads {zone.text}, not {want}")
             places = [
                 (figure.box.x, figure.box.y),
                 (figure.box.x + figure.box.w, figure.box.y + figure.box.h),

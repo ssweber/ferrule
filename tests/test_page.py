@@ -130,8 +130,9 @@ def test_each_box_of_a_block_device_names_its_figure(
 def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
+    """A zone names the first row of its pin on the figure's own page, else the first in the package (#206)."""
     ids = figures.pin_ids(tumbler)
-    rows: dict[tuple[str, str], list[str]] = {}
+    rows: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for page in tumbler_pages.pages:
         put = page.placed
         for index, glyph in sorted(
@@ -144,7 +145,7 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
                 spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
                 for port in put.grid.cells[track, column].ports:
                     if port.pin in ids:
-                        rows.setdefault(ids[port.pin], []).append(xref.cite(spot))
+                        rows.setdefault(ids[port.pin], []).append((page.label, xref.cite(spot)))
     zones = 0
     for page in tumbler_pages.pages:
         for figure in page.figures:
@@ -152,8 +153,10 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
                 if terminal.zone is None:
                     continue
                 zones += 1
-                found = rows.get((figure.device, terminal.pin))
-                assert terminal.zone.text == (found[0] if found else xref.NOT_DRAWN)
+                found = rows.get((figure.device, terminal.pin), [])
+                own = [cited for label, cited in found if label == page.label]
+                want = (own or [cited for _, cited in found] or [xref.NOT_DRAWN])[0]
+                assert terminal.zone.text == want
     assert zones > 20
 
 

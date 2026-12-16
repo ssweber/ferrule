@@ -84,9 +84,10 @@ class TerminalPlace:
     of the pin's point, or None for a pin on no point, which has no stub.
     `earth` is True when the stub ends at an earth mark. `here` is True
     when a row of the figure's own page draws the pin. `zone` is the place
-    of the reference to the first place where a row draws the pin, or None
-    for a pin that no row names. Its text is empty until
-    `ferrule.grid.page` fills it in.
+    of the reference to a row that draws the pin, or None for a pin that
+    no row names. That row is the first on the figure's own page that
+    draws the pin, or else the first in the package (decisions #206). Its
+    text is empty until `ferrule.grid.page` fills it in.
     """
 
     pin: str

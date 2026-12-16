@@ -657,6 +657,14 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     assert [text for _, text in box_references(found.page("3"), "K1")] == [both]
     # The cut made room for both references, so no text stands on another.
     assert found.findings == ()
+    # Rows on both sheets draw V, so the zone at V on each figure names a row on its own page.
+    # Only sheet 2 draws A, so the zone at A on sheet 3 names that row (decisions #206).
+    for place, label in ((one, "2"), (two, "3")):
+        zone = terminal_of(place, "V").zone
+        assert zone is not None and zone.text.startswith(f"({label}-"), zone
+    a_two, a_three = terminal_of(one, "A").zone, terminal_of(two, "A").zone
+    assert a_two is not None and a_three is not None
+    assert a_three.text == a_two.text and a_two.text.startswith("(2-")
 
 
 def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path) -> None:
