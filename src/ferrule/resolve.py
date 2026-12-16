@@ -1370,46 +1370,120 @@ class _Resolver:
     def _mounted_alone(
         self, standing: list[Connection], unused: Container[int]
     ) -> tuple[set[int], set[int]]:
-        """Return two sets of pins that mounting joins and no wire reaches.
+        """Return two sets of pins that mounting joins and that reach no circuit.
 
         The first set holds the host pins that need a wire. The second holds
         the pins that are spare.
 
-        A fitted device can carry current to its host or from it, as an
-        overload or a cordset does. The build takes it that a device does when
-        its pin there, or a pin that a `Joins` ties to that pin, is in one of
-        its parts. A coil suppressor has plain pins only, so a wire is missing.
-        The host's pin stands for the pins joined to it, so the wire is
-        reported once. The pins are spare when `.unused()` names one of them,
-        when a device type declares one spare, or when one is on the unused
-        side of a changeover contact.
+        Mounting and a `Joins` tie pins into groups. A group reaches a circuit
+        when a wire, a `.pin()` or a port is on one of its pins. It also
+        reaches one when a fitted device in it has a Source pin there, or
+        when a pole of the device leads from the group past the device's
+        hosts (`_leads_past_hosts`) to a pin that reaches a circuit or that
+        gets a finding of its own. An overload or a cordset leads past its
+        host. A fitted load, such as an LED module across a coil, is a load
+        beside the host's part, so it never connects the host's pin
+        (decisions #207). The build reports the host's pins, and not the
+        pins of the devices fitted to it.
+
+        The pins are spare when `.unused()` names one of them, when a device
+        type declares one spare, or when one is on the unused side of a
+        changeover contact. Mounting and the `Joins` of a fitted device
+        carry this to the other pins, even when that device is also a host.
+        The `Joins` of a device that is fitted nowhere does not. So a fitted
+        device changes no finding of a host whose `Joins` has no wire. The
+        pins are spare too when a fitted device's pole leads from them past
+        its hosts to a spare pin. So an overload whose outputs are unused
+        leaves its host's load side open on purpose.
+
+        A missing wire past a pole is reported once. When a pole leads from
+        a group to another group that reports its own pins, the first group
+        reports none. When the poles lead round in a ring, every group of
+        the ring reports its pins.
         """
         col = self.col
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
         mounts = [c for c in standing if c.kind == "mount"]
+        fitted = {id(self.nodes[c.b].device) for c in mounts}
+        mounted = self._united(
+            [
+                c
+                for c in standing
+                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
+            ]
+        )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
         wired |= {uf.find(n) for n in col.ports}
-        plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
-        carried = {
-            uf.find(n.index)
-            for n in self.nodes
-            if (uf.find(n.index), id(n.device)) in plugged and self._in_part(n.index)
-        }
-        alone = {n for c in mounts for n in (c.a, c.b) if uf.find(n) not in wired | carried}
         open_sides = _open_sides(self.project, col)
-        settled = {
-            uf.find(n.index)
+        declared = {
+            n.index
             for n in self.nodes
             if n.index in unused or n.index in open_sides or self._spare_pin(n.index)
         }
-        spare = {n for n in alone if uf.find(n) in settled}
-        return alone - spare - {c.b for c in mounts}, spare
+        touched = {n for c in standing for n in (c.a, c.b)} | col.ports
+        open_pins = {
+            n.index
+            for n in self.nodes
+            if n.kind == "pin" and n.index not in touched and n.index not in declared
+        }
+        sources, leads = self._leads_past_hosts(uf, mounts)
+        reached = _spread(uf, wired | sources, [(uf.find(a), b) for a, b in leads], open_pins)
+        settled = _spread(
+            mounted,
+            {mounted.find(n) for n in declared},
+            [(mounted.find(a), b) for a, b in leads],
+            set(),
+        )
+        groups = {uf.find(n) for c in mounts for n in (c.a, c.b)} - reached
+        alone = {n.index for n in self.nodes if uf.find(n.index) in groups}
+        spare = {n for n in alone if mounted.find(n) in settled}
+        plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
+        need = {n for n in alone - spare if (uf.find(n), id(self.nodes[n].device)) not in plugged}
+        reporting = {uf.find(n) for n in need}
+        onward = [
+            (uf.find(a), b)
+            for a, b in leads
+            if uf.find(b) in reporting and uf.find(a) in reporting and uf.find(a) != uf.find(b)
+        ]
+        ends = reporting - {group for group, _ in onward}
+        covered = _spread(uf, ends, onward, set()) - ends
+        hosts = {n for n in need if uf.find(n) not in covered}
+        return hosts, spare
 
-    def _in_part(self, node: int) -> bool:
-        """Say whether a part of the device names the pin *node*."""
-        rec, pin = self.nodes[node].device, self.nodes[node].pin
-        return rec is not None and any(pin in part.pin_names for part in rec.parts.values())
+    def _leads_past_hosts(
+        self, uf: _UnionFind, mounts: list[Connection]
+    ) -> tuple[set[int], list[tuple[int, int]]]:
+        """Return where the fitted devices of *mounts* lead past their hosts.
+
+        The first item holds the groups of *uf* where a fitted device has a
+        Source pin. The second lists each pole of a fitted device both ways
+        round, as a pair of its pins. A pair is listed only when its second
+        pin is in no group of the pins of the device's hosts. A fitted load
+        leads nowhere, because it is a load beside the host's part.
+        """
+        col, nodes = self.col, self.nodes
+        plugs: dict[int, DeviceRec] = {}
+        hosts: dict[int, set[int]] = {}
+        for c in mounts:
+            plug, host = nodes[c.b].device, nodes[c.a].device
+            assert plug is not None and host is not None
+            plugs[id(plug)] = plug
+            hosts.setdefault(id(plug), set()).update(uf.find(col.pin(host, n)) for n in host.pins)
+        sources: set[int] = set()
+        leads: list[tuple[int, int]] = []
+        for key, rec in plugs.items():
+            sources |= {
+                uf.find(n) for n in (col.pin(rec, name) for name in rec.pins) if nodes[n].source
+            }
+            for a, b in col.poles:
+                if nodes[a].device is rec:
+                    leads += [
+                        (near, far)
+                        for near, far in ((a, b), (b, a))
+                        if uf.find(far) not in hosts[key]
+                    ]
+        return sources, leads
 
     def _spare_pin(self, node: int) -> bool:
         """Say whether the device type declares the pin *node* spare."""
@@ -2058,6 +2132,26 @@ def _anchor(model: Model, point: ModelPoint) -> str | None:
             if on_point and model.collected.nodes[node].kind == "pin":
                 return model.text(node)
     return None
+
+
+def _spread(
+    uf: _UnionFind, start: set[int], leads: list[tuple[int, int]], ends: set[int]
+) -> set[int]:
+    """Return the groups of *start*, and each group that a lead takes to one of them.
+
+    A lead is a group and a pin. A lead takes its group in when the pin is
+    in a group already taken in, or is one of *ends*. The pass repeats until
+    no lead takes in another group, so the order of *leads* changes nothing.
+    """
+    groups = set(start)
+    grown = True
+    while grown:
+        grown = False
+        for group, far in leads:
+            if group not in groups and (uf.find(far) in groups or far in ends):
+                groups.add(group)
+                grown = True
+    return groups
 
 
 def _open_sides(project: RecordedProject, col: Collected) -> set[int]:

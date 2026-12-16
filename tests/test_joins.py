@@ -146,6 +146,30 @@ class Tip(Device):
     spare = Pin("2x")
     tie = Joins("2", "2x")
     plug = Attach("2", kind="s5", plug=True)
+class Tap(Device):
+    pole = Through("2", "T")
+    plug = Attach("2", kind="s1", plug=True)
+    socket = Attach("T", kind="s7")
+class Cap(Device):
+    end = Pin("x")
+    plug = Attach("x", kind="s7", plug=True)
+class JoinHost(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    mid = Pin("M")
+    tie = Joins("A2", "M")
+    face = Attach("A1", "A2", kind="s9")
+    back = Attach("A2", kind="s10")
+class SideTap(Device):
+    pole = Through("2", "T")
+    plug = Attach("2", kind="s10", plug=True)
+class JoinedTap(Device):
+    pole = Through("2i", "T")
+    two = Pin("2")
+    tie = Joins("2", "2i")
+    plug = Attach("2", kind="s10", plug=True)
+class Across(Device):
+    led = Load("1", Return("2"))
+    plug = Attach("1", "2", kind="s9", plug=True)
 """
 
 
@@ -527,6 +551,101 @@ def test_two_rets_on_two_joined_screws_of_two_relays_name_one_point(tmp_path: Pa
     assert len({point_of(built, pin) for pin in pins}) == 1
 
 
+# ── an accessory that reaches nothing past its host ─────────────────────
+
+LEDA = 'LEDA = Led("LEDA").unused("1")\n'
+LEDB = 'LEDB = LedB("LEDB").unused("1")\n'
+ONE_HOST = "with power(P): load(K)"
+# Each LED's pin 1 is unused, so the LED leads nowhere past the host's pin that it is mounted
+# on. No row, .pin() or ret= reaches that pin. Each shape gives the drawing with the LEDs, the
+# drawing without them, and the findings of both.
+REACH_NOTHING = {
+    "one host, one LED": (
+        typed(LEDA + 'K = Host("K", fitted=[LEDA])', ONE_HOST),
+        typed('K = Host("K")', ONE_HOST),
+        [("unconnected-pin", "K:A2 (Return) is unconnected")],
+    ),
+    "two hosts, one LED": (
+        typed(LEDA + 'K = TwoHosts("K", fitted=[LEDA])', NO_RET),
+        typed('K = TwoHosts("K")', NO_RET),
+        [
+            ("unconnected-pin", "K:A2 (Return) is unconnected"),
+            ("unconnected-pin", "K:B2 (Return) is unconnected"),
+        ],
+    ),
+    "two hosts, two LEDs": (
+        typed(LEDA + LEDB + 'K = TwoHosts("K", fitted=[LEDA, LEDB])', NO_RET),
+        typed('K = TwoHosts("K")', NO_RET),
+        [
+            ("unconnected-pin", "K:A2 (Return) is unconnected"),
+            ("unconnected-pin", "K:B2 (Return) is unconnected"),
+        ],
+    ),
+    # K's Joins ties A2 to M, and .unused() names A2 only. The LED sits across A1 and A2.
+    "an LED across a coil whose Return is joined": (
+        typed('L = Across("L")\nK = JoinHost("K", fitted=[L]).unused("A2")', ONE_HOST),
+        typed('K = JoinHost("K").unused("A2")', ONE_HOST),
+        [("unconnected-pin", "K:M is unconnected")],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(REACH_NOTHING))
+def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
+    tmp_path: Path, name: str
+) -> None:
+    fitted, bare, expected = REACH_NOTHING[name]
+    _, with_leds = build_text(tmp_path, fitted, "panel.py")
+    _, without = build_text(tmp_path, bare, "panel.py")
+    assert messages(with_leds) == messages(without) == expected
+
+
+# The LED's pin 1 is on N1, and its pin 2 is mounted on K's A2.
+LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K", fitted=[LEDA])', ONE_HOST)
+
+
+def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
+    # The LED is a load beside K's coil, even when its other pin is on a rail.
+    _, built = build_text(tmp_path, LED_TO_RAIL, "panel.py")
+    assert messages(built) == [("unconnected-pin", "K:A2 (Return) is unconnected")]
+
+
+# T is mounted on K's A2, and its pole leads on to its pin T. C is mounted on T and has no part.
+STACK_PAST = typed('C = Cap("C")\nT = Tap("T", fitted=[C])\nK = Host("K", fitted=[T])', ONE_HOST)
+
+
+def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -> None:
+    # The finding is on T:T, past the pole, and K:A2 gets none.
+    _, built = build_text(tmp_path, STACK_PAST, "panel.py")
+    assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
+    bare = typed('T = Tap("T")\nK = Host("K", fitted=[T])', ONE_HOST)
+    _, without = build_text(tmp_path, bare, "bare.py")
+    assert messages(without) == messages(built)
+
+
+# A tap on K's A2, whose pole runs on to its pin T. K's Joins ties A2 to M.
+TAPS = {
+    "a plain tap": typed('T = SideTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
+    "a tap with its own Joins": typed(
+        'T = JoinedTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(TAPS))
+def test_following_the_hint_past_a_tap_leaves_only_the_hosts_joined_pin(
+    tmp_path: Path, name: str
+) -> None:
+    # The finding is on T:T. Its hint makes T:T unused, and the pole makes K:A2 spare. Only
+    # K's Joins ties M to A2, so M still needs a wire. The tap's own Joins changes nothing.
+    _, built = build_text(tmp_path, TAPS[name], "panel.py")
+    assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
+    assert built.findings[0].hint.endswith('or T.unused("T") if it stays unwired')
+    followed = TAPS[name].replace('Tap("T")', 'Tap("T").unused("T")')
+    _, after = build_text(tmp_path, followed, "followed.py")
+    assert messages(after) == [("unconnected-pin", "K:M is unconnected")]
+
+
 ORDER_CASES = {
     **{f"joins, {name}": text for name, (text, _, _) in CHAINS.items()},
     **{f"joins, {name}, one Joins": one_joins(text) for name, (text, _, _) in CHAINS.items()},
@@ -544,4 +663,8 @@ ORDER_CASES = {
     "joins, a Return and Source alone": BOTH_ALONE,
     "joins, two joined screws": SCREWS_PINNED,
     "joins, two joined screws alone": SCREWS_ALONE,
+    **{f"joins, {name}": text for name, (text, _, _) in REACH_NOTHING.items()},
+    "joins, an accessory to a rail": LED_TO_RAIL,
+    "joins, a stack of poles with nothing past it": STACK_PAST,
+    **{f"joins, {name} on a joined Return": text for name, text in TAPS.items()},
 }
