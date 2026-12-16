@@ -543,7 +543,8 @@ def wire_ids(model: Model) -> list[WireId]:
             # Two connections ask for the wire in opposite directions.
             a, b = sorted((a, b))
         ids.append(WireId(a, b))
-    # The wires whose ids print alike, so that no two ids print the same text.
+    # Group the wires whose ids print alike. The loop after this numbers the
+    # second and later wires of each group, so that no two ids print the same text.
     same: dict[str, list[int]] = defaultdict(list)
     for index, made in enumerate(ids):
         same[str(made)].append(index)

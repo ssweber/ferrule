@@ -100,7 +100,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
                     )
                 )
                 continue
-            on = (point.as_names or (point.name or point.id,))[0]
+            on = (point.as_names or (point.name or str(point.id),))[0]
             # A .pin() that names the pin by its function says which pin it is.
             by_function = first.decl is not None and first.decl.what == "Earth"
             label = f"earth pin on {on}" if by_function else f"earth pin {item.text} on {on}"

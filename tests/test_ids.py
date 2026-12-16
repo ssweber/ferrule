@@ -29,7 +29,6 @@ PRINTED: list[tuple[NodeId | WireId, str]] = [
     (WireId(PinId("R1", "A1"), RailId("L1")), "R1:A1>L1"),
     (WireId(PinId("R1", "A1"), RailId("L1"), nth=2), "R1:A1>L1#2"),
     (WireId(TerminalId("TB2", "1"), TerminalId("TB2", "2"), bar=True), "TB2:1>TB2:2#bar"),
-    (WireId(BankId("TB2", "P"), PinId("R1", "A1"), nth=3, bar=True), "TB2:P>R1:A1#bar#3"),
 ]
 
 

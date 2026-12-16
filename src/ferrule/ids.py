@@ -35,37 +35,52 @@ class _Id:
     # The names of the fields, which `dataclass` sets on each subclass.
     __match_args__: ClassVar[tuple[str, ...]]
 
-    def _order(self) -> tuple[str, ...]:
-        """Return the sort key: the text, the rank of the class, then each field in order.
+    def _tie(self) -> tuple[tuple[int, ...], tuple[str, ...]]:
+        """Return the key that orders two ids that print the same text.
 
-        A field that is an id adds its own key, so that two ids are equal
-        exactly when their keys are equal.
+        The key is the ranks of the classes, then the fields as text, each in
+        order. A field that is an id adds its own ranks and fields, so that
+        two ids are equal exactly when their texts and these keys are equal.
         """
-        key = [str(self), str(self._rank)]
+        ranks, fields = [self._rank], []
         for name in self.__match_args__:
             value = getattr(self, name)
-            key += value._order() if isinstance(value, _Id) else (str(value),)
-        return tuple(key)
+            if isinstance(value, _Id):
+                inner = value._tie()
+                ranks += inner[0]
+                fields += inner[1]
+            else:
+                fields.append(str(value))
+        return tuple(ranks), tuple(fields)
+
+    def _cmp(self, other: _Id) -> int:
+        """Return -1, 0 or 1 as *self* sorts before, with or after *other*."""
+        mine, theirs = str(self), str(other)
+        if mine != theirs:
+            return -1 if mine < theirs else 1
+        # Only ids that print alike pay for the longer key.
+        a, b = self._tie(), other._tie()
+        return (a > b) - (a < b)
 
     def __lt__(self, other: _Id) -> bool:
         if not isinstance(other, _Id):
             return NotImplemented
-        return self._order() < other._order()
+        return self._cmp(other) < 0
 
     def __le__(self, other: _Id) -> bool:
         if not isinstance(other, _Id):
             return NotImplemented
-        return self._order() <= other._order()
+        return self._cmp(other) <= 0
 
     def __gt__(self, other: _Id) -> bool:
         if not isinstance(other, _Id):
             return NotImplemented
-        return self._order() > other._order()
+        return self._cmp(other) > 0
 
     def __ge__(self, other: _Id) -> bool:
         if not isinstance(other, _Id):
             return NotImplemented
-        return self._order() >= other._order()
+        return self._cmp(other) >= 0
 
 
 @dataclass(frozen=True, slots=True)

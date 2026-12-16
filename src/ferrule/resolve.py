@@ -1933,8 +1933,7 @@ class _Resolver:
         or supply whose name no other rail or supply has, then its first pin,
         then its first terminal or core, then its first node (decisions
         #202). Two rails declared with one name are two points, so neither
-        name is an id. A pin's text has a colon. A rail or supply name with a
-        colon is a `rail-name` finding, so that no rail's id equals a pin's.
+        name is an id.
         """
         found = [self.nodes[n] for n in nodes]
         for wanted in (
