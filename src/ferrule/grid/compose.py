@@ -119,7 +119,8 @@ if TYPE_CHECKING:
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Ref = BuiltRailRef | BuiltPointRef | BuiltRef
-# What two blocks share a line by: a rail's name, or the id of the point of any other source.
+# The key under which two blocks share a line: the name of a rail, or the id of the point of
+# any other source.
 _Shared: TypeAlias = "str | NodeId | None"
 # The cell that draws a pin: its track, its column and the side that the pin is on.
 _Where = tuple[int, int, Literal["W", "E"]]
@@ -1442,7 +1443,11 @@ class _Composer:
                     first.setdefault((glyph.device, name), i)
         on: dict[NodeId | None, list[tuple[WireId, tuple[str, ...]]]] = {}
         for wire in self.built.wires:
-            on.setdefault(wire.point, []).append((wire.id, wire.drawn or (wire.start, wire.end)))
+            # A bar on no point is on no stub's point (`BuiltWire.point`).
+            if wire.point is not None:
+                on.setdefault(wire.point, []).append(
+                    (wire.id, wire.drawn or (wire.start, wire.end))
+                )
 
         def stub(
             glyph: int, name: Literal["earth", "return"], pins: tuple[Port, ...], to: Port
@@ -1680,9 +1685,11 @@ def _again(line: object, source: object) -> bool:
 
 
 def _key(source: _Ref | _Pin, point: NodeId | None) -> _Shared:
-    """Return the key that two blocks share a rail by: the rail's name, or the point of any other source.
+    """Return the key under which two blocks share a line.
 
-    A rail's name is text and a point's id is not, so the two never meet.
+    The key is the name of a rail, or the id of the point of any other
+    source. A rail's name is text and a point's id is not, so the two kinds
+    of key are never equal.
     """
     return source.name if isinstance(source, BuiltRailRef) else point
 

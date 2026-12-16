@@ -130,7 +130,8 @@ class Screws:
         found = [
             wire
             for wire in self.built.wires
-            if wire.point == point
+            if wire.point is not None
+            and wire.point == point
             and wire.id != skip
             and pin in (wire.drawn or (wire.start, wire.end))
         ]

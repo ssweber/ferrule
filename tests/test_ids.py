@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import copy
+import pickle
+from collections.abc import Callable
+from dataclasses import replace
+
 import pytest
 
 from ferrule.ids import (
@@ -63,6 +68,30 @@ def test_equal_fields_of_one_class_are_one_id() -> None:
     assert PinId("R1", "A1") == PinId("R1", "A1")
     assert hash(PinId("R1", "A1")) == hash(PinId("R1", "A1"))
     assert len({RailId("L1"), RailId("L1")}) == 1
+
+
+@pytest.mark.parametrize(
+    "remade",
+    [
+        lambda wire: replace(wire, bar=False),
+        copy.copy,
+        copy.deepcopy,
+        lambda wire: pickle.loads(pickle.dumps(wire)),
+    ],
+    ids=["replace", "copy", "deepcopy", "pickle"],
+)
+def test_an_id_made_again_stores_the_hash_and_the_text_of_its_fields(
+    remade: Callable[[WireId], WireId],
+) -> None:
+    # Each id stores its hash and its text when it is made. An id that a copy or a pickle makes
+    # without `__post_init__` would hold none, and raise AttributeError when it is hashed.
+    wire = WireId(PinId("R1", "A1"), BankId("TB2", "P"), bar=True)
+    found = remade(wire)
+    fresh = WireId(PinId("R1", "A1"), BankId("TB2", "P"), bar=found.bar)
+    assert found == fresh
+    assert hash(found) == hash(fresh)
+    assert str(found) == str(fresh)
+    assert hash(found.start) == hash(PinId("R1", "A1"))
 
 
 def test_ids_sort_as_their_texts() -> None:

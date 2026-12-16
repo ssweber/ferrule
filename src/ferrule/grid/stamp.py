@@ -420,7 +420,7 @@ class _Ways:
                     # A wire stops at the first glyph that it reaches.
                     return
                 for run in self.sheet.runs(node):
-                    if run.point != self.wire.point:
+                    if self.wire.point is None or run.point != self.wire.point:
                         continue
                     if not (self._into(run.start, run.first) and self._into(run.end, run.last)):
                         continue

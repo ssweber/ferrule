@@ -120,8 +120,11 @@ class BuiltWire:
     and its file and line are the strip's (decisions #198). The bars come
     after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
-    name. `file` and `line` point at the row, the `ret=` or the declaration
-    that asks for the wire. When rows or `ret=` points ask for it, they
+    name. `point` is None only for a bar whose terminals are on no point.
+    That can happen when two banks of a strip repeat a marking, because the
+    build finds the terminals that wires use by the text of the wires' ends.
+    `file` and `line` point at the row, the `ret=` or the declaration that
+    asks for the wire. When rows or `ret=` points ask for it, they
     point at the one with the smallest file and line among them. Otherwise
     they point at the declaration with the smallest file and line. The
     order of the rows does not change them. `sheet` is the number of the
@@ -178,7 +181,7 @@ class BuiltWire:
     sheet: int | None
     file: str
     line: int
-    point: NodeId | None = None
+    point: NodeId | None
     chain: str | None = None
     drawn: tuple[str, str] | None = None
     id: WireId = field(kw_only=True)
@@ -1089,6 +1092,9 @@ def _plain(value: Any) -> Any:
         return str(value)
     if is_dataclass(value) and not isinstance(value, type):
         return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, tuple) and hasattr(value, "_fields"):
+        # A NamedTuple takes its fields one by one, as `asdict` passes them.
+        return type(value)(*(_plain(each) for each in value))
     if isinstance(value, list | tuple):
         return type(value)(_plain(each) for each in value)
     if isinstance(value, dict):

@@ -340,7 +340,8 @@ def _holds(ports: Sequence[Port], wire: BuiltWire, end: str, here: set[str]) -> 
         return True
     if end in here:
         return False
-    return any(p.pin is None and p.point == wire.point for p in ports)
+    # A bar on no point is held by no port of a point (`BuiltWire.point`).
+    return wire.point is not None and any(p.pin is None and p.point == wire.point for p in ports)
 
 
 class _Holding:
@@ -367,7 +368,8 @@ class _Holding:
 
     def of(self, wire: BuiltWire, end: str) -> set[int]:
         """Return the index of each net that holds *end* of *wire*."""
-        maybe = self.on.get(end, set()) | self.by_point.get(wire.point, set())
+        held = self.by_point.get(wire.point, set()) if wire.point is not None else set()
+        maybe = self.on.get(end, set()) | held
         return {i for i in maybe if _holds(self.whole[i].ports, wire, end, self.here)}
 
 
@@ -870,7 +872,8 @@ def _ends(
         wire = wires.get(name)
         ends = (wire.drawn or (wire.start, wire.end)) if wire is not None else ()
         held = wire is not None and (
-            any(_on(port, end) for end in ends) or (port.pin is None and port.point == wire.point)
+            any(_on(port, end) for end in ends)
+            or (port.pin is None and wire.point is not None and port.point == wire.point)
         )
         # A name of a bank's line, such as `TB-6 / P`, says which terminal the line comes
         # from or gives, so a name that lists a terminal and carries a bar lists one of its two
@@ -1020,7 +1023,7 @@ class _Reasons:
         self.links = built.links
         self.unwired = {p.id for p in built.points if not p.wired}
         # The point of each wire, and the other end of each wire by the end that it starts at.
-        self.points = {wire.point for wire in built.wires}
+        self.points = {wire.point for wire in built.wires if wire.point is not None}
         self.ends: dict[str, set[str]] = {}
         for wire in built.wires:
             start, end = wire.drawn or (wire.start, wire.end)

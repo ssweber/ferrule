@@ -374,6 +374,8 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
             whole = BankId(strip.tag, bank)
             if bank not in markings and str(whole) in ends:
                 chain = [*chain, whole]
+            # The point is None when another bank of the strip repeats the marking, and a wire
+            # ends on that other bank's terminal.
             point = next(
                 t.point for t in terminals if str(TerminalId(strip.tag, t.marking)) in ends
             )

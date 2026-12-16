@@ -161,7 +161,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         # either end: the wire goes on to that end on another page.
         starts |= cut.get(wire.id, set())
         ends |= cut.get(wire.id, set())
-        names = {n for n, port in ports.items() if port.pin is None and port.point == wire.point}
+        names = {n for n, port in ports.items() if _named(port, wire)}
         allowed = lines | starts | ends | names
         seen = set(starts)
         todo = list(starts)
@@ -178,6 +178,14 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         elif stray := sorted(lines - seen):
             out.append(f"{wire.id} is on {stray}, off its run from {start} to {end}")
     return out
+
+
+def _named(port: Port, wire: BuiltWire) -> bool:
+    """Say whether *port* is a name or an arrow of the point of *wire*.
+
+    A bar on no point has no name (`BuiltWire.point`).
+    """
+    return port.pin is None and wire.point is not None and port.point == wire.point
 
 
 def _listed(found: Grid, built: BuiltProject) -> dict[NodeId, list[set[str]]]:
@@ -213,8 +221,10 @@ def _alone(found: Grid, built: BuiltProject) -> set[WireId]:
     out: set[WireId] = set()
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        on = listed.get(wire.point, []) if wire.point is not None else []
-        if start == end or (not {start, end} & pins and any({start, end} <= names for names in on)):
+        if start == end or (
+            not {start, end} & pins
+            and any({start, end} <= names for names in listed.get(wire.point, ()))
+        ):
             out.add(wire.id)
     return out
 
@@ -286,7 +296,7 @@ def _reaches_a_name(
             far = found.cells[other[0], other[1]]
             if far.token in ("wire", "crossing"):
                 todo.append(other)
-            elif (at := ports.get(other)) is not None and at.pin is None and at.point == wire.point:
+            elif (at := ports.get(other)) is not None and _named(at, wire):
                 return True
     return False
 
@@ -373,7 +383,7 @@ def _places(
     }
     if found or end in on:
         return found
-    return {node for node, port in ports.items() if port.pin is None and port.point == wire.point}
+    return {node for node, port in ports.items() if _named(port, wire)}
 
 
 def _spurs(found: Grid, built: BuiltProject) -> list[str]:
@@ -423,8 +433,7 @@ def _holds(port: Port | None, wire: BuiltWire) -> bool:
     if port is None:
         return False
     ends = set(wire.drawn or (wire.start, wire.end))
-    named = port.pin is None and port.point == wire.point
-    return port.pin in ends or bool(ends & set(port.names)) or named
+    return port.pin in ends or bool(ends & set(port.names)) or _named(port, wire)
 
 
 def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
@@ -456,7 +465,7 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
             glyph = ways.cells[node[:2]].token not in ("wire", "crossing")
             if not (glyph and by == "link"):
                 for key, point, side, far in ways.sheet.steps[node]:
-                    if point != ways.wire.point or key in way:
+                    if ways.wire.point is None or point != ways.wire.point or key in way:
                         continue
                     if not (ways._into(node, side) and ways._into(far, BACK[side])):
                         continue

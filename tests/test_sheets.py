@@ -10,7 +10,7 @@ import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from test_build import TUMBLER, build_text
@@ -32,8 +32,9 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRef,
     BuiltRow,
+    _plain,
 )
-from ferrule.ids import NodeId
+from ferrule.ids import NodeId, PinId, RailId, WireId
 
 
 def text(item: BuiltItem) -> str:
@@ -388,6 +389,29 @@ def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None
     assert plc1["drawn_as"] == "block"
     assert plc1["pinned"][2]["target"] == {"name": "PE", "kind": "rail"}
     assert back["cables"][2]["ends"] == ["PLC1.ethernet", "HMI1.ethernet"]
+
+
+class _Pair(NamedTuple):
+    point: NodeId
+    wire: WireId
+
+
+def test_the_json_of_the_built_project_prints_each_id_as_its_text() -> None:
+    # `as_dict()` reads each field through `_plain`. A NamedTuple keeps its type and its fields.
+    wire = WireId(PinId("R1", "A1"), RailId("L1"))
+    value = {
+        RailId("L1"): [_Pair(RailId("L1"), wire)],
+        "pins": (PinId("R1", "A1"), None),
+        "at": BuiltPinAt("R1:A1", PinId("R1", "A1"), wire),
+    }
+    found = _plain(value)
+    assert found == {
+        "L1": [("L1", "R1:A1>L1")],
+        "pins": ("R1:A1", None),
+        "at": {"pin": "R1:A1", "point": "R1:A1", "wire": "R1:A1>L1"},
+    }
+    assert type(found["L1"][0]) is _Pair
+    assert json.loads(json.dumps(found))["at"]["wire"] == "R1:A1>L1"
 
 
 def render_data(built: BuiltProject) -> dict[str, Any]:

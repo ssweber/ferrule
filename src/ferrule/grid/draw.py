@@ -221,7 +221,7 @@ def _grouped(grid: Grid, built: BuiltProject, pieces: list[tuple[Owner, Item]]) 
             if wire is not None
         ]
         items += held.get(None, [])
-        # A bar whose terminals are on no point has no point (`BuiltWire.point`).
+        # A bar can be on no point when two banks repeat a marking (`BuiltWire.point`).
         text = "" if point is None else str(point)
         found.append(Group(("point",), tuple(items), (("point", text),)))
     for (kind, tag, name), items in glyphs.items():

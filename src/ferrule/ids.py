@@ -34,22 +34,34 @@ class _Id:
     The order is by the text, then by the class, then by the fields.
     """
 
-    # The grid keeps ids in dicts and sets, and in cells that it hashes many times over. A hash
-    # that the dataclass makes would hash every field on each call, so the id stores its hash.
-    __slots__ = ("_hash",)
+    # The grid keeps ids in dicts and sets, and in cells that it hashes many times over, and it
+    # sorts ids by their text. The id works out its hash and its text once, when it is made,
+    # because a hash that the dataclass makes hashes every field on each call.
+    __slots__ = ("_hash", "_text")
     _hash: int
+    _text: str
     _rank: ClassVar[int]
     # The names of the fields, which `dataclass` sets on each subclass.
     __match_args__: ClassVar[tuple[str, ...]]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "_hash", hash((self._rank, *self._values())))
+        object.__setattr__(self, "_text", self._printed())
+
+    def _printed(self) -> str:
+        """Return the text of the id, as the wire list writes it."""
+        raise NotImplementedError
+
+    def __str__(self) -> str:
+        return self._text
 
     def _values(self) -> tuple[object, ...]:
         """Return the fields of the id, in order."""
         return tuple(getattr(self, name) for name in self.__match_args__)
 
     def __eq__(self, other: object) -> bool:
+        if self is other:
+            return True
         if not isinstance(other, _Id) or type(other) is not type(self):
             return NotImplemented
         return self._hash == other._hash and self._values() == other._values()
@@ -81,7 +93,7 @@ class _Id:
 
     def _cmp(self, other: _Id) -> int:
         """Return -1, 0 or 1 as *self* sorts before, with or after *other*."""
-        mine, theirs = str(self), str(other)
+        mine, theirs = self._text, other._text
         if mine != theirs:
             return -1 if mine < theirs else 1
         # Only ids that print alike pay for the longer key.
@@ -121,7 +133,7 @@ class PinId(_Id):
     pin: str
     _rank: ClassVar[int] = 0
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return f"{self.tag}:{self.pin}"
 
 
@@ -133,7 +145,7 @@ class TerminalId(_Id):
     marking: str
     _rank: ClassVar[int] = 1
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return f"{self.tag}:{self.marking}"
 
 
@@ -145,7 +157,7 @@ class BankId(_Id):
     bank: str
     _rank: ClassVar[int] = 2
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return f"{self.tag}:{self.bank}"
 
 
@@ -157,7 +169,7 @@ class CoreId(_Id):
     core: str
     _rank: ClassVar[int] = 3
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return f"{self.tag}:{self.core}"
 
 
@@ -168,7 +180,7 @@ class StripId(_Id):
     tag: str
     _rank: ClassVar[int] = 4
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return self.tag
 
 
@@ -179,7 +191,7 @@ class RailId(_Id):
     name: str
     _rank: ClassVar[int] = 5
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return self.name
 
 
@@ -190,7 +202,7 @@ class SupplyId(_Id):
     name: str
     _rank: ClassVar[int] = 6
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         return self.name
 
 
@@ -213,7 +225,7 @@ class WireId(_Id):
     bar: bool = False
     _rank: ClassVar[int] = 7
 
-    def __str__(self) -> str:
+    def _printed(self) -> str:
         text = f"{self.start}>{self.end}"
         if self.bar:
             text += "#bar"

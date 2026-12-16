@@ -21,7 +21,7 @@ from test_symbols import boxed, use_flipped, whole_units
 
 import ferrule
 from ferrule import symbols
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltProject, BuiltWire
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
@@ -149,6 +149,11 @@ def sheet_wires(built: BuiltProject, number: int) -> set[str]:
     return {str(w.id) for w in built.wires if w.sheet == number}
 
 
+def point_text(wire: BuiltWire) -> str:
+    """Return the text that the group of the point of *wire* carries: empty for a bar on no point."""
+    return "" if wire.point is None else str(wire.point)
+
+
 KINDS = ("part", "terminal", "core", "point", "wire")
 """The classes of the groups of what a sheet draws in the built project (decisions #136)."""
 
@@ -194,13 +199,13 @@ def test_each_part_terminal_wire_and_point_of_a_small_sheet_has_one_group(
     assert set(wires) == sheet_wires(small, number)
     assert {g.classes for g in wires.values()} == {("wire",)}
     points = by_ref(scene, "point")
-    assert set(points) >= {str(w.point) for w in small.wires if w.sheet == number}
+    assert set(points) >= {point_text(w) for w in small.wires if w.sheet == number}
     assert {g.classes for g in points.values()} == {("point",)}
 
 
 def test_a_wire_group_sits_inside_the_group_of_its_point(small: BuiltProject) -> None:
     scene = ladder_sheet(small, small.sheets[0].number)
-    point_of = {str(w.id): str(w.point) for w in small.wires}
+    point_of = {str(w.id): point_text(w) for w in small.wires}
     for point, group in by_ref(scene, "point").items():
         for wire in groups(group):
             if wire.classes[0] not in ("cell", "layer"):

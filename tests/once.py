@@ -235,7 +235,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
         if port.pin is not None:
             return False
         return (port.point is not None and rails.get(port.point) == end) or (
-            end not in here[k] and port.point == wire.point
+            end not in here[k] and wire.point is not None and port.point == wire.point
         )
 
     def ends(wire: BuiltWire, end: str) -> set[tuple[int, Node]]:
