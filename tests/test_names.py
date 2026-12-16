@@ -158,8 +158,8 @@ def test_rows_name_the_marking(tmp_path: Path) -> None:
         ("TB:12", "TB:GND"),
         ("TB:GND", "TB:BU/WH"),
         ("TB:BU/WH", "TB:24V"),
-        ("TB:24V", "LS1:1"),
-        ("LS1:2", "TB:location"),
+        ("TB:24V", "LS1:13"),
+        ("LS1:14", "TB:location"),
     ]
 
 
@@ -199,10 +199,10 @@ TWO_PICKS = panel(
 
 
 def test_the_build_picks_in_the_order_of_the_list(tmp_path: Path) -> None:
-    assert lock_of(tmp_path, TWO_PICKS) == {"TB LS1:2 R1:A1": 12, "TB LS2:2 R2:A1": 31}
+    assert lock_of(tmp_path, TWO_PICKS) == {"TB LS1:14 R1:A1": 12, "TB LS2:14 R2:A1": 31}
     (tmp_path / "ferrule.lock").unlink()
     text = TWO_PICKS.replace("[12, 30, 31, ", '["Z", 30, ').replace('"GND"', '"A"')
-    assert lock_of(tmp_path, text) == {"TB LS1:2 R1:A1": "Z", "TB LS2:2 R2:A1": "A"}
+    assert lock_of(tmp_path, text) == {"TB LS1:14 R1:A1": "Z", "TB LS2:14 R2:A1": "A"}
 
 
 def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
@@ -212,8 +212,8 @@ def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     assert ferrule.write_lock(built)
     lock = tmp_path / "ferrule.lock"
     written = lock.read_text(encoding="utf-8")
-    assert '"TB LS1:2 R1:A1" = "GND"\n' in written
-    assert '"TB LS2:2 R2:A1" = "24V"\n' in written
+    assert '"TB LS1:14 R1:A1" = "GND"\n' in written
+    assert '"TB LS2:14 R2:A1" = "24V"\n' in written
     second = again(tmp_path, text)
     assert second.findings == []
     assert wires(second) == wires(built)
@@ -223,7 +223,7 @@ def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
     lock.write_text(written.replace('= "GND"', '= "SPARE"'), encoding="utf-8")
     moved = again(tmp_path, text.replace('"24V"', '"24V", "SPARE"'))
     assert moved.findings == []
-    assert picks(moved)["TB LS1:2 R1:A1"] == "SPARE"
+    assert picks(moved)["TB LS1:14 R1:A1"] == "SPARE"
     broken = again(tmp_path, text)
     assert [f.code for f in broken.errors] == ["lock-terminal"]
     assert broken.errors[0].frames[0].label == "the build cannot use terminal SPARE"
@@ -299,7 +299,7 @@ def test_a_range_of_markings(tmp_path: Path) -> None:
     rows = "with power(P):\n    with wire(TB[120], LS1, TB): load(R1)"
     _, built = build_any(tmp_path, panel(devices, rows))
     assert built.findings == []
-    assert picks(built) == {"TB LS1:2 R1:A1": 101}
+    assert picks(built) == {"TB LS1:14 R1:A1": 101}
     assert ("P", "TB:120") in {(a, b) for a, b, _ in wires(built)}
 
 
@@ -312,7 +312,7 @@ def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
     rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1, TB): load(R1)\n"
     _, built = build_any(tmp_path, one(items, rows))
     assert built.findings == []
-    assert picks(built) == {"TB LS1:2 R1:A1": 12, "TB:N P": 5, "TB:N TB:7": 5}
+    assert picks(built) == {"TB LS1:14 R1:A1": 12, "TB:N P": 5, "TB:N TB:7": 5}
 
 
 @pytest.mark.parametrize(

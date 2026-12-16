@@ -11,10 +11,10 @@ and makes new picks.
 New picks go left to right, in source order. The lock keeps each pick:
 
 - A separate terminal is keyed by its strip and what it is wired to:
-  `TB4 LS1:2 PLC1:X1`. When some of its wires change, it keeps its number if
+  `TB4 LS1:14 PLC1:X1`. When some of its wires change, it keeps its number if
   only one entry can be its own. A finding then says what key to write.
 - A wire on a bank is keyed by the bank and the other end of the wire:
-  `TB2:P LS1:1`.
+  `TB2:P LS1:13`.
 
 The build never picks a terminal that an entry names, even when the entry
 matches nothing in the drawing. A finding reports such an entry.

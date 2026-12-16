@@ -193,8 +193,8 @@ def test_a_terminal_in_each_place_a_row_starts_or_ends(tmp_path: Path) -> None:
     assert built.findings == []
     assert ends(built) == {
         ("P", "TB:1"),
-        ("TB:2", "LS1:1"),
-        ("LS1:2", "TB:B1"),
+        ("TB:2", "LS1:13"),
+        ("LS1:14", "TB:B1"),
         ("TB:B1", "R1:A1"),
         ("TB:B2", "R2:A1"),
         ("N1", "TB:N2"),
@@ -374,7 +374,7 @@ def test_an_or_whose_branches_end_on_one_bank(tmp_path: Path, text: str) -> None
     assert built.findings == []
     # Each branch lands on its own terminal, and the line leaves from the first one.
     on_b = {(a, b) for a, b in ends(built) if "TB:B" in a + b}
-    assert on_b == {("START:2", "TB:B2"), ("M1:2", "TB:B1"), ("TB:B1", "M1:A1")}
+    assert on_b == {("START:14", "TB:B2"), ("M1:14", "TB:B1"), ("TB:B1", "M1:A1")}
 
 
 @pytest.mark.parametrize("order", [1, -1])
@@ -388,7 +388,7 @@ def test_an_or_that_ends_on_a_bank_terminal_and_a_separate_one(tmp_path: Path, o
     )
     _, built = build_any(tmp_path, text)
     assert built.findings == []
-    assert ("START:2", "TB:B2") in ends(built)
+    assert ("START:14", "TB:B2") in ends(built)
     assert sum("TB:B2" in (a, b) for a, b in ends(built)) == 1
 
 

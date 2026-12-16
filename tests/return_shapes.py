@@ -101,7 +101,7 @@ RETURNS = {
         + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, And(LS2, N2))\n",
         "a block that starts at a pin of a contact": _BLOCK
         + "        load(R1)\n    R1.pin(Return, And(LS1, LS2, N1))\n"
-        + "    with power(LS1['2'], ret=N1): load(R2)\n",
+        + "    with power(LS1['14'], ret=N1): load(R2)\n",
         "a load of three lines above a load with a contact": (
             "    with power(L1, L2, L3):\n        with wire(CB1): load(MTR1)\n" + _BLOCK
         )
@@ -119,7 +119,7 @@ RETURNS = {
         + "        load(R1)\n    R1.pin(Return, And(~LS1, LS2, N1))\n",
         "a Return pin that a second load lands on a pin of the contact": _BLOCK
         + "        load(R1)\n        load(R2)\n"
-        + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, LS1['1'])\n",
+        + "    R1.pin(Return, And(LS1, N1))\n    R2.pin(Return, LS1['13'])\n",
         # The review of this module found the next two. The header cell of LS1 has a name of
         # the point after it, and the check must still ask the cell right of R1 to land.
         "a contact that a header with a name and no body names too": (

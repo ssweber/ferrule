@@ -51,6 +51,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A part class states its ratings on its parts, such as `draw=` on a `Load` or `per_point=` on a `Group`, and as class keyword values, such as `volts = "24vdc"`. A subclass that sets its own `part` inherits none of them. A subclass that keeps the part number keeps them, and a keyword value that it states raises `TypeError` (#210). [dsl]
 - An agent that selects parts reads the user's module of part classes and writes a part class into the declaration. A part never bought before is a new class (#24, #210). [process]
 - ferrule ships no shop's parts. `ferrule.hardware.automationdirect` is an example of a user's module of parts (#209). [process]
+- The generic switches and relays use the markings of EN 50005, such as 13-14 for a first NO contact. The other generic types follow in later steps of the parts migration (design §5, "The order of the work"). The labels of `HMI` and `Thermocouple` follow common maker practice. No source in the repo confirms them yet, so they are marked unconfirmed. A drawing whose parts print other labels declares a stand-in class, a subclass that restates the parts with those labels (#213). [dsl]
 - A device screw takes two wires unless its type says otherwise (#108). [engine]
 - A switching type lists in `moves` which part moves which (#165). [engine]
 - An I/O card names its CPU with `cpu=`. [dsl]

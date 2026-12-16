@@ -296,7 +296,7 @@ def test_a_list_uses_up_places(tmp_path: Path) -> None:
         "    feed(TB.A)\nwith power(TB.A): feed(TB[5])",
     )
     _, built = build_any(tmp_path, text)
-    assert picks(built)["TB LS2:2 R1:A1"] == 4
+    assert picks(built)["TB LS2:14 R1:A1"] == 4
 
 
 # ── mistakes ────────────────────────────────────────────────────────────

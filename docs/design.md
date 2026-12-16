@@ -392,7 +392,7 @@ SOL1 = Solenoid("SOL1", watts=1.5, volts="24vdc", fitted=[Suppressor("SUP1")]).p
 PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
 ```
 
-- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("3", DC_0V)` the two `.pin()`s disagree about HMI1:3, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
+- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("FG", DC_0V)` the two `.pin()`s disagree about HMI1:FG, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
 - **Returns are stated, never inferred** (decisions #15, #84). The row is the switched side. The block's `ret=` connects the other side of each part that its rows end on, unless something else connects it. It is a fallback, and it never removes a connection. A Return pin that no part holds, such as BU of a 3-wire sensor, lands on the block's `ret=` when a row passes through the device (#175). Without `ret=`, a `.pin()` places it: `PRS4.pin(Return, DC_0V)`. A `.pin()` that puts a Return pin on the block's `ret=` point is allowed. A `.pin()` that puts it on another point is a `pin-two-points` error. The pin stays where the `.pin()` puts it, and `ret=` adds nothing. If the `.pin()` is a jumpered run, the error is `linked-apart` and the run stays whole. When rows in two blocks whose `ret=` points differ end on one part, and nothing else places its Return pin, the build connects the pin to neither point and reports `ret-two-points`. Pins that mounting, a device's jumper or a `Joins` ties together are judged as one pin, also when the ties run through other pins (#200). When one of them is a Source pin and `ret=` names another point, `ret=` adds nothing, and the build reports `ret-two-points`. A pin that is both a Return and a Source counts as a Return when a row lands on it or a `.pin()` places it. Otherwise it counts as a Source.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
@@ -816,6 +816,34 @@ The star import includes no device type. The types that ferrule ships are the ty
 
 The shipped types have no special powers. A module in `ferrule.hardware` imports from `ferrule` only the names that `from ferrule import *` imports. It may also import from another module of the type catalog, so that a part class can subclass a generic type. A type that you write in your own file can therefore do anything that a shipped type does. A test checks each module's imports.
 
+#### Standard markings and stand-ins
+
+The generic switches and relays use standard markings (#213). EN 50005 numbers a contact by its position and its function. The first digit is the contact's position on the device, counted from 1. The second digit is 3-4 for a NO contact and 1-2 for an NC contact. A coil is A1-A2.
+
+| Type | Labels |
+| --- | --- |
+| `ControlRelay` | coil A1-A2, NO contact 13-14 |
+| `LimitSwitch` | NO contact 13-14 |
+| `TempSwitch` | NC contact 11-12 |
+| `Thermocouple` | + and -, by polarity |
+| `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
+
+The labels of `Thermocouple` and `HMI` follow common maker practice. No source in the repo confirms them yet, so they are marked unconfirmed. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
+
+When a drawing's parts print other labels, and you don't know the part, declare a stand-in. A stand-in is a subclass of the generic type that restates the type's parts with the printed labels and changes nothing else. Tumbler's limit switches print 1-2:
+
+```python
+class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
+    contact = Contact(no=("1", "2"), symbol="limit_switch")
+
+LS1 = TumblerLimitSwitch("LS1", "Door")
+```
+
+- A part that the subclass restates replaces the type's part of the same name, in the same place. So rows, `moves` and `takes` read it as before.
+- Restate the part's `symbol=` and `default=` as the type writes them. A restated part keeps only what you write.
+- A stand-in states no part number. The BOM's Type column names the first class without a part number, so it prints the stand-in's name, such as `TumblerLimitSwitch`.
+- When you know the part, write a part class with the labels from its sheet instead (Part classes, below).
+
 #### Part classes
 
 ```python
@@ -1032,10 +1060,11 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
   - Symbols that declare their own text: what each prints and whether it spans the rows of a span. Each kind of name states whether its references stand beside it.
   - The profile round for compose.
   - Typed ids for points, wires and the ends of wires (#208), and part classes with their ratings (#209, #210). Only the lock's `ids.pin_key` splits text at a colon. A colon in a rail name, a supply output's name or a tag is a `name-colon` warning, and the build keeps the name as written.
+  - Standard markings on the relay, the limit switch, the temperature switch, the HMI and the thermocouple, with Tumbler's printed labels in stand-in classes (#213).
 - **Settle the model first.**
   - **The rest of the parts migration.**
     - A broken data file becomes a finding.
-    - The generic types use standard markings. Contacts are numbered by position under EN 50005, such as 13-14 for a first NO contact. Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. Tumbler's printed labels move to stand-in part classes.
+    - The rest of the generic types use standard markings, as the switches and relays do (#213). Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. A motor, a supply and a transformer come next. Tumbler's printed labels move to stand-in classes.
     - A plug-in relay is two devices, a relay fitted to a base with `fitted=`. Each has its own BOM line. The wire lands on the base's screw, and the drawing prints the base's label. A card such as the RS4N-DE is a base with four relay positions. Slim relays sit on slim bases, and a jumper comb bridges the bases.
     - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable.
 - **Then fan out.**
@@ -1408,18 +1437,18 @@ When no single token is wrong, the finding starts with a problem line, and each 
 
 ```
 [pin-two-points] error
-  Two .pin()s put HMI1:3 on PE and on 0vdc, so it is on neither.
+  Two .pin()s put HMI1:FG on PE and on 0vdc, so it is on neither.
  --> panel.py:8:51
   |
-  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")
   |                                                ^^
   |
- --> panel.py:8:65
+ --> panel.py:8:66
   |
-  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
-  |                                                              ^^^^^
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")
+  |                                                               ^^^^^
   |
-  = hint: keep 3 in one .pin() only
+  = hint: keep FG in one .pin() only
 ```
 
 ferrule finds the caret from the source. The recorder notes the line and column of each call that it records, and of each key and point in a `.pin()` or `.unused()`. When one token is wrong, ferrule parses the file and looks for that token inside the expression that the recorder noted. If the expression runs onto later lines, the token may be on one of them, and the frame moves to that line. If the token is not inside the expression, the first copy after it on the same line counts, such as an `as` name after `wire(...)`. A copy before the expression never counts, so two findings about two places on one line keep their own carets. In the lock, ferrule looks for the token on the entry's line.
@@ -1634,11 +1663,11 @@ You give the file to the build with `ferrule build tumbler.py --nicknames tumble
 
 ```toml
 [numbers]
-"TS2:2" = "27"
+"TS2:12" = "27"
 
 [terminals]
-"TB4 LS1:2 PLC1:X1" = "1"
-"TB2:P LS1:1" = "3"
+"TB4 LS1:14 PLC1:X1" = "1"
+"TB2:P LS1:13" = "3"
 
 [chains]
 "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
@@ -1691,7 +1720,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - Which wire should a terminal's number follow when a row changes? The build does not choose. Two rows that swap their switches both get new terminals, with two warnings.
   - In what order should the build pick? It picks left to right, in source order, and it fills a bank's terminal before it uses the next one.
   - Should the terminal of a deleted row stay taken? It stays taken, with a warning, until you delete the entry.
-  - Is the form of the lock's entries right? `"TB4 LS1:2 PLC1:X1" = "1"`, and `"TB2:P LS1:1" = "3"` for a bank.
+  - Is the form of the lock's entries right? `"TB4 LS1:14 PLC1:X1" = "1"`, and `"TB2:P LS1:13" = "3"` for a bank.
   - Should a bare `feed(TB4)` be allowed? It is an error.
   - Two rows from one bank through the same two bare strips must name their terminals. Should the build pick them instead?
   - What should happen to the bank's end of a wire when a redline moves the strip's terminal? Its entry is stale, because the entry names the strip's number.

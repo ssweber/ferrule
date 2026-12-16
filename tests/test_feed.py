@@ -133,7 +133,7 @@ def test_a_feed_text_has_no_findings(tmp_path: Path, text: str) -> None:
 
 def test_feed_lands_on_the_line_side_and_power_starts_from_the_load_side(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BASIC, "panel.py")
-    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1L1")] == [("LS1:2", 2, 12)]
+    assert [(e[0], e[2], e[3]) for e in ends(built, "FU1:1L1")] == [("LS1:14", 2, 12)]
     assert {end[0] for end in ends(built, "FU1:2T1")} == {"R1:A1", "R2:A1"}
     assert point_of(built, "FU1:1L1") != point_of(built, "FU1:2T1")
 
@@ -926,8 +926,8 @@ def test_rows_with_two_points_on_one_line_side(tmp_path: Path, text: str, pin: s
 def test_the_rows_that_would_join_are_left_out(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, JOINED["changeover feeds"][0], "panel.py")
     assert ends(built, "CR1:11") == []
-    assert ends(built, "LS1:2") == []
-    assert ends(built, "LS2:2") == []
+    assert ends(built, "LS1:14") == []
+    assert ends(built, "LS2:14") == []
     # The rows that start from the part stand.
     assert [e[0] for e in ends(built, "CR1:14")] == ["R1:A1"]
 
@@ -935,16 +935,16 @@ def test_the_rows_that_would_join_are_left_out(tmp_path: Path) -> None:
 def test_a_row_that_is_already_there_stands(tmp_path: Path) -> None:
     # LS2's load() places the coil, and LS1's feed() lands on a pin that the coil is tied to.
     _, built = build_text(tmp_path, JOINED["jumper to a coil"][0], "panel.py")
-    assert point_of(built, "D1:A1") == point_of(built, "LS2:2") is not None
-    assert ends(built, "LS1:2") == []
+    assert point_of(built, "D1:A1") == point_of(built, "LS2:14") is not None
+    assert ends(built, "LS1:14") == []
 
 
 def test_a_wrong_pin_does_not_make_two_rows_one_point(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, WRONG_PIN, "panel.py")
     errors = [f.code for f in built.findings if f.code != "unconnected-pin"]
     assert sorted(errors) == ["pin-two-points", "rows-joined"]
-    assert point_of(built, "R1:A1") == point_of(built, "LS1:2")
-    assert "LS2:2" not in [
+    assert point_of(built, "R1:A1") == point_of(built, "LS1:14")
+    assert "LS2:14" not in [
         str(pin) for p in built.points if "R1:A1" in printed(p.pins) for pin in p.pins
     ]
 
@@ -958,7 +958,7 @@ def test_another_finding_covers_the_rows(tmp_path: Path, text: str, code: str) -
 def test_poles_in_a_ring_bring_no_second_circuit(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, RING, "panel.py")
     assert "rows-joined" not in [f.code for f in built.findings]
-    assert point_of(built, "D1:1") == point_of(built, "LS1:2")
+    assert point_of(built, "D1:1") == point_of(built, "LS1:14")
 
 
 def test_a_third_row_beside_a_part_used_twice_has_its_own_finding(tmp_path: Path) -> None:

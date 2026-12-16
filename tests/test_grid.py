@@ -1081,7 +1081,7 @@ def test_the_stamper_finds_the_way_that_the_slowest_search_finds(name: str) -> N
     [
         (
             "an And of a name over an Or of an Or, a name and an Or, into a block of a name",
-            "LS4:2>LS5:2",
+            "LS4:14>LS5:14",
             19,
         ),
         ("a wire that the build names at two places, seed 529", "CB14:2T1>CB1:2T1", 120),
@@ -1215,12 +1215,12 @@ def test_a_page_without_the_arrow_to_another_sheet_is_reported(tmp_path: Path) -
     sheet = ladders(built)[0]
     found = grid(built, sheet)
     (index,) = [i for i, g in enumerate(found.glyphs) if g.kind == "arrow"]
-    # The line from LS1:2 that went on to the arrow ends at nothing now, too, and the wire from
-    # LS1:2, which the sheet draws as far as the arrow, is not drawn whole.
+    # The line from LS1:14 that went on to the arrow ends at nothing now, too, and the wire from
+    # LS1:14, which the sheet draws as far as the arrow, is not drawn whole.
     assert [f.text for f in check(without(found, index), built, sheet)] == [
-        "the arrow of LS1:2",
-        "the line of LS1:2>R2:A1 at LS1:2",
-        "LS1:2>R2:A1",
+        "the arrow of LS1:14",
+        "the line of LS1:14>R2:A1 at LS1:14",
+        "LS1:14>R2:A1",
     ]
 
 

@@ -175,7 +175,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:13",
         poles=(BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
-        points=(PinId("FU1", "2T1"), PinId("R1", "2")),
+        points=(PinId("FU1", "2T1"), PinId("R1", "14")),
         minimum=1.0,
         fuse_rating=1.0,
         breaker_rating=10.0,
@@ -190,7 +190,7 @@ def test_a_fuse_with_no_rating_protects_its_points_and_needs_no_gauge(tmp_path: 
     built = build(tmp_path, devices())
     guard = fuse(built)
     assert (guard.rating, guard.source, guard.gauge) == (None, None, None)
-    assert printed(guard.points) == ("FU1:2T1", "R1:2")
+    assert printed(guard.points) == ("FU1:2T1", "R1:14")
     assert guard.minimum == 1.0
     assert found(built, *CHECKED) == []
 
@@ -543,7 +543,7 @@ def test_a_gauge_on_no_pin_is_stale(tmp_path: Path, key: str, message: str) -> N
         (
             '"SV1" = "16 AWG"',
             "not a pin",
-            'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"',
+            'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"',
         ),
     ],
 )
@@ -570,7 +570,7 @@ def test_a_mistake_in_the_gauges_does_not_stop_the_lock_taking_new_numbers(
     assert [f.code for f in built.findings] == ["lock-value"]
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
-    assert written.numbers == {"FU1:2T1": "1", "R1:2": "2"}
+    assert written.numbers == {"FU1:2T1": "1", "R1:14": "2"}
     assert '"SV1:1" = "16"' in written.text
 
 
@@ -591,4 +591,4 @@ def test_writing_the_lock_keeps_the_gauges(tmp_path: Path) -> None:
     assert ferrule.write_lock(built)
     written = read_lock(tmp_path / "ferrule.lock")
     assert written.gauges == {"SV1:1": "16"}
-    assert written.numbers == {"FU1:2T1": "1", "R1:2": "2"}
+    assert written.numbers == {"FU1:2T1": "1", "R1:14": "2"}

@@ -14,6 +14,26 @@ from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
     Motor, Overload, Prox3W, TempSwitch, Thermocouple)
 
+# ── Stand-ins ──────────────────────────────────────────────────────────
+# The PDF names no part for these devices, and it prints other labels than the standard
+# markings of their generic types. Each stand-in restates its type's parts with the PDF's
+# labels, and changes nothing else.
+class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
+    contact = Contact(no=("1", "2"), symbol="limit_switch")
+
+class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
+    contact = Contact(nc=("1", "2"), symbol="temp_switch")
+
+class TumblerRelay(ControlRelay):           # R4: coil A1-A2 on sheet 8, contact 1-2 on sheet 4
+    contact = Contact(no=("1", "2"), default=True)
+
+class TumblerHMI(HMI):                      # HMI1, sheet 7
+    power = Load("1", Return("2"), symbol="hmi", default=True)
+    earth = Earth("3")
+
+class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
+    junction = Source("1", "2", symbol="thermocouple")
+
 Project("Tumbler", numbering="sequential")
 
 # ── Locations ──────────────────────────────────────────────────────────
@@ -47,7 +67,7 @@ with MAIN:
     R5_8 = (RS4N_DE("R5-8")
             .pin("1..4", DC_0V, jumpered=True)       # coil commons
             .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15
-    R4   = ControlRelay("R4", "SailRelay")
+    R4   = TumblerRelay("R4", "SailRelay")
 
     TB1  = Strip("TB1")                              # Sheet 3's numbers for these three strips have
     TB2  = Strip("TB2")                              # gaps or do not start at 1, so no row names
@@ -62,19 +82,19 @@ with MACH:
                            leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
                                                           # A1-A2, gas valve output 2
     FU1  = Fuse("FU1")
-    LS1  = LimitSwitch("LS1", "Door")                # NO, closed when the door is shut
-    LS2  = LimitSwitch("LS2", "Lint")                # NO
-    LS3  = LimitSwitch("LS3", "Sail",                # NO sail switch, closed by airflow
-                       leads={"in": "ORG/BRN", "out": "WHT/ORG"})
+    LS1  = TumblerLimitSwitch("LS1", "Door")         # NO, closed when the door is shut
+    LS2  = TumblerLimitSwitch("LS2", "Lint")         # NO
+    LS3  = TumblerLimitSwitch("LS3", "Sail",         # NO sail switch, closed by airflow
+                              leads={"in": "ORG/BRN", "out": "WHT/ORG"})
     LS4  = Prox3W("LS4", "Rotate").pin(Return, DC_0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
-    TS1  = TempSwitch("TS1", "CabinetLimit",         # high limits, closed when cool: ~ in rows
-                      leads={"in": "VLT", "out": "VLT"})
-    TS2  = TempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})
+    TS1  = TumblerTempSwitch("TS1", "CabinetLimit",  # high limits, closed when cool: ~ in rows
+                             leads={"in": "VLT", "out": "VLT"})
+    TS2  = TumblerTempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})
     SV1  = GasValve("SV1")
-    TH1  = Thermocouple("TH1", type="J")
+    TH1  = TumblerThermocouple("TH1", type="J")
 
 with HMIP:
-    HMI1 = HMI("HMI1").pin(Earth, PE)
+    HMI1 = TumblerHMI("HMI1").pin(Earth, PE)
     AS1  = Horn("AS1")
     TB5  = Strip("TB5", [Terminals(1), Bank("N", 2), Terminals(1)])   # 24vdc, 0vdc (jumpered), 16
 

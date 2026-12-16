@@ -43,7 +43,7 @@ ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(ControlRelay):\n    a1 = Pin
 # A relay whose coil input accepts three wires.
 ROOMY = '@dataclass(kw_only=True)\nclass Roomy(ControlRelay):\n    a1 = Pin("A1", wires=3)\n'
 # A switch whose output screw accepts three wires.
-THREE_WIRES = '@dataclass(kw_only=True)\nclass Big(LimitSwitch):\n    out = Pin("2", wires=3)\n'
+THREE_WIRES = '@dataclass(kw_only=True)\nclass Big(LimitSwitch):\n    out = Pin("14", wires=3)\n'
 # A temperature controller: a power input and two relays with a common each.
 CONTROLLER = (
     "@dataclass(kw_only=True)\nclass Controller(Device):\n"
@@ -60,7 +60,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             f"{SS1}\n{R1}\n{R2}\n{R3}",
             STAR + "        load(R1)\n        load(R2)\n        load(R3)",
         ),
-        [("SS1:2", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1")],
+        [("SS1:14", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1")],
     ),
     # Sam's case: the hot wire goes to the controller's power input, then on to the commons
     # of its relays. All three screws are on one device.
@@ -87,7 +87,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             '        with power(R1["A1"]): load(R2)\n'
             "        load(R3)\n        load(R4)",
         ),
-        [("SS1:2", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1"), ("R3:A1", "R4:A1")],
+        [("SS1:14", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1"), ("R3:A1", "R4:A1")],
     ),
     # The coil input of R2 accepts one wire, so R2 can't be in the middle. It goes last.
     "a screw that accepts one wire in the middle": (
@@ -96,42 +96,42 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             f"{SS1}\n{R1}\n{R2.replace('ControlRelay(', 'OneWire(')}\n{R3}",
             STAR + "        load(R1)\n        load(R2)\n        load(R3)",
         ),
-        [("SS1:2", "R1:A1"), ("R3:A1", "R2:A1"), ("R1:A1", "R3:A1")],
+        [("SS1:14", "R1:A1"), ("R3:A1", "R2:A1"), ("R1:A1", "R3:A1")],
     ),
-    # Three branches of an Or start at SS1:2 and meet on LS1:2. Both screws get a chain.
+    # Three branches of an Or start at SS1:14 and meet on LS1:14. Both screws get a chain.
     "an Or of three branches from one screw": (
         panel(
             f"{SS1}\n{LS}\n{R1}",
             "with power(P):\n    with wire(SS1, Or(LS1, LS2, LS3)): load(R1)",
         ),
         [
-            ("SS1:2", "LS1:1"),
-            ("LS1:1", "LS2:1"),
-            ("LS2:1", "LS3:1"),
-            ("LS2:2", "LS1:2"),
-            ("LS3:2", "LS2:2"),
-            ("LS3:2", "R1:A1"),
+            ("SS1:14", "LS1:13"),
+            ("LS1:13", "LS2:13"),
+            ("LS2:13", "LS3:13"),
+            ("LS2:14", "LS1:14"),
+            ("LS3:14", "LS2:14"),
+            ("LS3:14", "R1:A1"),
         ],
     ),
-    # The row names SS1:2 for the wire to R3, so that wire stays on the screw.
+    # The row names SS1:14 for the wire to R3, so that wire stays on the screw.
     "a row that names the full screw": (
         panel(
             f"{SS1}\n{R1}\n{R2}\n{R3}",
-            STAR + '        load(R1)\n        load(R2)\nwith power(SS1["2"]): load(R3)',
+            STAR + '        load(R1)\n        load(R2)\nwith power(SS1["14"]): load(R3)',
         ),
-        [("SS1:2", "R1:A1"), ("R1:A1", "R2:A1"), ("SS1:2", "R3:A1")],
+        [("SS1:14", "R1:A1"), ("R1:A1", "R2:A1"), ("SS1:14", "R3:A1")],
     ),
-    # The rows name SS1:2 for the wires to R2 and R3, which fill the screw. So the wire to R1
+    # The rows name SS1:14 for the wires to R2 and R3, which fill the screw. So the wire to R1
     # starts at the end of the last of them, R3:A1.
     "rows that name the full screw for two wires": (
         panel(
             f"{SS1}\n{R1}\n{R2}\n{R3}",
-            STAR + '        load(R1)\nwith power(SS1["2"]):\n    load(R2)\n    load(R3)',
+            STAR + '        load(R1)\nwith power(SS1["14"]):\n    load(R2)\n    load(R3)',
         ),
-        [("R3:A1", "R1:A1"), ("SS1:2", "R2:A1"), ("SS1:2", "R3:A1")],
+        [("R3:A1", "R1:A1"), ("SS1:14", "R2:A1"), ("SS1:14", "R3:A1")],
     ),
     # A row runs its own wire from R1:A1 to R2:A1. The chain goes through that wire and
-    # draws no second wire beside it. R2's wire from SS1:2 stays on the screw.
+    # draws no second wire beside it. R2's wire from SS1:14 stays on the screw.
     "a row's own wire between two devices of the chain": (
         typed(
             ROOMY,
@@ -140,7 +140,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             STAR + "        load(R1)\n        load(R2)\n        load(R3)\n"
             'with power(R1["A1"]): load(R2)',
         ),
-        [("SS1:2", "R1:A1"), ("SS1:2", "R2:A1"), ("R2:A1", "R3:A1"), ("R1:A1", "R2:A1")],
+        [("SS1:14", "R1:A1"), ("SS1:14", "R2:A1"), ("R2:A1", "R3:A1"), ("R1:A1", "R2:A1")],
     ),
     # The same rows with plain relays. The chain enters the group of R1 and R2 at R1. It
     # leaves at R2:A1, which has no room, so that group goes last. Every screw has two wires.
@@ -150,7 +150,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             STAR + "        load(R1)\n        load(R2)\n        load(R3)\n"
             'with power(R1["A1"]): load(R2)',
         ),
-        [("R3:A1", "R1:A1"), ("SS1:2", "R2:A1"), ("SS1:2", "R3:A1"), ("R1:A1", "R2:A1")],
+        [("R3:A1", "R1:A1"), ("SS1:14", "R2:A1"), ("SS1:14", "R3:A1"), ("R1:A1", "R2:A1")],
     ),
     # R1:A1 accepts three wires, R2:A1 two and R3:A1 one. Entering the group of R1 and R2
     # at R1 would leave it at R2, which has no room. So the chain enters at R2 and leaves
@@ -163,7 +163,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             STAR + "        load(R1)\n        load(R2)\n        load(R3)\n"
             'with power(R1["A1"]): load(R2)',
         ),
-        [("SS1:2", "R1:A1"), ("SS1:2", "R2:A1"), ("R1:A1", "R3:A1"), ("R1:A1", "R2:A1")],
+        [("SS1:14", "R1:A1"), ("SS1:14", "R2:A1"), ("R1:A1", "R3:A1"), ("R1:A1", "R2:A1")],
     ),
     # A wire to a terminal stays on the screw. The terminal has picks of its own.
     "a terminal beside two coils": (
@@ -172,29 +172,29 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
             STAR + "        feed(TB1[1])\n        load(R1)\n        load(R2)\n"
             "with power(TB1[1]): load(R3)",
         ),
-        [("SS1:2", "TB1:1"), ("SS1:2", "R1:A1"), ("R1:A1", "R2:A1"), ("TB1:1", "R3:A1")],
+        [("SS1:14", "TB1:1"), ("SS1:14", "R1:A1"), ("R1:A1", "R2:A1"), ("TB1:1", "R3:A1")],
     ),
 }
 
 # The chained finding of each case: one for each full screw, with the screws of its chain in
 # order. A screw that a row's own wire reaches is in the list too.
 CHAINED = {
-    "three coils": ["SS1:2 is chained to R1:A1, R2:A1, R3:A1."],
+    "three coils": ["SS1:14 is chained to R1:A1, R2:A1, R3:A1."],
     "a controller and its relay commons": ["FU1:2T1 is chained to PID1:L, PID1:C1, PID1:C2."],
-    "a chain with one link spelled out": ["SS1:2 is chained to R1:A1, R2:A1, R3:A1, R4:A1."],
-    "a screw that accepts one wire in the middle": ["SS1:2 is chained to R1:A1, R3:A1, R2:A1."],
+    "a chain with one link spelled out": ["SS1:14 is chained to R1:A1, R2:A1, R3:A1, R4:A1."],
+    "a screw that accepts one wire in the middle": ["SS1:14 is chained to R1:A1, R3:A1, R2:A1."],
     "an Or of three branches from one screw": [
-        "LS1:2 is chained to LS2:2, LS3:2, R1:A1.",
-        "SS1:2 is chained to LS1:1, LS2:1, LS3:1.",
+        "LS1:14 is chained to LS2:14, LS3:14, R1:A1.",
+        "SS1:14 is chained to LS1:13, LS2:13, LS3:13.",
     ],
-    "a row that names the full screw": ["SS1:2 is chained to R1:A1, R2:A1."],
-    "rows that name the full screw for two wires": ["SS1:2 is chained to R3:A1, R1:A1."],
+    "a row that names the full screw": ["SS1:14 is chained to R1:A1, R2:A1."],
+    "rows that name the full screw for two wires": ["SS1:14 is chained to R3:A1, R1:A1."],
     "a row's own wire between two devices of the chain": [
-        "SS1:2 is chained to R1:A1, R2:A1, R3:A1."
+        "SS1:14 is chained to R1:A1, R2:A1, R3:A1."
     ],
-    "a row's own wire to a screw with no room": ["SS1:2 is chained to R3:A1, R1:A1, R2:A1."],
-    "a group entered at the second device by name": ["SS1:2 is chained to R2:A1, R1:A1, R3:A1."],
-    "a terminal beside two coils": ["SS1:2 is chained to R1:A1, R2:A1."],
+    "a row's own wire to a screw with no room": ["SS1:14 is chained to R3:A1, R1:A1, R2:A1."],
+    "a group entered at the second device by name": ["SS1:14 is chained to R2:A1, R1:A1, R3:A1."],
+    "a terminal beside two coils": ["SS1:14 is chained to R1:A1, R2:A1."],
 }
 
 # Drawings whose wires stay as the rows draw them, with the warning for each full screw.
@@ -215,27 +215,27 @@ STARS: dict[str, tuple[str, list[str]]] = {
             f"{R2.replace('ControlRelay(', 'OneWire(')}\n{R3}",
             STAR + "        load(R1)\n        load(R2)\n        load(R3)",
         ),
-        ["SS1:2 has 3 wires, and the screw accepts 2."],
+        ["SS1:14 has 3 wires, and the screw accepts 2."],
     ),
-    # The rows name SS1:2 for the wires to R2 and R3, which fill the screw. Neither relay has
+    # The rows name SS1:14 for the wires to R2 and R3, which fill the screw. Neither relay has
     # room for one more wire, so the chain has nowhere to start.
     "named wires to screws with no room": (
         typed(
             ONE_WIRE,
             f"{SS1}\n{R1}\n{R2.replace('ControlRelay(', 'OneWire(')}\n"
             f"{R3.replace('ControlRelay(', 'OneWire(')}",
-            STAR + '        load(R1)\nwith power(SS1["2"]):\n    load(R2)\n    load(R3)',
+            STAR + '        load(R1)\nwith power(SS1["14"]):\n    load(R2)\n    load(R3)',
         ),
-        ["SS1:2 has 3 wires, and the screw accepts 2."],
+        ["SS1:14 has 3 wires, and the screw accepts 2."],
     ),
     # The rows name the screw for every wire.
     "rows that name the screw": (
         panel(
             f"{SS1}\n{R1}\n{R2}\n{R3}",
             "with power(P): feed(SS1)\n"
-            'with power(SS1["2"]):\n    load(R1)\n    load(R2)\n    load(R3)',
+            'with power(SS1["14"]):\n    load(R1)\n    load(R2)\n    load(R3)',
         ),
-        ["SS1:2 has 3 wires, and the screw accepts 2."],
+        ["SS1:14 has 3 wires, and the screw accepts 2."],
     ),
 }
 GOOD = {name: text for name, (text, _) in CASES.items()} | {
@@ -275,7 +275,7 @@ def test_the_wires_stay_when_no_chain_fits(tmp_path: Path, name: str) -> None:
     assert [f for f in built.findings if f.code != "screw-full"] == []
     assert all(w.chain is None for w in built.wires)
     starts = [str(w.start) for w in built.wires if str(w.end) in ("R1:A1", "R2:A1", "R3:A1")]
-    assert starts == ["SS1:2"] * 3
+    assert starts == ["SS1:14"] * 3
 
 
 def test_the_spelled_out_chain_builds_as_before(tmp_path: Path) -> None:
@@ -285,7 +285,7 @@ def test_the_spelled_out_chain_builds_as_before(tmp_path: Path) -> None:
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    assert on_screws(built) == [("SS1:2", "R1:A1"), ("R1:A1", "R2:A1")]
+    assert on_screws(built) == [("SS1:14", "R1:A1"), ("R1:A1", "R2:A1")]
     assert all(w.chain is None for w in built.wires)
 
 
@@ -295,21 +295,21 @@ def test_each_wire_of_the_chain_names_the_full_screw(tmp_path: Path) -> None:
         [(w.start, w.end, w.chain, w.drawn) for w in built.wires if w.chain is not None]
     )
     assert chained == [
-        ("SS1:2", "R1:A1", "SS1:2", ("SS1:2", "R1:A1")),
-        ("R1:A1", "R2:A1", "SS1:2", ("SS1:2", "R2:A1")),
-        ("R2:A1", "R3:A1", "SS1:2", ("SS1:2", "R3:A1")),
+        ("SS1:14", "R1:A1", "SS1:14", ("SS1:14", "R1:A1")),
+        ("R1:A1", "R2:A1", "SS1:14", ("SS1:14", "R2:A1")),
+        ("R2:A1", "R3:A1", "SS1:14", ("SS1:14", "R3:A1")),
     ]
 
 
 def test_the_chained_finding_points_at_the_first_wire_that_moved(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, CASES["three coils"][0], "panel.py")
     (found,) = built.findings
-    # The wire to R1 stays on SS1:2, so the wire to R2 is the first that moved.
+    # The wire to R1 stays on SS1:14, so the wire to R2 is the first that moved.
     line = path.read_text(encoding="utf-8").splitlines()[found.where.line - 1]
     assert line.strip() == "load(R2)"
     assert found.hint == (
         "if you'd rather not chain these wires, put a terminal or a distribution block before "
-        'these devices, or start each wire at the screw with power(SS1["2"]); the screw then '
+        'these devices, or start each wire at the screw with power(SS1["14"]); the screw then '
         "gets a screw-full warning"
     )
 
@@ -319,7 +319,7 @@ def test_reversed_rows_reverse_the_chain(tmp_path: Path) -> None:
         f"{SS1}\n{R1}\n{R2}\n{R3}", STAR + "        load(R3)\n        load(R2)\n        load(R1)"
     )
     _, built = build_text(tmp_path, text, "panel.py")
-    assert on_screws(built) == [("SS1:2", "R3:A1"), ("R3:A1", "R2:A1"), ("R2:A1", "R1:A1")]
+    assert on_screws(built) == [("SS1:14", "R3:A1"), ("R3:A1", "R2:A1"), ("R2:A1", "R1:A1")]
 
 
 def star(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -375,7 +375,7 @@ THREE = CASES["three coils"][0]
 REVERSED = panel(
     f"{SS1}\n{R1}\n{R2}\n{R3}", STAR + "        load(R3)\n        load(R2)\n        load(R1)"
 )
-FORWARD = [("SS1:2", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1")]
+FORWARD = [("SS1:14", "R1:A1"), ("R1:A1", "R2:A1"), ("R2:A1", "R3:A1")]
 
 
 def locked(tmp_path: Path, text: str, entry: str) -> tuple[Path, BuiltProject]:
@@ -397,15 +397,15 @@ def stale(built: BuiltProject) -> list[tuple[str, int, str, str]]:
 
 def test_the_lock_records_each_chain_and_reads_it_back(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, THREE, "panel.py")
-    assert ferrule.new_chains(built) == {"SS1:2": ("R1:A1", "R2:A1", "R3:A1")}
+    assert ferrule.new_chains(built) == {"SS1:14": ("R1:A1", "R2:A1", "R3:A1")}
     assert ferrule.write_lock(built)
     lock = path.with_name("ferrule.lock")
     assert lock.read_text(encoding="utf-8").endswith(
-        '\n[chains]\n"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]\n'
+        '\n[chains]\n"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]\n'
     )
-    assert read_lock(lock).chains == {"SS1:2": ("R1:A1", "R2:A1", "R3:A1")}
+    assert read_lock(lock).chains == {"SS1:14": ("R1:A1", "R2:A1", "R3:A1")}
     again = ferrule.build(ferrule.record(path))
-    assert printed([(c.screw, c.origin) for c in again.chains]) == [("SS1:2", "lock")]
+    assert printed([(c.screw, c.origin) for c in again.chains]) == [("SS1:14", "lock")]
     assert ferrule.new_chains(again) == {}
     assert ferrule.write_lock(again) is False
 
@@ -417,19 +417,19 @@ def test_reversed_rows_keep_the_locked_chain(tmp_path: Path) -> None:
     again = ferrule.build(ferrule.record(path))
     # The wire list follows the rows, so it lists the same wires in another order.
     assert sorted(on_screws(again)) == sorted(FORWARD)
-    assert [f.problem for f in again.findings] == ["SS1:2 is chained to R1:A1, R2:A1, R3:A1."]
+    assert [f.problem for f in again.findings] == ["SS1:14 is chained to R1:A1, R2:A1, R3:A1."]
     # Without the lock, the chain follows the reversed rows.
     path.with_name("ferrule.lock").unlink()
     assert on_screws(ferrule.build(ferrule.record(path))) == [
-        ("SS1:2", "R3:A1"),
+        ("SS1:14", "R3:A1"),
         ("R3:A1", "R2:A1"),
         ("R2:A1", "R1:A1"),
     ]
 
 
 def test_a_chain_written_by_hand_is_followed(tmp_path: Path) -> None:
-    _, built = locked(tmp_path, THREE, '"SS1:2" = ["R2:A1", "R3:A1", "R1:A1"]')
-    assert on_screws(built) == [("R3:A1", "R1:A1"), ("SS1:2", "R2:A1"), ("R2:A1", "R3:A1")]
+    _, built = locked(tmp_path, THREE, '"SS1:14" = ["R2:A1", "R3:A1", "R1:A1"]')
+    assert on_screws(built) == [("R3:A1", "R1:A1"), ("SS1:14", "R2:A1"), ("R2:A1", "R3:A1")]
     assert printed([(c.path, c.origin) for c in built.chains]) == [
         (("R2:A1", "R3:A1", "R1:A1"), "lock")
     ]
@@ -440,11 +440,11 @@ def test_a_locked_chain_may_enter_a_group_at_another_device(tmp_path: Path) -> N
     # The rules enter the group of R1 and R2 at R1 (CHAINED). The entry enters it at R2 and
     # leaves it at R1.
     text = CASES["a row's own wire between two devices of the chain"][0]
-    _, built = locked(tmp_path, text, '"SS1:2" = ["R2:A1", "R1:A1", "R3:A1"]')
+    _, built = locked(tmp_path, text, '"SS1:14" = ["R2:A1", "R1:A1", "R3:A1"]')
     assert stale(built) == []
     assert on_screws(built) == [
-        ("SS1:2", "R1:A1"),
-        ("SS1:2", "R2:A1"),
+        ("SS1:14", "R1:A1"),
+        ("SS1:14", "R2:A1"),
         ("R1:A1", "R3:A1"),
         ("R1:A1", "R2:A1"),
     ]
@@ -452,21 +452,21 @@ def test_a_locked_chain_may_enter_a_group_at_another_device(tmp_path: Path) -> N
 
 def test_a_locked_chain_from_a_named_wire_is_followed(tmp_path: Path) -> None:
     text = CASES["rows that name the full screw for two wires"][0]
-    _, built = locked(tmp_path, text, '"SS1:2" = ["R2:A1", "R1:A1"]')
+    _, built = locked(tmp_path, text, '"SS1:14" = ["R2:A1", "R1:A1"]')
     assert stale(built) == []
-    assert on_screws(built) == [("R2:A1", "R1:A1"), ("SS1:2", "R2:A1"), ("SS1:2", "R3:A1")]
+    assert on_screws(built) == [("R2:A1", "R1:A1"), ("SS1:14", "R2:A1"), ("SS1:14", "R3:A1")]
 
 
 R5 = RELAY.format(n=5)
 SS2 = 'SS2 = LimitSwitch("SS2")'
-# Two full screws: SS1:2 feeds R1, R2 and R3, and SS2:2 feeds R3, R4 and R5.
+# Two full screws: SS1:14 feeds R1, R2 and R3, and SS2:14 feeds R3, R4 and R5.
 SHARED = panel(
     f"{SS1}\n{SS2}\n{R1}\n{R2}\n{R3}\n{R4}\n{R5}",
     "with power(P):\n    with wire(SS1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
     "    with wire(SS2):\n        load(R3)\n        load(R4)\n        load(R5)",
 )
 SHARES_HINT = (
-    "the chain of SS2:2 may pass a screw of this one; put a terminal or a distribution block "
+    "the chain of SS2:14 may pass a screw of this one; put a terminal or a distribution block "
     "before these devices, or delete this entry"
 )
 
@@ -478,19 +478,19 @@ STALE: dict[str, tuple[str, str, str, tuple[str, ...] | None]] = {
             f"{SS1}\n{R1}\n{R2}\n{R3}\n{R4}",
             STAR + "        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)",
         ),
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]',
         "the entry does not list the devices of the chain",
         ("R1:A1", "R2:A1", "R3:A1", "R4:A1"),
     ),
     "a device left the chain": (
         THREE,
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1", "R4:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1", "R4:A1"]',
         "the entry does not list the devices of the chain",
         ("R1:A1", "R2:A1", "R3:A1"),
     ),
     "the order no longer fits": (
         CASES["a screw that accepts one wire in the middle"][0],
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]',
         "the chain no longer fits the screws",
         ("R1:A1", "R3:A1", "R2:A1"),
     ),
@@ -498,27 +498,27 @@ STALE: dict[str, tuple[str, str, str, tuple[str, ...] | None]] = {
     # room for the link to R3.
     "a group entered where its exit has no room": (
         CASES["a group entered at the second device by name"][0],
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]',
         "the chain no longer fits the screws",
         ("R2:A1", "R1:A1", "R3:A1"),
     ),
-    # A row from SS2 reaches R3, so the chains of SS1:2 and SS2:2 may pass the same screws.
+    # A row from SS2 reaches R3, so the chains of SS1:14 and SS2:14 may pass the same screws.
     # Neither screw gets a chain, with or without the entry.
     "a chain that shares a screw": (
         SHARED,
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1", "SS2:2"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1", "SS2:14"]',
         "the chain shares a screw with another chain",
         None,
     ),
     "the screw has room": (
         STARS["a screw that accepts three wires"][0],
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]',
         "the screw has room for its wires, so no wire moves",
         None,
     ),
     "the rows name the screw for every wire": (
         STARS["rows that name the screw"][0],
-        '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]',
+        '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1"]',
         "no wire from this screw to a device can move",
         None,
     ),
@@ -555,7 +555,7 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
     _, plain = build_any(tmp_path, text)
     assert [(c.screw, c.path) for c in built.chains] == [(c.screw, c.path) for c in plain.chains]
     assert built.wires == plain.wires
-    assert next((printed(c.path) for c in built.chains if str(c.screw) == "SS1:2"), None) == made
+    assert next((printed(c.path) for c in built.chains if str(c.screw) == "SS1:14"), None) == made
     # The build never changes the entry.
     lock.write_text(f"[chains]\n{entry}\n", encoding="utf-8")
     assert not ferrule.write_lock(built) or f"[chains]\n{entry}\n" in lock.read_text(
@@ -566,9 +566,9 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
 @pytest.mark.parametrize(
     "entry",
     [
-        '"SS1:2" = "R1:A1 R2:A1"',
-        '"SS1:2" = []',
-        '"SS1:2" = ["R1:A1", "R1:A1"]',
+        '"SS1:14" = "R1:A1 R2:A1"',
+        '"SS1:14" = []',
+        '"SS1:14" = ["R1:A1", "R1:A1"]',
         '"SS1" = ["R1:A1"]',
     ],
 )
@@ -582,7 +582,7 @@ def test_a_chain_entry_that_is_not_a_list_of_screws(tmp_path: Path, entry: str) 
 
 
 def test_a_chain_entry_that_lists_a_screw_twice(tmp_path: Path) -> None:
-    _, built = locked(tmp_path, THREE, '"SS1:2" = ["R1:A1", "R2:A1", "R1:A1"]')
+    _, built = locked(tmp_path, THREE, '"SS1:14" = ["R1:A1", "R2:A1", "R1:A1"]')
     (found,) = [f for f in built.findings if f.code == "lock-value"]
     assert (found.frames[0].label, found.hint) == ("lists R1:A1 twice", "name each screw once")
 
@@ -592,9 +592,9 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
 ) -> None:
     """Follow an entry only if the chain of every other full screw stays as it is without it.
 
-    The rules make a chain for SS1:2 in every drawing that the tests know of, when an entry
-    for it fits. So this test makes the rules give SS1:2 no chain. SS2:2 then gets its chain,
-    and the entry for SS1:2 must not take it away.
+    The rules make a chain for SS1:14 in every drawing that the tests know of, when an entry
+    for it fits. So this test makes the rules give SS1:14 no chain. SS2:14 then gets its chain,
+    and the entry for SS1:14 must not take it away.
     """
     texts: dict[int, str] = {}
     options, plan = chain_module._options, chain_module._plan
@@ -604,13 +604,13 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
         return options(hub, nodes, on, screws)
 
     def no_plan_for_ss1(found, on, screws):  # noqa: ANN001, ANN202
-        return None if texts[found.hub] == "SS1:2" else plan(found, on, screws)
+        return None if texts[found.hub] == "SS1:14" else plan(found, on, screws)
 
     monkeypatch.setattr(chain_module, "_options", record)
     monkeypatch.setattr(chain_module, "_plan", no_plan_for_ss1)
     _, plain = build_any(tmp_path, SHARED)
-    assert [str(c.screw) for c in plain.chains] == ["SS2:2"]
-    _, built = locked(tmp_path, SHARED, '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1", "SS2:2"]')
+    assert [str(c.screw) for c in plain.chains] == ["SS2:14"]
+    _, built = locked(tmp_path, SHARED, '"SS1:14" = ["R1:A1", "R2:A1", "R3:A1", "SS2:14"]')
     assert built.chains == plain.chains
     assert built.wires == plain.wires
     assert stale(built) == [
@@ -630,7 +630,7 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
 )
 def test_an_inline_table_of_chains(tmp_path: Path, chain: str, label: str | None) -> None:
     lock = tmp_path / "ferrule.lock"
-    lock.write_text(f'chains = {{"SS1:2" = {chain}}}\n', encoding="utf-8")
+    lock.write_text(f'chains = {{"SS1:14" = {chain}}}\n', encoding="utf-8")
     _, built = build_any(tmp_path, REVERSED)
     if label is None:
         assert printed([(c.path, c.origin) for c in built.chains]) == [

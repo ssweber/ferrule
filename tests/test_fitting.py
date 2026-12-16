@@ -152,7 +152,7 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 """
 
-RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).unused("1", "2")\n'
+RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).unused("13", "14")\n'
 
 MOTOR = '    M1 = AuxContactor("M1", fitted=[{fitted}]).pin(Return, DC_0V).unused("{unused}")\n'
 

@@ -6,11 +6,11 @@ terminal is keyed by its strip and what it is wired to. The terminal of a wire
 on a bank is keyed by the bank and the other end of the wire:
 
     [numbers]
-    "TS2:2" = "27"
+    "TS2:12" = "27"
 
     [terminals]
-    "TB4 LS1:2 PLC1:X1" = "1"
-    "TB2:P LS1:1" = "3"
+    "TB4 LS1:14 PLC1:X1" = "1"
+    "TB2:P LS1:13" = "3"
 
 The lock also holds each chain that the build made from a full screw
 (decisions #112, #177). The key is the full screw, and the value lists the
@@ -156,7 +156,7 @@ def read_lock(path: str | Path | None) -> Lock:
     lock.chain_lines, lock.gauge_lines = lines["chains"], lines["gauges"]
     for key, value in _table(lock, data, "numbers", _NUMBERS_FIX).items():
         if pin_key(key) is None:
-            hint = 'key each number by a pin on its point, such as "LS1:2" = "1"'
+            hint = 'key each number by a pin on its point, such as "LS1:14" = "1"'
             _not_a(lock, "numbers", key, "not a pin", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or str(value) == "":
             label = f"{value!r} is not a wire number"
@@ -166,7 +166,7 @@ def read_lock(path: str | Path | None) -> Lock:
             lock.numbers[key] = str(value)
     for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
         if " " not in key:
-            hint = 'key each terminal by its strip and a wire end, such as "TB4 LS1:2" = "1"'
+            hint = 'key each terminal by its strip and a wire end, such as "TB4 LS1:14" = "1"'
             _not_a(lock, "terminals", key, "no wire end", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
             label = f"{value!r} is not a terminal number"
@@ -193,7 +193,7 @@ def read_lock(path: str | Path | None) -> Lock:
     for key, value in _table(lock, data, "gauges", _GAUGES_FIX).items():
         size = _gauge(value)
         if pin_key(key) is None:
-            hint = 'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"'
+            hint = 'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"'
             _not_a(lock, "gauges", key, "not a pin", hint)
         elif size is None:
             label = f"{value!r} is not a wire size"
@@ -220,9 +220,9 @@ def read_lock(path: str | Path | None) -> Lock:
     return lock
 
 
-_NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:2" = "1"'
-_TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB4 LS1:2" = "1"'
-_GAUGES_FIX = 'write the gauges as a table: [gauges], then "LS1:2" = "16 AWG"'
+_NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:14" = "1"'
+_TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB4 LS1:14" = "1"'
+_GAUGES_FIX = 'write the gauges as a table: [gauges], then "LS1:14" = "16 AWG"'
 _CHAINS_FIX = 'write the chains as a table: [chains], then "SS1:2" = ["R1:A1", "R2:A1"]'
 _AWG = re.compile(r"(\d+|\d/0) AWG")
 

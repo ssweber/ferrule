@@ -552,10 +552,10 @@ def test_the_record_keeps_only_the_parsed_voltage_of_an_option(tmp_path: Path) -
 def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     assert {(r.name, r.voltage, r.line) for r in built.rails} == {
-        ("L1", ac(480), 25),
-        ("L2", ac(480), 25),
-        ("L3", ac(480), 25),
-        ("PE", None, 26),
+        ("L1", ac(480), 45),
+        ("L2", ac(480), 45),
+        ("L3", ac(480), 45),
+        ("PE", None, 46),
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
@@ -590,7 +590,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "kind": "volts",
         "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
         "file": str(TUMBLER),
-        "line": 31,
+        "line": 51,
         "keyword": "volts_out",
         "part_class": None,
     }

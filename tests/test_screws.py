@@ -115,10 +115,10 @@ CASES: dict[str, Case] = {
         f"{LS1}\n{LS2}\n{R1}\n{R2}",
         "with power(P, ret=N1):\n"
         "    with wire(LS1): load(R1)\n"
-        'with power(LS1["1"], ret=N1):\n'
+        'with power(LS1["13"], ret=N1):\n'
         "    with wire(LS2): load(R2)",
-        {'LS1["1"]': "P"},
-        {("LS1:1", "LS2:1")},
+        {'LS1["13"]': "P"},
+        {("LS1:13", "LS2:13")},
     ),
     "rows from a return screw": (
         f"{LS1}\n{R1}\n{R2}",
@@ -126,7 +126,7 @@ CASES: dict[str, Case] = {
         'with power(R1["A2"], ret=P):\n'
         "    with wire(LS1): load(R2)",
         {'R1["A2"]': "N1"},
-        {("R1:A2", "LS1:1")},
+        {("R1:A2", "LS1:13")},
     ),
     "a chain of four, with the feed last and two rows from one screw": (
         f"{R1}\n{R2}\n{R3}\n{R4}",
@@ -222,10 +222,10 @@ CASES: dict[str, Case] = {
         {("N1", "R1:A2"), ("R1:A2", "R2:A2")},
     ),
     ".pin() between two screws of one device": (
-        'R1 = ControlRelay("R1")\nR1.pin("1", R1["A1"]).pin("2", N1)\n',
+        'R1 = ControlRelay("R1")\nR1.pin("13", R1["A1"]).pin("14", N1)\n',
         "with power(P, ret=N1): load(R1)",
         {'R1["A1"]': "P"},
-        {("R1:A1", "R1:1")},
+        {("R1:A1", "R1:13")},
     ),
     ".pin() of two pins on one screw": (
         f'{R1}\n{COMMONS}\nR5.pin(("1", "2"), {A2_1}).unused("3", "4")',
@@ -285,10 +285,10 @@ CASES: dict[str, Case] = {
     "a loop of contacts through a terminal": (
         f"{TB}\n{LS1}\n{LS2}\n{R1}\n{R2}",
         "with power(P): feed(TB[1])\nwith power(TB[1], ret=N1):\n    with wire(LS1): load(R1)\n"
-        'with power(LS1["1"], ret=N1):\n    with wire(LS2): load(R2)\n'
-        'with power(LS2["1"]): feed(TB[1])',
-        {'LS1["1"]': "TB[1]", 'with power(LS2["1"]): feed(TB[1])': ""},
-        {("LS1:1", "LS2:1"), ("LS2:1", "TB:1")},
+        'with power(LS1["13"], ret=N1):\n    with wire(LS2): load(R2)\n'
+        'with power(LS2["13"]): feed(TB[1])',
+        {'LS1["13"]': "TB[1]", 'with power(LS2["13"]): feed(TB[1])': ""},
+        {("LS1:13", "LS2:13"), ("LS2:13", "TB:1")},
     ),
     "a loop through two terminals": (
         f"{TB}\n{R1}\n{R2}",
@@ -658,8 +658,8 @@ def test_the_example_lists_its_wires(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["a row from the screw of a load"], "panel.py")
     assert wires(built) == {
         ("P", "TB:1", "P"),
-        ("TB:1", "LS1:1", "P"),
-        ("LS1:2", "R1:A1", "10"),
+        ("TB:1", "LS1:13", "P"),
+        ("LS1:14", "R1:A1", "10"),
         ("R1:A1", "R2:A1", "10"),
         ("N1", "R1:A2", "N1"),
         ("N1", "R2:A2", "N1"),
@@ -706,11 +706,11 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
         'the wires from R1["A1"] lead back to it, and nothing else connects it',
     ),
     "the load side of a contact that only a .pin() feeds": (
-        panel(f'{LS1}\nLS1.pin("1", P)\n{R1}', 'with power(LS1["2"], ret=N1): load(R1)'),
+        panel(f'{LS1}\nLS1.pin("13", P)\n{R1}', 'with power(LS1["14"], ret=N1): load(R1)'),
         "not-fed",
         10,
-        'LS1["2"]',
-        'nothing else connects LS1["2"]',
+        'LS1["14"]',
+        'nothing else connects LS1["14"]',
     ),
     "fed parts in a ring": (
         panel(
@@ -857,20 +857,20 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
         'nothing else connects R1["A2"]',
     ),
     "a screw in a wire header": (
-        panel(f"{LS1}\n{R1}", 'with power(P, ret=N1):\n    with wire(LS1["1"]): load(R1)'),
+        panel(f"{LS1}\n{R1}", 'with power(P, ret=N1):\n    with wire(LS1["13"]): load(R1)'),
         "bad-item",
         10,
-        'LS1["1"]',
+        'LS1["13"]',
         "a screw, and only power(), ret= and .pin() accept a screw",
     ),
     "a screw in an Or": (
         panel(
             f"{LS1}\n{LS2}\n{R1}",
-            'with power(P, ret=N1):\n    with wire(Or(LS1["1"], LS2)): load(R1)',
+            'with power(P, ret=N1):\n    with wire(Or(LS1["13"], LS2)): load(R1)',
         ),
         "bad-item",
         11,
-        'LS1["1"]',
+        'LS1["13"]',
         "a screw, and only power(), ret= and .pin() accept a screw",
     ),
     "a screw in load()": (
@@ -970,12 +970,12 @@ def test_the_hint_names_the_part_to_feed(tmp_path: Path) -> None:
 
 
 UNKNOWN = {
-    'R1["Z9"]': ("ControlRelay has no pin 'Z9'", "A1, A2, 1, 2"),
-    'R1["coil"]': ("ControlRelay has no pin 'coil'", "A1, A2, 1, 2"),
-    'R1["1..2"]': ("ControlRelay has no pin '1..2'", "A1, A2, 1, 2"),
-    "R1[True]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
-    "R1[[1]]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
-    "R1[1:2]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
+    'R1["Z9"]': ("ControlRelay has no pin 'Z9'", "A1, A2, 13, 14"),
+    'R1["coil"]': ("ControlRelay has no pin 'coil'", "A1, A2, 13, 14"),
+    'R1["1..2"]': ("ControlRelay has no pin '1..2'", "A1, A2, 13, 14"),
+    "R1[True]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
+    "R1[[1]]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
+    "R1[1:2]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
 }
 
 
@@ -994,9 +994,9 @@ def test_an_unknown_label_lists_the_pins(tmp_path: Path, item: str) -> None:
 
 
 def test_an_int_label_is_the_same_screw(tmp_path: Path) -> None:
-    text = GOOD["the input side of a contact"].replace('LS1["1"]', "LS1[1]")
+    text = GOOD["the input side of a contact"].replace('LS1["13"]', "LS1[13]")
     _, built = build_text(tmp_path, text, "panel.py")
-    assert ("LS1:1", "LS2:1", "P") in wires(built)
+    assert ("LS1:13", "LS2:13", "P") in wires(built)
 
 
 def test_a_device_is_not_a_list(tmp_path: Path) -> None:

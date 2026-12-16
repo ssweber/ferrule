@@ -214,8 +214,8 @@ def test_a_core_on_a_terminal_is_its_far_end(edge: BuiltProject) -> None:
 def test_the_edge_field_list_runs_through_the_cable_cores(edge: BuiltProject) -> None:
     assert field_list(edge) == [
         # A supply's name reaches its supply: 24vdc is PS1:+.
-        ("Field", "LS1:1", "24vdc", "", "TB:1", "Panel", "PS1", ""),
-        ("Field", "LS1:2", "1", "", "TB:2", "Panel", "PLC1", ""),
+        ("Field", "LS1:13", "24vdc", "", "TB:1", "Panel", "PS1", ""),
+        ("Field", "LS1:14", "1", "", "TB:2", "Panel", "PLC1", ""),
         ("Field", "PRS1:BK", "2", "CBL3:BK", "TB9:1", "Panel", "PLC1", ""),
         ("Field", "PRS1:BN", "24vdc", "CBL3:BN", "24vdc", "Panel", "PS1", ""),
         ("Field", "PRS1:BU", "0vdc", "CBL3:BU", "0vdc", "Panel", "PS1", ""),
@@ -225,8 +225,8 @@ def test_the_edge_field_list_runs_through_the_cable_cores(edge: BuiltProject) ->
         ("Panel", "PLC1:GRD", "PE", "", "PE", "", "", ""),
         ("Panel", "PS1:PE", "PE", "", "PE", "", "", ""),
         ("Panel", "TB9:1", "2", "CBL3:BK", "PRS1:BK", "Field", "PRS1", "Part present"),
-        ("Panel", "TB:1", "24vdc", "", "LS1:1", "Field", "LS1", "Door"),
-        ("Panel", "TB:2", "1", "", "LS1:2", "Field", "LS1", "Door"),
+        ("Panel", "TB:1", "24vdc", "", "LS1:13", "Field", "LS1", "Door"),
+        ("Panel", "TB:2", "1", "", "LS1:14", "Field", "LS1", "Door"),
     ]
 
 
@@ -262,10 +262,10 @@ def test_a_connection_runs_through_any_number_of_cores(tmp_path: Path) -> None:
     crossing = [r for r in field_list(built) if r[5]]
     # The Cable column lists the cores from the near end on.
     assert crossing == [
-        ("Field", "LS1:1", "24vdc", "CBL2:1, CBL1:1", "24vdc", "Panel", "PS1", ""),
-        ("Field", "LS1:2", "1", "CBL2:2, CBL1:2", "PLC1:X1", "Panel", "PLC1", ""),
-        ("Panel", "24vdc", "24vdc", "CBL1:1, CBL2:1", "LS1:1", "Field", "LS1", "Door"),
-        ("Panel", "PLC1:X1", "1", "CBL1:2, CBL2:2", "LS1:2", "Field", "LS1", "Door"),
+        ("Field", "LS1:13", "24vdc", "CBL2:1, CBL1:1", "24vdc", "Panel", "PS1", ""),
+        ("Field", "LS1:14", "1", "CBL2:2, CBL1:2", "PLC1:X1", "Panel", "PLC1", ""),
+        ("Panel", "24vdc", "24vdc", "CBL1:1, CBL2:1", "LS1:13", "Field", "LS1", "Door"),
+        ("Panel", "PLC1:X1", "1", "CBL1:2, CBL2:2", "LS1:14", "Field", "LS1", "Door"),
     ]
     assert [r for r in io_list(built) if r[1] == "x[1]"] == [
         ("PLC1", "x[1]", "X001", "Door", "X1", "1", "LS1", "Door")
@@ -294,10 +294,10 @@ def test_a_supply_name_is_where_its_supply_is_with_no_stated_voltage(tmp_path: P
     built = build_text(tmp_path, NO_VOLTS, "novolts.py")[1]
     assert built.point("24vdc").supplies == ()
     assert [r for r in field_list(built) if r[5]] == [
-        ("Field", "LS9:1", "24vdc", "", "24vdc", "Panel", "PS1", ""),
-        ("Field", "LS9:2", "1", "", "CR1:A1", "Panel", "CR1", "Run"),
-        ("Panel", "24vdc", "24vdc", "", "LS9:1", "Field", "LS9", "Field switch"),
-        ("Panel", "CR1:A1", "1", "", "LS9:2", "Field", "LS9", "Field switch"),
+        ("Field", "LS9:13", "24vdc", "", "24vdc", "Panel", "PS1", ""),
+        ("Field", "LS9:14", "1", "", "CR1:A1", "Panel", "CR1", "Run"),
+        ("Panel", "24vdc", "24vdc", "", "LS9:13", "Field", "LS9", "Field switch"),
+        ("Panel", "CR1:A1", "1", "", "LS9:14", "Field", "LS9", "Field switch"),
     ]
 
 
@@ -323,13 +323,13 @@ def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: P
     assert built.findings == []
     assert {r.name: r.location for r in built.rails} == {"L9": None, "PE": "Panel"}
     assert field_list(built) == [
-        ("Field", "HMI1:1", "24vdc", "", "24vdc", "Panel", "PS1", ""),
-        ("Field", "HMI1:2", "0vdc", "", "0vdc", "Panel", "PS1", ""),
+        ("Field", "HMI1:+", "24vdc", "", "24vdc", "Panel", "PS1", ""),
+        ("Field", "HMI1:-", "0vdc", "", "0vdc", "Panel", "PS1", ""),
         # HMI1's earth runs back to the panel's PE. PS1's earth stays in the panel.
-        ("Field", "HMI1:3", "PE", "", "PE", "Panel", "", ""),
-        ("Panel", "0vdc", "0vdc", "", "HMI1:2", "Field", "HMI1", ""),
-        ("Panel", "24vdc", "24vdc", "", "HMI1:1", "Field", "HMI1", ""),
-        ("Panel", "PE", "PE", "", "HMI1:3", "Field", "HMI1", ""),
+        ("Field", "HMI1:FG", "PE", "", "PE", "Panel", "", ""),
+        ("Panel", "0vdc", "0vdc", "", "HMI1:-", "Field", "HMI1", ""),
+        ("Panel", "24vdc", "24vdc", "", "HMI1:+", "Field", "HMI1", ""),
+        ("Panel", "PE", "PE", "", "HMI1:FG", "Field", "HMI1", ""),
         # L9 has no location, so its wire has one row, with no far location.
         ("Panel", "PS1:L1", "L9", "", "L9", "", "", ""),
     ]
@@ -384,7 +384,7 @@ def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -
     assert built.findings == []
     # The strip lists its four terminals and nothing more. The rail TB is the far end of TB:1.
     assert terminal_list(built) == [
-        ("TB", "Main", "1", "TB", "LS1:1", ""),
+        ("TB", "Main", "1", "TB", "LS1:13", ""),
         ("TB", "Main", "1", "TB", "TB", ""),
         ("TB", "Main", "2", "", "spare", ""),
         ("TB", "Main", "3", "", "spare", ""),
@@ -392,13 +392,13 @@ def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -
     ]
     # The wire from the rail TB in the field to TB:1 in the panel has a row under each end.
     assert field_list(built) == [
-        ("Field", "LS1:1", "TB", "", "TB:1", "Main", "", ""),
-        ("Field", "LS1:2", "1", "", "R1:A1", "Main", "R1", "Run"),
+        ("Field", "LS1:13", "TB", "", "TB:1", "Main", "", ""),
+        ("Field", "LS1:14", "1", "", "R1:A1", "Main", "R1", "Run"),
         ("Field", "N", "N", "", "R1:A2", "Main", "R1", "Run"),
         ("Field", "TB", "TB", "", "TB:1", "Main", "", ""),
-        ("Main", "R1:A1", "1", "", "LS1:2", "Field", "LS1", "Door"),
+        ("Main", "R1:A1", "1", "", "LS1:14", "Field", "LS1", "Door"),
         ("Main", "R1:A2", "N", "", "N", "Field", "", ""),
-        ("Main", "TB:1", "TB", "", "LS1:1", "Field", "LS1", "Door"),
+        ("Main", "TB:1", "TB", "", "LS1:13", "Field", "LS1", "Door"),
         ("Main", "TB:1", "TB", "", "TB", "Field", "", ""),
     ]
 
@@ -413,7 +413,7 @@ def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path
     built = build_text(tmp_path, text, "named.py")[1]
     assert built.findings == []
     assert terminal_list(built) == [
-        ("TB", "Main", "1", "TB", "LS1:1", ""),
+        ("TB", "Main", "1", "TB", "LS1:13", ""),
         ("TB", "Main", "1", "TB", "TB", ""),
         ("TB", "Main", "2", "", "spare", ""),
         ("TB", "Main", "3", "", "spare", ""),
@@ -421,11 +421,11 @@ def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path
     ]
     # The supply's name stands for PWS1:+, in the panel with TB:1.
     assert field_list(built) == [
-        ("Field", "LS1:1", "TB", "", "TB:1", "Main", "PWS1", ""),
-        ("Field", "LS1:2", "1", "", "R1:A1", "Main", "R1", "Run"),
+        ("Field", "LS1:13", "TB", "", "TB:1", "Main", "PWS1", ""),
+        ("Field", "LS1:14", "1", "", "R1:A1", "Main", "R1", "Run"),
         ("Main", "PWS1:PE", "PE", "", "PE", "", "", ""),
-        ("Main", "R1:A1", "1", "", "LS1:2", "Field", "LS1", "Door"),
-        ("Main", "TB:1", "TB", "", "LS1:1", "Field", "LS1", "Door"),
+        ("Main", "R1:A1", "1", "", "LS1:14", "Field", "LS1", "Door"),
+        ("Main", "TB:1", "TB", "", "LS1:13", "Field", "LS1", "Door"),
     ]
 
 
@@ -517,15 +517,15 @@ def test_a_far_device_is_one_in_the_far_location(tumbler: BuiltProject) -> None:
 def test_pump_field_list(pump: BuiltProject) -> None:
     rows = [r for r in field_list(pump) if r[0] == "Panel" and r[5]]
     assert rows == [
-        ("Panel", "24vdc", "24vdc", "", "LS1:1", "Field", "LS1", "Door closed"),
-        ("Panel", "24vdc", "24vdc", "", "LS2:1", "Field", "LS2", "Tank has water"),
+        ("Panel", "24vdc", "24vdc", "", "LS1:13", "Field", "LS1", "Door closed"),
+        ("Panel", "24vdc", "24vdc", "", "LS2:13", "Field", "LS2", "Tank has water"),
         ("Panel", "OL1:2T1", "4", "", "MTR1:U", "Field", "MTR1", "Pump"),
         ("Panel", "OL1:4T2", "5", "", "MTR1:V", "Field", "MTR1", "Pump"),
         ("Panel", "OL1:6T3", "6", "", "MTR1:W", "Field", "MTR1", "Pump"),
         # PE is mounted in the panel, so only the motor's earth lead leaves it.
         ("Panel", "PE", "PE", "", "MTR1:E", "Field", "MTR1", "Pump"),
-        ("Panel", "PLC1:X1", "10", "", "LS1:2", "Field", "LS1", "Door closed"),
-        ("Panel", "PLC1:X2", "11", "", "LS2:2", "Field", "LS2", "Tank has water"),
+        ("Panel", "PLC1:X1", "10", "", "LS1:14", "Field", "LS1", "Door closed"),
+        ("Panel", "PLC1:X2", "11", "", "LS2:14", "Field", "LS2", "Tank has water"),
     ]
     assert len(field_list(pump)) == 2 * len(rows)
     assert field_list_csv(pump).splitlines()[0] == ",".join(FIELD_COLUMNS)
@@ -648,9 +648,9 @@ def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> Non
     ]
     # The rail P runs down every page, and a wire from it lists the page of its pin.
     rails = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "P"}
-    assert rails["LS1:1"] == "2"
-    assert rails["LS13:1"] == "2.1"
-    assert rails["LS30:1"] == "2.2"
+    assert rails["LS1:13"] == "2"
+    assert rails["LS13:13"] == "2.1"
+    assert rails["LS30:13"] == "2.2"
     returns = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "N1"}
     assert [returns[f"R{n}:A2"] for n in (1, 13, 25)] == ["2", "2.1", "2.2"]
 

@@ -123,7 +123,7 @@ def test_a_parallel_leaves_on_the_point_that_the_build_states(tmp_path: Path) ->
         tmp_path, "    with power(P, ret=N1):\n        with wire(Or(LS1, LS2), LS3): load(R1)\n"
     )
     parallel, after = found.boxes
-    assert printed(parallel.outs) == ("LS1:2",)
+    assert printed(parallel.outs) == ("LS1:14",)
     assert after.ins == parallel.outs
 
 

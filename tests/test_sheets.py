@@ -194,13 +194,13 @@ def test_tumbler_lists_its_sheets_in_order_with_their_rows(built: BuiltProject) 
 
 def test_each_block_points_at_the_line_that_writes_it(built: BuiltProject) -> None:
     (control,) = [s for s in built.sheets if s.title == "Control"]
-    assert control.line == 124
-    assert [b.line for b in control.blocks] == [125, 130]
+    assert control.line == 144
+    assert [b.line for b in control.blocks] == [145, 150]
     first = control.blocks[0]
-    assert [b.line for b in first.body] == [126, 127, 128]
+    assert [b.line for b in first.body] == [146, 147, 148]
     row = first.body[0]
     assert isinstance(row, BuiltRow)
-    assert [b.line for b in row.body] == [126]
+    assert [b.line for b in row.body] == [146]
     assert Path(control.file).resolve() == TUMBLER.resolve()
 
 
@@ -312,7 +312,7 @@ with Location("Main"):
 """
 
 
-@pytest.mark.parametrize("screw", ['LS1["2"]', 'R1["A1"]'])
+@pytest.mark.parametrize("screw", ['LS1["14"]', 'R1["A1"]'])
 def test_a_screw_that_a_power_of_another_sheet_names_is_drawn_on_that_sheet(
     tmp_path: Path, screw: str
 ) -> None:
@@ -354,15 +354,15 @@ def test_pin_entries_are_listed_with_their_targets(built: BuiltProject) -> None:
         ]
 
     assert pins("PLC1") == [
-        ('("C1", "C2", "C0", "0V")', ("C1", "C2", "C0", "0V"), 'PWS1.neg("0vdc")', False, 42),
-        ('("V1", "V2", "24vdc")', ("V1", "V2", "24vdc"), 'PWS1.pos("24vdc")', False, 42),
-        ("Earth", ("GRD",), "PE", False, 42),
+        ('("C1", "C2", "C0", "0V")', ("C1", "C2", "C0", "0V"), 'PWS1.neg("0vdc")', False, 62),
+        ('("V1", "V2", "24vdc")', ("V1", "V2", "24vdc"), 'PWS1.pos("24vdc")', False, 62),
+        ("Earth", ("GRD",), "PE", False, 62),
     ]
     assert pins("R5-8") == [
-        ('"1..4"', ("1", "2", "3", "4"), 'PWS1.neg("0vdc")', True, 48),
-        ('("15", "14", "13")', ("15", "14", "13"), 'T1.x1("24vac-A")', True, 49),
+        ('"1..4"', ("1", "2", "3", "4"), 'PWS1.neg("0vdc")', True, 68),
+        ('("15", "14", "13")', ("15", "14", "13"), 'T1.x1("24vac-A")', True, 69),
     ]
-    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 69)]
+    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 89)]
     assert pins("LS1") == []
 
 
@@ -372,7 +372,7 @@ def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> Non
         ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
         ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
     ]
-    assert [c.line for c in built.cables] == [84, 85, 86]
+    assert [c.line for c in built.cables] == [104, 105, 106]
 
 
 def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
@@ -453,11 +453,11 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
 
 def test_reordering_declarations_gives_the_same_result(tmp_path: Path, built: BuiltProject) -> None:
     lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
-    assert lines[56] == "with MACH:\n"
-    assert lines[75] == "with HMIP:\n"
+    assert lines[76] == "with MACH:\n"
+    assert lines[95] == "with HMIP:\n"
     # Declare the HMI panel before the machine. The two blocks swap places, so the rows
     # keep their lines.
-    swapped = "".join(lines[:56] + lines[75:80] + lines[56:75] + lines[80:])
+    swapped = "".join(lines[:76] + lines[95:100] + lines[76:95] + lines[100:])
     path = tmp_path / "tumbler.py"
     path.write_text(swapped, encoding="utf-8")
     project = ferrule.record(path)
@@ -845,7 +845,7 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
     # Control: with wire(R5_8.ch[1]("13"), ~OL1.trip("17")): load(C1)
-    row = find_row(built, 126)
+    row = find_row(built, 146)
     contact, trip = row.items
     assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]
     # The NC side of the trip contact is 95-96 (README). Its NO side, 97-98, is spare.
@@ -858,10 +858,10 @@ def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject)
     (source,) = hmi.blocks[0].sources
     assert pins(built, source) == [[("PWS1:+", "24vdc")]]
     # A terminal that a row names lists the terminal.
-    terminal = find_row(built, 141).items[0]
+    terminal = find_row(built, 161).items[0]
     assert pins(built, terminal) == [[("TB4:1", "15")]]
     # Each line of a three-pole part lists its own pole.
-    assert pins(built, find_row(built, 92).items[0]) == [
+    assert pins(built, find_row(built, 112).items[0]) == [
         [("C1:1L1", "L1"), ("C1:2T1", None)],
         [("C1:3L2", "L2"), ("C1:4T2", None)],
         [("C1:5L3", "L3"), ("C1:6T3", None)],
@@ -1214,7 +1214,7 @@ with Sheet("S"):
         "panel.py",
     )
     ends = printed({(w.start, w.end) for w in built.wires})
-    assert {("L1", "TB1:3"), ("TB1:3", "LS1:1"), ("TB1:4", "R2:A1")} <= ends
+    assert {("L1", "TB1:3"), ("TB1:3", "LS1:13"), ("TB1:4", "R2:A1")} <= ends
     # Each row's bank lists the terminal that the wire list gives its wires.
     assert pins(built, find_row(built, 12).items[0]) == [[("TB1:3", "L1")]]
     assert pins(built, find_row(built, 13).items[0]) == [[("TB1:4", "L1")]]
@@ -1432,8 +1432,8 @@ def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: P
     # The row's own wire and the two that leave through FED, each with its terminal.
     assert [(str(pick.terminal), str(pick.wire)) for pick in ref.picks] == [
         ("TB1:3", "L1>TB1:3"),
-        ("TB1:3", "TB1:3>LS1:1"),
-        ("TB1:4", "TB1:4>LS2:1"),
+        ("TB1:3", "TB1:3>LS1:13"),
+        ("TB1:4", "TB1:4>LS2:13"),
     ]
     assert wire_ends(built, "P") == {"TB1:3", "TB1:4"}
 
@@ -1554,11 +1554,11 @@ def test_stated_text_that_is_not_text_is_reported_and_left_out(
     }
     assert stated == {
         "title": "S",
-        "lead": {"1": "RED"},
+        "lead": {"13": "RED"},
         "cable": "Prox",
         "device": "Run",
         "comment": "Run",
-        field: {"1": None} if field == "lead" else None,
+        field: {"13": None} if field == "lead" else None,
     }
     json.dumps(built.as_dict())
 
@@ -1751,12 +1751,12 @@ def test_an_or_names_the_point_that_each_line_leaves_it_on(tmp_path: Path) -> No
     (found,) = ors(built)
     # The line leaves from the end of the first branch, and LS3's first pin is on that point.
     assert found.leaves == (0,)
-    assert printed(found.points) == ("LS1:2",)
+    assert printed(found.points) == ("LS1:14",)
     row = built.sheets[0].blocks[0].body[0]
     assert isinstance(row, BuiltRow)
     after = row.items[1]
     assert isinstance(after, BuiltPartRef)
-    assert str(after.pins[0][0].point) == "LS1:2"
+    assert str(after.pins[0][0].point) == "LS1:14"
 
 
 def test_an_or_inside_a_branch_names_the_point_of_the_or_that_joins_its_terminals(
@@ -1774,8 +1774,8 @@ def test_an_or_inside_a_branch_names_the_point_of_the_or_that_joins_its_terminal
     outer, inner = ors(built)
     # The inner Or ends on separate terminals, so the outer Or joins each of them.
     assert inner.leaves == (None,)
-    assert printed(inner.joins) == (("TB:1>LS1:2", "TB:2>LS1:2"),)
-    assert printed(outer.points) == printed(inner.points) == ("LS1:2",)
+    assert printed(inner.joins) == (("TB:1>LS1:14", "TB:2>LS1:14"),)
+    assert printed(outer.points) == printed(inner.points) == ("LS1:14",)
 
 
 def test_an_or_names_no_point_for_a_line_that_only_a_left_out_branch_brings(
@@ -1797,7 +1797,7 @@ def test_an_or_names_no_point_for_a_line_that_only_a_left_out_branch_brings(
     # The build leaves the breaker's three lines out of the join. `points` has an entry for
     # each line of `joins`, and the build joins no end on lines two and three.
     assert len(found.joins) == 3
-    assert printed(found.points) == ("LS2:2", None, None)
+    assert printed(found.points) == ("LS2:14", None, None)
     assert json.dumps(built.as_dict())
 
 
@@ -1814,7 +1814,7 @@ def test_an_or_inside_a_bypassing_branch_names_no_point(tmp_path: Path) -> None:
     assert "bypassed" in {f.code for f in built.findings}
     outer, inner = ors(built)
     # The outer Or leaves the branch of terminals out, so no join of the build is on them.
-    assert printed(outer.points) == ("LS1:2",)
+    assert printed(outer.points) == ("LS1:14",)
     assert inner.points == (None,)
 
 
@@ -1840,5 +1840,5 @@ with Sheet("S"):
     assert "line-count" in {f.code for f in built.findings}
     outer, inner = ors(built)
     # The outer Or keeps only its branch of one line, so it joins none of the terminals.
-    assert printed(outer.points) == ("LS2:2", None, None)
+    assert printed(outer.points) == ("LS2:14", None, None)
     assert inner.points == (None, None, None)

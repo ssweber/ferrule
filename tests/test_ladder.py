@@ -281,10 +281,10 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     assert set(wires) == {str(w.id) for w in built.wires}
     # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
     # ids name the ends as the row draws them, although the chain moves where the wires start.
-    leaves = next(w for w in built.wires if w.end == PinId("CR1", "1"))
-    assert str(leaves.id) == "LS1:2>CR1:1"
-    joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:2")}
-    assert joins == {"LS2:2>LS1:2", "LS3:2>LS1:2"}
+    leaves = next(w for w in built.wires if w.end == PinId("CR1", "13"))
+    assert str(leaves.id) == "LS1:14>CR1:13"
+    joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:14")}
+    assert joins == {"LS2:14>LS1:14", "LS3:14>LS1:14"}
     # The line into CR1.contact ends where its symbol starts, and it is in the wire's group.
     part = lines_in(by_ref(scene, "part")["CR1.contact"])
     starts = {end for line in part for end in ((line.x1, line.y1), (line.x2, line.y2))}
@@ -304,18 +304,18 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
 ) -> None:
     import test_shapes as shapes
 
-    # X2 is the point of LS2:2, and X3 the point of LS8:2. LS2:2>R5:A1 leaves LS2 for the name
-    # X2 under it, and it comes back at the name X2 in front of R5. LS8:2>LS2:2 leaves LS8 for
+    # X2 is the point of LS2:14, and X3 the point of LS8:14. LS2:14>R5:A1 leaves LS2 for the name
+    # X2 under it, and it comes back at the name X2 in front of R5. LS8:14>LS2:14 leaves LS8 for
     # the name X3, which joins X2 at the Or in front of R5.
     text = shapes._drawing("rails", "an or of names", "only", 1)
     built = build_text(tmp_path, text, "names.py")[1]
     scene = ladder_sheet(built, built.sheets[0].number)
     wires = by_ref(scene, "wire")
     assert set(wires) == {str(w.id) for w in built.wires}
-    joins = {"LS2:2>R5:A1", "LS8:2>LS2:2"}
+    joins = {"LS2:14>R5:A1", "LS8:14>LS2:14"}
     assert {str(w.id) for w in built.wires if w.drawn} >= joins
 
-    # The line into R5 ends where the coil starts, and it is in the group of LS2:2>R5:A1.
+    # The line into R5 ends where the coil starts, and it is in the group of LS2:14>R5:A1.
     def ends(lines: list[Line]) -> set[tuple[float, float]]:
         return {
             (round(x, 2), round(y, 2))
@@ -324,7 +324,7 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
         }
 
     coil = ends(lines_in(by_ref(scene, "part")["R5.coil"]))
-    assert coil & ends(lines_in(wires["LS2:2>R5:A1"]))
+    assert coil & ends(lines_in(wires["LS2:14>R5:A1"]))
     # Each wire runs on two rows: from its pin to a name, and from a name to the Or.
     for wire in joins:
         assert len({line.y1 for line in lines_in(wires[wire]) if line.y1 == line.y2}) >= 2, wire
@@ -336,17 +336,17 @@ def test_a_wire_into_an_or_is_not_in_the_group_of_the_lane_above_its_branch(tmp_
     from ferrule.grid.owners import owners
     from ferrule.grid.sheet import composed
 
-    # LS8:2>LS3:2 joins the lane of an Or at track 13, below the tee at track 12 where the lane
+    # LS8:14>LS3:14 joins the lane of an Or at track 13, below the tee at track 12 where the lane
     # turns to TB:4. Each branch ran its own upright to the top before, so the stamps put the wire
     # on the lane above its branch too, and its group took the tee to TB:4.
     text = PINNED["a wire that the build names at two places, seed 865"]
     built = build_text(tmp_path, text, "seed.py")[1]
     (sheet,) = [sheet for sheet in built.sheets if sheet.blocks]
     found = owners(composed(built, sheet))
-    mine = [node for node, wire in found.cells.items() if str(wire) == "LS8:2>LS3:2"]
+    mine = [node for node, wire in found.cells.items() if str(wire) == "LS8:14>LS3:14"]
     assert mine
     assert min(track for track, _, _ in mine) == 13
-    assert str(found.cells[12, 12, "ESW"]) != "LS8:2>LS3:2"
+    assert str(found.cells[12, 12, "ESW"]) != "LS8:14>LS3:14"
 
 
 def lines_in(group: Group) -> list[Line]:
@@ -403,7 +403,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border=IEC))
     parts = by_ref(scene, "part")
     assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
-    assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
+    assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
     # Under the coil, the zone of the contact that it moves (decisions #155): the zone of the
     # middle of the contact's lines.

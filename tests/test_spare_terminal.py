@@ -378,7 +378,7 @@ def test_a_marked_terminal_can_be_full(tmp_path: Path) -> None:
 
 def test_a_bare_strip_never_picks_a_marked_terminal(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, GOOD["bare strip"])
-    assert picks(built) == {"TB LS1:2 R1:A1": 3}
+    assert picks(built) == {"TB LS1:14 R1:A1": 3}
 
 
 def test_a_bank_never_picks_a_marked_terminal(tmp_path: Path) -> None:
@@ -389,7 +389,7 @@ def test_a_bank_never_picks_a_marked_terminal(tmp_path: Path) -> None:
 def test_without_the_marks_the_build_picks_them(tmp_path: Path) -> None:
     _, bare = build_any(tmp_path, GOOD["bare strip"].replace(".unused(1, 2)", "", 1))
     _, bank = build_any(tmp_path, GOOD["bank"].replace('.unused("6.1")', "", 1))
-    assert picks(bare) == {"TB LS1:2 R1:A1": 1}
+    assert picks(bare) == {"TB LS1:14 R1:A1": 1}
     assert sorted(map(str, picks(bank).values())) == ["6.1", "6.1", "6.2"]
 
 
@@ -516,7 +516,7 @@ def test_a_marking_unused_is_written_in_brackets(tmp_path: Path, strip: str) -> 
     rows = 'with power(P):\n    with wire(LS1, TB["unused"]): load(R1)'
     _, built = build_any(tmp_path, spare("", rows, SWITCHED, strip))
     assert built.findings == []
-    assert ("LS1:2", "TB:unused") in {w[1:3] for w in wire_list(built)}
+    assert ("LS1:14", "TB:unused") in {w[1:3] for w in wire_list(built)}
 
 
 # Each place where a terminal goes: the rows, the devices, the code and the line.
@@ -534,7 +534,7 @@ METHOD_IN_PLACE = {
         11,
     ),
     "ret=": ("with power(P, ret=TB.unused): load(R1)", SWITCHED, "bad-item", 10),
-    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(1, TB.unused)", "pin-target", 9),
+    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(13, TB.unused)", "pin-target", 9),
 }
 
 
