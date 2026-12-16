@@ -792,7 +792,8 @@ def test_a_hand_edit_renumbers_a_point(tmp_path: Path) -> None:
     build_and_write(path, rows(1, 2))
     lock = tmp_path / "ferrule.lock"
     lock.write_text(
-        lock.read_text(encoding="utf-8").replace('"LS2:14" = "2"', '"R2:A1" = "9"'), encoding="utf-8"
+        lock.read_text(encoding="utf-8").replace('"LS2:14" = "2"', '"R2:A1" = "9"'),
+        encoding="utf-8",
     )
     built = build_and_write(path, rows(1, 2, 3))
     assert built.findings == []
@@ -2106,7 +2107,9 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
 
 def test_unused_connected_points_at_the_unused_copy(tmp_path: Path) -> None:
     line = '    R1 = ControlRelay("R1").pin("13", DC_24V).pin(Return, DC_0V).unused("13", "14")'
-    text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line)
+    text = rows(2).replace(
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line
+    )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "unused-connected", path, 6)
     assert finding.where.col == line.index('.unused("13"') + len(".unused(") + 1
@@ -2115,7 +2118,9 @@ def test_unused_connected_points_at_the_unused_copy(tmp_path: Path) -> None:
 
 def test_unused_connected_by_a_function_points_at_its_key(tmp_path: Path) -> None:
     line = '    R1 = ControlRelay("R1").pin("A2", DC_0V).unused("13", "14", Return)'
-    text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line)
+    text = rows(2).replace(
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line
+    )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "unused-connected", path, 6)
     assert caret_text(finding) == "Return"

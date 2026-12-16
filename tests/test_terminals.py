@@ -104,7 +104,9 @@ def test_a_second_build_changes_nothing(tmp_path: Path, text: str) -> None:
 def test_the_build_picks_left_to_right(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["two rows"], "panel.py")
     assert built.findings == []
-    assert {("LS1:14", "TB:1", "1"), ("TB:1", "R1:A1", "1"), ("LS2:14", "TB:2", "2")} <= wires(built)
+    assert {("LS1:14", "TB:1", "1"), ("TB:1", "R1:A1", "1"), ("LS2:14", "TB:2", "2")} <= wires(
+        built
+    )
     assert ("1", "LS1:14", "TB:1", "2", "panel.py:14") in wire_list(built)
     assert ferrule.new_terminals(built) == {"TB LS1:14 R1:A1": "1", "TB LS2:14 R2:A1": "2"}
 
