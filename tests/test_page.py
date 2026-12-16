@@ -31,6 +31,7 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import overlaps, place, reworded
 from ferrule.grid.refs import entries, room
 from ferrule.grid.sheet import composed, placed
+from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
 from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
@@ -361,8 +362,8 @@ def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path
     assert len(found.pages) > 1
     assert [f.code for f in found.findings] == ["block-split-between-rows"]
     assert [page.continued for page in found.pages] == [False] + [True] * (len(found.pages) - 1)
-    cut_ends: dict[tuple[str, str, frozenset[str]], str] = {}
-    printed: dict[tuple[str, str, frozenset[str]], str] = {}
+    cut_ends: dict[tuple[str, str, frozenset[NodeId]], str] = {}
+    printed: dict[tuple[str, str, frozenset[NodeId]], str] = {}
     for page in found.pages:
         put = page.placed
         grid = put.grid
@@ -396,9 +397,9 @@ def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path
 CROSSING = "a row too long for the sheet, seed 169"
 
 
-def _crossings(grid: Grid) -> dict[frozenset[str], int]:
+def _crossings(grid: Grid) -> dict[frozenset[NodeId], int]:
     """Return how many tracks of *grid* each set of points leaves the page on, at its arrows."""
-    crossing: dict[frozenset[str], int] = {}
+    crossing: dict[frozenset[NodeId], int] = {}
     for glyph in grid.glyphs:
         if glyph.kind == "onward":
             points = frozenset(
@@ -421,7 +422,7 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
     pair = (first, labels[labels.index(first) + 1])
     places: dict[str, dict[int, str]] = {}
     said: dict[str, dict[int, str]] = {}
-    crossing: dict[frozenset[str], int] = {}
+    crossing: dict[frozenset[NodeId], int] = {}
     for label in pair:
         put = found.page(label).placed
         grid = put.grid

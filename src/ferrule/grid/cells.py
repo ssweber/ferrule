@@ -65,7 +65,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 Token = Literal["wire", "crossing", "part", "screw", "name", "arrow"]
 GlyphKind = Literal[
@@ -123,10 +126,10 @@ class Port:
     """
 
     pin: str | None
-    point: str | None
+    point: NodeId | None
     names: tuple[str, ...] = ()
-    wire: str | None = None
-    wires: tuple[str, ...] = ()
+    wire: WireId | None = None
+    wires: tuple[WireId, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,8 +144,8 @@ class Link:
     `wires` is empty when no wire of the build runs along it.
     """
 
-    point: str | None
-    wires: tuple[str, ...] = ()
+    point: NodeId | None
+    wires: tuple[WireId, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -261,7 +264,7 @@ class Glyph:
     stubs: frozenset[str] = frozenset()
     page: str | None = None
     parts: tuple[str, ...] = ()
-    wire: str | None = None
+    wire: WireId | None = None
 
 
 @dataclass(frozen=True)
@@ -287,7 +290,7 @@ class Stub:
     name: Literal["earth", "return"]
     pins: tuple[Port, ...]
     to: Port
-    wire: str | None = None
+    wire: WireId | None = None
 
 
 @dataclass(frozen=True)
@@ -370,7 +373,7 @@ class Grid:
     problems: tuple[Problem, ...] = ()
     ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
-    runs: Mapping[str, int] = field(default_factory=dict)
+    runs: Mapping[WireId, int] = field(default_factory=dict)
 
     def link(self, at: tuple[int, int], side: Side) -> Link | None:
         """Return the link on side *side* of the cell at *at*, or None where that side is closed.

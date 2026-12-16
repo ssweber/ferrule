@@ -22,8 +22,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from ferrule.grid.cells import SIDES, Grid, Link, Side, groups
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 Node = tuple[int, int, str]
 """One net of a cell, as (track, column, the open sides that the net joins)."""
@@ -42,16 +46,16 @@ class Owners:
     maps each net of a cell to the id of its point.
     """
 
-    cells: dict[Node, str] = field(default_factory=dict)
-    leads: dict[Lead, str] = field(default_factory=dict)
-    names: dict[Node, str] = field(default_factory=dict)
-    points: dict[Node, str] = field(default_factory=dict)
+    cells: dict[Node, WireId] = field(default_factory=dict)
+    leads: dict[Lead, WireId] = field(default_factory=dict)
+    names: dict[Node, WireId] = field(default_factory=dict)
+    points: dict[Node, NodeId] = field(default_factory=dict)
 
 
 def owners(grid: Grid) -> Owners:
     """Return the wire and the point of each line of *grid*."""
     found = Owners()
-    held: dict[Node, set[str]] = {}
+    held: dict[Node, set[WireId]] = {}
     links: dict[tuple[int, int, Side], Link] = {
         (*at, side): link
         for at, cell in grid.cells.items()
@@ -79,7 +83,7 @@ def owners(grid: Grid) -> Owners:
             if point is not None:
                 found.points[node] = point
 
-    def shortest(wires: Iterable[str]) -> str:
+    def shortest(wires: Iterable[WireId]) -> WireId:
         return min(wires, key=lambda wire: (grid.runs.get(wire, 0), wire))
 
     for node, wires in held.items():

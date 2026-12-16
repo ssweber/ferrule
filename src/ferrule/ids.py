@@ -28,12 +28,38 @@ from typing import ClassVar, TypeAlias
 
 
 class _Id:
-    """The order that every id shares: by its text, then by its class, then by its fields."""
+    """The equality, the hash and the order that every id shares.
 
-    __slots__ = ()
+    Two ids are equal when they are of one class and their fields are equal.
+    The order is by the text, then by the class, then by the fields.
+    """
+
+    # The grid keeps ids in dicts and sets, and in cells that it hashes many times over. A hash
+    # that the dataclass makes would hash every field on each call, so the id stores its hash.
+    __slots__ = ("_hash",)
+    _hash: int
     _rank: ClassVar[int]
     # The names of the fields, which `dataclass` sets on each subclass.
     __match_args__: ClassVar[tuple[str, ...]]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_hash", hash((self._rank, *self._values())))
+
+    def _values(self) -> tuple[object, ...]:
+        """Return the fields of the id, in order."""
+        return tuple(getattr(self, name) for name in self.__match_args__)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _Id) or type(other) is not type(self):
+            return NotImplemented
+        return self._hash == other._hash and self._values() == other._values()
+
+    def __hash__(self) -> int:
+        return self._hash
+
+    def __reduce__(self) -> tuple[type[_Id], tuple[object, ...]]:
+        # A copy or a pickle makes the id again from its fields, so that it stores its hash too.
+        return type(self), self._values()
 
     def _tie(self) -> tuple[tuple[int, ...], tuple[str, ...]]:
         """Return the key that orders two ids that print the same text.
@@ -83,7 +109,7 @@ class _Id:
         return self._cmp(other) >= 0
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class PinId(_Id):
     """A pin of a device, such as R1:A1.
 
@@ -99,7 +125,7 @@ class PinId(_Id):
         return f"{self.tag}:{self.pin}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class TerminalId(_Id):
     """One terminal of a strip, such as TB4:9: a separate terminal, or one terminal of a bank."""
 
@@ -111,7 +137,7 @@ class TerminalId(_Id):
         return f"{self.tag}:{self.marking}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class BankId(_Id):
     """A whole bank of a strip, such as TB2:P."""
 
@@ -123,7 +149,7 @@ class BankId(_Id):
         return f"{self.tag}:{self.bank}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class CoreId(_Id):
     """A core of a cable, such as CBL3:BN."""
 
@@ -135,7 +161,7 @@ class CoreId(_Id):
         return f"{self.tag}:{self.core}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class StripId(_Id):
     """A bare strip in a row, such as TB4, before the build picks one of its terminals."""
 
@@ -146,7 +172,7 @@ class StripId(_Id):
         return self.tag
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class RailId(_Id):
     """A rail, such as L1 or PE."""
 
@@ -157,7 +183,7 @@ class RailId(_Id):
         return self.name
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class SupplyId(_Id):
     """The name that a row writes on a supply's output, such as 24vdc on PWS1:+."""
 
@@ -172,7 +198,7 @@ NodeId: TypeAlias = PinId | TerminalId | BankId | CoreId | StripId | RailId | Su
 """A place where a wire can end. A point's id is the id of one of its nodes."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class WireId(_Id):
     """A wire, by its two ends, such as R1:A1>LS1:2.
 

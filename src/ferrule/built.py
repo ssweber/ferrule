@@ -1,18 +1,20 @@
 """The built project: plain data that every output reads.
 
-`ferrule.build()` returns a BuiltProject. It holds strings, numbers, lists and
-dicts only, so `as_dict()` gives JSON-ready data and nothing downstream needs
-the recorder. A pin is written `"TAG:PIN"`, such as `"LS1:2"`. A rail is
-written by its name, such as `"24vdc"` or `"L1"`. Wires, bonds and devices
-refer to a point by its `id`.
+`ferrule.build()` returns a BuiltProject. It holds strings, numbers, ids
+(`ferrule.ids`), lists and dicts only, so nothing downstream needs the
+recorder. `as_dict()` returns JSON-ready data, with each id as its text. A
+pin is written `"TAG:PIN"`, such as `"LS1:2"`. A rail is written by its
+name, such as `"24vdc"` or `"L1"`. Wires, bonds and devices refer to a
+point by its `id`, a `NodeId`. A wire's `id` is a `WireId`.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ferrule.findings import Finding, count
+from ferrule.ids import NodeId, WireId
 
 if TYPE_CHECKING:
     from ferrule.data import Rating
@@ -24,10 +26,10 @@ if TYPE_CHECKING:
 class BuiltPoint:
     """One circuit point: a set of pins and terminals that are connected.
 
-    `id` names the point in this build: its first device pin in declaration
-    order. A point with no device pin has the name of its rail, or of its
-    first terminal, bank or core. It does not change when rows are
-    reordered.
+    `id` names the point in this build. It is the id of one of the point's
+    nodes: its first Source pin, else its first rail or supply whose name no
+    other rail or supply has, else its first pin, terminal, bank or core
+    (decisions #202). It does not change when rows are reordered.
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor
@@ -65,7 +67,7 @@ class BuiltPoint:
     sizes.
     """
 
-    id: str
+    id: NodeId
     name: str | None
     origin: Literal["rail", "inline", "lock", "derived"] | None
     pins: tuple[str, ...]
@@ -148,8 +150,8 @@ class BuiltWire:
     holds and a pin of a block that only its figure draws are on no row,
     so a wire that only a `.pin()` asks for to such a pin is on no sheet.
 
-    `id` names the wire in this build. No two wires of a build have the
-    same id. The id is made like this:
+    `id` names the wire in this build. It is a `WireId`, and no two wires
+    of a build print the same id. The id prints like this:
 
     - It is the two ends joined by ">", such as "OL1:96>C1:A1". The ends
       are `drawn` on a wire of a chain, and `start` and `end` on any other
@@ -176,10 +178,10 @@ class BuiltWire:
     sheet: int | None
     file: str
     line: int
-    point: str = ""
+    point: NodeId | None = None
     chain: str | None = None
     drawn: tuple[str, str] | None = None
-    id: str = ""
+    id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
 
     @property
@@ -195,8 +197,8 @@ class BuiltBond:
     `point` and `earth` are point ids.
     """
 
-    point: str
-    earth: str
+    point: NodeId
+    earth: NodeId
 
 
 @dataclass(frozen=True)
@@ -293,7 +295,7 @@ class BuiltPointRef:
     """
 
     name: str | None
-    points: tuple[str, ...]
+    points: tuple[NodeId, ...]
     kind: Literal["point"] = field(default="point", init=False)
 
 
@@ -317,8 +319,8 @@ class BuiltPinAt:
     """
 
     pin: str
-    point: str | None
-    wire: str | None = None
+    point: NodeId | None
+    wire: WireId | None = None
 
 
 @dataclass(frozen=True)
@@ -391,7 +393,7 @@ class BuiltPick:
     """
 
     terminal: str
-    wire: str
+    wire: WireId
 
 
 @dataclass(frozen=True)
@@ -479,9 +481,9 @@ class BuiltBranches:
 
     kind: Literal["or", "and"]
     items: tuple[BuiltItem, ...]
-    joins: tuple[tuple[str | None, ...], ...] = ()
+    joins: tuple[tuple[WireId | None, ...], ...] = ()
     leaves: tuple[int | None, ...] = ()
-    points: tuple[str | None, ...] = ()
+    points: tuple[NodeId | None, ...] = ()
 
 
 BuiltItem: TypeAlias = (
@@ -635,7 +637,7 @@ class BuiltStripTerminal:
     marking: str
     part: str
     bank: str | None
-    point: str | None
+    point: NodeId | None
 
 
 @dataclass(frozen=True)
@@ -731,7 +733,7 @@ class BuiltDevice:
     host: str | None
     hosts: tuple[str, ...]
     parts: tuple[BuiltPart, ...]
-    points: dict[str, str | None]
+    points: dict[str, NodeId | None]
     ratings: tuple[Rating, ...] = ()
     values: tuple[Value, ...] = ()
     drawn_as: Literal["block"] | None = None
@@ -811,7 +813,7 @@ class BuiltLoad:
 
     device: str
     part: str
-    points: dict[str, str | None]
+    points: dict[str, NodeId | None]
     volts: Voltage | None
     supplies: tuple[str, ...]
     draw: Quantity | None
@@ -962,7 +964,7 @@ class BuiltProtection:
     rating: float | None
     source: str | None
     poles: tuple[BuiltCurrent, ...]
-    points: tuple[str, ...]
+    points: tuple[NodeId, ...]
     minimum: float | None
     fuse_rating: float | None
     breaker_rating: float | None
@@ -1070,10 +1072,28 @@ class BuiltProject:
         raise KeyError(name)
 
     def as_dict(self) -> dict[str, Any]:
-        """Return the built project as JSON-ready data."""
-        data = asdict(self)
+        """Return the built project as JSON-ready data, with each id as its text."""
+        data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name != "findings"}
         data["findings"] = [finding_dict(f) for f in self.findings]
         return data
+
+
+def _plain(value: Any) -> Any:
+    """Return *value* as `dataclasses.asdict` would, but with each id as its text.
+
+    An id (`ferrule.ids`) becomes its text. Any other dataclass becomes a
+    dict of its fields. A list, a tuple or a dict is copied with each value
+    made plain, and keeps its type.
+    """
+    if isinstance(value, NodeId | WireId):
+        return str(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, list | tuple):
+        return type(value)(_plain(each) for each in value)
+    if isinstance(value, dict):
+        return {_plain(key): _plain(each) for key, each in value.items()}
+    return value
 
 
 BOX = "box"

@@ -37,6 +37,7 @@ from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
 from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
+from texts import printed, wire_id_of
 
 import ferrule
 from ferrule import symbols
@@ -76,6 +77,7 @@ from ferrule.grid.nets import Fault, check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
+from ferrule.ids import PinId, WireId
 from ferrule.style import PRESETS, STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -445,7 +447,7 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
     for built in (tumbler, pump):
         sheets = {sheet.number: grid(built, sheet) for sheet in ladders(built)}
         assert sheet_faults(built, sheets) == []
-    wires = {wire.id: wire.sheets for wire in tumbler.wires}
+    wires = {str(wire.id): wire.sheets for wire in tumbler.wires}
     assert wires["R5-8:11>TB4:1"] == (6, 8)
     assert wires["R5-8:12>TB5:4"] == (6, 7)
     assert wires["0vdc>R5-8:1"] == (4,)
@@ -460,12 +462,12 @@ def test_a_sheet_that_draws_a_wire_left_off_its_places_is_found(tumbler):
     # places, the sheet draws a line that no wire of it runs along (decisions #199).
     wires = []
     for wire in tumbler.wires:
-        if wire.id == "R5-8:11>TB4:1":
+        if str(wire.id) == "R5-8:11>TB4:1":
             a, b = ([p for p in end if p.sheet != 8] for end in wire.places)
             wire = replace(wire, places=(tuple(a), tuple(b)))
         wires.append(wire)
     cut = replace(tumbler, wires=wires)
-    assert [w.sheets for w in cut.wires if w.id == "R5-8:11>TB4:1"] == [(6,)]
+    assert [w.sheets for w in cut.wires if str(w.id) == "R5-8:11>TB4:1"] == [(6,)]
     sheets = {sheet.number: grid(cut, sheet) for sheet in ladders(cut)}
     assert sheet_faults(cut, sheets) == ["sheet 8 draws R5-8:11>TB4:1, which lists [6]"]
 
@@ -480,7 +482,7 @@ def test_each_open_side_of_tumbler_and_the_pump_is_one_link(tumbler):
 
 
 def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbler):
-    def without(link: Link | None, wire: str) -> Link | None:
+    def without(link: Link | None, wire: WireId) -> Link | None:
         return None if link is None else Link(link.point, tuple(w for w in link.wires if w != wire))
 
     for sheet in ladders(tumbler):
@@ -493,7 +495,7 @@ def test_the_stamps_check_reports_each_wire_of_tumbler_taken_off_its_links(tumbl
             assert leg_faults(replace(found, cells=cells), tumbler), (sheet.number, wire)
 
 
-def _off_its_links(found: Grid, wire: str) -> Grid:
+def _off_its_links(found: Grid, wire: WireId) -> Grid:
     """Return *found* with *wire* taken off every link."""
 
     def without(link: Link | None) -> Link | None:
@@ -506,7 +508,7 @@ def _off_its_links(found: Grid, wire: str) -> Grid:
     return replace(found, cells=cells)
 
 
-def _missed(built: BuiltProject) -> list[tuple[str, str]]:
+def _missed(built: BuiltProject) -> list[tuple[str, WireId]]:
     """Return each page and wire whose removal from the links of the page the stamps checks miss.
 
     Each sheet counts as a page too. A page is held by `leg_faults()` with
@@ -517,7 +519,7 @@ def _missed(built: BuiltProject) -> list[tuple[str, str]]:
     """
     bars = {wire.id for wire in built.wires if wire.kind == "bar"}
     pages = package(built).pages
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, WireId]] = []
     for sheet in ladders(built):
         whole = composed(built, sheet, STYLE)
         grids = [page.placed.grid for page in pages if page.number == sheet.number]
@@ -559,8 +561,9 @@ def test_the_stamps_check_reports_r5_13_of_the_relay_module_taken_off_its_links(
     built = ferrule.build(shapes._record(ORDERS["a block from a pin of a relay module"][0]))
     sheet = next(s for s in built.sheets if s.number == 2)
     found = grid(built, sheet)
-    assert found.runs["R1:A1>R5:13"] > 0
-    assert leg_faults(_off_its_links(found, "R1:A1>R5:13"), built)
+    wire = wire_id_of(built, "R1:A1>R5:13")
+    assert found.runs[wire] > 0
+    assert leg_faults(_off_its_links(found, wire), built)
 
 
 def test_a_page_whose_wire_runs_to_a_cut_toward_a_shared_pin_checks_clean() -> None:
@@ -604,7 +607,8 @@ def _mutations_are_reported(built: BuiltProject) -> None:
                     for side in "NS"
                 ]
             if cell.w is not None and cell.w.wire is not None:
-                changed += [replace(cell, w=replace(cell.w, wire=w)) for w in (None, "X:1>Y:1")]
+                other_wire = WireId(PinId("X", "1"), PinId("Y", "1"))
+                changed += [replace(cell, w=replace(cell.w, wire=w)) for w in (None, other_wire)]
             for other in changed:
                 more = {**found.cells, at: other}
                 assert check(replace(found, cells=more), built, sheet), (at, other)
@@ -804,7 +808,7 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
         cells: Mapping[tuple[int, int], Cell],
         text: Callable[[int], str],
         number: int | None,
-    ) -> tuple[dict[tuple[int, int], Cell], dict[str, int]]:
+    ) -> tuple[dict[tuple[int, int], Cell], dict[WireId, int]]:
         noted_texts.append(text)
         return stamped(built, cells, text, number)
 
@@ -1027,7 +1031,7 @@ _EXACT = {
 
 
 def _ways(text: str) -> dict[str, list[stamp._Ways]]:
-    """Return the ways of each wire on each ladder sheet of the drawing *text*, by the wire's id."""
+    """Return the ways of each wire on each ladder sheet of the drawing *text*, by the text of the wire's id."""
     built = ferrule.build(shapes._record(text))
     found: dict[str, list[stamp._Ways]] = {}
     for sheet in ladders(built):
@@ -1035,7 +1039,7 @@ def _ways(text: str) -> dict[str, list[stamp._Ways]]:
         texts = [glyph.text for glyph in found_grid.glyphs]
         page = stamp._Sheet(found_grid.cells, texts.__getitem__)
         for wire in built.wires:
-            found.setdefault(wire.id, []).append(stamp._Ways(page, wire))
+            found.setdefault(str(wire.id), []).append(stamp._Ways(page, wire))
     return found
 
 
@@ -1666,7 +1670,7 @@ def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> No
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     into = [cell.w for cell in found.cells.values() if cell.w and cell.w.pin == "PLC1:V1"]
-    assert [port.wire for port in into] == ["TB:2>PLC1:V1"]
+    assert printed([port.wire for port in into]) == ["TB:2>PLC1:V1"]
 
 
 def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:

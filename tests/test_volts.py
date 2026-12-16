@@ -10,10 +10,12 @@ from pathlib import Path
 
 import pytest
 from test_resolve import reverse
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
 from ferrule.findings import Finding
+from ferrule.ids import PinId
 from ferrule.quantities import (
     Ambiguous,
     Amps,
@@ -94,7 +96,13 @@ def test_a_dc_load_between_plus_and_minus_has_the_supply_voltage(tmp_path: Path)
     devices = f'{DC}\nSV1 = GasValve("SV1", watts=12, volts="24vdc")'
     built = build(tmp_path, panel(devices, "with power(DC_24V, ret=DC_0V): load(SV1)"))
     assert load(built, "SV1") == BuiltLoad(
-        "SV1", "coil", {"1": "PWS1:+", "2": "PWS1:-"}, dc(24), ("PWS1",), Watts(12), 0.5
+        "SV1",
+        "coil",
+        {"1": PinId("PWS1", "+"), "2": PinId("PWS1", "-")},
+        dc(24),
+        ("PWS1",),
+        Watts(12),
+        0.5,
     )
     # The minus side traces to the supply too.
     assert {p.name: (p.volts, p.supplies) for p in built.points if p.name in ("24vdc", "0vdc")} == {
@@ -566,7 +574,7 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     built = build(tmp_path, panel(*TWO_RAILS, rails))
     # Both rails show the name, or share its stand-in, in either order. Two points have
     # the name, so neither takes it as its id.
-    assert {p.id: p.name for p in built.points if p.id != "N"} == {
+    assert {str(p.id): p.name for p in built.points if str(p.id) != "N"} == {
         "R1:A1": shown,
         "R2:A1": shown,
     }
@@ -820,7 +828,11 @@ def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     built = build(tmp_path, panel(devices, sheet))
     assert seen(built, "PRS1") == (dc(24), ("PWS1",), 0.015)
     # The voltage is measured from BN to BU, which no part of the prox holds.
-    assert load(built, "PRS1").points == {"BN": "PWS1:+", "BK": "PRS1:BK", "BU": "PWS1:-"}
+    assert printed(load(built, "PRS1").points) == {
+        "BN": "PWS1:+",
+        "BK": "PRS1:BK",
+        "BU": "PWS1:-",
+    }
     assert mismatches(built) == []
 
 

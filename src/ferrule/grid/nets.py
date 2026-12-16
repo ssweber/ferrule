@@ -137,6 +137,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from ferrule.built import (
     BuiltBankRef,
@@ -170,6 +171,9 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.screws import Screws
 
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
+
 # The kinds of glyph that draw a part reference of a header or of an end.
 _ROWS = ("part", "terminal", "core", "end")
 # One net of one cell: its track, its column and the sides that it joins. Stub i of the grid is
@@ -185,7 +189,7 @@ class Net:
     ports: tuple[Port, ...]
 
     @property
-    def points(self) -> frozenset[str]:
+    def points(self) -> frozenset[NodeId]:
         """The ids of the built points of the net's ports."""
         return frozenset(p.point for p in self.ports if p.point is not None)
 
@@ -203,7 +207,7 @@ class Joined:
     ports: tuple[Port, ...]
 
     @property
-    def points(self) -> frozenset[str]:
+    def points(self) -> frozenset[NodeId]:
         """The ids of the built points of the net's ports."""
         return frozenset(p.point for p in self.ports if p.point is not None)
 
@@ -239,7 +243,7 @@ def edges(grid: Grid) -> dict[Node, set[Node]]:
                 other = _facing(grid, track, column, side) if side in group else None
                 if other is not None:
                     found[node].add(other)
-    named: dict[str, list[Node]] = {}
+    named: dict[NodeId, list[Node]] = {}
     for (track, column), cell in sorted(grid.cells.items()):
         if _cut(grid, cell):
             continue
@@ -353,7 +357,7 @@ class _Holding:
         # The nets of a port on each pin or name, and the nets of a port with no pin, by point.
         # `_holds()` returns True only for a net in one of these.
         self.on: dict[str, set[int]] = {}
-        self.by_point: dict[str | None, set[int]] = {}
+        self.by_point: dict[NodeId | None, set[int]] = {}
         for i, net in enumerate(whole):
             for p in net.ports:
                 for name in _labels(p):
@@ -398,7 +402,7 @@ def _joined(pages: Sequence[Grid], edges_of: Sequence[dict[Node, set[Node]]]) ->
             i = parent[i]
         return i
 
-    first: dict[str, int] = {}
+    first: dict[NodeId, int] = {}
     for i, (k, net) in enumerate(found):
         for point in sorted(_named(pages[k], net)):
             if point in first:
@@ -422,12 +426,12 @@ def _joined(pages: Sequence[Grid], edges_of: Sequence[dict[Node, set[Node]]]) ->
     ]
 
 
-def _named(grid: Grid, net: Net) -> set[str]:
+def _named(grid: Grid, net: Net) -> set[NodeId]:
     """Return the point of each name, arrow and stub of *net*, which is a net of *grid*.
 
     The arrow and the name of a page cut are left out.
     """
-    found: set[str] = set()
+    found: set[NodeId] = set()
     for track, column, _ in net.nodes:
         if track < 0:
             at = grid.stubs[column].to
@@ -465,7 +469,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     for net in whole:
         if len(net.points) > 1:
             k, node = min(net.nodes)
-            found.append(Fault("short", " and ".join(sorted(net.points)), node[:2], pages[k].label))
+            text = " and ".join(str(point) for point in sorted(net.points))
+            found.append(Fault("short", text, node[:2], pages[k].label))
     every: list[tuple[int, tuple[int, int], Cell]] = [
         (k, at, cell) for k, page in enumerate(pages) for at, cell in sorted(page.cells.items())
     ]
@@ -555,7 +560,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         start, end = wire.drawn or (wire.start, wire.end)
         asks = sheet.number in wire.sheets
         if asks and not holding.of(wire, start) & holding.of(wire, end):
-            found.append(Fault("undrawn", wire.id))
+            found.append(Fault("undrawn", str(wire.id)))
     found += [Fault("undrawn", pin) for pin in _unstubbed(pages, built)]
     for k, (track, column), cell in every:
         page = pages[k]
@@ -722,11 +727,11 @@ class _Asked:
     rails: set[str] = field(default_factory=set)
     started: set[str] = field(default_factory=set)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
-    returns: dict[str, str] = field(default_factory=dict)
+    returns: dict[str, NodeId] = field(default_factory=dict)
     switched: dict[str, int] = field(default_factory=dict)
-    away: set[str] = field(default_factory=set)
+    away: set[NodeId] = field(default_factory=set)
     screws: set[str] = field(default_factory=set)
-    into: dict[str, set[str]] = field(default_factory=dict)
+    into: dict[str, set[WireId]] = field(default_factory=dict)
 
 
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
@@ -844,7 +849,7 @@ def _sides(cell: Cell) -> list[tuple[Port, str | None]]:
 def _ends(
     port: Port,
     net: Joined | None,
-    wires: dict[str, BuiltWire],
+    wires: dict[WireId, BuiltWire],
     here: set[str],
     at: tuple[int, int] | None,
     page: str | None,

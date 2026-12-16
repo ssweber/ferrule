@@ -40,6 +40,7 @@ from ferrule.built import (
 )
 from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, cells_of, groups, parts_of
 from ferrule.grid.nets import Node, edges
+from ferrule.ids import NodeId, WireId
 
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
@@ -56,16 +57,18 @@ class Takes:
     `into` maps the id of each wire into a pin of `several` to that pin.
     """
 
-    lines: dict[tuple[str, str | None, int], set[tuple[str, str | None]]]
+    lines: dict[tuple[str, str | None, int], set[tuple[str, WireId | None]]]
     several: frozenset[str]
-    into: dict[str, str]
+    into: dict[WireId, str]
 
 
 def takes(built: BuiltProject, sheet: BuiltSheet) -> Takes:
     """Return the pins that the headers of *sheet* bring a wire into, at the parts of block devices."""
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     rails = {name: point.id for point in built.points for name in point.rails}
-    lines: defaultdict[tuple[str, str | None, int], set[tuple[str, str | None]]] = defaultdict(set)
+    lines: defaultdict[tuple[str, str | None, int], set[tuple[str, WireId | None]]] = defaultdict(
+        set
+    )
     parts: defaultdict[str, set[str | None]] = defaultdict(set)
     for block in sheet.blocks:
         for row in _rows(block):
@@ -119,7 +122,7 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     above or left of others hold the higher lines.
     """
     found = takes(built, sheet)
-    lines: defaultdict[tuple[str, str], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
+    lines: defaultdict[tuple[str, WireId], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
         defaultdict(list)
     )
     for where, page, track, cell, device, part, at in _part_lines(pages):
@@ -166,7 +169,7 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
         for _, part in parts_of(g)
     )
     cells: defaultdict[str, list[str]] = defaultdict(list)
-    wires: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    wires: defaultdict[str, Counter[WireId]] = defaultdict(Counter)
     for page in pages:
         for (track, _), cell in page.cells.items():
             if cell.glyph is None:
@@ -210,7 +213,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     joined = [edges(page) for page in pages]
     index = {page.label: k for k, page in enumerate(pages)}
     # The nodes of each arrow and name of a cut, by its page, the other page and its point.
-    cuts: defaultdict[tuple[int, int, str], list[tuple[int, Node]]] = defaultdict(list)
+    cuts: defaultdict[tuple[int, int, NodeId], list[tuple[int, Node]]] = defaultdict(list)
     for k, page in enumerate(pages):
         for glyph in page.glyphs:
             if glyph.kind in CUT_KINDS and glyph.page in index:
@@ -231,7 +234,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
             return True
         if port.pin is not None:
             return False
-        return rails.get(port.point or "") == end or (
+        return (port.point is not None and rails.get(port.point) == end) or (
             end not in here[k] and port.point == wire.point
         )
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
     BuiltBankRef,
@@ -29,6 +29,9 @@ from ferrule.built import (
     BuiltPointRef,
     BuiltRailRef,
 )
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId
 
 
 @dataclass(frozen=True)
@@ -68,8 +71,8 @@ class Box:
     item: BuiltItem | None
     lines: int
     boxes: tuple[Box, ...] = ()
-    ins: tuple[str | None, ...] = ()
-    outs: tuple[str | None, ...] = ()
+    ins: tuple[NodeId | None, ...] = ()
+    outs: tuple[NodeId | None, ...] = ()
 
     @property
     def fed(self) -> bool:
@@ -99,7 +102,7 @@ class Box:
         return tuple(sorted(range(len(self.boxes)), key=lambda k: not self.boxes[k].fed))
 
 
-def header(items: Sequence[BuiltItem], rails: Mapping[str, str]) -> Box:
+def header(items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> Box:
     """Return the items of a wire header as one series box.
 
     *rails* maps the name of each rail to the id of its point.
@@ -107,7 +110,7 @@ def header(items: Sequence[BuiltItem], rails: Mapping[str, str]) -> Box:
     return _series(None, items, rails)
 
 
-def box(item: BuiltItem, rails: Mapping[str, str]) -> Box:
+def box(item: BuiltItem, rails: Mapping[str, NodeId]) -> Box:
     """Return *item* of a wire header, or of a `power()`, a `load()` or a `feed()`, as a box."""
     match item:
         case BuiltPartRef() | BuiltBankRef():
@@ -133,7 +136,7 @@ def box(item: BuiltItem, rails: Mapping[str, str]) -> Box:
         case BuiltRailRef():
             return Box("name", item, 1, outs=(rails.get(item.name),))
         case BuiltPointRef():
-            points: tuple[str | None, ...] = item.points or (None,)
+            points: tuple[NodeId | None, ...] = item.points or (None,)
             return Box("name", item, len(points), outs=points)
         case BuiltBranches(kind="and"):
             return _series(item, item.items, rails)
@@ -145,6 +148,6 @@ def box(item: BuiltItem, rails: Mapping[str, str]) -> Box:
     assert_never(item)
 
 
-def _series(item: BuiltItem | None, items: Sequence[BuiltItem], rails: Mapping[str, str]) -> Box:
+def _series(item: BuiltItem | None, items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> Box:
     boxes = tuple(box(each, rails) for each in items)
     return Box("series", item, max((b.lines for b in boxes), default=1), boxes)

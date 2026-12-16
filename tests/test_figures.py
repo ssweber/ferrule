@@ -392,7 +392,8 @@ def test_the_sheet_draws_a_figure_as_one_group_with_a_line_beside_its_pages_term
     pins = [item for item in group.items if isinstance(item, Group)]
     assert [item.classes for item in pins] == [("pin",)] * len(place.terminals)
     assert [dict(item.data) for item in pins] == [
-        {"pin": f"PWS1:{t.pin}"} | ({"point": t.point} if t.point else {}) for t in place.terminals
+        {"pin": f"PWS1:{t.pin}"} | ({"point": str(t.point)} if t.point else {})
+        for t in place.terminals
     ]
     for item, terminal in zip(pins, place.terminals, strict=True):
         (circle,) = [shape for shape in item.items if isinstance(shape, Circle)]

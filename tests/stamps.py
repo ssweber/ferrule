@@ -50,6 +50,7 @@ from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, S
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
+from ferrule.ids import NodeId, WireId
 
 
 def legs(found: Grid) -> dict[tuple[int, int, Side], Link]:
@@ -96,7 +97,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     assert sheet is not None or not _is_page(found), "check a page with its sheet"
     out: list[str] = []
     joined = edges(found)
-    carried: dict[str, set[Node]] = {}
+    carried: dict[WireId, set[Node]] = {}
     ports: dict[Node, Port] = {}
     held = legs(found)
     legged = {wire for link in held.values() for wire in link.wires}
@@ -179,10 +180,10 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     return out
 
 
-def _listed(found: Grid, built: BuiltProject) -> dict[str, list[set[str]]]:
+def _listed(found: Grid, built: BuiltProject) -> dict[NodeId, list[set[str]]]:
     """Return the names that each name and arrow of *found* lists, with the rail of its point, by its point."""
     rails = {p.id: p.name for p in built.points if p.origin == "rail" and p.name is not None}
-    listed: dict[str, list[set[str]]] = {}
+    listed: dict[NodeId, list[set[str]]] = {}
     for cell in found.cells.values():
         for group in groups(cell):
             port = cell.port(group)
@@ -195,7 +196,7 @@ def _listed(found: Grid, built: BuiltProject) -> dict[str, list[set[str]]]:
     return listed
 
 
-def _alone(found: Grid, built: BuiltProject) -> set[str]:
+def _alone(found: Grid, built: BuiltProject) -> set[WireId]:
     """Return each wire that a name of *found* draws by itself, with no link.
 
     A name that lists both ends draws the wire when the sheet draws neither
@@ -209,13 +210,11 @@ def _alone(found: Grid, built: BuiltProject) -> set[str]:
         if (port := cell.port(group)) is not None and port.pin is not None
     }
     listed = _listed(found, built)
-    out: set[str] = set()
+    out: set[WireId] = set()
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        if start == end or (
-            not {start, end} & pins
-            and any({start, end} <= names for names in listed.get(wire.point or "", ()))
-        ):
+        on = listed.get(wire.point, []) if wire.point is not None else []
+        if start == end or (not {start, end} & pins and any({start, end} <= names for names in on)):
             out.add(wire.id)
     return out
 
@@ -306,7 +305,7 @@ def count_faults(pages: list[Grid], sheet: Grid) -> list[str]:
     meets a name or an arrow that a cut added counts as half of one, and
     the links of a wire over all pages add up to its run.
     """
-    halves: dict[str, int] = {}
+    halves: dict[WireId, int] = {}
     for found in pages:
         for (track, column), cell in found.cells.items():
             for side, link in (("E", cell.east), ("S", cell.south)):
@@ -339,9 +338,9 @@ def _drawn(found: Grid) -> set[str]:
     }
 
 
-def _cut_places(found: Grid, held: dict[tuple[int, int, Side], Link]) -> dict[str, set[Node]]:
+def _cut_places(found: Grid, held: dict[tuple[int, int, Side], Link]) -> dict[WireId, set[Node]]:
     """Return the nets of the names and arrows that a cut added, by each wire that their link carries."""
-    out: dict[str, set[Node]] = {}
+    out: dict[WireId, set[Node]] = {}
     for (track, column), cell in found.cells.items():
         if cell.glyph is None or found.glyphs[cell.glyph].kind not in CUT_KINDS:
             continue
@@ -358,7 +357,7 @@ def _places(
     wire: BuiltWire,
     end: str,
     on: set[str],
-    rails: dict[str, str],
+    rails: dict[NodeId, str],
 ) -> set[Node]:
     """Return the nets of the ports that hold *end* of *wire*: its pin, a name that lists it, or a name of the point.
 
@@ -381,7 +380,7 @@ def _spurs(found: Grid, built: BuiltProject) -> list[str]:
     """Return a sentence for each link of a wire that is not on a path of two links between its places."""
     out: list[str] = []
     wires = {wire.id: wire for wire in built.wires}
-    held: dict[str, set[tuple[int, int, Side]]] = {}
+    held: dict[WireId, set[tuple[int, int, Side]]] = {}
     for (track, column, side), link in legs(found).items():
         for wire in link.wires:
             held.setdefault(wire, set()).add((track, column, side))

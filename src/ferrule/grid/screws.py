@@ -10,7 +10,7 @@ where a line starts and where a Return pin lands.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import assert_never
+from typing import TYPE_CHECKING, assert_never
 
 from ferrule.built import (
     BuiltBankRef,
@@ -27,6 +27,9 @@ from ferrule.built import (
     BuiltRow,
     BuiltWire,
 )
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 Body = BuiltPower | BuiltRow | BuiltEnd
 
@@ -107,7 +110,7 @@ class Screws:
         """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
         return self.bars.get(pin)
 
-    def far(self, wire: str | None, pin: str) -> str | None:
+    def far(self, wire: WireId | None, pin: str) -> str | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
         found = self.wires.get(wire) if wire is not None else None
         if found is None:
@@ -117,7 +120,7 @@ class Screws:
             return None
         return end if start == pin else start
 
-    def wire_to(self, pin: str, point: str | None, skip: str | None = None) -> str | None:
+    def wire_to(self, pin: str, point: NodeId | None, skip: WireId | None = None) -> WireId | None:
         """Return the id of the wire that a line from *pin* on *point* draws, or None.
 
         A wire that a row asks for comes before a wire that only a
@@ -180,7 +183,7 @@ class Screws:
         """Say whether a wire of the build starts or ends at *pin*."""
         return pin in self.ends
 
-    def on(self, tag: str, point: str | None) -> set[str]:
+    def on(self, tag: str, point: NodeId | None) -> set[str]:
         """Return the screws of device, strip or cable *tag* that are on *point*."""
         found = self.points.get(point) if point is not None else None
         if found is None:
@@ -191,7 +194,7 @@ class Screws:
                 screws.add(f"{tag}:{terminal.marking}")
         return screws
 
-    def joined(self, tag: str, point: str | None, body: Sequence[Body]) -> set[str]:
+    def joined(self, tag: str, point: NodeId | None, body: Sequence[Body]) -> set[str]:
         """Return the screws of *tag* that a wire joins to a pin on *point* of a part in *body*.
 
         The parts of nested blocks and of the bodies of rows count. Each pin
@@ -221,7 +224,7 @@ class Screws:
     def rail(
         self,
         ref: BuiltRef,
-        point: str | None,
+        point: NodeId | None,
         name: str,
         body: Sequence[Body],
         drawn: Callable[[str], bool] = lambda pin: False,
@@ -268,7 +271,7 @@ class Screws:
             return f"{text} / {name}", frozenset({one})
         return f"{tag} / {name}", frozenset(on)
 
-    def lands(self, pins: Sequence[str], wire: str | None) -> list[str]:
+    def lands(self, pins: Sequence[str], wire: WireId | None) -> list[str]:
         """Return the screws that the wires from *pins* land on, sorted.
 
         These are the far end of *wire*, and the far end of each wire at

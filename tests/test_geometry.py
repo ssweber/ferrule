@@ -34,6 +34,7 @@ from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, cells_of, groups
 from ferrule.grid.nets import nets
 from ferrule.grid.page import Page, draw, package
 from ferrule.grid.place import Placed
+from ferrule.ids import NodeId
 from ferrule.scene import Arc, Group, Item, Line, Polyline
 from ferrule.style import PRESETS
 
@@ -111,7 +112,7 @@ def drawn_sets(items: Sequence[Item], put: Placed) -> set[frozenset[str]]:
     """Return the pins and points that the wire lines of *items* join, one set for each group."""
     lines = Lines(items)
     grid = put.grid
-    named: dict[str, list[int]] = {}
+    named: dict[NodeId, list[int]] = {}
     places: list[tuple[str, Point]] = []
     for glyph, symbol in zip(grid.glyphs, put.glyphs, strict=True):
         if glyph.kind in CUT_KINDS:
@@ -159,9 +160,9 @@ def drawn_sets(items: Sequence[Item], put: Placed) -> set[frozenset[str]]:
     alone: set[frozenset[str]] = set()
     for point, pieces in named.items():
         for i in pieces:
-            held.setdefault(lines.find(i), set()).add("@" + point)
+            held.setdefault(lines.find(i), set()).add(f"@{point}")
         if not pieces:
-            alone.add(frozenset({"@" + point}))
+            alone.add(frozenset({f"@{point}"}))
     return {frozenset(members) for members in held.values()} | alone
 
 

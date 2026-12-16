@@ -31,7 +31,10 @@ from __future__ import annotations
 import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 Place = tuple[float, float]
 
@@ -58,8 +61,8 @@ class Line:
     """
 
     points: tuple[Place, ...]
-    wire: str | None
-    point: str | None
+    wire: WireId | None
+    point: NodeId | None
     number: bool
     kind: Kind = "run"
 
@@ -72,7 +75,7 @@ class Line:
         return self.points[0], self.points[-1]
 
 
-def _apart(a: str | None, b: str | None) -> bool:
+def _apart(a: NodeId | None, b: NodeId | None) -> bool:
     """Say whether two lines or pins on the points *a* and *b* must not touch."""
     return a is None or b is None or a != b
 
@@ -82,7 +85,7 @@ class Board:
     """The lines and pins of the figures of one page, in the order that they were added."""
 
     lines: list[Line]
-    pins: dict[Place, str | None]
+    pins: dict[Place, NodeId | None]
 
     def __init__(self) -> None:
         self.lines = []
@@ -111,7 +114,7 @@ class Board:
             self._clear(line, place, point)
         self.lines.append(line)
 
-    def pin(self, place: Place, point: str | None) -> None:
+    def pin(self, place: Place, point: NodeId | None) -> None:
         """Add a part's pin at *place* on *point*, or raise `Short` if a line of another point touches it."""
         if place in self.pins and _apart(self.pins[place], point):
             raise Short(f"a pin of {point} sits on a pin of {self.pins[place]} at {place}")
@@ -119,7 +122,7 @@ class Board:
             self._clear(line, place, point)
         self.pins[place] = point
 
-    def _clear(self, line: Line, place: Place, point: str | None) -> None:
+    def _clear(self, line: Line, place: Place, point: NodeId | None) -> None:
         """Raise `Short` if *line* touches the pin at *place* and is on another point.
 
         A line on no point may end at a pin on no point, because the line is

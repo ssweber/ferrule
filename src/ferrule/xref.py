@@ -50,11 +50,14 @@ import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule import fonts
 from ferrule.built import BuiltProject
 from ferrule.style import STYLE, Style, Type
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId
 
 NOT_DRAWN = "(not drawn)"
 SPARE = "spare"
@@ -119,7 +122,7 @@ class End:
     """
 
     side: Side
-    points: frozenset[str]
+    points: frozenset[NodeId]
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None

@@ -183,7 +183,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
-from typing import Literal, NamedTuple, Protocol, assert_never
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, assert_never
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
@@ -201,6 +201,9 @@ from ferrule.grid.cells import (
     cells_of,
     groups,
 )
+
+if TYPE_CHECKING:
+    from ferrule.ids import NodeId, WireId
 
 
 class Over(NamedTuple):
@@ -490,8 +493,8 @@ class _Through:
     track: int
     column: int
     side: Side
-    point: str | None
-    wires: tuple[str, ...]
+    point: NodeId | None
+    wires: tuple[WireId, ...]
     text: str
 
 
@@ -770,10 +773,10 @@ def _through(
     that its link carries, and "?" when the link carries none. *built* can
     be None when the caller reads no text.
     """
-    names: dict[str, str] = {}
-    ends: dict[str, tuple[str, ...]] = {}
+    names: dict[NodeId, str] = {}
+    ends: dict[WireId, tuple[str, ...]] = {}
     if built is not None:
-        names = {p.id: (p.rails[0] if p.rails else p.name) or p.id for p in built.points}
+        names = {p.id: (p.rails[0] if p.rails else p.name) or str(p.id) for p in built.points}
         ends = {w.id: (w.start, w.end) for w in built.wires}
     found: list[_Through] = []
     for (track, column), cell in sorted(grid.cells.items()):
@@ -792,7 +795,7 @@ def _through(
                 point = link.point if link is not None else None
                 wires = link.wires if link is not None else ()
                 pins = sorted(pin for wire in wires for pin in ends.get(wire, ()))
-                text = names.get(point, point) if point is not None else min(pins, default="?")
+                text = names.get(point, str(point)) if point is not None else min(pins, default="?")
                 found.append(_Through(track, column, side, point, wires, text))
     return found
 

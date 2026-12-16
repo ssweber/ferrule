@@ -41,6 +41,7 @@ from probes import BANK_SIZES, bank, bank_blocks, bank_sheets
 from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
@@ -53,6 +54,7 @@ from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import spreads
+from ferrule.ids import NodeId
 from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
@@ -144,7 +146,7 @@ def _sides(page: Grid, kind: str) -> set[str]:
     return {page.cells[g.track, g.column].sides for g in page.glyphs if g.kind == kind}
 
 
-def _point(page: Grid, glyph: Glyph) -> str | None:
+def _point(page: Grid, glyph: Glyph) -> NodeId | None:
     """Return the point that the cell of *glyph*, an arrow or a name, stands for."""
     port = page.cells[glyph.track, glyph.column].w
     assert port is not None
@@ -267,7 +269,7 @@ def paired(found: Cut) -> list[str]:
     page needs none.
     """
     out: list[str] = []
-    holds: dict[str, set[int]] = {}
+    holds: dict[NodeId, set[int]] = {}
     links: dict[str, set[tuple[int, int]]] = {}
     index = {page.label: k for k, page in enumerate(found.pages)}
     for k, page in enumerate(found.pages):
@@ -982,7 +984,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: b
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
     into = sorted(w.id for w in built.wires if w.end == "PLC1:V1")
-    assert into == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
+    assert printed(into) == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
     for style in (STYLE, SMALL):
         found = cut_clean(built, sheet, style, upright)
         drawn = {
@@ -1038,7 +1040,7 @@ def test_the_checks_catch_a_missing_or_an_extra_line_into_a_shared_pin(
                 assert cell.w.wire is not None
                 cut_off = replace(cell, sides=cell.sides.replace("W", ""))
                 fewer = _changed(found, k, at, cut_off)
-                assert any(cell.w.wire in f for f in undrawn(fewer, built, sheet)), at
+                assert any(str(cell.w.wire) in f for f in undrawn(fewer, built, sheet)), at
                 assert shared_faults(fewer, built, sheet) == []
                 continue
             others += 1
@@ -1170,7 +1172,9 @@ def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> 
     held = [DEEP.splitlines()[f.where.line - 1].strip() for f in found.findings if f.where]
     assert held == ["with wire(T2):", "with wire(T1):"]
     third = found.pages[2]
-    down = {_point(third, g): (g.track, g.text, g.page) for g in third.glyphs if g.kind == "onward"}
+    down = {
+        str(_point(third, g)): (g.track, g.text, g.page) for g in third.glyphs if g.kind == "onward"
+    }
     last = len(third.tracks) - 1
     assert down["L1"] == (last, "L1", "2.3")
     assert set(down) == {"L1", "L2", "L3"}

@@ -145,6 +145,7 @@ import ferrule
 from ferrule.checks import CHECKS as REGISTRY
 from ferrule.checks import two_sources
 from ferrule.connect import DRAWN, JOINING, Connection, Kind, collect
+from ferrule.ids import NodeId
 from ferrule.lock import read_lock
 from ferrule.project import PowerBlock, RecordedProject, WireBlock
 from ferrule.resolve import _Resolver, resolve
@@ -241,7 +242,7 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
             )
             for w in built.wires
         ),
-        "ids": Counter((wire_id(w.id), w.kind, w.point, w.file, w.line) for w in built.wires),
+        "ids": Counter((wire_id(str(w.id)), w.kind, w.point, w.file, w.line) for w in built.wires),
         "bonds": sorted((b.point, b.earth) for b in built.bonds),
         "links": sorted((x.device, x.pins, x.fitted) for x in built.links),
         # Two devices with one tag have dicts that Python cannot order, so the key is the text.
@@ -656,7 +657,7 @@ def test_a_wire_id_is_the_same_in_any_order(
         *(shuffle(ferrule.record(path), seed) for seed in (1, 2, 3)),
     ):
         built = ferrule.build(project, lock=lock)
-        assert ids <= {(w.id, w.kind) for w in built.wires}
+        assert ids <= {(str(w.id), w.kind) for w in built.wires}
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
@@ -1164,16 +1165,21 @@ def test_resolution_reports_nothing_itself(tmp_path: Path) -> None:
 def test_the_built_project_says_which_point_each_pin_is_on(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, tumbler())
     by_id = {p.id: p for p in built.points}
+
+    def name_of(point: NodeId | None) -> str | None:
+        assert point is not None
+        return by_id[point].name
+
     horn = next(p for p in built.points if "HORN" in p.as_names)
     assert "AS1:A1" in horn.pins
     r5 = next(d for d in built.devices if d.tag == "R5-8")
-    assert by_id[r5.points["13"] or ""].name == "24vac-A"
+    assert name_of(r5.points["13"]) == "24vac-A"
     # ch[4] is fed at 16 from 24vdc, and the wire leaving 12 is HORN.
-    assert by_id[r5.points["16"] or ""].name == "24vdc"
+    assert name_of(r5.points["16"]) == "24vdc"
     assert r5.points["12"] == horn.id
     assert {p.role for p in r5.parts} == {"Load", "Through"}
     for wire in built.wires:
-        assert by_id[wire.point].name == wire.number
+        assert name_of(wire.point) == wire.number
 
 
 # ── the view that a device type's rule reads ────────────────────────────

@@ -20,6 +20,7 @@ from ferrule.built import BuiltProject
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.refs import PART_KINDS, end
+from ferrule.ids import PinId
 from ferrule.scene import Group, Text
 from ferrule.style import IEC, PRESETS, STYLE, Style
 from ferrule.xref import NOT_DRAWN, SPARE
@@ -53,7 +54,7 @@ def refs(found: Package) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
 
 
 def after(found: Package) -> dict[tuple[int, str], str]:
-    """Return the references after each arrow, by its sheet and point."""
+    """Return the references after each arrow, by its sheet and the text of its point."""
     out: dict[tuple[int, str], str] = {}
     for page in found.pages:
         put = page.placed
@@ -65,14 +66,14 @@ def after(found: Package) -> dict[tuple[int, str], str]:
             if put.grid.glyphs[entry.at.glyph].kind in PART_KINDS or arrow is None:
                 continue
             for point in arrow.points:
-                out[page.number, point] = entry.text
+                out[page.number, str(point)] = entry.text
     return out
 
 
 def arrows(found: Package, number: int, side: str) -> list[str]:
-    """Return the point of each arrow on side *side* of sheet *number*."""
+    """Return the text of the point of each arrow on side *side* of sheet *number*."""
     return [
-        point
+        str(point)
         for page in found.pages
         if page.number == number
         for index in range(len(page.placed.grid.glyphs))
@@ -462,7 +463,7 @@ def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Pat
 def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> None:
     # A rail that two breaks split has an arrow down on 4 and on 4.1, and an arrow on 4.1 and on
     # 4.2 where it starts again. Each arrow names the other side of its own break (decisions #157).
-    rail = frozenset({"PWS1:+"})
+    rail = frozenset({PinId("PWS1", "+")})
     down_4 = xref.End("to", rail, xref.Spot("4", 100, 600), "4")
     top_41 = xref.End("from", rail, xref.Spot("4.1", 100, 62), "4")
     down_41 = xref.End("to", rail, xref.Spot("4.1", 100, 600), "4.1")
