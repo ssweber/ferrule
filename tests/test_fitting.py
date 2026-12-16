@@ -1148,6 +1148,33 @@ def test_an_overload_with_nothing_wired_past_it(
     ]
 
 
+# A cordset on Y1 whose BU lead has no wire. A row reaches Y1's coil through the core.
+OPEN_LEAD = {
+    kind: (
+        f'    CS1 = {kind}("CS1")\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
+    )
+    for kind in ("Cordset", "JoinedCordset")
+}
+
+
+@pytest.mark.parametrize("kind", list(OPEN_LEAD))
+def test_following_the_hint_on_a_cordsets_open_lead_adds_no_finding(
+    tmp_path: Path, kind: str
+) -> None:
+    # The finding is on BU. Its hint makes BU unused, and the pole from Y1's Return to BU then
+    # leaves the Return spare. A Joins inside the cordset changes nothing.
+    devices, rows = OPEN_LEAD[kind]
+    _, built = build_text(tmp_path, fit_text(devices, rows), "panel.py")
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("unconnected-pin", "CS1:BU is unconnected")
+    ]
+    assert 'CS1.unused("BU")' in built.findings[0].hint
+    followed = devices.replace(f'{kind}("CS1")', f'{kind}("CS1").unused("BU")')
+    _, after = build_text(tmp_path, fit_text(followed, rows), "panel.py")
+    assert after.findings == []
+
+
 # Drawings for the tests of order in test_resolve. The rows that name a fitted block are also
 # built with every host after the rows.
 ORDER_CASES = {
@@ -1159,6 +1186,7 @@ ORDER_CASES = {
     **{f"fitting, {name}": fit_text(*case) for name, case in GOOD_FITS.items()},
     "fitting, LED module on a coil with no return": fit_text(*LED_ON_COIL),
     "fitting, overload with nothing past it": fit_text(NO_MOTOR, NOTHING_PAST),
+    **{f"fitting, {kind} with an open lead": fit_text(*case) for kind, case in OPEN_LEAD.items()},
 }
 
 

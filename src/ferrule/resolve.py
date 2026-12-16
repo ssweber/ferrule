@@ -1388,9 +1388,10 @@ class _Resolver:
 
         The pins are spare when `.unused()` names one of them, when a device
         type declares one spare, or when one is on the unused side of a
-        changeover contact. Only mounting carries this to the other pins,
-        not a `Joins`, so a fitted device changes no finding of a host whose
-        `Joins` has no wire. The pins are spare too when a fitted device's
+        changeover contact. Mounting and the `Joins` of a fitted device
+        carry this to the other pins, but a host's own `Joins` does not. So
+        a fitted device changes no finding of a host whose `Joins` has no
+        wire. The pins are spare too when a fitted device's
         pole leads from them past its hosts to a spare pin. So an overload
         whose outputs are unused leaves its host's load side open on
         purpose.
@@ -1403,8 +1404,16 @@ class _Resolver:
         col = self.col
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
-        mounted = self._united([c for c in standing if c.kind == "mount"])
         mounts = [c for c in standing if c.kind == "mount"]
+        fitted = {id(self.nodes[c.b].device) for c in mounts}
+        mounted = self._united(
+            [
+                c
+                for c in standing
+                if c.kind == "mount"
+                or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
+            ]
+        )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
         wired |= {uf.find(n) for n in col.ports}
         open_sides = _open_sides(self.project, col)

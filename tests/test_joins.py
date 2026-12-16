@@ -158,6 +158,15 @@ class JoinHost(Device):
     mid = Pin("M")
     tie = Joins("A2", "M")
     face = Attach("A1", "A2", kind="s9")
+    back = Attach("A2", kind="s10")
+class SideTap(Device):
+    pole = Through("2", "T")
+    plug = Attach("2", kind="s10", plug=True)
+class JoinedTap(Device):
+    pole = Through("2i", "T")
+    two = Pin("2")
+    tie = Joins("2", "2i")
+    plug = Attach("2", kind="s10", plug=True)
 class Across(Device):
     led = Load("1", Return("2"))
     plug = Attach("1", "2", kind="s9", plug=True)
@@ -614,6 +623,25 @@ def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -
     assert messages(without) == messages(built)
 
 
+# A tap on K's A2, whose pole runs on to its pin T. K's Joins ties A2 to M.
+TAPS = {
+    "a plain tap": typed('T = SideTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
+    "a tap with its own Joins": typed('T = JoinedTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
+}
+
+
+@pytest.mark.parametrize("name", list(TAPS))
+def test_following_the_hint_past_a_tap_adds_no_finding(tmp_path: Path, name: str) -> None:
+    # The finding is on T:T. Its hint makes T:T unused, and the pole makes K:A2 spare. Only
+    # K's Joins ties M to A2, so M still needs a wire. The tap's own Joins changes nothing.
+    _, built = build_text(tmp_path, TAPS[name], "panel.py")
+    assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
+    assert built.findings[0].hint.endswith('or T.unused("T") if it stays unwired')
+    followed = TAPS[name].replace('Tap("T")', 'Tap("T").unused("T")')
+    _, after = build_text(tmp_path, followed, "followed.py")
+    assert messages(after) == [("unconnected-pin", "K:M is unconnected")]
+
+
 ORDER_CASES = {
     **{f"joins, {name}": text for name, (text, _, _) in CHAINS.items()},
     **{f"joins, {name}, one Joins": one_joins(text) for name, (text, _, _) in CHAINS.items()},
@@ -634,4 +662,5 @@ ORDER_CASES = {
     **{f"joins, {name}": text for name, (text, _, _) in REACH_NOTHING.items()},
     "joins, an accessory to a rail": LED_TO_RAIL,
     "joins, a stack of poles with nothing past it": STACK_PAST,
+    **{f"joins, {name} on a joined Return": text for name, text in TAPS.items()},
 }
