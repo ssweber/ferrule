@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from ferrule.data import with_tolerances
 from ferrule.findings import Where
 from ferrule.parts import Part, Through
 from ferrule.project import py_name
@@ -278,8 +279,8 @@ def device_views(model: Model) -> list[DeviceView]:
                 part=rec.part,
                 maker=rec.maker,
                 catalog=rec.catalog,
-                ratings=tuple(rec.ratings),
-                values=tuple(rec.values),
+                ratings=with_tolerances(rec.ratings),
+                values=with_tolerances(rec.values),
                 _index=index,
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts)
                 if id(rec) in col.fits

@@ -245,13 +245,51 @@ class Tolerance(Quantity):
         return f"±{plus}" if minus == plus else f"-{minus}/+{plus}"
 
 
-def tolerance(name: str, given: object) -> Tolerance | Wrong:
+@dataclass(frozen=True)
+class TableTolerance(Quantity):
+    """The tolerance in the row of `kind`, such as "motor", of a tolerances table in the data files.
+
+    `tolerance_of()` makes one. It holds no number. The build looks the
+    number up in the data files (`ferrule.data.with_tolerances()`).
+    """
+
+    kind: str
+
+
+@dataclass(frozen=True)
+class UnreadTolerance(Quantity):
+    """A `tolerance=` on a declaration that does not read, such as `tolerance=1.5`.
+
+    The recorder reports it as `rating-value` and keeps this in its place,
+    so the type's tolerance doesn't stand in for it. The build lists no
+    tolerance for the part. The `volts-mismatch` check gives the part the
+    widest tolerance that reads. A drawing never writes one.
+    """
+
+
+def tolerance_of(kind: str) -> TableTolerance:
+    """Return the tolerance in the row of *kind*, such as "motor", of a tolerances table.
+
+    A type writes it on a part: `Load("U", "V", "W", tolerance=tolerance_of("motor"))`.
+    The build looks the number up. Raise TypeError when *kind* is not text.
+    """
+    if not isinstance(kind, str) or not kind.strip():
+        raise TypeError(
+            f'tolerance_of({kind!r}): name the row of a tolerances table in quotes, such as "motor".'
+        )
+    return TableTolerance(kind)
+
+
+def tolerance(name: str, given: object) -> Tolerance | TableTolerance | Wrong:
     """Read *given*, written as `name=`, as a Tolerance, or say why it isn't one.
 
     A number is the same fraction both ways, so 0.10 is ±10 %. A tuple of
     two is (below, above), so (0.15, 0.10) is -15 % and +10 %. Each
-    fraction must be from 0 to 1.
+    fraction must be from 0 to 1. A `TableTolerance` from `tolerance_of()`
+    is returned as it is.
     """
+    if isinstance(given, TableTolerance):
+        return given
     pair = given if isinstance(given, tuple) and len(given) == 2 else (given, given)
     ends = []
     for end in pair:
@@ -591,7 +629,9 @@ class Value:
     - "volts", the part's voltage, as a Voltage. On an output pair, it is
       the voltage between the two outputs.
     - "tolerance", how far the part may run from its own voltage, as a
-      Tolerance.
+      Tolerance. The recorder keeps a `TableTolerance` as it is, and the
+      build looks its number up (`ferrule.data.with_tolerances()`). A
+      `tolerance=` that does not read is an `UnreadTolerance`.
 
     `keyword` is the keyword or the option that wrote the value, such as
     "ma" or "volts_out". It is None for `draw=` and `rating=`. `ma=15`

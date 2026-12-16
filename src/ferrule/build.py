@@ -50,6 +50,7 @@ from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
+from ferrule.data import with_tolerances
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
@@ -224,7 +225,7 @@ def built_project(model: Model) -> BuiltProject:
                 hosts=hosts,
                 parts=parts,
                 points=on,
-                values=tuple(rec.values),
+                values=with_tolerances(rec.values),
                 drawn_as=rec.drawn_as,
                 sides=dict(rec.sides),
                 sheet=drawing.block_sheet(rec),

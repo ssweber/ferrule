@@ -92,6 +92,8 @@ from ferrule.quantities import (
     Ambiguous,
     Kind,
     Quantity,
+    TableTolerance,
+    UnreadTolerance,
     Unusable,
     Value,
     Voltage,
@@ -527,7 +529,7 @@ class Device:
     fla: float | None = None
     amps: float | tuple[float, float] | None = None
     volts: str | None = None
-    tolerance: float | tuple[float, float] | None = None
+    tolerance: float | tuple[float, float] | TableTolerance | None = None
 
     part: ClassVar[str | None] = None
     maker: ClassVar[str | None] = None
@@ -1969,9 +1971,12 @@ def _values(
                 site(at, f"{cls.__name__} takes no tolerance=", "tolerance="),
                 hint="remove tolerance=",
             )
-        elif read := accepted(read_tolerance("tolerance", device.tolerance), at):
+        else:
+            # A tolerance that does not read still replaces the type's, as unknown.
+            read = accepted(read_tolerance("tolerance", device.tolerance), at)
             replaced = tuple(cls.takes["volts"][1:])
-            found.append(Value(replaced, "tolerance", read, at.file, at.line, "tolerance"))
+            quantity = UnreadTolerance() if read is None else read
+            found.append(Value(replaced, "tolerance", quantity, at.file, at.line, "tolerance"))
     for key, item in [*parts.items(), *buses.items()]:
         if _other_part(cls, item.owner):
             continue

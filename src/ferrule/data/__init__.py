@@ -20,12 +20,14 @@ In any table, an `awg` column holds a wire size as text, such as "18" or
 such as "1/2" or "7-1/2". `RULES` lists each table that ferrule reads: the
 kind of each column that ferrule reads from it, and the rows that ferrule
 looks up by key. A number is finite. `nec.toml` and `nfpa79.toml` hold the
-standards tables that size a wire and its protection. `awg_sizes()`,
+standards tables that size a wire and its protection. `listed_size()`,
 `protection_max()` and `standard_ratings()` read them. `motor_current()`,
 `motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
 
 `problems(data, file)` lists what breaks these rules in one file.
-`tolerance(kind)` returns the minus and plus of one kind.
+`tolerance(kind)` returns the minus and plus of one kind. A type names a
+kind with `tolerance_of()`, and the build looks up its row with
+`with_tolerances()`.
 
 A run never stops on a data file that breaks the rules. `data_problems()`
 lists each problem of each file that ferrule reads, and the build reports
@@ -44,14 +46,16 @@ import datetime
 import math
 import re
 import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import Any, Literal, assert_never
+
+from ferrule.quantities import TableTolerance, Tolerance, UnreadTolerance, Value
 
 FOLDER: Traversable = files(__name__)
 """The folder that the data files are read from. A test points it at a copy."""
@@ -84,12 +88,24 @@ _POWER: dict[str, Kind] = {"phases": "number", "volts": "number"}
 RULES: dict[str, Rule] = {
     "ampacity": Rule(("nec", "nfpa79"), {"awg": "awg"}),
     "ampacity_mi_mtw": Rule(("nec",), {"awg": "awg"}),
-    "conductor_protection": Rule(("nec",), {"awg": "awg", "metal": "text", "amps": "number"}),
+    # The sizes that NEC 240.4(D) names for copper. `covered_sizes()` reads them.
+    "conductor_protection": Rule(
+        ("nec",),
+        {"awg": "awg", "metal": "text", "amps": "number"},
+        tuple({"awg": size, "metal": "copper"} for size in ("18", "16", "14", "12", "10")),
+    ),
     "standard_ratings": Rule(("nec",), {"amps": "number", "fuse_only": "bool"}),
     "motor_current": Rule(("nec",), {**_POWER, "hp": "hp", "amps": "number"}),
     "motor_columns": Rule(("nec",), {**_POWER, "from": "number", "up_to": "number"}),
+    # checks/motors.py names these rows in OTHERS and RAISED.
     "overload_max": Rule(
-        ("nec",), {"motor": "text", "percent": "number"}, ({"motor": "all others"},)
+        ("nec",),
+        {"motor": "text", "percent": "number"},
+        (
+            {"motor": "service factor 1.15 or more"},
+            {"motor": "temperature rise 40 °C or less"},
+            {"motor": "all others"},
+        ),
     ),
     "minimum_size": Rule(
         ("nfpa79",),
@@ -257,7 +273,7 @@ def _table(name: str, table: Any, sources: dict[str, Any], file: str) -> list[st
     if rule and file in rule.files and not found:
         found += [
             f"table {name} has no row with "
-            + " and ".join(f"{column} {value}" for column, value in need.items())
+            + " and ".join(f'{column} "{value}"' for column, value in need.items())
             for need in rule.needs
             if not any(all(v[c] == value for c, value in need.items()) for v in read)
         ]
@@ -506,6 +522,41 @@ def tolerance(kind: str) -> tuple[float, float] | None:
     raise KeyError(f"no data file lists the tolerance {kind}")
 
 
+def unlisted(kind: str) -> bool:
+    """Say whether no tolerances table lists *kind*, such as "lamp".
+
+    Say False when a tolerances table has a problem, because the build
+    can't tell then.
+    """
+    try:
+        tolerance(kind)
+    except KeyError:
+        return True
+    return False
+
+
+def with_tolerances(values: Iterable[Value]) -> tuple[Value, ...]:
+    """Return *values*, with each `TableTolerance` replaced by the Tolerance in the row of its kind.
+
+    The build looks the rows up here. Leave out a `TableTolerance` when a
+    tolerances table has a problem, so that the part gets no tolerance
+    (`tolerance()`), and when no row lists its kind (`unlisted()`). Leave
+    out an `UnreadTolerance` too.
+    """
+    found: list[Value] = []
+    for value in values:
+        match value.quantity:
+            case TableTolerance(kind=kind):
+                read = None if unlisted(kind) else tolerance(kind)
+                if read is not None:
+                    found.append(replace(value, quantity=Tolerance(*read)))
+            case UnreadTolerance():
+                pass
+            case _:
+                found.append(value)
+    return tuple(found)
+
+
 def _is_awg(size: object) -> bool:
     """Say whether *size* is a wire size as a data file writes it: "18", or "1/0" to "4/0"."""
     if not isinstance(size, str):
@@ -525,30 +576,38 @@ def awg_order(size: str) -> int:
     return int(size)
 
 
-@cache
-def awg_sizes() -> tuple[str, ...]:
-    """Return each wire size that an ampacity table lists, from the thinnest wire to the thickest."""
-    found = {row["awg"] for file, table in AMPACITY for row in rows(file, table)}
-    return tuple(sorted(found, key=awg_order, reverse=True))
-
-
 def listed_size(size: str) -> bool:
     """Say whether *size*, such as "16", is a wire size that an ampacity table lists.
 
     A size counts when an awg cell of an ampacity table writes it, even in
     a table that the readers treat as missing. So a problem in a data file
-    never makes a size in the lock an error. When an ampacity table is not
-    there, or its file is not TOML, any size that a data file may write
-    counts, such as "18" or "1/0".
+    never makes a size in the lock an error. When the sizes of an ampacity
+    table are unsure (`unsure_sizes()`), any size that a data file may
+    write counts, such as "18" or "1/0".
     """
     found: set[str] = set()
     for file, table in AMPACITY:
-        data = _read(file).data
-        cells = None if data is None else _sizes(data.get(table))
+        cells = _cells(file, table)
         if cells is None:
             return _is_awg(size)
         found |= cells
     return size in found
+
+
+def unsure_sizes(file: str, table: str) -> bool:
+    """Say whether the sizes of ampacity table *table* of data file *file* are unsure.
+
+    They are unsure when the file is missing or is not TOML, or when
+    `_sizes()` can't read them from the table. `listed_size()` then
+    accepts any size that a data file may write.
+    """
+    return (file, table) in AMPACITY and _cells(file, table) is None
+
+
+def _cells(file: str, table: str) -> set[str] | None:
+    """Return each size that an awg cell of *table* of *file* writes, or None when they are unsure."""
+    data = _read(file).data
+    return None if data is None else _sizes(data.get(table))
 
 
 def _sizes(table: Any) -> set[str] | None:
