@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.lock import Entry, add_entries, lock_entry
+from ferrule.lock import Entry, Key, add_entries, lock_entry
 from ferrule.resolve import Model
 
 
@@ -11,17 +11,15 @@ def lock_layout(model: Model) -> list[Finding]:
     """Report a lock that exists and can't take the new entries without changing its meaning."""
     lock = model.lock
     path = lock.path
-    new: dict[str, dict[str, Entry]] = {
+    new: dict[str, dict[Key, Entry]] = {
         "numbers": {
-            str(p.anchor): p.name
-            for p in model.points
-            if p.origin == "derived" and p.anchor and p.name
+            p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
         },
         "terminals": {pick.key: str(pick.number) for pick in model.picks.all if pick.new},
         "chains": {
-            model.text(c.hub): tuple(model.text(n) for n in c.path)
+            model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
             for c in model.chains
-            if not c.locked and model.text(c.hub) not in model.lock.chains
+            if not c.locked and model.pin_id(c.hub) not in model.lock.chains
         },
     }
     if not lock.ok or path is None or not path.exists():
@@ -64,7 +62,7 @@ def lock_chains(model: Model) -> list[Finding]:
     if any(f.level == "error" for f in mistakes):
         return []
     lock = model.lock
-    made = {model.text(c.hub): tuple(model.text(n) for n in c.path) for c in model.chains}
+    made = {model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path) for c in model.chains}
     found = []
     for key, stale in sorted(model.stale_chains.items(), key=lambda kv: lock.line(kv[0], "chains")):
         if key in made:
@@ -82,7 +80,7 @@ def lock_chains(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "lock-chain",
-                site(lock.chain_where(key), stale.label, key),
+                site(lock.chain_where(key), stale.label, str(key)),
                 hint=hint,
                 level="warning",
             )

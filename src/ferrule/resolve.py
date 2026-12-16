@@ -98,7 +98,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
-from ferrule.ids import NodeId, PinId, TerminalId, pin_key
+from ferrule.ids import NodeId, PinId, TerminalId
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.places import Ends, wire_places
@@ -243,7 +243,7 @@ class ModelPoint:
     sources: tuple[int, ...]
     rails: tuple[int, ...]
     numbers: tuple[Label, ...]
-    hits: tuple[tuple[str, str], ...]
+    hits: tuple[tuple[PinId, str], ...]
     first_wire: int | None
     as_names: tuple[str, ...]
     name: str | None = None
@@ -352,9 +352,9 @@ class Model:
     leave out a host's pin that mounting reaches and that still needs a wire.
     `wired` also leaves out such pins when they are spare (`_mounted_alone`).
     `unresolved` holds pin nodes that a finding already covers. `printed`
-    maps the text that the build prints for each pin to its node
-    (`printed_pins`). `lock_nodes` maps each key of the lock's `[numbers]`
-    to its pin node, or None when no pin prints as the key.
+    maps the id that the build prints for each pin to its node
+    (`printed_pins`). `lock_nodes` maps the pin of each entry of the lock's
+    `[numbers]` to its node, or None when the drawing has no such pin.
     `unused` maps each pin node that `.unused()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -370,8 +370,8 @@ class Model:
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
     chains that the build made from full screws (chain.py). `stale_chains`
-    maps the key of each chain entry of the lock that the build could not
-    follow to the reason (`chain.Stale`). `wire_of` lists
+    maps the full screw of each chain entry of the lock that the build could
+    not follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
     connection that repeats the ends of a wire draws that wire. `places`
     holds the places in the file that put the two ends of each wire on a
@@ -399,8 +399,8 @@ class Model:
     connected: set[int]
     wired: set[int]
     unresolved: set[int]
-    printed: dict[str, int]
-    lock_nodes: dict[str, int | None]
+    printed: dict[PinId, int]
+    lock_nodes: dict[PinId, int | None]
     unused: dict[int, UnusedDecl]
     spares: list[NodeId] = field(default_factory=list)
     apart: list[Apart] = field(default_factory=list)
@@ -412,7 +412,7 @@ class Model:
     picks: Picks = field(default_factory=Picks)
     joined: dict[int, int] = field(default_factory=dict)
     chains: list[Chain] = field(default_factory=list)
-    stale_chains: dict[str, Stale] = field(default_factory=dict)
+    stale_chains: dict[PinId, Stale] = field(default_factory=dict)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
     places: list[Ends] = field(default_factory=list)
     voltages: Voltages | None = None
@@ -514,34 +514,32 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     )
 
 
-def printed_pins(col: Collected) -> dict[str, int]:
-    """Return each pin node of *col*, keyed by the text that the build prints for it.
+def printed_pins(col: Collected) -> dict[PinId, int]:
+    """Return each pin node of *col*, keyed by the id that the build prints for it.
 
     A lock key names a pin as the wire list prints it, such as "LS3:C". If a
     block shows its pins under its host's tag, key them under that tag, such
     as "M1:53". A key under the block's own tag then names no pin. `_anchor`
-    writes each key from this text, so the map reads a key back as the pin
-    that it was written for. Two devices with one tag print the same text,
+    writes each key from this id, so the map reads a key back as the pin
+    that it was written for. Two devices with one tag have pins with one id,
     and the first node keeps it.
     """
-    pins: dict[str, int] = {}
+    pins: dict[PinId, int] = {}
     for node in col.nodes:
         if node.kind == "pin":
-            pins.setdefault(node.text, node.index)
+            assert isinstance(node.id, PinId), node.id
+            pins.setdefault(node.id, node.index)
     return pins
 
 
-def lock_miss(project: RecordedProject, key: str) -> tuple[str, str | None]:
-    """Return why no pin prints as the lock key *key*, and the key that names the pin if one does.
+def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str | None]:
+    """Return why the drawing has no pin *key* of a lock entry, and the key that names the pin if one does.
 
     The reason reads "LS9 has no pin 2", for example. For the key "B1:14" of
     a block that shows its pins under PB1's tag, the second value is
     "PB1:14". Otherwise it is None.
     """
-    parsed = pin_key(key)
-    if parsed is None:
-        return f"{key} names no pin", None
-    tag, name = parsed
+    tag, name = key.tag, key.pin
     rec = next((d for d in project.devices if d.tag == tag), None)
     if rec is None:
         return f"no device {tag} is declared", None
@@ -1897,8 +1895,8 @@ class _Resolver:
         for point, node in col.bound:
             if point.name:
                 names.setdefault(uf.find(node), []).append(point.name)
-        keys: dict[int, list[str]] = {}
-        rank: dict[str, tuple[int, int]] = {}
+        keys: dict[int, list[PinId]] = {}
+        rank: dict[PinId, tuple[int, int]] = {}
         for order, (key, node) in enumerate(self.lock_nodes.items()):
             rank[key] = (self.lock.lines.get(key, 0), order)
             if node is not None:

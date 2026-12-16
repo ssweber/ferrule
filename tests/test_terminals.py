@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, codes, found
+from test_build import build_all, build_text, caret_text, codes, found
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import LS2, R1N, R2N, build_any, wires
 
@@ -264,6 +264,53 @@ def test_a_rail_in_common_is_not_enough(tmp_path: Path) -> None:
     built = again(tmp_path, pump("with wire(TB4): load(X[0])"))
     assert picks(built) == {"TB4 24 VDC X1:A1": 2}
     assert [f.code for f in built.findings] == ["lock-stale"]
+
+
+# The rail "LS1:2" prints like the pin 2 of LS1. The lock holds the terminal of the rail's wire
+# through TB to R1, and the rail's row then loads R4.
+LIKE_A_PIN = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    'P, N1, X = Rail("P"), Rail("N1"), Rail("LS1:2")\n'
+    'with Location("Main"):\n'
+    '    TB = Strip("TB", [Terminals(4)])\n'
+    '    LS1 = LimitSwitch("LS1")\n'
+    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).unused("contact") for n in (1, 4, 5)}\n'
+    'with Sheet("S"):\n'
+    "    with power(X):\n"
+    "        with wire(TB): load(R[4])\n"
+    "    with power(P):\n"
+    "        load(R[1])\n"
+    "        {row}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("row", "after"),
+    [
+        pytest.param(
+            "with wire(LS1): load(R[5])", {"TB LS1:2 R4:A1": 2}, id="the rail's row changes"
+        ),
+        pytest.param(
+            "with wire(LS1, TB): load(R[5])",
+            {"TB LS1:2 R4:A1": 2, "TB LS1:2 R5:A1": 3},
+            id="and a row from the pin LS1:2 is added",
+        ),
+    ],
+)
+def test_a_text_that_a_rail_and_a_pin_print_names_neither(
+    tmp_path: Path, row: str, after: dict[str, int]
+) -> None:
+    # The entry may mean the rail or the pin, so it stays stale and keeps terminal 1. The new
+    # row from the pin does not take the entry, and the rail's wire keeps the pick that it had
+    # before that row.
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('[terminals]\n"TB LS1:2 R1:A1" = "1"\n', encoding="utf-8")
+    _, built = build_all(tmp_path, LIKE_A_PIN.replace("{row}", row))
+    assert picks(built) == after
+    stale = found(built.findings, "lock-stale", lock, 2)
+    assert stale.frames[0].label == "nothing in the drawing matches this entry"
+    assert sorted(f.code for f in built.findings) == ["lock-stale", "name-colon"]
 
 
 # Each of these names has a space. The strip "TB" begins as "TB 1" does.

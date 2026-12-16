@@ -51,8 +51,8 @@ def two_names(model: Model) -> list[Finding]:
                     found.append(
                         finding(
                             "two-numbers",
-                            site(model.lock.where(other), token=other),
-                            site(model.lock.where(key), token=key),
+                            site(model.lock.where(other), token=str(other)),
+                            site(model.lock.where(key), token=str(key)),
                             problem=f"The lock numbers one point {other_number} and {number}.",
                             hint=f'keep one entry for the point: delete "{other}" or "{key}"',
                         )
@@ -84,7 +84,7 @@ def lock_contradicts(model: Model) -> list[Finding]:
     return [
         finding(
             "lock-contradicts",
-            site(model.lock.where(key), f"{key} is on the rail {point.name}", key),
+            site(model.lock.where(key), f"{key} is on the rail {point.name}", str(key)),
             hint=f'delete the entry "{key}" from the lock',
         )
         for point in model.points
@@ -108,7 +108,7 @@ def lock_renumbered(model: Model) -> list[Finding]:
                 finding(
                     "lock-renumbered",
                     first.where,
-                    site(model.lock.where(key), token=key),
+                    site(model.lock.where(key), token=str(key)),
                     problem=f"The row numbers the point {first.text}, and the lock numbers it "
                     f"{number}. {number} stays unused.",
                     hint=f"to keep {number}, remove {first.text} from the row; to free it, "
@@ -187,7 +187,7 @@ def lock_stale(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "lock-stale",
-                site(model.lock.where(key), f"{what}, so {number} stays unused", key),
+                site(model.lock.where(key), f"{what}, so {number} stays unused", str(key)),
                 hint=f'{fix}, or delete the entry "{key}" to free {number}',
                 level="warning",
             )

@@ -42,6 +42,7 @@ from ferrule.data import (
     protection_max,
     standard_ratings,
 )
+from ferrule.ids import PinId
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
@@ -213,17 +214,17 @@ def needed_gauge(amps: float) -> str | Unusable:
     return Unusable(f"NEC 240.4(D) sizes copper wire for protection up to {largest:g} A only")
 
 
-def point_gauges(model: Model) -> tuple[dict[int, list[tuple[str, str]]], list[str]]:
-    """Return the gauges that the lock sets on each point, and the keys that name no pin.
+def point_gauges(model: Model) -> tuple[dict[int, list[tuple[PinId, str]]], list[PinId]]:
+    """Return the gauges that the lock sets on each point, and the pins of the entries that set none.
 
     The first map is keyed by a point's index, and lists each entry on the
-    point as its key and its size in AWG, in the lock's order. The list
-    holds each key that names no pin as the wire list prints it, and each
-    key whose pin is on no point.
+    point as its pin and its size in AWG, in the lock's order. The list
+    holds the pin of each entry that names no pin of the drawing, and of
+    each entry whose pin is on no point.
     """
     lock = model.lock
-    on: dict[int, list[tuple[str, str]]] = {}
-    stale: list[str] = []
+    on: dict[int, list[tuple[PinId, str]]] = {}
+    stale: list[PinId] = []
     for key in sorted(lock.gauges, key=lambda k: lock.line(k, "gauges")):
         node = model.printed.get(key)
         point = None if node is None else model.point_of.get(node)

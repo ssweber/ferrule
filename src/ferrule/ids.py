@@ -245,11 +245,12 @@ def tag_of(node: NodeId) -> str | None:
             assert_never(node)
 
 
-def pin_key(text: str) -> tuple[str, str] | None:
-    """Return the tag and the pin that the lock key *text* names, such as ("LS1", "2") for "LS1:2".
+def pin_key(text: str) -> PinId | None:
+    """Return the pin that the lock key *text* names, such as `PinId("LS1", "2")` for "LS1:2".
 
     The pin is the text after the last colon, so a tag may hold a colon.
-    Return None when *text* has no colon, because then it names no pin.
+    `str()` of the pin is *text* again. Return None when *text* has no
+    colon, because then it names no pin.
     """
     tag, colon, pin = text.rpartition(":")
-    return (tag, pin) if colon else None
+    return PinId(tag, pin) if colon else None

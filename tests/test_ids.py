@@ -140,14 +140,15 @@ def test_an_id_does_not_equal_its_text() -> None:
 @pytest.mark.parametrize(
     ("key", "parsed"),
     [
-        ("LS1:2", ("LS1", "2")),
-        ("M1:53", ("M1", "53")),
-        ("A:B:C", ("A:B", "C")),
+        ("LS1:2", PinId("LS1", "2")),
+        ("M1:53", PinId("M1", "53")),
+        ("A:B:C", PinId("A:B", "C")),
         ("TB4", None),
         ("", None),
     ],
 )
 def test_a_lock_key_names_a_tag_and_the_pin_after_its_last_colon(
-    key: str, parsed: tuple[str, str] | None
+    key: str, parsed: PinId | None
 ) -> None:
     assert pin_key(key) == parsed
+    assert parsed is None or str(parsed) == key
