@@ -31,7 +31,7 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import overlaps, place, reworded
 from ferrule.grid.refs import entries, room
 from ferrule.grid.sheet import composed, placed
-from ferrule.ids import NodeId
+from ferrule.ids import NodeId, PinId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
 from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
@@ -452,12 +452,20 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
 # ── No reference outgrows its stand-in, and no text leaves the frame ──
 
 
-@pytest.mark.parametrize("name", sweep(DRAWINGS, {CROSSING, "page case: thirty rows"}))
+# The usual run checks every page case and one shape. Some page cases draw a block on several
+# pages and sheets, and there a reference lists several figures.
+@pytest.mark.parametrize("name", sweep(DRAWINGS, {CROSSING, *set(DRAWINGS) - set(SHAPES)}))
 @WAYS
 def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
     tmp_path: Path, name: str, upright: bool
 ) -> None:
     """The cut measures a page with a stand-in for each reference, so no reference may print wider.
+
+    A reference to a pin of a block names each figure that draws the pin.
+    `package()` makes room for every page whose figures draw a pin, when
+    more than one page does. So the stand-ins here count those pages too.
+    The package's own room also keeps the pages that an earlier cut gave
+    such a figure. So its stand-ins are at least as wide as these.
 
     A text of the rows may reach past the border only on a page that an
     error of the package reports.
@@ -468,7 +476,13 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
     found = package(built, STYLE, upright)
     grids = [composed(built, sheet) for sheet in built.sheets]
-    held = room(built, grids, {page.label for page in found.pages})
+    figured: dict[PinId, set[str]] = {}
+    for page in found.pages:
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                figured.setdefault(PinId(figure.device, terminal.pin), set()).add(page.label)
+    shared = {pin: frozenset(pages) for pin, pages in figured.items() if len(pages) > 1}
+    held = room(built, grids, {page.label for page in found.pages}, STYLE, shared)
     edges = frame.Frame(STYLE)
     inner, foot = edges.inner, edges.title.y
     errors = [f for f in found.findings if f.level == "error"]
