@@ -98,6 +98,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
+from ferrule.ids import pin_key
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.places import Ends, wire_places
@@ -514,7 +515,10 @@ def lock_miss(project: RecordedProject, key: str) -> tuple[str, str | None]:
     a block that shows its pins under PB1's tag, the second value is
     "PB1:14". Otherwise it is None.
     """
-    tag, _, name = key.rpartition(":")
+    parsed = pin_key(key)
+    if parsed is None:
+        return f"{key} names no pin", None
+    tag, name = parsed
     rec = next((d for d in project.devices if d.tag == tag), None)
     if rec is None:
         return f"no device {tag} is declared", None
