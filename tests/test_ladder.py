@@ -281,7 +281,7 @@ def test_the_line_after_an_or_of_three_branches_is_in_the_group_of_its_wire(
     assert set(wires) == {str(w.id) for w in built.wires}
     # The wire that leaves the `Or` lands on CR1.contact and runs from the first branch's end. The
     # ids name the ends as the row draws them, although the chain moves where the wires start.
-    leaves = next(w for w in built.wires if w.end == PinId("CR1", "1"))
+    leaves = next(w for w in built.wires if w.end == PinId("CR1", "13"))
     assert str(leaves.id) == "LS1:14>CR1:13"
     joins = {str(w.id) for w in built.wires if str(w.id).endswith(">LS1:14")}
     assert joins == {"LS2:14>LS1:14", "LS3:14>LS1:14"}
@@ -304,7 +304,7 @@ def test_a_wire_that_a_page_joins_through_two_names_of_its_point_has_its_lines(
 ) -> None:
     import test_shapes as shapes
 
-    # X2 is the point of LS2:14, and X3 the point of LS8:2. LS2:14>R5:A1 leaves LS2 for the name
+    # X2 is the point of LS2:14, and X3 the point of LS8:14. LS2:14>R5:A1 leaves LS2 for the name
     # X2 under it, and it comes back at the name X2 in front of R5. LS8:14>LS2:14 leaves LS8 for
     # the name X3, which joins X2 at the Or in front of R5.
     text = shapes._drawing("rails", "an or of names", "only", 1)
@@ -403,7 +403,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border=IEC))
     parts = by_ref(scene, "part")
     assert text_in(parts["FU1.path"]) == ["FU1", "1L1", "2T1", "2 A"]
-    assert text_in(parts["LS1.contact"]) == ["LS1", "1", "2", "Door"]
+    assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
     # Under the coil, the zone of the contact that it moves (decisions #155): the zone of the
     # middle of the contact's lines.

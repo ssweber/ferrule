@@ -706,7 +706,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
         'the wires from R1["A1"] lead back to it, and nothing else connects it',
     ),
     "the load side of a contact that only a .pin() feeds": (
-        panel(f'{LS1}\nLS1.pin("1", P)\n{R1}', 'with power(LS1["14"], ret=N1): load(R1)'),
+        panel(f'{LS1}\nLS1.pin("13", P)\n{R1}', 'with power(LS1["14"], ret=N1): load(R1)'),
         "not-fed",
         10,
         'LS1["14"]',
@@ -970,12 +970,12 @@ def test_the_hint_names_the_part_to_feed(tmp_path: Path) -> None:
 
 
 UNKNOWN = {
-    'R1["Z9"]': ("ControlRelay has no pin 'Z9'", "A1, A2, 1, 2"),
-    'R1["coil"]': ("ControlRelay has no pin 'coil'", "A1, A2, 1, 2"),
-    'R1["1..2"]': ("ControlRelay has no pin '1..2'", "A1, A2, 1, 2"),
-    "R1[True]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
-    "R1[[1]]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
-    "R1[1:2]": ("brackets accept only the label of a pin", "A1, A2, 1, 2"),
+    'R1["Z9"]': ("ControlRelay has no pin 'Z9'", "A1, A2, 13, 14"),
+    'R1["coil"]': ("ControlRelay has no pin 'coil'", "A1, A2, 13, 14"),
+    'R1["1..2"]': ("ControlRelay has no pin '1..2'", "A1, A2, 13, 14"),
+    "R1[True]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
+    "R1[[1]]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
+    "R1[1:2]": ("brackets accept only the label of a pin", "A1, A2, 13, 14"),
 }
 
 

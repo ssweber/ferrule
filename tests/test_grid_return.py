@@ -168,7 +168,7 @@ def test_the_line_from_the_last_contact_reaches_the_right_rail() -> None:
     (rail,) = [g for g in found.glyphs if g.kind == "rail" and g.text == "N1"]
     assert rail.column > at(found, "LS1")[1]
     # The net of the pin that the line leaves the contact at holds the name of the rail.
-    (net,) = [net for net in nets(found) if PinId("LS1", "2") in {p.pin for p in net.ports}]
+    (net,) = [net for net in nets(found) if PinId("LS1", "14") in {p.pin for p in net.ports}]
     assert len([p for p in net.ports if p.pin is None]) == 1
 
 
@@ -281,7 +281,7 @@ def test_a_header_cell_of_the_last_contact_does_not_stand_in_for_the_cell_of_the
     name = "a contact that a header with a name and no body names too"
     built, sheet, found = one(RETURNS[name])
     places = [
-        at for at, c in found.cells.items() if any(p.pin == PinId("LS1", "2") for p in c.ports)
+        at for at, c in found.cells.items() if any(p.pin == PinId("LS1", "14") for p in c.ports)
     ]
     assert len(places) == 2
     (right,) = [at for at in places if at[1] > found.end]

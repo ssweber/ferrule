@@ -534,7 +534,7 @@ METHOD_IN_PLACE = {
         11,
     ),
     "ret=": ("with power(P, ret=TB.unused): load(R1)", SWITCHED, "bad-item", 10),
-    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(1, TB.unused)", "pin-target", 9),
+    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(13, TB.unused)", "pin-target", 9),
 }
 
 

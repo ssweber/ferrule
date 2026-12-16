@@ -1554,11 +1554,11 @@ def test_stated_text_that_is_not_text_is_reported_and_left_out(
     }
     assert stated == {
         "title": "S",
-        "lead": {"1": "RED"},
+        "lead": {"13": "RED"},
         "cable": "Prox",
         "device": "Run",
         "comment": "Run",
-        field: {"1": None} if field == "lead" else None,
+        field: {"13": None} if field == "lead" else None,
     }
     json.dumps(built.as_dict())
 

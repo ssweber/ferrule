@@ -201,7 +201,7 @@ CHECKS = [
         "unconnected-pin",
         81,
         [(167, 'with power(R3.valve("8"), ret=AC_24V_B):', "if False:")],
-        'R3.pin("14", point)',
+        'R3.pin("2", point)',
     ),
     # Without its row on sheet 4, R4's contact is in no row. Its coil is still in one.
     (
@@ -712,7 +712,7 @@ def test_check_reports_what_stops_the_recorder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(rows(1).replace('.unused("1", "2")', '.unused("9")', 1), encoding="utf-8")
+    path.write_text(rows(1).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8")
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"
@@ -1908,7 +1908,7 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
     # Only a source's own pin is bonded to earth. R1:A1 is a coil pin, so this is a short.
     text = BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     text += "    with power(PE): load(R1)\n    with power(DC_0V): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
@@ -1931,7 +1931,7 @@ def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
     # Line 11 feeds HMI1:+ from DC_24V. Pinning it to PE puts it on two points; it is no bond.
-    text = BOND.replace("{Return: DC_0V, Earth: PE}", '{Return: DC_0V, Earth: PE, "1": PE}')
+    text = BOND.replace("{Return: DC_0V, Earth: PE}", '{Return: DC_0V, Earth: PE, "+": PE}')
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "pin-two-points", path, 8)
     assert finding.message == "HMI1:+ is already on DC_24V"
@@ -1939,10 +1939,10 @@ def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Pa
 
 
 def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path: Path) -> None:
-    # HMI1's only earth pin is 3. The two .pin()s disagree, so neither stands.
+    # HMI1's only earth pin is FG. The two .pin()s disagree, so neither stands.
     text = BOND.replace(
         '.pin({Return: DC_0V, Earth: PE}).unused("ETH")',
-        '.pin({Return: DC_0V, Earth: PE}) \\\n        .pin("3", DC_0V).unused("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}) \\\n        .pin("FG", DC_0V).unused("ETH")',
     )
     path, built = build_text(tmp_path, text, "panel.py")
     messages = sorted(
@@ -1995,7 +1995,7 @@ with Sheet("S", show=[PWS1]):
 # The same mistakes, with every pin named by its label.
 EARTH_ON_0V_LABELS = EARTH_ON_0V.replace(
     'ControlRelay("R1").pin(Return, DC_0V)', 'ControlRelay("R1").pin("A2", DC_0V)'
-).replace(".pin({Return: DC_0V, Earth: DC_0V})", '.pin("2", DC_0V).pin("3", DC_0V)')
+).replace(".pin({Return: DC_0V, Earth: DC_0V})", '.pin("-", DC_0V).pin("FG", DC_0V)')
 
 
 @pytest.mark.parametrize("text", [EARTH_ON_0V, EARTH_ON_0V_LABELS], ids=["functions", "labels"])
@@ -2016,7 +2016,7 @@ def test_an_earth_pin_on_a_0v_rail_is_an_error(tmp_path: Path, text: str) -> Non
 def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     text = BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     text += "    with power(PE): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
@@ -2109,8 +2109,8 @@ def test_unused_connected_points_at_the_unused_copy(tmp_path: Path) -> None:
     text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line)
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "unused-connected", path, 6)
-    assert finding.where.col == line.index('.unused("1"') + len(".unused(") + 1
-    assert caret_text(finding) == '"1"'
+    assert finding.where.col == line.index('.unused("13"') + len(".unused(") + 1
+    assert caret_text(finding) == '"13"'
 
 
 def test_unused_connected_by_a_function_points_at_its_key(tmp_path: Path) -> None:
@@ -2148,7 +2148,7 @@ def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path)
     old = '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")'
     line = (
         '    R1 = ControlRelay("R1").pin(Return, DC_0V, jumpered=True)'
-        '.pin(("1", "2"), DC_0V, jumpered=True)'
+        '.pin(("13", "14"), DC_0V, jumpered=True)'
     )
     path, built = build_text(tmp_path, rows(1).replace(old, line), "panel.py")
     spans = [f for f in built.findings if f.code == "jumper-span"]
@@ -2177,7 +2177,7 @@ def test_a_call_that_runs_onto_the_next_line_ends_before_its_comment() -> None:
 
 def test_check_prints_a_line_whose_characters_the_pipe_can_not_encode(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    text = rows(1).replace('.unused("1", "2")', '.unused("9")  # 10 Ω coil → PLC', 1)
+    text = rows(1).replace('.unused("13", "14")', '.unused("9")  # 10 Ω coil → PLC', 1)
     path.write_text(text, encoding="utf-8")
     env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
     run = subprocess.run(
@@ -2195,7 +2195,7 @@ def test_two_pins_on_one_line_without_columns_keep_both_points(tmp_path: Path) -
     # Without columns, the two .pin()s on line 8 share one place, file:8.
     text = BOND.replace(
         '.pin({Return: DC_0V, Earth: PE}).unused("ETH")',
-        '.pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")',
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")

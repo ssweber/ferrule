@@ -175,7 +175,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:13",
         poles=(BuiltCurrent("2T1", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
-        points=(PinId("FU1", "2T1"), PinId("R1", "2")),
+        points=(PinId("FU1", "2T1"), PinId("R1", "14")),
         minimum=1.0,
         fuse_rating=1.0,
         breaker_rating=10.0,
@@ -543,7 +543,7 @@ def test_a_gauge_on_no_pin_is_stale(tmp_path: Path, key: str, message: str) -> N
         (
             '"SV1" = "16 AWG"',
             "not a pin",
-            'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"',
+            'key each gauge by a pin on its point, such as "LS1:2" = "16 AWG"',
         ),
     ],
 )

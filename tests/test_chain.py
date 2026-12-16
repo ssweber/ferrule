@@ -43,7 +43,7 @@ ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(ControlRelay):\n    a1 = Pin
 # A relay whose coil input accepts three wires.
 ROOMY = '@dataclass(kw_only=True)\nclass Roomy(ControlRelay):\n    a1 = Pin("A1", wires=3)\n'
 # A switch whose output screw accepts three wires.
-THREE_WIRES = '@dataclass(kw_only=True)\nclass Big(LimitSwitch):\n    out = Pin("2", wires=3)\n'
+THREE_WIRES = '@dataclass(kw_only=True)\nclass Big(LimitSwitch):\n    out = Pin("14", wires=3)\n'
 # A temperature controller: a power input and two relays with a common each.
 CONTROLLER = (
     "@dataclass(kw_only=True)\nclass Controller(Device):\n"
@@ -98,7 +98,7 @@ CASES: dict[str, tuple[str, list[tuple[str, str]]]] = {
         ),
         [("SS1:14", "R1:A1"), ("R3:A1", "R2:A1"), ("R1:A1", "R3:A1")],
     ),
-    # Three branches of an Or start at SS1:14 and meet on LS1:2. Both screws get a chain.
+    # Three branches of an Or start at SS1:14 and meet on LS1:14. Both screws get a chain.
     "an Or of three branches from one screw": (
         panel(
             f"{SS1}\n{LS}\n{R1}",
@@ -185,7 +185,7 @@ CHAINED = {
     "a screw that accepts one wire in the middle": ["SS1:14 is chained to R1:A1, R3:A1, R2:A1."],
     "an Or of three branches from one screw": [
         "LS1:14 is chained to LS2:14, LS3:14, R1:A1.",
-        "SS1:14 is chained to LS1:13, LS2:13, LS3:1.",
+        "SS1:14 is chained to LS1:13, LS2:13, LS3:13.",
     ],
     "a row that names the full screw": ["SS1:14 is chained to R1:A1, R2:A1."],
     "rows that name the full screw for two wires": ["SS1:14 is chained to R3:A1, R1:A1."],

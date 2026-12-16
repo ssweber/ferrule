@@ -313,7 +313,7 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
         stopped(f"Or({', '.join(tags)}), START", HOLD) + LOAD, "\n".join(map(switch, tags))
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
-    # The seven branches of the Or meet on STOP:12 and LS1:2. The build chains their wires
+    # The seven branches of the Or meet on STOP:12 and LS1:14. The build chains their wires
     # from switch to switch, so neither screw is full (decisions #112).
     chained = sorted(f.problem.split(" is")[0] for f in built.findings if f.code == "chained")
     assert chained == ["LS1:14", "STOP:12"]
@@ -573,7 +573,7 @@ ONE_OR = {
 
 # In the nested Or, three branches start at STOP:2. The build chains the wire to LS1:1 from
 # START:1, so STOP:2 has two wires (decisions #112).
-CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:1."]}
+CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:13."]}
 
 
 @pytest.mark.parametrize("name", ONE_OR)

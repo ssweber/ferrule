@@ -156,13 +156,13 @@ GOOD = {
 # An Or brings three wires to M1:2 in these drawings. Two of the wires come
 # from terminals, so the build can't chain them (decisions #112).
 FULL_SCREWS = {
-    "or, nested": ["M1:2"],
-    "or, nested in an And": ["M1:2"],
+    "or, nested": ["M1:14"],
+    "or, nested in an And": ["M1:14"],
 }
 # Three branches of an Or leave LS1:2 in these drawings, so the build chains them.
 CHAINED = {
-    "or, nested": ["LS1:14 is chained to START:13, LS2:13, M1:1."],
-    "or, three ends": ["LS1:14 is chained to START:13, M1:1, LS2:1."],
+    "or, nested": ["LS1:14 is chained to START:13, LS2:13, M1:13."],
+    "or, three ends": ["LS1:14 is chained to START:13, M1:13, LS2:13."],
 }
 
 
@@ -226,7 +226,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    assert {("PB:2", "TB:3", "1"), ("C1:14", "C1:A1", "1")} <= wires(built)
+    assert {("PB:14", "TB:3", "1"), ("C1:14", "C1:A1", "1")} <= wires(built)
 
 
 # ── terminals inside an Or ──────────────────────────────────────────────
@@ -242,20 +242,20 @@ def or_wires(built: BuiltProject) -> set[frozenset[str]]:
     }
 
 
-SEAL_WIRES = "LS1:14 START:13, START:14 TB:4, LS1:14 TB:3, TB:3 M1:1, TB:4 M1:2, M1:2 M1:A1"
+SEAL_WIRES = "LS1:14 START:13, START:14 TB:4, LS1:14 TB:3, TB:3 M1:13, TB:4 M1:14, M1:14 M1:A1"
 # The wires past LS1 of some of the texts in OR_GOOD.
 OR_WIRES = {
     "seal-in": SEAL_WIRES,
     "seal-in, other order": SEAL_WIRES,
     # The three branches leave from LS1:14, so the build chains them in branch order.
-    "nested": "LS1:14 START:13, START:14 TB:4, START:13 LS2:13, LS2:14 TB:2, LS2:13 M1:1, TB:4 M1:2, "
-    "TB:2 M1:2, M1:2 M1:A1",
-    "bank": "LS1:14 START:13, START:14 TB:7, LS1:14 M1:1, TB:7 M1:2, M1:2 M1:A1",
+    "nested": "LS1:14 START:13, START:14 TB:4, START:13 LS2:13, LS2:14 TB:2, LS2:13 M1:13, TB:4 M1:14, "
+    "TB:2 M1:14, M1:14 M1:A1",
+    "bank": "LS1:14 START:13, START:14 TB:7, LS1:14 M1:13, TB:7 M1:14, M1:14 M1:A1",
     # The row leaves from TB[4], which accepts three wires.
-    "room on one": "LS1:14 START:13, START:14 TB:2, LS1:14 M1:1, M1:2 TB:4, TB:2 TB:4, TB:4 M1:A1",
+    "room on one": "LS1:14 START:13, START:14 TB:2, LS1:14 M1:13, M1:14 TB:4, TB:2 TB:4, TB:4 M1:A1",
     # Three terminals meet in a chain, so none has more than three wires.
-    # The build also chains the three branches that leave from LS1:2.
-    "three ends": "LS1:14 START:13, START:14 TB:4, M1:1 LS2:13, LS2:14 TB:3, START:13 M1:1, M1:2 TB:2, "
+    # The build also chains the three branches that leave from LS1:14.
+    "three ends": "LS1:14 START:13, START:14 TB:4, M1:13 LS2:13, LS2:14 TB:3, START:13 M1:13, M1:14 TB:2, "
     "TB:4 TB:3, TB:3 TB:2, TB:2 M1:A1",
 }
 

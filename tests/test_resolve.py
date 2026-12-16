@@ -412,7 +412,7 @@ ORDERS = {
     "return pin on the earth rail": BOND.replace("{Return: DC_0V,", "{Return: PE,"),
     "row from the earth rail": BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("1", "2")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     + "    with power(PE): load(R1)\n",
     "shield pin on the earth rail": SHIELD,
@@ -810,7 +810,7 @@ MEET_PAST_TERMINALS = {
     "spare terminal, Or branch on a bank terminal in error": [["LS1:14", "LS2:14"]],
     "spare terminal, Or branch in error": [["LS1:14", "LS2:14"]],
     **{
-        f"strip, or, {name}": [["M1:2", "START:14"]]
+        f"strip, or, {name}": [["M1:14", "START:14"]]
         for name in (
             "seal-in",
             "seal-in, other order",
@@ -822,7 +822,7 @@ MEET_PAST_TERMINALS = {
         )
     },
     **{
-        f"strip, or, {name}": [["LS2:14", "M1:2", "START:14"]]
+        f"strip, or, {name}": [["LS2:14", "M1:14", "START:14"]]
         for name in ("nested", "nested in an And", "three ends")
     },
     # On two rails these are errors. The build leaves out the rows on the shared terminal,
@@ -839,21 +839,21 @@ MEET_PAST_TERMINALS = {
     },
     "strip, or wires, contacts in one, one rail": [["LS1:14", "LS3:14", "LS4:14"]],
     **{
-        f"strip, or meets, {name}": [["M1:2", "START:14"]]
+        f"strip, or meets, {name}": [["M1:14", "START:14"]]
         for name in (
             "two branches on one terminal",
             "two branches on one bank",
             "the end of the Or",
         )
     },
-    **{f"bank terminal, {name}": [["M1:2", "START:14"]] for name in BANK_TERMINAL_OR},
+    **{f"bank terminal, {name}": [["M1:14", "START:14"]] for name in BANK_TERMINAL_OR},
     # The meetings that the paths-meet warning names.
     **{
         f"paths, {name}": [["M1:14", "START:14"]]
         for name in ("example", "named point", "skips the stop button", "a bank", "a comb")
     },
     "paths, three paths": [["M1:14", "START:14"], ["LS1:14", "LS2:14", "LS3:14"]],
-    "paths, two starters on one rail": [["C1:2", "C2:2", "START1:2", "START2:14"]],
+    "paths, two starters on one rail": [["C1:14", "C2:14", "START1:14", "START2:14"]],
     "paths, a wire from a fuse": [["LS1:14", "LS2:14"]],
     "paths, a place farther along": [["M1:14", "START:14"], ["LS1:14", "LS2:14"]],
     "paths, a terminal at the end of an Or": [["M1:14", "START:14", "STOP:12"]],
@@ -985,7 +985,7 @@ def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
     ],
 )
 def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: str) -> None:
-    _, built = build_text(tmp_path, tumbler((48, R5_8, new)))
+    _, built = build_text(tmp_path, tumbler((68, R5_8, new)))
     assert built.errors == []
     assert "R5-8:4" in printed(built.point("24vac-B").pins)
     assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(printed(built.point("0vdc").pins))
@@ -999,7 +999,7 @@ def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: s
 
 
 def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((48, R5_8, R5_8 + ".pin(Return, AC_24V_B)")))
+    path, built = build_text(tmp_path, tumbler((68, R5_8, R5_8 + ".pin(Return, AC_24V_B)")))
     # The coil returns were moved by a .pin(), not by a row, and the message says so.
     # The two .pin()s make one finding for each pin, with a frame for each .pin().
     pairs = [f for f in built.findings if f.code == "pin-two-points"]
@@ -1007,8 +1007,8 @@ def test_a_jumpered_label_that_a_function_moves_names_the_other_pin(tmp_path: Pa
         f"Two .pin()s put R5-8:{n} on 0vdc and on 24vac-B, so it is on neither." for n in "1234"
     ]
     assert "linked-apart" not in [f.code for f in built.findings]
-    finding = found(built.findings, "pin-two-points", path, 48)
-    assert [f.where.line for f in finding.frames] == [48, 48]
+    finding = found(built.findings, "pin-two-points", path, 68)
+    assert [f.where.line for f in finding.frames] == [68, 68]
     assert [caret_text(finding, i) for i in (0, 1)] == ["DC_0V", "AC_24V_B"]
     assert finding.hint == "keep 1 in one .pin() only"
 
@@ -1017,7 +1017,7 @@ def test_a_pin_that_agrees_with_a_symmetric_row_blames_the_other_pin(tmp_path: P
     edit = (69, "AC_24V_A, jumpered=True)", 'AC_24V_A, jumpered=True).pin("13", DC_24V)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == ["pin-two-points"]
-    finding = found(built.findings, "pin-two-points", path, 49)
+    finding = found(built.findings, "pin-two-points", path, 69)
     assert finding.message == "R5-8:13 is already on 24vac-A"
     assert caret_text(finding) == "DC_24V"
 
@@ -1121,7 +1121,7 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
 def test_a_fuse_before_a_shared_common(tmp_path: Path) -> None:
     # Y1 is fed through FU2, and Y2 to Y4 straight from 24vdc. All four share V1.
     path, built = build_text(tmp_path, tumbler(*FUSED_COMMON))
-    finding = found(built.findings, "rows-joined", path, 116)
+    finding = found(built.findings, "rows-joined", path, 136)
     assert finding.level == "error"
     assert finding.problem == (
         "These lines come from different points, and PLC1:V1 would connect them."
