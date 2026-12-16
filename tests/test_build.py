@@ -527,10 +527,12 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
 ) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
+    # The search for a parts file stops at the folder that holds .git.
+    (tmp_path / ".git").mkdir()
     assert main(["build", str(path)]) == 1
     # The lock is not created.
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
+        [".git", "tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
     )
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
@@ -602,6 +604,8 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3) + "    with power(DC_24V): ...\n", encoding="utf-8")
+    # The search for a parts file stops at the folder that holds .git.
+    (tmp_path / ".git").mkdir()
     assert main(["build", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
@@ -685,6 +689,8 @@ def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
 def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "panel.py"
     path.write_text(on_rail(), encoding="utf-8")
+    # The search for a parts file stops at the folder that holds .git.
+    (tmp_path / ".git").mkdir()
     assert main(["check", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 1 warning."
     assert main(["check", "--strict", str(path)]) == 1
@@ -1883,7 +1889,9 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     wires = [(w.number, w.start, w.end, w.point) for w in built.wires]
     assert ("PE", "PE", "PWS1:-", built.point("PE").id) in wires
     assert ("DC_0V", "PWS1:-", "DC_0V", built.point("DC_0V").id) in wires
-    # Info never fails a run, even with --strict.
+    # Info never fails a run, even with --strict. The search for a parts file stops at the
+    # folder that holds .git, so no parts file above tmp_path adds a warning.
+    (tmp_path / ".git").mkdir()
     assert main(["check", "--strict", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 

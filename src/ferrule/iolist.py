@@ -68,8 +68,9 @@ def _channels(built: BuiltProject, device: BuiltDevice) -> dict[str, tuple[str, 
     }
 
 
-# The roles of the parts of an I/O module that are its channels. A Through part is an
-# output, such as y[1] of a CLICK, and a Source part an output that gives a signal.
+# The roles of the parts of an I/O module that are its channels. A Through part is an output
+# that switches a line, such as y[1] of a CLICK. A Source part is an output that drives one,
+# such as an analog output.
 _CHANNELS = ("Input", "Through", "Source")
 
 

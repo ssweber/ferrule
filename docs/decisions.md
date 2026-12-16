@@ -76,7 +76,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - The BOM takes each part's maker and description from the row of `parts/parts.csv` keyed by the part number. A part with no row has them blank and an info, `part-not-listed` (#203). `--parts` names another file. The search stops at the folder that holds `.git`, and a file that can't be read is a warning (#204). [engine]
 - The BOM has a line with an empty part for each strip, the bars of each bank and each cable (#204). [engine]
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
-- The terminal list names a terminal's jumper bars in a Jumper column, such as "to TB4:3", on its first row (#204, #205). The Wire column holds only wire numbers. [engine]
+- The terminal list names a terminal's jumper bars in a Jumper column, such as "to TB4:3", on its first row (#204, #205). The bars cover the whole bank, spares too, as the BOM orders them (#198). The Wire column holds only wire numbers. [engine]
 
 ## T8 Returns
 

@@ -269,7 +269,35 @@ def test_a_column_name_may_be_in_any_case_with_spaces_around_it(tmp_path: Path) 
 def test_a_line_break_inside_a_quoted_cell_keeps_the_line_numbers(tmp_path: Path) -> None:
     text = 'part,description\nX-1,"Relay,\nsocket"\nX-1,Again\n'
     (found,) = read_parts(write_parts(tmp_path, text)).findings
-    assert [f.where.line for f in found.frames] == [4, 3]
+    # A row is cited at the line where it starts, so the first X-1 is on line 2.
+    assert [f.where.line for f in found.frames] == [4, 2]
+
+
+def test_a_quote_that_is_never_closed_is_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    # The quote on line 2 would swallow the rows of X-2 and X-3 into one cell.
+    text = 'part,description\nX-1,"Relay\nX-2,Fuse\nX-3,Lamp\n'
+    catalog = read_parts(write_parts(tmp_path, text))
+    assert (catalog.rows, catalog.read) == ({}, False)
+    assert [(f.code, f.level, f.where.line, f.message) for f in catalog.findings] == [
+        ("parts-file", "warning", 2, "parts/parts.csv has a quote on line 2 that is never closed")
+    ]
+
+
+def test_a_cell_too_long_for_the_csv_module_is_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    text = f"part,description\nX-1,Relay\nX-2,{'x' * 200_000}\n"
+    catalog = read_parts(write_parts(tmp_path, text))
+    assert catalog.rows == {}
+    (found,) = catalog.findings
+    assert (found.code, found.level, found.where.line) == ("parts-file", "warning", 3)
+    assert found.message.startswith("parts/parts.csv is not CSV that ferrule can read, from line 3")
+    # A file that was not read adds no info for each part.
+    assert [f.code for f in bom_findings(built_relays(tmp_path), catalog)] == ["parts-file"]
 
 
 def test_a_parts_file_that_is_not_utf8_is_a_warning(

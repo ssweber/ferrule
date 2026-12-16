@@ -21,6 +21,9 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     location, the terminal's marking, the wire's number, the wire's other
     end, and the jumper bars on the terminal, such as "to TB4:3". The first
     row of a terminal names its bars, and its other rows leave them out.
+    The bars of a bank join each of its terminals to the next one, across
+    the whole bank, as the BOM orders them. So a spare terminal of a bank
+    names its bars too.
 
     A terminal with no wire has one row, with "spare" for its far end.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
@@ -51,11 +54,17 @@ def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
         },
         key=name_order,
     )
+    banked = _bank_neighbours(strip)
     rows: list[Row] = []
     for text in [*listed, *whole]:
         terminal = ends.end(text).rest
         at = ends.wires_at(text)
-        bars = sorted({other_end(w, text) for w in at if w.kind == "bar"}, key=name_order)
+        # The bars of a bank cover all of its terminals, spares too, as the BOM orders them.
+        # A bar wire counts only when it runs into a full bank's own end, such as TB:A, which
+        # the strip's list does not hold.
+        barred = {other_end(w, text) for w in at if w.kind == "bar"}
+        through = {far for far in barred if text not in listed or far not in listed}
+        bars = sorted(banked.get(text, set()) | through, key=name_order)
         jumper = f"to {', '.join(bars)}" if bars else ""
         landed = sorted(
             ((other_end(w, text), w.number or "") for w in at if w.kind != "bar"),
@@ -70,6 +79,27 @@ def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
     if not rows:
         rows.append((strip.tag, strip.location, "", "", "", ""))
     return rows
+
+
+def _bank_neighbours(strip: BuiltStrip) -> dict[str, set[str]]:
+    """Return the terminals that jumper bars join to each terminal of a bank of *strip*.
+
+    The bars join each terminal of a bank to the next one in the strip's
+    list, across the whole bank. A bank with one terminal has no bar. The
+    keys and the values are terminal texts, such as "TB5:2". Terminals that
+    share a marking share a text, so a terminal of `[3] * 4` is joined to
+    "TB:3".
+    """
+    joined: dict[str, set[str]] = {}
+    members: dict[str, list[str]] = {}
+    for terminal in strip.terminals:
+        if terminal.bank is not None:
+            members.setdefault(terminal.bank, []).append(f"{strip.tag}:{terminal.marking}")
+    for texts in members.values():
+        for left, right in zip(texts, texts[1:], strict=False):
+            joined.setdefault(left, set()).add(right)
+            joined.setdefault(right, set()).add(left)
+    return joined
 
 
 def terminal_list_csv(built: BuiltProject) -> str:

@@ -90,9 +90,10 @@ def read_parts(path: Path | None) -> Catalog:
     may be left out, and their cells may be empty. A column's name may be
     in any case, with spaces around it. A row with an empty part is
     skipped. A part number in two rows is a warning, and the first row
-    counts. A file that can't be read, isn't UTF-8 text or has no `part`
-    column is a warning, and the catalog has no rows. Each warning names
-    the file.
+    counts. A file that can't be read, isn't UTF-8 text, isn't CSV that
+    the `csv` module reads or has no `part` column is a warning, and the
+    catalog has no rows. A quote that is never closed is such a warning
+    too, at the line where the quote opens. Each warning names the file.
     """
     catalog = Catalog(path)
     if path is None:
@@ -105,17 +106,31 @@ def read_parts(path: Path | None) -> Catalog:
     except OSError as err:
         reason = err.strerror or type(err).__name__
         return _unread(catalog, f"can't be read: {reason}", "Check its path.")
-    lines = csv.reader(io.StringIO(text, newline=""))
-    header = [cell.strip().lower() for cell in next(lines, [])]
-    if "part" not in header:
+    # strict= makes a quote that is never closed an error, instead of one cell that holds
+    # every later row.
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    records: list[tuple[int, list[str]]] = []
+    start = 1
+    try:
+        for cells in reader:
+            records.append((start, cells))
+            start = reader.line_num + 1
+    except csv.Error as err:
+        if "unexpected end of data" in str(err):
+            why = f"has a quote on line {start} that is never closed"
+            fix = 'Close the quote, or write a quote inside a cell as two: "".'
+        else:
+            why = f"is not CSV that ferrule can read, from line {start}: {err}"
+            fix = "Save it again as CSV from a spreadsheet."
+        return _unread(catalog, why, fix, line=start)
+    if not records or "part" not in (header := [c.strip().lower() for c in records[0][1]]):
         return _unread(
             catalog,
             "has no part column in its header",
             "Start it with a header row such as part,vendor,description.",
         )
     catalog.read = True
-    for cells in lines:
-        line = lines.line_num
+    for line, cells in records[1:]:
         row = dict(zip(header, (cell.strip() for cell in cells), strict=False))
         part = row.get("part", "")
         if not part:
@@ -135,13 +150,13 @@ def read_parts(path: Path | None) -> Catalog:
     return catalog
 
 
-def _unread(catalog: Catalog, why: str, fix: str) -> Catalog:
-    """Return *catalog* with a warning that says why the parts file was not read."""
+def _unread(catalog: Catalog, why: str, fix: str, *, line: int = 1) -> Catalog:
+    """Return *catalog* with a warning, at *line* of the parts file, that says why it was not read."""
     assert catalog.path is not None
     catalog.findings.append(
         finding(
             "parts-file",
-            site(Where(str(catalog.path), 1), f"{catalog.name} {why}"),
+            site(Where(str(catalog.path), line), f"{catalog.name} {why}"),
             hint=f"{fix} Until then the BOM leaves every maker and description blank.",
             level="warning",
         )
@@ -203,7 +218,7 @@ def bom_findings(built: BuiltProject, catalog: Catalog) -> list[Finding]:
     When a parts file was read, each part number with no row in it has an
     info. The info points at the `part=` of each device that uses the
     part, in the order of their tags. When no parts file was found, one
-    info says so, at the `part=` of the first device that names a part.
+    info says so, at the `part=` of the first device by tag that names a part.
     When the file could not be read, its warning says so, and no info
     follows. Each frame shows its source line and caret.
     """

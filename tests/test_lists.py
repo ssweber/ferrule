@@ -22,6 +22,7 @@ from test_resolve import reverse, shuffle
 from test_strips import build_any
 
 import ferrule
+from ferrule.bom import bom, read_parts
 from ferrule.built import BuiltProject
 from ferrule.fieldlist import COLUMNS as FIELD_COLUMNS
 from ferrule.fieldlist import field_list, field_list_csv
@@ -76,8 +77,20 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
         ("TB5", hmi, "4", "16", "AS1:A1"),
         ("TB5", hmi, "4", "16", "R5-8:12"),
     ]
-    # Tumbler's strips have no bank with two terminals that wires land on, so no jumper bar.
-    assert {row[5] for row in terminal_list(tumbler)} == {""}
+    # README, "TB5-2 and TB5-3": the two are jumpered, though no wire lands on them yet. The bank N
+    # is TB5's only bank, so these are the only bars.
+    assert [(row[0], row[2], row[5]) for row in terminal_list(tumbler) if row[5]] == [
+        ("TB5", "2", "to TB5:3"),
+        ("TB5", "3", "to TB5:2"),
+    ]
+
+
+def test_the_terminal_list_shows_a_bar_wherever_the_bom_orders_one(tumbler: BuiltProject) -> None:
+    barred = {row[0] + ":" + row[2] for row in terminal_list(tumbler) if row[5]}
+    ordered = {row[5] for row in bom(tumbler, read_parts(None)) if row[1] == "Jumper bars"}
+    # The BOM orders the bars of TB5:N, and the terminal list names them on TB5-2 and TB5-3.
+    assert ordered == {"TB5:N"}
+    assert barred == {"TB5:2", "TB5:3"}
 
 
 def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltProject) -> None:
@@ -88,16 +101,28 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads('Bank("A", 4)', 5))[1]
     assert built.findings == []
-    # The Wire column holds only wire numbers. The first row of a terminal names its bars.
+    # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
+    # bars cover the whole bank (design §6), so the spare TB:4 is under one too.
     assert [row[2:] for row in terminal_list(built)] == [
         ("1", "P", "P", "to TB:2"),
         ("1", "P", "R1:A1", ""),
         ("2", "P", "R2:A1", "to TB:1, TB:3"),
         ("2", "P", "R3:A1", ""),
-        ("3", "P", "R4:A1", "to TB:2"),
+        ("3", "P", "R4:A1", "to TB:2, TB:4"),
         ("3", "P", "R5:A1", ""),
-        ("4", "", "spare", ""),
+        ("4", "", "spare", "to TB:3"),
     ]
+
+
+def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path) -> None:
+    built = build_any(tmp_path, loads('Bank("A", ["U", "V", "U"]), Terminals(1)', 2))[1]
+    assert built.findings == []
+    # Each U is barred to V. The separate terminal after the bank has no bar.
+    assert {(row[2], row[5]) for row in terminal_list(built) if row[5] or row[4] == "spare"} == {
+        ("U", "to TB:V"),
+        ("V", "to TB:U"),
+        ("4", ""),
+    }
 
 
 def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: Path) -> None:

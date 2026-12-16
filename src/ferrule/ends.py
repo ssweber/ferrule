@@ -88,14 +88,14 @@ class Ends:
 
         A pin is where its device is, and a terminal where its strip is. A
         rail that a `Location` block declares is in that location, where its
-        bar is mounted. Any other name is where the device is whose Source
-        pin it stands for, such as PWS1 for 24vdc, whose pin PWS1:+ is on
-        the point. When its Source pins are on devices in two locations, the
-        name has no location. A rail that is declared outside every block
-        and has no Source pin, such as an incoming line or a neutral, has
-        none either, because the lists never guess where a rail is. A core
-        has no location, because it runs from one end of its cable to the
-        other.
+        bar is mounted. Any other name is in the location of the device
+        whose Source pin it stands for, such as PWS1 for 24vdc. PWS1:+ is on
+        the point of 24vdc. When its Source pins are on devices in two
+        locations, the name has no location. A rail that is declared outside
+        every block and has no Source pin, such as an incoming line or a
+        neutral, has none either, because the lists never guess where a rail
+        is. A core has no location, because it runs from one end of its
+        cable to the other.
         """
         end = self.end(text)
         match end.kind:
