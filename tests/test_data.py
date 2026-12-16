@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 import tomllib
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from importlib.resources import files
 from pathlib import Path
 
@@ -18,11 +15,12 @@ import ferrule
 import ferrule.data
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
-from ferrule.checks.data import EFFECTS
+from ferrule.checks.data import ANY_SIZE, EFFECTS, NO_READER
+from ferrule.checks.motors import OTHERS, RAISED
 from ferrule.data import (
+    AMPACITY,
     RULES,
     TABLES,
-    awg_sizes,
     data_files,
     data_problems,
     listed_size,
@@ -36,7 +34,8 @@ from ferrule.data import (
 )
 from ferrule.findings import Finding, count
 from ferrule.grid.page import draw, package
-from ferrule.quantities import Unusable
+from ferrule.protection import covered_sizes, needed_gauge
+from ferrule.quantities import Quantity, Tolerance, Unusable
 from ferrule.style import STYLE
 from ferrule.svg import svg
 
@@ -234,14 +233,19 @@ def data_errors(built: BuiltProject) -> list[Finding]:
     return [f for f in built.findings if f.code == "data-file"]
 
 
-def drop(folder: Path, name: str, need: Mapping[str, str]) -> None:
-    """Remove the row that starts with the cells of *need* from the copy of data file *name*."""
+def drop(folder: Path, name: str, table: str, need: Mapping[str, str]) -> None:
+    """Remove the row of *table* that starts with the cells of *need* from the copy of data file *name*.
+
+    Other tables may hold rows that start with the same cells, such as
+    `["18", "copper",`, so only the lines of *table* count.
+    """
     path = folder / f"{name}.toml"
     start = "[" + ", ".join(f'"{value}"' for value in need.values()) + ","
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    kept = [line for line in lines if not line.strip().startswith(start)]
-    assert len(kept) == len(lines) - 1
-    path.write_text("".join(kept), encoding="utf-8")
+    first = header(folder, name, table)
+    end = next((i for i in range(first, len(lines)) if lines[i].startswith("[")), len(lines))
+    (row,) = [i for i in range(first, end) if lines[i].strip().startswith(start)]
+    path.write_text("".join(lines[:row] + lines[row + 1 :]), encoding="utf-8")
 
 
 def codes(built: BuiltProject) -> set[str]:
@@ -349,14 +353,70 @@ NEEDS = [(file, table, need) for table, rule in RULES.items() for need in rule.n
 
 @pytest.mark.parametrize(("name", "table", "need"), NEEDS, ids=[str(n[2]) for n in NEEDS])
 def test_a_table_without_a_row_that_ferrule_looks_up_is_ignored(
-    folder: Path, name: str, table: str, need: Mapping[str, str]
+    clean: list[set[str]],
+    folder: Path,
+    tmp_path: Path,
+    name: str,
+    table: str,
+    need: Mapping[str, str],
 ) -> None:
-    drop(folder, name, need)
-    cells = " and ".join(f"{column} {value}" for column, value in need.items())
+    drop(folder, name, table, need)
+    cells = " and ".join(f'{column} "{value}"' for column, value in need.items())
     assert [(Path(p.path).name, p.table, p.text) for p in data_problems()] == [
         (f"{name}.toml", table, f"table {table} has no row with {cells}")
     ]
     assert rows(name, table) == ()
+    clear()
+    ignored = "every tolerances table" if table == "tolerances" else "this table"
+    for built, before in zip(build_all(tmp_path), clean, strict=True):
+        (error,) = data_errors(built)
+        assert error.message == " ".join(
+            (
+                f"Table {table} has no row with {cells}.",
+                f"Until you correct {name}.toml, the build ignores {ignored}.",
+                *EFFECTS[table],
+            )
+        )
+        assert (Path(error.where.file).name, error.where.line) == (
+            f"{name}.toml",
+            header(folder, name, table),
+        )
+        # The checks that need the table skip it. They give no new error or warning.
+        assert codes(built) - before <= {"data-file", *NOTES}
+        assert SKIPPED.get(table) not in codes(built)
+
+
+def test_the_rules_need_each_row_of_430_32_a_1_that_the_overload_check_names() -> None:
+    needed = {need["motor"] for need in RULES["overload_max"].needs}
+    assert needed == {OTHERS, *RAISED}
+
+
+def test_the_rules_need_each_copper_row_of_240_4_d() -> None:
+    needs = RULES["conductor_protection"].needs
+    assert {need["metal"] for need in needs} == {"copper"}
+    assert tuple(need["awg"] for need in needs) == covered_sizes()
+
+
+COPPER = [need["awg"] for need in RULES["conductor_protection"].needs]
+
+
+@pytest.mark.parametrize("size", COPPER)
+def test_without_a_copper_row_of_240_4_d_the_build_sizes_no_wire(
+    folder: Path, tmp_path: Path, size: str
+) -> None:
+    drop(folder, "nec", "conductor_protection", {"awg": size, "metal": "copper"})
+    clear()
+    # No current gets a wire size, so none gets a size thicker than it needs.
+    hidden = Unusable("the build can't read NEC 240.4(D) or NFPA 79 12.6.3 from the data files")
+    assert [needed_gauge(amps) for amps in (6, 9, 13, 18, 25)] == [hidden] * 5
+    built = build_all(tmp_path)[2]
+    (error,) = data_errors(built)
+    assert error.message.startswith(
+        f'Table conductor_protection has no row with awg "{size}" and metal "copper". '
+    )
+    # No note says that the build checks a range of sizes that misses one.
+    assert "gauge-unchecked" not in codes(built)
+    assert "wire-gauge" not in codes(built)
 
 
 def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
@@ -371,6 +431,7 @@ def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
     # Each sentence once, and none that another one makes moot.
     assert message.endswith(
         " the build ignores the whole file. "
+        'The lock accepts any gauge, even one that no ampacity table lists, such as "17 AWG". '
         "The wire-gauge check compares no gauge with its protection. "
         "The build gives no standard rating or wire size for a fuse or a breaker. "
         "The build gives no full-load current from the NEC tables for a motor. "
@@ -392,9 +453,10 @@ def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
     assert rows("nec", "ampacity_mi_mtw") == ()
     assert rows("nec", "conductor_protection") != ()
     built = ferrule.build(ferrule.record(PUMP))
+    # The lock still reads the sizes of the two tables, and no check reads the tables.
     assert data_errors(built)[0].message == (
         "Source nec-310-16 has no page. Until you correct nec.toml, the build ignores each table "
-        f"that cites this source. {EFFECTS['ampacity'][0]}"
+        "that cites this source. No check reads an ampacity table."
     )
 
 
@@ -424,7 +486,7 @@ def test_a_table_of_arrays_is_found_at_its_first_header(folder: Path) -> None:
 def test_a_gauge_in_the_lock_reads_when_no_ampacity_table_does(folder: Path) -> None:
     edit(folder, "nec", 'page = "', 'pages = "')
     edit(folder, "nfpa79", '["30", 75, 0.5, "nfpa79-p45"]', '["30", 75, 0.5, "nfpa"]')
-    assert awg_sizes() == ()
+    assert [rows(name, table) for name, table in AMPACITY] == [(), (), ()]
     # The sizes that the ignored tables write still count, and no other size does.
     assert listed_size("16") and listed_size("1/0") and listed_size("30")
     assert not listed_size("17") and not listed_size("5/0")
@@ -444,6 +506,45 @@ def test_any_size_reads_when_the_sizes_of_an_ampacity_table_are_unsure(
 ) -> None:
     edit(folder, "nfpa79", *broken)
     assert listed_size("22") and listed_size("17") and not listed_size("5/0")
+
+
+def no_source_column(folder: Path, name: str, table: str) -> None:
+    """Rename the source column of *table* in the copy of data file *name*, and keep its cells."""
+    path = folder / f"{name}.toml"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    at = lines.index(f"[{table}]\n") + 1
+    assert lines[at].startswith("columns = [") and '"source"]' in lines[at]
+    lines[at] = lines[at].replace('"source"]', '"cite"]')
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def out_of_line(folder: Path, name: str, table: str) -> None:
+    """Add a column to *table* in the copy of data file *name*, so that no row lines up with it."""
+    edit(folder, name, f'[{table}]\ncolumns = ["', f'[{table}]\ncolumns = ["x", "')
+
+
+@pytest.mark.parametrize("spoil", [no_source_column, out_of_line], ids=["sure", "unsure"])
+def test_wire_gauge_checks_a_gauge_when_the_build_can_read_no_ampacity_table(
+    clean: list[set[str]], folder: Path, tmp_path: Path, spoil: Callable[[Path, str, str], None]
+) -> None:
+    for name, table in AMPACITY:
+        spoil(folder, name, table)
+    clear()
+    builds = build_all(tmp_path)
+    for built, before in zip(builds, clean, strict=True):
+        # The build ignores the three tables, and no check skips anything.
+        assert codes(built) == before | {"data-file"}
+        errors = data_errors(built)
+        assert [(Path(e.where.file).stem, e.frames[0].lines) for e in errors] == [
+            (name, (f"[{table}]",)) for name, table in AMPACITY
+        ]
+        for error in errors:
+            assert "wire-gauge" not in error.message
+            # The lock accepts any size only when it can't tell which sizes a table writes.
+            end = ANY_SIZE if spoil is out_of_line else f"the build ignores this table. {NO_READER}"
+            assert error.message.endswith(end)
+    assert "wire-gauge" in codes(builds[2])
+    assert listed_size("17") == (spoil is out_of_line)
 
 
 def test_a_broken_tolerances_table_never_stops_a_run(folder: Path, tmp_path: Path) -> None:
@@ -477,45 +578,46 @@ def test_a_tolerance_in_two_files_hides_every_tolerances_table(folder: Path) -> 
     )
 
 
-# Builds STARTER in a fresh process whose data files are in the folder that it is given, so
-# that `tolerance_of()` runs on them when `ferrule.hardware.generic` is first imported.
-CHILD = """
-import json, sys
-from pathlib import Path
-import ferrule.data
-ferrule.data.FOLDER = Path(sys.argv[1])
-import test_data, test_motors
-built = test_motors.build(Path(sys.argv[2]), test_data.STARTER)
-print(json.dumps(sorted({f.code for f in built.findings})))
-"""
+def tolerances(built: BuiltProject) -> dict[str, Quantity]:
+    """Return the tolerance of each device of *built* that has one, by its tag."""
+    return {d.tag: v.quantity for d in built.devices for v in d.values if v.kind == "tolerance"}
 
 
-BREAKS = {
-    "clean": lambda folder: None,
-    "no motor row": lambda folder: drop(folder, "tolerances", {"kind": "motor"}),
-    "no ac-supply row": lambda folder: drop(folder, "tolerances", {"kind": "ac-supply"}),
-    "motor in two files": extra_motor,
+SHIPPED = {"C1": Tolerance(0.15, 0.10), "MTR1": Tolerance(0.10, 0.10)}
+
+# How each case changes the copy of the data files, and the tolerances that C1 and MTR1 of
+# STARTER then get.
+BREAKS: dict[str, tuple[Callable[[Path], None], dict[str, Quantity]]] = {
+    "clean": (lambda folder: None, SHIPPED),
+    "a changed motor row": (
+        lambda folder: edit(folder, "tolerances", '["motor", 0.10, 0.10,', '["motor", 0.2, 0.2,'),
+        SHIPPED | {"MTR1": Tolerance(0.2, 0.2)},
+    ),
+    "no motor row": (
+        lambda folder: drop(folder, "tolerances", "tolerances", {"kind": "motor"}),
+        {},
+    ),
+    "no ac-supply row": (
+        lambda folder: drop(folder, "tolerances", "tolerances", {"kind": "ac-supply"}),
+        {},
+    ),
+    "motor in two files": (extra_motor, {}),
 }
 
 
 @pytest.mark.parametrize("case", BREAKS)
-def test_a_type_takes_no_tolerance_from_a_broken_file_and_volts_mismatch_is_skipped(
+def test_each_build_reads_the_tolerance_of_a_type_from_the_data_files(
     folder: Path, tmp_path: Path, case: str
 ) -> None:
-    BREAKS[case](folder)
-    (tmp_path / "panel").mkdir()
-    run = subprocess.run(
-        [sys.executable, "-c", CHILD, str(folder), str(tmp_path / "panel")],
-        cwd=Path(__file__).parent,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert run.returncode == 0, run.stderr
-    found = set(json.loads(run.stdout))
-    assert "volts-mismatch" not in found
-    assert ("data-file" in found) == (case != "clean")
+    # `ferrule.hardware.generic` was imported from the shipped files, before the change.
+    change, read = BREAKS[case]
+    change(folder)
+    clear()
+    built = test_motors.build(tmp_path, STARTER)
+    assert tolerances(built) == read
+    # A type gets no tolerance from a broken table, and volts-mismatch is skipped.
+    assert "volts-mismatch" not in codes(built)
+    assert ("data-file" in codes(built)) == (read == {})
 
 
 def plain_measures() -> tuple[float, float, float | None]:

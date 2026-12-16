@@ -20,12 +20,14 @@ from ferrule.quantities import (
     Ambiguous,
     Amps,
     RailVoltage,
+    TableTolerance,
     Tolerance,
     Unusable,
     Voltage,
     Watts,
     rail_voltage,
     tolerance,
+    tolerance_of,
     voltage,
 )
 
@@ -1505,6 +1507,83 @@ def test_a_tolerance_on_a_type_that_takes_no_volts_is_a_rating_keyword(tmp_path:
     built = build(tmp_path, panel('LS1 = LimitSwitch("LS1", tolerance=0.1).unused()', "pass"))
     (found,) = [f for f in built.findings if f.code == "rating-keyword"]
     assert (found.message, found.hint) == ("LimitSwitch takes no tolerance=", "remove tolerance=")
+
+
+def test_tolerance_of_names_a_row_and_reads_no_number() -> None:
+    assert tolerance_of("motor") == TableTolerance("motor")
+    assert tolerance("tolerance", tolerance_of("motor")) == TableTolerance("motor")
+    with pytest.raises(TypeError, match="name the row of a tolerances table in quotes"):
+        tolerance_of(5)  # ty: ignore[invalid-argument-type]
+
+
+def test_a_drawing_tolerance_may_name_a_row_of_the_tolerances_table(tmp_path: Path) -> None:
+    devices = 'SV1 = GasValve("SV1", volts="277vac", tolerance=tolerance_of("contactor-coil"))'
+    built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)"))
+    (device,) = built.devices
+    assert [v.quantity for v in device.values if v.kind == "tolerance"] == [Tolerance(0.15, 0.10)]
+
+
+LAMP = (
+    "from dataclasses import dataclass\n"
+    "@dataclass(kw_only=True)\n"
+    "class Lamp(Device):\n"
+    '    takes = {"volts": ("volts", "lamp")}\n'
+    '    lamp = Load("X1", Return("X2"), tolerance=tolerance_of("lamp"))\n'
+)
+
+
+def test_a_tolerance_that_no_table_lists_is_a_rating_value(tmp_path: Path) -> None:
+    devices = 'PL1 = Lamp("PL1", volts="277vac")\nPL2 = Lamp("PL2", volts="277vac")'
+    sheet = "with power(L1, ret=N):\n    load(PL1)\n    load(PL2)"
+    text = panel(devices, sheet, f"{LAMP}{RAILS}")
+    built = build(tmp_path, text)
+    # One finding for the line of the type, though two devices use it.
+    (found,) = [f for f in built.findings if f.code == "rating-value"]
+    line = text.splitlines().index(
+        '    lamp = Load("X1", Return("X2"), tolerance=tolerance_of("lamp"))'
+    )
+    assert (found.where.line, found.message, found.hint, found.frames[0].token) == (
+        line + 1,
+        'no tolerances table lists the kind "lamp"',
+        'add a row for "lamp" to a tolerances table, or write the tolerance as a number, '
+        "such as tolerance=0.10",
+        '"lamp"',
+    )
+    # The build lists no tolerance for either lamp.
+    assert all(v.kind != "tolerance" for d in built.devices for v in d.values)
+
+
+@pytest.mark.parametrize(
+    ("given", "code"),
+    [
+        ('tolerance_of("motr")', "rating-value"),
+        ("1.5", "rating-value"),
+        ("(0.1, -1)", "rating-value"),
+        ("0", "volts-mismatch"),
+    ],
+    ids=["unlisted-kind", "over-1", "below-0", "exact"],
+)
+def test_a_tolerance_that_does_not_read_leaves_the_band_unknown(
+    tmp_path: Path, given: str, code: str
+) -> None:
+    # A 460 V motor on 480 V holds the swing only with a tolerance. Motor's own ±10 % would hold it.
+    devices = f'MTR1 = Motor("MTR1", volts="460vac", tolerance={given})'
+    built = build(tmp_path, panel(devices, MOTOR_ROW, three_phase("480vac")))
+    # The type's tolerance doesn't stand in, and the part isn't taken as exact.
+    assert [f.code for f in built.findings if f.code in ("rating-value", "volts-mismatch")] == [
+        code
+    ]
+    (device,) = [d for d in built.devices if d.tag == "MTR1"]
+    expected = [Tolerance(0, 0)] if given == "0" else []
+    assert [v.quantity for v in device.values if v.kind == "tolerance"] == expected
+
+
+def test_a_type_tolerance_that_no_table_lists_leaves_the_band_unknown(tmp_path: Path) -> None:
+    text = panel(
+        'PL1 = Lamp("PL1", volts="120vac")', "with power(L1, ret=N): load(PL1)", LAMP + RAILS
+    )
+    built = build(tmp_path, text)
+    assert [f.code for f in built.findings if f.level == "error"] == ["rating-value"]
 
 
 # ── Order ───────────────────────────────────────────────────────────────

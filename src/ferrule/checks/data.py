@@ -5,21 +5,25 @@ from __future__ import annotations
 from pathlib import Path
 from typing import assert_never
 
-from ferrule.data import Problem, data_problems
+from ferrule.data import Problem, data_problems, unsure_sizes
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.resolve import Model
 
-SIZES = "The wire-gauge check covers only the sizes that the other ampacity tables list."
+ANY_SIZE = 'The lock accepts any gauge, even one that no ampacity table lists, such as "17 AWG".'
+NO_READER = "No check reads an ampacity table."
 NO_SIZE = "The build sizes no wire for a fuse or a breaker."
 NO_RATING = "The build gives no standard rating for a fuse or a breaker."
 NO_EITHER = "The build gives no standard rating or wire size for a fuse or a breaker."
 NO_CURRENT = "The build gives no full-load current from the NEC tables for a motor."
 
 # What the build does without each table that ferrule reads, by the table's name, one
-# sentence each. A finding about a whole file states each sentence once.
+# sentence each. A finding about a whole file states each sentence once. No check reads the
+# ampacity tables. The lock reads the sizes that their awg cells write, even in a table that
+# the build ignores. It accepts any size only when it can't tell which sizes those are
+# (`effects()`).
 EFFECTS = {
-    "ampacity": (SIZES,),
-    "ampacity_mi_mtw": (SIZES,),
+    "ampacity": (ANY_SIZE,),
+    "ampacity_mi_mtw": (ANY_SIZE,),
     "conductor_protection": (
         "The wire-gauge check compares no gauge with its protection.",
         NO_SIZE,
@@ -39,16 +43,19 @@ EFFECTS = {
 }
 
 
-def effects(hides: tuple[str, ...]) -> list[str]:
-    """Return what the build does without the tables *hides*, one sentence each.
+def effects(file: str, hides: tuple[str, ...]) -> list[str]:
+    """Return what the build does without the tables *hides* of data file *file*, one sentence each.
 
-    The wire-gauge check covers no size when it can't read 240.4(D), so
-    that sentence replaces the one about the sizes of the ampacity tables.
-    No rating and no wire size for a fuse or a breaker are one sentence.
+    *file* is the name of the file, such as "nec". The sentence about the
+    lock comes only when the lock can't tell which sizes a hidden ampacity
+    table writes (`unsure_sizes()`). Without it, a finding that hides only
+    ampacity tables says that no check reads them. No rating and no wire
+    size for a fuse or a breaker are one sentence.
     """
     found = list(dict.fromkeys(sentence for table in hides for sentence in EFFECTS[table]))
-    if "conductor_protection" in hides and SIZES in found:
-        found.remove(SIZES)
+    if ANY_SIZE in found and not any(unsure_sizes(file, table) for table in hides):
+        found.remove(ANY_SIZE)
+        found = found or [NO_READER]
     if NO_SIZE in found and NO_RATING in found:
         found[found.index(NO_SIZE)] = NO_EITHER
         found.remove(NO_RATING)
@@ -103,10 +110,11 @@ def _finding(problems: list[Problem]) -> Finding:
             then = f"Until you correct {file}, the build ignores {ignored}."
         case _:
             assert_never(first.kind)
+    without = effects(Path(first.path).stem, first.hides)
     token = f"[{first.table}]" if first.table and first.kind != "missing" else ""
     return finding(
         "data-file",
         site(Where(first.path, first.line), token=token),
-        problem=" ".join(part for part in (text, then, *effects(first.hides)) if part),
+        problem=" ".join(part for part in (text, then, *without) if part),
         hint=fix,
     )

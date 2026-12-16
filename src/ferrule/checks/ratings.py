@@ -6,9 +6,10 @@ import math
 from dataclasses import fields
 
 from ferrule.checks._common import amps_text, joined
+from ferrule.data import with_tolerances
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.project import DeviceRec, name_order
-from ferrule.quantities import HP, VA, Amps, Quantity, Value, Watts
+from ferrule.quantities import HP, VA, Amps, Quantity, TableTolerance, Value, Watts
 from ferrule.resolve import Model
 from ferrule.volts import Across, current, voltages
 
@@ -48,10 +49,10 @@ def rating_differs(model: Model) -> list[Finding]:
     for rec in model.project.devices:
         if rec.part_class is None:
             continue
-        for value in rec.values:
+        for value in with_tolerances(rec.values):
             if value.keyword is None or value.part_class is not None:
                 continue
-            for rating in rec.ratings:
+            for rating in with_tolerances(rec.ratings):
                 shared = [p for p in rating.parts if p in value.parts]
                 if rating.kind != value.kind or not shared:
                     continue
@@ -159,6 +160,8 @@ def _text(quantity: Quantity) -> str:
             return f"{amps:g} A"
         case HP(hp=hp):
             return f"{hp:g} hp"
+        case TableTolerance(kind=kind):
+            return f'tolerance_of("{kind}")'
         case _:
             return str(quantity)
 
@@ -208,6 +211,7 @@ def _kept(model: Model, names: dict[str, str]) -> list[Finding]:
     found = []
     seen: set[tuple[str, int, str, tuple[str, ...], str | None]] = set()
     for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
+        # The warning is about where a rating is written, so it reads no data file.
         for rating in rec.ratings:
             key = (rating.file, rating.line, rating.kind, rating.parts, rating.keyword)
             if rating.part_class in (None, rec.part_class) or rec.part_class is None or key in seen:

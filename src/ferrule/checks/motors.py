@@ -16,6 +16,9 @@ from ferrule.resolve import Model
 OTHERS = "all others"
 """The row of NEC 430.32(A)(1) that covers every motor that the drawing says nothing more about."""
 
+RAISED = ("service factor 1.15 or more", "temperature rise 40 °C or less")
+"""The rows of NEC 430.32(A)(1) that allow a higher setting. The hint of the warning names both."""
+
 
 def contactor_hp(model: Model) -> list[Finding]:
     """Report each contactor whose horsepower rating is below the motors that it switches.
@@ -157,14 +160,15 @@ def overload_range(model: Model) -> list[Finding]:
 
     When the motor states no FLA, the overload gets the note
     `overload-unchecked`. An overload that protects more than one motor is
-    not checked. When the build can't read the 430.32(A)(1) row of all
-    other motors from `nec.toml`, it makes only the first check.
+    not checked. When the build can't read the 430.32(A)(1) table from
+    `nec.toml`, it makes only the first check. The table must have the
+    rows of `OTHERS` and `RAISED` (`ferrule.data.RULES`).
     """
     found: list[Finding] = []
     driven = motors(model)
     rows = overload_max()
     others = next((percent for motor, percent, _ in rows if motor == OTHERS), None)
-    most = max((percent for _, percent, _ in rows), default=None)
+    most = max((percent for motor, percent, _ in rows if motor in RAISED), default=None)
     for rec in model.project.devices:
         stated = setting(rec)
         if stated is None or not isinstance(stated.quantity, AmpRange):

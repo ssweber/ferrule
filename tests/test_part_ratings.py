@@ -537,6 +537,28 @@ def test_a_subclass_that_keeps_the_part_number_and_rates_a_part_warns(tmp_path: 
     assert draws(built, "SV1") == [("coil", Watts(2))]
 
 
+@pytest.mark.parametrize("kind", ["contactor-coil", "lamp"], ids=["listed", "unlisted"])
+def test_a_kept_part_number_warns_of_a_tolerance_whether_or_not_a_table_lists_it(
+    tmp_path: Path, kind: str
+) -> None:
+    # The warning is about where Hot writes the tolerance, not about its number.
+    devices = (
+        HELPER
+        + "class Hot(ValveP):\n"
+        + "    def define(self):\n"
+        + "        parts = super().define()\n"
+        + '        parts["coil"] = Load("1", Return("2"), symbol="valve", '
+        + f'tolerance=tolerance_of("{kind}"))\n'
+        + "        return parts\n"
+        + 'SV1 = Hot("SV1")'
+    )
+    built = build(tmp_path, devices, "with power(P, ret=N):\n    load(SV1)")
+    (found,) = coded(built, "part-twice")
+    assert found.message == (
+        f'Hot keeps part number V-1 from ValveP, but states tolerance_of("{kind}") for coil'
+    )
+
+
 def test_each_limit_of_a_group_in_a_subclass_that_keeps_the_part_number_warns(
     tmp_path: Path,
 ) -> None:

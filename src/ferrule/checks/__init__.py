@@ -71,7 +71,7 @@ from ferrule.checks.strips import (
     terminal_not_started,
 )
 from ferrule.checks.supplies import same_supply
-from ferrule.checks.volts import volts_mismatch
+from ferrule.checks.volts import tolerance_unlisted, volts_mismatch
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -120,6 +120,7 @@ CHECKS: tuple[Check, ...] = (
     fed_by_itself,
     same_supply,
     reference_supply,
+    tolerance_unlisted,
     volts_mismatch,
     rating_differs,
     part_twice,

@@ -22,6 +22,7 @@ from ferrule.quantities import (
     Amps,
     Kind,
     Quantity,
+    TableTolerance,
     Watts,
     accepted,
     quantity,
@@ -452,7 +453,9 @@ class Load(_Ends):
 
     `tolerance=` is how far below and above its own voltage the load may
     run, from its datasheet: `0.10` is ±10 %, and `(0.15, 0.10)` is -15 %
-    and +10 %. A drawing's `tolerance=` on the device replaces it.
+    and +10 %. `tolerance_of("motor")` names a row of a tolerances table,
+    which the build reads. A drawing's `tolerance=` on the device replaces
+    it.
     """
 
     role = "Load"
@@ -465,7 +468,7 @@ class Load(_Ends):
         default: bool = False,
         confirmed: bool = True,
         draw: Watts | VA | Amps | HP | None = None,
-        tolerance: float | tuple[float, float] | None = None,
+        tolerance: float | tuple[float, float] | TableTolerance | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))

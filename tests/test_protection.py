@@ -12,10 +12,10 @@ from texts import printed
 
 import ferrule
 from ferrule.built import BuiltCurrent, BuiltProject, BuiltProtection
-from ferrule.data import awg_sizes, protection_max, standard_ratings
+from ferrule.data import awg_order, protection_max, standard_ratings
 from ferrule.ids import PinId
 from ferrule.lock import read_lock
-from ferrule.protection import needed_gauge, standard_rating
+from ferrule.protection import covered_sizes, needed_gauge, standard_rating
 from ferrule.quantities import Unusable
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -98,10 +98,15 @@ CHECKED = (
 
 
 def test_the_sizes_run_from_the_thinnest_wire_to_the_thickest() -> None:
-    sizes = awg_sizes()
-    assert sizes[:3] == ("30", "28", "26")
-    assert sizes[-2:] == ("3/0", "4/0")
-    assert sizes.index("18") < sizes.index("16") < sizes.index("1") < sizes.index("1/0")
+    sizes = ["1/0", "4/0", "1", "18", "30", "16", "3/0", "28"]
+    assert sorted(sizes, key=awg_order, reverse=True) == [
+        "30", "28", "18", "16", "1", "1/0", "3/0", "4/0"
+    ]  # fmt: skip
+
+
+def test_240_4_d_covers_its_copper_sizes_from_the_thinnest_up() -> None:
+    # Its aluminum and copper-clad aluminum rows don't count, because the checks assume copper.
+    assert covered_sizes() == ("18", "16", "14", "12", "10")
 
 
 def test_240_4_d_limits_the_protection_of_small_copper_wire() -> None:
@@ -432,7 +437,8 @@ def test_a_gauge_thicker_than_240_4_d_covers_is_a_note(tmp_path: Path) -> None:
             "gauge-unchecked",
             "info",
             "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection "
-            "only from 18 AWG to 10 AWG copper, under NEC 240.4(D), so it did not check this wire.",
+            "only for 18, 16, 14, 12 and 10 AWG copper, under NEC 240.4(D), so it did not check "
+            "this wire.",
             "check by hand that 8 AWG wire may be protected at 10 A",
         )
     ]

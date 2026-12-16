@@ -186,13 +186,13 @@ def _too_thin(
 
 def _unchecked(model: Model, guard: Protection, amps: float, key: PinId, gauge: str) -> Finding:
     """Return the note for a locked gauge that NEC 240.4(D) has no limit for, at the entry."""
-    sizes = covered_sizes()
+    sizes = joined(list(covered_sizes()))
     return finding(
         "gauge-unchecked",
         site(model.lock.gauge_where(key), f"{gauge} AWG", str(key)),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}. The build checks "
-        f"a wire against its protection only from {sizes[0]} AWG to {sizes[-1]} AWG copper, "
-        "under NEC 240.4(D), so it did not check this wire.",
+        f"a wire against its protection only for {sizes} AWG copper, under NEC 240.4(D), so it "
+        "did not check this wire.",
         hint=f"check by hand that {gauge} AWG wire may be protected at {amps_text(amps)}",
         level="info",
     )

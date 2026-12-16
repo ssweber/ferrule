@@ -37,9 +37,9 @@ from ferrule.capacity import carried, load_text, reach
 from ferrule.data import (
     Source,
     awg_order,
-    awg_sizes,
     minimum_size,
     protection_max,
+    rows,
     standard_ratings,
 )
 from ferrule.ids import PinId
@@ -187,9 +187,12 @@ def standard_rating(minimum: float, fuse: bool) -> float | None:
 def covered_sizes() -> tuple[str, ...]:
     """Return each size that NEC 240.4(D) limits the protection of, from the thinnest wire up.
 
-    The sizes are in AWG, from "18" to "10".
+    The sizes are in AWG, from "18" to "10". They come from the copper rows
+    of 240.4(D) alone, so the check of a gauge against its protection needs
+    no ampacity table. Return no sizes when the build can't read 240.4(D).
     """
-    return tuple(s for s in awg_sizes() if protection_max(s) is not None)
+    found = {row["awg"] for row in rows("nec", "conductor_protection") if row["metal"] == "copper"}
+    return tuple(sorted(found, key=awg_order, reverse=True))
 
 
 def needed_gauge(amps: float) -> str | Unusable:

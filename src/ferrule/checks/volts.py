@@ -6,9 +6,9 @@ import math
 
 from ferrule.checks._common import joined
 from ferrule.checks.ratings import class_names
-from ferrule.data import tolerance
+from ferrule.data import tolerance, unlisted, with_tolerances
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.quantities import Tolerance, Value, Voltage
+from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
 from ferrule.volts import voltages
 
@@ -32,7 +32,10 @@ def volts_mismatch(model: Model) -> list[Finding]:
     When the build can't read the tolerances from the data files, it skips
     the check. A type that takes its tolerance from them then has none, so
     the check would report a part whose tolerance holds the voltage across
-    it. The `data-file` error reports the problem.
+    it. The `data-file` error reports the problem. For the same reason, the
+    check skips a part whose own tolerance doesn't read: a `tolerance_of()`
+    kind that no table lists, or a `tolerance=` such as 1.5. The
+    `rating-value` error reports it.
     """
     supply = tolerance("ac-supply")
     if supply is None:
@@ -44,7 +47,11 @@ def volts_mismatch(model: Model) -> list[Finding]:
             continue
         volts = load.across.voltage
         rec = load.rec
-        mine = [v for v in rec.values if describes(v, load.part)]
+        stated = [v for v in rec.values if describes(v, load.part)]
+        mine = list(with_tolerances(stated))
+        if _banded(stated) and not _banded(mine):
+            # A tolerance that doesn't read leaves the part's band unknown, not exact.
+            continue
         band = next((v.quantity for v in mine if isinstance(v.quantity, Tolerance)), None)
         if band == Tolerance(0, 0):
             band = None
@@ -81,6 +88,41 @@ def volts_mismatch(model: Model) -> list[Finding]:
             at = site(where, label, written_as)
             found.append(finding("volts-mismatch", at, hint=hint))
     return found
+
+
+def tolerance_unlisted(model: Model) -> list[Finding]:
+    """Report each `tolerance_of()` whose kind no tolerances table lists, as `rating-value`.
+
+    The finding points at the line that states the tolerance, once for each
+    line and kind. The build leaves the tolerance out (`with_tolerances()`).
+    When a tolerances table has a problem, the build can't tell which kinds
+    the tables list, so it reports nothing here. The `data-file` error
+    reports the problem.
+    """
+    found = []
+    seen: set[tuple[str, int, str]] = set()
+    for rec in model.project.devices:
+        for value in (*rec.values, *rec.ratings):
+            match value.quantity:
+                case TableTolerance(kind=kind) if unlisted(kind):
+                    if (value.file, value.line, kind) in seen:
+                        continue
+                    seen.add((value.file, value.line, kind))
+                    label = f'no tolerances table lists the kind "{kind}"'
+                    hint = (
+                        f'add a row for "{kind}" to a tolerances table, or write the tolerance '
+                        "as a number, such as tolerance=0.10"
+                    )
+                    at = site(Where(value.file, value.line), label, f'"{kind}"')
+                    found.append(finding("rating-value", at, hint=hint))
+                case _:
+                    pass
+    return found
+
+
+def _banded(values: list[Value]) -> bool:
+    """Say whether *values* hold a tolerance."""
+    return any(value.kind == "tolerance" for value in values)
 
 
 def describes(value: Value, part: str) -> bool:
