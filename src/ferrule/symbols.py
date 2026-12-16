@@ -1115,7 +1115,8 @@ def _upright_slots(
     middle = box.y + box.h / 2 + pin_size / 3
     # The baseline of the text left of a terminal, with the room under it that a descender takes.
     top = middle + style.text_gap if names == "marking" and (split or on_left) else box.y
-    clear: SlotName | None = "pin" if on_left else None
+    # A terminal prints no pin name, so its stack has nothing to stand clear of.
+    clear: SlotName | None = "pin" if on_left and names != "marking" else None
     # Each slot of the stack follows the slot above it that the symbol has.
     stack: list[Slot] = []
     if names != "marking":
