@@ -554,8 +554,9 @@ def listed_size(size: str) -> bool:
 def _sizes(table: Any) -> set[str] | None:
     """Return each size that an awg cell of *table*, as parsed TOML, writes.
 
-    Return None when the table has no awg column, or when a row does not
-    have one value for each column, so that no cell is sure to be in it.
+    Return None when the table has no awg column, when a row does not have
+    one value for each column, or when an awg cell is not a size. The
+    sizes of the table are then unsure.
     """
     if not isinstance(table, dict):
         return None
@@ -565,7 +566,8 @@ def _sizes(table: Any) -> set[str] | None:
     if not all(isinstance(row, list) and len(row) == len(columns) for row in rows):
         return None
     at = columns.index("awg")
-    return {row[at] for row in rows if _is_awg(row[at])}
+    cells = [row[at] for row in rows]
+    return set(cells) if all(_is_awg(cell) for cell in cells) else None
 
 
 @cache

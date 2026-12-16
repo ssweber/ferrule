@@ -368,7 +368,15 @@ def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
     built = ferrule.build(ferrule.record(PUMP))
     message = data_errors(built)[0].message
     assert "Until you correct nec.toml, the build ignores the whole file. " in message
-    assert all(s in message for table in TABLES["nec"] for s in EFFECTS[table])
+    # Each sentence once, and none that another one makes moot.
+    assert message.endswith(
+        " the build ignores the whole file. "
+        "The wire-gauge check compares no gauge with its protection. "
+        "The build gives no standard rating or wire size for a fuse or a breaker. "
+        "The build gives no full-load current from the NEC tables for a motor. "
+        "The contactor-hp check skips each rating that states a voltage. "
+        "The overload-range check skips the limit of NEC 430.32(A)(1)."
+    )
 
 
 def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
@@ -427,14 +435,15 @@ def test_a_gauge_in_the_lock_reads_when_no_ampacity_table_does(folder: Path) -> 
     [
         ("[ampacity]\n", "[ampacity]\nthis is not toml\n"),
         ('[ampacity]\ncolumns = ["', '[ampacity]\ncolumns = ["x", "'),
+        ('["22", 60,', "[22, 60,"),
     ],
-    ids=["not toml", "cells out of line"],
+    ids=["not toml", "cells out of line", "a size as a number"],
 )
 def test_any_size_reads_when_the_sizes_of_an_ampacity_table_are_unsure(
     folder: Path, broken: tuple[str, str]
 ) -> None:
     edit(folder, "nfpa79", *broken)
-    assert listed_size("17") and not listed_size("5/0")
+    assert listed_size("22") and listed_size("17") and not listed_size("5/0")
 
 
 def test_a_broken_tolerances_table_never_stops_a_run(folder: Path, tmp_path: Path) -> None:

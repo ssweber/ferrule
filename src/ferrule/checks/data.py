@@ -11,6 +11,8 @@ from ferrule.resolve import Model
 
 SIZES = "The wire-gauge check covers only the sizes that the other ampacity tables list."
 NO_SIZE = "The build sizes no wire for a fuse or a breaker."
+NO_RATING = "The build gives no standard rating for a fuse or a breaker."
+NO_EITHER = "The build gives no standard rating or wire size for a fuse or a breaker."
 NO_CURRENT = "The build gives no full-load current from the NEC tables for a motor."
 
 # What the build does without each table that ferrule reads, by the table's name, one
@@ -22,7 +24,7 @@ EFFECTS = {
         "The wire-gauge check compares no gauge with its protection.",
         NO_SIZE,
     ),
-    "standard_ratings": ("The build gives no standard rating for a fuse or a breaker.",),
+    "standard_ratings": (NO_RATING,),
     "motor_current": (NO_CURRENT,),
     "motor_columns": (
         NO_CURRENT,
@@ -33,8 +35,25 @@ EFFECTS = {
     "tolerances": ("The build skips the volts-mismatch check.",),
     "widths": ("Each page measures every character as 0.65 em wide.",),
     "extents": ("Each page measures a font as 0.75 em above the baseline and 0.25 em below.",),
-    "stems": ("The style's check of a letter's stroke against the pen is skipped.",),
+    "stems": ("The style skips its check of a letter's stroke against the pen.",),
 }
+
+
+def effects(hides: tuple[str, ...]) -> list[str]:
+    """Return what the build does without the tables *hides*, one sentence each.
+
+    The wire-gauge check covers no size when it can't read 240.4(D), so
+    that sentence replaces the one about the sizes of the ampacity tables.
+    No rating and no wire size for a fuse or a breaker are one sentence.
+    """
+    found = list(dict.fromkeys(sentence for table in hides for sentence in EFFECTS[table]))
+    if "conductor_protection" in hides and SIZES in found:
+        found.remove(SIZES)
+    if NO_SIZE in found and NO_RATING in found:
+        found[found.index(NO_SIZE)] = NO_EITHER
+        found.remove(NO_RATING)
+    return found
+
 
 RESTORE = "install ferrule again to restore the file that it ships with"
 
@@ -45,7 +64,7 @@ def data_file(model: Model) -> list[Finding]:
     The finding points at the header of the table. It states the first
     problem of the table, and how many more it has, so that a mistake in
     the columns of a long table is one finding. It ends with what the build
-    does without the table (`EFFECTS`). The readers treat the table as
+    does without the table (`effects()`). The readers treat the table as
     missing (ferrule.data). The problems are the same for every drawing, so
     *model* is not read.
     """
@@ -84,11 +103,10 @@ def _finding(problems: list[Problem]) -> Finding:
             then = f"Until you correct {file}, the build ignores {ignored}."
         case _:
             assert_never(first.kind)
-    effects = dict.fromkeys(sentence for table in first.hides for sentence in EFFECTS[table])
     token = f"[{first.table}]" if first.table and first.kind != "missing" else ""
     return finding(
         "data-file",
         site(Where(first.path, first.line), token=token),
-        problem=" ".join(part for part in (text, then, *effects) if part),
+        problem=" ".join(part for part in (text, then, *effects(first.hides)) if part),
         hint=fix,
     )
