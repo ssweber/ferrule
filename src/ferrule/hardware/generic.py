@@ -453,8 +453,8 @@ class GasValve(Device):
 class Thermocouple(Device):
     """A thermocouple, with its two legs named + and - by their polarity.
 
-    The labels follow common maker practice, which no source in the repo
-    confirms yet, so they are unconfirmed (decisions #213).
+    The labels follow common maker practice. No source in the repo confirms
+    them yet, so they are marked unconfirmed (decisions #213).
     """
 
     type: str | None = None

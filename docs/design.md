@@ -828,7 +828,7 @@ The generic switches and relays use standard markings (#213). EN 50005 numbers a
 | `Thermocouple` | + and -, by polarity |
 | `HMI` | DC power + and -, functional earth FG, Ethernet ETH |
 
-The labels of `Thermocouple` and `HMI` follow common maker practice, which no source in the repo confirms yet, so they are unconfirmed. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
+The labels of `Thermocouple` and `HMI` follow common maker practice. No source in the repo confirms them yet, so they are marked unconfirmed. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order. Breakers, fuses, motors, supplies and transformers keep their labels until the steps that give them standard markings.
 
 When a drawing's parts print other labels, and you don't know the part, declare a stand-in. A stand-in is a subclass of the generic type that restates the type's parts with the printed labels and changes nothing else. Tumbler's limit switches print 1-2:
 
@@ -1663,7 +1663,7 @@ You give the file to the build with `ferrule build tumbler.py --nicknames tumble
 
 ```toml
 [numbers]
-"TS2:2" = "27"
+"TS2:12" = "27"
 
 [terminals]
 "TB4 LS1:14 PLC1:X1" = "1"

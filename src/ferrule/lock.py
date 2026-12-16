@@ -6,7 +6,7 @@ terminal is keyed by its strip and what it is wired to. The terminal of a wire
 on a bank is keyed by the bank and the other end of the wire:
 
     [numbers]
-    "TS2:2" = "27"
+    "TS2:12" = "27"
 
     [terminals]
     "TB4 LS1:14 PLC1:X1" = "1"
