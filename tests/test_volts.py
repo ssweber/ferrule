@@ -656,10 +656,40 @@ def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_pat
         "a colon makes 'R2:A1' read like a pin",
     )
     assert found.where is not None and found.where.line == 7
-    assert found.hint.startswith('write the name without a colon, such as PWS1.pos("R2A1"). ')
+    assert found.hint.startswith('write the name without a colon, such as .pos("R2A1"). ')
     # The output's wire to R1 starts at the supply's name, which prints like the pin R2:A1.
     assert {w.start for w in built.wires if w.end == PinId("R1", "A1")} == {SupplyId("R2:A1")}
     assert {p.name for p in built.points if PinId("PWS1", "+") in p.pins} == {"R2:A1"}
+
+
+@pytest.mark.parametrize(
+    ("tag", "pinned", "ret", "line"),
+    [
+        # The name is written only in ret=, on line 9.
+        ("PWS1", "", ', ret=PWS1.neg("M:1")', 9),
+        # The name is written only as the target of a .pin(), on line 7.
+        ("PWS1", '.pin("A2", PWS1.neg("M:1"))', "", 7),
+        # A tag with a colon has no variable of its own name, so the hint names the part.
+        ("PWS:1", "", ', ret=PWS1.neg("M:1")', 9),
+    ],
+    ids=["ret", "pin", "tag with a colon"],
+)
+def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
+    tmp_path: Path, tag: str, pinned: str, ret: str, line: int
+) -> None:
+    devices = (
+        f'PWS1 = PowerSupply("{tag}", volts_out="24vdc")\n'
+        f'R1 = ControlRelay("R1").unused("contact"){pinned}'
+    )
+    sheet = f'with power(PWS1.pos("DC"){ret}): load(R1)'
+    built = build(tmp_path, panel(devices, sheet, ""))
+    (found,) = [
+        f for f in built.findings if f.code == "name-colon" and f.frames[0].token == '"M:1"'
+    ]
+    assert found.level == "warning"
+    assert found.where is not None and found.where.line == line
+    assert found.hint.startswith('write the name without a colon, such as .neg("M1"). ')
+    assert SupplyId("M:1") in {w.start for w in built.wires} | {w.end for w in built.wires}
 
 
 SUPPLY_TYPE = (
@@ -708,8 +738,8 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_warning(
     )
     assert found.where is not None
     assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
-    example = output.replace(":", "")
-    assert found.hint.startswith(f"write the name without a colon, such as {example}. ")
+    # The hint names the Source part, also where the file wrote a bare name.
+    assert found.hint.startswith('write the name without a colon, such as .out("R1A2"). ')
     # The output's point keeps the name, and its id is the + pin, not the coil's pin R1:A2.
     (point,) = [p for p in built.points if "PS:+" in printed(p.pins)]
     assert (point.name, point.id) == ("R1:A2", PinId("PS", "+"))
@@ -735,7 +765,7 @@ def test_a_bare_supply_name_with_a_colon_is_a_warning_only_where_it_names_an_out
     built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
     (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert (found.level, found.frames[0].token) == ("warning", '"W:1"')
-    assert found.hint.startswith('write the name without a colon, such as PS("W1"). ')
+    assert found.hint.startswith('write the name without a colon, such as .out("W1"). ')
 
 
 @pytest.mark.parametrize(

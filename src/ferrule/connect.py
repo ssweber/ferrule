@@ -557,7 +557,7 @@ class _Collector:
         self.order = 0
         self.lines: dict[int, list[_Line]] = {}
         self.supplies: dict[tuple[int, str], int] = {}
-        # The calls that name a supply output with a colon, each with the name (`_supply_name`).
+        # Each call that names a supply output with a colon, with the name (`_supply_name`).
         self.colons: set[tuple[Where, str]] = set()
         self.pending: list[tuple[_Item, list[_Line], SheetBlock | None]] = []
         # `unlisted` lists the added jumpers whose wire no row has listed yet.
@@ -744,13 +744,17 @@ class _Collector:
         The warning is added once for each call that writes the name. The
         check runs here, where the verb of the row is known. A bare supply
         name, such as `PS("W:1")`, names an output only where it means the
-        device's Source part for that verb.
+        device's Source part for that verb. The hint's example names the
+        part, such as `.pos("R2A1")`, and not the device, because a tag
+        with a colon has no variable of the same name.
         """
         at = el.labels_at or el.where
-        if (at, text) in self.colons:
+        if ":" not in text or (at, text) in self.colons:
             return
         self.colons.add((at, text))
-        example = f"{el.text}({json.dumps(text.replace(':', ''), ensure_ascii=False)})"
+        fixed = json.dumps(text.replace(":", ""), ensure_ascii=False)
+        part = el.via.rpartition(".")[2] if el.via is not None else el.part
+        example = f".{part}({fixed})" if part is not None and part.isidentifier() else fixed
         found = colon_finding(text, at, json.dumps(text, ensure_ascii=False), example)
         if found is not None:
             self.out.findings.append(found)
