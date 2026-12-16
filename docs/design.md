@@ -987,7 +987,7 @@ The package is built in this order. After step 5 a user has a package to build a
    - A jumper between terminals on two faces of a figure is not drawn.
    - A jumper between terminals on two figures of a split device is not drawn, and the figures do not mark it.
    - A `.pin()` on a device that is not drawn as a block, to a point that `as` names, is still not drawn.
-5. **The package.** It is one multi-page PDF with text that stays searchable. It holds:
+5. **The package.** It is one multi-page PDF with text that stays searchable. Its text is set in Helvetica, one of the 14 standard fonts of PDF. Every PDF reader has these fonts, with the same widths that placed the text, so the package embeds no font file (#212). The PDF writer still gives the font's widths, as PDF 1.5 and later ask. A PDF/A copy for an archive would have to embed a font. The SVG names Helvetica, then its copies, then Arial and fonts with Arial's widths (`svg.FONT`). It holds:
    - a cover sheet with the drawing index and the panel ratings: supply voltage, phases, full-load amps and SCCR. The index lists each extra page on a line of its own, such as "4.1 PLC (continued)" (#156);
    - a title block on every sheet, with a revision table that `ferrule issue` fills (#59);
    - a BOM with maker, description and the tags that use each part;

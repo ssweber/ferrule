@@ -1,6 +1,6 @@
 # The stem of a letter of the drawing's font, as a share of the font size: the width of
 # the capital I. ferrule measures text in Helvetica (helvetica.toml). Liberation Sans
-# has Helvetica's advance widths, and its outlines are published, so its stems stand in
+# has Helvetica's advance widths on ASCII, and its outlines are published, so its stems stand in
 # for Helvetica's. devtools/stems.py wrote the rows from the two font files of the
 # source below. Nobody typed them. The font files are not in this repo.
 #

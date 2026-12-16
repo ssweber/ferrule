@@ -32,7 +32,11 @@ import xml.etree.ElementTree as ET
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
 from ferrule.style import STYLE, Style
 
-FONT = "Helvetica, Arial, sans-serif"
+# The page is placed with Helvetica's widths (fonts.py, #212). Nimbus Sans and TeX Gyre
+# Heros are copies of Helvetica. Arial, Liberation Sans and Arimo have Helvetica's widths
+# for every ASCII character, and differ on a few others, such as ± and µ. A viewer with
+# none of them falls back to sans-serif, whose widths can differ.
+FONT = "Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif"
 
 
 def svg(scene: Scene, style: Style = STYLE) -> str:
