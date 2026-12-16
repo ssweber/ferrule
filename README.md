@@ -40,7 +40,6 @@ docs/research.md        landscape: uniwire, SkyCAD, pyrung, WireViz, parts data
 docs/data-to-enter.md   standards tables read and cited, not yet used by a check
 examples/pump/          the small panel in this README
 examples/tumbler/       a real 9-sheet package: transcription (the answer key); the PDF is local only
-parts/                  parts history and selection preferences
 src/ferrule/            the library
 tests/                  tests
 ```

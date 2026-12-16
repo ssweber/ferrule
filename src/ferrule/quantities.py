@@ -197,8 +197,8 @@ class Ambiguous(Quantity):
 
     The recorder makes it, and reports a `rating-value` finding at the
     declaration, because the build can't tell which value the drawing
-    means. It stays a stated value, so no reader falls back to the type's
-    draw or to a data row. `volts.normalize()` gives it no number and
+    means. It stays a stated value, so no reader falls back to the draw of
+    the type or the part class. `volts.normalize()` gives it no number and
     returns `reason`, such as "states two draws, va= and ma=". A drawing
     never writes one.
     """
@@ -595,7 +595,15 @@ class Value:
 
     `keyword` is the keyword or the option that wrote the value, such as
     "ma" or "volts_out". It is None for `draw=` and `rating=`. `ma=15`
-    gives `Amps(0.015)`, with the keyword "ma".
+    gives `Amps(0.015)`, with the keyword "ma". A group's limits have the
+    keyword "per_point" or "per_common".
+
+    `part_class` is the key of the part class that states the value, its
+    module and its qualified name, such as
+    "ferrule.hardware.automationdirect.RS4N_DE" for `volts = "24vdc"` in
+    the body of `RS4N_DE`. It is None for a value
+    that the declaration states, and for one that a type with no part
+    number states.
     """
 
     parts: tuple[str, ...]
@@ -604,6 +612,7 @@ class Value:
     file: str
     line: int
     keyword: str | None = None
+    part_class: str | None = None
 
 
 _PARTS_FILE = os.path.normcase(os.path.join(os.path.dirname(os.path.abspath(__file__)), "parts.py"))

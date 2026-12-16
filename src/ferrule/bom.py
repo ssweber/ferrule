@@ -12,9 +12,9 @@ from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.project import name_order
 from ferrule.tables import csv_text
 
-COLUMNS = ("Part", "Type", "Maker", "Description", "Quantity", "Tags", "From the part number")
+COLUMNS = ("Part", "Type", "Maker", "Description", "Quantity", "Tags")
 
-Row = tuple[str, str, str, str, str, str, str]
+Row = tuple[str, str, str, str, str, str]
 
 
 def bom(built: BuiltProject) -> list[Row]:
@@ -24,10 +24,8 @@ def bom(built: BuiltProject) -> list[Row]:
     uses it, such as PlcModule for a `C0_04THM`. It holds the maker and the
     short description that the class of its first device states, or empty
     cells where the class states none. Then come the number of devices that
-    use it, their tags, and the ratings that the build read from the data
-    files under the part number, each with its unit. A device with no part
-    number has a line of its own with an empty part, so that the list shows
-    what still needs one.
+    use it and their tags. A device with no part number has a line of its
+    own with an empty part, so that the list shows what still needs one.
 
     A strip, the jumper bars of each bank and a cable have no part number
     in the drawing. Each has a line with an empty part, so that none of
@@ -39,13 +37,13 @@ def bom(built: BuiltProject) -> list[Row]:
     rows: list[tuple[str, Row]] = []
     for strip in built.strips:
         count = str(len(strip.terminals)) if strip.terminals else ""
-        rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag, "")))
+        rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
         banks = [t.bank for t in strip.terminals if t.bank is not None]
         for bank in dict.fromkeys(b for b in banks if banks.count(b) > 1):
             tag = f"{strip.tag}:{bank}"
-            rows.append((tag, ("", "Jumper bars", "", "", "1", tag, "")))
+            rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
     for cable in built.cables:
-        rows.append((cable.tag, ("", "Cable", "", "", "1", cable.tag, "")))
+        rows.append((cable.tag, ("", "Cable", "", "", "1", cable.tag)))
     for part, devices in _by_part(built):
         tags = [d.tag for d in devices]
         rows.append(
@@ -58,7 +56,6 @@ def bom(built: BuiltProject) -> list[Row]:
                     devices[0].catalog or "",
                     str(len(devices)),
                     ", ".join(tags),
-                    "; ".join(f"{r.name} {r.value:g} {r.unit}" for r in devices[0].ratings),
                 ),
             )
         )

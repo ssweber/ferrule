@@ -559,6 +559,8 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
+    # The part classes C0_10DD2E_D, C0_04THM and RS4N_DE state draws and the coil voltage.
+    coils = tuple(f"coil[{n}]" for n in range(1, 5))
     coil = [(("coil",), "draw", VA(7.5)), (("coil",), "tolerance", Tolerance(0.15, 0.10))]
     windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
     assert {tag: shown for tag, shown in listed.items() if shown} == {
@@ -576,6 +578,9 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "C2": coil,
         "MTR1": windings,
         "MTR2": windings,
+        "PLC1": [(("logic",), "draw", Amps(0.12))],
+        "AI2": [(("logic",), "draw", Amps(0.025))],
+        "R5-8": [(coils, "volts", dc(24))] + [((c,), "draw", Watts(0.2)) for c in coils],
     }
     data = built.as_dict()
     assert data["rails"][0]["voltage"] == {"low": 480, "high": 480, "ac": True, "dc": False}
@@ -587,4 +592,5 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "file": str(TUMBLER),
         "line": 31,
         "keyword": "volts_out",
+        "part_class": None,
     }

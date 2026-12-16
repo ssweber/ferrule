@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
-from ferrule.data import max_row
 from ferrule.parts import Group, Through
 from ferrule.project import DeviceRec
 from ferrule.quantities import Unusable
@@ -56,22 +55,17 @@ class GroupCurrents:
     loads: dict[str, LoadVolts]
 
 
-def limit(rec: DeviceRec, group: Group, each: str) -> BuiltLimit | Unusable | None:
+def limit(group: Group, each: str) -> BuiltLimit | Unusable | None:
     """Return the rating of *group* per *each*, "point" or "common".
 
-    The group's `per_point=` or `per_common=` comes first. Otherwise the build
-    reads the data row `output_max_per_point` or `output_max_per_common` of
-    the device's part number. Return None when neither states a rating, and
-    an Unusable when `normalize()` can't give the rating in amps.
+    It is the group's `per_point=` or `per_common=`, from the device type or
+    its part class. Return None when the group states no rating, and an
+    Unusable when `normalize()` can't give the rating in amps.
     """
     stated = group.per_point if each == "point" else group.per_common
-    if stated is not None and group.at is not None:
-        source = f"{group.at.file}:{group.at.line}"
-    else:
-        row = None if rec.part is None else max_row(rec.part, f"output_max_per_{each}")
-        if row is None:
-            return None
-        stated, source = row[0], row[1].cite
+    if stated is None or group.at is None:
+        return None
+    source = f"{group.at.file}:{group.at.line}"
     match normalize(stated, "A", None):
         case int() | float() as amps:
             return BuiltLimit(amps, source)
@@ -311,8 +305,8 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
                     rec,
                     name,
                     group,
-                    limit(rec, group, "point"),
-                    limit(rec, group, "common"),
+                    limit(group, "point"),
+                    limit(group, "common"),
                     tuple(currents),
                     carried(None, every, sorted(missed)),
                     {load_text(x): x for x in every},

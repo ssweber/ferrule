@@ -15,7 +15,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
-- **Standards data from sources.** Ampacity, standard sizes, motor FLA, PLC limits are data files entered from current editions and spec sheets, never typed from memory.
+- **Standards data from sources.** Ampacity, standard sizes and motor FLA are data files entered from current editions, never typed from memory. A part's ratings, such as a PLC's limits, are on its part class, entered from the maker's spec sheet with the page cited.
 
 ## Implementation notes
 

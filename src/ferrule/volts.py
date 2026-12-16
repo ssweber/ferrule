@@ -26,7 +26,6 @@ import math
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from ferrule.data import draw_row, volts_row
 from ferrule.parts import Load, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Value, Voltage, Watts
@@ -100,7 +99,7 @@ class LoadVolts:
 
     `pins` are the pins that the voltage is measured on. `across` is None
     when the build can't tell the voltage. `draw` is the part's first stated
-    draw, or else the draw that its part number's data row gives. `amps` is
+    draw: the drawing's, or else the type's or the part class's. `amps` is
     None only when the part states no draw. When the build can't turn the
     draw into amps, such as watts on AC, `amps` is an `Unusable` with the
     reason.
@@ -394,43 +393,18 @@ def normalize(
     return (stated.amps or 0.0) * v
 
 
-def data_draw(rec: DeviceRec, name: str) -> Amps | Watts | VA | None:
-    """Return the draw of part *name* of *rec* that a data row gives, or None when no row gives one.
-
-    The row is `<family>_draw` of the device's part number, such as
-    `coil_draw` for `coil[2]` of an RS4N-DE. A row in W or mW gives `Watts`,
-    a row in A or mA gives `Amps`, and a row in VA gives `VA`. The draw goes
-    through `normalize()` like any other draw.
-    """
-    if rec.part is None:
-        return None
-    return draw_row(rec.part, name.split("[", 1)[0])
-
-
-def data_volts(rec: DeviceRec, name: str) -> Voltage | None:
-    """Return the voltage of part *name* of *rec* that a data row gives, or None when no row gives one.
-
-    The row is `<family>_volts` of the device's part number, such as
-    `coil_volts` for `coil[2]` of an RS4N-DE.
-    """
-    if rec.part is None:
-        return None
-    return volts_row(rec.part, name.split("[", 1)[0])
-
-
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
     """Return each Load part, each other part with a voltage or draw, and each `Bus`.
 
     They come in declaration order. A device's Bus draws come after its
-    parts. A draw that the drawing or the device type states comes first. Otherwise
-    the part has the draw of its part number's data row (`data_draw`). The
-    voltage across a Bus draw is the voltage across its host's part.
+    parts. A part's draw is the first one that the drawing, the device type
+    or the part class states for it. The voltage across a Bus draw is the
+    voltage across its host's part.
     """
 
     def stated(rec: DeviceRec, name: str) -> tuple[list[Value], Quantity | None]:
         own = [v for v in rec.values if v.parts == (name,) and v.kind in ("volts", "draw")]
-        draw = next((v.quantity for v in own if v.kind == "draw"), None)
-        return own, data_draw(rec, name) if draw is None else draw
+        return own, next((v.quantity for v in own if v.kind == "draw"), None)
 
     found = []
     for rec in model.project.devices:

@@ -133,13 +133,16 @@ class DeviceRec:
     its names for the block's parts.
 
     `values` lists each draw, rating and voltage that the declaration
-    or the device type states, with the line that states it.
-
-    `volts_keywords` maps each part that a voltage keyword of the type
-    describes to that keyword, such as "coil[1]" to "volts" on a relay
-    module. `unread` holds each such keyword that the declaration wrote and
-    that did not parse. Its value has a finding of its own, and `values`
-    leaves it out.
+    or the device type states, with the line that states it. `ratings`
+    lists what the part class states, each with `part_class` set: its
+    keyword values, whether or not the declaration replaces them, the
+    values that it writes on its parts, and the limits of its groups.
+    `facts_at` maps `part` and each keyword value of the part class to the
+    line of the class body that states it, with the span of the name. A
+    name whose line can't be found is left out. `part_class` is the key of the class that states the part number, its
+    module and its qualified name, such as
+    "ferrule.hardware.automationdirect.RS4N_DE", or None when the device
+    has none.
 
     `bus` maps the name of each `Bus` in the type to the power that the
     device takes through its host's bus, such as "logic" on an expansion
@@ -179,13 +182,14 @@ class DeviceRec:
     maker: str | None = None
     catalog: str | None = None
     generic: str = ""
+    part_class: str | None = None
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)
     shown_on: DeviceRec | None = None
     values: list[Value] = field(default_factory=list)
-    volts_keywords: dict[str, str] = field(default_factory=dict)
-    unread: frozenset[str] = frozenset()
+    ratings: list[Value] = field(default_factory=list)
+    facts_at: dict[str, Where] = field(default_factory=dict)
     bus: dict[str, BusPower] = field(default_factory=dict)
     motors: tuple[str, ...] = ()
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)

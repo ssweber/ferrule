@@ -181,6 +181,33 @@ def test_a_three_phase_load_draws_va_over_v_times_root_3(tmp_path: Path) -> None
     assert found.amps == pytest.approx(4800 / (480 * 3**0.5))
 
 
+HEATER_CLASS = (
+    "from dataclasses import dataclass\n"
+    "@dataclass(kw_only=True)\n"
+    "class Heater(Device):\n"
+    "    takes = {\n"
+    '        "va": ("draw", "elements"),\n'
+    '        "ma": ("draw", "elements"),\n'
+    '        "volts": ("volts", "elements"),\n'
+    "    }\n"
+    '    elements = Load("1", "2", "3")\n'
+    "class H1(Heater):\n"
+    '    part = "H-1"\n'
+    "    va = 1000\n"
+)
+
+
+def test_a_three_phase_draw_in_another_unit_is_compared_with_root_3(tmp_path: Path) -> None:
+    # 1000 VA across 480 VAC on three phases is 1000 / (480 × √3) A, which HT1 writes
+    # rounded to 1202.8 mA. HT2 draws more.
+    devices = 'HT1 = H1("HT1", ma=1202.8, volts="480vac")\nHT2 = H1("HT2", ma=1500, volts="480vac")'
+    sheet = "with power(L1, L2, L3):\n    load(HT1)\n    load(HT2)"
+    built = build(tmp_path, panel(devices, sheet, f"{HEATER_CLASS}{RAILS}"))
+    assert [f.message for f in built.findings if f.code == "rating-differs"] == [
+        "HT2's ma= gives 1.5 A for elements, but H1 states 1000 VA (1.2028 A at 480 VAC)"
+    ]
+
+
 @pytest.mark.parametrize(
     ("lines", "line", "volts", "across"),
     [
@@ -1428,16 +1455,12 @@ def test_the_order_of_rows_and_declarations_changes_no_voltage(tmp_path: Path) -
     assert load(forward, "R9").amps == pytest.approx(0.25)
 
 
-# ── A voltage from a data row ───────────────────────────────────────────
+# ── A voltage from a part class ─────────────────────────────────────────
 
-# The RS4N-DE's coil_volts row gives 24 VDC. Each coil n lands on terminal 4+n, with its return on n.
+# RS4N_DE states volts = "24vdc". Each coil n lands on terminal 4+n, with its return on n.
 LINE_120 = 'L, N = Rail.supply("L", neutral="N", volts="120vac")'
-# A type whose volts= describes coil[1] only.
 RS4N = "from ferrule.hardware.automationdirect import RS4N_DE"
-RELAYS = 'class Relays(RS4N_DE):\n    takes = {"volts": ("volts", "coil[1]")}'
-# A type with no keyword for the coil voltage.
-BARE = "class Bare(RS4N_DE):\n    takes = {}"
-ROW_SAYS = "the coil_volts row of RS4N-DE says that R5.coil[{n}] is built for 24 VDC, "
+CLASS_SAYS = "RS4N_DE says that R5.coil[{n}] is built for 24 VDC, "
 
 
 def coil_mismatches(built: BuiltProject) -> list[tuple[int, str, str]]:
@@ -1463,9 +1486,9 @@ def relays(devices: str, sheet: str, rails: str = RAILS) -> str:
     return with_type(panel(devices, sheet, rails), RS4N)
 
 
-@pytest.mark.parametrize("volts", ["", ', volts="24vdc"'], ids=["row", "drawing"])
+@pytest.mark.parametrize("volts", ["", ', volts="24vdc"'], ids=["part-class", "drawing"])
 def test_a_relay_module_coil_on_24vdc_is_clean(tmp_path: Path, volts: str) -> None:
-    # Writing the row's own voltage changes nothing, so the row only saves typing.
+    # Writing the class's own voltage changes nothing, so the class only saves typing.
     devices = f'{DC}\nR5 = RS4N_DE("R5"{volts})'
     built = build(tmp_path, relays(devices, "with power(DC_24V, ret=DC_0V): load(R5.coil[1])"))
     assert next(x for x in built.loads if x.device == "R5" and x.part == "coil[1]").volts == dc(24)
@@ -1473,15 +1496,15 @@ def test_a_relay_module_coil_on_24vdc_is_clean(tmp_path: Path, volts: str) -> No
 
 
 @pytest.mark.parametrize(
-    ("rails", "supply", "sheet", "across"),
+    ("rails", "supply", "sheet", "volts", "sources"),
     [
-        (RAILS, AC, "with power(AC_A, ret=AC_B): load(R5.coil[1])", "24 VAC from T1"),
-        (LINE_120, "", "with power(L, ret=N): load(R5.coil[1])", "120 VAC from L and N"),
+        (RAILS, AC, "with power(AC_A, ret=AC_B): load(R5.coil[1])", "24 VAC", "T1"),
+        (LINE_120, "", "with power(L, ret=N): load(R5.coil[1])", "120 VAC", "L and N"),
     ],
     ids=["24vac", "120vac"],
 )
 def test_a_relay_module_coil_on_ac_is_a_volts_mismatch_at_its_part(
-    tmp_path: Path, rails: str, supply: str, sheet: str, across: str
+    tmp_path: Path, rails: str, supply: str, sheet: str, volts: str, sources: str
 ) -> None:
     devices = f'{supply}\nR5 = RS4N_DE("R5")'
     built = build(tmp_path, relays(devices, sheet, rails))
@@ -1489,9 +1512,9 @@ def test_a_relay_module_coil_on_ac_is_a_volts_mismatch_at_its_part(
     assert mismatches(built) == [
         (
             line,
-            ROW_SAYS.format(n=1) + f"but R5.coil[1] is wired across {across}",
-            "wire R5.coil[1] across 24 VDC, or state the voltage that R5.coil[1] is built for "
-            "with volts=",
+            CLASS_SAYS.format(n=1) + f"but R5.coil[1] is wired across {volts} from {sources}",
+            # The 24 VDC is a fact about the part, so the hint offers another part.
+            f"wire R5.coil[1] across 24 VDC, or use a part that is built for {volts}",
         )
     ]
     (found,) = [f for f in built.findings if f.code == "volts-mismatch"]
@@ -1505,9 +1528,10 @@ ON_AC = "with power(AC_A, ret=AC_B):\n    load(R5.coil[1])\n    load(R5.coil[2])
 @pytest.mark.parametrize(
     ("volts", "found"),
     [
-        # volts= describes all four coils. Its 24 VAC replaces the row's 24 VDC and holds 24 VAC.
+        # volts= describes all four coils. Its 24 VAC replaces the class's 24 VDC and holds 24 VAC.
         ("24vac", []),
-        # The drawing's 24 VDC is reported at volts= on line 9, once for each coil, and the row adds nothing.
+        # The drawing's 24 VDC is reported at volts= on line 9, once for each coil, and the class adds
+        # nothing.
         (
             "24vdc",
             [
@@ -1521,7 +1545,7 @@ ON_AC = "with power(AC_A, ret=AC_B):\n    load(R5.coil[1])\n    load(R5.coil[2])
         ),
     ],
 )
-def test_a_voltage_that_the_drawing_states_for_all_four_coils_replaces_the_data_row(
+def test_a_voltage_that_the_drawing_states_for_all_four_coils_replaces_the_part_class(
     tmp_path: Path, volts: str, found: list[tuple[int, str, str]]
 ) -> None:
     devices = f'{AC}\nR5 = RS4N_DE("R5", volts="{volts}")'
@@ -1552,33 +1576,11 @@ def test_a_tolerance_on_a_relay_module_describes_its_coils(
     assert [m for _, m, _ in coil_mismatches(built)] == found
 
 
-def test_a_volts_that_does_not_parse_leaves_the_data_row_unread(tmp_path: Path) -> None:
+def test_a_volts_that_does_not_parse_leaves_the_part_class_unread(tmp_path: Path) -> None:
     devices = f'{AC}\nR5 = RS4N_DE("R5", volts="24vxc")'
     built = build(tmp_path, relays(devices, "with power(AC_A, ret=AC_B): load(R5.coil[1])"))
     assert [f.code for f in built.findings if f.code in ("rating-value", "volts-mismatch")] == [
         "rating-value"
-    ]
-
-
-def test_the_data_row_still_holds_a_coil_that_the_drawing_states_no_voltage_for(
-    tmp_path: Path,
-) -> None:
-    # volts= describes coil[1] only, so coil[2] keeps the row's 24 VDC.
-    devices = f'{AC}\nR5 = Relays("R5", volts="24vac")'
-    built = build(tmp_path, with_type(relays(devices, ON_AC), RELAYS))
-    assert [m for _, m, _ in coil_mismatches(built)] == [
-        ROW_SAYS.format(n=2) + "but R5.coil[2] is wired across 24 VAC from T1"
-    ]
-
-
-def test_a_row_mismatch_on_a_type_with_no_voltage_keyword_offers_another_part(
-    tmp_path: Path,
-) -> None:
-    devices = f'{AC}\nR5 = Bare("R5")'
-    text = relays(devices, "with power(AC_A, ret=AC_B): load(R5.coil[1])")
-    built = build(tmp_path, with_type(text, BARE))
-    assert [h for _, _, h in coil_mismatches(built)] == [
-        "wire R5.coil[1] across 24 VDC, or use a part that is built for 24 VAC"
     ]
 
 
@@ -1604,7 +1606,7 @@ def test_tumbler_shows_the_voltage_of_each_supply_on_its_points() -> None:
         "HMI1": "24 VDC",
         "SV1": "None",
     }
-    # Each relay coil of R5-8 is on the 24 VDC that its coil_volts row gives.
+    # Each relay coil of R5-8 is on the 24 VDC that RS4N_DE states.
     relays = [str(x.volts) for x in built.loads if x.device == "R5-8"]
     assert relays == ["24 VDC"] * 4
     assert mismatches(built) == []

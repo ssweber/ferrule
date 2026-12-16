@@ -512,9 +512,8 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert first[4].startswith(b"Module,Channel,Address,Name,Terminal,Wire,Device,Description\n")
     # The BOM lists the maker and the short description that the part class states.
     assert first[5].startswith(
-        b"Part,Type,Maker,Description,Quantity,Tags,From the part number\n"
-        b"C0-04THM,PlcModule,AutomationDirect,4-Channel Thermocouple Input Module,1,AI2,"
-        b"logic_draw 25 mA\n"
+        b"Part,Type,Maker,Description,Quantity,Tags\n"
+        b"C0-04THM,PlcModule,AutomationDirect,4-Channel Thermocouple Input Module,1,AI2\n"
     )
     assert all(b"NOT CLEAN" not in text for text in first)
     assert main(["build", str(path)]) == 0

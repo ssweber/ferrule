@@ -12,10 +12,7 @@ counts as on at once (design §7, "Capacity").
 gives the reason it can't. Each load that a pair gives its voltage to is
 either counted or listed as not counted, with the reason. A load with no
 draw is listed. A load that two sources feed at once, or whose voltage the
-build can't tell, is listed on each pair that feeds one of its points. A
-`<family>_draw` data row of a part number whose type has no such part or
-`Bus` is listed on every pair, because the build can't tell which supply
-feeds it.
+build can't tell, is listed on each pair that feeds one of its points.
 
 A draw that a device takes through its host's bus (`Bus`) has the voltage
 across the host's part, so it counts on the pair that the host's part
@@ -35,7 +32,6 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.capacity import load_text
-from ferrule.data import ratings
 from ferrule.quantities import Unusable, Value
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, Pair, normalize, pins_of, voltages
@@ -138,17 +134,6 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             near = set(found)
         for key in near:
             listed[key].add(f"{load_text(load)}: {why}")
-    for rec in model.project.devices:
-        families = {name.split("[", 1)[0] for name in (*rec.parts, *rec.bus)}
-        for row in ratings(rec.part) if rec.part is not None else ():
-            family = row.name.removesuffix("_draw")
-            if row.name.endswith("_draw") and family not in families:
-                text = (
-                    f"{rec.tag}.{family}: no part of {rec.tag} takes this draw, "
-                    "so the build can't tell which supply feeds it"
-                )
-                for key in found:
-                    listed[key].add(text)
     totals = []
     for key, pair in found.items():
         rating = next(

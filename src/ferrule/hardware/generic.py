@@ -484,9 +484,8 @@ class RelayModule(Device):
     https://cdn.automationdirect.com/static/specs/emcardrelays.pdf.
 
     `volts=` is the voltage of all four coils, and `tolerance=` describes
-    the same coils. When the declaration writes no `volts=`, the data row
-    `coil_volts` of the part number gives the coil voltage. The data row
-    `coil_draw` gives each coil's draw.
+    the same coils. A part class states the coil voltage as `volts = "24vdc"`
+    in its body, and each coil's draw on the coil's `Load`, as `RS4N_DE` does.
     """
 
     drawn_as = "block"
