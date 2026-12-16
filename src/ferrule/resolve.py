@@ -351,7 +351,7 @@ class Model:
     leave out a host's pin that mounting reaches and that still needs a wire.
     `wired` also leaves out such pins when they are spare (`_mounted_alone`).
     `unresolved` holds pin nodes that a finding already covers. `lock_nodes`
-    maps each lock key to its pin node, or None when no such pin is declared.
+    maps each lock key to its pin node, or None when no pin prints as the key.
     `unused` maps each pin node that `.unused()` names to its declaration.
     `spares` lists the pins left unconnected on purpose. `apart` lists the
     joined pin groups that other connections put on different points.
@@ -491,8 +491,9 @@ def lock_pin(project: RecordedProject, key: str) -> tuple[DeviceRec, str] | None
     """Return the device and the name of the pin that a lock key such as "LS3:C" names.
 
     A key names a pin as the wire list prints it (`DeviceRec.pin_text`). So
-    "M1:53" names pin 53 of a block that M1 shows, and the block's own tag
-    names that pin in no key. Return None when no pin prints as *key*.
+    "M1:53" names pin 53 of a block that shows its pins under M1's tag. A key
+    under the block's own tag names no pin. Return None when no pin prints
+    as *key*.
     """
     name = key.rpartition(":")[2]
     return next(

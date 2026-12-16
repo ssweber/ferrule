@@ -1509,7 +1509,7 @@ The exit code is 0 when there is no error, 1 when there is one, and 2 when the f
 
 **Extensions** are plain functions over the built project that add facts and findings under their own name: a shop rule like "PNP only", duct fill, a house BOM format. They never add connections. Renderers needn't know about them.
 
-**The lock.** `ferrule.lock` (TOML, next to the project) holds assignments: wire numbers, terminal picks, chains and gauges set by hand, under `[numbers]`, `[terminals]`, `[chains]` and `[gauges]`. It holds no settings, no coordinates and no cores (decisions.md, "The lock and commands"). The lock holds no crossing route, because a row names its strip or cable (#85, #101). Whether a wire that leaves the panel without naming a strip or cable needs anything more is open (decisions.md, "Open questions for Sam"). Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets.
+**The lock.** `ferrule.lock` (TOML, next to the project) holds assignments: wire numbers, terminal picks, chains and gauges set by hand, under `[numbers]`, `[terminals]`, `[chains]` and `[gauges]`. It holds no settings, no coordinates and no cores (decisions.md, "The lock and commands"). The lock holds no crossing route, because a row names its strip or cable (#85, #101). Whether a wire that leaves the panel without naming a strip or cable needs anything more is open (decisions.md, "Open questions for Sam"). Entries are keyed by pins (`"LS3:C"`), so they survive edits to the sheets. A key writes a pin as the wire list prints it. A block that shows its pins under its host's tag is keyed under that tag, such as `"M1:53"`. A key under the block's own tag names no pin, and the build warns `lock-stale`.
 
 ```toml
 [numbers]

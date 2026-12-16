@@ -207,8 +207,9 @@ def point_gauges(model: Model) -> tuple[dict[int, list[tuple[str, str]]], list[s
     """Return the gauges that the lock sets on each point, and the keys that name no pin.
 
     The first map is keyed by a point's index, and lists each entry on the
-    point as its key and its size in AWG, in the lock's order. A key whose
-    pin no device declares, or whose pin is on no point, is in the list.
+    point as its key and its size in AWG, in the lock's order. The list
+    holds each key that names no pin as the wire list prints it, and each
+    key whose pin is on no point.
     """
     lock = model.lock
     on: dict[int, list[tuple[str, str]]] = {}
