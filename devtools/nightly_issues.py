@@ -164,8 +164,8 @@ def short(function: str, cases: Sequence[Failure], others: int) -> str:
     lines = [
         f"The nightly Hypothesis run failed {count} of `{name}`.",
         "",
-        "The ids of the cases, the `@reproduce_failure` line and the output are too long for an"
-        " issue. The run lists them.",
+        "The rest of the report is too long for an issue. The run lists the ids of the cases,"
+        " the `@reproduce_failure` line and the output.",
         "",
         f"Run: {run_url()}",
     ]
