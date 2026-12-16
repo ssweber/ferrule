@@ -1010,12 +1010,38 @@ The package is built in this order. After step 5 a user has a package to build a
 6. A dashed box for each run of one location along a row, a legend sheet, a tag for each channel of a module, a general-notes sheet, and conductor colours on the drawing as a note on each rail. Channel tags need a naming rule first (§12).
 7. Sheet-line numbering (#67), then terminals with several levels, which wait on §12 Terminal strips (#87). Sheet-line numbering has to say how it numbers the lines of an extra page such as 4.1 (#156).
 
-The order of the work from here, set on 2026-12-12 (#194). Each job adds its decision when it is built:
-- **The cut by rules.** Groups stay whole. A group taller than a page breaks at its largest inner boundary, and one with none gets a finding that asks to split it. Pages fill in order, with no balancing and no orphans (survey of reference drawings, ruled by Sam).
-- **Figures and comments.** Built for figures (#206): each page that uses a figured device draws its own figure, and a span across figures prints one reference that lists every figure. Comment text stands in a column right of the right rail in `us`, and left is a preset setting.
-- **Cables and ZIPLinks** (§6). Cores run straight across, each on its own row. A capsule spans a cable's adjacent rows: solid for a plain cable, dashed for a shielded one. Each core has a slash and its colour as text, a spare ends in NC, and a chevron marks each pin a pre-made cable plugs into. A ZIPLink's terminal stands against the PLC part that its cable joins it to, and spans with it.
-- **Symbols that declare their own text:** references, what each prints, and whether it stacks in a span.
-- **A profile round** for compose, then the rest of step 5 and step 6.
+The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12-16. Each job adds its decision when it is built. The rulings below are Sam's, made before their jobs are built. The order is the plan's: first the model settles, and then the work fans out.
+
+- **Built.**
+  - The cut by rules: groups stay whole, and pages fill in order (#195).
+  - Figures on each page that uses a figured device (#206).
+  - Symbols that declare their own text: what each prints and whether it spans the rows of a span. Each kind of name states whether its references stand beside it.
+  - The profile round for compose.
+  - Typed ids for points and wires (#208), and part classes with their ratings (#209, #210).
+- **Settle the model first.**
+  - **The rest of typed ids (#208).** The ends of each wire, the pins of each point and the spares become typed ids. After this step, only the lock's `ids.pin_key` splits text at a colon. Then a colon in a rail name, a supply output's name or a device tag becomes a `rail-name` warning, and the build keeps the name as written.
+  - **The rest of the parts migration.**
+    - A broken data file becomes a finding.
+    - The generic types use standard markings. Contacts are numbered by position under EN 50005, such as 13-14 for a first NO contact. Breaker and fuse poles are 1-2, 3-4 and 5-6. An overload and a contactor keep 1L1 to 6T3. Tumbler's printed labels move to stand-in part classes.
+    - A plug-in relay is two devices, a relay fitted to a base with `fitted=`. Each has its own BOM line. The wire lands on the base's screw, and the drawing prints the base's label. A card such as the RS4N-DE is a base with four relay positions. Slim relays sit on slim bases, and a jumper comb bridges the bases.
+    - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable.
+- **Then fan out.**
+  - **Cables and ZIPLinks** (§6), as one `Cable`.
+    - A part class states its `cores` in pin order, and an `Attach` for each end that plugs in. The host lists the cable in `fitted=`.
+    - A connector pin is not a screw: no wire lands on a pin that a plug fills. The build records the step from a core to the pin that it plugs into as a wire of a new kind, `plug`. Like a `bar` wire, it has no number.
+    - `ends=` is always two Locations, even at a plug end.
+    - The cable job builds the ZIPLink module as the smallest strip part that has a socket, and a `Strip` accepts `fitted=`.
+    - A core with one open end, such as a cordset's or a ZIPLink pigtail's, takes one wire. More than one gets a `core-lead` warning.
+    - A comms link is a `PatchCable` with two plugs.
+    - New findings: `plugged-pin`, `core-plugged` and `core-lead`. `cable-ends` also reports a plug's host that is at neither Location in `ends=`.
+    - On the page, cores run straight across, each on its own row. A capsule spans a cable's adjacent rows: solid for a plain cable, dashed for a shielded one. Each core has a slash and its colour as text, a spare ends in NC, and a chevron marks each pin that a cable plugs into. A ZIPLink's terminal stands against the PLC part that its cable joins it to, and spans with it.
+  - **Contact images** (step 6), after typed ids type the wire ends and pins (step 5). Each coil lists the contacts it moves. A device with no coil hangs its list off the type's default part. The list stands right of the return rail in `us` and at the foot of the path in `iec` (Sam, 2026-12-10). A setting, `Style.contact_images`, is to take `auto`, `always` or `off` (Sam's draft). Open: whether each pole gets a line of its own, what `auto` draws, and whether the column's width is fixed for the package or per sheet.
+  - **The comment column.** Comment text stands in a column right of the right rail in `us`, and left is a preset setting. The contact list stands next to the rail, and the comment text outermost.
+  - **Milestone 7 kinds**, from the survey of 16 packages. A current sensor gets a `Window` part, with no new word: `with wire(CB3("T1"), CT1): load(M1)`. The wire passes through the window with one number and lands on no screw. The window joins nothing, and the page draws it as the CT loop. The same part serves a ground-fault CT, a current switch and a Hall-effect sensor.
+  - **The us and iec defaults.** One pass settles what each preset draws:
+    - how each preset numbers lines and zones, and the form of a reference. Today `us` cites `(8-26)` and `iec` cites `(8-E-2)` (#180), and both hold until then;
+    - whether `iec` draws upright paths. Upright is not yet a setting of a style. The `upright=` argument of `grid.page.package()` places and cuts an upright page, but `ferrule build` never passes it. The frame keeps its column of line numbers left of the left rail, and a line reference counts lines down the page, so citing by line has no upright form. Open: where a long label wraps, and how pin names stand beside 14.4 pt poles.
+- **Not ruled yet.** An expansion module's slot address. The leaning is `slot=` on the module's declaration, when a drawing needs it.
 
 **The live view** comes after milestone 6 (#136). It shows the package's own SVG, so step 2 gives every drawn part, terminal, core, wire and point a group in the SVG. The group's class names its kind: `part`, `terminal`, `core`, `wire` or `point`. Its `data-` attributes carry its ids from the built project, such as `data-device="OL1" data-part="OL1.trip"`, `data-cable="CBL2" data-core="CBL2:1"` or `data-wire="OL1:96>C1:A1"`. No element has an `id`, because one point or wire can be drawn on several sheets of one file. The package's SVG has no state classes. A live session adds `live` to the points and wires that have power and `on` to the parts that are on, without redrawing the sheet.
 
