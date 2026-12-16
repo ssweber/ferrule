@@ -552,26 +552,28 @@ TWO_RAILS = (
 )
 
 
+@pytest.mark.parametrize("swap", [False, True], ids=["A first", "B first"])
 @pytest.mark.parametrize(
-    ("name", "names", "ids", "twice"),
-    [
-        # L1 names two points, so neither point takes it as its id.
-        ('"L1"', ["L1", "L1"], ["R1:A1", "R2:A1"], True),
-        # Each stand-in is a name of its own.
-        ('"X:1"', ["<X:1>", "<X:1 (2)>"], ["<X:1>", "<X:1 (2)>"], True),
-        ("1", ["<1>", "<1 (2)>"], ["<1>", "<1 (2)>"], False),
-    ],
+    ("name", "shown", "twice"),
+    [("L1", "L1", True), ("X:1", "<X:1>", True), (1, "<1>", False)],
     ids=["text", "colon", "not text"],
 )
 def test_two_rails_with_one_name_are_two_points_with_two_ids(
-    tmp_path: Path, name: str, names: list[str], ids: list[str], twice: bool
+    tmp_path: Path, name: object, shown: str, twice: bool, swap: bool
 ) -> None:
-    rails = f'A = Rail({name})\nB = Rail({name})\nN = Rail("N")'
+    declared = [f"A = Rail({name!r})", f"B = Rail({name!r})"]
+    rails = "\n".join([*(reversed(declared) if swap else declared), 'N = Rail("N")'])
     built = build(tmp_path, panel(*TWO_RAILS, rails))
-    assert [r.name for r in built.rails] == [*names, "N"]
+    # Both rails show the name, or share its stand-in, in either order. Two points have
+    # the name, so neither takes it as its id.
+    assert {p.id: p.name for p in built.points if p.id != "N"} == {
+        "R1:A1": shown,
+        "R2:A1": shown,
+    }
+    codes = {f.code for f in built.findings}
+    assert "number-two-points" in codes
     # A name that is not text is a rail-name finding only, as it was before decisions #202.
-    assert ("duplicate-tag" in {f.code for f in built.findings}) is twice
-    assert sorted(p.id for p in built.points) == sorted([*ids, "N"])
+    assert ("duplicate-tag" in codes) is twice
 
 
 def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
@@ -591,6 +593,54 @@ def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
     # No wire is named as if it ran to the pin R2:A1.
     assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R2:A1>"}
     assert "R2:A1" not in {w.start for w in built.wires}
+
+
+SUPPLY_TYPE = (
+    "from dataclasses import dataclass\n"
+    "from ferrule import Device, Source, Transform\n"
+    'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
+    "@dataclass(kw_only=True)\n"
+    "class Supply(Device):\n"
+    '    input = Transform("L1", "L2")\n'
+    '    out = Source("+", default=True)\n'
+    '    neg = Source("-", minus=True)\n'
+    "@dataclass(kw_only=True)\n"
+    "class Base(Device):\n"
+    '    socket = Attach(kind="supply")\n'
+    "@dataclass(kw_only=True)\n"
+    "class SupplyBlock(Supply):\n"
+    "    parts_on_host = True\n"
+    '    plug = Attach(kind="supply", plug=True)'
+)
+
+
+@pytest.mark.parametrize(
+    ("declared", "output"),
+    [
+        # A bare name means the default part, the Source out.
+        ('PS = Supply("PS")', 'PS("R1:A2")'),
+        # The block's parts and pins are named on the host that it fits, so its + is PS:+.
+        ('BLK = SupplyBlock("BLK")\nPS = Base("PS", fitted=[BLK])', 'PS.out("R1:A2")'),
+    ],
+    ids=["default part", "block part"],
+)
+def test_a_supply_name_with_a_colon_on_any_source_part_is_a_finding(
+    tmp_path: Path, declared: str, output: str
+) -> None:
+    devices = (
+        f'{declared}\nR1 = ControlRelay("R1").unused("contact")\nDC, OV = {output}, PS.neg("0v")'
+    )
+    sheet = "with power(L1, ret=N): load(PS.input)\nwith power(DC, ret=OV): load(R1)"
+    text = panel(devices, sheet, SUPPLY_TYPE)
+    built = build(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ("R1:A2", "'R1:A2' has a colon")
+    assert found.where is not None
+    assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
+    assert found.hint == f"write the name without a colon, such as {output.replace(':', '')}"
+    # The output's point is not named after the coil's pin R1:A2, which is on the 0 V point.
+    assert {p.name for p in built.points if "PS:+" in p.pins} == {"<R1:A2>"}
+    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R1:A2>"}
 
 
 @pytest.mark.parametrize(

@@ -153,10 +153,10 @@ class Rail:
         *role* is "rail", "earth", "line" or "neutral", and picks the fixed
         hint when the name is wrong. A name that is not a non-empty str, or
         that has a colon, is a `rail-name` finding, and the rail gets a
-        stand-in name in angle brackets (`_stand_in()`). Two rails that the
+        stand-in name in angle brackets, such as `<X:1>`. Two rails that the
         file names alike are a `duplicate-tag` finding, also when the name
-        has a colon. *lines* are the names that the file writes for the
-        lines of the neutral's own supply.
+        has a colon, and they share the stand-in. *lines* are the names that
+        the file writes for the lines of the neutral's own supply.
         """
         project = current()
         self.earth = earth
@@ -175,7 +175,7 @@ class Rail:
         # rails that the file names alike are still declared twice.
         self._written = given if isinstance(given, str) and given.strip() else None
         if self._written is None:
-            self.name = _stand_in(shown(given), project.rails)
+            self.name = f"<{shown(given)}>"
             whom = {"line": "each line", "neutral": "the neutral"}.get(role, "the rail")
             hint = f"give {whom} a name in quotes, such as {examples[role]}"
             token = "neutral=" if role == "neutral" else '""' if given == "" else shown(given)
@@ -187,7 +187,7 @@ class Rail:
         if ":" in written:
             # A pin's text, such as R1:A1, has a colon. A rail named so could share a
             # point's id or a wire's id with a pin.
-            self.name = _stand_in(written, project.rails)
+            self.name = f"<{written}>"
             label = f"{shown(written)} has a colon"
             hint = f"write the name without a colon, such as {examples[role]}"
             project.report("rail-name", site(at, label, f'"{written}"'), hint=hint)
@@ -266,20 +266,6 @@ class Rail:
     def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
-
-
-def _stand_in(text: str, rails: Sequence[Rail]) -> str:
-    """Return the stand-in name `<text>`, or `<text (2)>` when a rail of *rails* has that name.
-
-    Each stand-in is a name that no other rail has, so that two rails with
-    wrong names stay two points with two ids.
-    """
-    taken = {rail.name for rail in rails}
-    name, n = f"<{text}>", 1
-    while name in taken:
-        n += 1
-        name = f"<{text} ({n})>"
-    return name
 
 
 SUPPLY_HINT = (
