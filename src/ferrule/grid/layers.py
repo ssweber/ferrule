@@ -33,7 +33,8 @@ The layers:
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
 stubs of a grid print. It reads the style only for the symbol set. A part
-prints a text only in a slot that its symbol in that set has.
+prints no tag, description, rating or screw when its symbol in that set
+has no slot for it.
 """
 
 from __future__ import annotations
@@ -166,8 +167,10 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
 def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) -> list[Entry]:
     """Return what a part, a terminal or a core prints, in the slots that its symbol has.
 
-    Each text goes in one slot, and a text whose slot the symbol lacks
-    does not print. A symbol with a slot for a screw, such as a terminal,
+    Each text goes in one slot. A tag, a description, a rating or a screw
+    whose slot the symbol leaves out does not print (`_OPTIONAL`). A text
+    of any other slot that the symbol lacks raises `LookupError` when the
+    page places it. A symbol with a slot for a screw, such as a terminal,
     prints its strip and its screw. A full bank prints its text alone
     where the strip goes, "TB:P", as the wire list writes it (decisions
     #197). A symbol with a slot in the middle of each line, such as a
@@ -217,12 +220,23 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     return _held(sym, found)
 
 
+_OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "description", "screw"})
+"""The slots that a symbol may leave out by design.
+
+Without them it prints no tag, no description and no rating, or no
+screw. A symbol that lacks a slot of another name, such as the name of a
+pin, does not match its glyph. Placing that text raises `LookupError`.
+"""
+
+
 def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:
-    """Return each entry of *found* whose slot *sym* has."""
+    """Return *found* without each entry whose slot *sym* leaves out by design (`_OPTIONAL`)."""
     return [
         entry
         for entry in found
-        if not isinstance(entry.at, AtSlot) or any(entry.at.names(slot) for slot in sym.slots)
+        if not isinstance(entry.at, AtSlot)
+        or entry.at.name not in _OPTIONAL
+        or any(entry.at.names(slot) for slot in sym.slots)
     ]
 
 
