@@ -2,15 +2,11 @@
 
 Both commands record the drawing file, run the full build and draw every
 page of the package in the `us` preset (`ferrule.grid.page`). Drawing the
-pages adds their findings, such as a text with no room of its own. Both
-read the shop's parts file, which `--parts` names. Without it, they read
-the nearest `parts/parts.csv` in the drawing file's folder or above it, up
-to the folder that holds `.git`. They report each part number that has no
-row there, or one info when they find no parts file. A parts file that
-can't be read is a warning. Neither command writes a page. `check`
-writes nothing. `build` writes five lists: the wire list, the terminal
-list, the field connection list, the I/O list and the BOM. When the build finds no error, `build`
-also adds new wire numbers to `ferrule.lock`. When the build finds an
+pages adds their findings, such as a text with no room of its own.
+Neither command writes a page. `check` writes nothing. `build` writes
+five lists: the wire list, the terminal list, the field connection list,
+the I/O list and the BOM. When the build finds no error, `build` also
+adds new wire numbers to `ferrule.lock`. When the build finds an
 error, `build` leaves the lock alone, and each list starts with a line
 that says it is not clean and counts the errors (#174). An error that
 drawing a page finds, such as `row-not-drawn`, does not change the lock
@@ -34,7 +30,7 @@ import os
 import sys
 from pathlib import Path
 
-from ferrule.bom import Catalog, bom_csv, bom_findings, find_parts, read_parts
+from ferrule.bom import bom_csv
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.fieldlist import field_list_csv
@@ -73,11 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project)
     pages = package(built)
-    catalog = read_parts(args.parts if args.parts is not None else find_parts(file))
-    findings = [*built.findings, *pages.findings, *bom_findings(built, catalog)]
+    findings = [*built.findings, *pages.findings]
     _print_findings(findings, args.form)
     if args.command == "build":
-        _write_outputs(built, pages, catalog, file, args.out, quiet=args.form == "json")
+        _write_outputs(built, pages, file, args.out, quiet=args.form == "json")
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
     return 1 if errors or (args.strict and warnings) else 0
@@ -102,15 +97,6 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("file", type=Path, help="the drawing file, such as tumbler.py")
         command.add_argument(
             "--strict", action="store_true", help="exit with 1 on warnings as well as errors"
-        )
-        command.add_argument(
-            "--parts",
-            type=Path,
-            default=None,
-            help=(
-                "the shop's parts file (default: the nearest parts/parts.csv in the drawing "
-                "file's folder or above it, up to the folder that holds .git)"
-            ),
         )
         form = command.add_mutually_exclusive_group()
         form.add_argument(
@@ -157,13 +143,7 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 
 
 def _write_outputs(
-    built: BuiltProject,
-    pages: Package,
-    catalog: Catalog,
-    file: Path,
-    out: Path | None,
-    *,
-    quiet: bool,
+    built: BuiltProject, pages: Package, file: Path, out: Path | None, *, quiet: bool
 ) -> None:
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
@@ -188,7 +168,7 @@ def _write_outputs(
         "terminals": terminal_list_csv(built),
         "field": field_list_csv(built),
         "io": io_list_csv(built),
-        "bom": bom_csv(built, catalog),
+        "bom": bom_csv(built),
     }
     for name, text in lists.items():
         target = folder / f"{file.stem}.{name}.csv"

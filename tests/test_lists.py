@@ -22,7 +22,7 @@ from test_resolve import reverse, shuffle
 from test_strips import build_any
 
 import ferrule
-from ferrule.bom import bom, read_parts
+from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.fieldlist import COLUMNS as FIELD_COLUMNS
 from ferrule.fieldlist import field_list, field_list_csv
@@ -87,7 +87,7 @@ def test_tumbler_terminal_list_holds_the_wires_of_the_strip_tables(tumbler: Buil
 
 def test_the_terminal_list_shows_a_bar_wherever_the_bom_orders_one(tumbler: BuiltProject) -> None:
     barred = {row[0] + ":" + row[2] for row in terminal_list(tumbler) if row[5]}
-    ordered = {row[5] for row in bom(tumbler, read_parts(None)) if row[1] == "Jumper bars"}
+    ordered = {row[5] for row in bom(tumbler) if row[1] == "Jumper bars"}
     # The BOM orders the bars of TB5:N, and the terminal list names them on TB5-2 and TB5-3.
     assert ordered == {"TB5:N"}
     assert barred == {"TB5:2", "TB5:3"}

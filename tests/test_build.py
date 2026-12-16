@@ -498,8 +498,6 @@ def numbers(built: BuiltProject) -> dict[str, str | None]:
 def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
-    # The search for a parts file stops at the folder that holds .git.
-    (tmp_path / ".git").mkdir()
     assert main(["build", str(path)]) == 0
     lock = tmp_path / "ferrule.lock"
     files = [lock, *(tmp_path / f"tumbler.{name}.csv" for name in LISTS)]
@@ -512,7 +510,7 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert first[2].startswith(b"Strip,Location,Terminal,Wire,Far end,Jumper\n")
     assert first[3].startswith(b"Location,End,Wire,Cable,Far end,Far location,Device,Description\n")
     assert first[4].startswith(b"Module,Channel,Terminal,Wire,Device,Description\n")
-    # No parts file is in tmp_path, so the BOM has no maker and no description.
+    # The BOM leaves the maker and the description blank.
     assert first[5].startswith(
         b"Part,Type,Maker,Description,Quantity,Tags,From the part number\n"
         b"C0-04THM,Click,,,1,AI2,logic_draw 25 mA\n"
@@ -527,12 +525,10 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
 ) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler((69, ".pin(Return, DC_0V)", "")), encoding="utf-8")
-    # The search for a parts file stops at the folder that holds .git.
-    (tmp_path / ".git").mkdir()
     assert main(["build", str(path)]) == 1
     # The lock is not created.
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-        [".git", "tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
+        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
     )
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
@@ -604,8 +600,6 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3) + "    with power(DC_24V): ...\n", encoding="utf-8")
-    # The search for a parts file stops at the folder that holds .git.
-    (tmp_path / ".git").mkdir()
     assert main(["build", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
@@ -619,15 +613,10 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
-    # The search for a parts file stops at the folder that holds .git.
-    (tmp_path / ".git").mkdir()
     assert main(["check", str(path)]) == 0
-    assert sorted(p.name for p in tmp_path.iterdir()) == [".git", "tumbler.py"]
+    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
     out = capsys.readouterr().out
-    # No parts file is in tmp_path, so one info says so for Tumbler's five part numbers.
-    assert out.count("[no-parts-file] info") == 1
-    assert "no parts file describes this part or the 4 other part numbers" in out
-    assert out.splitlines()[-1] == "0 errors, 0 warnings, 2 info."
+    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
 
 def test_check_and_build_print_the_findings_of_the_pages(
@@ -689,8 +678,6 @@ def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
 def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "panel.py"
     path.write_text(on_rail(), encoding="utf-8")
-    # The search for a parts file stops at the folder that holds .git.
-    (tmp_path / ".git").mkdir()
     assert main(["check", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 1 warning."
     assert main(["check", "--strict", str(path)]) == 1
@@ -1889,9 +1876,7 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     wires = [(w.number, w.start, w.end, w.point) for w in built.wires]
     assert ("PE", "PE", "PWS1:-", built.point("PE").id) in wires
     assert ("DC_0V", "PWS1:-", "DC_0V", built.point("DC_0V").id) in wires
-    # Info never fails a run, even with --strict. The search for a parts file stops at the
-    # folder that holds .git, so no parts file above tmp_path adds a warning.
-    (tmp_path / ".git").mkdir()
+    # Info never fails a run, even with --strict.
     assert main(["check", "--strict", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
