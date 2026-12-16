@@ -355,8 +355,6 @@ def test_a_rail_keeps_its_location_when_the_file_is_reordered(tmp_path: Path) ->
     path.write_text(RAILS, encoding="utf-8")
     first = ferrule.build(ferrule.record(path))
     project = reverse(ferrule.record(path))
-    project.rails.reverse()
-    project.devices.reverse()
     again = ferrule.build(project)
     assert again.findings == []
     assert {r.name: r.location for r in again.rails} == {"L9": None, "PE": "Panel"}
@@ -606,7 +604,6 @@ def test_the_lists_do_not_change_when_a_drawing_is_reordered(tmp_path: Path) -> 
     path.write_text(SPLICE, encoding="utf-8")
     first = ferrule.build(ferrule.record(path))
     project = reverse(ferrule.record(path))
-    project.cables.reverse()
     again = ferrule.build(project)
     assert field_list(again) == field_list(first)
     assert io_list(again) == io_list(first)
@@ -620,8 +617,6 @@ def test_the_lists_do_not_change_when_the_file_is_reordered() -> None:
     for seed in (None, 3):
         project = ferrule.record(TUMBLER)
         project = reverse(project) if seed is None else shuffle(project, seed)
-        project.devices.reverse()
-        project.strips.reverse()
         assert lists(ferrule.build(project, lock=NO_LOCK)) == first
 
 

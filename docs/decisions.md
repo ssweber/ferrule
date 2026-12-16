@@ -73,7 +73,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - The build follows a locked chain, or chains by the rows and warns `lock-chain` (#177). [engine]
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 - `ferrule build` writes nothing when a mistake stops the run before the build (T1). [engine]
-- The BOM's Maker and Description columns are empty. A later job fills them from the class of each part (#203). [engine]
+- The BOM's Maker and Description columns stay empty. A part is to be a subclass of its device type, and the BOM is to read them from that class (#203). [engine]
 - The BOM has a line with an empty part for each strip, the bars of each bank and each cable (#204). [engine]
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
 - The terminal list names a terminal's jumper bars in a Jumper column, such as "to TB4:3", on its first row (#204, #205). The bars cover the whole bank, spares too, as the BOM orders them (#198). The Wire column holds only wire numbers. [engine]

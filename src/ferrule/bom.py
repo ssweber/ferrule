@@ -1,8 +1,7 @@
 """The bill of materials: one line for each part number, with its devices and tags.
 
-The Maker and Description columns are empty. A later job fills them from
-the class of each part, which the user declares in a module of their own
-as a subclass of its device type.
+The Maker and Description columns are empty. The drawing names a part
+only by its number.
 """
 
 from __future__ import annotations

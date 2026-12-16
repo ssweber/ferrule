@@ -117,7 +117,6 @@ def test_the_bom_does_not_change_when_the_file_is_reordered(tmp_path: Path) -> N
     path.write_text(RELAYS, encoding="utf-8")
     first = ferrule.build(ferrule.record(path))
     project = reverse(ferrule.record(path))
-    project.devices.reverse()
     again = ferrule.build(project)
     assert bom(again) == bom(first)
 
