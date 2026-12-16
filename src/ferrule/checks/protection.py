@@ -227,12 +227,10 @@ def _thin(model: Model, key: PinId, gauge: str, least: tuple[str, str, Source]) 
 
 def _stale(model: Model, key: PinId) -> Finding:
     """Return the `lock-stale` warning for a gauge entry whose pin is on no point."""
-    right = None
     if key in model.printed:
-        what = f"nothing is wired to {key}"
+        what, fix = f"nothing is wired to {key}", "correct the pin"
     else:
-        what, right = lock_miss(model.project, key)
-    fix = "correct the pin" if right is None else f'rename the key to "{right}"'
+        what, fix = lock_miss(model.project, key)
     return finding(
         "lock-stale",
         site(model.lock.gauge_where(key), f"{what}, so the gauge sets no wire", str(key)),

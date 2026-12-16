@@ -254,3 +254,13 @@ def pin_key(text: str) -> PinId | None:
     """
     tag, colon, pin = text.rpartition(":")
     return PinId(tag, pin) if colon else None
+
+
+def keyable(pin: PinId) -> bool:
+    """Say whether a lock entry can be keyed by *pin*.
+
+    The lock writes the pin as its text, and `pin_key` reads the text back.
+    A pin name with a colon, such as A:1 on R1, is written as R1:A:1. That
+    text reads back as the pin 1 of R1:A, so no entry can be keyed by it.
+    """
+    return pin_key(str(pin)) == pin

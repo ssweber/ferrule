@@ -670,6 +670,8 @@ class Strip(Places):
         )
         listed = list(items) if isinstance(items, list | tuple) else [items]
         parts: dict[str, Terminal] = {}
+        # A marking that repeats has one warning for its colon.
+        colons: set[str] = set()
         number = 1
         for i, item in enumerate(listed):
             if isinstance(item, Comb):
@@ -710,6 +712,10 @@ class Strip(Places):
                 )
             if not marks and isinstance(item, Terminals):
                 continue
+            for mark in marks:
+                if isinstance(mark, str) and mark not in colons:
+                    colons.add(mark)
+                    self._colon_mark(project, mark)
             counted = type(item.wires) is int and item.wires > 0
             if not counted:
                 wrong(
@@ -756,6 +762,21 @@ class Strip(Places):
         banks = {bank.name for bank in self._banks}
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
         return parts
+
+    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
+        """Add a `name-colon` warning when the marking *mark* of a terminal has a colon."""
+        fixed = mark.replace(":", "")
+        first, _, last = mark.rpartition(":")
+        printed = f"{self.tag}:{mark}"
+        project.report_colon(
+            mark,
+            self.where,
+            json.dumps(mark, ensure_ascii=False),
+            json.dumps(fixed, ensure_ascii=False),
+            label=f"the lock and the wire list print this terminal as {printed}",
+            hint=f'mark the terminal without a colon, such as "{fixed}". {printed} reads like '
+            f"the pin {last} of {self.tag}:{first}",
+        )
 
     def _check_banks(self, named: set[str], wrong: Callable[[str, str], None], clash: str) -> None:
         """Report each marking of a bank that something else on the strip uses too.

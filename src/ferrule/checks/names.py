@@ -181,8 +181,7 @@ def lock_stale(model: Model) -> list[Finding]:
     for key, node in model.lock_nodes.items():
         if node is not None:
             continue
-        what, right = lock_miss(model.project, key)
-        fix = "correct the pin" if right is None else f'rename the key to "{right}"'
+        what, fix = lock_miss(model.project, key)
         number = model.lock.numbers[key]
         found.append(
             finding(

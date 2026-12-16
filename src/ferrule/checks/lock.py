@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.ids import keyable
 from ferrule.lock import Entry, Key, add_entries, lock_entry
 from ferrule.resolve import Model
 
@@ -19,7 +20,9 @@ def lock_layout(model: Model) -> list[Finding]:
         "chains": {
             model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
             for c in model.chains
-            if not c.locked and model.pin_id(c.hub) not in model.lock.chains
+            if not c.locked
+            and model.pin_id(c.hub) not in model.lock.chains
+            and all(keyable(model.pin_id(n)) for n in (c.hub, *c.path))
         },
     }
     if not lock.ok or path is None or not path.exists():

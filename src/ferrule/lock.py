@@ -45,7 +45,7 @@ from typing import Any
 from ferrule.built import BuiltProject
 from ferrule.data import listed_size
 from ferrule.findings import Finding, Level, Where, finding, site
-from ferrule.ids import PinId, pin_key
+from ferrule.ids import PinId, keyable, pin_key
 
 LOCK_NAME = "ferrule.lock"
 
@@ -297,8 +297,16 @@ def _numbers(built: BuiltProject) -> dict[PinId, str]:
 
 
 def _chains(built: BuiltProject) -> dict[PinId, tuple[PinId, ...]]:
-    """Return the chains that *built* made and its lock did not have, keyed by each full screw."""
-    return {c.screw: c.path for c in built.chains if c.origin == "derived"}
+    """Return the chains that *built* made and its lock did not have, keyed by each full screw.
+
+    A chain that names a pin whose name has a colon is left out, because the
+    lock can't key an entry by that pin (`ids.keyable`).
+    """
+    return {
+        c.screw: c.path
+        for c in built.chains
+        if c.origin == "derived" and all(map(keyable, (c.screw, *c.path)))
+    }
 
 
 def new_numbers(built: BuiltProject) -> dict[str, str]:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from grid_shapes import ORDERS
-from test_build import TUMBLER
+from test_build import TUMBLER, caret_text, found
 from test_fitting import (
     AUX,
     BRIDGED,
@@ -185,3 +185,87 @@ def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
     [stale] = [f for f in built.findings if f.code == "lock-stale"]
     assert stale.message.startswith("the wire list writes B1's pin 14 as PB1:14, so ")
     assert stale.hint == hint
+
+
+# The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A. The point of
+# LS1:2 and R1:A:1 is keyed by LS1:2, and the point of R1:1:4 and R2:A:1 has no pin to key it by.
+COLON_PINS = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    "\n"
+    "\n"
+    "class Card(Device):\n"
+    '    coil = Load("A:1", Return("A2"), default=True)\n'
+    '    contact = Contact(no=("1:3", "1:4"))\n'
+    "\n"
+    "\n"
+    'P, N = Rail("P"), Rail("N")\n'
+    'with Location("Main"):\n'
+    '    R1 = Card("R1").pin(Return, N)\n'
+    '    R2 = Card("R2").pin(Return, N).unused("contact")\n'
+    '    LS1 = LimitSwitch("LS1")\n'
+    'with Sheet("S"):\n'
+    "    with power(P):\n"
+    "        with wire(LS1): load(R1)\n"
+    "        with wire(R1.contact): load(R2)\n"
+)
+
+
+def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_path: Path) -> None:
+    # Two devices of the type share one warning for each pin name.
+    built = build(tmp_path / "panel.py", COLON_PINS)
+    assert all(f.code == "name-colon" and f.level == "warning" for f in built.findings)
+    assert [(f.where.line, caret_text(f)) for f in built.findings] == [
+        (6, '"A:1"'),
+        (7, '"1:3"'),
+        (7, '"1:4"'),
+    ]
+    coil = built.findings[0]
+    assert coil.frames[0].label == "the lock and the wire list print this pin as R1:A:1"
+    assert coil.hint == (
+        'name the pin without a colon, such as "A1". The lock reads R1:A:1 as the pin 1 of '
+        "R1:A. So the lock holds no number and no chain for this pin"
+    )
+
+
+def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    first = build(path, COLON_PINS)
+    assert ferrule.write_lock(first)
+    lock = (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    assert lock.endswith('[numbers]\n"LS1:2" = "1"\n')
+    # The build reads the lock back as it wrote it. The point that has no key gets the same
+    # number again, and the build adds nothing to the lock.
+    second = build(path, COLON_PINS)
+    assert choices(second) == choices(first)
+    assert [(p.name, p.origin) for p in second.points if p.name in ("1", "2")] == [
+        ("1", "lock"),
+        ("2", "derived"),
+    ]
+    assert not ferrule.write_lock(second)
+
+
+@pytest.mark.parametrize(
+    ("table", "value", "label", "hint"),
+    [
+        ("numbers", "7", "7 stays unused", " to free 7"),
+        ("gauges", "16 AWG", "the gauge sets no wire", ""),
+    ],
+)
+def test_a_key_on_a_pin_name_with_a_colon_is_stale(
+    tmp_path: Path, table: str, value: str, label: str, hint: str
+) -> None:
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text(f'[{table}]\n"R2:A:1" = "{value}"\n', encoding="utf-8")
+    built = build(tmp_path / "panel.py", COLON_PINS)
+    stale = found(built.findings, "lock-stale", lock, 2)
+    assert stale.frames[0].label == (
+        f"the lock reads this key as the pin 1 of R2:A, because R2's pin A:1 has a colon, so "
+        f"{label}"
+    )
+    assert stale.hint == (
+        'name the pin A:1 of Card without a colon, such as "A1", and key the entry by "R2:A1", '
+        f'or delete the entry "R2:A:1"{hint}'
+    )
+    assert "7" not in {p.name for p in built.points}
+    assert {p.gauge for p in built.points} == {None}

@@ -192,6 +192,22 @@ def test_a_message_prints_the_marking(tmp_path: Path) -> None:
     assert "TB:GND would connect them" in finding.problem
 
 
+@pytest.mark.parametrize(
+    "items",
+    ['Terminals(["A:1", 2])', 'Bank("P", ["A:1", "A:1"])'],
+    ids=["a separate terminal", "a bank that repeats the marking"],
+)
+def test_a_marking_with_a_colon_is_one_warning(tmp_path: Path, items: str) -> None:
+    # The wire list and the lock print the terminal as TB:A:1, like the pin 1 of TB:A.
+    _, built = build_any(tmp_path, one(items))
+    (warned,) = [f for f in built.findings if f.code == "name-colon"]
+    assert (warned.level, warned.where.line, caret_text(warned)) == ("warning", 8, '"A:1"')
+    assert warned.frames[0].label == "the lock and the wire list print this terminal as TB:A:1"
+    assert warned.hint == (
+        'mark the terminal without a colon, such as "A1". TB:A:1 reads like the pin 1 of TB:A'
+    )
+
+
 TWO_PICKS = panel(
     f"{LISTED}\n{LS1}\n{LS2}\n{R1N}\n{R2N}",
     "with power(P):\n    with wire(LS1, TB): load(R1)\n    with wire(TB[30], LS2, TB): load(R2)",

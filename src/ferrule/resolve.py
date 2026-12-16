@@ -98,7 +98,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
-from ferrule.ids import NodeId, PinId, TerminalId
+from ferrule.ids import NodeId, PinId, TerminalId, keyable
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.places import Ends, wire_places
@@ -532,21 +532,36 @@ def printed_pins(col: Collected) -> dict[PinId, int]:
     return pins
 
 
-def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str | None]:
-    """Return why the drawing has no pin *key* of a lock entry, and the key that names the pin if one does.
+def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
+    """Return why the drawing has no pin *key* of a lock entry, and how to fix the entry.
 
-    The reason reads "LS9 has no pin 2", for example. For the key "B1:14" of
-    a block that shows its pins under PB1's tag, the second value is
-    "PB1:14". Otherwise it is None.
+    The reason reads "LS9 has no pin 2", for example, and the fix is
+    "correct the pin". For the key "B1:14" of a block that shows its pins
+    under PB1's tag, the fix is to rename the key to "PB1:14". For the key
+    "R1:A:1", where R1 has a pin A:1, the lock reads the key as the pin 1 of
+    R1:A. The fix is then to name the pin without a colon.
     """
     tag, name = key.tag, key.pin
     rec = next((d for d in project.devices if d.tag == tag), None)
     if rec is None:
-        return f"no device {tag} is declared", None
+        for at in (i for i, c in enumerate(tag) if c == ":"):
+            own = next((d for d in project.devices if d.tag == tag[:at]), None)
+            pin = f"{tag[at + 1 :]}:{name}"
+            if own is not None and pin in own.pins:
+                fixed = pin.replace(":", "")
+                return (
+                    f"the lock reads this key as the pin {name} of {tag}, because {own.tag}'s pin "
+                    f"{pin} has a colon",
+                    f'name the pin {pin} of {own.type} without a colon, such as "{fixed}", and '
+                    f'key the entry by "{own.tag}:{fixed}"',
+                )
+        return f"no device {tag} is declared", "correct the pin"
     if name in rec.pins:
         printed = rec.pin_text(name)
-        return f"the wire list writes {tag}'s pin {name} as {printed}", printed
-    return f"{tag} has no pin {name}", None
+        return f"the wire list writes {tag}'s pin {name} as {printed}", (
+            f'rename the key to "{printed}"'
+        )
+    return f"{tag} has no pin {name}", "correct the pin"
 
 
 def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
@@ -2158,13 +2173,18 @@ def _anchor(model: Model, point: ModelPoint) -> PinId | None:
     """Return the pin that keys the point's number in the lock.
 
     It is the pin end of the point's first wire. A wire between two terminals
-    has no pin end, so the first wire that has one counts.
+    has no pin end, so the first wire that has one counts. A pin whose name
+    has a colon is skipped, because the lock can't key an entry by it
+    (`ids.keyable`). When no pin is left, the point has no anchor, and the
+    lock holds no number for it.
     """
     for wire in model.wires if point.wired else []:
         for node in (wire.connection.a, wire.connection.b):
             on_point = model.point_of.get(node) == point.index
             if on_point and model.collected.nodes[node].kind == "pin":
-                return model.pin_id(node)
+                pin = model.pin_id(node)
+                if keyable(pin):
+                    return pin
     return None
 
 

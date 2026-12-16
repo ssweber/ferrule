@@ -69,22 +69,26 @@ def is_supply(rec: DeviceRec) -> bool:
     return any(part.role == "Transform" for part in rec.parts.values())
 
 
-def colon_finding(name: str, at: Where, token: str, example: str) -> Finding | None:
+def colon_finding(
+    name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+) -> Finding | None:
     """Return a `name-colon` warning when *name* has a colon, or None when it has none.
 
-    *name* is the name of a rail or of a supply's output, or a tag. The wire
-    list, the lock and the pages print a pin as its tag, a colon and its
-    name, such as R1:A1. So a name with a colon reads like a pin there. The
-    build keeps the name as the file writes it (decisions #208). The caret
-    underlines *token* at *at*. *example* is the same call with a name that
-    has no colon.
+    *name* is the name of a rail or of a supply's output, a tag, a pin name
+    or a terminal's marking. The wire list, the lock and the pages print a
+    pin as its tag, a colon and its name, such as R1:A1. So a name with a
+    colon reads like a pin there. The build keeps the name as the file
+    writes it (decisions #208). The caret underlines *token* at *at*.
+    *example* is the same call with a name that has no colon. A pin name and
+    a marking pass their own *label* and *hint*.
     """
     if ":" not in name:
         return None
     return finding(
         "name-colon",
-        site(at, f"a colon makes {shown(name)} read like a pin", token),
-        hint=f"write the name without a colon, such as {example}. "
+        site(at, label or f"a colon makes {shown(name)} read like a pin", token),
+        hint=hint
+        or f"write the name without a colon, such as {example}. "
         "The wire list and the pages print a pin as tag:pin, such as R1:A1",
         level="warning",
     )
@@ -563,6 +567,8 @@ class RecordedProject:
         self._seq = 0
         self._sources: dict[str, str] = {}
         self._with_items: dict[str, Any] = {}
+        # Each pin name with a colon that has its warning, by the place that declares it.
+        self._colon_pins: set[tuple[Where, str]] = set()
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""
@@ -582,9 +588,11 @@ class RecordedProject:
         """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
-    def report_colon(self, name: str, at: Where, token: str, example: str) -> None:
+    def report_colon(
+        self, name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+    ) -> None:
         """Add a `name-colon` warning when *name* has a colon (`colon_finding()`)."""
-        found = colon_finding(name, at, token, example)
+        found = colon_finding(name, at, token, example, label=label, hint=hint)
         if found is not None:
             self.findings.append(found)
 
