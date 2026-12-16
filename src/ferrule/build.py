@@ -218,6 +218,7 @@ def built_project(model: Model) -> BuiltProject:
             r.neutral,
             r.to_neutral,
             r.supply_names,
+            r.location.name if r.location is not None else None,
         )
         for r in project.rails
     ]

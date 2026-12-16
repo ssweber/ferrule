@@ -19,8 +19,8 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     strip in the order of the strip's list. The wires on one terminal come
     in the order of their far ends. A row holds the strip's tag, its
     location, the terminal's marking, the wire's number, the wire's other
-    end, and the jumper bars on the terminal, such as "to TB4:3". Each row
-    of a terminal names its bars.
+    end, and the jumper bars on the terminal, such as "to TB4:3". The first
+    row of a terminal names its bars, and its other rows leave them out.
 
     A terminal with no wire has one row, with "spare" for its far end.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
@@ -62,7 +62,8 @@ def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
             key=lambda t: (name_order(t[0]), t[1]),
         )
         rows += [
-            (strip.tag, strip.location, terminal, number, far, jumper) for far, number in landed
+            (strip.tag, strip.location, terminal, number, far, "" if i else jumper)
+            for i, (far, number) in enumerate(landed)
         ]
         if not landed:
             rows.append((strip.tag, strip.location, terminal, "", "spare", jumper))

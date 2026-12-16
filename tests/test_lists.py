@@ -88,14 +88,14 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads('Bank("A", 4)', 5))[1]
     assert built.findings == []
-    # The Wire column holds only wire numbers. Each row of a terminal names its bars.
+    # The Wire column holds only wire numbers. The first row of a terminal names its bars.
     assert [row[2:] for row in terminal_list(built)] == [
         ("1", "P", "P", "to TB:2"),
-        ("1", "P", "R1:A1", "to TB:2"),
+        ("1", "P", "R1:A1", ""),
         ("2", "P", "R2:A1", "to TB:1, TB:3"),
-        ("2", "P", "R3:A1", "to TB:1, TB:3"),
+        ("2", "P", "R3:A1", ""),
         ("3", "P", "R4:A1", "to TB:2"),
-        ("3", "P", "R5:A1", "to TB:2"),
+        ("3", "P", "R5:A1", ""),
         ("4", "", "spare", ""),
     ]
 
@@ -106,9 +106,9 @@ def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: P
     rows = [row[2:] for row in terminal_list(built)]
     assert rows[-4:] == [
         ("A", "P", "R4:A1", "to TB:2"),
-        ("A", "P", "R5:A1", "to TB:2"),
-        ("A", "P", "R6:A1", "to TB:2"),
-        ("A", "P", "R7:A1", "to TB:2"),
+        ("A", "P", "R5:A1", ""),
+        ("A", "P", "R6:A1", ""),
+        ("A", "P", "R7:A1", ""),
     ]
 
 
@@ -276,6 +276,68 @@ def test_a_supply_name_is_where_its_supply_is_with_no_stated_voltage(tmp_path: P
     ]
 
 
+# PE is mounted in the panel. The line L9 is declared outside every Location block.
+RAILS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+PANEL, FIELD = Location("Panel"), Location("Field")
+L9 = Rail("L9")
+with PANEL:
+    PE = Rail("PE", earth=True)
+    PS1 = PowerSupply("PS1", volts_out="24vdc").pin(Earth, PE).pin("L1", L9).unused("L2", "L3")
+    P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
+with FIELD:
+    HMI1 = HMI("HMI1").pin(Earth, PE).unused("ETH")
+with Sheet("S"):
+    with power(P, ret=N): load(HMI1)
+"""
+
+
+def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: Path) -> None:
+    built = build_text(tmp_path, RAILS, "rails.py")[1]
+    assert built.findings == []
+    assert {r.name: r.location for r in built.rails} == {"L9": None, "PE": "Panel"}
+    assert field_list(built) == [
+        ("Field", "HMI1:1", "24vdc", "", "24vdc", "Panel", "PS1", ""),
+        ("Field", "HMI1:2", "0vdc", "", "0vdc", "Panel", "PS1", ""),
+        # HMI1's earth runs back to the panel's PE. PS1's earth stays in the panel.
+        ("Field", "HMI1:3", "PE", "", "PE", "Panel", "", ""),
+        ("Panel", "0vdc", "0vdc", "", "HMI1:2", "Field", "HMI1", ""),
+        ("Panel", "24vdc", "24vdc", "", "HMI1:1", "Field", "HMI1", ""),
+        ("Panel", "PE", "PE", "", "HMI1:3", "Field", "HMI1", ""),
+        # L9 has no location, so its wire has one row, with no far location.
+        ("Panel", "PS1:L1", "L9", "", "L9", "", "", ""),
+    ]
+
+
+def test_the_lines_and_the_neutral_of_a_supply_are_mounted_in_its_block(tmp_path: Path) -> None:
+    text = RAILS.replace(
+        'L9 = Rail("L9")',
+        'L9 = Rail("L9")\nwith FIELD:\n    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")',
+    )
+    built = build_text(tmp_path, text, "supply.py")[1]
+    assert "outside-location" not in {f.code for f in built.findings}
+    assert {r.name: r.location for r in built.rails} == {
+        "L9": None,
+        "PE": "Panel",
+        "UL": "Field",
+        "UN": "Field",
+    }
+
+
+def test_a_rail_keeps_its_location_when_the_file_is_reordered(tmp_path: Path) -> None:
+    path = tmp_path / "rails.py"
+    path.write_text(RAILS, encoding="utf-8")
+    first = ferrule.build(ferrule.record(path))
+    project = reverse(ferrule.record(path))
+    project.rails.reverse()
+    project.devices.reverse()
+    again = ferrule.build(project)
+    assert again.findings == []
+    assert {r.name: r.location for r in again.rails} == {"L9": None, "PE": "Panel"}
+    assert field_list(again) == field_list(first)
+
+
 def test_each_tumbler_connection_is_listed_under_both_of_its_locations(
     tumbler: BuiltProject,
 ) -> None:
@@ -286,23 +348,20 @@ def test_each_tumbler_connection_is_listed_under_both_of_its_locations(
     assert len(there) == len(rows)
 
 
-def test_tumbler_field_list_holds_each_wire_to_a_rail_under_its_located_end(
+def test_tumbler_field_list_holds_a_wire_to_a_rail_only_where_it_leaves_the_main_panel(
     tumbler: BuiltProject,
 ) -> None:
-    # The list never guesses where a rail is, so a wire to PE or to a line has one row,
-    # with no far location, even when it stays in the panel.
-    assert {(r[0], r[1], r[2], r[4]) for r in field_list(tumbler) if not r[5]} == {
-        ("HMIPanel", "HMI1:3", "PE", "PE"),
-        ("MainPanel", "PLC1:GRD", "PE", "PE"),
-        ("MainPanel", "PWS1:PE", "PE", "PE"),
-        ("Tumbler", "MTR1:E", "PE", "PE"),
-        ("Tumbler", "MTR2:E", "PE", "PE"),
-        *(("MainPanel", f"{tag}:1L1", "L1", "L1") for tag in ("CB1", "C1", "C2")),
-        *(("MainPanel", f"{tag}:3L2", "L2", "L2") for tag in ("CB1", "C1")),
-        *(("MainPanel", f"{tag}:5L3", "L3", "L3") for tag in ("CB1", "C1")),
-        # Sheet 2: C2's row swaps L2 and L3.
-        ("MainPanel", "C2:3L2", "L3", "L3"),
-        ("MainPanel", "C2:5L3", "L2", "L2"),
+    # PE and L1 to L3 are mounted in the main panel, so a wire to them from a pin there, such
+    # as PWS1:PE or CB1:1L1, stays in the panel. The earth leads of the motors and of HMI1 leave it.
+    rows = field_list(tumbler)
+    assert [r for r in rows if not r[5]] == []
+    assert {(r[0], r[1], r[4], r[5]) for r in rows if r[2] in ("PE", "L1", "L2", "L3")} == {
+        ("HMIPanel", "HMI1:3", "PE", "MainPanel"),
+        ("Tumbler", "MTR1:E", "PE", "MainPanel"),
+        ("Tumbler", "MTR2:E", "PE", "MainPanel"),
+        ("MainPanel", "PE", "HMI1:3", "HMIPanel"),
+        ("MainPanel", "PE", "MTR1:E", "Tumbler"),
+        ("MainPanel", "PE", "MTR2:E", "Tumbler"),
     }
 
 
@@ -320,6 +379,8 @@ def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
         ("L7", "OL2:2T1", "MTR2:U"),
         ("L8", "OL2:4T2", "MTR2:V"),
         ("L9", "OL2:6T3", "MTR2:W"),
+        ("PE", "PE", "MTR1:E"),
+        ("PE", "PE", "MTR2:E"),
         # Sheet 4: the inputs, FU1 at the machine, and LS4's three leads.
         ("24vdc", "24vdc", "FU1:1L1"),
         ("1", "PLC1:X1", "LS1:2"),
@@ -344,11 +405,11 @@ def test_tumbler_field_list_holds_each_wire_from_the_main_panel_to_the_machine(
 
 
 def test_tumbler_field_list_of_the_hmi_panel(tumbler: BuiltProject) -> None:
-    # Sheet 7. 0vdc and 24vdc are PWS1's outputs. PE has no location.
+    # Sheet 7. 0vdc and 24vdc are PWS1's outputs. PE is mounted in the main panel.
     assert [r for r in field_list(tumbler) if r[0] == "HMIPanel"] == [
         ("HMIPanel", "AS1:A2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
         ("HMIPanel", "HMI1:2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
-        ("HMIPanel", "HMI1:3", "PE", "", "PE", "", "", ""),
+        ("HMIPanel", "HMI1:3", "PE", "", "PE", "MainPanel", "", ""),
         ("HMIPanel", "TB5:1", "24vdc", "", "24vdc", "MainPanel", "PWS1", ""),
         ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R5-8", ""),
     ]
@@ -370,17 +431,12 @@ def test_pump_field_list(pump: BuiltProject) -> None:
         ("Panel", "OL1:2T1", "4", "", "MTR1:U", "Field", "MTR1", "Pump"),
         ("Panel", "OL1:4T2", "5", "", "MTR1:V", "Field", "MTR1", "Pump"),
         ("Panel", "OL1:6T3", "6", "", "MTR1:W", "Field", "MTR1", "Pump"),
+        # PE is mounted in the panel, so only the motor's earth lead leaves it.
+        ("Panel", "PE", "PE", "", "MTR1:E", "Field", "MTR1", "Pump"),
         ("Panel", "PLC1:X1", "10", "", "LS1:2", "Field", "LS1", "Door closed"),
         ("Panel", "PLC1:X2", "11", "", "LS2:2", "Field", "LS2", "Tank has water"),
     ]
-    assert len([r for r in field_list(pump) if r[5]]) == 2 * len(rows)
-    # The motor's earth lead, and the wires to PE and the incoming lines in the panel.
-    assert [r[1] for r in field_list(pump) if not r[5]] == [
-        "MTR1:E",
-        *(f"{tag}:{pin}" for tag in ("CB1", "CB2") for pin in ("1L1", "3L2", "5L3")),
-        "PLC1:GRD",
-        "PS1:PE",
-    ]
+    assert len(field_list(pump)) == 2 * len(rows)
     assert field_list_csv(pump).splitlines()[0] == ",".join(FIELD_COLUMNS)
 
 

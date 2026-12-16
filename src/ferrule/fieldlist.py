@@ -33,11 +33,12 @@ def field_list(built: BuiltProject) -> list[Row]:
 
     A connection between two locations has two rows, one under the
     location of each end, so that the list of one location holds every
-    connection that leaves it. A connection to a rail with no location,
-    such as PE, an incoming line or a neutral, has one row, under the
-    location of its other end, with the Far location empty. The list does
-    not guess where a rail is, so it lists every such connection, even
-    one that stays in its location.
+    connection that leaves it. A rail that a `Location` block declares is
+    in that location, as a device is. A connection to a rail with no
+    location, such as an incoming line declared outside every block, has
+    one row, under the location of its other end, with the Far location
+    empty. The list does not guess where such a rail is, so it lists every
+    connection to it, even one that stays in its location.
 
     A row holds the location, the end there, the wire's number, the cores
     of the run from the near end on, the other end and its location. It

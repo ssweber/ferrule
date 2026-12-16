@@ -65,6 +65,8 @@ class Ends:
             on = sorted((pin for pin in point.pins if pin in sources), key=name_order)
             for name in (*point.rails, *([point.name] if point.name else [])):
                 self._sources[name] = on
+        # The location of each rail that a Location block declares.
+        self._mounted = {r.name: r.location for r in built.rails if r.location is not None}
 
     def end(self, text: str) -> End:
         """Return what the end *text* is."""
@@ -85,13 +87,15 @@ class Ends:
         """Return the name of the location of the end *text*, or None when it has none.
 
         A pin is where its device is, and a terminal where its strip is. A
-        name is where the device is whose Source pin it stands for, such as
-        PWS1 for 24vdc, whose pin PWS1:+ is on the point. When its Source
-        pins are on devices in two locations, the name has no location. A
-        name with no Source pin, such as PE, an incoming line or a neutral,
-        has none either, because the build never guesses where a rail is.
-        A core has no location, because it runs from one end of its cable
-        to the other.
+        rail that a `Location` block declares is in that location, where its
+        bar is mounted. Any other name is where the device is whose Source
+        pin it stands for, such as PWS1 for 24vdc, whose pin PWS1:+ is on
+        the point. When its Source pins are on devices in two locations, the
+        name has no location. A rail that is declared outside every block
+        and has no Source pin, such as an incoming line or a neutral, has
+        none either, because the lists never guess where a rail is. A core
+        has no location, because it runs from one end of its cable to the
+        other.
         """
         end = self.end(text)
         match end.kind:
@@ -104,7 +108,7 @@ class Ends:
             case "core":
                 return None
             case "name":
-                return self._supplied(text)
+                return self._mounted.get(text) or self._supplied(text)
 
     def _supplied(self, name: str) -> str | None:
         found = {self.devices[pin.partition(":")[0]].location for pin in self.sources(name)}
