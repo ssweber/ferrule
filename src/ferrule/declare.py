@@ -77,9 +77,9 @@ class Project:
 class Location:
     """Where devices are mounted: a panel, an enclosure, the machine.
 
-    `with MAIN:` frames declarations. Every device and strip declared inside
-    the block is mounted there. The block can be opened again as often as you
-    like.
+    `with MAIN:` frames declarations. Every device, strip and rail declared
+    inside the block is mounted there. The block can be opened again as
+    often as you like.
     """
 
     def __init__(self, name: str) -> None:
@@ -110,12 +110,16 @@ class Location:
 
 
 class Rail:
-    """A named point with no location: an incoming line, a neutral or protective earth.
+    """A named point: an incoming line, a neutral or protective earth.
 
     `Rail("PE", earth=True)` declares an earth rail: earth pins land on it,
     and supplies are bonded to it. `Rail("L1")` declares a rail with no
     voltage. `Rail.supply()` declares the lines of one supply and its
     neutral, with their voltage.
+
+    A rail declared inside a `Location` block is mounted there, where its
+    bar is, and `location` holds that block. A rail declared outside every
+    block has no location, and `location` is None. Neither is a finding.
 
     A line keeps the voltage between two lines of its supply as `voltage`,
     and the voltage from a line to the neutral as `to_neutral`. Only a long
@@ -162,6 +166,9 @@ class Rail:
         self.earth = earth
         self.neutral = role == "neutral"
         self.where = at
+        # A rail declared outside every block has no location, and the recorder reports nothing.
+        # That is no mistake, because an incoming line can come from outside every panel.
+        self.location: Location | None = project._locations[-1] if project._locations else None
         self.voltage: Voltage | None = None
         self.to_neutral: Voltage | None = None
         self.supply_names: tuple[str, ...] = ()

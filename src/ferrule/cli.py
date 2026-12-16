@@ -2,14 +2,16 @@
 
 Both commands record the drawing file, run the full build and draw every
 page of the package in the `us` preset (`ferrule.grid.page`). Drawing the
-pages adds their findings, such as a text with no room of its own. Neither
-command writes a page. `check` writes nothing. `build` then writes the wire
-list. When the build finds no error, `build` also adds new wire numbers to
-`ferrule.lock`. When the build finds an error, `build` leaves the lock
-alone, and the wire list starts with a line that says it is not clean and
-counts the errors (#174). An error that drawing a page finds, such as
-`row-not-drawn`, changes neither the lock nor the wire list, because
-neither reads the pages.
+pages adds their findings, such as a text with no room of its own.
+Neither command writes a page. `check` writes nothing. `build` writes
+five lists: the wire list, the terminal list, the field connection list,
+the I/O list and the BOM. When the build finds no error, `build` also
+adds new wire numbers to `ferrule.lock`. When the build finds an
+error, `build` leaves the lock alone, and each list starts with a line
+that says it is not clean and counts the errors (#174). An error that
+drawing a page finds, such as `row-not-drawn`, does not change the lock
+and does not mark the lists not clean. The wire list reads the pages only
+for the page that prints each wire's number.
 
 Each command prints every finding as a diagnostic with its source line and
 caret, then a count. `--concise` prints one line per finding instead,
@@ -28,12 +30,16 @@ import os
 import sys
 from pathlib import Path
 
+from ferrule.bom import bom_csv
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
+from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, RecordError, count
-from ferrule.grid.page import package
+from ferrule.grid.page import Package, package
+from ferrule.iolist import io_list_csv
 from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
 from ferrule.record import record
+from ferrule.terminallist import terminal_list_csv
 from ferrule.wirelist import wire_list_csv
 
 
@@ -62,10 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project)
-    findings = [*built.findings, *package(built).findings]
+    pages = package(built)
+    findings = [*built.findings, *pages.findings]
     _print_findings(findings, args.form)
     if args.command == "build":
-        _write_outputs(built, file, args.out, quiet=args.form == "json")
+        _write_outputs(built, pages, file, args.out, quiet=args.form == "json")
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
     return 1 if errors or (args.strict and warnings) else 0
@@ -81,9 +88,9 @@ def _parser() -> argparse.ArgumentParser:
         ("check", "Run the build and report the findings. Writes no file."),
         (
             "build",
-            "Run the build and write the wire list. If the build finds no error, also add "
-            "new wire numbers and terminals to ferrule.lock. With an error, the wire list "
-            "is marked not clean.",
+            "Run the build and write the wire, terminal, field connection and I/O lists and "
+            "the BOM. If the build finds no error, also add new wire numbers and terminals "
+            "to ferrule.lock. With an error, the lists are marked not clean.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -112,7 +119,7 @@ def _parser() -> argparse.ArgumentParser:
                 "--out",
                 type=Path,
                 default=None,
-                help="folder for the wire list (default: the drawing file's folder)",
+                help="folder for the lists (default: the drawing file's folder)",
             )
     return parser
 
@@ -135,7 +142,9 @@ def _print_findings(findings: list[Finding], form: str) -> None:
     print(", ".join(counts) + ".")
 
 
-def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: bool) -> None:
+def _write_outputs(
+    built: BuiltProject, pages: Package, file: Path, out: Path | None, *, quiet: bool
+) -> None:
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
     if built.errors:
@@ -154,12 +163,19 @@ def _write_outputs(built: BuiltProject, file: Path, out: Path | None, *, quiet: 
         print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{file.stem}.wires.csv"
-    text = wire_list_csv(built)
-    if not target.exists() or target.read_text(encoding="utf-8") != text:
-        target.write_text(text, encoding="utf-8", newline="\n")
-        marked = ", marked not clean" if built.not_clean_note else ""
-        print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
+    lists = {
+        "wires": wire_list_csv(built, pages),
+        "terminals": terminal_list_csv(built),
+        "field": field_list_csv(built),
+        "io": io_list_csv(built),
+        "bom": bom_csv(built),
+    }
+    for name, text in lists.items():
+        target = folder / f"{file.stem}.{name}.csv"
+        if not target.exists() or target.read_text(encoding="utf-8") != text:
+            target.write_text(text, encoding="utf-8", newline="\n")
+            marked = ", marked not clean" if built.not_clean_note else ""
+            print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
 
 
 def _shown(path: str) -> str:

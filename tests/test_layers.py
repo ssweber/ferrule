@@ -35,16 +35,19 @@ RECORDER = {
 }
 
 # Each layered module, and the ferrule modules it may import. "__init__" is the package root,
-# which loads build and checks, so no layered module may import it. The data files' reader
-# imports only quantities, for the types that it parses each row into (#124). Quantities
-# imports only recording modules, and they may not import data, so every layer can read
-# ratings. The boxes module reads a wire header of the built project as series-parallel
-# boxes. The board holds the lines of the figures of one page and imports nothing. The
-# figures module places the figure of each device drawn as a block (#158). It reads the built
-# project. It measures text with the fonts module, it takes the types of a box and of a text
-# role from the scene, its sizes from the style and the form of a reference from the xref
-# module. It puts the stubs and the jumpers of a page's figures on a board. The under module
-# reads the rating and the description that a part prints under its symbol. It imports
+# which loads build and checks, so no layered module may import it. The lists of the package
+# read the built project, and the ends module says what each end of a wire is. They write CSV
+# through the tables module, and sort names with `name_order` from the project module. The
+# wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
+# data files' reader imports only quantities, for the types that it parses each row into
+# (#124). Quantities imports only recording modules, and they may not import data, so every
+# layer can read ratings. The boxes module reads a wire header of the built project as
+# series-parallel boxes. The board holds the lines of the figures of one page and imports
+# nothing. The figures module places the figure of each device drawn as a block (#158). It
+# reads the built project. It measures text with the fonts module, it takes the types of a box
+# and of a text role from the scene, its sizes from the style and the form of a reference from
+# the xref module. It puts the stubs and the jumpers of a page's figures on a board. The under
+# module reads the rating and the description that a part prints under its symbol. It imports
 # quantities for the rating. The ladder sheet returns a page that the grid draws. The scene
 # imports nothing. The style reads only the scene's role names, and the SVG writer reads only
 # the scene and the style. The fonts module measures text from a data file, for the grid and
@@ -64,7 +67,13 @@ RECORDER = {
 # imports findings for the finding of a row that is taller or wider than a page. It asks its
 # caller whether a page fits, and the sheet module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
-    "wirelist": {"built", "findings"},
+    "tables": {"built"},
+    "ends": {"built", "project"},
+    "wirelist": {"built", "tables"},
+    "terminallist": {"built", "ends", "project", "tables"},
+    "fieldlist": {"built", "ends", "project", "tables"},
+    "iolist": {"built", "ends", "project", "tables"},
+    "bom": {"built", "project", "tables"},
     "data": {"quantities"},
     "scene": set(),
     "style": {"scene"},
