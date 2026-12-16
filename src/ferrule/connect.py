@@ -119,7 +119,9 @@ class Node:
     by device tag and then in the order of the device type's pins. The rails
     follow by name, then the terminals of the strips and the cores of the
     cables by tag. The order of the declarations changes none of these
-    places (decisions #201). A supply node comes after them all.
+    places (decisions #202). The collector makes a supply node, and the
+    terminal node of a bare strip that a row lands on, while it reads the
+    rows, so these come after all the others.
     """
 
     index: int
@@ -581,7 +583,7 @@ class _Collector:
         self.crossings: dict[int, list[tuple[int, int]]] = {}
         out = self.out
         # The nodes, and the connections that declarations make, follow these orders, which
-        # the order of the declarations does not change (decisions #201).
+        # the order of the declarations does not change (decisions #202).
         self.devices = sorted(project.devices, key=lambda rec: name_order(rec.tag))
         self.strips = sorted(
             project.strips, key=lambda strip: (name_order(strip._rec.tag), strip.location.name)

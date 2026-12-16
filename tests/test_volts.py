@@ -510,6 +510,42 @@ def test_a_rail_name_that_is_not_text_is_a_finding(
 
 
 @pytest.mark.parametrize(
+    ("rails", "row", "example"),
+    [
+        ('X = Rail("SV1:2")', "with power(X): load(SV1)", 'Rail("L1")'),
+        (
+            'X = Rail("SV1:2", earth=True)\nL1 = Rail("L1")',
+            "with power(L1): load(SV1)",
+            'Rail("PE", earth=True)',
+        ),
+        (
+            'L1, X = Rail.supply("L1", "SV1:2", volts="480vac")',
+            "with power(L1, ret=X): load(SV1)",
+            'Rail.supply("L1", "L2", volts="480vac")',
+        ),
+        (
+            'L1, X = Rail.supply("L1", neutral="SV1:2", volts="120vac")',
+            "with power(L1, ret=X): load(SV1)",
+            'neutral="N"',
+        ),
+    ],
+    ids=["rail", "earth", "line", "neutral"],
+)
+def test_a_rail_name_with_a_colon_is_a_finding(
+    tmp_path: Path, rails: str, row: str, example: str
+) -> None:
+    # SV1:2 is the text of a pin of SV1. A rail named so would share its point's id.
+    devices = 'SV1 = GasValve("SV1", va=12, volts="120vac")'
+    built = build(tmp_path, panel(devices, row, rails))
+    (found,) = [f for f in built.findings if f.code == "rail-name"]
+    assert (found.frames[0].token, found.frames[0].label) == ('"SV1:2"', "'SV1:2' has a colon")
+    assert found.hint == f"write the name without a colon, such as {example}"
+    assert "<SV1:2>" in {r.name for r in built.rails}
+    ids = [p.id for p in built.points]
+    assert len(set(ids)) == len(ids)
+
+
+@pytest.mark.parametrize(
     "rails",
     [
         'L1, N = Rail.supply("L1", neutral="L1", volts="120vac")',
@@ -686,7 +722,7 @@ def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     built = build(tmp_path, panel(devices, sheet))
     assert seen(built, "PRS1") == (dc(24), ("PWS1",), 0.015)
     # The voltage is measured from BN to BU, which no part of the prox holds.
-    assert load(built, "PRS1").points == {"BN": "PRS1:BN", "BK": "PRS1:BK", "BU": "PRS1:BU"}
+    assert load(built, "PRS1").points == {"BN": "PWS1:+", "BK": "PRS1:BK", "BU": "PWS1:-"}
     assert mismatches(built) == []
 
 

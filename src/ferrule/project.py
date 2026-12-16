@@ -43,7 +43,7 @@ def name_order(text: str) -> tuple[list[int | str], str]:
     """Return a sort key for a name, with the numbers in it in order: TB:9, TB:10.
 
     Messages sort names with it, so that they do not follow the declarations.
-    The build sorts devices, rails, strips and cables by it too (decisions #201).
+    The build sorts devices, rails, strips and cables by it too (decisions #202).
     """
     parts = re.split(r"(\d+)", text)
     # Two names can have equal parts, such as TB:1 and TB:01.

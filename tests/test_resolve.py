@@ -244,7 +244,8 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
         "ids": Counter((wire_id(w.id), w.kind, w.point, w.file, w.line) for w in built.wires),
         "bonds": sorted((b.point, b.earth) for b in built.bonds),
         "links": sorted((x.device, x.pins, x.fitted) for x in built.links),
-        "devices": sorted((d.tag, d.points) for d in built.devices),
+        # Two devices with one tag have dicts that Python cannot order, so the key is the text.
+        "devices": sorted(((d.tag, d.points) for d in built.devices), key=repr),
         "spares": sorted(built.spares),
         "findings": Counter((f.code, f.level, f.hint) for f in built.findings),
     }

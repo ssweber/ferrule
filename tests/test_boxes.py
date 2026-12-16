@@ -49,7 +49,7 @@ def test_a_part_has_the_built_point_of_each_port(tmp_path: Path) -> None:
     assert part.lines == 3
     points = {p.id for p in built.points}
     assert set(part.ins) | set(part.outs) <= points
-    assert part.ins == ("CB1:1L1", "CB1:3L2", "CB1:5L3")
+    assert part.ins == ("L1", "L2", "L3")
     assert part.outs == ("CB1:2T1", "CB1:4T2", "CB1:6T3")
 
 
