@@ -21,13 +21,17 @@ The steps:
 Steps 2 and 3 depend on each other. The figures of a page take width that
 its rows cannot use, and the pins that the rows of a page draw say which
 figures stand on it. The pages also say how wide the widest reference is,
-because it prints the longest page number. So `package()` first cuts
-with no room for figures and with the numbers of the sheets, and then
-repeats steps 2 and 3. It stops when no page has figures wider than the
-cut left room for and no page number is longer than the cut counted. The
-room for the figures of a page and the width of the widest reference only
-grow from one pass to the next, so the passes end. A page can then keep
-room for figures that an earlier pass put on it and a later pass did not.
+because it prints the longest page number. A reference to a pin on a
+figure lists every figure that draws the pin (decisions #206), and the
+figures say how many that is. So `package()` first cuts with no room for
+figures, with room for one figure in each reference, and with the numbers
+of the sheets. Then it repeats steps 2 and 3. It stops when no page has
+figures wider than the cut left room for, no page number is longer than
+the cut counted, and no pin is on more figures than the cut counted. The
+room for the figures of a page, the width of the widest reference and the
+pages of each pin's figures only grow from one pass to the next, so the
+passes end. A page can then keep room for figures that an earlier pass
+put on it and a later pass did not.
 
 Where things stand on a page:
 
@@ -138,9 +142,10 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
+    figured: dict[str, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
-        held = room(built, list(grids.values()), labels, style)
+        held = room(built, list(grids.values()), labels, style, figured)
         over = measure(built, upright, style, held, taken)
         cuts = {
             sheet.number: cut(grids[sheet.number], built, over)
@@ -155,11 +160,20 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
             if (wide := figures.width(found, style)) > taken.get(label, 0.0)
         }
         longer = _labels(cuts) - labels
-        if not wider and not _wider(labels | longer, labels, style):
+        # A reference names the figures of a pin. A box's own page draws a figure of each of
+        # its pins, so a reference needs more room only when a pin is on a second figure.
+        more = {
+            pin: both
+            for pin, pages in _figured(drawn).items()
+            if len(both := pages | figured.get(pin, frozenset())) > 1
+            and both != figured.get(pin)
+        }
+        if not wider and not more and not _wider(labels | longer, labels, style):
             settled = True
             break
         taken |= wider
         labels |= longer
+        figured |= more
     placed = [
         (number, place(grid, entries(grid, built, held, style)[0], upright, style))
         for number, found in cuts.items()
@@ -173,7 +187,8 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     findings += _borders(built, style)
     if not settled:
         # The last pass still changed these pages.
-        changed = {label.split(".")[0] for label in [*wider, *longer]}
+        named = [label for pages in more.values() for label in pages]
+        changed = {label.split(".")[0] for label in [*wider, *longer, *named]}
         findings.append(_unsettled(built, changed))
     return Package(pages, tuple(findings))
 
@@ -250,6 +265,16 @@ def _figures(
     return drawn
 
 
+def _figured(drawn: Mapping[str, tuple[FigurePlace, ...]]) -> dict[str, frozenset[str]]:
+    """Return the pages whose figures in *drawn* draw each pin, by the pin's id, such as "PLC1:X1"."""
+    found: dict[str, set[str]] = {}
+    for label, placed in drawn.items():
+        for figure in placed:
+            for terminal in figure.terminals:
+                found.setdefault(f"{figure.device}:{terminal.pin}", set()).add(label)
+    return {pin: frozenset(pages) for pin, pages in found.items()}
+
+
 def _refer(
     built: BuiltProject,
     placed: list[tuple[int, Placed]],
@@ -264,7 +289,9 @@ def _refer(
     parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
     ends: list[xref.End] = []
-    on_figure: dict[tuple[str, str], xref.Spot] = {}
+    rank = {put.grid.label: k for k, (_, put) in enumerate(placed)}
+    # The place of each pin on each figure that draws it, in the order of the pages.
+    on_figure: dict[tuple[str, str], list[xref.Spot]] = {}
     for _, put in placed:
         grid = put.grid
         label = grid.label
@@ -294,14 +321,24 @@ def _refer(
                 ends.append(found)
         for figure in drawn.get(label, ()):
             for terminal in figure.terminals:
-                on_figure[figure.device, terminal.pin] = figures.spot(label, terminal)
+                spot = figures.spot(label, terminal)
+                on_figure.setdefault((figure.device, terminal.pin), []).append(spot)
     # Each place that a reference names. The border numbers the lines of these places.
     seen: set[xref.Spot] = set()
 
-    def on(key: tuple[str, str] | None) -> str:
-        if key is None or key not in on_figure:
+    def on(keys: list[tuple[str, str]]) -> str:
+        """Return the reference to each figure that draws a pin of *keys*, at the first of them on it.
+
+        The figures are in the order of the pages (decisions #206).
+        """
+        first: dict[str, xref.Spot] = {}
+        for key in keys:
+            for spot in on_figure.get(key, ()):
+                first.setdefault(spot.sheet, spot)
+        if not first:
             return xref.NOT_DRAWN
-        return xref.cite(on_figure[key], style, seen)
+        spots = sorted(first.values(), key=lambda spot: rank[spot.sheet])
+        return " ".join(xref.cite(spot, style, seen) for spot in spots)
 
     def text(put: Placed, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]) -> Entry | None:
         """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
@@ -326,8 +363,7 @@ def _refer(
                     for port in grid.cells[cell].ports
                     if port.pin in ids
                 ]
-                first = next((key for key in pins if key in on_figure), None)
-                return Entry("references", at, on(first), mark="figure")
+                return Entry("references", at, on(pins), mark="figure")
             case "arrow":
                 where = xref.Spot(grid.label, *put.middle(glyph.track, glyph.column))
                 own = end(grid, cite.glyph, where)
@@ -339,7 +375,7 @@ def _refer(
                 key = ids.get(cite.pin or "")
                 if key is None or key not in on_figure:
                     return None
-                return Entry("references", at, on(key))
+                return Entry("references", at, on([key]))
 
     pages: list[tuple[int, Placed]] = []
     for number, put in placed:
@@ -375,7 +411,7 @@ def _refer(
         )
         note = figure.note
         if note is not None:
-            runs = [(run, on((figure.device, run.first))) for run in figure.rest]
+            runs = [(run, on([(figure.device, run.first)])) for run in figure.rest]
             note = replace(note, text=figures.note_text(runs))
         return replace(figure, terminals=terminals, note=note)
 

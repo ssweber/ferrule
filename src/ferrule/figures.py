@@ -8,23 +8,23 @@ The rows of the ladder stay as they are. A figure only refers to them, and
 they refer to it.
 
 A device splits at the `Group`s of its type. Each group is a piece, and the
-terminals in no group are one more piece. These rules say which page draws
-each piece:
+terminals in no group are one more piece. These rules say which pages draw
+each piece (decisions #206):
 
-- A sheet whose `show=` lists the group draws it. A sheet whose `show=`
-  lists the device draws every piece that no `show=` lists by its group.
-  On that sheet, the piece goes on the first page whose rows draw one of
-  its terminals, else on the sheet's first page.
-- Otherwise a group goes on the first page, in the order of the package,
-  whose rows draw one of its terminals.
-- A group that neither rule places, and the terminals in no group, go with
-  the device's first placed group. When the device has no placed group,
-  the terminals in no group are placed by the two rules above.
+- Each page whose rows draw one of its terminals draws it.
+- A sheet whose `show=` lists the group draws it too. A sheet whose
+  `show=` lists the device draws every piece that no `show=` lists by its
+  group. When no page of that sheet draws the piece by the first rule, the
+  sheet's first page draws it.
+- A piece that neither rule places goes on the first page, in the order
+  of the package, that draws another piece of the device.
 - A device with no placed piece has no figure.
 
-The pieces of one device on one page make one figure. The figures of a page
-stand in a column at the top of the right edge, right-aligned. A figure
-that would reach the title band starts another column to the left.
+The pieces of one device on one page make one figure. So a device can have
+a figure on several pages, and a piece can be on several of them. The
+figures of a page stand in a column at the top of the right edge,
+right-aligned. A figure that would reach the title band starts another
+column to the left.
 
 This module reads which pins the rows of each page draw. It reads no
 position of a row, so `ferrule.grid.page` can place the figures before the
@@ -203,11 +203,13 @@ def assign(
     *pages* holds the label and the sheet number of each page, in the order
     of the package. *drawn* holds the ids of the pins that the rows of each
     page draw, in the order of the rows. The devices of a page are in the
-    order that its rows first draw them, and then in the order of `show=`.
-    A figure's terminals are in the order of the module.
+    order that its rows first draw them, then in the order of `show=`, and
+    then in the order of `built.devices`. A figure's terminals are in the
+    order of the module.
     """
     ids = pin_ids(built)
     piece_of = pieces(built)
+    sheet_of = dict(pages)
     # The pieces that the rows of each page draw, in the order of the rows.
     used: dict[str, list[tuple[str, str]]] = {}
     for label, _ in pages:
@@ -218,13 +220,6 @@ def assign(
                 seen.setdefault((tag, piece_of[tag][pin]))
         used[label] = list(seen)
     first_page = {number: label for label, number in reversed(pages)}
-
-    def on_sheet(number: int, key: tuple[str, str]) -> str:
-        """Return the page of sheet *number* that draws piece *key*."""
-        for label, sheet in pages:
-            if sheet == number and key in used[label]:
-                return label
-        return first_page[number]
 
     # The sheet whose show= lists each group, and the sheet whose show= lists each device.
     shown_group: dict[tuple[str, str], int] = {}
@@ -244,36 +239,35 @@ def assign(
                 shown_group.setdefault((tag, group), sheet.number)
                 order.setdefault(sheet.number, []).append(tag)
 
-    def page_of(key: tuple[str, str]) -> str | None:
-        """Return the page that `show=` or the rows give piece *key*, or None when neither does."""
-        if key in shown_group:
-            return on_sheet(shown_group[key], key)
-        if key[0] in shown_device:
-            return on_sheet(shown_device[key[0]], key)
-        return next((label for label, _ in pages if key in used[label]), None)
-
     rank = {label: k for k, (label, _) in enumerate(pages)}
-    placed: dict[tuple[str, str], str] = {}
+    # The pages that draw each piece: each page whose rows draw one of its terminals, and the
+    # first page of the sheet whose show= lists it, when no page of that sheet draws it.
+    placed: dict[tuple[str, str], set[str]] = {}
+    for label, _ in pages:
+        for key in used[label]:
+            placed.setdefault(key, set()).add(label)
     for tag, owners in piece_of.items():
         names = list(dict.fromkeys(owners.values()))
-        found = {name: page_of((tag, name)) for name in names if name}
-        firsts = [page for page in found.values() if page is not None]
-        if firsts:
-            home: str | None = min(firsts, key=rank.__getitem__)
-        else:
-            home = page_of((tag, "")) if "" in names else None
-        if home is None:
-            continue
         for name in names:
-            placed[tag, name] = (found.get(name) if name else None) or home
+            key = (tag, name)
+            number = shown_group.get(key, shown_device.get(tag))
+            on = placed.setdefault(key, set())
+            if number is not None and not any(sheet_of[label] == number for label in on):
+                on.add(first_page[number])
+        # A piece that neither rule places goes with the device's first figure.
+        drawn_on = [label for name in names for label in placed[tag, name]]
+        if drawn_on:
+            home = min(drawn_on, key=rank.__getitem__)
+            for name in names:
+                placed[tag, name] = placed[tag, name] or {home}
 
     out: dict[str, dict[str, list[str]]] = {}
     for label, number in pages:
         tags = [tag for tag, _ in used[label]]
         tags += order.get(number, []) if first_page[number] == label else []
-        tags += [tag for (tag, _), page in placed.items() if page == label]
+        tags += [tag for (tag, _), on in placed.items() if label in on]
         for tag in dict.fromkeys(tags):
-            pins = [pin for pin, name in piece_of[tag].items() if placed.get((tag, name)) == label]
+            pins = [pin for pin, name in piece_of[tag].items() if label in placed[tag, name]]
             if pins:
                 out.setdefault(label, {})[tag] = pins
     return out
@@ -305,14 +299,21 @@ def place(
     top = inner + st.figure_top
     bottom = st.page_height - inner - st.title_height - st.row_clear
     edge = st.page_width - inner - st.figure_edge
+    assigned = assign(built, pages, drawn)
+    # How many figures draw each pin, by its id, such as "PLC1:X1".
+    count: dict[str, int] = {}
+    for figures in assigned.values():
+        for tag, pins in figures.items():
+            for pin in pins:
+                count[f"{tag}:{pin}"] = count.get(f"{tag}:{pin}", 0) + 1
     out: dict[str, tuple[FigurePlace, ...]] = {}
-    for label, figures in assign(built, pages, drawn).items():
+    for label, figures in assigned.items():
         here = set(drawn.get(label, ()))
         right, y = edge, top
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, here, named, wide, st)
+            figure = _figure(built, devices[tag], pins, here, named, count, wide, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -346,10 +347,11 @@ def spot(label: str, terminal: TerminalPlace) -> xref.Spot:
 
 
 def note_text(runs: Sequence[tuple[RestRun, str]]) -> str:
-    """Return the line that names the terminals that other figures draw, each run with its zone.
+    """Return the line that names the terminals that other figures draw, each run with its zones.
 
-    It reads "rest: C2..Y6 (4.1-B-12)". Each of *runs* comes with the
-    reference to its first terminal.
+    It reads "rest: C2..Y6 (4.1-B-12)", or "rest: C2..Y6 (4.1-B-12)
+    (6-A-13)" when two figures draw C2. Each of *runs* comes with the
+    references to its first terminal on each figure that draws it.
     """
     said = [
         f"{run.first} {zone}" if run.first == run.last else f"{run.first}..{run.last} {zone}"
@@ -373,10 +375,16 @@ def _figure(
     pins: Sequence[str],
     here: set[str],
     named: set[str],
+    count: Mapping[str, int],
     wide: float,
     style: Style,
 ) -> FigurePlace:
-    """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0)."""
+    """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0).
+
+    *count* holds how many figures draw each pin, by its id. The note that
+    names the other terminals leaves room for a reference to each figure
+    that draws the first terminal of each run.
+    """
     st = style
     points = {point.id: point for point in built.points}
     earths = {rail.name for rail in built.rails if rail.earth}
@@ -554,7 +562,9 @@ def _figure(
         low = max(ink.y + ink.h for ink in inks)
         note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
         room = fonts.text_width(note_text([(run, "") for run in rest]), "xref", st)
-        room += len(rest) * zone_w
+        room += sum(
+            xref.room(count.get(f"{device.tag}:{run.first}", 1), wide, st) for run in rest
+        )
         inks.append(replace(note, text="").box(st))
         inks.append(Box(0.0, note.y - _ascent("xref", st), room, st.types["xref"].size))
 
