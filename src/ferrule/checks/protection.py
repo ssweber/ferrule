@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import assert_never
 
 from ferrule.checks._common import amps_text, joined, load_level, rating_at, share_text
-from ferrule.data import awg_order, protection_max
+from ferrule.data import Source, awg_order, protection_max
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.protection import (
     Protection,
@@ -87,14 +87,21 @@ def wire_gauge(model: Model) -> list[Finding]:
     protection. Two entries that set different gauges on one point are a
     `two-gauges` error, and an entry whose pin is on no point is a
     `lock-stale` warning.
+
+    When the build can't read 240.4(D) from the data files, it checks no
+    gauge against its protection. When it can't read the thinnest control
+    wire, it reports no `thin-gauge`. The `data-file` error reports the
+    problem.
     """
     lock = model.lock
     on, stale = point_gauges(model)
     found: list[Finding] = [_stale(model, key) for key in stale]
-    guards = protections(model)
-    floor = awg_order(thinnest()[0])
+    guards = protections(model) if covered_sizes() else []
+    least = thinnest()
+    floor = None if least is None else awg_order(least[0])
     for point, entries in on.items():
-        found += [_thin(model, k, gauge) for k, gauge in entries if awg_order(gauge) > floor]
+        if least is not None and floor is not None:
+            found += [_thin(model, k, g, least) for k, g in entries if awg_order(g) > floor]
         key, size = entries[0]
         for other, other_size in entries[1:]:
             if other_size != size:
@@ -125,7 +132,8 @@ def wire_gauge(model: Model) -> list[Finding]:
                 (
                     (entry, gauge)
                     for entry, gauge in entries
-                    if protection_max(gauge) is None and awg_order(gauge) <= floor
+                    if protection_max(gauge) is None
+                    and (floor is None or awg_order(gauge) <= floor)
                 ),
                 None,
             )
@@ -189,19 +197,21 @@ def _unchecked(model: Model, guard: Protection, amps: float, key: str, gauge: st
     )
 
 
-def _thin(model: Model, key: str, gauge: str) -> Finding:
+def _thin(model: Model, key: str, gauge: str, least: tuple[str, str, Source]) -> Finding:
     """Return the warning for a locked gauge thinner than the thinnest control wire, at the entry.
 
-    The build can't tell an electronic I/O circuit, whose wire may be
-    thinner, so the hint offers to keep the gauge there.
+    *least* is the thinnest control wire, as `thinnest()` returns it. The
+    build can't tell an electronic I/O circuit, whose wire may be thinner,
+    so the hint offers to keep the gauge there.
     """
-    floor, section, source = thinnest()
-    smallest, io_section, _ = thinnest_electronic()
+    floor, section, source = least
     hint = (
         f'change the entry to "{key}" = "{floor} AWG" (NFPA 79 {source.edition} {section}, '
         "control wire in an enclosure)"
     )
-    if awg_order(gauge) <= awg_order(smallest):
+    electronic = thinnest_electronic()
+    if electronic is not None and awg_order(gauge) <= awg_order(electronic[0]):
+        smallest, io_section, _ = electronic
         hint += (
             f", or keep {gauge} AWG only on electronic I/O, which {io_section} allows "
             f"down to {smallest} AWG"

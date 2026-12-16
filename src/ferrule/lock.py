@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from ferrule.built import BuiltProject
-from ferrule.data import awg_sizes
+from ferrule.data import listed_size
 from ferrule.findings import Finding, Level, Where, finding, site
 from ferrule.ids import pin_key
 
@@ -238,10 +238,11 @@ def _screws(value: object) -> tuple[str, ...] | None:
 def _gauge(value: object) -> str | None:
     """Return the size that a gauge entry such as "16 AWG" gives, or None when it gives none.
 
-    The size must be one that an ampacity table in the data files lists.
+    The size must be one that an ampacity table in the data files lists
+    (`listed_size()`).
     """
     found = _AWG.fullmatch(value) if isinstance(value, str) else None
-    return found[1] if found and found[1] in awg_sizes() else None
+    return found[1] if found and listed_size(found[1]) else None
 
 
 def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, Any]:

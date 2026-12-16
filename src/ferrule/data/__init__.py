@@ -17,13 +17,24 @@ and plus are fractions from 0 to 1. Each kind is in one row only.
 
 In any table, an `awg` column holds a wire size as text, such as "18" or
 "1/0", and an `hp` column holds a horsepower as text, as a table prints it,
-such as "1/2" or "7-1/2". `nec.toml` and `nfpa79.toml` hold the standards
-tables that size a wire and its protection. `awg_sizes()`,
-`protection_max()` and `standard_ratings()` read them. `motor_current()`,
-`motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
+such as "1/2" or "7-1/2". A column named in `NUMBERS`, such as `amps`, holds
+a number. Each table that ferrule reads has the columns that `COLUMNS` lists
+for it. `nec.toml` and `nfpa79.toml` hold the standards tables that size a
+wire and its protection. `awg_sizes()`, `protection_max()` and
+`standard_ratings()` read them. `motor_current()`, `motor_columns()` and
+`overload_max()` read the motor tables of `nec.toml`.
 
 `problems(data)` lists what breaks these rules in one file. `tolerance(kind)`
 returns the minus and plus of one kind.
+
+A run never stops on a data file that breaks the rules. `data_problems()`
+lists each problem of each file that ferrule reads, and the build reports
+each table that has one as a `data-file` error (checks/data.py). The
+readers then treat a table with a problem as missing. They do the same
+with each table whose rows cite a source with a problem. When the whole
+file has a problem, such as text that is not TOML, they treat every table
+of the file as missing. A reader of a missing table returns what it
+returns for a row that the table lacks.
 """
 
 from __future__ import annotations
@@ -37,11 +48,68 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import Any
 
+FOLDER: Traversable = files(__name__)
+"""The folder that the data files are read from. A test points it at a copy."""
+
 SOURCE_FIELDS = ("publisher", "title", "page")
-TOLERANCE_COLUMNS = ("kind", "minus", "plus", "source")
+
+# The columns that ferrule reads from each table, by the table's name. Every
+# table also has a source column.
+COLUMNS = {
+    "ampacity": ("awg",),
+    "ampacity_mi_mtw": ("awg",),
+    "conductor_protection": ("awg", "metal", "amps"),
+    "extents": ("font", "ascent", "descent"),
+    "minimum_size": ("circuit", "run", "awg", "section"),
+    "motor_columns": ("phases", "volts", "from", "up_to"),
+    "motor_current": ("phases", "hp", "volts", "amps"),
+    "overload_max": ("motor", "percent"),
+    "standard_ratings": ("amps", "fuse_only"),
+    "stems": ("font", "stem", "em"),
+    "tolerances": ("kind", "minus", "plus"),
+    "widths": ("char", "regular", "bold"),
+}
+
+# The tables that ferrule reads, by the name of their file. A file or a table
+# that is not here is still read, and checked against the rules.
+TABLES = {
+    "helvetica": ("widths", "extents"),
+    "nec": (
+        "ampacity",
+        "ampacity_mi_mtw",
+        "conductor_protection",
+        "standard_ratings",
+        "motor_current",
+        "motor_columns",
+        "overload_max",
+    ),
+    "nfpa79": ("ampacity", "minimum_size"),
+    "stems": ("stems",),
+    "tolerances": ("tolerances",),
+}
+
+# The columns that hold a number in any table.
+NUMBERS = (
+    "amps",
+    "percent",
+    "from",
+    "up_to",
+    "volts",
+    "phases",
+    "regular",
+    "bold",
+    "ascent",
+    "descent",
+    "stem",
+    "em",
+)
+
+# The tables that list wire sizes, as (file, table).
+AMPACITY = (("nec", "ampacity"), ("nec", "ampacity_mi_mtw"), ("nfpa79", "ampacity"))
 
 
 @dataclass(frozen=True)
@@ -66,15 +134,39 @@ class Source:
         return f"{self.publisher}, {title}, {self.page}"
 
 
+@dataclass(frozen=True)
+class Problem:
+    """One thing in a data file that breaks the rules, and where it is.
+
+    `path` is the file's path. `table` is the name of the table that the
+    problem is in, such as "conductor_protection", or "sources.KEY" for a
+    source. It is "" for a problem of the whole file. `line` is the line of
+    the table's header, or of the mistake in text that is not TOML. It is 0
+    when the file has no such line.
+    """
+
+    path: str
+    table: str
+    line: int
+    text: str
+
+
 def problems(data: Mapping[str, Any]) -> list[str]:
     """Return what breaks the rules of a data file in *data*, its parsed TOML, one message each."""
+    return [text for _, text in _found(data)]
+
+
+def _found(data: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Return each problem of *data*, after the name of the table that it is in, as `Problem.table` gives it."""
     sources = data.get("sources")
     if not isinstance(sources, dict) or not sources:
-        return ["the file lists no [sources]"]
-    found = [text for key, source in sources.items() for text in _source(key, source)]
+        return [("", "the file lists no [sources]")]
+    found = [
+        (f"sources.{key}", text) for key, source in sources.items() for text in _source(key, source)
+    ]
     for name, table in data.items():
         if name != "sources":
-            found += _table(name, table, sources)
+            found += [(name, text) for text in _table(name, table, sources)]
     return found
 
 
@@ -111,7 +203,7 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
         return [f"table {name}: write rows as a list of rows"]
     if not all(isinstance(row, list) for row in rows):
         return [f"table {name}: write each row as a list of values, in brackets"]
-    needed = TOLERANCE_COLUMNS if name == "tolerances" else ("source",)
+    needed = (*COLUMNS.get(name, ()), "source")
     missing = [column for column in needed if column not in columns]
     if missing:
         return [f"table {name} has no {', '.join(missing)} column"]
@@ -130,6 +222,14 @@ def _table(name: str, table: Any, sources: dict[str, Any]) -> list[str]:
                 found.append(f'row {n} of {name}: write awg as text, such as "18" or "1/0"')
             if "hp" in values and hp_value(values["hp"]) is None:
                 found.append(f'row {n} of {name}: write hp as text, such as "1/2" or "7-1/2"')
+            found += [
+                f"row {n} of {name}: write {column} as a number, such as 10"
+                for column in NUMBERS
+                if column in values
+                and (
+                    not isinstance(values[column], int | float) or isinstance(values[column], bool)
+                )
+            ]
     return found
 
 
@@ -152,66 +252,160 @@ def _tolerance(n: int, values: dict[str, Any], seen: set[tuple[str, str]]) -> li
 
 def data_files() -> list[str]:
     """Return the name of each data file in this folder, such as "nec"."""
-    names = (item.name for item in files(__name__).iterdir())
+    names = (item.name for item in FOLDER.iterdir())
     return sorted(name.removesuffix(".toml") for name in names if name.endswith(".toml"))
 
 
-@cache
-def _parsed(file: str) -> dict[str, Any]:
-    data = tomllib.loads(files(__name__).joinpath(f"{file}.toml").read_text(encoding="utf-8"))
-    wrong = problems(data)
-    if wrong:
-        raise ValueError(f"{file}.toml: " + "; ".join(wrong))
-    return data
+def _read_files() -> list[str]:
+    """Return the name of each data file that is in the folder or that ferrule reads."""
+    return sorted({*data_files(), *TABLES})
 
 
-@cache
-def rows(file: str, table: str) -> tuple[MappingProxyType[str, Any], ...]:
-    """Return the rows of *table* in data file *file*, such as "nec".
+Row = MappingProxyType[str, Any]
 
-    Each row maps its columns to its values. Its "source" is a Source. Raise
-    ValueError when the file breaks the rules of a data file.
+
+@dataclass(frozen=True)
+class _Read:
+    """A data file as the readers see it: its path, its text, the rows of each table, and its problems.
+
+    `tables` holds only the tables that the readers may use. `text` is "" when
+    the file can't be read.
     """
-    data = _parsed(file)
-    sources = {
-        key: Source(
-            publisher=s["publisher"],
-            title=s["title"],
-            page=s["page"],
-            retrieved=s["retrieved"].isoformat(),
-            url=s.get("url"),
-            edition=s.get("edition"),
-        )
-        for key, s in data["sources"].items()
-    }
-    columns = data[table]["columns"]
-    found = []
-    for row in data[table]["rows"]:
-        values = dict(zip(columns, row, strict=True))
-        values["source"] = sources[values["source"]]
-        found.append(MappingProxyType(values))
+
+    path: str
+    text: str
+    tables: dict[str, tuple[Row, ...]]
+    problems: tuple[Problem, ...]
+
+
+@cache
+def _read(file: str) -> _Read:
+    """Read data file *file*, such as "nec", and keep each table that has no problem."""
+    path = FOLDER.joinpath(f"{file}.toml")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return _Read(str(path), "", {}, (Problem(str(path), "", 0, "the file is missing"),))
+    except (OSError, UnicodeDecodeError) as error:
+        wrong = Problem(str(path), "", 0, f"the file can't be read: {error}")
+        return _Read(str(path), "", {}, (wrong,))
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        at = re.search(r"at line (\d+)", str(error))
+        line = int(at[1]) if at else 0
+        wrong = Problem(str(path), "", line, f"the file is not TOML: {error}")
+        return _Read(str(path), text, {}, (wrong,))
+    found = _found(data)
+    wrong = {table for table, _ in found}
+    tables: dict[str, tuple[Row, ...]] = {}
+    if "" not in wrong:
+        sources = {
+            key: Source(
+                publisher=s["publisher"],
+                title=s["title"],
+                page=s["page"],
+                retrieved=s["retrieved"].isoformat(),
+                url=s.get("url"),
+                edition=s.get("edition"),
+            )
+            for key, s in data["sources"].items()
+            if f"sources.{key}" not in wrong
+        }
+        for name, table in data.items():
+            if name == "sources" or name in wrong:
+                continue
+            read = [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]
+            if all(values["source"] in sources for values in read):
+                tables[name] = tuple(
+                    MappingProxyType(values | {"source": sources[values["source"]]})
+                    for values in read
+                )
+    listed = [Problem(str(path), table, _line(text, table), what) for table, what in found]
+    if "" not in wrong:
+        listed += [
+            Problem(str(path), table, 0, f"the file has no table {table}")
+            for table in TABLES.get(file, ())
+            if table not in data
+        ]
+    return _Read(str(path), text, tables, tuple(listed))
+
+
+def _line(text: str, table: str) -> int:
+    """Return the line that starts *table* in *text*, such as "[ampacity]", or 0 when none does."""
+    if not table:
+        return 0
+    name = re.escape(table)
+    for pattern in (rf"^[ \t]*\[[ \t]*{name}[ \t]*\]", rf"^[ \t]*{name}[ \t]*="):
+        match = re.search(pattern, text, re.MULTILINE)
+        if match:
+            return text.count("\n", 0, match.start()) + 1
+    return 0
+
+
+@cache
+def data_problems() -> tuple[Problem, ...]:
+    """Return each problem of each data file that ferrule reads, file by file.
+
+    A kind that the tolerances tables of two files list is a problem of the
+    second file, and `tolerance()` returns None for it.
+    """
+    found = [problem for file in _read_files() for problem in _read(file).problems]
+    first: dict[str, str] = {}
+    for file in _read_files():
+        read = _read(file)
+        for row in read.tables.get("tolerances", ()):
+            kind = row["kind"]
+            if first.setdefault(kind, file) != file:
+                line = _line(read.text, "tolerances")
+                text = f"tolerance {kind} is in {first[kind]}.toml too. Keep one."
+                found.append(Problem(read.path, "tolerances", line, text))
     return tuple(found)
 
 
+def rows(file: str, table: str) -> tuple[Row, ...]:
+    """Return the rows of *table* in data file *file*, such as "nec".
+
+    Each row maps its columns to its values. Its "source" is a Source.
+    Return no rows when the file has no such table, or when the table has a
+    problem (`data_problems()`).
+    """
+    return _read(file).tables.get(table, ())
+
+
+def unread(file: str, table: str) -> str | None:
+    """Return why the readers treat *table* of data file *file* as missing, or None when they read it.
+
+    The reason is a clause, such as "the build can't read the table
+    motor_current of nec.toml". The build reports the problem itself as a
+    `data-file` error.
+    """
+    if table in _read(file).tables:
+        return None
+    return f"the build can't read the table {table} of {file}.toml"
+
+
 @cache
-def tolerance(kind: str) -> tuple[float, float]:
+def tolerance(kind: str) -> tuple[float, float] | None:
     """Return the minus and plus of *kind*, such as "motor", from the tolerances tables.
 
-    Raise KeyError when no file lists *kind*. Raise ValueError when a data
-    file breaks the rules, or when two files list *kind*.
+    Return None when a data file has a problem and no single row lists
+    *kind*. The kind may then be in a table that the readers treat as
+    missing, or in two files. Raise KeyError when no data file has a
+    problem and no row lists *kind*. The caller then names a kind that no
+    file has.
     """
     found = [
         (row["minus"], row["plus"])
-        for file in data_files()
-        if "tolerances" in _parsed(file)
+        for file in _read_files()
         for row in rows(file, "tolerances")
         if row["kind"] == kind
     ]
-    if not found:
+    if len(found) == 1:
+        return found[0]
+    if not found and not data_problems():
         raise KeyError(f"no data file lists the tolerance {kind}")
-    if len(found) > 1:
-        raise ValueError(f"tolerance {kind} is in more than one data file")
-    return found[0]
+    return None
 
 
 def _is_awg(size: object) -> bool:
@@ -236,14 +430,20 @@ def awg_order(size: str) -> int:
 @cache
 def awg_sizes() -> tuple[str, ...]:
     """Return each wire size that an ampacity table lists, from the thinnest wire to the thickest."""
-    found = {
-        row["awg"]
-        for file in data_files()
-        for table in ("ampacity", "ampacity_mi_mtw")
-        if table in _parsed(file)
-        for row in rows(file, table)
-    }
+    found = {row["awg"] for file, table in AMPACITY for row in rows(file, table)}
     return tuple(sorted(found, key=awg_order, reverse=True))
+
+
+def listed_size(size: str) -> bool:
+    """Say whether *size*, such as "16", is a wire size that an ampacity table lists.
+
+    When the readers treat an ampacity table as missing, any size that a
+    data file may write counts, such as "18" or "1/0". So a problem in a
+    data file never makes a size in the lock an error.
+    """
+    if any(unread(file, table) for file, table in AMPACITY):
+        return _is_awg(size)
+    return size in awg_sizes()
 
 
 @cache
@@ -260,18 +460,17 @@ def protection_max(awg: str) -> tuple[float, Source] | None:
 
 
 @cache
-def minimum_size(circuit: str, run: str) -> tuple[str, str, Source]:
+def minimum_size(circuit: str, run: str) -> tuple[str, str, Source] | None:
     """Return the smallest wire size for a kind of circuit and run, from NFPA 79 §12.6.
 
     The result is the size in AWG, the section that sets it, and its source.
     *circuit* and *run* are a row of the table, such as "control" and
-    "enclosure". A pair that the table lacks raises KeyError, because the
-    caller names a row that the data file must have.
+    "enclosure". Return None when the table has no row for them.
     """
     for row in rows("nfpa79", "minimum_size"):
         if row["circuit"] == circuit and row["run"] == run:
-            return row["awg"], row["section"], row["source"]
-    raise KeyError(f"nfpa79.toml has no minimum_size row for {circuit} wire in {run}")
+            return row["awg"], str(row["section"]), row["source"]
+    return None
 
 
 def hp_value(text: object) -> Fraction | None:

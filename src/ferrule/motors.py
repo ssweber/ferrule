@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.capacity import Reach, reach
-from ferrule.data import Source, motor_columns, motor_current
+from ferrule.data import Source, motor_columns, motor_current, unread
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Amps, Unusable, Value, Voltage
@@ -211,8 +211,9 @@ def _full_load(
 ) -> tuple[float | Unusable | None, Source | None]:
     """Return the full-load current that the NEC tables give a motor, and its source.
 
-    The current is None when the motor states no size, and an `Unusable`
-    with the reason when the tables don't cover the motor.
+    The current is None when the motor states no size. It is an `Unusable`
+    with the reason when the tables don't cover the motor, or when the
+    build can't read them from `nec.toml`.
     """
     if size is None or not isinstance(size.quantity, HP):
         return None, None
@@ -229,6 +230,9 @@ def _full_load(
         return Unusable(
             "the build can't tell the voltage across the motor, so it can't tell its phases"
         ), None
+    missing = unread("nec", "motor_columns") or unread("nec", "motor_current")
+    if missing is not None:
+        return Unusable(missing), None
     table = TABLES[phases]
     found = column(phases, volts)
     if found is None:
