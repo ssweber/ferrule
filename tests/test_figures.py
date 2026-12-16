@@ -1,4 +1,4 @@
-"""The figure of each device drawn as a block (design §5, decisions #158).
+"""The figures of each device drawn as a block (design §5, decisions #158, #206).
 
 The tests read the figures that `ferrule.grid.page` places on each page of
 a package, and the shapes that `oracle.drawn_figures()` measures in the
@@ -24,7 +24,8 @@ from ferrule.device import Device
 from ferrule.figures import FigurePlace, TerminalPlace, board, spot
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.refs import PART_KINDS
+from ferrule.grid.refs import PART_KINDS, references, room
+from ferrule.grid.sheet import composed
 from ferrule.scene import Circle, Group, Text
 from ferrule.style import IEC, STYLE, Style
 from ferrule.xref import cite
@@ -654,6 +655,24 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     both = " ".join(cites_of(found, "K1", "V"))
     assert [text for _, text in box_references(found.page("2"), "K1")] == [both]
     assert [text for _, text in box_references(found.page("3"), "K1")] == [both]
+    # The cut made room for both references, so no text stands on another.
+    assert found.findings == ()
+
+
+def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path) -> None:
+    built = build_text(tmp_path, TWO_SHEETS, "panel.py")[1]
+    grids = [composed(built, sheet, ZONES) for sheet in built.sheets]
+
+    def stand_ins(figured: dict[str, frozenset[str]]) -> list[int]:
+        held = room(built, grids, ["1", "2", "3"], ZONES, figured)
+        return [
+            len(page_checks.cites(entry.text))
+            for entry, _ in references(grids[0], held, ZONES)
+            if entry.mark == "figure"
+        ]
+
+    assert stand_ins({}) == [1]
+    assert stand_ins({"K1:V": frozenset({"2", "3"}), "K1:A": frozenset({"2"})}) == [2]
 
 
 def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:

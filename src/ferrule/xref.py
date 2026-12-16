@@ -21,12 +21,13 @@ reference names the line instead. These are the references:
   rail's name on the next page, the zone of the arrow at the other side of
   the break (decisions #157).
 - Under a box of a device drawn as a block, one line with a small box and
-  the zone of the part's first pin on the device's figure (`XRef.figure`,
-  decisions #158). A part that prints one of the lines above prints no
-  such line.
+  the zone of the part's first pin on each figure of the device that
+  draws one of the part's pins, in the order of the pages (`XRef.figure`,
+  decisions #158, #206). A part that prints one of the lines above prints
+  no such line.
 - At each terminal of a figure, the zone of the first place where a row
   draws the pin. After the name of a rail on a supply output of a block,
-  the zone of the output's terminal on the figure.
+  the zone of the output's terminal on each figure that draws it.
 
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
@@ -84,8 +85,8 @@ class XRef:
     `contact` is "no" or "nc" for the small contact that a line under a
     coil starts with, and None for a line with no contact. `figure` is True
     for the line under a part of a device drawn as a block. The line starts
-    with a small box, and its zone is where the device's figure draws the
-    part's first pin (decisions #158).
+    with a small box, and its zones say where each figure of the device
+    draws the part's first pin (decisions #158, #206).
     """
 
     text: str

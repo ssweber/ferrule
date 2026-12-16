@@ -562,9 +562,7 @@ def _figure(
         low = max(ink.y + ink.h for ink in inks)
         note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
         room = fonts.text_width(note_text([(run, "") for run in rest]), "xref", st)
-        room += sum(
-            xref.room(count.get(f"{device.tag}:{run.first}", 1), wide, st) for run in rest
-        )
+        room += sum(xref.room(count.get(f"{device.tag}:{run.first}", 1), wide, st) for run in rest)
         inks.append(replace(note, text="").box(st))
         inks.append(Box(0.0, note.y - _ascent("xref", st), room, st.types["xref"].size))
 

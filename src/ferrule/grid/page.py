@@ -83,9 +83,9 @@ from ferrule.scene import Group, Item, Scene
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
-# makes room for a wider figure or a longer page number, so a few passes are enough. More
-# passes than this mean a defect in `package()` and no mistake in a drawing, and the
-# package reports `pages-not-settled`.
+# makes room for a wider figure, a longer page number or a reference that lists more figures,
+# so a few passes are enough. More passes than this mean a defect in `package()` and no
+# mistake in a drawing, and the package reports `pages-not-settled`.
 _PASSES = 12
 
 
@@ -136,7 +136,8 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends (decisions #190). The sheets are cut again while a figure needs
-    more room or a page number gets longer. When that does not settle,
+    more room, a page number gets longer or a pin is on more figures than
+    its references made room for (decisions #206). When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
@@ -165,8 +166,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
         more = {
             pin: both
             for pin, pages in _figured(drawn).items()
-            if len(both := pages | figured.get(pin, frozenset())) > 1
-            and both != figured.get(pin)
+            if len(both := pages | figured.get(pin, frozenset())) > 1 and both != figured.get(pin)
         }
         if not wider and not more and not _wider(labels | longer, labels, style):
             settled = True

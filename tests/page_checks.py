@@ -158,7 +158,9 @@ def references_of(
                             names = ()
                         lines.append((entry.mark, names))
                         continue
-                    lines.append((entry.mark, named(entry.text, candidates(key, moves), places, style)))
+                    lines.append(
+                        (entry.mark, named(entry.text, candidates(key, moves), places, style))
+                    )
                 under.setdefault((page.label, f"{key[0]}.{key[1]}"), []).append(lines)
                 continue
             own = end(grid, index)
