@@ -535,3 +535,26 @@ def test_a_subclass_that_keeps_the_part_number_and_rates_a_part_warns(tmp_path: 
     assert "state the rating in ValveP" in found.hint
     # The build reads Hot's draw.
     assert draws(built, "SV1") == [("coil", Watts(2))]
+
+
+def test_each_limit_of_a_group_in_a_subclass_that_keeps_the_part_number_warns(
+    tmp_path: Path,
+) -> None:
+    # HotCpu keeps the part number of the CLICK CPU, and writes both limits on one line.
+    devices = (
+        "class HotCpu(C0_10DD2E_D):\n"
+        "    def define(self):\n"
+        "        parts = super().define()\n"
+        '        parts["outputs"] = Group("y", common=("V1", "V2"), '
+        "per_point=Amps(0.2), per_common=Amps(1))\n"
+        "        return parts\n"
+        'PLC1 = HotCpu("PLC1")'
+    )
+    built = build(tmp_path, devices)
+    found = coded(built, "part-twice")
+    assert [f.message for f in found] == [
+        f"HotCpu keeps part number C0-10DD2E-D from C0_10DD2E_D, but states {limit} "
+        "for y[1], y[2], y[3], y[4], y[5] and y[6]"
+        for limit in ("per_point=0.2 A", "per_common=1 A")
+    ]
+    assert [caret_text(f) for f in found] == ["per_point=Amps(0.2)", "per_common=Amps(1)"]

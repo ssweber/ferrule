@@ -202,20 +202,24 @@ def _kept(model: Model, names: dict[str, str]) -> list[Finding]:
     """Warn at each rating that a subclass which keeps its parent's part number writes on a part.
 
     The finding has a site at the rating, and one at the `part = "..."`
-    line of the part class.
+    line of the part class. Each limit of a `Group` gets a finding of its
+    own, which names its keyword, such as `per_point=0.2 A`.
     """
     found = []
-    seen: set[tuple[str, int, str, tuple[str, ...]]] = set()
+    seen: set[tuple[str, int, str, tuple[str, ...], str | None]] = set()
     for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
         for rating in rec.ratings:
-            key = (rating.file, rating.line, rating.kind, rating.parts)
+            key = (rating.file, rating.line, rating.kind, rating.parts, rating.keyword)
             if rating.part_class in (None, rec.part_class) or rec.part_class is None or key in seen:
                 continue
             seen.add(key)
             owner, stater = names[rating.part_class or ""], names[rec.part_class]
+            stated = _text(rating.quantity)
+            if rating.keyword is not None:
+                stated = f"{rating.keyword}={stated}"
             label = (
                 f"{owner} keeps part number {rec.part} from {stater}, "
-                f"but states {_text(rating.quantity)} for {joined(list(rating.parts))}"
+                f"but states {stated} for {joined(list(rating.parts))}"
             )
             at = site(Where(rating.file, rating.line), label, f"{rating.keyword or rating.kind}=")
             hint = (
