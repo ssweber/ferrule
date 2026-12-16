@@ -392,7 +392,7 @@ SOL1 = Solenoid("SOL1", watts=1.5, volts="24vdc", fitted=[Suppressor("SUP1")]).p
 PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
 ```
 
-- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("3", DC_0V)` the two `.pin()`s disagree about HMI1:3, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
+- **Pin functions** say what a pin is for, so a declaration can pin it without knowing the screw label. There are four: **Return**, the always-connected side of a load (coil A2, lamp X2, prox BU); **Supply**, a device's own power (prox BN, V+); **Earth**; **Shield**. A screw label overrides its function when one pin of a function goes somewhere else. A label that takes every pin of the function overrides nothing: in `HMI1.pin(Earth, PE).pin("FG", DC_0V)` the two `.pin()`s disagree about HMI1:FG, so the build connects it to neither and reports both. A datasheet "COM" is just a label: it has no direction, so it isn't a function.
 - **Returns are stated, never inferred** (decisions #15, #84). The row is the switched side. The block's `ret=` connects the other side of each part that its rows end on, unless something else connects it. It is a fallback, and it never removes a connection. A Return pin that no part holds, such as BU of a 3-wire sensor, lands on the block's `ret=` when a row passes through the device (#175). Without `ret=`, a `.pin()` places it: `PRS4.pin(Return, DC_0V)`. A `.pin()` that puts a Return pin on the block's `ret=` point is allowed. A `.pin()` that puts it on another point is a `pin-two-points` error. The pin stays where the `.pin()` puts it, and `ret=` adds nothing. If the `.pin()` is a jumpered run, the error is `linked-apart` and the run stays whole. When rows in two blocks whose `ret=` points differ end on one part, and nothing else places its Return pin, the build connects the pin to neither point and reports `ret-two-points`. Pins that mounting, a device's jumper or a `Joins` ties together are judged as one pin, also when the ties run through other pins (#200). When one of them is a Source pin and `ret=` names another point, `ret=` adds nothing, and the build reports `ret-two-points`. A pin that is both a Return and a Source counts as a Return when a row lands on it or a `.pin()` places it. Otherwise it counts as a Source.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
@@ -1437,18 +1437,18 @@ When no single token is wrong, the finding starts with a problem line, and each 
 
 ```
 [pin-two-points] error
-  Two .pin()s put HMI1:3 on PE and on 0vdc, so it is on neither.
+  Two .pin()s put HMI1:FG on PE and on 0vdc, so it is on neither.
  --> panel.py:8:51
   |
-  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")
   |                                                ^^
   |
- --> panel.py:8:65
+ --> panel.py:8:66
   |
-  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("3", DC_0V).unused("ETH")
-  |                                                              ^^^^^
+  |  HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")
+  |                                                               ^^^^^
   |
-  = hint: keep 3 in one .pin() only
+  = hint: keep FG in one .pin() only
 ```
 
 ferrule finds the caret from the source. The recorder notes the line and column of each call that it records, and of each key and point in a `.pin()` or `.unused()`. When one token is wrong, ferrule parses the file and looks for that token inside the expression that the recorder noted. If the expression runs onto later lines, the token may be on one of them, and the frame moves to that line. If the token is not inside the expression, the first copy after it on the same line counts, such as an `as` name after `wire(...)`. A copy before the expression never counts, so two findings about two places on one line keep their own carets. In the lock, ferrule looks for the token on the entry's line.
