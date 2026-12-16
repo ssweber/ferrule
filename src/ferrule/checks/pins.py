@@ -72,7 +72,7 @@ def unconnected_pins(model: Model) -> list[Finding]:
                 or node in model.unresolved
                 or node in model.unused
                 or node in not_started
-                or model.text(node) in spares
+                or model.id(node) in spares
             ):
                 continue
             found.append(_unconnected(rec, name))

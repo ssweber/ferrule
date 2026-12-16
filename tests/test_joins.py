@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from test_build import build_text
 from test_ret import TS1, lands, messages, panel, point_of
+from texts import printed
 
 from ferrule.built import BuiltProject
 
@@ -298,7 +299,9 @@ def test_a_pin_on_one_end_of_a_chain_places_the_whole_chain(tmp_path: Path) -> N
     _, built = build_text(tmp_path, PIN_B2, "panel.py")
     assert {point_of(built, f"K:{pin}") for pin in ("A2", "M", "B2")} == {"N1"}
     # ret= adds no wire, because the .pin() places the chain already.
-    assert [(w.start, w.end) for w in built.wires if "N1" in (w.start, w.end)] == [("N1", "K:B2")]
+    assert printed(
+        [(w.start, w.end) for w in built.wires if "N1" in (str(w.start), str(w.end))]
+    ) == [("N1", "K:B2")]
 
 
 def test_a_pin_that_ret_disagrees_with_keeps_the_whole_chain(tmp_path: Path) -> None:

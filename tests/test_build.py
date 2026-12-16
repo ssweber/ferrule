@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from texts import printed
 
 import ferrule
 from ferrule import BuiltProject, Finding
@@ -387,14 +388,19 @@ with Sheet("S"):
 def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, SINGLE.format(option=", single_phase=True"), "panel.py")
     assert [f.code for f in built.errors] == []
-    jumpers = [(w.number, w.start, w.end) for w in built.wires if w.kind == "jumper"]
+    jumpers = printed([(w.number, w.start, w.end) for w in built.wires if w.kind == "jumper"])
     # Line 2 leaves the overload at 4T2 and returns through the contactor's 5L3.
     assert len(jumpers) == 1
     jumper = next(w for w in built.wires if w.kind == "jumper")
     # The jumper is listed with the row that uses the starter, and numbered in its order.
-    assert (jumper.start, jumper.end, jumper.sheet, jumper.line) == ("OL1:4T2", "C1:5L3", 2, 11)
+    assert printed((jumper.start, jumper.end, jumper.sheet, jumper.line)) == (
+        "OL1:4T2",
+        "C1:5L3",
+        2,
+        11,
+    )
     assert jumper.number == "3"
-    wires = {(w.start, w.end): w.number for w in built.wires}
+    wires = printed({(w.start, w.end): w.number for w in built.wires})
     assert wires[("OL1:2T1", "T1:240v-7")] == "1"
     assert wires[("OL1:6T3", "T1:H1")] == "2"
 
@@ -441,7 +447,7 @@ def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    wires = [(w.number, w.start, w.end) for w in built.wires if w.number != "DC_0V"]
+    wires = printed([(w.number, w.start, w.end) for w in built.wires if w.number != "DC_0V"])
     assert wires[:5] == [
         ("DC_24V", "DC_24V", "LS1:1"),
         ("DC_24V", "DC_24V", "LS2:1"),
@@ -492,7 +498,7 @@ LISTS = ("wires", "terminals", "field", "io", "bom")
 
 
 def numbers(built: BuiltProject) -> dict[str, str | None]:
-    return {w.start: w.number for w in built.wires if w.start.startswith("LS")}
+    return {str(w.start): w.number for w in built.wires if str(w.start).startswith("LS")}
 
 
 def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path) -> None:
@@ -1014,13 +1020,15 @@ with Sheet("S"):
 def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, row: str) -> None:
     _, built = build_text(tmp_path, MOUNT + row, "panel.py")
     assert built.findings == []
-    assert [(w.number, w.start, w.end) for w in built.wires if "C1:" in w.start] == []
-    assert [(w.number, w.start, w.end) for w in built.wires if w.start.startswith("OL1:")] == [
+    assert [(w.number, w.start, w.end) for w in built.wires if "C1:" in str(w.start)] == []
+    assert printed(
+        [(w.number, w.start, w.end) for w in built.wires if str(w.start).startswith("OL1:")]
+    ) == [
         ("1", "OL1:2T1", "MTR1:U"),
         ("2", "OL1:4T2", "MTR1:V"),
         ("3", "OL1:6T3", "MTR1:W"),
     ]
-    assert [p.pins for p in built.points if not p.wired] == [
+    assert [printed(p.pins) for p in built.points if not p.wired] == [
         ("C1:2T1", "OL1:1L1"),
         ("C1:4T2", "OL1:3L2"),
         ("C1:6T3", "OL1:5L3"),
@@ -1236,8 +1244,10 @@ def test_an_attachment_point_with_no_pins_fits_mechanically(tmp_path: Path) -> N
     # The block's type does not set parts_on_host, so the block keeps its own tag.
     _, built = build_text(tmp_path, AUX, "panel.py")
     assert built.findings == []
-    assert [p.pins for p in built.points if not p.wired] == []
-    assert ("DC_24V", "DC_24V", "AUX1:13") in [(w.number, w.start, w.end) for w in built.wires]
+    assert [printed(p.pins) for p in built.points if not p.wired] == []
+    assert ("DC_24V", "DC_24V", "AUX1:13") in printed(
+        [(w.number, w.start, w.end) for w in built.wires]
+    )
 
 
 SERIES = (
@@ -1256,7 +1266,7 @@ with Sheet("S"):
 def test_a_jumper_that_a_type_declares_carries_a_line_through_two_poles(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, SERIES.format(lines="DC_24V"), "panel.py")
     assert built.findings == []
-    assert [(w.kind, w.number, w.start, w.end, w.line) for w in built.wires][:3] == [
+    assert printed([(w.kind, w.number, w.start, w.end, w.line) for w in built.wires])[:3] == [
         ("wire", "DC_24V", "DC_24V", "CB1:1", 39),
         ("jumper", "1", "CB1:2", "CB1:3", 39),
         ("wire", "2", "CB1:4", "R1:A1", 39),
@@ -1311,10 +1321,10 @@ def test_poles_whose_inputs_a_jumper_links_take_one_line(
 ) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
-    wires = [(w.kind, w.start, w.end) for w in built.wires if w.number != "DC_0V"]
+    wires = printed([(w.kind, w.start, w.end) for w in built.wires if w.number != "DC_0V"])
     assert wires[:2] == [("wire", "DC_24V", "CB1:1"), ("jumper", "CB1:1", "CB1:3")]
     assert ("wire", leaves, "R1:A1") in wires
-    assert built.point("DC_24V").pins[:2] == ("CB1:1", "CB1:3")
+    assert printed(built.point("DC_24V").pins[:2]) == ("CB1:1", "CB1:3")
 
 
 # The type's own jumper ties the coil's return to a contact, or to an output.
@@ -1375,7 +1385,7 @@ def test_a_pin_places_the_point_that_a_jumper_ties(
     _, built = build_text(tmp_path, JUMPERED_RETURNS[case], "panel.py")
     assert [f.message for f in built.findings] == findings
     # A chained wire counts by the ends that the rows draw.
-    drawn = [w.drawn or (w.start, w.end) for w in built.wires if w.kind == "wire"]
+    drawn = printed([w.drawn or (w.start, w.end) for w in built.wires if w.kind == "wire"])
     assert [start for start, stop in drawn if stop == "K:3"] == end
 
 
@@ -1385,8 +1395,8 @@ def test_two_pins_on_the_ends_of_a_jumper(tmp_path: Path) -> None:
         f"Two .pin()s put K:{pin} on N1 and on N2, so it is on neither." for pin in ("3", "A2")
     ]
     # Neither .pin() stands, so the jumper is on no rail.
-    point = next(p for p in built.points if "K:A2" in p.pins)
-    assert (point.rails, set(point.pins)) == ((), {"K:A2", "K:3"})
+    point = next(p for p in built.points if "K:A2" in printed(p.pins))
+    assert (point.rails, set(printed(point.pins))) == ((), {"K:A2", "K:3"})
 
 
 @pytest.mark.parametrize(("case", "other"), [("row", "TS1:2"), ("source", "K:V")])
@@ -1420,8 +1430,8 @@ def test_a_pin_stays_where_an_option_adds_no_jumper(tmp_path: Path, pin: str, la
     _, built = build_text(tmp_path, text, "panel.py")
     # The row reports its missing line. The .pin() is no mistake, and nothing joins the pins.
     assert [f.code for f in built.findings] == ["line-count"]
-    assert ("L1", pin) in [(w.start, w.end) for w in built.wires]
-    point = next(p for p in built.points if pin in p.pins)
+    assert ("L1", pin) in printed([(w.start, w.end) for w in built.wires])
+    point = next(p for p in built.points if pin in printed(p.pins))
     assert not {"C1:5L3", "OL1:4T2"} <= set(point.pins)
 
 
@@ -1648,12 +1658,14 @@ def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, un
     new = f'.pin("Common-1", DC_0V).unused({unused}"tc[2]", "tc[3]", "tc[4]")'
     _, built = build_text(tmp_path, tumbler((46, AI2, new)))
     assert [f.code for f in built.errors] == []
-    pins = built.point("0vdc").pins
+    pins = printed(built.point("0vdc").pins)
     assert {"AI2:Common-1", "AI2:Common-2", "AI2:Common-3"} <= set(pins)
-    commons = [(w.start, w.end) for w in built.wires if "AI2:Common" in w.start + w.end]
+    commons = printed(
+        [(w.start, w.end) for w in built.wires if "AI2:Common" in f"{w.start} {w.end}"]
+    )
     assert commons == [("0vdc", "AI2:Common-1")]
-    assert {"AI2:Common-2", "AI2:Common-3"} <= set(built.spares)
-    assert "AI2:Common-1" not in built.spares
+    assert {"AI2:Common-2", "AI2:Common-3"} <= set(printed(built.spares))
+    assert "AI2:Common-1" not in printed(built.spares)
 
 
 def test_a_wire_on_an_unused_joined_pin_is_reported(tmp_path: Path) -> None:
@@ -1695,7 +1707,7 @@ with Sheet("S"):
 def test_a_type_joins_pins_by_its_options(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BRIDGED.format(bridged=True), "panel.py")
     assert built.findings == []
-    assert "K1:B2" in built.point("DC_0V").pins
+    assert "K1:B2" in printed(built.point("DC_0V").pins)
     path, built = build_text(tmp_path, BRIDGED.format(bridged=False), "panel.py")
     assert [f.message for f in built.findings] == ["K1:B2 is unconnected"]
 
@@ -1764,7 +1776,9 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
     assert caret_text(finding) == "DC_24V"
     assert finding.hint == "remove A1 from the .pin(), or change the connection to LS1:2"
     # The declaration adds no wire, so the fuse-bypass short is not built.
-    assert ("DC_24V", "DC_24V", "R1:A1") not in [(w.number, w.start, w.end) for w in built.wires]
+    assert ("DC_24V", "DC_24V", "R1:A1") not in printed(
+        [(w.number, w.start, w.end) for w in built.wires]
+    )
 
 
 def test_two_rails_on_one_point(tmp_path: Path) -> None:
@@ -1803,7 +1817,7 @@ def test_two_supplies_may_share_a_minus(tmp_path: Path) -> None:
     assert [(f.code, f.level) for f in built.findings] == [("shared-minus", "info")]
     note = found(built.findings, "shared-minus", path, 11)
     assert note.message == "0vdc (PWS1:-) and PWS2:- are one point"
-    ends = {(w.start, w.end) for w in built.wires if w.number == "0vdc"}
+    ends = printed({(w.start, w.end) for w in built.wires if w.number == "0vdc"})
     assert {("0vdc", "PWS2:-"), ("0vdc", "R1:A2"), ("0vdc", "R2:A2")} <= ends
 
 
@@ -1832,7 +1846,9 @@ def test_a_shared_minus_with_one_name_lists_each_wire_once(tmp_path: Path) -> No
     ).replace("power(DC_24B, ret=DC_0V)", "power(DC_24B, ret=B0)")
     _, built = build_text(tmp_path, text, "panel.py")
     assert [f.code for f in built.findings] == ["shared-minus"]
-    ends = sorted(tuple(sorted((w.start, w.end))) for w in built.wires if w.number == "0vdc")
+    ends = sorted(
+        tuple(sorted(printed((w.start, w.end)))) for w in built.wires if w.number == "0vdc"
+    )
     assert ends == [("0vdc", "PWS1:-"), ("0vdc", "PWS2:-"), ("0vdc", "R1:A2"), ("0vdc", "R2:A2")]
 
 
@@ -1867,13 +1883,13 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     assert [(f.code, f.level, f.where.line) for f in built.findings] == [("earth-bond", "info", 6)]
     assert built.findings[0].message == "DC_0V is bonded to PE"
     assert caret_text(built.findings[0]) == "PE"
-    assert (built.point("DC_0V").rails, built.point("PE").rails) == (("DC_0V",), ("PE",))
-    assert "PWS1:-" in built.point("DC_0V").pins
+    assert printed((built.point("DC_0V").rails, built.point("PE").rails)) == (("DC_0V",), ("PE",))
+    assert "PWS1:-" in printed(built.point("DC_0V").pins)
     assert [(b.point, b.earth) for b in built.bonds] == [
         (built.point("DC_0V").id, built.point("PE").id)
     ]
     # The bond is a wire between the two points, and it carries the earth rail's name.
-    wires = [(w.number, w.start, w.end, w.point) for w in built.wires]
+    wires = [(w.number, str(w.start), str(w.end), w.point) for w in built.wires]
     assert ("PE", "PE", "PWS1:-", built.point("PE").id) in wires
     assert ("DC_0V", "PWS1:-", "DC_0V", built.point("DC_0V").id) in wires
     # Info never fails a run, even with --strict.
@@ -1919,7 +1935,7 @@ def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Pa
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "pin-two-points", path, 8)
     assert finding.message == "HMI1:1 is already on DC_24V"
-    assert ("PE", "HMI1:1") not in [(w.start, w.end) for w in built.wires]
+    assert ("PE", "HMI1:1") not in printed([(w.start, w.end) for w in built.wires])
 
 
 def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path: Path) -> None:
@@ -1938,7 +1954,7 @@ def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path
     assert messages == [
         (8, "Two .pin()s put HMI1:3 on PE and on DC_0V, so it is on neither.", (8, 9)),
     ]
-    assert "HMI1:3" not in [end for w in built.wires for end in (w.start, w.end)]
+    assert "HMI1:3" not in [str(end) for w in built.wires for end in (w.start, w.end)]
     assert "unconnected-pin" not in [f.code for f in built.findings]
 
 
@@ -1989,7 +2005,7 @@ def test_an_earth_pin_on_a_0v_rail_is_an_error(tmp_path: Path, text: str) -> Non
     path, built = build_text(tmp_path, text, "panel.py")
     assert codes(built) == [("two-sources", 6), ("earth-on-supply", 8)]
     assert built.bonds == []
-    assert "PWS1:-" in built.point("DC_0V").pins
+    assert "PWS1:-" in printed(built.point("DC_0V").pins)
     finding = found(built.findings, "earth-on-supply", path, 8)
     assert finding.hint == "pin it to PE"
     # A label key does not say which pin is the earth pin, so the caret label does.
@@ -2048,7 +2064,7 @@ with Sheet("S"):
 def test_a_shield_pin_lands_on_the_earth_rail(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, SHIELD, "panel.py")
     assert [f.code for f in built.findings] == ["earth-bond"]
-    assert "S1:SH" in built.point("PE").pins
+    assert "S1:SH" in printed(built.point("PE").pins)
 
 
 def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) -> None:
@@ -2056,8 +2072,8 @@ def test_a_label_overrides_a_function_that_reaches_other_pins(tmp_path: Path) ->
     edit = (48, '.pin("1..4", DC_0V, jumpered=True)', '.pin(Return, DC_0V).pin("4", AC_24V_B)')
     path, built = build_text(tmp_path, tumbler(edit))
     assert [f.code for f in built.errors] == []
-    assert "R5-8:4" in built.point("24vac-B").pins
-    assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(built.point("0vdc").pins)
+    assert "R5-8:4" in printed(built.point("24vac-B").pins)
+    assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(printed(built.point("0vdc").pins))
 
 
 def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
@@ -2075,13 +2091,13 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
         (31, "info", "0vdc is bonded to PE"),
         (32, "info", "24vac-B is bonded to PE"),
     ]
-    wires = {(w.start, w.end): w.number for w in built.wires}
+    wires = printed({(w.start, w.end): w.number for w in built.wires})
     earth = ["PWS1:PE", "PLC1:GRD", "MTR1:E", "MTR2:E", "HMI1:3", "PWS1:-", "T1:24v-3"]
     assert [wires[("PE", pin)] for pin in earth] == ["PE"] * len(earth)
     assert wires[("PWS1:-", "0vdc")] == "0vdc"
     assert wires[("T1:24v-3", "24vac-B")] == "24vac-B"
-    assert "PWS1:-" in built.point("0vdc").pins
-    assert "T1:24v-3" in built.point("24vac-B").pins
+    assert "PWS1:-" in printed(built.point("0vdc").pins)
+    assert "T1:24v-3" in printed(built.point("24vac-B").pins)
     assert not {"PWS1:-", "T1:24v-3"} & set(built.point("PE").pins)
 
 

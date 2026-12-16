@@ -15,6 +15,7 @@ from test_build import build_text, caret_text, codes, found
 from test_ret import R1, R2, panel
 from test_screws import points
 from test_strips import build_any, wires
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -178,7 +179,7 @@ MISTAKE_TEXTS = {name: case[0] for name, case in MISTAKES.items()}
 
 def point_with(built: BuiltProject, pin: str) -> set[str]:
     """Return the pins of the point that *pin* is on."""
-    return next(set(p.pins) for p in built.points if pin in p.pins)
+    return next(set(map(str, p.pins)) for p in built.points if pin in map(str, p.pins))
 
 
 @pytest.mark.parametrize("name", GOOD)
@@ -200,8 +201,8 @@ def test_the_joined_screws_are_one_point(tmp_path: Path, name: str) -> None:
 
 def test_a_name_on_both_screws_names_one_point(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, GOOD["one name on both screws"], "panel.py")
-    assert {"PS1:+V1", "PS1:+V2", "R1:A1", "R2:A1"} <= set(built.point("24vdc").pins)
-    assert {"PS1:-V1", "PS1:-V2", "R1:A2", "R2:A2"} <= set(built.point("0vdc").pins)
+    assert {"PS1:+V1", "PS1:+V2", "R1:A1", "R2:A1"} <= set(printed(built.point("24vdc").pins))
+    assert {"PS1:-V1", "PS1:-V2", "R1:A2", "R2:A2"} <= set(printed(built.point("0vdc").pins))
 
 
 def test_the_minus_screws_of_two_supplies_are_one_minus(tmp_path: Path) -> None:

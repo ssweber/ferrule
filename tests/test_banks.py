@@ -416,12 +416,12 @@ def test_a_bar_joins_each_used_terminal_of_a_bank_to_the_next_with_a_spare_under
     _, built = build_any(tmp_path, text)
     assert built.errors == []
     # TB:2 takes no wire, so it is under the bar from TB:1 to TB:3.
-    assert {(bar.start, bar.end) for bar in bars(built).values()} == {
+    assert {(str(bar.start), str(bar.end)) for bar in bars(built).values()} == {
         ("TB:1", "TB:3"),
         ("TB:3", "TB:4"),
     }
     bar = bars(built)["TB:1>TB:3"]
-    (fed,) = [w for w in built.wires if w.start == "P"]
+    (fed,) = [w for w in built.wires if str(w.start) == "P"]
     assert (bar.number, bar.sheet, bar.point) == (None, None, fed.point)
 
 
@@ -430,9 +430,9 @@ def test_a_bar_runs_from_the_last_terminal_into_a_full_bank_itself(tmp_path: Pat
     # bank's pin stands for the terminal that the bank lacks, so the chain goes on into it.
     _, built = build_any(tmp_path, loads('Bank("A", 1)', 2))
     assert "strip-too-small" in {f.code for f in built.findings}
-    assert any("TB:A" in (w.start, w.end) for w in built.wires if w.kind == "wire")
+    assert any("TB:A" in (str(w.start), str(w.end)) for w in built.wires if w.kind == "wire")
     (bar,) = bars(built).values()
-    assert (bar.start, bar.end) == ("TB:1", "TB:A")
+    assert (str(bar.start), str(bar.end)) == ("TB:1", "TB:A")
 
 
 def test_no_bar_runs_into_a_bank_that_no_wire_lands_on(tmp_path: Path) -> None:
@@ -441,7 +441,7 @@ def test_no_bar_runs_into_a_bank_that_no_wire_lands_on(tmp_path: Path) -> None:
     )
     _, built = build_any(tmp_path, text)
     assert built.errors == []
-    assert {(bar.start, bar.end) for bar in bars(built).values()} == {("TB:1", "TB:2")}
+    assert {(str(bar.start), str(bar.end)) for bar in bars(built).values()} == {("TB:1", "TB:2")}
 
 
 def test_a_bar_is_on_each_sheet_that_draws_the_terminal_it_runs_into(tmp_path: Path) -> None:
@@ -471,7 +471,7 @@ def test_a_bar_runs_beside_a_wire_between_its_terminals(tmp_path: Path) -> None:
     )
     _, built = build_any(tmp_path, text)
     assert built.errors == []
-    assert [(bar.start, bar.end) for bar in bars(built).values()] == [("TB:1", "TB:2")]
+    assert [(str(bar.start), str(bar.end)) for bar in bars(built).values()] == [("TB:1", "TB:2")]
     assert set(bars(built)) == {"TB:1>TB:2#bar"}
     assert "TB:1>TB:2" in {str(w.id) for w in built.wires if w.kind == "wire"}
 

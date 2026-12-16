@@ -13,6 +13,7 @@ import pytest
 from test_build import build_text
 from test_ret import panel
 from test_strips import build_any
+from texts import printed
 
 import ferrule
 from ferrule import chain as chain_module
@@ -245,7 +246,9 @@ GOOD = {name: text for name, (text, _) in CASES.items()} | {
 def on_screws(built: BuiltProject) -> list[tuple[str, str]]:
     """Return the start and end of each wire that has no rail at either end."""
     rails = {"P", "N1", "N2"}
-    return [(w.start, w.end) for w in built.wires if not {w.start, w.end} & rails]
+    return [
+        (str(w.start), str(w.end)) for w in built.wires if not {str(w.start), str(w.end)} & rails
+    ]
 
 
 def full(built: BuiltProject) -> list[str]:
@@ -271,7 +274,7 @@ def test_the_wires_stay_when_no_chain_fits(tmp_path: Path, name: str) -> None:
     # No other finding, so no chained finding either.
     assert [f for f in built.findings if f.code != "screw-full"] == []
     assert all(w.chain is None for w in built.wires)
-    starts = [w.start for w in built.wires if w.end in ("R1:A1", "R2:A1", "R3:A1")]
+    starts = [str(w.start) for w in built.wires if str(w.end) in ("R1:A1", "R2:A1", "R3:A1")]
     assert starts == ["SS1:2"] * 3
 
 
@@ -288,7 +291,9 @@ def test_the_spelled_out_chain_builds_as_before(tmp_path: Path) -> None:
 
 def test_each_wire_of_the_chain_names_the_full_screw(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CASES["three coils"][0], "panel.py")
-    chained = [(w.start, w.end, w.chain, w.drawn) for w in built.wires if w.chain is not None]
+    chained = printed(
+        [(w.start, w.end, w.chain, w.drawn) for w in built.wires if w.chain is not None]
+    )
     assert chained == [
         ("SS1:2", "R1:A1", "SS1:2", ("SS1:2", "R1:A1")),
         ("R1:A1", "R2:A1", "SS1:2", ("SS1:2", "R2:A1")),
@@ -350,7 +355,7 @@ def test_the_chain_changes_only_the_ends_of_wires(
     assert full(drawn) != []
     # The lock is the same, but for the table of chains (decisions #177).
     lock = path.with_name("ferrule.lock").read_text(encoding="utf-8")
-    chains = "".join(f"{lock_entry(c.screw, c.path)}\n" for c in built.chains)
+    chains = "".join(f"{lock_entry(str(c.screw), tuple(map(str, c.path)))}\n" for c in built.chains)
     plain_lock = plain_path.with_name("ferrule.lock").read_text(encoding="utf-8")
     assert lock == f"{plain_lock}\n[chains]\n{chains}"
 
@@ -400,7 +405,7 @@ def test_the_lock_records_each_chain_and_reads_it_back(tmp_path: Path) -> None:
     )
     assert read_lock(lock).chains == {"SS1:2": ("R1:A1", "R2:A1", "R3:A1")}
     again = ferrule.build(ferrule.record(path))
-    assert [(c.screw, c.origin) for c in again.chains] == [("SS1:2", "lock")]
+    assert printed([(c.screw, c.origin) for c in again.chains]) == [("SS1:2", "lock")]
     assert ferrule.new_chains(again) == {}
     assert ferrule.write_lock(again) is False
 
@@ -425,7 +430,9 @@ def test_reversed_rows_keep_the_locked_chain(tmp_path: Path) -> None:
 def test_a_chain_written_by_hand_is_followed(tmp_path: Path) -> None:
     _, built = locked(tmp_path, THREE, '"SS1:2" = ["R2:A1", "R3:A1", "R1:A1"]')
     assert on_screws(built) == [("R3:A1", "R1:A1"), ("SS1:2", "R2:A1"), ("R2:A1", "R3:A1")]
-    assert [(c.path, c.origin) for c in built.chains] == [(("R2:A1", "R3:A1", "R1:A1"), "lock")]
+    assert printed([(c.path, c.origin) for c in built.chains]) == [
+        (("R2:A1", "R3:A1", "R1:A1"), "lock")
+    ]
     assert stale(built) == []
 
 
@@ -531,10 +538,10 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
     key = entry.split(" = ")[0].strip('"')
     ((found_label, line, level, hint),) = stale(built)
     assert (found_label, line, level) == (label, 2, "warning")
-    chains = {c.screw: c for c in built.chains}
+    chains = {str(c.screw): c for c in built.chains}
     if key in chains:
         assert chains[key].origin == "stale"
-        expected = lock_entry(key, chains[key].path)
+        expected = lock_entry(key, tuple(map(str, chains[key].path)))
         assert hint == (
             "the build chained the wires by the rows instead; to keep that chain, write the "
             f"entry as {expected}, or change the rows so that the entry fits"
@@ -548,7 +555,7 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
     _, plain = build_any(tmp_path, text)
     assert [(c.screw, c.path) for c in built.chains] == [(c.screw, c.path) for c in plain.chains]
     assert built.wires == plain.wires
-    assert next((c.path for c in built.chains if c.screw == "SS1:2"), None) == made
+    assert next((printed(c.path) for c in built.chains if str(c.screw) == "SS1:2"), None) == made
     # The build never changes the entry.
     lock.write_text(f"[chains]\n{entry}\n", encoding="utf-8")
     assert not ferrule.write_lock(built) or f"[chains]\n{entry}\n" in lock.read_text(
@@ -602,7 +609,7 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
     monkeypatch.setattr(chain_module, "_options", record)
     monkeypatch.setattr(chain_module, "_plan", no_plan_for_ss1)
     _, plain = build_any(tmp_path, SHARED)
-    assert [c.screw for c in plain.chains] == ["SS2:2"]
+    assert [str(c.screw) for c in plain.chains] == ["SS2:2"]
     _, built = locked(tmp_path, SHARED, '"SS1:2" = ["R1:A1", "R2:A1", "R3:A1", "SS2:2"]')
     assert built.chains == plain.chains
     assert built.wires == plain.wires
@@ -626,7 +633,9 @@ def test_an_inline_table_of_chains(tmp_path: Path, chain: str, label: str | None
     lock.write_text(f'chains = {{"SS1:2" = {chain}}}\n', encoding="utf-8")
     _, built = build_any(tmp_path, REVERSED)
     if label is None:
-        assert [(c.path, c.origin) for c in built.chains] == [(("R1:A1", "R2:A1", "R3:A1"), "lock")]
+        assert printed([(c.path, c.origin) for c in built.chains]) == [
+            (("R1:A1", "R2:A1", "R3:A1"), "lock")
+        ]
         assert sorted(on_screws(built)) == sorted(FORWARD)
         assert stale(built) == []
     else:

@@ -40,6 +40,7 @@ from ferrule.grid.compose import grid
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, nets
 from ferrule.grid.place import place
+from ferrule.ids import PinId
 from ferrule.style import STYLE
 
 
@@ -167,7 +168,7 @@ def test_the_line_from_the_last_contact_reaches_the_right_rail() -> None:
     (rail,) = [g for g in found.glyphs if g.kind == "rail" and g.text == "N1"]
     assert rail.column > at(found, "LS1")[1]
     # The net of the pin that the line leaves the contact at holds the name of the rail.
-    (net,) = [net for net in nets(found) if "LS1:2" in {p.pin for p in net.ports}]
+    (net,) = [net for net in nets(found) if PinId("LS1", "2") in {p.pin for p in net.ports}]
     assert len([p for p in net.ports if p.pin is None]) == 1
 
 
@@ -185,8 +186,8 @@ def test_a_return_pin_on_two_lines_draws_its_contacts_once() -> None:
     texts = [g.text for g in found.glyphs]
     assert texts.count("LS1") == texts.count("LS2") == 1
     # Both lines of the latch join the line into the first contact.
-    (net,) = [net for net in nets(found) if "LS1:1" in {p.pin for p in net.ports}]
-    assert [p.pin for p in net.ports].count("LR1:A2") == 2
+    (net,) = [net for net in nets(found) if "LS1:1" in {str(p.pin) for p in net.ports}]
+    assert [str(p.pin) for p in net.ports].count("LR1:A2") == 2
 
 
 def test_two_odd_returns_to_one_bank_share_the_terminal_that_the_build_derives() -> None:
@@ -279,7 +280,9 @@ def test_a_header_cell_of_the_last_contact_does_not_stand_in_for_the_cell_of_the
     # cell right of the loads to land, that cell alone satisfied the check.
     name = "a contact that a header with a name and no body names too"
     built, sheet, found = one(RETURNS[name])
-    places = [at for at, c in found.cells.items() if any(p.pin == "LS1:2" for p in c.ports)]
+    places = [
+        at for at, c in found.cells.items() if any(p.pin == PinId("LS1", "2") for p in c.ports)
+    ]
     assert len(places) == 2
     (right,) = [at for at in places if at[1] > found.end]
     faults = check(_cut_after(found, right), built, sheet)

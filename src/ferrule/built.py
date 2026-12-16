@@ -2,10 +2,11 @@
 
 `ferrule.build()` returns a BuiltProject. It holds strings, numbers, ids
 (`ferrule.ids`), lists and dicts only, so nothing downstream needs the
-recorder. `as_dict()` returns JSON-ready data, with each id as its text. A
-pin is written `"TAG:PIN"`, such as `"LS1:2"`. A rail is written by its
-name, such as `"24vdc"` or `"L1"`. Wires, bonds and devices refer to a
-point by its `id`, a `NodeId`. A wire's `id` is a `WireId`.
+recorder. Each end of a wire, each pin of a point and each pin that a row
+uses is a `NodeId`. Wires, bonds and devices refer to a point by its `id`,
+a `NodeId` too. A wire's `id` is a `WireId`. `as_dict()` returns
+JSON-ready data, with each id as its text: a pin prints as `TAG:PIN`, such
+as LS1:2, and a rail prints its name, such as 24vdc or L1.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ferrule.findings import Finding, count
-from ferrule.ids import NodeId, WireId
+from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
     from ferrule.project import Numbering, Side
@@ -45,7 +46,7 @@ class BuiltPoint:
     `pins` lists the device pins on the point, and then its terminals, banks
     and cores, such as TB4:9, TB2:P and CBL3:BN. A bare strip that got no
     terminal is TB4.
-    `rails` lists the rail and supply names on the point. A bond to earth
+    `rails` lists the ids of the rails and supplies on the point. A bond to earth
     leaves the two points apart, so it adds no name. `anchor` is the device
     pin that keys the point's entry in the lock, for a derived or locked
     number. `as_names` lists the names that `with wire(...) as NAME` gave the point.
@@ -69,10 +70,10 @@ class BuiltPoint:
     id: NodeId
     name: str | None
     origin: Literal["rail", "inline", "lock", "derived"] | None
-    pins: tuple[str, ...]
-    rails: tuple[str, ...]
+    pins: tuple[NodeId, ...]
+    rails: tuple[RailId | SupplyId, ...]
     wired: bool
-    anchor: str | None = None
+    anchor: PinId | None = None
     as_names: tuple[str, ...] = ()
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
@@ -120,8 +121,10 @@ class BuiltWire:
     after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
     name. `point` is None only for a bar whose terminals are on no point.
-    That can happen when two banks of a strip repeat a marking, because the
-    build finds the terminals that wires use by the text of the wires' ends.
+    That can happen when two banks of a strip repeat a marking, because a
+    `TerminalId` holds the strip and the marking but not the bank. So a
+    wire that ends on one bank's terminal also marks the other bank's
+    terminal with that marking as used.
     `file` and `line` point at the row, the `ret=` or the declaration that
     asks for the wire. When rows or `ret=` points ask for it, they
     point at the one with the smallest file and line among them. Otherwise
@@ -174,15 +177,15 @@ class BuiltWire:
     """
 
     number: str | None
-    start: str
-    end: str
+    start: NodeId
+    end: NodeId
     kind: Literal["wire", "jumper", "bar"]
     sheet: int | None
     file: str
     line: int
     point: NodeId | None
-    chain: str | None = None
-    drawn: tuple[str, str] | None = None
+    chain: NodeId | None = None
+    drawn: tuple[NodeId, NodeId] | None = None
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
 
@@ -250,8 +253,8 @@ class BuiltChain:
       `lock-chain` warning says why.
     """
 
-    screw: str
-    path: tuple[str, ...]
+    screw: NodeId
+    path: tuple[NodeId, ...]
     origin: Literal["lock", "derived", "stale"]
 
 
@@ -303,11 +306,12 @@ class BuiltPointRef:
 
 @dataclass(frozen=True)
 class BuiltPinAt:
-    """A pin that a row uses, written `"TAG:PIN"`, and the id of the point that it is on.
+    """A pin that a row uses, and the id of the point that it is on.
 
-    `pin` is written as the wire list writes it, such as `"OL1:95"`. A
-    bare strip is written with the terminal that the build picked, such as
-    `"TB4:3"`, or as the strip's tag when it got none. A bank that a row
+    `pin` is the id of the end, such as `PinId("OL1", "95")`, which prints
+    as the wire list writes it. A bare strip has the terminal that the
+    build picked, such as TB4:3, or the strip's `StripId` when it got none.
+    A bank that a row
     names whole is a `BuiltBankRef`, whose pin is the terminal that its
     cell draws (see there).
     `point` is None when the pin is on no point.
@@ -320,7 +324,7 @@ class BuiltPinAt:
     link already reaches.
     """
 
-    pin: str
+    pin: NodeId
     point: NodeId | None
     wire: WireId | None = None
 
@@ -389,12 +393,12 @@ class BuiltPartRef:
 class BuiltPick:
     """One wire that starts or ends at a bank named whole, with the terminal that the build picked for it.
 
-    `terminal` is written as the wire list writes the wire's end, such as
-    `"TB1:3"`, or as the bank, such as `"TB1:P"`, when the wire got no
-    terminal because the bank was full. `wire` is the wire's id.
+    `terminal` is the id of the wire's end at the bank: a `TerminalId`,
+    such as TB1:3, or the bank's `BankId`, such as TB1:P, when the wire got
+    no terminal because the bank was full. `wire` is the wire's id.
     """
 
-    terminal: str
+    terminal: TerminalId | BankId
     wire: WireId
 
 
@@ -526,7 +530,7 @@ class BuiltRow:
     items: tuple[BuiltItem, ...]
     body: tuple[BuiltPower | BuiltRow | BuiltEnd, ...]
     points: tuple[BuiltPointRef, ...]
-    pinned: tuple[str, ...]
+    pinned: tuple[PinId, ...]
     comment: str | None
     file: str
     line: int
@@ -1027,7 +1031,7 @@ class BuiltProject:
     supplies: list[BuiltSupply] = field(default_factory=list)
     protections: list[BuiltProtection] = field(default_factory=list)
     motors: list[BuiltMotor] = field(default_factory=list)
-    spares: list[str] = field(default_factory=list)
+    spares: list[NodeId] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     chains: list[BuiltChain] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)
@@ -1111,13 +1115,13 @@ class OddReturn:
     after: BuiltItem
 
 
-def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
-    """Return the odd return of each Return pin of *built* that has one, by the pin, such as "LT1:X2".
+def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
+    """Return the odd return of each Return pin of *built* that has one, by the pin, such as LT1:X2.
 
     Every reader of the return side of a load takes the contacts from
     here: the sheet, the grid and its check.
     """
-    found: dict[str, OddReturn] = {}
+    found: dict[PinId, OddReturn] = {}
     for device in built.devices:
         for entry in device.pinned:
             if not isinstance(entry.target, BuiltBranches):
@@ -1125,7 +1129,7 @@ def odd_returns(built: BuiltProject) -> dict[str, OddReturn]:
             *items, after = entry.target.items
             contacts = tuple(ref for item in items for ref in part_refs(item))
             for pin in entry.pins:
-                found[f"{device.tag}:{pin}"] = OddReturn(tuple(items), contacts, after)
+                found[PinId(device.tag, pin)] = OddReturn(tuple(items), contacts, after)
     return found
 
 

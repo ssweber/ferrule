@@ -98,7 +98,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
-from ferrule.ids import NodeId, TerminalId, pin_key
+from ferrule.ids import NodeId, PinId, TerminalId, pin_key
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through
 from ferrule.places import Ends, wire_places
@@ -249,7 +249,7 @@ class ModelPoint:
     name: str | None = None
     origin: Origin | None = None
     where: Where | None = None
-    anchor: str | None = None
+    anchor: PinId | None = None
 
     @property
     def wired(self) -> bool:
@@ -402,7 +402,7 @@ class Model:
     printed: dict[str, int]
     lock_nodes: dict[str, int | None]
     unused: dict[int, UnusedDecl]
-    spares: list[str] = field(default_factory=list)
+    spares: list[NodeId] = field(default_factory=list)
     apart: list[Apart] = field(default_factory=list)
     ret_apart: list[RetApart] = field(default_factory=list)
     meets: list[Meet] = field(default_factory=list)
@@ -429,6 +429,14 @@ class Model:
         """Return the id of *node*. A bare strip has the id of the terminal that the build picked."""
         bare = self.picks.bare.get(node)
         return bare.id if bare is not None else self.collected.nodes[node].id
+
+    def pin_id(self, node: int) -> PinId:
+        """Return the id of the pin *node*. The collector gives each node of the kind "pin" a `PinId`."""
+        match self.collected.nodes[node].id:
+            case PinId() as found:
+                return found
+            case other:
+                raise AssertionError(f"{other!r} is not a pin")
 
     def text(self, node: int) -> str:
         """Return how findings write *node*. A bare strip has the terminal that the build picked."""
@@ -2130,7 +2138,10 @@ def _name_points(model: Model) -> None:
         elif point.hits:
             key, number = point.hits[0]
             point.name, point.origin, point.where = number, "lock", model.lock.where(key)
-            point.anchor = key
+            # A key that is on the point names a pin, and that pin prints as the key.
+            node = model.lock_nodes[key]
+            assert node is not None, key
+            point.anchor = model.pin_id(node)
     if model.project.numbering != "sequential":
         return
     used = [label.text for label in model.collected.labels]
@@ -2143,7 +2154,7 @@ def _name_points(model: Model) -> None:
             nxt += 1
 
 
-def _anchor(model: Model, point: ModelPoint) -> str | None:
+def _anchor(model: Model, point: ModelPoint) -> PinId | None:
     """Return the pin that keys the point's number in the lock.
 
     It is the pin end of the point's first wire. A wire between two terminals
@@ -2153,7 +2164,7 @@ def _anchor(model: Model, point: ModelPoint) -> str | None:
         for node in (wire.connection.a, wire.connection.b):
             on_point = model.point_of.get(node) == point.index
             if on_point and model.collected.nodes[node].kind == "pin":
-                return model.text(node)
+                return model.pin_id(node)
     return None
 
 
@@ -2201,15 +2212,15 @@ def _open_sides(project: RecordedProject, col: Collected) -> set[int]:
     return open_sides
 
 
-def _spares(model: Model) -> list[str]:
-    """Return the pins left with no wire on purpose, in device and pin order.
+def _spares(model: Model) -> list[NodeId]:
+    """Return the ids of the pins left with no wire on purpose, in device and pin order.
 
     A pin that only a join inside its device connects is a spare.
     """
     col = model.collected
     other_sides = _open_sides(model.project, col)
     declared = {id(d.device) for d in model.project.unused_decls}
-    spares: list[str] = []
+    spares: list[NodeId] = []
     for rec in model.project.devices:
         if id(rec) not in col.used and id(rec) not in declared:
             continue
@@ -2219,5 +2230,5 @@ def _spares(model: Model) -> list[str]:
                 continue
             joined = node in model.connected
             if joined or node in model.unused or pin.spare or node in other_sides:
-                spares.append(model.text(node))
+                spares.append(model.id(node))
     return spares

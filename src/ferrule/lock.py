@@ -272,7 +272,9 @@ def new_numbers(built: BuiltProject) -> dict[str, str]:
 
     These are the entries that `write_lock()` adds to the lock.
     """
-    return {p.anchor: p.name for p in built.points if p.origin == "derived" and p.anchor and p.name}
+    return {
+        str(p.anchor): p.name for p in built.points if p.origin == "derived" and p.anchor and p.name
+    }
 
 
 def new_terminals(built: BuiltProject) -> dict[str, str]:
@@ -282,7 +284,11 @@ def new_terminals(built: BuiltProject) -> dict[str, str]:
 
 def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     """Return the chains that *built* made and its lock did not have, keyed by each full screw."""
-    return {c.screw: c.path for c in built.chains if c.origin == "derived"}
+    return {
+        str(c.screw): tuple(str(screw) for screw in c.path)
+        for c in built.chains
+        if c.origin == "derived"
+    }
 
 
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:

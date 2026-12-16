@@ -26,6 +26,7 @@ from test_fitting import (
     SUPPRESSED,
     TYPES,
 )
+from texts import printed
 
 import ferrule
 from ferrule import BuiltProject
@@ -141,7 +142,7 @@ def test_the_lock_keys_a_blocks_pin_as_the_wire_list_prints_it(
     path = tmp_path / "panel.py"
     first = build(path, text)
     assert first.findings == []
-    assert (pin, "R1:A1", "1") in [(w.start, w.end, w.number) for w in first.wires]
+    assert (pin, "R1:A1", "1") in printed([(w.start, w.end, w.number) for w in first.wires])
     assert ferrule.write_lock(first)
     lock = tmp_path / "ferrule.lock"
     assert f'"{pin}" = "1"\n' in lock.read_text(encoding="utf-8")

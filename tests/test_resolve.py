@@ -140,6 +140,7 @@ from test_strips import SAME_CIRCUIT as STRIP_SAME
 from test_strips import SHARED_TEXTS as STRIP_SHARED
 from test_strips import TWO_CIRCUIT_TEXTS as STRIP_TWO_CIRCUITS
 from test_terminals import GOOD as TERMINALS_GOOD
+from texts import printed
 
 import ferrule
 from ferrule.checks import CHECKS as REGISTRY
@@ -215,7 +216,8 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
     derived = {p.id for p in built.points if p.origin == "derived"}
     picked = {f"{t.strip}:{t.number}": t.strip for t in built.terminals if t.origin == "derived"}
 
-    def end(text: str) -> str:
+    def end(node: object) -> str:
+        text = str(node)
         return picked.get(text, text)
 
     def wire_id(text: str) -> tuple[object, str]:
@@ -985,9 +987,9 @@ def test_the_reversed_order_is_really_different(tmp_path: Path) -> None:
 def test_a_label_moves_one_pin_out_of_a_jumpered_function(tmp_path: Path, new: str) -> None:
     _, built = build_text(tmp_path, tumbler((48, R5_8, new)))
     assert built.errors == []
-    assert "R5-8:4" in built.point("24vac-B").pins
-    assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(built.point("0vdc").pins)
-    wires = [(w.number, w.start, w.end) for w in built.wires]
+    assert "R5-8:4" in printed(built.point("24vac-B").pins)
+    assert {"R5-8:1", "R5-8:2", "R5-8:3"} <= set(printed(built.point("0vdc").pins))
+    wires = printed([(w.number, w.start, w.end) for w in built.wires])
     assert ("24vac-B", "24vac-B", "R5-8:4") in wires
     links = {x.pins: x.fitted for x in built.links if x.device == "R5-8"}
     assert links[("2", "3")] is True
@@ -1029,7 +1031,7 @@ def test_two_wrong_pins_do_not_vouch_for_each_other(tmp_path: Path) -> None:
     # The point the row puts R1:A1 on is named as the file names it.
     assert built.findings[0].message == "R1:A1 is already on X"
     assert caret_text(built.findings[0]) == "Y"
-    on = {pin: p.pins for p in built.points for pin in p.pins}
+    on = printed({pin: p.pins for p in built.points for pin in p.pins})
     assert set(on["R1:A1"]) == {"LS1:2", "R1:A1"}
     assert set(on["R2:A1"]) == {"LS2:2", "R2:A1"}
 
@@ -1045,14 +1047,14 @@ def test_a_pin_on_a_pin_that_as_names(tmp_path: Path, point: str, token: str) ->
     assert finding.message == "C1:2T1 is already on A"
     assert caret_text(finding) == token
     # The .pin() is left out, so A stays apart from the other point.
-    on = {pin: set(p.pins) for p in built.points for pin in p.pins}
+    on = printed({pin: set(p.pins) for p in built.points for pin in p.pins})
     assert on["C1:2T1"] == {"C1:2T1", "MTR1:U"}
 
 
 def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, CROSS_RAIL, "panel.py")
     assert [f.code for f in built.errors] == ["pin-two-points", "pin-two-points"]
-    assert {"R1:A1", "R2:A1"} <= set(built.point("DC_24V").pins)
+    assert {"R1:A1", "R2:A1"} <= set(printed(built.point("DC_24V").pins))
     assert not {"R1:A1", "R2:A1"} & set(built.point("DC_0V").pins)
 
 
@@ -1062,7 +1064,7 @@ def test_a_pin_lost_in_the_middle_of_a_jumpered_run_cuts_the_rest_off(tmp_path: 
     assert [f.message.rsplit(" ", 1)[1] for f in cut] == ["R5-8:3", "R5-8:4"]
     assert cut[0].message.endswith("is not on 0vdc, so the jumper can't reach R5-8:3")
     assert caret_text(cut[0]) == '"1..4"'
-    assert "R5-8:3" not in built.point("0vdc").pins
+    assert "R5-8:3" not in printed(built.point("0vdc").pins)
     # Links 1-2 and 2-3 are left out because 2 is lost, which the errors already say.
     hints = [f.hint for f in built.findings if f.code == "link-left-out"]
     assert not [h for h in hints if "link 1-2" in h or "link 2-3" in h]
@@ -1171,7 +1173,7 @@ def test_the_built_project_says_which_point_each_pin_is_on(tmp_path: Path) -> No
         return by_id[point].name
 
     horn = next(p for p in built.points if "HORN" in p.as_names)
-    assert "AS1:A1" in horn.pins
+    assert "AS1:A1" in printed(horn.pins)
     r5 = next(d for d in built.devices if d.tag == "R5-8")
     assert name_of(r5.points["13"]) == "24vac-A"
     # ch[4] is fed at 16 from 24vdc, and the wire leaving 12 is HORN.

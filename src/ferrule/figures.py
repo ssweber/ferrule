@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 from ferrule import fonts, symbols, xref
 from ferrule.board import Board, Line, crossings
 from ferrule.built import BuiltDevice, BuiltProject
+from ferrule.ids import PinId
 from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text
 from ferrule.scene import Line as Stroke
 from ferrule.style import STYLE, Style
@@ -168,9 +169,16 @@ def blocks(built: BuiltProject) -> dict[str, BuiltDevice]:
     return {d.tag: d for d in built.devices if d.drawn_as == "block"}
 
 
-def pin_ids(built: BuiltProject) -> dict[str, tuple[str, str]]:
-    """Return the device and the pin of each pin of a block, by the pin's id, such as "PLC1:X1"."""
-    return {f"{d.tag}:{pin}": (d.tag, pin) for d in blocks(built).values() for pin in d.points}
+def block_pin(devices: Mapping[str, BuiltDevice], pin: NodeId) -> tuple[str, str] | None:
+    """Return the tag and the name of *pin* when it is a pin of a block of *devices*, else None.
+
+    *devices* holds each device drawn as a block, by its tag (`blocks()`).
+    """
+    match pin:
+        case PinId(tag, name) if tag in devices and name in devices[tag].points:
+            return tag, name
+        case _:
+            return None
 
 
 def pieces(built: BuiltProject) -> dict[str, dict[str, str]]:
@@ -198,7 +206,7 @@ def pieces(built: BuiltProject) -> dict[str, dict[str, str]]:
 def assign(
     built: BuiltProject,
     pages: Sequence[tuple[str, int]],
-    drawn: Mapping[str, Sequence[str]],
+    drawn: Mapping[str, Sequence[NodeId]],
 ) -> dict[str, dict[str, list[str]]]:
     """Return the terminals of each figure of each page, by the page's label and the device's tag.
 
@@ -209,7 +217,7 @@ def assign(
     then in the order of `built.devices`. A figure's terminals are in the
     order of the module.
     """
-    ids = pin_ids(built)
+    devices = blocks(built)
     piece_of = pieces(built)
     sheet_of = dict(pages)
     # The pieces that the rows of each page draw, in the order of the rows.
@@ -217,8 +225,8 @@ def assign(
     for label, _ in pages:
         seen: dict[tuple[str, str], None] = {}
         for pin_id in drawn.get(label, ()):
-            if pin_id in ids:
-                tag, pin = ids[pin_id]
+            if (found := block_pin(devices, pin_id)) is not None:
+                tag, pin = found
                 seen.setdefault((tag, piece_of[tag][pin]))
         used[label] = list(seen)
     first_page = {number: label for label, number in reversed(pages)}
@@ -278,7 +286,7 @@ def assign(
 def place(
     built: BuiltProject,
     pages: Sequence[tuple[str, int]],
-    drawn: Mapping[str, Sequence[str]],
+    drawn: Mapping[str, Sequence[NodeId]],
     wide: float,
     origin: tuple[float, float],
     style: Style = STYLE,
@@ -302,12 +310,13 @@ def place(
     bottom = st.page_height - inner - st.title_height - st.row_clear
     edge = st.page_width - inner - st.figure_edge
     assigned = assign(built, pages, drawn)
-    # How many figures draw each pin, by its id, such as "PLC1:X1".
-    count: dict[str, int] = {}
+    # How many figures draw each pin, by its id, such as PLC1:X1.
+    count: dict[PinId, int] = {}
     for figures in assigned.values():
         for tag, pins in figures.items():
             for pin in pins:
-                count[f"{tag}:{pin}"] = count.get(f"{tag}:{pin}", 0) + 1
+                key = PinId(tag, pin)
+                count[key] = count.get(key, 0) + 1
     out: dict[str, tuple[FigurePlace, ...]] = {}
     for label, figures in assigned.items():
         here = set(drawn.get(label, ()))
@@ -375,9 +384,9 @@ def _figure(
     built: BuiltProject,
     device: BuiltDevice,
     pins: Sequence[str],
-    here: set[str],
-    named: set[str],
-    count: Mapping[str, int],
+    here: set[NodeId],
+    named: set[NodeId],
+    count: Mapping[PinId, int],
     wide: float,
     style: Style,
 ) -> FigurePlace:
@@ -410,10 +419,10 @@ def _figure(
 
     def is_earth(pin: str) -> bool:
         point = device.points[pin]
-        return point is not None and any(rail in earths for rail in points[point].rails)
+        return point is not None and any(rail.name in earths for rail in points[point].rails)
 
     def is_named(pin: str) -> bool:
-        return f"{device.tag}:{pin}" in named
+        return PinId(device.tag, pin) in named
 
     def label_w(listed: Sequence[str]) -> float:
         return max((fonts.text_width(pin, "pin", st) for pin in listed), default=0.0)
@@ -455,7 +464,9 @@ def _figure(
         dx, dy = _OUT[side]
         point = device.points[pin]
         earth = is_earth(pin)
-        terminal = TerminalPlace(pin, side, x, y, point, earth, f"{device.tag}:{pin}" in here, None)
+        terminal = TerminalPlace(
+            pin, side, x, y, point, earth, PinId(device.tag, pin) in here, None
+        )
         fx, fy = terminal.face(st)
         ex, ey = terminal.end(st)
         size = st.types["xref"].size
@@ -465,7 +476,7 @@ def _figure(
             texts.append(TextPlace(pin, "pin", fx - dx * st.figure_label, y + pin_drop, inside))
             outside = [(fx, y - st.figure_pitch / 2), (fx, y + st.figure_pitch / 2)]
             if point is None:
-                if f"{device.tag}:{pin}" in spares:
+                if PinId(device.tag, pin) in spares:
                     spare = TextPlace(SPARE, "xref", fx + dx * (r - 3), y + size / 3, anchor)
                     texts.append(spare)
                     outside.append((spare.x + dx * fonts.text_width(SPARE, "xref", st), y))
@@ -504,7 +515,7 @@ def _figure(
                 return at if dy < 0 else at + _ascent(role, st)
 
             if point is None:
-                if f"{device.tag}:{pin}" in spares:
+                if PinId(device.tag, pin) in spares:
                     at = fy + dy * (r - 3)
                     texts.append(TextPlace(SPARE, "xref", x, baseline(at, "xref"), "middle"))
                     outside.append((x, at + dy * ref))
@@ -564,7 +575,7 @@ def _figure(
         low = max(ink.y + ink.h for ink in inks)
         note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
         room = fonts.text_width(note_text([(run, "") for run in rest]), "xref", st)
-        room += sum(xref.room(count.get(f"{device.tag}:{run.first}", 1), wide, st) for run in rest)
+        room += sum(xref.room(count.get(PinId(device.tag, run.first), 1), wide, st) for run in rest)
         inks.append(replace(note, text="").box(st))
         inks.append(Box(0.0, note.y - _ascent("xref", st), room, st.types["xref"].size))
 

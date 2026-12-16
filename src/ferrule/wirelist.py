@@ -6,12 +6,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ferrule.built import BuiltProject, BuiltWire
+from ferrule.ids import PinId
 from ferrule.tables import csv_text
 
 if TYPE_CHECKING:
     from ferrule.grid.cells import Port
     from ferrule.grid.page import Package, Page
-    from ferrule.ids import WireId
+    from ferrule.ids import NodeId, WireId
 
 COLUMNS = ("Wire", "From", "To", "Sheet", "Source")
 
@@ -39,8 +40,8 @@ def wire_list(
     return [
         (
             wire.number or "",
-            wire.start,
-            wire.end,
+            str(wire.start),
+            str(wire.end),
             drawn.get(wire.id) or ("" if wire.sheet is None else str(wire.sheet)),
             f"{Path(wire.file).name}:{wire.line}",
         )
@@ -102,8 +103,8 @@ class _Drawn(NamedTuple):
     page: Page
     carried: set[WireId]
     printed: set[WireId]
-    pins: set[str]
-    names: set[str]
+    pins: set[NodeId]
+    names: set[NodeId]
 
 
 def _drawn(page: Page) -> _Drawn:
@@ -140,7 +141,7 @@ def _drawn(page: Page) -> _Drawn:
 def _figured(page: Page, wire: BuiltWire) -> bool:
     """Say whether a figure of *page* draws an end of *wire* with a stub to its point."""
     return any(
-        f"{figure.device}:{terminal.pin}" in (wire.start, wire.end)
+        PinId(figure.device, terminal.pin) in (wire.start, wire.end)
         for figure in page.figures
         for terminal in figure.terminals
         if terminal.point is not None

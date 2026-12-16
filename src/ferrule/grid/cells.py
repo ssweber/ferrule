@@ -103,7 +103,7 @@ class Port:
     """What one net of a cell is in the built project.
 
     `pin` is the pin on that side of a part, or the pin of a screw, such as
-    "LS1:2". `point` is the id of the built point that the pin or the name
+    LS1:2. `point` is the id of the built point that the pin or the name
     is on, or None when the build left it on no point. `names` lists what a
     name cell stands for: the name of its rail, and each pin that the name
     gives, such as the output of a supply that the rail starts at or the
@@ -125,9 +125,9 @@ class Port:
     (decisions #199).
     """
 
-    pin: str | None
+    pin: NodeId | None
     point: NodeId | None
-    names: tuple[str, ...] = ()
+    names: tuple[NodeId, ...] = ()
     wire: WireId | None = None
     wires: tuple[WireId, ...] = ()
 

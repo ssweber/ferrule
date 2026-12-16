@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule import fonts
 from ferrule.built import BuiltProject
+from ferrule.ids import PinId
 from ferrule.style import STYLE, Style, Type
 
 if TYPE_CHECKING:
@@ -205,7 +206,7 @@ class Moves:
                     self.operator[device.tag, part] = mover
             for part in device.parts:
                 if (device.tag, part.name) in self.operator and all(
-                    f"{device.tag}:{pin}" in unused for pin in part.pins
+                    PinId(device.tag, pin) in unused for pin in part.pins
                 ):
                     self.spare.add((device.tag, part.name))
 

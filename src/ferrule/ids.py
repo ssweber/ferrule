@@ -24,7 +24,7 @@ This module imports nothing from ferrule, so every layer may import it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, TypeAlias
+from typing import ClassVar, TypeAlias, assert_never
 
 
 class _Id:
@@ -232,6 +232,17 @@ class WireId(_Id):
         if self.nth > 1:
             text += f"#{self.nth}"
         return text
+
+
+def tag_of(node: NodeId) -> str | None:
+    """Return the tag of the device, the strip or the cable that *node* is on, or None for a rail or a supply."""
+    match node:
+        case PinId(tag) | TerminalId(tag) | BankId(tag) | CoreId(tag) | StripId(tag):
+            return tag
+        case RailId() | SupplyId():
+            return None
+        case _:
+            assert_never(node)
 
 
 def pin_key(text: str) -> tuple[str, str] | None:

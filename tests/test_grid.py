@@ -77,7 +77,7 @@ from ferrule.grid.nets import Fault, check, check_pages, nets
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
-from ferrule.ids import PinId, WireId
+from ferrule.ids import BankId, NodeId, PinId, TerminalId, WireId, tag_of
 from ferrule.style import PRESETS, STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -103,7 +103,7 @@ def _refs(item: BuiltItem) -> list[BuiltRef]:
 
 
 def _named(
-    item: BuiltPower | BuiltRow | BuiltEnd, switched: dict[str, OddReturn]
+    item: BuiltPower | BuiltRow | BuiltEnd, switched: dict[PinId, OddReturn]
 ) -> list[BuiltRef]:
     """Return each part reference that a row or an end under *item* names, at any depth.
 
@@ -116,7 +116,7 @@ def _named(
         for ref in found if item.kind == "load" else ():
             returns = dict.fromkeys(line[-1].pin for line in ref.pins if len(line) > 1)
             for pin in returns:
-                if pin in switched:
+                if isinstance(pin, PinId) and pin in switched:
                     found = found + list(switched[pin].contacts)
         return found
     found = [ref for each in item.body for ref in _named(each, switched)]
@@ -129,7 +129,7 @@ def _strips(built: BuiltProject) -> set[str]:
     return {s.tag for s in built.strips} | {c.tag for c in built.cables}
 
 
-def _cells(ref: BuiltRef) -> tuple[tuple[str | None, str | None], ...]:
+def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
     """Return the pins that the cell of each line of *ref* draws, on its W side and its E side.
 
     A part draws the first and the last pin of a line.
@@ -168,7 +168,10 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         if any(cell.glyph != index or cell.line != i for i, cell in enumerate(cells)):
             out.append(f"the cells of glyph {index} ({glyph.text}) name another glyph or line")
         ports = [
-            tuple(port.pin.partition(":")[2] if port and port.pin else None for port in (c.w, c.e))
+            tuple(
+                str(port.pin).partition(":")[2] if port and port.pin is not None else None
+                for port in (c.w, c.e)
+            )
             for c in cells
         ]
         if glyph.pins and list(glyph.pins) != ports:
@@ -184,7 +187,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     refs = [ref for block in sheet.blocks for ref in _named(block, switched)]
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     # Each W pin that several parts of a block device take a line in at.
-    takers: dict[str, set[str | None]] = {}
+    takers: dict[NodeId, set[str | None]] = {}
     for ref in refs:
         if ref.device in blocks:
             for w, _ in _cells(ref):
@@ -192,7 +195,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
                     takers.setdefault(w, set()).add(ref.part)
     shared = {pin for pin, parts in takers.items() if len(parts) > 1}
 
-    def bare(pins: tuple[tuple[str | None, str | None], ...]) -> tuple[object, ...]:
+    def bare(pins: tuple[tuple[NodeId | None, NodeId | None], ...]) -> tuple[object, ...]:
         return tuple((None if w in shared else w, e) for w, e in pins)
 
     named = sorted(
@@ -220,7 +223,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
-    asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin]
+    asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin is not None]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
@@ -264,7 +267,7 @@ def without(found: Grid, index: int) -> Grid:
     return replace(found, cells=cells)
 
 
-def joined(found: Grid) -> set[frozenset[str]]:
+def joined(found: Grid) -> set[frozenset[NodeId]]:
     """Return what *found* joins: each group of pins and rails that a reader can follow.
 
     A group holds the pins of one net, and the rail and the screws that
@@ -272,10 +275,12 @@ def joined(found: Grid) -> set[frozenset[str]]:
     nets with the same pin or rail are one group, because a reader takes
     two drawings of one screw for one screw.
     """
-    groups: list[set[str]] = [{p.pin} for c in found.cells.values() for p in c.ports if p.pin]
+    groups: list[set[NodeId]] = [
+        {p.pin} for c in found.cells.values() for p in c.ports if p.pin is not None
+    ]
     for net in nets(found):
-        groups.append({name for p in net.ports for name in (p.pin, *p.names) if name})
-    merged: list[set[str]] = []
+        groups.append({name for p in net.ports for name in (p.pin, *p.names) if name is not None})
+    merged: list[set[NodeId]] = []
     for ends in groups:
         for other in [each for each in merged if each & ends]:
             merged.remove(other)
@@ -585,7 +590,7 @@ def test_no_net_of_a_sheet_holds_two_points(tumbler):
 def test_each_motor_of_tumbler_has_a_stub_for_its_earth_pin(tumbler):
     found = grid(tumbler, next(s for s in tumbler.sheets if s.number == 2))
     stubs = {
-        (found.glyphs[s.glyph].text, s.name, tuple(p.pin for p in s.pins)) for s in found.stubs
+        (found.glyphs[s.glyph].text, s.name, tuple(str(p.pin) for p in s.pins)) for s in found.stubs
     }
     assert stubs == {("MTR1", "earth", ("MTR1:E",)), ("MTR2", "earth", ("MTR2:E",))}
 
@@ -726,7 +731,7 @@ def turned(text: str) -> str | None:
     return "".join(lines[: sheets[0] + 1]) + "".join(line for b in reversed(blocks) for line in b)
 
 
-def shown(found: Grid) -> tuple[Counter[object], set[frozenset[str]]]:
+def shown(found: Grid) -> tuple[Counter[object], set[frozenset[NodeId]]]:
     """Return what *found* draws and joins, with no track, no column and no wire number.
 
     A glyph of a pin counts by its symbol, its text and its pins. A
@@ -743,7 +748,7 @@ def shown(found: Grid) -> tuple[Counter[object], set[frozenset[str]]]:
     return glyphs, joined(found)
 
 
-def _wires(built: BuiltProject) -> list[tuple[tuple[str, str], int | None]]:
+def _wires(built: BuiltProject) -> list[tuple[tuple[NodeId, NodeId], int | None]]:
     return sorted((wire.drawn or (wire.start, wire.end), wire.sheet) for wire in built.wires)
 
 
@@ -848,11 +853,15 @@ def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin
     built = build_text(tmp_path, ORDERS["a block from a pin of a relay module"][0], "panel.py")[1]
     (sheet,) = ladders(built)
     found = grid(built, sheet)
-    (at,) = [at for at, c in found.cells.items() if any(p.pin == "R5:14" for p in c.ports)]
-    (coil,) = [at for at, c in found.cells.items() if any(p.pin == "R1:A1" for p in c.ports)]
+    (at,) = [
+        at for at, c in found.cells.items() if any(p.pin == PinId("R5", "14") for p in c.ports)
+    ]
+    (coil,) = [
+        at for at, c in found.cells.items() if any(p.pin == PinId("R1", "A1") for p in c.ports)
+    ]
     # The block stands above the row, so its line runs up from the cell and then right.
     assert coil[0] < at[0]
-    assert any({"R5:14", "R1:A1"} <= {p.pin for p in net.ports} for net in nets(found))
+    assert any({"R5:14", "R1:A1"} <= {str(p.pin) for p in net.ports} for net in nets(found))
 
 
 # The shapes with two blocks or more and no `as` name. A block that starts from a name must
@@ -947,9 +956,9 @@ def _named_instead(found: Grid, pin: str) -> Grid:
     ((at, cell),) = [
         (at, cell)
         for at, cell in found.cells.items()
-        if cell.token in ("screw", "part") and pin in {p.pin for p in cell.ports}
+        if cell.token in ("screw", "part") and pin in {str(p.pin) for p in cell.ports}
     ]
-    port = next(p for p in cell.ports if p.pin == pin)
+    port = next(p for p in cell.ports if str(p.pin) == pin)
     return replace(
         found,
         cells={**found.cells, at: replace(cell, token="name", w=Port(None, port.point), e=None)},
@@ -993,7 +1002,7 @@ def _printed(found: Grid, strips: set[str]) -> set[str]:
     for cell in found.cells.values():
         for port in cell.ports:
             if port.pin is not None:
-                tag, _, pin = port.pin.partition(":")
+                tag, _, pin = str(port.pin).partition(":")
                 out.add(f"{tag}-{pin}" if tag in strips else f"{tag} {pin}")
     return out
 
@@ -1221,9 +1230,9 @@ def test_a_line_from_a_bank_draws_its_terminal_once(tmp_path: Path) -> None:
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     starts = [
-        w.start
+        str(w.start)
         for w in built.wires
-        if w.kind == "wire" and w.start.startswith("TB:") and w.start != "TB:1"
+        if w.kind == "wire" and str(w.start).startswith("TB:") and str(w.start) != "TB:1"
     ]
     derived = sorted(g.text for g in found.glyphs if g.kind == "derived")
     assert derived == sorted(f"TB-{pin.partition(':')[2]}" for pin in set(starts))
@@ -1236,7 +1245,7 @@ def test_a_prox_has_a_stub_for_the_return_pin_that_no_part_holds() -> None:
     )
     (stub,) = found.stubs
     assert (found.glyphs[stub.glyph].text, stub.name) == ("PX1", "return")
-    assert [p.pin for p in stub.pins] == ["PX1:BU"]
+    assert [str(p.pin) for p in stub.pins] == ["PX1:BU"]
 
 
 def test_a_grid_that_is_told_nothing_of_the_symbols_hangs_a_stub_under_any_part(tumbler) -> None:
@@ -1423,11 +1432,13 @@ def test_a_block_from_a_bank_takes_its_line_from_its_own_bank(tmp_path: Path, bl
         },
     )
     for net in nets(apart):
-        if any(p.pin is None and p.names == ("P",) for p in net.ports):
+        if any(p.pin is None and printed(p.names) == ("P",) for p in net.ports):
             continue  # the block that feeds both banks from the rail P
-        screws = {p.pin.partition(":")[0] for p in net.ports if p.pin and p.pin[:2] in ("TB", "TC")}
-        screws |= {n[:2] for p in net.ports for n in p.names or () if n[:2] in ("TB", "TC")}
-        assert len(screws) <= 1, sorted(p.pin or str(p.names) for p in net.ports)
+        screws = {
+            tag_of(p.pin) for p in net.ports if p.pin is not None and tag_of(p.pin) in ("TB", "TC")
+        }
+        screws |= {tag_of(n) for p in net.ports for n in p.names if tag_of(n) in ("TB", "TC")}
+        assert len(screws) <= 1, sorted(str(p.pin or p.names) for p in net.ports)
 
 
 def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
@@ -1506,7 +1517,7 @@ def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path,
         for at, cell in found.cells.items():
             if cell.token != "name" or cell.w is None:
                 continue
-            listed = [name for name in cell.w.names if name.startswith("TB:")]
+            listed = [name for name in cell.w.names if tag_of(name) == "TB"]
             # A name that lists the other end of a bar that it carries still passes.
             ends = {
                 end
@@ -1514,7 +1525,7 @@ def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path,
                 if wire.id in cell.w.wires
                 for end in (wire.start, wire.end)
             }
-            for other in (f"TB:{n}" for n in range(1, 6)):
+            for other in (TerminalId("TB", str(n)) for n in range(1, 6)):
                 if listed and other not in listed and other not in ends:
                     names = tuple(other if name in listed else name for name in cell.w.names)
                     wrong = replace(cell, w=replace(cell.w, names=names))
@@ -1640,13 +1651,16 @@ def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() ->
     _bank_clean(text)
 
 
-def _bank_pins(found: Grid) -> list[tuple[str, Glyph]]:
+def _bank_pins(found: Grid) -> list[tuple[NodeId, Glyph]]:
     """Return the pin of each cell of *found* that draws the bank TB.P itself, with its glyph."""
     return [
         (port.pin, found.glyphs[cell.glyph])
         for cell in found.cells.values()
         for port in (cell.w, cell.e)
-        if port is not None and port.pin == "TB:P" and cell.glyph is not None
+        if port is not None
+        and port.pin is not None
+        and port.pin == BankId("TB", "P")
+        and cell.glyph is not None
     ]
 
 
@@ -1669,7 +1683,7 @@ def test_a_nested_output_and_a_later_output_each_draw_their_wire_into_v1() -> No
     built = _bank_clean(text)
     (sheet,) = ladders(built)
     found = grid(built, sheet)
-    into = [cell.w for cell in found.cells.values() if cell.w and cell.w.pin == "PLC1:V1"]
+    into = [cell.w for cell in found.cells.values() if cell.w and cell.w.pin == PinId("PLC1", "V1")]
     assert printed([port.wire for port in into]) == ["TB:2>PLC1:V1"]
 
 
@@ -1712,7 +1726,9 @@ def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None
     )
     built = _bank_clean(text)
     assert "strip-too-small" in {f.code for f in built.findings}
-    assert ("TB:4", "TB:P") in {(w.start, w.end) for w in built.wires if w.kind == "bar"}
+    assert (TerminalId("TB", "4"), BankId("TB", "P")) in {
+        (w.start, w.end) for w in built.wires if w.kind == "bar"
+    }
 
 
 def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar() -> None:
@@ -1871,9 +1887,12 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     screws = {
-        at: cell.w.pin
+        at: str(cell.w.pin)
         for at, cell in found.cells.items()
-        if cell.token == "screw" and cell.w is not None and cell.w.wire is None and cell.w.pin
+        if cell.token == "screw"
+        and cell.w is not None
+        and cell.w.wire is None
+        and cell.w.pin is not None
     }
     assert sorted(screws.values()) == ["TB:2", "TB:3"]
     for (track, column), pin in screws.items():
@@ -1964,7 +1983,7 @@ def test_a_bank_that_nothing_feeds_starts_at_a_name_of_its_rail() -> None:
     (sheet,) = ladders(built)
     found = grid(built, sheet)
     assert _bank_pins(found) == []
-    point = next(p.id for p in built.points if "TB:P" in p.pins)
+    point = next(p.id for p in built.points if BankId("TB", "P") in p.pins)
     rails = [g for g in found.glyphs if g.kind == "rail" and g.text.startswith("TB")]
     ports = [found.cells[g.track, g.column].w for g in rails]
     assert [port.point if port else None for port in ports] == [point]

@@ -56,6 +56,7 @@ from ferrule import fonts, xref
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtSlot, Entry, layers
+from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
 # The kinds of glyph that draw a part of a device.
@@ -71,10 +72,10 @@ class Room:
     `ends` holds the arrow of each name of a point that goes on to another
     sheet or comes from one. `blocks` holds the tag of each device drawn
     as a block, and `outputs` each pin of a supply output of such a
-    device, such as "PWS1:+". `widest` is the widest reference to any
+    device, such as PWS1:+. `widest` is the widest reference to any
     place on a page of the project. `figures` holds each page that any
     earlier cut gave a figure of each pin of a block, by the pin's id,
-    such as "PLC1:X1". It can hold a page that the last cut no longer
+    such as PLC1:X1. It can hold a page that the last cut no longer
     draws that figure on.
     """
 
@@ -82,11 +83,11 @@ class Room:
     named: Mapping[xref.Key, tuple[bool, ...]]
     ends: tuple[xref.End, ...]
     blocks: frozenset[str]
-    outputs: frozenset[str]
+    outputs: frozenset[PinId]
     widest: str
-    figures: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    figures: Mapping[PinId, frozenset[str]] = field(default_factory=dict)
 
-    def on_figures(self, pins: Iterable[str]) -> int:
+    def on_figures(self, pins: Iterable[NodeId]) -> int:
         """Return how many pages `figures` gives the figures of *pins*, at least 1."""
         return max(1, len(set().union(*(self.figures.get(pin, ()) for pin in pins))))
 
@@ -111,7 +112,7 @@ class Cite:
     glyph: int
     kind: Literal["part", "figure", "arrow", "output"]
     line: int = 0
-    pin: str | None = None
+    pin: PinId | None = None
 
 
 def room(
@@ -119,7 +120,7 @@ def room(
     grids: Sequence[Grid],
     labels: Iterable[str],
     style: Style = STYLE,
-    figures: Mapping[str, frozenset[str]] | None = None,
+    figures: Mapping[PinId, frozenset[str]] | None = None,
 ) -> Room:
     """Return the room for references that *grids*, the grid of each sheet of *built*, need.
 
@@ -141,7 +142,7 @@ def room(
                 ends.append(found)
     blocks = [device for device in built.devices if device.drawn_as == "block"]
     outputs = frozenset(
-        f"{device.tag}:{pin}"
+        PinId(device.tag, pin)
         for device in blocks
         for part in device.parts
         if part.role == "Source"
@@ -186,12 +187,12 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
     return xref.End("to" if sides <= {"W", "N"} else "from", points, spot)
 
 
-def output(grid: Grid, glyph: Glyph, room: Room) -> str | None:
+def output(grid: Grid, glyph: Glyph, room: Room) -> PinId | None:
     """Return the supply output of a block device that the rail name *glyph* stands for, or None."""
     if glyph.kind != "rail":
         return None
     names = [name for at in cells_of(glyph) for port in grid.cells[at].ports for name in port.names]
-    return next((name for name in names if name in room.outputs), None)
+    return next((name for name in names if isinstance(name, PinId) and name in room.outputs), None)
 
 
 def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry, Cite]]:

@@ -39,7 +39,7 @@ from ferrule.built import (
 )
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
-from ferrule.ids import NodeId, SupplyId, WireId
+from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
 from ferrule.places import fits
 from ferrule.project import (
@@ -99,13 +99,13 @@ class Drawing:
         self.bound: dict[int, list[int]] = defaultdict(list)
         for point, node in col.bound:
             self.bound[id(point)].append(node)
-        # The pins that a `.pin()` puts on each Point, as the wire list writes them.
+        # The pins that a `.pin()` puts on each Point.
         # A renderer draws the pins of a block with the block, so they are left out.
-        self.pinned: dict[int, set[str]] = defaultdict(set)
+        self.pinned: dict[int, set[PinId]] = defaultdict(set)
         for decl in project.pin_decls:
             if isinstance(decl.target, Point) and decl.device.drawn_as != "block":
                 for name in col.effective[id(decl)]:
-                    self.pinned[id(decl.target)].add(model.text(col.pin(decl.device, name)))
+                    self.pinned[id(decl.target)].add(model.pin_id(col.pin(decl.device, name)))
         # The wires that end on each whole bank, by the id of the element that names it,
         # with the bank's node and the wire's index, in the order of `model.wires`. A wire of
         # a chain is read as the rows draw it too.
@@ -324,7 +324,7 @@ class Drawing:
             pins=tuple(
                 tuple(
                     BuiltPinAt(
-                        self.model.text(node) if el.terminal is None else str(el.terminal),
+                        self.model.id(node) if el.terminal is None else el.terminal,
                         self.point_id(node),
                         self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
                     )
@@ -343,7 +343,7 @@ class Drawing:
         model = self.model
         nodes = {node for path in paths for node in path}
         picks = tuple(
-            BuiltPick(model.end(wire, node), self.wire_ids[index])
+            BuiltPick(_on_bank(model.end_id(wire, node)), self.wire_ids[index])
             for wire, node, index in self.on_bank.get(id(el), ())
             if node in nodes
         )
@@ -351,12 +351,12 @@ class Drawing:
         for path in paths:
             line: list[BuiltPinAt] = []
             for node in path:
-                text = next((p.terminal for p in picks), model.text(node))
+                drawn = next((p.terminal for p in picks), model.id(node))
                 # Only the terminal that the row's wire lands on has the wire.
                 index = self.lands.get((id(el), node))
-                landed = index is not None and model.end(model.wires[index], node) == text
+                landed = index is not None and model.end_id(model.wires[index], node) == drawn
                 wire = self.wire_ids[index] if landed and index is not None else None
-                line.append(BuiltPinAt(text, self.point_id(node), wire))
+                line.append(BuiltPinAt(drawn, self.point_id(node), wire))
             pins.append(tuple(line))
         return BuiltBankRef(
             device=el.device.tag,
@@ -513,6 +513,15 @@ def askers(model: Model) -> list[Connection]:
         if held is None or key(c) < key(held):
             first[index] = c
     return [first.get(index, wire.connection) for index, wire in enumerate(model.wires)]
+
+
+def _on_bank(end: NodeId) -> TerminalId | BankId:
+    """Return *end*, the end of a wire on a bank: the terminal that the build picked, or the bank when it is full."""
+    match end:
+        case TerminalId() | BankId():
+            return end
+        case _:
+            raise AssertionError(f"{end!r} is no end on a bank")
 
 
 def wire_ids(model: Model) -> list[WireId]:

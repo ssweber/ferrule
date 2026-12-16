@@ -141,14 +141,14 @@ def drawn_sets(items: Sequence[Item], put: Placed) -> set[frozenset[str]]:
                 pins = [symbol.pin(name, line) for name in ins]
                 at_pins = [(p.x, p.y) for p in pins if p is not None]
                 if port.pin is not None:
-                    places += [(port.pin, place) for place in at_pins]
+                    places += [(str(port.pin), place) for place in at_pins]
                 if len(ins) == 2:
                     # A screw joins the lines at both its sides, through its symbol.
                     lines.join([i for place in at_pins for i in lines.over(place)])
     for stub in grid.stubs:
         pin = put.glyphs[stub.glyph].pin(stub.name, 0)
         assert pin is not None
-        places += [(port.pin, (pin.x, pin.y)) for port in stub.pins if port.pin is not None]
+        places += [(str(port.pin), (pin.x, pin.y)) for port in stub.pins if port.pin is not None]
         if stub.to.point is not None:
             named.setdefault(stub.to.point, []).extend(lines.over((pin.x, pin.y)))
     for pieces in named.values():
@@ -169,7 +169,11 @@ def drawn_sets(items: Sequence[Item], put: Placed) -> set[frozenset[str]]:
 def grid_sets(page: Page) -> set[frozenset[str]]:
     """Return the pins of each net of the grid of *page*, and the point of each name on it."""
     found = {
-        frozenset(p.pin or f"@{p.point}" for p in net.ports if p.pin or p.point is not None)
+        frozenset(
+            str(p.pin) if p.pin is not None else f"@{p.point}"
+            for p in net.ports
+            if p.pin is not None or p.point is not None
+        )
         for net in nets(page.placed.grid)
     }
     return found - {frozenset()}
@@ -240,7 +244,7 @@ def test_the_check_finds_a_line_that_joins_two_nets(tumbler: BuiltProject) -> No
                 for name, port in (("in", cell.w), ("out", cell.e)):
                     pin = symbol.pin(name, line)
                     if port is not None and port.pin is not None and pin is not None:
-                        places.setdefault(port.pin, (pin.x, pin.y))
+                        places.setdefault(str(port.pin), (pin.x, pin.y))
         a, b = (next(m for m in pins if m in places) for pins in apart[:2])
         false = Line(*places[a], *places[b], role="line")
         assert drawn_sets([*items, false], put) != grid_sets(page), page.label

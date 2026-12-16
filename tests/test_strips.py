@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from test_build import build_text, caret_text, codes, found, steady
 from test_ret import LS1, R1, R2, TS1, ends, panel
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -35,7 +36,7 @@ def build_any(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
 
 def wires(built: BuiltProject) -> set[tuple[str, str, str | None]]:
     """Return the ends and number of each wire of the wire list, and not the bars of a bank."""
-    return {(w.start, w.end, w.number) for w in built.wires if w.kind != "bar"}
+    return {(str(w.start), str(w.end), w.number) for w in built.wires if w.kind != "bar"}
 
 
 # The wires on a bank have the name of the supply output that feeds it.
@@ -187,7 +188,7 @@ def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
         ("TB:7", "R2:A2", "neutral"),
     } <= wires(built)
     hot = next(p for p in built.points if p.name == "hot")
-    assert hot.pins == ("LS1:1", "LS2:1", "T1:X1-1", "TB:P", "TB:12")
+    assert printed(hot.pins) == ("LS1:1", "LS2:1", "T1:X1-1", "TB:P", "TB:12")
 
 
 def test_passing_through_builds_the_same_wires_as_feed_and_power(tmp_path: Path) -> None:
@@ -234,7 +235,11 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
 def or_wires(built: BuiltProject) -> set[frozenset[str]]:
     """Return the two ends of each wire past LS1, except the wire to M1's return."""
     known = [{"P", "TB:1"}, {"TB:1", "LS1:1"}, {"N1", "M1:A2"}]
-    return {frozenset((w.start, w.end)) for w in built.wires if {w.start, w.end} not in known}
+    return {
+        frozenset((str(w.start), str(w.end)))
+        for w in built.wires
+        if {str(w.start), str(w.end)} not in known
+    }
 
 
 SEAL_WIRES = "LS1:2 START:1, START:2 TB:4, LS1:2 TB:3, TB:3 M1:1, TB:4 M1:2, M1:2 M1:A1"
@@ -278,9 +283,9 @@ def unchained(built: BuiltProject) -> list[str]:
     """
     pairs = or_wires(built)
     return sorted(
-        " ".join(sorted(w.drawn or (w.start, w.end)))
+        " ".join(sorted(map(str, w.drawn or (w.start, w.end))))
         for w in built.wires
-        if frozenset((w.start, w.end)) in pairs
+        if frozenset((str(w.start), str(w.end))) in pairs
     )
 
 

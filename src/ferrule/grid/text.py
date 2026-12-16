@@ -42,8 +42,8 @@ def dump(grid: Grid) -> str:
         lines.append(_line(f"{t:>3} {grid.tracks[t].kind:<5}", row, widths))
     for stub in grid.stubs:
         glyph = grid.glyphs[stub.glyph]
-        pins = ", ".join(p.pin or "?" for p in stub.pins)
-        to = ", ".join(stub.to.names) or stub.to.point
+        pins = ", ".join(str(p.pin or "?") for p in stub.pins)
+        to = ", ".join(str(name) for name in stub.to.names) or stub.to.point
         lines.append(f"{stub.name} stub under {glyph.text} at track {glyph.track}: {pins} to {to}")
     lines += [f"{p.kind} at ({p.track}, {p.column}): {p.text}" for p in grid.problems]
     return "\n".join(line.rstrip() for line in lines) + "\n"

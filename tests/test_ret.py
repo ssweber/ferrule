@@ -43,9 +43,9 @@ TS1 = 'TS1 = TempSwitch("TS1")'
 def ends(built: BuiltProject, pin: str) -> list[tuple[str, str, int | None, int]]:
     """Return the wires that end on *pin*: their other end, number, sheet number and line."""
     return [
-        (w.start if w.end == pin else w.end, w.number or "", w.sheet, w.line)
+        (str(w.start) if str(w.end) == pin else str(w.end), w.number or "", w.sheet, w.line)
         for w in built.wires
-        if pin in (w.start, w.end)
+        if pin in (str(w.start), str(w.end))
     ]
 
 
@@ -659,7 +659,7 @@ def test_tied_return_pins_under_two_rets_are_on_neither(tmp_path: Path, text: st
     # One ret= for both pins is one wire.
     _, built = build_text(tmp_path, text.replace("ret=N2", "ret=N1"), "panel.py")
     assert messages(built) == []
-    assert [w.end for w in built.wires if w.start == "N1"] == ["K:A2"]
+    assert [str(w.end) for w in built.wires if str(w.start) == "N1"] == ["K:A2"]
 
 
 def test_the_order_of_the_rows_does_not_choose_the_pin_that_is_named(tmp_path: Path) -> None:
@@ -807,7 +807,7 @@ def test_ret_on_joined_returns_that_each_hold_an_accessory(tmp_path: Path, text:
 def test_two_rets_on_joined_returns_that_each_hold_an_accessory(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, ACCESSORIES_APART, "panel.py")
     assert messages(built) == [apart("K:A2", "N1", "N2")]
-    assert [w for w in built.wires if w.start in ("N1", "N2")] == []
+    assert [w for w in built.wires if str(w.start) in ("N1", "N2")] == []
 
 
 # ret= on V lands elsewhere, which is the first wire to reach V and the pin that is joined to it.
@@ -914,7 +914,7 @@ def test_ret_on_groups_of_joined_pins_that_share_a_pin(tmp_path: Path, text: str
     _, built = build_text(tmp_path, text, "panel.py")
     assert messages(built) == []
     assert point_of(built, "K:A2") == point_of(built, "K:B2") == "N1"
-    assert [w.end for w in built.wires if w.start == "N1"] == ["K:A2"]
+    assert [str(w.end) for w in built.wires if str(w.start) == "N1"] == ["K:A2"]
 
 
 # A nested power() of two lines does not inherit ret=. A nested one-line power() does.
@@ -980,7 +980,7 @@ def test_a_supply_name_in_ret_numbers_the_wire(
     _, built = build_text(tmp_path, text, "panel.py")
     assert [(end, number) for end, number, *_ in ends(built, pin)] == [("PWS1:-", "0vdc")]
     # A name that lands nowhere adds no wire.
-    assert len([w for w in built.wires if "PWS1:-" in (w.start, w.end)]) == 1
+    assert len([w for w in built.wires if "PWS1:-" in (str(w.start), str(w.end))]) == 1
 
 
 def test_a_supply_name_in_ret_connects_nothing(tmp_path: Path) -> None:

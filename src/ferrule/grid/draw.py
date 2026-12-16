@@ -242,7 +242,7 @@ def _part_key(
         # each of TB[1, 2, 3], so the glyph of one draws one line (#136).
         assert glyph.lines == 1, f"{tag} draws {glyph.lines} terminals as one glyph"
         port = grid.cells[glyph.track, glyph.column].w
-        name = port.pin if port is not None and port.pin else tag
+        name = str(port.pin) if port is not None and port.pin is not None else tag
         return ("core" if tag in cables else "terminal", tag, name)
     if glyph.part is None:
         return ("part", tag, tag)

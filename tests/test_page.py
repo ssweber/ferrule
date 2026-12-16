@@ -92,7 +92,7 @@ def test_each_box_of_a_block_device_names_its_figure(
     (decisions #206).
     """
     blocks = {device.tag for device in tumbler.devices if device.drawn_as == "block"}
-    ids = figures.pin_ids(tumbler)
+    devices = figures.blocks(tumbler)
     order = [page.label for page in tumbler_pages.pages]
     home: dict[tuple[str, str], set[str]] = {}
     for page in tumbler_pages.pages:
@@ -114,10 +114,10 @@ def test_each_box_of_a_block_device_names_its_figure(
                 continue
             count += len(parts_of(glyph))
             pins = [
-                ids[port.pin]
+                key
                 for at in cells_of(glyph)
                 for port in grid.cells[at].ports
-                if port.pin in ids
+                if port.pin is not None and (key := figures.block_pin(devices, port.pin))
             ]
             pages = set().union(*(home.get(key, set()) for key in pins))
             assert page.label in pages, f"{glyph.text} of page {page.label} has no figure there"
@@ -132,7 +132,7 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
     """A zone names the first row of its pin on the figure's own page, else the first in the package (#206)."""
-    ids = figures.pin_ids(tumbler)
+    devices = figures.blocks(tumbler)
     rows: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for page in tumbler_pages.pages:
         put = page.placed
@@ -145,8 +145,8 @@ def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
             for track, column in cells_of(glyph):
                 spot = xref.Spot(page.label, box.x + box.w / 2, put.middle(track, column)[1])
                 for port in put.grid.cells[track, column].ports:
-                    if port.pin in ids:
-                        rows.setdefault(ids[port.pin], []).append((page.label, xref.cite(spot)))
+                    if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
+                        rows.setdefault(key, []).append((page.label, xref.cite(spot)))
     zones = 0
     for page in tumbler_pages.pages:
         for figure in page.figures:

@@ -20,6 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -170,7 +171,7 @@ def expected() -> set[Wire]:
 
 
 def test_tumbler_wire_list_matches_the_pdf(built: BuiltProject) -> None:
-    derived = [(w.number or "", w.start, w.end) for w in built.wires]
+    derived = [(w.number or "", str(w.start), str(w.end)) for w in built.wires]
     assert len(derived) == len(set(derived)), "a wire is listed twice"
     assert set(derived) - expected() == set()
     assert expected() - set(derived) == set()
@@ -187,21 +188,21 @@ def test_tumbler_supplied_jumpers(built: BuiltProject) -> None:
         (("14", "15"), True),
         (("15", "16"), False),
     ]
-    assert set(built.point("24vac-A").pins) >= {"R5-8:13", "R5-8:14", "R5-8:15"}
-    assert "R5-8:16" in built.point("24vdc").pins
+    assert set(printed(built.point("24vac-A").pins)) >= {"R5-8:13", "R5-8:14", "R5-8:15"}
+    assert "R5-8:16" in printed(built.point("24vdc").pins)
 
 
 def test_tumbler_mounting_makes_points_without_numbers(built: BuiltProject) -> None:
-    unwired = [p.pins for p in built.points if not p.wired]
+    unwired = [printed(p.pins) for p in built.points if not p.wired]
     assert ("C1:2T1", "OL1:1L1") in unwired
     assert all(p.name is None for p in built.points if not p.wired)
-    assert [(p.name, p.origin, p.anchor) for p in built.points if p.origin == "derived"] == [
+    assert [(p.name, p.origin, str(p.anchor)) for p in built.points if p.origin == "derived"] == [
         ("27", "derived", "TS2:2")
     ]
 
 
 def test_tumbler_spares(built: BuiltProject) -> None:
-    assert built.spares[:7] == [
+    assert printed(built.spares[:7]) == [
         "T1:240v-7",  # taps that primary="480vac", secondary="24vac" don't use
         "T1:2",
         "T1:115v-4",

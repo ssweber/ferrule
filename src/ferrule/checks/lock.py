@@ -13,7 +13,9 @@ def lock_layout(model: Model) -> list[Finding]:
     path = lock.path
     new: dict[str, dict[str, Entry]] = {
         "numbers": {
-            p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
+            str(p.anchor): p.name
+            for p in model.points
+            if p.origin == "derived" and p.anchor and p.name
         },
         "terminals": {pick.key: str(pick.number) for pick in model.picks.all if pick.new},
         "chains": {

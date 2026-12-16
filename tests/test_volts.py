@@ -626,7 +626,7 @@ def test_a_supply_name_with_a_colon_is_a_finding(tmp_path: Path) -> None:
     assert found.where is not None and found.where.line == 7
     assert found.hint == 'write the name without a colon, such as PWS1.pos("R2A1")'
     # No wire is named as if it ran to the pin R2:A1.
-    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R2:A1>"}
+    assert {str(w.start) for w in built.wires if str(w.end) == "R1:A1"} == {"<R2:A1>"}
     assert "R2:A1" not in {w.start for w in built.wires}
 
 
@@ -674,8 +674,8 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_finding(
     assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
     assert found.hint == f"write the name without a colon, such as {output.replace(':', '')}"
     # The output's point is not named after the coil's pin R1:A2, which is on the 0 V point.
-    assert {p.name for p in built.points if "PS:+" in p.pins} == {"<R1:A2>"}
-    assert {w.start for w in built.wires if w.end == "R1:A1"} == {"<R1:A2>"}
+    assert {p.name for p in built.points if "PS:+" in printed(p.pins)} == {"<R1:A2>"}
+    assert {str(w.start) for w in built.wires if str(w.end) == "R1:A1"} == {"<R1:A2>"}
 
 
 @pytest.mark.parametrize(

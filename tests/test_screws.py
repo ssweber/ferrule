@@ -672,7 +672,12 @@ def test_a_jumpered_run_starts_at_a_screw(tmp_path: Path) -> None:
         "with power(P, ret=N1): load(R1)",
     )
     _, built = build_any(tmp_path, text)
-    starts = {end for w in built.wires for end in (w.start, w.end) if "R1:A1" in (w.start, w.end)}
+    starts = {
+        str(end)
+        for w in built.wires
+        for end in (w.start, w.end)
+        if "R1:A1" in (str(w.start), str(w.end))
+    }
     assert "R5:13" in starts and "R5:14" not in starts
 
 

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from ferrule.built import BuiltProject, BuiltStrip
-from ferrule.ends import Ends, other_end
+from ferrule.ends import Ends, end_order, other_end
+from ferrule.ids import NodeId, TerminalId
 from ferrule.project import name_order
 from ferrule.tables import csv_text
 
@@ -43,35 +44,37 @@ def terminal_list(built: BuiltProject) -> list[Row]:
 
 
 def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
-    listed = list(dict.fromkeys(f"{strip.tag}:{t.marking}" for t in strip.terminals))
+    listed: list[NodeId] = list(
+        dict.fromkeys(TerminalId(strip.tag, t.marking) for t in strip.terminals)
+    )
     # The ends on the strip that are not a terminal of its list: the strip or a bank.
     whole = sorted(
         {
-            text
+            node
             for wire in ends.built.wires
-            for text in (wire.start, wire.end)
-            if text not in listed and ends.end(text).tag == strip.tag
+            for node in (wire.start, wire.end)
+            if node not in listed and ends.end(node).tag == strip.tag
         },
-        key=name_order,
+        key=end_order,
     )
     banked = _bank_neighbours(strip)
     rows: list[Row] = []
-    for text in [*listed, *whole]:
-        terminal = ends.end(text).rest
-        at = ends.wires_at(text)
+    for node in [*listed, *whole]:
+        terminal = ends.end(node).rest
+        at = ends.wires_at(node)
         # The bars of a bank cover all of its terminals, spares too, as the BOM orders them.
         # A bar wire counts only when it runs into a full bank's own end, such as TB:A, which
         # the strip's list does not hold.
-        barred = {other_end(w, text) for w in at if w.kind == "bar"}
-        through = {far for far in barred if text not in listed or far not in listed}
-        bars = sorted(banked.get(text, set()) | through, key=name_order)
-        jumper = f"to {', '.join(bars)}" if bars else ""
+        barred = {other_end(w, node) for w in at if w.kind == "bar"}
+        through = {far for far in barred if node not in listed or far not in listed}
+        bars = sorted(banked.get(node, set()) | through, key=end_order)
+        jumper = f"to {', '.join(str(bar) for bar in bars)}" if bars else ""
         landed = sorted(
-            ((other_end(w, text), w.number or "") for w in at if w.kind != "bar"),
-            key=lambda t: (name_order(t[0]), t[1]),
+            ((other_end(w, node), w.number or "") for w in at if w.kind != "bar"),
+            key=lambda t: (end_order(t[0]), t[1]),
         )
         rows += [
-            (strip.tag, strip.location, terminal, number, far, "" if i else jumper)
+            (strip.tag, strip.location, terminal, number, str(far), "" if i else jumper)
             for i, (far, number) in enumerate(landed)
         ]
         if not landed:
@@ -81,22 +84,22 @@ def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
     return rows
 
 
-def _bank_neighbours(strip: BuiltStrip) -> dict[str, set[str]]:
+def _bank_neighbours(strip: BuiltStrip) -> dict[NodeId, set[NodeId]]:
     """Return the terminals that jumper bars join to each terminal of a bank of *strip*.
 
     The bars join each terminal of a bank to the next one in the strip's
     list, across the whole bank. A bank with one terminal has no bar. The
-    keys and the values are terminal texts, such as "TB5:2". Terminals that
-    share a marking share a text, so a terminal of `[3] * 4` is joined to
-    "TB:3".
+    keys and the values are terminal ids, such as TB5:2. Terminals that
+    share a marking share an id, so a terminal of `[3] * 4` is joined to
+    TB:3.
     """
-    joined: dict[str, set[str]] = {}
-    members: dict[str, list[str]] = {}
+    joined: dict[NodeId, set[NodeId]] = {}
+    members: dict[str, list[TerminalId]] = {}
     for terminal in strip.terminals:
         if terminal.bank is not None:
-            members.setdefault(terminal.bank, []).append(f"{strip.tag}:{terminal.marking}")
-    for texts in members.values():
-        for left, right in zip(texts, texts[1:], strict=False):
+            members.setdefault(terminal.bank, []).append(TerminalId(strip.tag, terminal.marking))
+    for ids in members.values():
+        for left, right in zip(ids, ids[1:], strict=False):
             joined.setdefault(left, set()).add(right)
             joined.setdefault(right, set()).add(left)
     return joined
