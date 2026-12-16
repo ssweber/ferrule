@@ -25,7 +25,10 @@ text of that token. `place()` reads the line and finds the caret:
 from __future__ import annotations
 
 import ast
+import functools
+import os
 import re
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -45,6 +48,61 @@ def place(findings: Iterable[Finding], read: Read) -> list[Finding]:
     """
     index = _Index(read)
     return [_place(found, index) for found in findings]
+
+
+def line_of(cls: type, name: str) -> Where | None:
+    """Return where the body of *cls* itself assigns *name*, with the span of the name.
+
+    A finding about a fact of a class, such as `part = "RS4N-DE"`, points
+    there. Return None when the class's file can't be read or parsed, when
+    no class statement in it matches *cls*, or when its body doesn't assign
+    *name*. Call it while the class's module is in `sys.modules`.
+    """
+    file = getattr(sys.modules.get(cls.__module__), "__file__", None)
+    try:
+        classes = _classes(file, os.stat(file).st_mtime_ns) if file else {}
+    except OSError:
+        return None
+    first = getattr(cls, "__firstlineno__", None)  # Python 3.13 and later
+    found = [n for n, top in classes.get(cls.__qualname__, ()) if first in (None, top)]
+    if len(found) != 1:
+        return None
+    for stmt in found[0].body:
+        if isinstance(stmt, ast.Assign):
+            targets = stmt.targets
+        else:
+            targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+        for t in targets:
+            if isinstance(t, ast.Name) and t.id == name:
+                return Where(str(file), t.lineno, t.col_offset + 1, len(name))
+    return None
+
+
+@functools.lru_cache(maxsize=32)
+def _classes(file: str, stamp: int) -> dict[str, list[tuple[ast.ClassDef, int]]]:
+    """Map the qualified name of each class in *file* to its statements and their first lines.
+
+    *stamp* is the file's modification time, so an edited file is parsed again.
+    """
+    try:
+        tree = ast.parse(Path(file).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return {}
+    found: dict[str, list[tuple[ast.ClassDef, int]]] = {}
+
+    def walk(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                top = min([child.lineno, *(d.lineno for d in child.decorator_list)])
+                found.setdefault(prefix + child.name, []).append((child, top))
+                walk(child, f"{prefix}{child.name}.")
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                walk(child, f"{prefix}{child.name}.<locals>.")
+            else:
+                walk(child, prefix)
+
+    walk(tree, "")
+    return found
 
 
 def reader(texts: dict[str, str]) -> Read:

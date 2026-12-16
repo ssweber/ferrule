@@ -204,7 +204,7 @@ def test_a_three_phase_draw_in_another_unit_is_compared_with_root_3(tmp_path: Pa
     sheet = "with power(L1, L2, L3):\n    load(HT1)\n    load(HT2)"
     built = build(tmp_path, panel(devices, sheet, f"{HEATER_CLASS}{RAILS}"))
     assert [f.message for f in built.findings if f.code == "rating-differs"] == [
-        "HT2 states 1.5 A for elements with ma=, but H1 states 1000 VA (1.2028 A at 480 VAC)"
+        "HT2's ma= gives 1.5 A for elements, but H1 states 1000 VA (1.2028 A at 480 VAC)"
     ]
 
 

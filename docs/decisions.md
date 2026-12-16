@@ -136,7 +136,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 ## T13 Calculations and data
 
 - Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#113, #210). [process]
-- A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs`. Two part classes with one part number are the warning `part-twice` (#210). [engine]
+- A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs`. Two part classes with one part number are the warning `part-twice`, and so is a rating on a part of a subclass that keeps the part number (#210). [engine]
 - Every voltage is text, such as `"24vac"`. [dsl]
 - A part's tolerance must hold the supply's swing. [engine]
 - Each supply totals its loads, all on at once. [engine]

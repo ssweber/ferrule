@@ -137,7 +137,9 @@ class DeviceRec:
     lists what the part class states, each with `part_class` set: its
     keyword values, whether or not the declaration replaces them, the
     values that it writes on its parts, and the limits of its groups.
-    `part_class` is the key of the class that states the part number, its
+    `facts_at` maps `part` and each keyword value of the part class to the
+    line of the class body that states it, with the span of the name. A
+    name whose line can't be found is left out. `part_class` is the key of the class that states the part number, its
     module and its qualified name, such as
     "ferrule.hardware.automationdirect.RS4N_DE", or None when the device
     has none.
@@ -187,6 +189,7 @@ class DeviceRec:
     shown_on: DeviceRec | None = None
     values: list[Value] = field(default_factory=list)
     ratings: list[Value] = field(default_factory=list)
+    facts_at: dict[str, Where] = field(default_factory=dict)
     bus: dict[str, BusPower] = field(default_factory=dict)
     motors: tuple[str, ...] = ()
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)

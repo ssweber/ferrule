@@ -286,13 +286,15 @@ def test_a_declaration_value_that_differs_from_the_class_warns(tmp_path: Path) -
     (found,) = coded(built, "rating-differs")
     assert found.level == "warning"
     assert found.message == (
-        "R5 states 12 VDC for coil[1], coil[2], coil[3] and coil[4] with volts=, "
+        "R5's volts= gives 12 VDC for coil[1], coil[2], coil[3] and coil[4], "
         "but RS4N_DE states 24 VDC"
     )
     assert caret_text(found) == 'volts="12vdc"'
-    # The second frame points at the statement of the class that states the value.
+    # The second frame points at the line of the class that states the value.
     assert found.frames[1].where.file.endswith("automationdirect.py")
-    assert found.frames[1].lines == ("class RS4N_DE(RelayModule):",)
+    assert found.frames[1].lines == ('volts = "24vdc"',)
+    assert caret_text(found, 1) == "volts"
+    assert found.frames[1].label == "RS4N_DE states 24 VDC"
     assert "remove volts= to use the value of RS4N_DE" in found.hint
     # The build reads the declaration's 12 VDC, so the coils on 24 VDC are wrong.
     assert len(coded(built, "volts-mismatch")) == 4
@@ -326,7 +328,7 @@ def test_a_draw_on_a_part_points_at_the_draw_of_the_class(tmp_path: Path) -> Non
     (found,) = coded(built, "rating-differs")
     # The two draws are compared in amps, so the message gives both currents.
     assert found.message == (
-        "SV1 states 0.05 A for coil with ma=, but X1Watts states 0.5 W (0.0208 A at 24 VDC)"
+        "SV1's ma= gives 0.05 A for coil, but X1Watts states 0.5 W (0.0208 A at 24 VDC)"
     )
     assert found.frames[1].label == "X1Watts states 0.5 W"
     assert caret_text(found, 1) == "draw=Watts(0.5)"
@@ -361,8 +363,27 @@ def test_two_part_classes_with_one_part_number_warn(tmp_path: Path) -> None:
         "X1 states part number X-1",
         "X1Valve states part number X-1",
     ]
-    assert [caret_text(found, n) for n in range(2)] == ["X1", "X1Valve"]
+    # Each frame points at the line of the class that states the part number.
+    assert [found.frames[n].lines for n in range(2)] == [('part = "X-1"',)] * 2
+    assert [caret_text(found, n) for n in range(2)] == ["part", "part"]
+    assert found.frames[0].where.line != found.frames[1].where.line
     assert "keep one class for X-1" in found.hint
+
+
+def test_a_class_fact_whose_line_cant_be_found_points_at_the_class_or_the_declaration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ferrule.device.line_of", lambda cls, name: None)
+    built = build(tmp_path, RELAY.format(', volts="12vdc"'), RELAY_ROWS)
+    (found,) = coded(built, "rating-differs")
+    # The class statement has no caret, so its frame has no label to replace the message.
+    assert found.frames[1].lines == ("class RS4N_DE(RelayModule):",)
+    assert (found.frames[1].caret, found.frames[1].label) == (None, "")
+    assert found.message.startswith("R5's volts= gives 12 VDC")
+    devices = 'SV2 = X1Valve("SV2")\nSV1 = X1("SV1")'
+    built = build(tmp_path, devices, "with power(P, ret=N):\n    load(SV1)\n    load(SV2)")
+    (found,) = coded(built, "part-twice")
+    assert [caret_text(found, n) for n in range(2)] == ["X1", "X1Valve"]
 
 
 def test_a_subclass_that_keeps_the_part_number_is_not_twice(tmp_path: Path) -> None:
@@ -478,7 +499,7 @@ def test_a_rating_belongs_to_the_class_whose_define_makes_the_part(
     # A V-2 is another part, so the 0.5 W of the V-1 does not hold for it.
     assert draws(built, "SV2") == [("coil", None)]
     (found,) = coded(built, "rating-differs")
-    assert found.message.startswith("SV1 states 0.05 A for coil with ma=, ")
+    assert found.message.startswith("SV1's ma= gives 0.05 A for coil, ")
     every = views(tmp_path, drawing(devices, sheet))
     assert [(r.parts, r.quantity, r.part_class) for r in every["SV1"].ratings] == [
         (("coil",), Watts(0.5), "panel.ValveP")
@@ -491,3 +512,26 @@ def test_one_define_shared_by_two_part_classes_credits_each_class(tmp_path: Path
     every = views(tmp_path, drawing(devices))
     assert [r.part_class for r in every["SV1"].ratings] == ["panel.ValveP"]
     assert [r.part_class for r in every["SV3"].ratings] == ["panel.ValveR"]
+
+
+def test_a_subclass_that_keeps_the_part_number_and_rates_a_part_warns(tmp_path: Path) -> None:
+    # Hot keeps V-1 from ValveP, but its own coil draws 2 W, so V-1 has two draws.
+    devices = (
+        HELPER
+        + "class Hot(ValveP):\n"
+        + "    def define(self):\n"
+        + "        parts = super().define()\n"
+        + '        parts["coil"] = Load("1", Return("2"), symbol="valve", draw=Watts(2))\n'
+        + "        return parts\n"
+        + 'SV1 = Hot("SV1")\nSV2 = Hot("SV2")'
+    )
+    built = build(tmp_path, devices, "with power(P, ret=N):\n    load(SV1)\n    load(SV2)")
+    (found,) = coded(built, "part-twice")
+    assert found.level == "warning"
+    assert found.message == "Hot keeps part number V-1 from ValveP, but states 2 W for coil"
+    assert caret_text(found) == "draw=Watts(2)"
+    assert found.frames[1].label == "ValveP states part number V-1"
+    assert found.frames[1].lines == ('part = "V-1"',)
+    assert "state the rating in ValveP" in found.hint
+    # The build reads Hot's draw.
+    assert draws(built, "SV1") == [("coil", Watts(2))]

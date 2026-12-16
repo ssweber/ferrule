@@ -6,7 +6,7 @@ import math
 from dataclasses import fields
 
 from ferrule.checks._common import amps_text, joined
-from ferrule.findings import Finding, Where, finding, site
+from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.project import DeviceRec, name_order
 from ferrule.quantities import HP, VA, Amps, Quantity, Value, Watts
 from ferrule.resolve import Model
@@ -120,26 +120,30 @@ def _differs(
         if not isinstance(rating.quantity, Amps):
             rated += f" ({amps_text(compared[1])} at {load.voltage})"
     parts = joined(list(value.parts))
-    label = f"{rec.tag} states {stated} for {parts} with {keyword}, but {name} states {rated}"
+    label = f"{rec.tag}'s {keyword} gives {stated} for {parts}, but {name} states {rated}"
     hint = (
         f"the build reads the drawing's value; remove {keyword} to use the value of "
         f"{name}, or correct {name} if the part's sheet gives the drawing's value"
     )
     at = site(Where(value.file, value.line), label, keyword)
-    there = Where(rating.file, rating.line)
+    label = f"{name} states {_text(rating.quantity)}"
     if rating.keyword is None:
         # A value on a part points at its keyword in the class, such as draw=.
-        label = f"{name} states {_text(rating.quantity)}"
-        return finding(
-            "rating-differs",
-            at,
-            site(there, label, f"{rating.kind}="),
-            hint=hint,
-            level="warning",
-        )
-    # A keyword value points at its class statement. A class name is not an expression,
-    # so that frame has no caret, and a label there would replace the problem line.
+        there = site(Where(rating.file, rating.line), label, f"{rating.kind}=")
+    elif (line := rec.facts_at.get(rating.keyword)) is not None:
+        # A keyword value points at its name in the class body, such as volts = "24vdc".
+        there = site(line, label)
+    else:
+        # A class name is not an expression, so a frame at the class statement has no
+        # caret, and a label there would replace the problem line.
+        there = site(Where(rating.file, rating.line))
     return finding("rating-differs", at, there, hint=hint, level="warning")
+
+
+def _part_site(rec: DeviceRec, label: str) -> Frame:
+    """Return the frame at the `part = "..."` line of *rec*'s part class, else at *rec*'s type."""
+    line = rec.facts_at.get("part")
+    return site(line, label) if line is not None else site(rec.where, label, rec.type)
 
 
 def _text(quantity: Quantity) -> str:
@@ -166,8 +170,13 @@ def part_twice(model: Model) -> list[Finding]:
     it. Two classes may state other ratings or other text for it, and the
     BOM puts both on one line. A subclass that keeps its parent's part
     number is the same part class, so it is not reported. The finding has
-    a site at the first declaration of each class, in the order of the
-    class names.
+    a site at the `part = "..."` line of each class, in the order of the
+    class names. When the line can't be found, the site is the first
+    declaration of the class.
+
+    A subclass that keeps the part number and writes a rating on a part
+    describes that part a second time, so it gets the warning too, once
+    for each rating (`_kept`).
     """
     names = class_names(model)
     classes: dict[str, dict[str, DeviceRec]] = {}
@@ -179,14 +188,40 @@ def part_twice(model: Model) -> list[Finding]:
         if len(first) < 2:
             continue
         keys = sorted(first, key=lambda key: (names[key], key))
-        sites = [
-            site(first[key].where, f"{names[key]} states part number {part}", first[key].type)
-            for key in keys
-        ]
+        sites = [_part_site(first[key], f"{names[key]} states part number {part}") for key in keys]
         shown = [names[key] for key in keys]
         hint = (
             f"keep one class for {part}: declare these devices with one of "
             f"{joined(shown)}, or make the others subclasses of it that leave out part"
         )
         found.append(finding("part-twice", *sites, hint=hint, level="warning"))
+    return found + _kept(model, names)
+
+
+def _kept(model: Model, names: dict[str, str]) -> list[Finding]:
+    """Warn at each rating that a subclass which keeps its parent's part number writes on a part.
+
+    The finding has a site at the rating, and one at the `part = "..."`
+    line of the part class.
+    """
+    found = []
+    seen: set[tuple[str, int, str, tuple[str, ...]]] = set()
+    for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
+        for rating in rec.ratings:
+            key = (rating.file, rating.line, rating.kind, rating.parts)
+            if rating.part_class in (None, rec.part_class) or rec.part_class is None or key in seen:
+                continue
+            seen.add(key)
+            owner, stater = names[rating.part_class or ""], names[rec.part_class]
+            label = (
+                f"{owner} keeps part number {rec.part} from {stater}, "
+                f"but states {_text(rating.quantity)} for {joined(list(rating.parts))}"
+            )
+            at = site(Where(rating.file, rating.line), label, f"{rating.keyword or rating.kind}=")
+            hint = (
+                f"state the rating in {stater}, or give {owner} a part number of its own; "
+                f"the build reads the rating of {owner}"
+            )
+            there = _part_site(rec, f"{stater} states part number {rec.part}")
+            found.append(finding("part-twice", at, there, hint=hint, level="warning"))
     return found

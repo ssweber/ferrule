@@ -46,6 +46,7 @@ from typing import (
     overload,
 )
 
+from ferrule.carets import line_of
 from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, RecordError, UnknownName, Where, site
 from ferrule.names import Written, call_node, node_where, written_at
@@ -666,6 +667,12 @@ class Device:
             self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
         )
         values, ratings = _values(self, parts, at, buses, groups)
+        stater = _part_class(cls)
+        # The part class's module is loaded while the drawing runs, so its file can be read.
+        facts_at: dict[str, Where] = {}
+        for name in ("part", *cls._stated):
+            if stater is not None and (line := line_of(stater, name)) is not None:
+                facts_at[name] = line
         rec = DeviceRec(
             tag=self.tag,
             type=cls.__name__,
@@ -674,7 +681,7 @@ class Device:
             maker=cls.maker,
             catalog=cls.catalog,
             generic=_generic(cls),
-            part_class=None if (stater := _part_class(cls)) is None else class_key(stater),
+            part_class=None if stater is None else class_key(stater),
             location=project._locations[-1],
             options=options,
             pins=pins,
@@ -698,6 +705,7 @@ class Device:
             shipped=cls.__module__.startswith("ferrule.hardware"),
             values=values,
             ratings=ratings,
+            facts_at=facts_at,
             bus=_bus_power(self, buses, hosts, at),
             motors=tuple(
                 part
