@@ -64,6 +64,8 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - A wire number belongs to the point, not the wire. [engine]
 - A point's id is its first Source pin. A point with none takes its first rail or supply whose name no other rail or supply has, then its first pin. Pins sort by device tag, then by their place in the device's type. A rail name or a supply output name with a colon is `rail-name`. Two rails with one wrong name share its stand-in, such as `<X:1>` (#202). [engine]
+- The ids of points, wires and their ends are typed values of `ferrule.ids`, such as `PinId("R1", "A1")` and `RailId("L1")`. Two ids of different kinds are never equal, even when they print alike. `str()` prints an id as the wire list writes it, and ids sort by that text. The resolve layer holds typed ids. The built project holds them as text (#208, typing the built project not built). [engine]
+- A colon in a rail name, a supply output name or a device tag is to be a `rail-name` warning, and the build is to keep the name as written. The check on a supply output name is to read the part that the row's verb names (#208, not built). [engine]
 - Derived numbers count up and never fill a gap. [style]
 - Extra wires on a screw chain device to device. [engine]
 - Once the lock holds a chain, reordering the rows does not change it (#177). [engine]
@@ -72,6 +74,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - The lock holds numbers, terminal picks, chains and hand-set gauges, and the build only adds to it (#177). [engine]
 - The build follows a locked chain, or chains by the rows and warns `lock-chain` (#177). [engine]
+- The lock's keys stay text. `ids.pin_key` reads the tag and the pin of a `[numbers]`, `[gauges]` or `[chains]` key, from its last colon (#208). [engine]
 - `ferrule build` always writes. An error exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 - `ferrule build` writes nothing when a mistake stops the run before the build (T1). [engine]
 - The BOM's Maker and Description columns stay empty. A part is to be a subclass of its device type, and the BOM is to read them from that class (#203). [engine]

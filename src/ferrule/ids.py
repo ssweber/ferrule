@@ -1,0 +1,191 @@
+"""The ids of the ends of wires, of the points and of the wires (decisions #208).
+
+Each id is a small frozen record that says what kind of thing it names. A
+pin, a terminal of a strip and a rail can print the same text, as "R1:A1",
+and still be different ids. Two ids are equal only when they are of one class
+and their fields are equal:
+
+    >>> PinId("R1", "A1") == RailId("R1:A1")
+    False
+    >>> str(PinId("R1", "A1")) == str(RailId("R1:A1"))
+    True
+
+`str()` is the only way to print an id. It writes the text that the wire list,
+the lock and the pages show. An f-string calls it too.
+
+Ids sort by that text first. When two ids print the same text, the class
+decides, in the order of this module, and then the fields do. So a sort of ids
+gives the same order as a sort of their texts whenever every text is
+different.
+
+This module imports nothing from ferrule, so every layer may import it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import ClassVar, TypeAlias
+
+
+class _Id:
+    """The order that every id shares: by its text, then by its class, then by its fields."""
+
+    __slots__ = ()
+    _rank: ClassVar[int]
+    # The names of the fields, which `dataclass` sets on each subclass.
+    __match_args__: ClassVar[tuple[str, ...]]
+
+    def _order(self) -> tuple[str, ...]:
+        """Return the sort key: the text, the rank of the class, then each field in order.
+
+        A field that is an id adds its own key, so that two ids are equal
+        exactly when their keys are equal.
+        """
+        key = [str(self), str(self._rank)]
+        for name in self.__match_args__:
+            value = getattr(self, name)
+            key += value._order() if isinstance(value, _Id) else (str(value),)
+        return tuple(key)
+
+    def __lt__(self, other: _Id) -> bool:
+        if not isinstance(other, _Id):
+            return NotImplemented
+        return self._order() < other._order()
+
+    def __le__(self, other: _Id) -> bool:
+        if not isinstance(other, _Id):
+            return NotImplemented
+        return self._order() <= other._order()
+
+    def __gt__(self, other: _Id) -> bool:
+        if not isinstance(other, _Id):
+            return NotImplemented
+        return self._order() > other._order()
+
+    def __ge__(self, other: _Id) -> bool:
+        if not isinstance(other, _Id):
+            return NotImplemented
+        return self._order() >= other._order()
+
+
+@dataclass(frozen=True, slots=True)
+class PinId(_Id):
+    """A pin of a device, such as R1:A1.
+
+    `tag` is the tag that the build prints the pin under. A block shown on its
+    host prints under the host's tag, so the pin 53 of a block on M1 is M1:53.
+    """
+
+    tag: str
+    pin: str
+    _rank: ClassVar[int] = 0
+
+    def __str__(self) -> str:
+        return f"{self.tag}:{self.pin}"
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalId(_Id):
+    """One terminal of a strip, such as TB4:9: a separate terminal, or one terminal of a bank."""
+
+    tag: str
+    marking: str
+    _rank: ClassVar[int] = 1
+
+    def __str__(self) -> str:
+        return f"{self.tag}:{self.marking}"
+
+
+@dataclass(frozen=True, slots=True)
+class BankId(_Id):
+    """A whole bank of a strip, such as TB2:P."""
+
+    tag: str
+    bank: str
+    _rank: ClassVar[int] = 2
+
+    def __str__(self) -> str:
+        return f"{self.tag}:{self.bank}"
+
+
+@dataclass(frozen=True, slots=True)
+class CoreId(_Id):
+    """A core of a cable, such as CBL3:BN."""
+
+    tag: str
+    core: str
+    _rank: ClassVar[int] = 3
+
+    def __str__(self) -> str:
+        return f"{self.tag}:{self.core}"
+
+
+@dataclass(frozen=True, slots=True)
+class StripId(_Id):
+    """A bare strip in a row, such as TB4, before the build picks one of its terminals."""
+
+    tag: str
+    _rank: ClassVar[int] = 4
+
+    def __str__(self) -> str:
+        return self.tag
+
+
+@dataclass(frozen=True, slots=True)
+class RailId(_Id):
+    """A rail, such as L1 or PE."""
+
+    name: str
+    _rank: ClassVar[int] = 5
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True, slots=True)
+class SupplyId(_Id):
+    """The name that a row writes on a supply's output, such as 24vdc on PWS1:+."""
+
+    name: str
+    _rank: ClassVar[int] = 6
+
+    def __str__(self) -> str:
+        return self.name
+
+
+NodeId: TypeAlias = PinId | TerminalId | BankId | CoreId | StripId | RailId | SupplyId
+"""A place where a wire can end. A point's id is the id of one of its nodes."""
+
+
+@dataclass(frozen=True, slots=True)
+class WireId(_Id):
+    """A wire, by its two ends, such as R1:A1>LS1:2.
+
+    `nth` is 2, 3 and so on for the second and later wires whose ends print
+    alike. `bar` is True for the jumper bar of a bank that runs beside a wire
+    with the same ends.
+    """
+
+    start: NodeId
+    end: NodeId
+    nth: int = 1
+    bar: bool = False
+    _rank: ClassVar[int] = 7
+
+    def __str__(self) -> str:
+        text = f"{self.start}>{self.end}"
+        if self.bar:
+            text += "#bar"
+        if self.nth > 1:
+            text += f"#{self.nth}"
+        return text
+
+
+def pin_key(text: str) -> tuple[str, str] | None:
+    """Return the tag and the pin that the lock key *text* names, such as ("LS1", "2") for "LS1:2".
+
+    The pin is the text after the last colon, so a tag may hold a colon.
+    Return None when *text* has no colon, because then it names no pin.
+    """
+    tag, colon, pin = text.rpartition(":")
+    return (tag, pin) if colon else None

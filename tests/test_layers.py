@@ -118,6 +118,9 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "xref",
     },
 }
+# The ids module holds the typed ids of points, wires and their ends (decisions #208). It imports
+# nothing from ferrule, and every layered module may import it.
+LAYERS = {name: allowed | {"ids"} for name, allowed in LAYERS.items()} | {"ids": set()}
 
 
 def module_name(path: Path, root: Path = SRC) -> str:
