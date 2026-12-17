@@ -3467,17 +3467,22 @@ def _block(found: Pair, host: DeviceRec) -> DeviceRec:
     return found.socket if found.plug is host else found.plug
 
 
-def _blocks(rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()) -> list[Pair]:
+def _blocks(
+    rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()
+) -> list[tuple[Pair, DeviceRec]]:
     """Return the pairs of the blocks on *rec* and on its blocks, depth first, in face order.
 
-    A block is a device whose type sets `parts_on_host`, or a device that
-    takes the tag of the device that it is mounted with.
+    Each pair comes with its block. A block is a device whose type sets
+    `parts_on_host`, or a device that takes the tag of the device that it
+    is mounted with. A block of a block may be its plug, such as a
+    suppressor module, or its socket, such as the cordset at the end of an
+    extension (decisions #224).
     """
-    out: list[Pair] = []
+    out: list[tuple[Pair, DeviceRec]] = []
     for found in stacks.get(id(rec), []):
         block = _block(found, rec)
-        if id(block) not in seen and not any(block is _block(other, rec) for other in out):
-            out += [found, *_blocks(block, stacks, seen | {id(rec)})]
+        if id(block) not in seen and not any(block is other for _, other in out):
+            out += [(found, block), *_blocks(block, stacks, seen | {id(rec)})]
     return out
 
 
@@ -3513,8 +3518,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
         (key, part, rec) for key, part in rec.parts.items()
     ]
     named: list[DeviceRec] = []
-    for mounted in blocks:
-        brec = _block(mounted, rec)
+    for mounted, brec in blocks:
         named.append(brec)
         shown = {name: pin for name, pin in brec.pins.items() if name not in brec.seats}
         clashes = {pin.text: printed[pin.text] for pin in shown.values() if pin.text in printed}

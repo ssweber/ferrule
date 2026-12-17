@@ -71,7 +71,10 @@ SETTINGS: dict[str, Style] = {
     "level numbers": texts(upright_numbers="level"),
     "pins right": texts(upright_pins="right"),
     "split": texts(terminals="split"),
-    "every other value": texts(upright_numbers="level", upright_pins="right", terminals="split"),
+    "both leads": texts(leads="both"),
+    "every other value": texts(
+        upright_numbers="level", upright_pins="right", terminals="split", leads="pin"
+    ),
     "iec": PRESETS["iec"],
 }
 """A style for each value of a text setting that the default style does not have.

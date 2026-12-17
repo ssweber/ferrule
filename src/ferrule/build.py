@@ -245,6 +245,7 @@ def built_project(model: Model) -> BuiltProject:
             sheet=drawing.block_sheet(rec),
             leads=dict(rec.leads),
             pinned=drawing.pins(rec),
+            numbers=_numbers(rec, fitted),
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -449,6 +450,22 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         pins = _shown(owner, part.pin_names, rec.tag)
         out.append(BuiltPart(name, part.role, pins, _listed(part.symbol), part.address))
     return out
+
+
+def _numbers(rec: DeviceRec, fitted: dict[int, list[DeviceRec]]) -> dict[str, str]:
+    """Return the connector pin number of each pin of *rec*, and of each device that takes its tag.
+
+    *fitted* lists the devices that take each device's tag. A device that
+    takes the tag of one that takes *rec*'s, such as the cordset at the end
+    of an extension, counts too (decisions #224).
+    """
+    found: dict[str, str] = {}
+    for face in rec.attach.values():
+        if face.numbers is not None:
+            found.update(zip(face.pins, face.numbers, strict=True))
+    for other in fitted.get(id(rec), []):
+        found.update(_numbers(other, fitted))
+    return found
 
 
 def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:

@@ -138,14 +138,18 @@ def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
     [
         (
             'Sensor("PX1")',
-            {"switching": "PNP", "contacts": "NO"},
+            {"switching": "PNP", "contacts": "NO", "connector": None},
             {"switching": "PNP", "contacts": "NO"},
         ),
-        ('PnpNo("PX1")', {"switching": "PNP", "contacts": "NO"}, {}),
-        ('PnpNo("PX1", contacts="NO")', {"switching": "PNP", "contacts": "NO"}, {}),
+        ('PnpNo("PX1")', {"switching": "PNP", "contacts": "NO", "connector": None}, {}),
+        (
+            'PnpNo("PX1", contacts="NO")',
+            {"switching": "PNP", "contacts": "NO", "connector": None},
+            {},
+        ),
         (
             'Selectable("PX1", contacts="NC")',
-            {"switching": "PNP", "contacts": "NC"},
+            {"switching": "PNP", "contacts": "NC", "connector": None},
             {"switching": "PNP", "contacts": "NC"},
         ),
     ],

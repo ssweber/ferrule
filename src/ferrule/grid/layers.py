@@ -179,7 +179,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     "PLC1:X1", when its pins have one name. It prints one name in the
     middle of a line whose two pins have one name. A symbol prints its
     tag and the name of each pin otherwise, and the description, after
-    the rating when its entry is `rated`.
+    the rating when its entry is `rated`. A pin on a connector prints as
+    `Style.texts.leads` says.
     """
     assert glyph.symbol is not None
     sym = symbol(glyph, style)
@@ -193,12 +194,13 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             found.append(Entry("pins", AtSlot(index, "screw"), names))
         return _held(sym, found)
     middle = any(slot.name == "pin" and slot.pin is None for slot in sym.slots)
-    named = {name for line in glyph.pins for name in line if name}
+    pins = _leads(glyph, under, style)
+    named = {name for line in pins for name in line if name}
     if middle and len(named) == 1:
         found.append(Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}"))
         return _held(sym, found)
     found.append(Entry("labels", AtSlot(index, "tag"), glyph.text))
-    for line, (first, last) in enumerate(glyph.pins):
+    for line, (first, last) in enumerate(pins):
         if first is None:
             # The line of a span under a pin that a line above draws names only its own pin.
             if last is not None:
@@ -228,6 +230,27 @@ Without them it prints no tag, no description and no rating, or no
 screw. A symbol that lacks a slot of another name, such as the name of a
 pin, does not match its glyph. Placing that text raises `LookupError`.
 """
+
+
+def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, str | None], ...]:
+    """Return the pin names of *glyph*, with each pin on a connector printed as `Texts.leads` says.
+
+    "colour" leaves the names as they are, such as "BK". "pin" prints the
+    connector's pin number, "4", and "both" prints "4 BK" (decisions #224).
+    """
+    setting = style.texts.leads
+    device = None if glyph.device is None else under.devices.get(glyph.device)
+    if setting == "colour" or device is None or not device.numbers:
+        return glyph.pins
+    numbers = device.numbers
+
+    def text(name: str | None) -> str | None:
+        number = None if name is None else numbers.get(name)
+        if number is None:
+            return name
+        return number if setting == "pin" else f"{number} {name}"
+
+    return tuple((text(first), text(last)) for first, last in glyph.pins)
 
 
 def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:

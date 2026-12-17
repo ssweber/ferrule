@@ -911,7 +911,10 @@ class _Resolver:
             for name, part in rec.parts.items():
                 pins = loads if part.role == "Load" else others
                 pins.update(col.pin(rec, pin) for pin in part.pin_names)
-                if isinstance(part, Contact):
+                # A transistor output, such as a sensor's, may not be on a path, as a PLC
+                # output may not. Its pole has no name, so rows through two of them that meet
+                # stay rows-joined (#224).
+                if isinstance(part, Contact) and not part.solid_state:
                     for nc, poles in ((False, part.poles), (True, part.nc)):
                         for a, b in poles:
                             pole = frozenset((col.pin(rec, a.name), col.pin(rec, b.name)))
