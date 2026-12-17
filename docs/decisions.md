@@ -27,6 +27,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - Part names come from the device's printed labels (#170). [dsl]
 - An odd return is logic in the pin, `.pin("X2", And(~K1, DC_0V))` (#166, #175). [dsl]
 - `.pin()` connects pins that no row reaches, and `.unused()` marks pins open on purpose. [dsl]
+- `.pin()` and `.unused()` read a range of labels, such as `"1..4"`, and a range of indexed parts, such as `"ch[1..4]"`. A range counts up, includes both ends, and names only what the device has (#222). [dsl]
 - A row names a screw, never a pyrung tag. [dsl]
 
 ## T3 Sheets, Project and locations
