@@ -77,7 +77,7 @@ def limit(group: Group, each: str) -> BuiltLimit | Unusable | None:
 
 def load_text(load: LoadVolts) -> str:
     """Return *load* as the built project writes it: "SV1.coil"."""
-    return f"{load.rec.tag}.{load.part}"
+    return f"{load.rec.tag}.{load.rec.tag_part(load.part)}"
 
 
 def carried(
@@ -160,7 +160,7 @@ def _flow(model: Model) -> _Flow:
                     pa, pb = model.point_of.get(a), model.point_of.get(b)
                     if pa is None or pb is None or pa == pb or frozenset((a, b)) in stepped:
                         continue
-                    text = f"{'~' if nc else ''}{rec.tag}.{name}: no row passes it"
+                    text = f"{'~' if nc else ''}{rec.tag}.{rec.tag_part(name)}: no row passes it"
                     for p in (pa, pb):
                         if text not in unpassed.get(p, []):
                             unpassed.setdefault(p, []).append(text)

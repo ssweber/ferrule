@@ -53,7 +53,12 @@ def test_tumbler_records_without_findings(tumbler: ferrule.RecordedProject) -> N
 def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert [loc.name for loc in tumbler.locations] == ["MainPanel", "HMIPanel", "Tumbler"]
     assert [r.name for r in tumbler.rails] == ["L1", "L2", "L3", "PE"]
-    assert len(tumbler.devices) == 27
+    # 27 declarations, and the four relays that R5-8's part class mounts.
+    assert len(tumbler.devices) == 31
+    relays = [d for d in tumbler.devices if not d.tagged]
+    assert [(d.type, d.tag, d.included_with) for d in relays] == [
+        ("RB105_DE", "R5-8", tumbler.device("R5-8"))
+    ] * 4
     assert [(s.tag, s.location.name) for s in tumbler.strips] == [
         ("TB1", "MainPanel"),
         ("TB2", "MainPanel"),
@@ -164,7 +169,7 @@ def test_record_twice_gives_two_projects() -> None:
     first = ferrule.record(TUMBLER)
     second = ferrule.record(TUMBLER)
     assert first is not second
-    assert len(first.devices) == len(second.devices) == 27
+    assert len(first.devices) == len(second.devices) == 31
     assert first.devices[0] is not second.devices[0]
 
 

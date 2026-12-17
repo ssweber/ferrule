@@ -66,7 +66,7 @@ from ferrule.protection import (
     standard_rating,
 )
 from ferrule.quantities import Unusable
-from ferrule.resolve import Model, resolve
+from ferrule.resolve import Model, ModelWire, resolve
 from ferrule.sheets import Drawing, built_cables
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
@@ -101,7 +101,9 @@ def build(
     named = Joined()
     if nicknames is not None:
         file = read_nicknames(nicknames)
-        named = join_nicknames(built, file, {rec.tag: rec.where for rec in project.devices})
+        named = join_nicknames(
+            built, file, {rec.tag: rec.where for rec in project.devices if rec.tagged}
+        )
         if file.text is not None:
             texts[file.file] = file.text
     built.nicknames = named.names
@@ -164,7 +166,7 @@ def built_project(model: Model) -> BuiltProject:
     drawn = [
         BuiltLoad(
             device=load.rec.tag,
-            part=load.part,
+            part=load.rec.tag_part(load.part),
             points={
                 pin: model.points[model.point_of[node]].id if node in model.point_of else None
                 for pin in load.pins
@@ -190,7 +192,7 @@ def built_project(model: Model) -> BuiltProject:
             line=asker.where.line,
             point=model.points[w.point].id,
             chain=None if w.chain is None else model.id(w.chain),
-            drawn=None if w.drawn is None else (model.id(w.drawn.a), model.id(w.drawn.b)),
+            drawn=_drawn(model, w),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
         )
@@ -198,43 +200,58 @@ def built_project(model: Model) -> BuiltProject:
             model.wires, drawing.wire_ids, drawing.askers, model.places, strict=True
         )
     ]
-    devices = []
-    for rec in project.devices:
+    # A device with no tag that takes the tag of another is listed on that device.
+    fitted: dict[int, list[DeviceRec]] = {}
+    for rec in sorted(project.devices, key=DeviceRec.order):
+        if rec.lender is not None:
+            fitted.setdefault(id(rec.lender), []).append(rec)
+
+    def device(rec: DeviceRec) -> BuiltDevice:
         on = {
             name: model.points[model.point_of[node]].id if node in model.point_of else None
             for name in rec.pins
             for node in (col.pin(rec, name),)
         }
+        # A part of a device shown on another prints its pins beside the host's symbols.
+        shown = (rec.shown_on or rec).tag
         parts = tuple(
-            BuiltPart(name, part.role, part.pin_names, _listed(part.symbol), part.address)
+            BuiltPart(
+                name,
+                part.role,
+                _shown(rec, part.pin_names, shown),
+                _listed(part.symbol),
+                part.address,
+            )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
         # A device whose mounting has a mistake has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
-        devices.append(
-            BuiltDevice(
-                tag=rec.tag,
-                type=rec.type,
-                description=rec.description,
-                part=rec.part,
-                maker=rec.maker,
-                catalog=rec.catalog,
-                generic=rec.generic,
-                location=rec.location_name,
-                host=hosts[0] if len(hosts) == 1 else None,
-                hosts=hosts,
-                parts=parts,
-                points=on,
-                values=with_tolerances(rec.values),
-                drawn_as=rec.drawn_as,
-                sides=dict(rec.sides),
-                sheet=drawing.block_sheet(rec),
-                leads=dict(rec.leads),
-                pinned=drawing.pins(rec),
-                moves=dict(rec.moves),
-                returns=lone_returns(rec.parts, rec.pins),
-            )
+        return BuiltDevice(
+            tag=rec.tag,
+            type=rec.type,
+            description=rec.description,
+            part=rec.part,
+            maker=rec.maker,
+            catalog=rec.catalog,
+            generic=rec.generic,
+            location=rec.location_name,
+            host=hosts[0] if len(hosts) == 1 else None,
+            hosts=hosts,
+            parts=parts,
+            points=on,
+            values=with_tolerances(rec.values),
+            drawn_as=rec.drawn_as,
+            sides=dict(rec.sides),
+            sheet=drawing.block_sheet(rec),
+            leads=dict(rec.leads),
+            pinned=drawing.pins(rec),
+            moves=dict(rec.moves),
+            returns=lone_returns(rec.parts, rec.pins),
+            fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
+            included_with=None if rec.included_with is None else rec.included_with.tag,
         )
+
+    devices = [device(rec) for rec in project.devices if rec.lender is None]
     rails = [
         BuiltRail(
             r.name,
@@ -401,23 +418,46 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     return found
 
 
+def _drawn(model: Model, wire: ModelWire) -> tuple[NodeId, NodeId] | None:
+    """Return the ends of *wire* as the rows draw them, or None when they are its own ends.
+
+    A plug pin that prints as the socket pin under it, such as a relay's pin
+    in a base, has the socket pin's id. A row that draws a wire to it draws
+    the wire's own ends.
+    """
+    if wire.drawn is None:
+        return None
+    drawn = (model.id(wire.drawn.a), model.id(wire.drawn.b))
+    return None if wire.chain is None and drawn == model.end_ids(wire) else drawn
+
+
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
     """Return the parts that the blocks mounted on *rec* add, under the names that rows use on *rec*.
 
     Each pin has the name that it is shown with under the tag of *rec*. A
     block whose labels clash is shown under its own tag, so its pins are
-    named `AUX1:53` there.
+    named `AUX1:53` there. A pin that sits in a socket has the name of the
+    socket pin, such as 5 for the coil pin A1 of the first relay in R5-8.
     """
     out = []
     for name, (owner, key) in rec.names.items():
         if owner is rec or owner.named_on is not rec:
             continue
         part = owner.parts[key]
-        pins = part.pin_names
-        if owner.shown_on is not rec:
-            pins = tuple(f"{owner.tag}:{pin}" for pin in pins)
+        pins = _shown(owner, part.pin_names, rec.tag)
         out.append(BuiltPart(name, part.role, pins, _listed(part.symbol), part.address))
     return out
+
+
+def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:
+    """Return how a part of *rec* prints each of *pins* beside the symbols of *tag*.
+
+    A pin prints as its id (`DeviceRec.pin_id`), so a plug pin in a socket
+    under the same tag prints as the socket pin, such as R5-8's screw 5 for
+    the coil pin A1 of its first relay. An id under another tag prints whole.
+    """
+    ids = [rec.pin_id(pin) for pin in pins]
+    return tuple(found.pin if found.tag == tag else str(found) for found in ids)
 
 
 def _listed(symbol: str) -> str:

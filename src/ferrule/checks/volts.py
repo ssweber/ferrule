@@ -67,8 +67,10 @@ def volts_mismatch(model: Model) -> list[Finding]:
             if part_class is None:
                 written_as, where = f"{value.keyword or 'volts'}=", Where(value.file, value.line)
             else:
-                # The caret marks the name of the class in the declaration.
-                written_as, where = rec.type, rec.where
+                # The caret marks the name of the class in the declaration. A relay that its
+                # module ships is made by the module's declaration, which names the module.
+                declared = rec.included_with or rec
+                written_as, where = declared.type, declared.where
             if holds(own, volts, widest):
                 continue
             text = load.text

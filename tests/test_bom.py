@@ -60,6 +60,17 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
             "1",
             "R5-8",
         ),
+        # The part class of R5-8 mounts four relays itself. They ship with it, so the
+        # line orders none.
+        (
+            "RB105-DE",
+            "ControlRelay",
+            "Fuji Electric",
+            "Fuji Electric card relay, socket mount, encapsulated, 24 VDC coil voltage, SPST, "
+            "(1) N.O., 5A contact rating, 4-pin.",
+            "",
+            "4 included with R5-8",
+        ),
         (
             "PH50MLI",
             "Transformer",
@@ -70,10 +81,12 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
         ),
     ]
     # Each device with no part number has a line of its own, and so does each strip, the bars
-    # of each bank and each cable. The lines come in the order of the tags.
+    # of each bank and each cable. The lines come in the order of the tags, and the line of
+    # the included relays comes after the line of the device that includes them.
     assert [line[5] for line in lines] == [
         "AI2", "AS1", "AUX1", "AUX2", "C1", "C2", "CB1", "FU1", "HMI1", "LS1", "LS2", "LS3",
-        "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8", "SV1", "T1",
+        "LS4", "MTR1", "MTR2", "OL1", "OL2", "PLC1", "PWS1", "R3", "R4", "R5-8",
+        "4 included with R5-8", "SV1", "T1",
         "TB1", "TB2", "TB3", "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
     assert ("", "Prox3W", "", "", "1", "LS4") in lines

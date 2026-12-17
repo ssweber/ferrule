@@ -1809,7 +1809,7 @@ class _Resolver:
         for c in standing:
             if c.kind == "mount":
                 seat.setdefault(c.b, c.a)
-        repeats = self._repeats(standing, run_pins, uf)
+        repeats = self._repeats(standing, run_pins, uf, seat)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
@@ -1871,16 +1871,22 @@ class _Resolver:
         return first, wires, wire_of
 
     def _repeats(
-        self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
+        self,
+        standing: list[Connection],
+        run_pins: dict[int, tuple[str, ...]],
+        uf: _UnionFind,
+        seat: Mapping[int, int],
     ) -> set[int]:
         """Return the ids of the rows and `.pin()`s that the links of a jumpered run make already.
 
         The links bring the circuit only if the run's own feed wire does. In a
         loop, that wire leads back to the run. A row or `.pin()` is then the one
-        wire that feeds the loop, and it is no repeat.
+        wire that feeds the loop, and it is no repeat. A row that ends on a
+        mounted plug pin ends on the socket pin under it (*seat*), such as a
+        row to a relay's contact in a base whose links feed that screw.
         """
         fed = self._link_fed(standing, run_pins)
-        found = {id(c): c for c in standing if c.kind in ("row", "pin") and c.b in fed}
+        found = {id(c): c for c in standing if c.kind in ("row", "pin") and _down(c.b, seat) in fed}
         names: dict[tuple[int, str], int] = {}
         piece = _UnionFind(len(self.nodes), self.joined)
         for c in standing:
@@ -2079,18 +2085,19 @@ def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
     itself a plug pin of a device further down the stack moves on down.
     Return *c* itself when no end moves.
     """
-
-    def down(node: int) -> int:
-        seen = {node}
-        while node in seat and seat[node] not in seen:
-            node = seat[node]
-            seen.add(node)
-        return node
-
-    a, b = down(c.a), down(c.b)
+    a, b = _down(c.a, seat), _down(c.b, seat)
     if (a, b) == (c.a, c.b):
         return c
     return replace(c, a=a, b=b)
+
+
+def _down(node: int, seat: Mapping[int, int]) -> int:
+    """Return the socket pin at the bottom of the stack under *node*, or *node* when it is no plug pin."""
+    seen = {node}
+    while node in seat and seat[node] not in seen:
+        node = seat[node]
+        seen.add(node)
+    return node
 
 
 def _names_less(ends: _Ends, others: list[_Ends]) -> bool:

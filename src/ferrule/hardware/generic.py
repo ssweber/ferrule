@@ -44,7 +44,6 @@ from ferrule import (
     Decl,
     Device,
     DeviceView,
-    Each,
     Earth,
     Faces,
     Finding,
@@ -618,29 +617,30 @@ class Horn(Device):
 
 @dataclass(kw_only=True)
 class RelayModule(Device):
-    """A four-relay interface module, with the pins of an RS4N-DE (R5-8).
+    """A base for four plug-in relays, with the screws of an RS4N-DE (R5-8).
 
-    The part class `RS4N_DE` in `ferrule.hardware.automationdirect` names
-    the part.
+    The base has screws and four relay sockets, `socket1` to `socket4`, and
+    no parts of its own. A relay plugs into each socket by a face of kind
+    "card-relay" with four pins: the two ends of its coil, then the two
+    sides of its contact. The part class `RS4N_DE` in
+    `ferrule.hardware.automationdirect` mounts its four relays itself. For
+    another fill, mount relays in order, `K1.mount(R1, R2, R3, R4)`, or
+    write a part class of your own.
 
-    Coil n lands on terminal 4+n, with its common on terminal n. Channel n is
-    a NO contact between 12+n and 8+n. No terminal is marked as the common, so
-    the declaration says which side is fed. The supplied jumpers link
+    Socket n takes the coil on terminals 4+n and n, and the contact on
+    12+n and 8+n. Rows name a relay's parts on the base, by the relay's
+    own names. With several relays, each name takes an index, such as
+    `K1.coil[1]`. The wire list prints the screws, such as `K1:5`. The
+    supplied jumpers link
     terminals 1 to 4 and 13 to 16.
 
-    Coil n moves channel n: coil 5-1 moves the NO contact 9-13, 6-2 moves
-    10-14, 7-3 moves 11-15 and 8-4 moves 12-16. Source: AutomationDirect,
-    "RS Series Electromechanical Card Relays", page 2 (tREL-13), the
-    internal wiring of the RS4N-DE,
-    https://cdn.automationdirect.com/static/specs/emcardrelays.pdf.
-
-    `volts=` is the voltage of all four coils, and `tolerance=` describes
-    the same coils. A part class states the coil voltage as `volts = "24vdc"`
-    in its body, and each coil's draw on the coil's `Load`, as `RS4N_DE` does.
+    The sockets are from AutomationDirect, "RS Series Electromechanical Card
+    Relays", page 2 (tREL-13), the internal wiring of the RS4N-DE: coil 5-1
+    moves the NO contact 9-13, 6-2 moves 10-14, 7-3 moves 11-15 and 8-4
+    moves 12-16. https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
     """
 
     drawn_as = "block"
-    takes = {"volts": ("volts", "coil[1]", "coil[2]", "coil[3]", "coil[4]")}
     links = (("1", "2", "3", "4"), ("13", "14", "15", "16"))
     terminals = (
         "1",
@@ -666,14 +666,12 @@ class RelayModule(Device):
     west = "1 2 3 4 5 6 7 8"
     east = "9 13 10 14 11 15 12 16"
 
-    moves = {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
-    coil = Each()
-    ch = Each()
-
     def define(self) -> dict[str, Decl]:
         parts = super().define()
+        for n in range(1, 17):
+            parts[f"t{n}"] = Pin(str(n))
         for n in range(1, 5):
-            parts[f"coil[{n}]"] = Load(str(4 + n), Return(str(n)), symbol="relay_coil")
-        for n in range(1, 5):
-            parts[f"ch[{n}]"] = Contact(no=(str(12 + n), str(8 + n)), symmetric=True)
+            parts[f"socket{n}"] = Attach(
+                str(4 + n), str(n), str(12 + n), str(8 + n), kind="card-relay"
+            )
         return parts

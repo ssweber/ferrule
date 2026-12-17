@@ -62,7 +62,12 @@ def _used(
     if (id(owner), key) in named:
         return True
     pins = [pin for pin in owner.parts[key].pin_names if (id(owner), pin) not in load_pins]
-    return any(model.collected.pin(owner, pin) in covered for pin in pins)
+    # A declaration on the screw under a relay's pin covers the pin too.
+    return any(
+        model.collected.pin(owner, pin) in covered
+        or model.collected.pin(*owner.screw(pin)) in covered
+        for pin in pins
+    )
 
 
 def _unused(rec: DeviceRec, loads: list[str], parts: list[str]) -> Finding:

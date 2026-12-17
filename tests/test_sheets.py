@@ -244,7 +244,8 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
         ("OL1", "trip"): "overload_contact",
         ("PLC1", "x[1]"): "plc_input",
         ("PLC1", "y[1]"): "plc_output",
-        ("R5-8", "coil[1]"): "relay_coil",
+        # The coil of R5-8's first relay, an RB105_DE, which is a ControlRelay.
+        ("R5-8", "coil[1]"): "coil",
         ("TH1", "junction"): "thermocouple",
         ("SV1", "coil"): "valve",
         ("FU1", "path"): "fuse",
@@ -1258,8 +1259,7 @@ with MAIN:
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
     TB1 = Strip("TB1", [Terminals(2), Bank("P", 4), Comb(), Bank("Q", 4), Bank("S", 4), Comb(), Bank("T", 4), Bank("U", 4)])
-    K1 = RelayModule("K1").unused("coil[1]", "coil[2]", "coil[3]", "coil[4]",
-                                                 "ch[1]", "ch[2]", "ch[3]", "ch[4]")
+    K1 = RelayModule("K1").unused("1..16")
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
     with power(L1, ret=N):

@@ -34,13 +34,16 @@ CONTACTORS = (
 )
 COILS = "with power(P, ret=N1):\n    load(C1.coil)\n    load(C2.coil)\n"
 BANK = 'TB = Strip("TB", [Bank("P", 1), Bank("N", 8)])'
+# The bare RelayModule has only screws. An RS4N_DE has a relay in each socket, so a row can
+# name R5.coil[1] and R5.ch[2].
+CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
 COMMONS = (
-    'R5 = RelayModule("R5")\n'
+    CARD + 'R5 = RS4N_DE("R5")\n'
     'R5.unused("5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")'
 )
 LOW_5 = COMMONS.replace('"5", "6"', '"6"')
 HIGH_5 = (
-    'R5 = RelayModule("R5")\nR5.unused("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
+    CARD + 'R5 = RS4N_DE("R5")\nR5.unused("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
 )
 LOW_6, HIGH_6 = LOW_5.replace("R5", "R6"), HIGH_5.replace("R5", "R6")
 HIGH_TWO = HIGH_5.replace('"10", ', "")
@@ -776,7 +779,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
             "with power(P, ret=N1): load(R1)",
         ),
         "linked-apart",
-        11,
+        12,
         "",
         "",
     ),

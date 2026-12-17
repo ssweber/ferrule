@@ -31,8 +31,12 @@ def same_supply(model: Model) -> list[Finding]:
         for name, part in rec.parts.items()
         if part.role not in ("Port", "Reference")
     }
+    plugged = {
+        (id(socket), pin) for rec in model.project.devices for socket, pin in rec.seats.values()
+    }
+    loose = [_loose(model, rec, plugged) for rec in model.project.devices]
     on: dict[int, list[Nodes]] = {}
-    for nodes in [*parts.values(), *(_loose(model, rec) for rec in model.project.devices)]:
+    for nodes in [*parts.values(), *loose]:
         for node in nodes:
             on.setdefault(node, []).append(nodes)
     unsure = _unsure(model)
@@ -66,27 +70,32 @@ def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:
     pins = []
     for pin in sorted(part.pins, key=lambda p: p.function == "Return"):
         node = model.collected.pin(rec, pin.name)
-        left_open = node not in model.point_of and (pin.spare or node in model.unused)
+        # A relay's pin is left open when the drawing leaves the screw under it unused.
+        screw = model.collected.pin(*rec.screw(pin.name))
+        unused = node in model.unused or screw in model.unused
+        left_open = node not in model.point_of and (pin.spare or unused)
         if pin.function not in ("Earth", "Shield") and not left_open:
             pins.append(node)
     return pins
 
 
-def _loose(model: Model, rec: DeviceRec) -> Nodes:
+def _loose(model: Model, rec: DeviceRec, plugged: set[tuple[int, str]]) -> Nodes:
     """Return the pins of *rec* that the check treats as one more part.
 
     They are the pins that no part connects to another pin, the Supply pins,
     and every pin of a Through part that has a Supply pin. The device connects
     them inside, and its type does not say how. A PLC input reaches the common.
     The output of an NPN sensor reaches its return. A Reference part pairs no
-    pins, because it carries no current.
+    pins, because it carries no current. A socket pin that holds a plug pin,
+    one of *plugged*, is paired by the parts of the plug's device, such as
+    the coil of a relay in a base.
     """
     paired = {
         pin
         for part in rec.parts.values()
         if part.role != "Reference" and (len(part.pins) > 1 or part.role in ("Source", "Port"))
         for pin in part.pin_names
-    }
+    } | {name for name in rec.pins if (id(rec), name) in plugged}
     pins = [p for p in rec.pins.values() if p.function not in ("Earth", "Shield")]
     if all(p.name in paired for p in pins):
         return ()

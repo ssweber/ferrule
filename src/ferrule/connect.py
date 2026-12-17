@@ -603,7 +603,7 @@ class _Collector:
         out = self.out
         # The nodes, and the connections that declarations make, follow these orders, which
         # the order of the declarations does not change (decisions #202).
-        self.devices = sorted(project.devices, key=lambda rec: name_order(rec.tag))
+        self.devices = sorted(project.devices, key=DeviceRec.order)
         self.strips = sorted(
             project.strips, key=lambda strip: (name_order(strip._rec.tag), strip.location.name)
         )
@@ -671,6 +671,14 @@ class _Collector:
             if decl.target is not None
             for name in out.effective[id(decl)]
         }
+        # A `.pin()` on a socket pin declares the plug pin in it too. So the side of a
+        # relay's contact that a base's `.pin()` feeds is the fed side.
+        self.declared |= {
+            (id(rec), name)
+            for rec in self.devices
+            for name, (socket, pin) in rec.seats.items()
+            if (id(socket), pin) in self.declared
+        }
         for rec in self.devices:
             for part in rec.parts.values():
                 if isinstance(part, Through):
@@ -732,6 +740,23 @@ class _Collector:
         if self.place is not None and self.place.kind == "row":
             for node in {node for path in paths for node in path}:
                 self.out.drawn.setdefault(node, set()).add(self.place)
+                # A plug pin that prints as the socket pin under it draws that screw too.
+                for screw in self._screws_under(node):
+                    self.out.drawn.setdefault(screw, set()).add(self.place)
+
+    def _screws_under(self, node: int) -> list[int]:
+        """Return the socket pins under the plug pin *node* that have its id, from the top down."""
+        found: list[int] = []
+        made = self.out.nodes[node]
+        rec, name = made.device, made.pin
+        while rec is not None and name is not None and (seat := rec.seats.get(name)) is not None:
+            socket, pin = seat
+            under = self.out.pins.get((id(socket), pin))
+            if under is None or self.out.nodes[under].id != made.id or under in found:
+                break
+            found.append(under)
+            rec, name = socket, pin
+        return found
 
     def _node(self, kind: NodeKind, made: NodeId, **fields: Any) -> int:
         index = len(self.out.nodes)

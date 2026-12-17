@@ -196,6 +196,21 @@ class DeviceRec:
     prints the `labels-twice` findings with the stop, because a key that
     the build drops can be the cause. It prints a `labels-pin` finding only
     when the name that stopped it is the label of that key.
+
+    `tagged` is False for a device that its declaration gives no tag, such
+    as `RB105_DE()` (decisions #220). Its `tag` is then the name of its type
+    in angle brackets, such as `<RB105_DE>`, until it is mounted with exactly
+    one tagged device. That device is its `lender`, and `tag` is the
+    lender's tag. Rows name its parts on the lender, as they name a
+    block's parts on its host. `mates` lists the devices that it is mounted
+    with, so that a finding can name them.
+
+    `seats` maps each pin of a plug of this device that `.mount()` pairs
+    with a socket pin to that socket pin and its device. The pin carries no
+    wire of its own. The build prints it as the socket pin under it
+    (`pin_id`). `included_with` is the device whose part class mounted this
+    one in its own `__post_init__`, such as the RS4N-DE that ships with
+    four relays. The BOM lists this device as included with that one.
     """
 
     tag: str
@@ -238,6 +253,11 @@ class DeviceRec:
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     relabeled: dict[str, str] = field(default_factory=dict)
     unprinted: tuple[str, ...] = ()
+    tagged: bool = True
+    lender: DeviceRec | None = None
+    mates: list[DeviceRec] = field(default_factory=list)
+    seats: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
+    included_with: DeviceRec | None = None
     labels_by: str = ""
     labels_findings: tuple[Finding, ...] = ()
     labels_missing: tuple[tuple[str, Finding], ...] = ()
@@ -276,12 +296,63 @@ class DeviceRec:
         return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
 
     def pin_id(self, name: str) -> PinId:
-        """Return the id of pin *name*, under the tag that the build prints: M1:53 for a block on M1."""
-        return PinId((self.shown_on or self).tag, name)
+        """Return the id of pin *name*, under the tag that the build prints: M1:53 for a block on M1.
+
+        A pin of a plug that sits in a socket under the same tag has the id
+        of the socket pin, so a relay's coil pin A1 in socket 1 of R5-8 is
+        R5-8:5. A plug under a tag of its own keeps its pins, such as the
+        line side of OL1 on C1, because its symbol prints them.
+        """
+        rec, seen = self, {id(self)}
+        tag = (rec.shown_on or rec).tag
+        while (seat := rec.seats.get(name)) is not None and id(seat[0]) not in seen:
+            if (seat[0].shown_on or seat[0]).tag != tag:
+                break
+            rec, name = seat
+            seen.add(id(rec))
+        return PinId(tag, name)
+
+    def screw(self, name: str) -> tuple[DeviceRec, str]:
+        """Return the device and the pin at the bottom of the sockets under pin *name*.
+
+        A relay's pin A1 in socket 1 of R5-8 is on R5-8's screw 5. A pin in
+        no socket is its own screw.
+        """
+        rec, seen = self, {id(self)}
+        while (seat := rec.seats.get(name)) is not None and id(seat[0]) not in seen:
+            rec, name = seat
+            seen.add(id(rec))
+        return rec, name
 
     def pin_text(self, name: str) -> str:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
         return str(self.pin_id(name))
+
+    def tag_part(self, name: str) -> str:
+        """Return the name of part *name* under the tag that the build prints.
+
+        A device that borrows its tag has its parts named on the device that
+        lends it, so the coil of the first relay of R5-8 is `coil[1]`
+        (decisions #220). Any other part keeps its name.
+        """
+        if self.lender is not None and self.named_on is self.lender:
+            return self.named_as.get(name, name)
+        return name
+
+    def order(self) -> tuple[object, ...]:
+        """Return a sort key for this device that the order of the declarations does not change.
+
+        Devices sort by tag (decisions #202). A device that borrows its tag
+        sorts after the device that lends it, by the first pin of the lender
+        where the two meet (#220). So the four relays of R5-8 sort by socket.
+        """
+        lender = self.lender
+        if lender is None:
+            return (name_order(self.tag), 0, 0)
+        pins = list(lender.pins)
+        met = [pins.index(p) for owner, p in self.seats.values() if owner is lender]
+        met += [pins.index(p) for p, (owner, _) in lender.seats.items() if owner is self]
+        return (name_order(self.tag), 1, min(met, default=len(pins)))
 
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""

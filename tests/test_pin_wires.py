@@ -314,7 +314,7 @@ DEFINED = {
     "PowerSupply": [("", "N"), ("phases=3", "L2")],
     "Transformer": [('primary="480vac", secondary="24vac"', "X2")],
     "RelayModule": [("", "2")],
-    "RS4N_DE": [("", "2")],
+    "RB105_DE": [("", "14")],
     "C0_10DD2E_D": [("", "C1")],
     "C0_04THM": [("", "Common-1")],
     "Contactor": [('aux="NO"', "A2")],

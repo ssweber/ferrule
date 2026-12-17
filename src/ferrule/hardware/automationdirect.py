@@ -30,7 +30,9 @@ from typing import Literal
 
 from ferrule import (
     Amps,
+    Attach,
     Bus,
+    Contact,
     Decl,
     Each,
     Earth,
@@ -43,11 +45,17 @@ from ferrule import (
     Reference,
     Return,
     Through,
-    Watts,
 )
-from ferrule.hardware.generic import PlcModule, PowerSupply, RelayModule, Tap, Transformer
+from ferrule.hardware.generic import (
+    ControlRelay,
+    PlcModule,
+    PowerSupply,
+    RelayModule,
+    Tap,
+    Transformer,
+)
 
-__all__ = ["C0_04THM", "C0_10DD2E_D", "PH50MLI", "PSR_24_120_3", "RS4N_DE"]
+__all__ = ["C0_04THM", "C0_10DD2E_D", "PH50MLI", "PSR_24_120_3", "RB105_DE", "RS4N_DE"]
 
 
 # The catalog text is quoted from the heading of the spec sheet, page tCLP-97:
@@ -158,11 +166,55 @@ class C0_04THM(PlcModule):
         }
 
 
+# The catalog text is quoted from the first sentence of the Description cell of the RB105-DE
+# row in "Electromechanical Relay RB105-DE Specifications", page tREL-14 (PDF page 3):
+# https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
+class RB105_DE(ControlRelay):
+    """A Fuji Electric RB105-DE card relay, with a 24 VDC coil and one NO contact.
+
+    It plugs into a socket of an RS4N-DE, which mounts four of them itself.
+    The sheet prints no pin labels, so the relay keeps the markings of
+    `ControlRelay`. They never print: each pin is a plug pin, and the wire
+    lands on the screw of the base under it. The contact is named `ch`, so
+    rows on an RS4N-DE name the contact of relay n as `ch[n]`.
+    """
+
+    part = "RB105-DE"
+    maker = "Fuji Electric"
+    catalog = (
+        "Fuji Electric card relay, socket mount, encapsulated, 24 VDC coil voltage, SPST, "
+        "(1) N.O., 5A contact rating, 4-pin."
+    )
+    # The "Operating Coil" rows of the RB105-DE table on page tREL-14 give a rated voltage of
+    # 24 VDC and a power consumption of 200 mW. Read on 2026-12-04 and again on 2026-12-17.
+    # The draw leaves out the current of the module's LED.
+    volts = "24vdc"
+    watts = 0.2
+    moves = {"coil": ("ch",)}
+    # The relay's four pins plug into a socket of the base, coil first, then the contact.
+    plug = Attach("A1", "A2", "13", "14", kind="card-relay", plug=True)
+
+    def define(self) -> dict[str, Decl]:
+        # Sam ruled on 2026-12-16 that rows keep naming a relay of an RS4N-DE as a channel,
+        # R5_8.ch[2]. The RS4N-DE marks no screw of a channel as the common (tREL-13), so a
+        # `.pin()` on the base says which side of the contact is fed. The channel takes the
+        # contact's place, so a subclass that numbers a pin keeps the pins in order.
+        ch = Contact(no=("13", "14"), default=True, symmetric=True)
+        return {
+            ("ch" if name == "contact" else name): (ch if name == "contact" else decl)
+            for name, decl in super().define().items()
+        }
+
+
 # The catalog text is quoted from the first sentence of the Description cell of the RS4N-DE
 # row in "Relays RS Series Specifications", page tREL-12:
 # https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
 class RS4N_DE(RelayModule):
-    """A Fuji Electric RS4N-DE card relay module, with four relays and 24 VDC coils (R5-8)."""
+    """A Fuji Electric RS4N-DE card relay module, which ships with four RB105-DE relays (R5-8).
+
+    It mounts its relays itself, untagged, so each relay takes the tag of
+    the module, and the BOM lists them as included with it.
+    """
 
     part = "RS4N-DE"
     maker = "Fuji Electric"
@@ -170,20 +222,12 @@ class RS4N_DE(RelayModule):
         "Fuji Electric card relay, in-socket mount, finger-safe, 24 VDC coil voltage, 4PST, "
         "(4) N.O., 5A contact rating, screw terminal(s)."
     )
-    # The RS4N-DE section of the sheet gives no coil figures. It says that the module holds
-    # RB105 relays, and the RB105-DE section, "RB105-DE Card Relay Specifications" on PDF
-    # page 3, names the RB105-DE as the module's replacement relay. Sam ruled on 2026-12-04
-    # that each coil is built for the RB105-DE's 24 VDC, and draws its operating coil power
-    # of 200 mW. The draw leaves out the current of the module's LED. Read on 2026-12-04.
-    volts = "24vdc"
 
-    def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        for n in range(1, 5):
-            parts[f"coil[{n}]"] = Load(
-                str(4 + n), Return(str(n)), symbol="relay_coil", draw=Watts(0.2)
-            )
-        return parts
+    # The RS4N-DE section of page tREL-12 says that the module holds RB105 relays, and page
+    # tREL-14 names the RB105-DE as the relay for the RS4N-DE.
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.mount(*(RB105_DE() for _ in range(4)))
 
 
 # The sheet has no catalog text for each part. This composed text joins the cells of the

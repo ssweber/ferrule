@@ -136,7 +136,10 @@ class LoadVolts:
         is never a bare tag, so it reads "AI2.logic".
         """
         rec = self.rec
-        if self.bus is None and (len(rec.parts) == 1 or rec.parts[self.part].default):
+        # A device that borrows its tag is one of several under it, so the tag alone is not it.
+        if self.bus is not None or rec.lender is not None:
+            return rec.part_text(self.part)
+        if len(rec.parts) == 1 or rec.parts[self.part].default:
             return py_name(rec.tag)
         return rec.part_text(self.part)
 

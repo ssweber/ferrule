@@ -139,7 +139,10 @@ class BuiltWire:
     row draws to one ends at the socket pin that holds it, and `drawn`
     holds the ends as the row draws them (decisions #216). `chain` is None
     on every wire outside a chain. `drawn` is None on every wire that is in
-    no chain and that no row draws to a mounted plug pin.
+    no chain and that no row draws to a mounted plug pin. It is None too
+    when the plug pin prints as the socket pin under it, as a relay's pin
+    in a base does (decisions #220), because the row then draws the wire's
+    own ends.
 
     `places` holds, for each end, the places in the file that put that end
     on a sheet, sorted (decisions #199). The ends are `drawn` on a wire that
@@ -727,6 +730,13 @@ class BuiltDevice:
     `returns` lists the Return pins that no part of the device holds, such
     as BU of a 3-wire prox. A row through one of its parts lands them on
     the row's `ret=`, and the sheet draws them as a stub (decisions #175).
+
+    `fitted` lists the devices declared with no tag that take this
+    device's tag, such as the four relays in an RS4N-DE (decisions #220).
+    Each has this device's tag, and `BuiltProject.devices` leaves them
+    out. `included_with` is the tag of the device whose part class mounts
+    this one in its own `__post_init__`, or None. The BOM lists such a
+    device as included with that one, with no quantity to order.
     """
 
     tag: str
@@ -749,6 +759,8 @@ class BuiltDevice:
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()
+    fitted: tuple[BuiltDevice, ...] = ()
+    included_with: str | None = None
 
 
 @dataclass(frozen=True)

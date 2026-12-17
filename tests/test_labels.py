@@ -190,7 +190,8 @@ def test_the_labels_rename_the_faces_and_the_links(tmp_path: Path) -> None:
     assert k1.sides["west"] == ("C1", "C2", "C3", "C4", "A1", "A2", "A3", "A4")
     assert k1.sides["east"] == ("9", "13", "10", "14", "11", "15", "12", "16")
     assert k1.links == (("C1", "C2", "C3", "C4"), ("13", "14", "15", "16"))
-    assert k1.parts["coil[1]"].pins[0].name == "A1"
+    # The first socket holds a relay's coil on 5 and 1, which the card prints as A1 and C1.
+    assert k1.attach["socket1"].pins[:2] == ("A1", "C1")
 
 
 def test_the_labels_rename_the_nc_poles(tmp_path: Path) -> None:
