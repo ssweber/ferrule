@@ -10,6 +10,11 @@ contact's position on the device, counted from 1. The second digit is its
 function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
 contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
 
+`Pushbutton` and `EStop` mark their contacts the same way. A
+`ContactBlock` marks only the function digit. Once the block is mounted,
+the build prints its position on the operator in front of that digit.
+The lamp of an illuminated button is on X1-X2 (decisions #226).
+
 The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2 (decisions
 #214). The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
@@ -881,7 +886,7 @@ class TempSwitch(Device):
 # (PDF page 2), and the plastic series on page tPIL-3 (PDF page 3), read 2026-12-17. "Typical
 # Wiring" marks a contact block Normally Open on 3-4 and Normally Closed on 1-2, and the
 # Indicator on x1-x2. "Terminal Markings: According to CENELEC EN 50013", and the standards
-# reference is CEI EN 60947-5-1. The panel builder adds the position digit in front.
+# reference is CEI EN 60947-5-1. The build prints the position digit in front (decisions #226).
 # https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
 _PUSH_POLES = {"NO": ("3", "4"), "NC": ("1", "2")}
 # The contacts of a pushbutton or an e-stop, in physical order. A button with more takes

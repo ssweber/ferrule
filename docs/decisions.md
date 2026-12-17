@@ -111,6 +111,21 @@ A tag ends the first line of each entry in T1 to T16:
   | `Motor` | Leads T1, T2 and T3, and PE for the protective earth |
   | Supply input | L and N, or L1, L2 and L3 with `phases=3` |
   | `Transformer` | H1-H2 and X1-X2, one AC voltage on each winding |
+- A pushbutton has a generic form for quick drawings and a form with stacked contact blocks for real parts (Sam, #226). [dsl]
+
+  ```python
+  PB1 = Pushbutton("PB1", "Start", contacts="NO")
+  ES1 = EStop("ES1", "E-stop", contacts="NC NC")
+  PB2 = Pushbutton("PB2", "Stop").mount([ECX1040(), ECX1030()])   # a stack, front to back
+  PB3 = Pushbutton("PB3", "Reset", contacts="NO", color="green", lamp=True)
+  ```
+
+  - `EStop` is its own type, drawn with the mushroom, with one NC contact by default (Sam, #226).
+  - `contacts=` lists one or two contacts in physical order. A button with more takes blocks (#226).
+  - Each contact is marked by its position and its function, from AutomationDirect's selection guide, which cites EN 50013. A first NO contact is 13-14, and an NC contact in the second place is 21-22. A `ContactBlock` marks 3-4 or 1-2, and the build prints its position on the operator in front (#226).
+  - `lamp=True` adds the part `lamp` on X1-X2, which a row loads with `load(PB3.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look is a later step (Sam, #226).
+  - `contacts=` and blocks on one button is the warning `contacts-and-blocks`. A button with neither is the warning `no-contacts` (#226).
+  - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO) from AutomationDirect's GCX sheet, and no operator part (#226).
 - A part class lists a transformer's taps in `primaries` and `secondaries`, each a map from a voltage to a `Tap`. A tap's link is a `Jumper`, because the shop fits it (#215). [dsl]
 - The generic `Contactor` takes one maker's coil tolerance as its default. A part class restates its coil with `Load(tolerance=)`, from its maker's data sheet (#215). [engine]
 - A drawing whose parts print other labels declares a stand-in class (#213). The stand-in's `labels` maps each pin that it renames, by the pin's name in the type, to the label printed on the part. The stand-in restates no part (#214). [dsl]
@@ -135,7 +150,7 @@ A tag ends the first line of each entry in T1 to T16:
   ```python
   C1 = Contactor("C1").mount(OL1, AuxBlock("AUX1"))
   MI1.mount(left=C1, right=C2)
-  PB1 = Operator("PB1").mount(seat=[NOBlock("B1"), NCBlock("B2")])
+  PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()])
   ```
 
   - The direction means nothing electrically: `C1.mount(OL1)` and `OL1.mount(C1)` pair the same faces.
@@ -151,6 +166,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A mounted plug pin (`plug=True`) carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
 - A device's hosts are the devices that its plugs go into, so a block's host is the block below it. Rows still name the block's parts on the device at the bottom of the stack (#218). [engine]
 - A block whose type sets `parts_on_host = True` has its parts named on the device at the bottom of its stack, as `M1.aux[2]` (#81, #160, #218). [dsl]
+- A block whose type sets `positioned = True` prints its pins on the host with its place in the family in front, so the second contact block of a stack prints 21-22. The host's family can name the symbol that a block's part draws, with `Each(symbol=)`, so a block on an `EStop` draws the mushroom (#226). [engine]
 - What moves the matching family on the host moves the block's part, and the part draws as the host's part (#160). The block's own `moves` hold on the host too, so `coil[2]` moves `ch[2]` on R5-8 (#220). [engine]
 - Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or an `.unused()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
 - Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]

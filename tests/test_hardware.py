@@ -102,6 +102,9 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
             if isinstance(value, type)
             and issubclass(value, Device)
             and value.__module__ == module.__name__
+            # A private base, such as the one that Pushbutton and EStop share, is no type
+            # that a drawing declares (decisions #226).
+            and not name.startswith("_")
         }
         # A module may also list the connectors that it ships, such as M12_4 (decisions #224).
         connectors = {

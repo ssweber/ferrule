@@ -141,6 +141,12 @@ These rules hold for what the grid of `ferrule.grid` reads from a symbol.
 33. The arrow of a line that goes on to another sheet lies along the line and points right or down, the way the current runs. (`test_an_arrow_at_a_name_points_right_or_down`)
 34. A name of several lines that stand side by side has a bracket between the lines and the text. (`test_a_name_of_three_lines_side_by_side_has_a_bracket`)
 
+## The ANSI pushbutton
+
+The ANSI `pushbutton` and `estop` follow Table 1, "Push buttons – momentary contact", of Square D's Wiring Diagram Book (decisions #226). The table draws a bridge across the two posts. The bridge of a normally open button stands over the posts, and the bridge of a normally closed one runs under them. A push rod rises from the middle of the bridge. The rod ends at the same height in both forms. The e-stop is the table's "Mushroom Head": a dome on the top of the rod.
+
+The table also draws an illuminated button. ferrule has no symbol for it. An illuminated button is a device with a `lamp` part, and the row that loads the lamp draws the `lamp` symbol (decisions #226).
+
 ## The IEC set
 
 The IEC set draws each symbol in the form of IEC 60617. A sheet drawn with it should look as if the hand that drew the ANSI set drew it too. The IEC set uses the same strokes, the same grid, the same line gap and the same rules for slots as the ANSI set. Its symbols are built from the same kit of pieces. A pole of an IEC contact, switch or breaker is as wide as the ANSI pole, and its pins are in the same places. The temperature switch is the one exception. Every size is a field of `SymbolSizes`.
@@ -158,6 +164,8 @@ No drawing copies the geometry of another library. Each one follows the look of 
 | `limit_switch` | The contact with a flag on its blade | `fin_de_course_no`, `fin_de_course_nf` |
 | `temp_switch` | The contact with the mark θ over its fixed lead, on the side of its blade | `thermostat_nc` |
 | `prox` | The contact with a dashed link to a diamond with two bars in it | `capteur_inductif_no`, `capteur_inductif_nc` |
+| `pushbutton` | The contact with a dashed link up from its blade to a bar with a tail at each end | `poussoir`, `poussoir_nf`, in `380_signaling_operating/20_push_buttons` |
+| `estop` | The pushbutton with a dome on its bar | `au`, in the same folder |
 | `fuse` | A box with the line through it | `pojistka1p` |
 | `overload` | A box with a step in the line through it | `relais_mono` |
 | `terminal` | A circle | `borne_2`. OpenECraft's terminals of strip X2 |

@@ -1321,7 +1321,10 @@ def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 
 
 def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> list[Shape]:
-    """Return a pushbutton as Square D's Table 1 draws it: a bridge across two posts and a push rod up from it.
+    """Return a pushbutton as Square D draws it: a bridge across two posts and a push rod up from it.
+
+    The source is Table 1, "Push buttons – momentary contact", of Square D's
+    Wiring Diagram Book (docs/symbols.md).
 
     The bridge of a normally open button stands `bridge_rise` above the
     posts. The bridge of a normally closed one runs under the posts and
