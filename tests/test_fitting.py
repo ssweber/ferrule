@@ -6,6 +6,7 @@ datasheet, so none of them belongs in the type catalog.
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -1287,6 +1288,18 @@ def test_a_pin_on_an_overloads_line_side_in_a_row(tmp_path: Path) -> None:
 TWO_WAYS = TYPES + (
     'with MAIN:\n    SUP1 = Suppressor("SUP1")\n    K1 = Latching("K1").mount(SUP1).unused()\n'
 )
+
+
+def test_a_hint_writes_a_call_of_the_type_for_a_device_with_no_tag(tmp_path: Path) -> None:
+    # The build knows no name that the suppressor is bound to, so the hint writes Suppressor().
+    text = TYPES + 'with MAIN:\n    K1 = Latching("K1").mount(Suppressor()).unused()\n'
+    path, built = build_text(tmp_path, text, "panel.py")
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "K1 = "))
+    assert finding.hint == (
+        "name the face: K1.mount(set_face=Suppressor()) or K1.mount(reset_face=Suppressor())"
+    )
+    for call in finding.hint.removeprefix("name the face: ").split(" or "):
+        ast.parse(call, mode="eval")
 
 
 def test_a_plug_that_fits_two_sockets_with_pins(tmp_path: Path) -> None:

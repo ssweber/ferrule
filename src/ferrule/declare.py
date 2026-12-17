@@ -411,11 +411,11 @@ class BankTerminalRef(TerminalRef):
 
     @property
     def text(self) -> str:
-        return part_name(self.device.tag, self.key)
+        return part_name(self.device._rec.tag, self.key)
 
     @property
     def terminal(self) -> TerminalId | None:
-        return TerminalId(self.device.tag, self.mark)
+        return TerminalId(self.device._rec.tag, self.mark)
 
 
 class CoreRef(TerminalRef):

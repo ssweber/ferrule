@@ -717,34 +717,30 @@ def test_a_line_that_runs_on_through_a_jumper_records_each_pole_it_passes(tmp_pa
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
-RELAYS = """
-class Relays(RS4N_DE):
-    takes = {**RS4N_DE.takes, "ma": ("draw", "coil[1]")}
-"""
-
-
 @pytest.mark.parametrize(
-    ("declaration", "draw", "amps"),
+    ("declaration", "coil", "draw", "amps"),
     [
-        ('RS4N_DE("R5")', Watts(0.2), 0.2 / 24),
-        ('Relays("R5", ma=50)', Amps(0.05), 0.05),
+        ('RS4N_DE("R5")', "coil[1]", Watts(0.2), 0.2 / 24),
+        # A base with one relay, the drawing's own, in its first socket. A lone relay's coil
+        # takes no number.
+        ('RelayModule("R5").mount(socket1=RB105_DE(ma=50))', "coil", Amps(0.05), 0.05),
     ],
     ids=["part-class", "drawing"],
 )
 def test_a_relay_module_coil_draws_its_part_class_draw_unless_the_drawing_states_one(
-    tmp_path: Path, declaration: str, draw: Quantity, amps: float
+    tmp_path: Path, declaration: str, coil: str, draw: Quantity, amps: float
 ) -> None:
-    devices = f'{RELAYS}\n{PLC}\nR5 = {declaration}.pin("1", DC_0V)'
+    devices = f'{PLC}\nR5 = {declaration}.pin("1", DC_0V)'
     built = build(
         tmp_path,
         devices,
-        "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(R5.coil[1])",
+        f"with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1]): load(R5.{coil})",
     )
-    coil = next(x for x in built.loads if x.device == "R5" and x.part == "coil[1]")
-    assert isinstance(coil.amps, float)
-    assert (coil.draw, round(coil.amps, 9)) == (draw, round(amps, 9))
+    found = next(x for x in built.loads if x.device == "R5" and x.part == coil)
+    assert isinstance(found.amps, float)
+    assert (found.draw, round(found.amps, 9)) == (draw, round(amps, 9))
     assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
-        "y[1]", round(amps, 9), ("R5.coil[1]",), ()
+        "y[1]", round(amps, 9), (f"R5.{coil}",), ()
     )
 
 

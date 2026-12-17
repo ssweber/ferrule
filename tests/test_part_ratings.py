@@ -21,6 +21,7 @@ from ferrule.hardware.automationdirect import (
     C0_10DD2E_D,
     PH50MLI,
     PSR_24_120_3,
+    RB105_DE,
     RS4N_DE,
 )
 from ferrule.hardware.generic import GasValve, Transformer
@@ -82,8 +83,8 @@ def draws(built: BuiltProject, tag: str) -> list[tuple[str, Quantity | None]]:
     return [(x.part, x.draw) for x in built.loads if x.device == tag]
 
 
-RELAY = 'R5 = RS4N_DE("R5"{}).pin(("1", "2", "3", "4"), N)'
-RELAY_ROWS = "with power(P, ret=N):\n" + "".join(f"    load(R5.coil[{n}])\n" for n in range(1, 5))
+RELAY = 'K1 = RB105_DE("K1"{}).unused("ch")'
+RELAY_ROWS = "with power(P, ret=N): load(K1)"
 
 
 # ── Class keyword values ────────────────────────────────────────────────
@@ -150,10 +151,16 @@ def test_a_wrong_class_keyword_value_raises_at_the_class_statement(body: str, me
     ("body", "message"),
     [
         # A subclass that keeps the part number describes the same part, so its ratings are
-        # those of RS4N_DE.
-        ('    volts = "12vdc"', "Bad keeps the part number RS4N-DE of RS4N_DE"),
-        ('    takes = {"volts": ("volts", "coil[1]")}', r"Bad.takes maps volts= to other parts"),
-        ("    takes = {}", r"Bad.takes leaves out volts="),
+        # those of RB105_DE.
+        ('    volts = "12vdc"', "Bad keeps the part number RB105-DE of RB105_DE"),
+        (
+            '    takes = {**RB105_DE.takes, "volts": ("volts", "ch")}',
+            r"Bad.takes maps volts= to other parts",
+        ),
+        (
+            '    takes = {k: v for k, v in RB105_DE.takes.items() if k != "volts"}',
+            r"Bad.takes leaves out volts=",
+        ),
     ],
     ids=["own-value", "remapped", "left-out"],
 )
@@ -161,7 +168,7 @@ def test_a_subclass_that_keeps_the_part_keeps_the_ratings_of_its_class(
     body: str, message: str
 ) -> None:
     with pytest.raises(TypeError, match=message):
-        exec(f"class Bad(RS4N_DE):\n{body}\n", {"RS4N_DE": RS4N_DE})
+        exec(f"class Bad(RB105_DE):\n{body}\n", {"RB105_DE": RB105_DE})
 
 
 def test_a_keyword_value_on_a_class_that_is_not_a_device_type_raises() -> None:
@@ -200,12 +207,14 @@ def test_a_device_type_with_slots_raises() -> None:
 
 def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
     project = ferrule.record(TUMBLER)
-    ratings = {
-        rec.tag: {(r.parts, r.kind, r.quantity, r.keyword, r.part_class) for r in rec.ratings}
-        for rec in project.devices
-        if rec.ratings
-    }
-    coils = [(f"coil[{n}]",) for n in range(1, 5)]
+    # The four relays of R5-8 take its tag, so the ratings of one tag are those of each of its
+    # devices.
+    ratings: dict[str, set[tuple[object, ...]]] = {}
+    for rec in project.devices:
+        for r in rec.ratings:
+            ratings.setdefault(rec.tag, set()).add(
+                (r.parts, r.kind, r.quantity, r.keyword, r.part_class)
+            )
     outputs = tuple(f"y[{n}]" for n in range(1, 7))
     pair = ("pos", "neg")
     assert ratings == {
@@ -219,17 +228,20 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
             (pair, "rating", Amps(5), "amps", AD + "PSR_24_120_3"),
             (pair, "volts", DC24, "volts_out", AD + "PSR_24_120_3"),
         },
-        "R5-8": {(tuple(p for (p,) in coils), "volts", DC24, "volts", AD + "RS4N_DE")}
-        | {(coil, "draw", Watts(0.2), None, AD + "RS4N_DE") for coil in coils},
+        "R5-8": {
+            (("coil",), "volts", DC24, "volts", AD + "RB105_DE"),
+            (("coil",), "draw", Watts(0.2), "watts", AD + "RB105_DE"),
+        },
         "T1": {(("x1", "x2"), "rating", ferrule.VA(50), "va", AD + "PH50MLI")},
     }
-    assert {rec.tag: rec.part_class for rec in project.devices if rec.part} == {
-        "AI2": AD + "C0_04THM",
-        "PLC1": AD + "C0_10DD2E_D",
-        "PWS1": AD + "PSR_24_120_3",
-        "R5-8": AD + "RS4N_DE",
-        "T1": AD + "PH50MLI",
-    }
+    assert sorted((rec.tag, rec.part_class) for rec in project.devices if rec.part) == [
+        ("AI2", AD + "C0_04THM"),
+        ("PLC1", AD + "C0_10DD2E_D"),
+        ("PWS1", AD + "PSR_24_120_3"),
+        *[("R5-8", AD + "RB105_DE")] * 4,
+        ("R5-8", AD + "RS4N_DE"),
+        ("T1", AD + "PH50MLI"),
+    ]
 
 
 def test_tumbler_states_the_values_of_its_part_classes_again_with_no_warning() -> None:
@@ -240,7 +252,12 @@ def test_tumbler_states_the_values_of_its_part_classes_again_with_no_warning() -
 
 
 def test_the_example_part_classes_state_their_ratings() -> None:
-    assert {name: stated.raw for name, stated in RS4N_DE._stated.items()} == {"volts": "24vdc"}
+    assert {name: stated.raw for name, stated in RB105_DE._stated.items()} == {
+        "volts": "24vdc",
+        "watts": 0.2,
+    }
+    # The relay module states no rating of its own. Its relays carry them.
+    assert RS4N_DE._stated == {}
     assert {name: stated.raw for name, stated in PSR_24_120_3._stated.items()} == {
         "amps": 5,
         "volts_out": "24vdc",
@@ -249,32 +266,14 @@ def test_the_example_part_classes_state_their_ratings() -> None:
     assert C0_10DD2E_D._stated == {} and C0_04THM._stated == {}
 
 
-def test_the_relay_module_part_class_repeats_the_coils_of_its_type_but_for_the_draw(
-    tmp_path: Path,
-) -> None:
-    # RS4N_DE writes each coil again to add its draw. Until a relay part class carries the
-    # draw (PLAN P4), this test keeps its pins and symbol equal to those of RelayModule.
-    devices = 'R5 = RS4N_DE("R5")\nR6 = RelayModule("R6")'
-    path = tmp_path / "panel.py"
-    path.write_text(drawing(devices), encoding="utf-8")
-    recs = {rec.tag: rec for rec in ferrule.record(path).devices}
-    for n in range(1, 5):
-        rated, plain = recs["R5"].parts[f"coil[{n}]"], recs["R6"].parts[f"coil[{n}]"]
-        left = ("stated", "at", "owner", "declared")
-        assert type(rated) is type(plain)
-        assert {k: v for k, v in vars(rated).items() if k not in left} == {
-            k: v for k, v in vars(plain).items() if k not in left
-        }
-        assert (rated.stated, plain.stated) == ({"draw": Watts(0.2)}, {})
-
-
 def test_a_device_view_lists_the_ratings_of_its_part_class(tmp_path: Path) -> None:
     every = views(tmp_path, drawing(RELAY.format(""), RELAY_ROWS))
-    r5 = every["R5"]
-    assert {(r.parts, r.kind, r.quantity) for r in r5.ratings} == {
-        (tuple(f"coil[{n}]" for n in range(1, 5)), "volts", DC24)
-    } | {((f"coil[{n}]",), "draw", Watts(0.2)) for n in range(1, 5)}
-    assert all(r.part_class == AD + "RS4N_DE" for r in r5.ratings)
+    k1 = every["K1"]
+    assert {(r.parts, r.kind, r.quantity) for r in k1.ratings} == {
+        (("coil",), "volts", DC24),
+        (("coil",), "draw", Watts(0.2)),
+    }
+    assert all(r.part_class == AD + "RB105_DE" for r in k1.ratings)
     assert every["PWS1"].ratings == ()
 
 
@@ -285,19 +284,16 @@ def test_a_declaration_value_that_differs_from_the_class_warns(tmp_path: Path) -
     built = build(tmp_path, RELAY.format(', volts="12vdc"'), RELAY_ROWS)
     (found,) = coded(built, "rating-differs")
     assert found.level == "warning"
-    assert found.message == (
-        "R5's volts= gives 12 VDC for coil[1], coil[2], coil[3] and coil[4], "
-        "but RS4N_DE states 24 VDC"
-    )
+    assert found.message == "K1's volts= gives 12 VDC for coil, but RB105_DE states 24 VDC"
     assert caret_text(found) == 'volts="12vdc"'
     # The second frame points at the line of the class that states the value.
     assert found.frames[1].where.file.endswith("automationdirect.py")
     assert found.frames[1].lines == ('volts = "24vdc"',)
     assert caret_text(found, 1) == "volts"
-    assert found.frames[1].label == "RS4N_DE states 24 VDC"
-    assert "remove volts= to use the value of RS4N_DE" in found.hint
-    # The build reads the declaration's 12 VDC, so the coils on 24 VDC are wrong.
-    assert len(coded(built, "volts-mismatch")) == 4
+    assert found.frames[1].label == "RB105_DE states 24 VDC"
+    assert "remove volts= to use the value of RB105_DE" in found.hint
+    # The build reads the declaration's 12 VDC, so the coil on 24 VDC is wrong.
+    assert len(coded(built, "volts-mismatch")) == 1
 
 
 def test_a_declaration_value_equal_to_the_class_gives_no_warning(tmp_path: Path) -> None:
@@ -377,9 +373,9 @@ def test_a_class_fact_whose_line_cant_be_found_points_at_the_class_or_the_declar
     built = build(tmp_path, RELAY.format(', volts="12vdc"'), RELAY_ROWS)
     (found,) = coded(built, "rating-differs")
     # The class statement has no caret, so its frame has no label to replace the message.
-    assert found.frames[1].lines == ("class RS4N_DE(RelayModule):",)
+    assert found.frames[1].lines == ("class RB105_DE(ControlRelay):",)
     assert (found.frames[1].caret, found.frames[1].label) == (None, "")
-    assert found.message.startswith("R5's volts= gives 12 VDC")
+    assert found.message.startswith("K1's volts= gives 12 VDC")
     devices = 'SV2 = X1Valve("SV2")\nSV1 = X1("SV1")'
     built = build(tmp_path, devices, "with power(P, ret=N):\n    load(SV1)\n    load(SV2)")
     (found,) = coded(built, "part-twice")
@@ -408,7 +404,6 @@ def test_two_part_classes_with_one_name_are_told_apart_by_their_module(tmp_path:
         "from ferrule.hardware import automationdirect\n"
         "class RS4N_DE(RelayModule):\n"
         '    part = "RS4N-DE"\n'
-        '    volts = "12vdc"\n'
         'R5 = RS4N_DE("R5")\n'
         'R9 = automationdirect.RS4N_DE("R9")'
     )

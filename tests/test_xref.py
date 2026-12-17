@@ -375,10 +375,18 @@ def test_moves_that_name_a_part_the_type_lacks_is_a_type_error(tmp_path: Path) -
         ferrule.record(path)
 
 
-def test_relay_module_coil_n_moves_channel_n() -> None:
-    from ferrule.hardware.generic import RelayModule
-
-    assert RelayModule.moves == {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
+def test_relay_module_coil_n_moves_channel_n(tmp_path: Path) -> None:
+    # Each relay moves its own contact, and the module names the two parts by socket.
+    path = tmp_path / "panel.py"
+    path.write_text(
+        "from ferrule import *\n"
+        "from ferrule.hardware.automationdirect import RS4N_DE\n"
+        'with Location("Main"):\n'
+        '    R5 = RS4N_DE("R5")\n',
+        encoding="utf-8",
+    )
+    r5 = next(rec for rec in ferrule.record(path).devices if rec.tagged)
+    assert r5.moves == {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
 
 
 def test_two_parts_that_move_one_part_is_a_type_error(tmp_path: Path) -> None:
@@ -401,6 +409,7 @@ def test_a_misspelt_moved_part_is_a_type_error(tmp_path: Path) -> None:
 SHIPPED = """\
 from ferrule import *
 from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import ADC_782_2C_24D, RB105_DE
 
 with Location("Main"):
     OL1 = Overload("OL1")
@@ -408,7 +417,8 @@ with Location("Main"):
     C2 = Contactor("C2", aux="NC")
     R1 = ControlRelay("R1")
     MTR1 = Motor("MTR1", speed_switch="NO")
-    R5 = RelayModule("R5")
+    K1 = RB105_DE("K1")
+    CR1 = ADC_782_2C_24D("CR1")
 """
 
 
@@ -423,11 +433,12 @@ def test_each_part_that_a_shipped_type_moves_exists_with_its_options_on(tmp_path
     recorded = {rec.type: rec for rec in project.devices}
     for module in (generic, automationdirect):
         for kind in vars(module).values():
-            # A part class such as RS4N_DE inherits its generic type's `moves`, and sets none.
+            # A part class inherits its generic type's `moves`, unless it sets its own, as
+            # RB105_DE does.
             if isinstance(kind, type) and issubclass(kind, Device) and vars(kind).get("moves"):
                 assert kind.__name__ in recorded, f"declare {kind.__name__} in SHIPPED"
     for rec in project.devices:
-        kind = getattr(generic, rec.type)
+        kind = getattr(generic, rec.type, None) or getattr(automationdirect, rec.type)
         assert rec.moves == {mover: tuple(moved) for mover, moved in kind.moves.items()}
 
 

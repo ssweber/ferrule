@@ -292,10 +292,10 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "NPN sensor, row": (panel(f"{PRS1}\n{R1}", SENSED + "with power(SIG, ret=P): load(R1)"), []),
     "NPN sensor, relay module": (
         panel(
-            f'{PRS1}\nR5 = RelayModule("R5")'
+            f'{PRS1}\nR5 = RS4N_DE("R5")'
             '.unused("coil[2]", "coil[3]", "coil[4]", "ch[1]", "ch[2]", "ch[3]", "ch[4]")',
             SENSED + "with power(P, ret=SIG): load(R5.coil[1])",
-        ),
+        ).replace("MAIN = ", "from ferrule.hardware.automationdirect import RS4N_DE\nMAIN = ", 1),
         [],
     ),
     "NPN sensor, shop type": (

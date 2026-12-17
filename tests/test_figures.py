@@ -794,8 +794,9 @@ def test_every_terminal_of_a_shipped_block_is_in_one_side_list_or_the_type_has_n
     for rec in project.devices:
         listed = [pin for pins in rec.sides.values() for pin in pins]
         assert listed == [] or sorted(listed) == sorted(rec.pins), rec.tag
-    # The catalog states the faces of these, and draws the rest down one face.
-    assert {rec.tag: sorted(rec.sides) for rec in project.devices} == {
+    # The catalog states the faces of these, and draws the rest down one face. The relays
+    # that R5 mounts borrow its tag and have no figure.
+    assert {rec.tag: sorted(rec.sides) for rec in project.devices if rec.tagged} == {
         "PWS1": ["east", "west"],
         "HMI1": [],
         "R5": ["east", "west"],

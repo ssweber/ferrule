@@ -162,9 +162,12 @@ def test_one_part_under_two_equal_rets_is_fine(tmp_path: Path) -> None:
     assert [end for end, *_ in ends(built, "R1:A2")] == ["N1"]
 
 
-# Line 6 jumpers the coil commons 1 to 4 to N2. Line 12 puts coil 2's common, K:2, on N1.
+# A relay module with a relay in each socket. Line 6 imports it.
+CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
+
+# Line 7 jumpers the coil commons 1 to 4 to N2. Line 13 puts coil 2's common, K:2, on N1.
 JUMPERED = panel(
-    'K = RelayModule("K").pin("1..4", N2, jumpered=True)'
+    CARD + 'K = RS4N_DE("K").pin("1..4", N2, jumpered=True)'
     '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
     "with power(P):\n"
     "    load(K.coil[1])\n"
@@ -180,9 +183,9 @@ def test_ret_on_a_jumpered_pin_is_linked_apart(tmp_path: Path) -> None:
     ret = [f for f in built.findings if "ret=" in f.message]
     assert len(ret) == 1
     finding = ret[0]
-    assert (finding.code, finding.where.line) == ("linked-apart", 6)
+    assert (finding.code, finding.where.line) == ("linked-apart", 7)
     assert finding.message == "The jumpered .pin() puts K:2 on N2, and ret= puts it on N1."
-    assert [f.where.line for f in finding.frames] == [6, 12]
+    assert [f.where.line for f in finding.frames] == [7, 13]
     assert [caret_text(finding, i) for i in (0, 1)] == ['"1..4"', "N1"]
     assert finding.hint == "leave 2 out of the jumpered pins, or change ret= to N2"
     # The run stays whole, so the jumper still reaches K:2, K:3 and K:4.
@@ -716,11 +719,11 @@ def test_ret_elsewhere_than_the_source_that_a_join_ties(tmp_path: Path) -> None:
     assert lands(built, "K:A2") == lands(built, "K:V") == []
 
 
-# ret= on a part of a jumpered run. Line 6 jumpers the coil commons to N2.
+# ret= on a part of a jumpered run. Line 7 jumpers the coil commons to N2.
 def run(rets: list[str]) -> str:
     """Return a drawing with a run of four coil commons on N2, and a block for each ret=."""
     devices = (
-        'K = RelayModule("K").pin("1..4", N2, jumpered=True)'
+        CARD + 'K = RS4N_DE("K").pin("1..4", N2, jumpered=True)'
         '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
     )
     rows = [f"with power(P{ret}): load(K.coil[{n}])" for n, ret in enumerate(rets, start=1)]

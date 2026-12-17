@@ -700,7 +700,11 @@ def _lines(*lines: str) -> str:
 
 _RINGS = [f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in (1, 2, 3, 4)]
 _ELEVEN = ", ".join(f'"{n}"' for n in range(1, 12))
-_RUNS = [f'    {r} = RelayModule("{r}")\n    {r}.unused({_ELEVEN})' for r in ("R5", "R6")]
+_RUNS = [
+    "    from ferrule.hardware.automationdirect import RS4N_DE\n"
+    f'    {r} = RS4N_DE("{r}")\n    {r}.unused({_ELEVEN})'
+    for r in ("R5", "R6")
+]
 _STARS = [f'    R{n} = ControlRelay("R{n}").pin(Return, N1).unused("contact")' for n in (1, 2, 3)]
 _SS1 = '    SS1 = LimitSwitch("SS1")'
 _FIELD = 'FIELD = Location("Field")\nwith FIELD:\n' + _lines(_SS1)

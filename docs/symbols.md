@@ -161,7 +161,7 @@ No drawing copies the geometry of another library. Each one follows the look of 
 | `fuse` | A box with the line through it | `pojistka1p` |
 | `overload` | A box with a step in the line through it | `relais_mono` |
 | `terminal` | A circle | `borne_2`. OpenECraft's terminals of strip X2 |
-| `coil`, `relay_coil` | A box | `bobine3`. OpenECraft's coil K1 |
+| `coil` | A box | `bobine3`. OpenECraft's coil K1 |
 | `transformer` | Two rings that overlap | `transfo_mono` |
 
 The IEC set draws these symbols with the drawing of the ANSI set:

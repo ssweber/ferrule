@@ -128,6 +128,9 @@ class Drawing:
             for block in sheet.body:
                 for el in _elements(block):
                     self.first.setdefault(id(el.device), self.numbers[id(sheet)])
+                    # A row that names a block's part on its host names a part of the host.
+                    if el.device.named_on is not None:
+                        self.first.setdefault(id(el.device.named_on), self.numbers[id(sheet)])
         for sheet in project.sheets:
             for item in sheet.show:
                 if isinstance(item, ShownGroup):

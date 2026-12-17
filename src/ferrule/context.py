@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Collection
 from contextvars import ContextVar
-from types import FrameType
+from types import CodeType, FrameType
 from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
@@ -36,25 +37,26 @@ def current() -> RecordedProject:
     return _ambient[0]
 
 
-def user_frame() -> FrameType | None:
-    """Return the innermost frame whose code is outside the ferrule package.
+def user_frame(skip: Collection[CodeType] = ()) -> FrameType | None:
+    """Return the innermost frame whose code is outside the ferrule package and not in *skip*.
 
     The `__init__` that `dataclass` writes for a device type is compiled from a
     string, so its frame is skipped too.
     """
     frame: FrameType | None = sys._getframe(1)
-    while frame is not None and _skipped(frame):
+    while frame is not None and (_skipped(frame) or frame.f_code in skip):
         frame = frame.f_back
     return frame
 
 
-def where() -> Where:
+def where(skip: Collection[CodeType] = ()) -> Where:
     """Return the place of the drawing-file expression that is running.
 
     The place has the column and length of the expression, such as the call
-    `wire(LS1)` or `~HORN`, when the source can be read.
+    `wire(LS1)` or `~HORN`, when the source can be read. The frames of the
+    code in *skip* are passed over, as ferrule's own frames are.
     """
-    frame = user_frame()
+    frame = user_frame(skip)
     if frame is None:
         return Where("?", 0)
     file, line = frame.f_code.co_filename, frame.f_lineno or 0

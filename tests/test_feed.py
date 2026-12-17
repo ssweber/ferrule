@@ -416,9 +416,11 @@ def test_a_source_and_a_through_part_may_both_be_marked(tmp_path: Path) -> None:
 
 
 # No terminal of K1's channels is marked as the common. The .pin() on 13 says that 13 is fed.
+# The relay in K1's first socket has the contact, and the screws under it are 9 and 13.
 SPARE_K1 = '"1", "2", "3", "4", "5", "6", "7", "8", "10", "14", "11", "15", "12", "16"'
 SYMMETRIC = panel(
-    f'K1 = RelayModule("K1").unused({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
+    "from ferrule.hardware.automationdirect import RS4N_DE\n"
+    f'K1 = RS4N_DE("K1").unused({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
     "with power(P): feed(K1.ch[1])\nwith power(K1.ch[1]): load(R1)",
 )
 SHARED = form_c(

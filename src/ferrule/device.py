@@ -33,6 +33,7 @@ import typing
 import weakref
 from collections import ChainMap, Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import KW_ONLY, MISSING, dataclass, fields, replace
 from typing import (
     TYPE_CHECKING,
@@ -239,7 +240,7 @@ class Ref:
 
     @property
     def text(self) -> str:
-        tag = self.device.tag
+        tag = self.device._rec.tag
         if self.part is None:
             name = py_name(tag)
         elif "[" in self.part and not self.part.startswith("["):
@@ -312,7 +313,7 @@ class RefList:
             raise UnknownName(
                 "unknown-part",
                 where(),
-                f"{py_name(self.device.tag)}.{self.name} takes one index",
+                f"{py_name(self.device._rec.tag)}.{self.name} takes one index",
                 f"name one of its parts: {family_text(self.device, self.name)}",
             )
         key = f"{self.name}[{index}]"
@@ -345,7 +346,7 @@ class RefList:
     @property
     def text(self) -> str:
         """The family as a row names it: `PLC1.x`."""
-        return f"{py_name(self.device.tag)}.{self.name}"
+        return f"{py_name(self.device._rec.tag)}.{self.name}"
 
     def __repr__(self) -> str:
         return f"<{'~' if self.nc else ''}{self.text}{_labels_code(self.labels)}>"
@@ -365,7 +366,7 @@ class GroupRef:
     @property
     def text(self) -> str:
         """The group as the file names it: `PLC1.outputs`."""
-        return f"{py_name(self.device.tag)}.{self.name}"
+        return f"{py_name(self.device._rec.tag)}.{self.name}"
 
     def __repr__(self) -> str:
         return f"<{self.text}>"
@@ -438,12 +439,15 @@ class PartOption(Generic[V]):
 class Device:
     """Base for device types. Declaring an instance records it in the current project.
 
-    `tag` is the name on the drawing. `description` is the text printed under
-    it. `leads` maps pins to factory lead colours. `.mount()` mounts
-    accessories and other devices on this one. A part class may call
-    `self.mount(...)` in its own `__post_init__`, after
-    `super().__post_init__()`, to mount the accessories that come with the
-    part.
+    `tag` is the name on the drawing. A device declared with no tag, such
+    as `RB105_DE()`, takes the tag of the one device that it is mounted
+    with, and rows name its parts on that device (decisions #220).
+    `description` is the text printed under it. `leads` maps pins to
+    factory lead colours. `.mount()` mounts accessories and other devices
+    on this one. A part class may call `self.mount(...)` in its own
+    `__post_init__`, after `super().__post_init__()`, to mount the
+    accessories that come with the part. The BOM lists them as included
+    with it.
     A lead key is a pin name, `"in"` or `"out"` for the one pole of the
     device's only Through part, or `"part.in"` and `"part.out"`.
 
@@ -520,7 +524,7 @@ class Device:
     option out of `options`.
     """
 
-    tag: str
+    tag: str | None = None
     description: str | None = None
     _: KW_ONLY
     leads: Mapping[str, str] | None = None
@@ -594,22 +598,35 @@ class Device:
             # as its owner, so the build knows which class stated its rating.
             # A wrapper is not the method type that ty reads from the annotation of define().
             cls.define = _owned_define(cls, own)  # ty: ignore[invalid-assignment]
+        assemble = vars(cls).get("__post_init__")
+        if isinstance(assemble, types.FunctionType):
+            # A `.mount()` that the class's own __post_init__ makes mounts what ships with the part.
+            cls.__post_init__ = _assembling(assemble)  # ty: ignore[invalid-assignment]
 
     def __post_init__(self) -> None:
         project = current()
-        at = where()
         cls = type(self)
+        # A part class's own __post_init__ calls this one, and the device is declared where
+        # the drawing calls the class, not inside the class.
+        at = where(_assemblers(cls))
+        tagged = self.tag is not None
         if isinstance(self.tag, str):
             example = f'{cls.__name__}("{self.tag.replace(":", "")}")'
             project.report_colon(self.tag, at, f'"{self.tag}"', example)
-        self.tag = project.stated_name(self.tag, at, example=f'{cls.__name__}("R1")')
+        # A device with no tag shows its type until it takes the tag of the device it is mounted with.
+        tag = (
+            project.stated_name(self.tag, at, example=f'{cls.__name__}("R1")')
+            if tagged
+            else _untagged(cls)
+        )
+        self.tag = tag
         _use_identity(cls)
         if not project._locations:
             raise RecordError(
                 "outside-location",
                 at,
                 "declared outside a Location block, so nothing says where it is mounted",
-                f'declare it inside one: with MAIN: {py_name(self.tag)} = {cls.__name__}("{self.tag}", ...)',
+                f'declare it inside one: with MAIN: {py_name(tag)} = {cls.__name__}("{tag}", ...)',
             )
         # A keyword value that the part class states stands in for a keyword that the
         # declaration leaves out, as if the declaration wrote it. The class parsed it once.
@@ -660,10 +677,8 @@ class Device:
         # The device that owns each pin in `_pins`, and its name there. A
         # block's pins are in `_pins` of the device that names its parts.
         self._owners: dict[str, tuple[DeviceRec, str]] = {}
-        description = project.text(
-            self.description, at, example=f'{cls.__name__}("{self.tag}", "Door")'
-        )
-        values, ratings = _values(self, parts, at, buses, groups)
+        description = project.text(self.description, at, example=f'{cls.__name__}("{tag}", "Door")')
+        values, ratings = _values(self, tag, parts, at, buses, groups)
         stater = _part_class(cls)
         # The part class's module is loaded while the drawing runs, so its file can be read.
         facts_at: dict[str, Where] = {}
@@ -671,7 +686,8 @@ class Device:
             if stater is not None and (line := line_of(stater, name)) is not None:
                 facts_at[name] = line
         rec = DeviceRec(
-            tag=self.tag,
+            tag=tag,
+            tagged=tagged,
             type=cls.__name__,
             description=description,
             part=cls.part,
@@ -718,7 +734,7 @@ class Device:
             rec.labels_by = owner.__name__
             rec.labels_findings = tuple(twice)
             rec.labels_missing = tuple(
-                (cls.labels[key], _no_pin(owner, key, [self.tag], typed, at)) for key in missing
+                (cls.labels[key], _no_pin(owner, key, [tag], typed, at)) for key in missing
             )
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
@@ -731,14 +747,14 @@ class Device:
             rec.leads[self._lead_pin(key, at)] = project.text(
                 colour, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
             )
-        for other in project.devices:
-            if other.tag == self.tag:
-                tag = f'"{self.tag}"'
+        for other in project.devices if tagged else ():
+            if other.tagged and other.tag == tag:
+                token = f'"{tag}"'
                 project.report(
                     "duplicate-tag",
-                    site(at, token=tag),
-                    site(other.where, token=tag),
-                    problem=f"The tag {self.tag} is declared twice.",
+                    site(at, token=token),
+                    site(other.where, token=token),
+                    problem=f"The tag {tag} is declared twice.",
                     hint="give each device its own tag",
                 )
                 break
@@ -889,7 +905,7 @@ class Device:
         one pin.
         """
         at = where()
-        pins = ", ".join(p.text for p in self._pins.values()) or "none"
+        pins = self._pin_list() or "none"
         hint = f"name one of its pins by its label: {pins}"
         if not isinstance(label, str | int) or isinstance(label, bool):
             raise UnknownName("unknown-pin", at, "brackets accept only the label of a pin", hint)
@@ -901,7 +917,7 @@ class Device:
         token = json.dumps(label, ensure_ascii=False)
         problem = f"{type(self).__name__} has no pin {key!r}"
         if found:
-            problem = f"{self.tag} has {len(found)} pins labelled {key}"
+            problem = f"{self._rec.tag} has {len(found)} pins labelled {key}"
             hint = f"name one of them by its own name: {', '.join(found)}"
         else:
             self._check_renamed([key], at, token)
@@ -967,10 +983,15 @@ class Device:
         faces pair, and the build reports a device that fits no face or
         fits more than one. Add to a device before you use it: a call that
         puts a plug into a socket of a device that a row, `.pin()` or
-        `.unused()` has used is `mount-late` (decisions #219).
+        `.unused()` has used is `mount-late` (decisions #219). A call that a
+        part class makes on the device in its own `__post_init__` mounts
+        what ships with the part, and the BOM lists those devices as
+        included with it (decisions #220).
         """
         project = current()
         at = where()
+        assembling = _ASSEMBLING.get()
+        ships = bool(assembling) and assembling[-1] is self
         call = project._mount_calls
         project._mount_calls += 1
         places, keyed = _mount_places(project, len(devices), list(faces))
@@ -990,7 +1011,8 @@ class Device:
                     project.report(
                         "mount-item",
                         site(spot, "not a device", token),
-                        hint=f"mount declared devices only, such as {py_name(self.tag)}.mount(OL1)",
+                        hint="mount declared devices only, such as "
+                        f"{py_name(self._rec.tag)}.mount(OL1)",
                     )
                     break
                 rec = device._rec
@@ -998,7 +1020,7 @@ class Device:
                     project.report(
                         "mount-item",
                         site(spot, "the device itself", token),
-                        hint=f"mount another device on {self.tag}",
+                        hint=f"mount another device on {self._rec.tag}",
                     )
                     break
                 if any(rec is other for other in seen):
@@ -1009,6 +1031,9 @@ class Device:
                     )
                     break
                 seen.append(rec)
+                if ships:
+                    rec.included_with = self._rec
+                    _declared_at(project, rec, self._rec.where)
                 project._mounted[id(rec)] = device
                 project.mounts.append(
                     Request(
@@ -1051,7 +1076,7 @@ class Device:
                         project.report(
                             "unused-earth",
                             site(key_at, f"{name} is an earth pin", _written(key)),
-                            hint=f"connect it instead: {py_name(self.tag)}.pin(Earth, PE)",
+                            hint=f"connect it instead: {py_name(self._rec.tag)}.pin(Earth, PE)",
                         )
                     else:
                         pins.append(name)
@@ -1143,11 +1168,18 @@ class Device:
         raise self._unknown(
             at,
             f"{type(self).__name__} has no pin or part {key!r}",
-            f"use a pin ({', '.join(p.text for p in self._pins.values())}) "
-            f"or a part ({_part_list(self)})",
+            f"use a pin ({self._pin_list()}) or a part ({_part_list(self)})",
             f'"{key}"',
             [key],
         )
+
+    def _pin_list(self) -> str:
+        """Return the labels of the device's pins as a hint lists them, each once.
+
+        A relay in a socket and the socket's screws under it have the same
+        labels, and the hint lists such a label once.
+        """
+        return ", ".join(dict.fromkeys(p.text for p in self._pins.values()))
 
     def _labeled(self) -> list[DeviceRec]:
         """Return the record of this device and of each block whose pins it names."""
@@ -1200,7 +1232,7 @@ class Device:
         raise self._unknown(
             at,
             f"{owner}.labels renames {_and(old)} to {_and([renamed[n][1] for n in old])}",
-            f"write {written}, the label{'s' if len(new) > 1 else ''} that {self.tag} prints",
+            f"write {written}, the label{'s' if len(new) > 1 else ''} that {self._rec.tag} prints",
             token,
             members,
         )
@@ -1223,7 +1255,7 @@ class Device:
         self._check_renamed([key], at, f'"{key}"')
         raise self._unknown(
             at,
-            f"{key!r} is not one of {self.tag}'s pins",
+            f"{key!r} is not one of {self._rec.tag}'s pins",
             f"use a pin ({', '.join(self._pins)}), or 'in' and 'out' for a one-pole part",
             f'"{key}"',
             [key],
@@ -1356,7 +1388,7 @@ def _key_labels(key: Any) -> set[str]:
 def _written(item: Any) -> str:
     """Return how a drawing file most likely writes *item*, for finding it on the line."""
     if isinstance(item, Device):
-        return py_name(item.tag)
+        return py_name(item._rec.tag)
     if isinstance(item, ScrewRef):
         return item.text
     if isinstance(item, str):
@@ -1423,7 +1455,7 @@ def _describe(item: Any) -> str:
     if isinstance(item, Ref):
         return item.text
     if isinstance(item, Device):
-        return py_name(item.tag)
+        return py_name(item._rec.tag)
     return repr(item)
 
 
@@ -1699,6 +1731,43 @@ def _owned_define(cls: type, define: types.FunctionType) -> Callable[..., Any]:
     return wrapper
 
 
+# The devices whose own `__post_init__` is running, innermost last.
+_ASSEMBLING: ContextVar[tuple[Device, ...]] = ContextVar("ferrule.assembling", default=())
+
+
+def _assembling(post_init: types.FunctionType) -> Callable[..., Any]:
+    """Return *post_init* wrapped so that `_ASSEMBLING` ends with the device while it runs.
+
+    A `.mount()` that the device's class makes on the device in its own
+    `__post_init__` mounts what ships with the part (decisions #220).
+    """
+
+    @functools.wraps(post_init)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        token = _ASSEMBLING.set((*_ASSEMBLING.get(), self))
+        try:
+            return post_init(self, *args, **kwargs)
+        finally:
+            _ASSEMBLING.reset(token)
+
+    return wrapper
+
+
+def _assemblers(cls: type) -> frozenset[types.CodeType]:
+    """Return the code of each `__post_init__` that *cls* and its bases write themselves."""
+    codes = set()
+    for kind in cls.__mro__:
+        own = getattr(vars(kind).get("__post_init__"), "__wrapped__", None)
+        if isinstance(own, types.FunctionType):
+            codes.add(own.__code__)
+    return frozenset(codes)
+
+
+def _untagged(cls: type) -> str:
+    """Return the tag that a device of *cls* declared with no tag shows until it takes one."""
+    return f"<{cls.__name__}>"
+
+
 def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
     """Return each keyword value that *cls* states in its body, or inherits from a part class above.
 
@@ -1966,12 +2035,16 @@ def _number(volts: Voltage) -> str:
 
 def _values(
     device: Device,
+    tag: str,
     parts: Mapping[str, Part],
     at: Where,
     buses: Mapping[str, Bus],
     groups: Mapping[str, Group],
 ) -> tuple[list[Value], list[Value]]:
     """Return each draw, rating and voltage that *device* and its type state, and the part's ratings.
+
+    *tag* is the tag that the findings name the device by. The device is
+    not recorded yet.
 
     A value of a keyword or an option that didn't parse is a finding, and
     the list leaves it out. A keyword that the type does not take is a
@@ -2033,7 +2106,7 @@ def _values(
             from_class.append(
                 Value(tuple(on), kind, read, line.file, line.line, name, stated.part_class)
             )
-    found = _one_per_slot(device, found, at)
+    found = _one_per_slot(tag, found, at)
     found += [v for v in from_class if not any((v.kind, p) in declared for p in v.parts)]
     for name, (kind, *on) in cls.takes.items():
         # Only a rating of two Source parts is a supply output pair's rating. A rating
@@ -2052,7 +2125,7 @@ def _values(
                 "rating-value",
                 site(
                     at,
-                    f"the build can't check {py_name(device.tag)}'s {name}= without a voltage",
+                    f"the build can't check {py_name(tag)}'s {name}= without a voltage",
                     f"{name}=",
                 ),
                 hint=f"write {_or([f'{k}=' for k in given])}"
@@ -2115,8 +2188,8 @@ def _values(
     return found, ratings
 
 
-def _one_per_slot(device: Device, found: list[Value], at: Where) -> list[Value]:
-    """Return *found*, the values of *device*'s keywords, with one value for each draw and rating.
+def _one_per_slot(tag: str, found: list[Value], at: Where) -> list[Value]:
+    """Return *found*, the values of the keywords of device *tag*, with one value for each draw and rating.
 
     Two keywords that state a draw for one part, or a rating for the same
     parts, are a `rating-value` finding, because the build can't tell which
@@ -2143,7 +2216,7 @@ def _one_per_slot(device: Device, found: list[Value], at: Where) -> list[Value]:
             "rating-value",
             site(
                 at,
-                f"{py_name(device.tag)} states the {kind} of {parts} more than once, "
+                f"{py_name(tag)} states the {kind} of {parts} more than once, "
                 f"with {_and(names)}, and the build can't tell which one you mean",
                 names[0],
             ),
@@ -2834,6 +2907,8 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     and after the mistake (decisions #83). A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
     `label-clash` findings of this naming replace those of the last one.
+    A device with no tag that is mounted with one tagged device takes that
+    device's tag (`_lend`), and that device names its parts the same way.
     Return the pairs and mistakes of every call so far.
     """
     devices = list(project._mounted.values())
@@ -2841,6 +2916,9 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         rec = device._rec
         rec.faces, rec.hosts, rec.mounted = {}, [], []
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
+        rec.seats, rec.mates, rec.lender = {}, [], None
+        if not rec.tagged:
+            rec.tag = device.tag = _untagged(type(device))
         rec.moves = {
             mover: tuple(part for part in moved if part in rec.parts)
             for mover, moved in type(device).moves.items()
@@ -2850,16 +2928,21 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     for found in mounting.pairs:
         found.socket.faces[found.socket_face] = found
         found.plug.faces[found.plug_face] = found
+        for socket_pin, plug_pin in found.pins():
+            found.plug.seats[plug_pin] = (found.socket, socket_pin)
     for device in devices:
         rec = device._rec
         for face, point in rec.attach.items():
             partner = rec.partner(face)
             if partner is not None:
                 (rec.hosts if point.plug else rec.mounted).append(partner)
+    _lend(devices, mounting.called)
     stacks: _Stacks = {}
     for found in sorted(mounting.called, key=_face_index):
-        if found.plug.parts_on_host:
+        if found.plug.parts_on_host or found.plug.lender is found.socket:
             stacks.setdefault(id(found.socket), []).append(found)
+        elif found.socket.lender is found.plug:
+            stacks.setdefault(id(found.plug), []).append(found)
     project._clashes = []
     order = sorted(devices, key=lambda d: -_height(d._rec, mounting.called, set()))
     for device in order:
@@ -2870,6 +2953,101 @@ def _name_mounted(project: RecordedProject) -> Mounting:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on = None, {}, None
     return mounting
+
+
+def _declared_at(project: RecordedProject, rec: DeviceRec, at: Where) -> None:
+    """Point *rec*, and each device that ships with it, at the declaration *at* of their host.
+
+    A part class makes the devices that ship with it in its own
+    `__post_init__`, so their own lines are in the class. A finding about
+    one of them points at the line that declares the part instead, the line
+    that the user can change (decisions #220).
+    """
+    for other in project.devices:
+        shipped = other
+        while shipped is not None and shipped is not rec:
+            shipped = shipped.included_with
+        if shipped is rec:
+            other.where = at
+
+
+def _lend(devices: Sequence[Device], pairs: Sequence[Pair]) -> None:
+    """Give each device with no tag the tag of the one device that can lend it one.
+
+    The devices that can lend a tag to a device with no tag are the devices
+    that *pairs* mount it with and that have a tag of their own (`_givers`).
+    When none of them has one, the devices that took a tag can lend it. So
+    a suppressor in the socket of CR1 takes CR1 from the socket, which
+    takes it from the relay. The device that lends the tag becomes the
+    `lender`. A device that no device, or more than one, can lend a tag to
+    keeps its placeholder tag and no lender. `report_untagged` reports it
+    once the file has run.
+
+    Each round decides from the lenders of the round before, so the order
+    of the declarations changes no lender (decisions #201).
+    """
+    waiting = []
+    for device in devices:
+        rec = device._rec
+        if rec.tagged:
+            continue
+        waiting.append(device)
+        for found in pairs:
+            mate = (
+                found.socket if found.plug is rec else found.plug if found.socket is rec else None
+            )
+            if mate is not None and not any(mate is other for other in rec.mates):
+                rec.mates.append(mate)
+    while lent := [
+        (device, givers[0])
+        for device in waiting
+        if len(givers := _givers(device._rec)) == 1 and device._rec.lender is None
+    ]:
+        for device, lender in lent:
+            device._rec.lender = lender
+            device._rec.tag = device.tag = lender.tag
+
+
+def _givers(rec: DeviceRec) -> list[DeviceRec]:
+    """Return the devices that can lend *rec* a tag: its mates with a tag of their own.
+
+    When no mate has a tag of its own, return the mates that took one.
+    """
+    return [mate for mate in rec.mates if mate.tagged] or [
+        mate for mate in rec.mates if mate.lender is not None
+    ]
+
+
+def report_untagged(project: RecordedProject) -> None:
+    """Report `untagged` for each device with no tag that takes no tag from a device mounted with it.
+
+    The project calls it once the file has run, when every `.mount()` call
+    is known (decisions #220). A device that a `.mount()` call names and
+    that fits no face has a `mount-misfit` error, and that error is its only
+    finding (#80).
+    """
+    called = {id(request.device) for request in project.mounts}
+    for rec in project.devices:
+        if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
+            continue
+        example = f'{rec.type}("K1")'
+        givers = _givers(rec)
+        if not rec.mates:
+            problem = "it is mounted with no device, so nothing gives it a tag"
+            hint = f"give it a tag, such as {example}, or mount it on the device that holds it"
+        elif len(givers) > 1:
+            tags = _and([giver.tag for giver in givers])
+            problem = f"it is mounted with {tags}, so it could take the tag of any of them"
+            hint = f"give it a tag of its own, such as {example}"
+        else:
+            problem = "no device that it is mounted with has a tag"
+            hint = f"give one of them a tag, such as {example}"
+        project.report(
+            "untagged",
+            site(rec.where, f"{rec.type}() has no tag", rec.type),
+            problem=problem,
+            hint=hint,
+        )
 
 
 def _sockets(mounting: Mounting, call: int) -> list[DeviceRec]:
@@ -2920,24 +3098,38 @@ def _face_index(found: Pair) -> tuple[int, tuple[CallKey, int]]:
 
 
 def _height(rec: DeviceRec, pairs: Sequence[Pair], seen: set[int]) -> int:
-    """Return the number of blocks below *rec* in its stack: 0 for a device that is no block."""
-    if not rec.parts_on_host or id(rec) in seen:
+    """Return the number of blocks below *rec* in its stack: 0 for a device that is no block.
+
+    A device that takes the tag of its lender counts as a block on the lender.
+    """
+    if id(rec) in seen:
         return 0
-    below = [found.socket for found in pairs if found.plug is rec]
+    if rec.lender is not None:
+        below = [rec.lender]
+    elif rec.parts_on_host:
+        below = [found.socket for found in pairs if found.plug is rec]
+    else:
+        return 0
     if not below:
         return 0
     return 1 + max(_height(other, pairs, seen | {id(rec)}) for other in below)
 
 
+def _block(found: Pair, host: DeviceRec) -> DeviceRec:
+    """Return the device of *found* that is a block on *host*: the one that is not *host*."""
+    return found.socket if found.plug is host else found.plug
+
+
 def _blocks(rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()) -> list[Pair]:
     """Return the pairs of the blocks on *rec* and on its blocks, depth first, in face order.
 
-    A block is a device whose type sets `parts_on_host`.
+    A block is a device whose type sets `parts_on_host`, or a device that
+    takes the tag of the device that it is mounted with.
     """
     out: list[Pair] = []
     for found in stacks.get(id(rec), []):
-        block = found.plug
-        if id(block) not in seen and not any(block is other.plug for other in out):
+        block = _block(found, rec)
+        if id(block) not in seen and not any(block is _block(other, rec) for other in out):
             out += [found, *_blocks(block, stacks, seen | {id(rec)})]
     return out
 
@@ -2956,7 +3148,10 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     `_blocks`. A pin is shown under the host's tag with the name that the
     block's type gives it. If a pin of the block prints the same label as a
     pin already shown there, a `label-clash` finding reports it, and the
-    block's pins are shown under its own tag.
+    block's pins are shown under its own tag. A pin that sits in a socket
+    prints as the socket pin under it (`DeviceRec.pin_id`), so the host
+    shows only the block's other pins. The parts that a block's own `moves`
+    lists move each other under their names on the host too.
     """
     rec = host._rec
     blocks = _blocks(rec, stacks)
@@ -2965,37 +3160,62 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
         return found
     pins = dict(rec.pins)
     owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
-    printed = {pin.text: rec.tag for pin in rec.pins.values()}
+    # A pin of the host that sits in a block's socket prints as the block's pin under it.
+    printed = {pin.text: rec.called for name, pin in rec.pins.items() if name not in rec.seats}
     entries: list[tuple[str, Part, DeviceRec]] = [
         (key, part, rec) for key, part in rec.parts.items()
     ]
+    named: list[DeviceRec] = []
     for mounted in blocks:
-        brec = mounted.plug
-        clashes = {pin.text: printed[pin.text] for pin in brec.pins.values() if pin.text in printed}
+        brec = _block(mounted, rec)
+        named.append(brec)
+        shown = {name: pin for name, pin in brec.pins.items() if name not in brec.seats}
+        clashes = {pin.text: printed[pin.text] for pin in shown.values() if pin.text in printed}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
             owners_text = _and([other + "'s" for other in others])
             each = "both" if len(others) == 1 else "all"
+            hint = (
+                f"choose a part for {brec.tag} whose labels differ from {owners_text}, "
+                "or mount it on another host"
+            )
+            if brec.lender is not None:
+                # The block prints its pins under the host's tag, so its wire ends would read
+                # like the host's. A tag of its own tells them apart (decisions #220).
+                hint = (
+                    f'give the {brec.type} a tag of its own, such as {brec.type}("K1"), or '
+                    f"choose a part whose labels differ from {owners_text}"
+                )
             found.append(
                 finding(
                     "label-clash",
                     mounted.request.site(
-                        f"{_and([*others, brec.tag])} {each} print {_and(list(clashes))}"
+                        f"{_and([*others, brec.called])} {each} print {_and(list(clashes))}"
                     ),
-                    hint=f"choose a part for {brec.tag} whose labels differ from "
-                    f"{owners_text}, or mount it on another host",
+                    hint=hint,
                 )
             )
-        apart = bool(clashes) or any(name in pins for name in brec.pins)
+        apart = bool(clashes) or any(name in pins for name in shown)
         names: dict[str, str] = {}
-        for name, pin in brec.pins.items():
+        for name, pin in shown.items():
             key = f"{brec.tag}:{name}" if apart else name
             pins[key] = pin._copy(name=key, label=pin.text) if apart else pin
             owners[key] = (brec, name)
-            printed.setdefault(pin.text, brec.tag)
+            printed.setdefault(pin.text, brec.called)
             names[name] = key
+        # A pin in a socket of the host is the screw under it. So a `.pin()` on the host that
+        # names the block's part lands on the screws, and the screw takes the pin's function:
+        # `R5_8.pin(Return, N)` reaches the coil returns of its relays.
+        screws: dict[str, Pin] = {}
+        for name, (socket, screw) in brec.seats.items():
+            if socket is rec:
+                function = brec.pins[name].function
+                if pins[screw].function is None and function is not None:
+                    pins[screw] = pins[screw]._copy(function=function)
+                screws[name] = pins[screw]
         for key, part in brec.parts.items():
-            entries.append((key, renamed(part, names) if apart else part, brec))
+            part = renamed(part, names) if apart else part
+            entries.append((key, _on_screws(part, screws) if screws else part, brec))
         brec.named_on = rec
         brec.named_as = {}
         brec.shown_on = None if apart else rec
@@ -3019,10 +3239,31 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
         )
         for mover, moved in type(host).moves.items()
     }
+    # A relay in a socket of a base moves its own contact: coil[2] moves ch[2] on R5-8.
+    for brec in named:
+        for mover, moved in brec.moves.items():
+            if mover in brec.named_as and brec.named_on is rec:
+                rec.moves[brec.named_as[mover]] = tuple(
+                    brec.named_as[part] for part in moved if part in brec.named_as
+                )
     host._parts = parts
     host._pins = pins
     host._owners = owners
     return found
+
+
+def _on_screws(part: Part, screws: Mapping[str, Pin]) -> Part:
+    """Return a copy of *part* whose pins that *screws* holds are the screws under them."""
+
+    def one(pin: Pin) -> Pin:
+        return screws.get(pin.name, pin)
+
+    out = copy.copy(part)
+    out.pins = tuple(one(p) for p in part.pins)
+    if isinstance(part, Through) and isinstance(out, Through):
+        out.poles = tuple((one(a), one(b)) for a, b in part.poles)
+        out.nc = tuple((one(a), one(b)) for a, b in part.nc)
+    return out
 
 
 def _family(key: str) -> str:
@@ -3099,7 +3340,7 @@ def family_text(device: Device, family: str) -> str:
     and the last: `R5.coil[1] to R5.coil[8]`.
     """
     written, counted_up = _written_members(device, family)
-    members = [f"{py_name(device.tag)}.{part}" for part in written]
+    members = [f"{py_name(device._rec.tag)}.{part}" for part in written]
     if len(members) > 4 and counted_up:
         return f"{members[0]} to {members[-1]}"
     return _or(members)

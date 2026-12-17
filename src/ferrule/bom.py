@@ -6,7 +6,7 @@ that the part's class states (decisions #209).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.project import name_order
@@ -33,6 +33,12 @@ def bom(built: BuiltProject) -> list[Row]:
     declaration lists, and is empty in that column when it lists none. A
     bank's line is for one set of bars across the whole bank, such as
     TB2:P. The lines come in the order of their first tag.
+
+    A device that ships with another, because the other's part class mounts
+    it, is not ordered on its own (decisions #220). Its line comes after the
+    line of that device, with an empty quantity. The Tags column says what
+    is included: "4 included with R5-8" for the four relays of an RS4N-DE.
+    A device that has a tag of its own is named by it instead of counted.
     """
     rows: list[tuple[str, Row]] = []
     for strip in built.strips:
@@ -44,30 +50,47 @@ def bom(built: BuiltProject) -> list[Row]:
             rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
     for cable in built.cables:
         rows.append((cable.tag, ("", "Cable", "", "", "1", cable.tag)))
-    for part, devices in _by_part(built):
-        tags = [d.tag for d in devices]
-        rows.append(
-            (
-                tags[0],
-                (
-                    part,
-                    ", ".join(dict.fromkeys(d.generic for d in devices)),
-                    devices[0].maker or "",
-                    devices[0].catalog or "",
-                    str(len(devices)),
-                    ", ".join(tags),
-                ),
-            )
-        )
+    every = _every(built.devices)
+    for part, devices in _by_part([d for d in every if d.included_with is None]):
+        # A device with no tag that takes none is counted, and its placeholder is not listed.
+        tags = list(dict.fromkeys(d.tag for d in devices if d.tagged))
+        first = tags[0] if tags else devices[0].tag
+        rows.append((first, _line(part, devices, str(len(devices)), ", ".join(tags))))
+    # A line for what ships with a device comes after the device's own line.
+    included: dict[tuple[str, str], list[BuiltDevice]] = {}
+    for device in every:
+        if device.included_with is not None:
+            included.setdefault((device.included_with, device.part or ""), []).append(device)
+    for (host, part), devices in included.items():
+        tags = [d.tag for d in devices if d.tag != host]
+        what = ", ".join(dict.fromkeys(tags)) if tags else str(len(devices))
+        rows.append((host, _line(part, devices, "", f"{what} included with {host}")))
     return [row for _, row in sorted(rows, key=lambda r: name_order(r[0]))]
 
 
-def _by_part(built: BuiltProject) -> Iterator[tuple[str, list[BuiltDevice]]]:
-    """Yield each part number with its devices in the order of their tags, then each device with none.
+def _line(part: str, devices: list[BuiltDevice], quantity: str, tags: str) -> Row:
+    """Return the BOM line of *part* for *devices*, with *quantity* and *tags* as given."""
+    return (
+        part,
+        ", ".join(dict.fromkeys(d.generic for d in devices)),
+        devices[0].maker or "",
+        devices[0].catalog or "",
+        quantity,
+        tags,
+    )
+
+
+def _every(devices: Iterable[BuiltDevice]) -> list[BuiltDevice]:
+    """Return *devices* and the devices fitted in each, such as the relays of a relay module."""
+    return [each for d in devices for each in (d, *_every(d.fitted))]
+
+
+def _by_part(devices: list[BuiltDevice]) -> Iterator[tuple[str, list[BuiltDevice]]]:
+    """Yield each part number with its *devices* in the order of their tags, then each device with none.
 
     A device with no part number comes with "" as its part.
     """
-    devices = sorted(built.devices, key=lambda d: name_order(d.tag))
+    devices = sorted(devices, key=lambda d: name_order(d.tag))
     parts: dict[str, list[BuiltDevice]] = {}
     for device in devices:
         if device.part is not None:

@@ -1736,7 +1736,6 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         "coil": _COIL,
-        "relay_coil": _COIL,
         "lamp": Entry(_round(lambda k: k.coil_radius, _lamp_rays), per_line=False),
         "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),
         "valve": Entry(_spans(_valve), per_line=False),
@@ -1800,7 +1799,6 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         "coil": _IEC_COIL,
-        "relay_coil": _IEC_COIL,
         "transformer": Entry(_iec_transformer, per_line=False),
     }
 )
