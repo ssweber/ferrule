@@ -69,8 +69,11 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A mounted plug pin carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
 - A device's hosts are the devices that its plugs go into, so a block's host is the block below it (#218). [engine]
 - A part class may mount its own accessories with `self.mount(...)` in `__post_init__` (#216). They ship with the part, and the BOM lists them after it with no quantity: "4 included with R5-8" (#220). [dsl]
-- A plug-in relay is a relay on a base. `RS4N_DE` mounts four `RB105_DE()` relays, and rows name them on the base: `R5_8.coil[2]`, `R5_8.ch[2]` (#220). [dsl]
-- A device declared with no tag takes the tag of the one device that it is mounted with, and rows name its parts there. With no mate, several mates, or only mates with no tag, it is `untagged` (#220). [dsl]
+- Any `ControlRelay` can plug into a socket: `ControlRelay("CR1").mount(RelaySocket())`. The socket is optional, and a slim relay is one part with none. A socket's screws carry the relay's pin names, so a wire end reads CR1:A1, and the socket draws no figure of its own (#220). [dsl]
+- A socket that the drawing mounts has its own BOM line, tagged with the relay's tag (#220). [engine]
+- `ControlRelay(...).mount(RelaySocket(), Suppressor())` puts a suppressor module in the socket. A `Suppressor` fits a socket's module face or a contactor's `coil_socket`, and its `volts=` feeds `volts-mismatch` (#220). [dsl]
+- The card module is the one base whose screws differ from its relays' pins. `RS4N_DE` mounts four `RB105_DE()` relays, and rows name them on the base: `R5_8.coil[2]`, `R5_8.ch[2]` (#220). [dsl]
+- A device declared with no tag takes the tag of the one device that it is mounted with, and rows name its parts there. With no tagged mate, it takes the tag of a mate that took one, so a module in CR1's socket takes CR1. With no mate, several mates that could lend a tag, or only mates with no tag, it is `untagged` (#220). [dsl]
 - A pin of a plug that sits in a socket under the same tag prints as the socket pin, on the page and in every list: R5-8:5. A plug under its own tag keeps its pin names on the page (#220). [engine]
 - Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]
 - Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
@@ -146,6 +149,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - `.pin()`s that disagree with each other connect nothing. [engine]
 - An empty `power()` block is a warning (#162). [engine]
 - A wired channel with no nickname warns `io-unnamed`. A nickname on the address of a channel that no row wires warns `nickname-unwired`. A nickname on an address that no channel states is not checked. An address that two channels state joins neither, and warns `address-twice` (#211). A mistake in the nickname file is a `nickname-file` warning at its line (#211). [engine]
+- `Load(polarized=True)` marks a part that takes + on its pins without a function and - on its Return pins. A part wired to the - output of a supply on its + pin and to the + output on its Return pin is the error `polarity`. A rail that no supply output feeds has no side, and no check guesses one (#220). [engine]
 - An `Or` with one point or rail as two branches warns (`branch-twice`), and so does an `Or` whose every branch is only terminals or cores (`or-always-closed`). Both build and draw as written. A branch of terminals beside a branch with a part stays the error `bypassed` (#96, #181). [engine]
 
 ## T13 Calculations and data
@@ -219,5 +223,6 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 ## Open questions for Sam
 
 - How does a row pick a selector's contact by its label (#170)?
+- Which marking does a relay socket print, the NEMA number or the IEC name (#220)?
 - How is `.via()` written (#169)?
 - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
