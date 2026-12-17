@@ -476,9 +476,7 @@ def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
     built = ferrule.build(ferrule.record(path))
     found = [f for f in built.findings if f.code == "mount-misfit"]
     assert [f.frames[0].label for f in found] == misfits
-    assert [f.hint for f in found] == [
-        "mount TB1 on a device with a pin IN" for _ in misfits
-    ]
+    assert [f.hint for f in found] == ["mount TB1 on a device with a pin IN" for _ in misfits]
 
 
 def test_a_label_with_a_colon_is_warned_at_its_key(tmp_path: Path) -> None:

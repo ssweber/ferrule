@@ -260,7 +260,9 @@ def _call(
     return pairs
 
 
-def _fits(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]) -> list[_Fit]:
+def _fits(
+    r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]
+) -> list[_Fit]:
     """Return each free face of *homes* that a face of the device of *r* fits, in search order.
 
     A keyword keeps the faces that it names. It names the face of `on`
@@ -352,7 +354,9 @@ def _no_face(r: Request) -> Finding:
     )
 
 
-def _no_fit(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]) -> Finding:
+def _no_fit(
+    r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]
+) -> Finding:
     """Return the finding for a device that fits no free face."""
     x, on = r.device, r.on
     mount = f"{py_name(r.receiver.tag)}.mount()"
@@ -370,8 +374,7 @@ def _no_fit(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str],
         return finding(
             "mount-misfit",
             r.site(f"{_and(holders)} already {verb} the {kinds} {noun} on {_and(places)}"),
-            hint=f"remove {x.tag} from {mount}, or mount it on a device with a free {kinds} "
-            f"{side}",
+            hint=f"remove {x.tag} from {mount}, or mount it on a device with a free {kinds} {side}",
         )
     if r.face is not None and _fits(replace(r, face=None), homes, taken):
         label = f"does not fit the {r.face} face of {on.tag}"
@@ -383,9 +386,7 @@ def _no_fit(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str],
     label = f"fits no face of {on.tag}"
     kinds = _and(list(dict.fromkeys(point.kind for point in x.attach.values())))
     if not x.attach:
-        hint = (
-            f"remove {x.tag} from {mount} and wire it in rows, because {x.type} has no face"
-        )
+        hint = f"remove {x.tag} from {mount} and wire it in rows, because {x.type} has no face"
     elif not any(point.plug for point in x.attach.values()) and not any(
         point.plug and point.kind in {p.kind for p in x.attach.values()}
         for home in homes
@@ -519,7 +520,9 @@ def _twice(face: Face, pairs: list[Pair]) -> Finding:
     if rec.attach[name].plug:
         problem = f"{rec.tag} is mounted on {partners}, and it has one plug."
         if sum(point.plug for point in rec.attach.values()) > 1:
-            problem = f"{rec.tag} is mounted on {partners} by its {name} face, which takes one device."
+            problem = (
+                f"{rec.tag} is mounted on {partners} by its {name} face, which takes one device."
+            )
         hint = f"mount {rec.tag} once, on one device"
     else:
         problem = f"{partners} are mounted on the {name} face of {rec.tag}, which takes one device."

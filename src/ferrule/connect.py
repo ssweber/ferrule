@@ -927,7 +927,9 @@ class _Collector:
         else:
             self._report(
                 "mount-misfit",
-                at(f"{key} names {count} pins of {device.tag}, and the jumper of {rec.tag} lands on one"),
+                at(
+                    f"{key} names {count} pins of {device.tag}, and the jumper of {rec.tag} lands on one"
+                ),
                 hint=f"name one pin of {device.tag} in {rec.type}.{name}",
             )
 
@@ -1426,10 +1428,10 @@ class _Collector:
             chains.append(chain)
         # The wires to one branch come before the wires to the next one.
         for pairs in zip_longest(*chains):
-            for pair in pairs:
-                if pair is None:
+            for wire in pairs:
+                if wire is None:
                     continue
-                a, b = pair
+                a, b = wire
                 if a is None or b is None:
                     self._unresolved((a, b))
                 else:

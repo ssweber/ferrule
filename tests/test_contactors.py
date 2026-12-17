@@ -261,7 +261,9 @@ def test_a_mechanical_interlock_warning_covers_the_pair(tmp_path: Path) -> None:
 
 
 def test_a_mechanical_interlock_with_contacts_is_clean(tmp_path: Path) -> None:
-    built = build(tmp_path, drawing(POWER + RUN + CROSSED, options=AUX, c1=MOUNT, c2=MOUNT, more=MI))
+    built = build(
+        tmp_path, drawing(POWER + RUN + CROSSED, options=AUX, c1=MOUNT, c2=MOUNT, more=MI)
+    )
     assert built.findings == []
 
 

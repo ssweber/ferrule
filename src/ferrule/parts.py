@@ -34,7 +34,6 @@ from ferrule.quantities import tolerance as read_tolerance
 if TYPE_CHECKING:
     from ferrule.device import Ref
     from ferrule.findings import Where
-    from ferrule.project import DeviceRec
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
 

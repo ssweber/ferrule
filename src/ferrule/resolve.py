@@ -694,8 +694,7 @@ class _Resolver:
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
         wires = [
-            ModelWire(c, point_of[self._wire_node(c)], drawn=drawn_as)
-            for c, drawn_as in wire_list
+            ModelWire(c, point_of[self._wire_node(c)], drawn=drawn_as) for c, drawn_as in wire_list
         ]
         bonds = self._bonds(standing, point_of)
         connected = {c.a for c in drawn} | {c.b for c in drawn} | col.ports

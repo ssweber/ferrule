@@ -215,7 +215,6 @@ def test_two_blocks_that_fit_each_other_both_ways_are_a_misfit(tmp_path: Path) -
     assert finding.hint == "name the face: B1.mount(plug=B2) or B1.mount(seat=B2)"
 
 
-
 def test_a_keyword_that_names_no_face(tmp_path: Path) -> None:
     text = starter(OL1 + C1.replace(".unused", ".mount(back=OL1).unused"))
     path, built = build_all(tmp_path, text)
@@ -223,7 +222,6 @@ def test_a_keyword_that_names_no_face(tmp_path: Path) -> None:
     assert finding.message == "C1 and OL1 have no face back"
     assert caret_text(finding) == "back=OL1"
     assert finding.hint == "write a face of C1 or OL1: line=, load=, face=, side=, front= or top="
-
 
 
 def test_a_face_prefix_must_name_a_face_of_the_type() -> None:

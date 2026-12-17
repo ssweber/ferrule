@@ -309,9 +309,7 @@ def test_a_block_with_no_free_socket(tmp_path: Path, fitted: str, message: str) 
 
 def test_a_block_that_fits_no_socket_of_its_host(tmp_path: Path) -> None:
     text = TYPES + (
-        "with MAIN:\n"
-        '    AUX1 = AuxBlock("AUX1")\n'
-        '    PB1 = Operator("PB1").mount(AUX1).unused()\n'
+        'with MAIN:\n    AUX1 = AuxBlock("AUX1")\n    PB1 = Operator("PB1").mount(AUX1).unused()\n'
     )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))

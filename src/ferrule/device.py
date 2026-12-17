@@ -49,6 +49,7 @@ from typing import (
 from ferrule.carets import keys_of, line_of
 from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, Frame, RecordError, UnknownName, Where, finding, site
+from ferrule.mount import CallKey, Pair, Request, pair
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     DEFINING,
@@ -72,7 +73,6 @@ from ferrule.parts import (
     renamed,
     split_face,
 )
-from ferrule.mount import CallKey, Pair, Request, pair
 from ferrule.project import (
     BusPower,
     DeviceRec,
