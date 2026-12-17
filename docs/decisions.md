@@ -73,6 +73,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A socket that the drawing mounts has its own BOM line, tagged with the relay's tag (#220). [engine]
 - `ControlRelay(...).mount(RelaySocket(), Suppressor())` puts a suppressor module in the socket. A `Suppressor` fits a socket's module face or a contactor's `coil_socket`, and its `volts=` feeds `volts-mismatch` (#220). [dsl]
 - The card module is the one base whose screws differ from its relays' pins. `RS4N_DE` mounts four `RB105_DE()` relays, and rows name them on the base: `R5_8.coil[2]`, `R5_8.ch[2]` (#220). [dsl]
+- The RS4N-DE is polarized (Sam, 2026-12-17). Page tREL-13 marks screws 5 to 8 + and 1 to 4 -, with a diode and an LED across each coil. `RB105_DE` marks its coil `polarized=True`, because the `polarity` check reads a `Load`. A second `Load` on the base would report each coil mistake twice (#220). [engine]
 - A device declared with no tag takes the tag of the one device that it is mounted with, and rows name its parts there. A device that is mounted only with devices that have no tag takes the tag that one of them took, so the suppressor in CR1's socket takes CR1. With no mate, several mates that could lend a tag, or only mates with no tag, it is `untagged` (#220). [dsl]
 - A message names a device that borrows its tag as "CR1's RelaySocket". Code in a hint names a device with no tag of its own by a call of its type, such as `RelaySocket()` (#220). [engine]
 - A finding about a device that a part class ships points at the line that declares the part (#220). [engine]
@@ -226,6 +227,5 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - How does a row pick a selector's contact by its label (#170)?
 - Which marking does a relay socket print, the NEMA number or the IEC name (#220)?
-- Should `RS4N_DE` mark its base polarized? Page tREL-13 marks screws 5 to 8 + and 1 to 4 -, with a diode and an LED at each socket (#220).
 - How is `.via()` written (#169)?
 - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?

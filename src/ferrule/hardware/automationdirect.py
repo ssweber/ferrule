@@ -189,7 +189,9 @@ class RB105_DE(ControlRelay):
     The sheet prints no pin labels, so the relay keeps the markings of
     `ControlRelay`. They never print: each pin is a plug pin, and the wire
     lands on the screw of the base under it. The contact is named `ch`, so
-    rows on an RS4N-DE name the contact of relay n as `ch[n]`.
+    rows on an RS4N-DE name the contact of relay n as `ch[n]`. The coil is
+    marked polarized for the diode and the LED of the base. If the rows put
+    A1 on the - side of a DC supply, the `polarity` check reports it.
     """
 
     part = "RB105-DE"
@@ -204,6 +206,16 @@ class RB105_DE(ControlRelay):
     volts = "24vdc"
     watts = 0.2
     moves = {"coil": ("ch",)}
+    # The relay itself is not polarized. Page tREL-14 says that it "can be operated with a
+    # non-polarity magnet". The polarity is in the base. Page tREL-12 lists a built-in
+    # surge-suppression diode and an indicator LED for each coil of the RS4N-DE and the
+    # RS6N-DE. Page tREL-13 draws them across each coil and marks the screws + and -. On the
+    # RS4N-DE, screws 5 to 8 are + and land on A1, and screws 1 to 4 are - and land on A2.
+    # Page tREL-14 sells the relay only as a replacement for those two modules. The coil
+    # carries the mark because the `polarity` check reads a polarized Load. A second Load on
+    # the base would double each finding on the coil, such as `same-supply`. Sam confirmed on
+    # 2026-12-17 that the RS4N-DE is polarized.
+    coil = Load("A1", Return("A2"), symbol="coil", default=True, polarized=True)
     # The relay's four pins plug into a socket of the base, coil first, then the contact.
     plug = Attach("A1", "A2", "13", "14", kind="card-relay", plug=True)
 
