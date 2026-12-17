@@ -324,9 +324,9 @@ class Texts:
     sensor with `connector=M12_4`. "colour" prints the lead's colour,
     "BK". "pin" prints the connector's pin number, "4". "both" prints the
     number and then the colour, "4 BK". The wire list prints the colour
-    with every setting. Of the reference drawings with a sensor on a
-    connector, two label its leads by colour and one by pin number, so
-    "colour" is the default (decisions #224).
+    with every setting. Most of the reference drawings that show a sensor
+    on a connector label its leads by colour. So "colour" is the default
+    (decisions #224).
     """
 
     upright_numbers: Literal["turned", "level"] = "turned"

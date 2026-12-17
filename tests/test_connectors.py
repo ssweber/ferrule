@@ -9,6 +9,7 @@ them. Pins pair by number at each joint.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -51,7 +52,9 @@ with MAIN:
 """
 
 
-def drawing(sensor: str, rows: str = "    with power(P, ret=N):\n        with wire(LS1): load(R1)\n") -> str:
+def drawing(
+    sensor: str, rows: str = "    with power(P, ret=N):\n        with wire(LS1): load(R1)\n"
+) -> str:
     """Return a drawing with *sensor* declared in Main and *rows* on sheet S."""
     return HEAD + f"    {sensor}\n" + 'with Sheet("S"):\n' + rows
 
@@ -96,7 +99,9 @@ def test_a_user_defines_a_connector_with_the_same_constructor() -> None:
 
 
 def test_a_fitted_cordset_carries_the_wires_and_has_a_bom_line(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, drawing('LS1 = CylSwitch("LS1", "Clamp closed").mount(M8Cord())'))
+    _, built = build_all(
+        tmp_path, drawing('LS1 = CylSwitch("LS1", "Clamp closed").mount(M8Cord())')
+    )
     assert built.findings == []
     assert package(built).findings == ()
     assert {w[:2] for w in wires(built)} == {
@@ -175,7 +180,8 @@ def test_a_lead_that_the_cordset_lacks_is_an_error(tmp_path: Path) -> None:
 def test_a_lead_that_the_connector_lacks_is_an_error(tmp_path: Path) -> None:
     # M8_3 has no pin 2, so the second output of a sensor on it has no way out.
     text = HEAD.replace(
-        "class M12Cord(", 'class Dual8(Sensor, contacts="NO NC", connector=M8_3):\n    pass\nclass M12Cord('
+        "class M12Cord(",
+        'class Dual8(Sensor, contacts="NO NC", connector=M8_3):\n    pass\nclass M12Cord(',
     )
     text += '    LS1 = Dual8("LS1").mount(M8Cord()).unused("BK")\n'
     text += 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(~LS1.contact[2]): load(R1)\n'
@@ -281,8 +287,7 @@ def test_a_chain_with_no_flying_leads_is_a_warning(tmp_path: Path) -> None:
 
 def test_two_sensor_outputs_that_meet_are_an_error(tmp_path: Path) -> None:
     text = drawing(
-        'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")\n'
-        '    TB1 = Strip("TB1", [Terminals(4)])',
+        'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")\n    TB1 = Strip("TB1", [Terminals(4)])',
         "    with power(P, ret=N):\n"
         "        with wire(LS1): feed(TB1[1])\n"
         "        with wire(LS2): feed(TB1[1])\n"
@@ -305,21 +310,26 @@ def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
 # ── Pin labels ────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    ("setting", "printed"),
-    [("colour", {"BN", "BK"}), ("pin", {"1", "4"}), ("both", {"1 BN", "4 BK"})],
-)
-def test_the_style_says_how_a_lead_on_a_connector_prints(
-    tmp_path: Path, setting: str, printed: set[str]
-) -> None:
-    from dataclasses import replace
+LEADS: dict[str, tuple[Texts, set[str]]] = {
+    "colour": (Texts(leads="colour"), {"BN", "BK"}),
+    "pin": (Texts(leads="pin"), {"1", "4"}),
+    "both": (Texts(leads="both"), {"1 BN", "4 BK"}),
+}
 
+
+@pytest.mark.parametrize("setting", LEADS)
+def test_the_style_says_how_a_lead_on_a_connector_prints(tmp_path: Path, setting: str) -> None:
+    texts_of, printed = LEADS[setting]
     _, built = build_all(tmp_path, drawing('LS1 = Prox18("LS1").mount(M12Cord())'))
-    style = replace(STYLE, texts=Texts(leads=setting))  # type: ignore[arg-type]
+    style = replace(STYLE, texts=texts_of)
     (sheet,) = [s for s in built.sheets if s.blocks]
     grid = composed(built, sheet, style)
     index = next(i for i, g in enumerate(grid.glyphs) if g.device == "LS1")
-    texts = {e.text for e in layers(grid, built, style) if e.layer == "pins" and isinstance(e.at, AtSlot) and e.at.glyph == index}
+    texts = {
+        e.text
+        for e in layers(grid, built, style)
+        if e.layer == "pins" and isinstance(e.at, AtSlot) and e.at.glyph == index
+    }
     assert printed <= texts
     # The wire list prints the colour with every setting.
     assert ("LS1:BK", "R1:A1") in {w[:2] for w in wires(built)}

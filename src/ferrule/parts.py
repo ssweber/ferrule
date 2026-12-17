@@ -660,9 +660,7 @@ class Attach:
         if numbers is not None:
             self.numbers = tuple(str(n) for n in numbers)
             if len(self.numbers) != len(self.pins) or len(set(self.numbers)) != len(self.numbers):
-                raise TypeError(
-                    f"{self!r}: give one number for each pin, and each number once."
-                )
+                raise TypeError(f"{self!r}: give one number for each pin, and each number once.")
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:

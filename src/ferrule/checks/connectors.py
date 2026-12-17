@@ -116,7 +116,9 @@ def _no_lead(model: Model, chain: list[DeviceRec]) -> list[Finding]:
                 label = f"{model.text(node)} has no pin on the {_connector(head)} connector"
                 hint = f"use a sensor whose connector has a pin for {pin}, or leave {pin} unused"
             else:
-                label = f"{model.text(node)} needs a lead on pin {number}, and {end.called} has none"
+                label = (
+                    f"{model.text(node)} needs a lead on pin {number}, and {end.called} has none"
+                )
                 hint = f"mount a cordset with a lead on pin {number}, or leave {pin} unused"
             found.append(finding("cordset-pin", site(c.where, label), hint=hint))
     return found

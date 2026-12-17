@@ -694,11 +694,11 @@ class Sensor(Device):
         connector = _connector(self, required=False)
         if connector is not None:
             leads = {decl.name for decl in parts.values() if isinstance(decl, Pin)}
-            leads |= {p.name for decl in parts.values() if isinstance(decl, Part) for p in decl.pins}
+            leads |= {
+                p.name for decl in parts.values() if isinstance(decl, Part) for p in decl.pins
+            }
             held = {n: c for n, c in connector.pins.items() if c in leads}
-            parts["cord"] = Attach(
-                *held.values(), kind="connector", plug=True, numbers=tuple(held)
-            )
+            parts["cord"] = Attach(*held.values(), kind="connector", plug=True, numbers=tuple(held))
         return parts
 
 

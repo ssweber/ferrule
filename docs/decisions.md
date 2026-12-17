@@ -85,6 +85,8 @@ A tag ends the first line of each entry in T1 to T16:
   - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.
   - An NC output is `Contact(nc=...)`, so a row writes `~PX1`. `contacts=` is "NO", "NC", "NO NC", "NO NO" or "NC NC".
   - The transmitters and `Rtd` have their pins and power. The build reads no analog signal yet.
+  - A sensor's output is a transistor. Two sensor outputs whose rows meet at a terminal are `rows-joined`, as two PLC outputs are (Sam, #224). The drawing ORs sensors in the PLC. Contacts in parallel stay allowed.
+- A quick-disconnect sensor names its connector with `connector=`, such as `class CylSwitch(Sensor, connector=M8_3)`. A sensor with no connector has a pigtail (Sam, #224). [dsl]
 - A subclass of a part class follows these rules (#209, #210). [dsl]
   - If it sets its own `part`, it inherits `maker` and no ratings. It states its own `catalog`, or has none.
   - If it keeps the part number, it keeps the ratings. A class value that it states, such as `volts = ...`, raises `TypeError`. A rating that it writes on one of its parts is the warning `part-twice` (T13).
@@ -169,6 +171,17 @@ A tag ends the first line of each entry in T1 to T16:
   - A device with no mate, with several mates that could lend a tag, or with only mates that have no tag, is `untagged`.
 - A message names a device that borrows its tag as "CR1's RelaySocket". Code in a hint names a device with no tag of its own by a call of its type, such as `RelaySocket()` (#220). [engine]
 - When a plug and its socket have the same tag, each pin of the plug prints as the socket's screw under it, on the page and in every list: R5-8:5. A plug under its own tag keeps its pin names on the page. A socket under its own tag is in use when its plug is (#220). [engine]
+
+### Connectors and cordsets
+
+- A cordset mounts on its sensor with no tag, and takes the sensor's tag: `CylSwitch("LS1").mount(M8Cord())`. An extension or a whip goes between them, in a stack from the sensor outward: `.mount([M12Ext(), M12Cord()])`. Each piece has its own BOM line (Sam, #224). [dsl]
+- `Connector(name, pins)` maps each pin number to the colour of its lead. ferrule ships `M12_4`, `M8_3` and `M8_4`, each from a cited AutomationDirect cordset sheet. A user defines another kind with the same constructor (Sam, #224). [dsl]
+- Pins pair by number at each joint, never by position. Each panel wire lands on the cordset's lead, and the wire list prints the lead's colour, such as `LS1:BK` (Sam, #224). [engine]
+- A cordset whose sheet gives other colours lists every lead in `colours`, such as `{1: "BN", 3: "BU", 4: "BK"}` for a 3-wire cordset. A connector pin that nothing plugs into is spare (#224). [dsl]
+- The findings (#224). [engine]
+  - `cordset-missing` warns about a sensor with a connector and no cordset, or with a chain that ends in an extension.
+  - `connector-mismatch` is an error at a joint whose two pieces name different connectors.
+  - `cordset-pin` is an error at a row whose wire lands on a sensor pin with no lead on the cordset.
 
 ## T6 Points, wires and numbering
 
@@ -347,10 +360,11 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `iec` prints the zones alone, and a reference names a zone: `(6-B-3)`.
   - A border setting that leaves a reader nothing to follow a reference by is a `border-*` warning. An example is references to lines on a border that prints no line numbers. The pages still draw.
 - `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
-- `Style.texts` places three texts (#183). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
+- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
+  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print the colour, which most of the reference drawings print. The wire list prints the colour with every setting (Sam, #224).
 - The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;
