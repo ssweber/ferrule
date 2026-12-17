@@ -55,8 +55,7 @@ def unused_connected(model: Model) -> list[Finding]:
                     finding(
                         "unused-connected",
                         site(at, f"{rec.pin_text(name)} is connected", token),
-                        hint=f"remove {rec.written(name)} from .unused(), "
-                        "or remove its connection",
+                        hint=f"remove {rec.written(name)} from .unused(), or remove its connection",
                     )
                 )
     return found

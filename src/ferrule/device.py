@@ -3535,7 +3535,9 @@ def _replace_until_mounted(device: Device, stacks: _Stacks) -> None:
     }
     if not dropped:
         return
-    kept = {name for key, part in rec.parts.items() if key not in dropped for name in part.pin_names}
+    kept = {
+        name for key, part in rec.parts.items() if key not in dropped for name in part.pin_names
+    }
     gone = {name for key in dropped for name in rec.parts[key].pin_names} - kept
     rec.parts = {key: part for key, part in rec.parts.items() if key not in dropped}
     rec.pins = {name: pin for name, pin in rec.pins.items() if name not in gone}

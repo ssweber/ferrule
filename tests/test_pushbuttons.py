@@ -153,8 +153,7 @@ def test_a_block_on_an_estop_replaces_its_default_contact_and_draws_the_mushroom
     tmp_path: Path,
 ) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    ES1 = EStop("ES1").mount(ECX1030())\n',
+        '    R1 = ControlRelay("R1").unused("contact")\n    ES1 = EStop("ES1").mount(ECX1030())\n',
         "        with wire(~ES1): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
