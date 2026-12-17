@@ -571,14 +571,16 @@ def test_a_mount_after_a_use_in_its_chain_says_to_mount_first(tmp_path: Path) ->
 
 # The overload plugs into the contactor. Each case uses one of them, then mounts them in the
 # direction that the case names. Only a use of the contactor, which takes the plug, is late.
+USED_FIRST = {
+    "OL1": '    OL1 = Overload("OL1").unused("95", "96")\n    C1 = Contactor("C1")\n',
+    "C1": '    OL1 = Overload("OL1")\n    C1 = Contactor("C1").unused("A1")\n',
+}
 PREPARED = {
     f"{used} used first, {call}": (
-        f'    OL1 = Overload("OL1"){"" if used == "C1" else '.unused("95", "96")'}\n'
-        f'    C1 = Contactor("C1"){"" if used == "OL1" else '.unused("A1")'}\n'
-        f"    {call}\n",
+        f"{devices}    {call}\n",
         ["C1"] if used == "C1" else [],
     )
-    for used in ("OL1", "C1")
+    for used, devices in USED_FIRST.items()
     for call in ("C1.mount(OL1)", "OL1.mount(C1)")
 }
 

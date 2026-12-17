@@ -578,8 +578,7 @@ BY_JOINS_DIRECT = typed(
 )
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
-    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").unused("3")\n'
-    'C1 = Host("C1").mount(MID, TOP)',
+    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").unused("3")\nC1 = Host("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
     'MID.unused("1")\nTOP.pin("2", RET)\n',
 )
