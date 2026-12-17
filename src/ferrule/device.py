@@ -2754,7 +2754,9 @@ def to_element(
     return element
 
 
-def _use(project: RecordedProject, item: Ref | Device, element: Element, at: Where, how: str) -> None:
+def _use(
+    project: RecordedProject, item: Ref | Device, element: Element, at: Where, how: str
+) -> None:
     """Record a use at *at* of the device that *item* names, and of the device that *element* is on."""
     project.use(item.device._rec if isinstance(item, Ref) else item._rec, at, how)
     project.use(element.device, at, how)

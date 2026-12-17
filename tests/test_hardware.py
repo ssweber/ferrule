@@ -364,7 +364,7 @@ def test_a_starter_with_its_single_phase_jumper_may_be_declared_unused(tmp_path:
         'with Location("Main"):\n'
         '    OL1 = Overload("OL1")\n'
         '    C1 = Contactor("C1", single_phase=True).mount(OL1).unused()\n'
-        '    OL1.unused()\n'
+        "    OL1.unused()\n"
     )
     built = built_text(tmp_path, text)
     assert built.findings == []

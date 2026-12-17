@@ -1,4 +1,4 @@
-"""`.mount()`: which faces pair, in either direction and across calls (decisions #216 to #218).
+"""`.mount()`: which faces pair, in either direction and across calls (decisions #216 to #219).
 
 The device types here exist only for the tests. Their labels come from no
 datasheet, so none of them belongs in the type catalog.
@@ -528,7 +528,11 @@ def test_a_name_that_reads_both_ways_is_refused() -> None:
 ROW = 'with Sheet("S"):\n    with power(DC_24V): load(M1)\n'
 # Each case uses a device, and then mounts it. The text names the device and its first use.
 LATE = {
-    "a row": ('    M1 = Contactor("M1")\n' + ROW + "with MAIN:\n    M1.mount(AUX1)\n", "M1", "load(M1)"),
+    "a row": (
+        '    M1 = Contactor("M1")\n' + ROW + "with MAIN:\n    M1.mount(AUX1)\n",
+        "M1",
+        "load(M1)",
+    ),
     ".pin()": ('    M1 = Contactor("M1").pin("A2", DC_0V)\n    M1.mount(AUX1)\n', "M1", "M1 = "),
     ".unused()": ('    M1 = Contactor("M1").unused("A1")\n    M1.mount(AUX1)\n', "M1", "M1 = "),
     "the mounted device": (

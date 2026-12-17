@@ -1230,16 +1230,14 @@ def test_a_label_or_a_not_on_a_group_of_contacts(tmp_path: Path, header: str, co
 
 
 def test_a_pin_on_the_suppressor_side_places_the_point(tmp_path: Path) -> None:
-    text = (SUPPRESSED + 'SUP1.pin("2", DC_0V)\n').replace(
-        ".pin(Return, DC_0V)", ""
-    )
+    text = (SUPPRESSED + 'SUP1.pin("2", DC_0V)\n').replace(".pin(Return, DC_0V)", "")
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
     assert points_of(built)["C1:A2"] == ("DC_0V", {"C1:A2", "SUP1:2"})
 
 
 def test_two_pins_that_put_a_mounted_point_on_two_rails(tmp_path: Path) -> None:
-    text = (SUPPRESSED + 'SUP1.pin("2", DC_24V)\n')
+    text = SUPPRESSED + 'SUP1.pin("2", DC_24V)\n'
     _, built = build_text(tmp_path, text, "panel.py")
     assert {f.code for f in built.findings} == {"pin-two-points"}
     # Neither .pin() stands, so the point is on neither rail.
