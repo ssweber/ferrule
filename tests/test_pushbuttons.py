@@ -1,0 +1,259 @@
+"""Pushbuttons, e-stops, illuminated buttons and contact blocks (decisions #226).
+
+A `Pushbutton` with `contacts=` is the quick form. An operator with
+`ContactBlock`s mounted on it is the form for real parts: each block takes
+the operator's tag, has a line of its own on the BOM, and prints its
+position in front of its pins, as EN 50013 marks it.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import build_all, caret_text
+from test_shapes import check_grid
+from test_strips import wires
+
+import ferrule
+from ferrule import Finding, OptionError, symbols
+from ferrule.bom import bom
+from ferrule.built import BuiltProject
+from ferrule.grid.page import package
+from ferrule.hardware.automationdirect import ECX1030, ECX1040
+
+HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import ECX1030, ECX1040
+MAIN = Location("Main")
+L1, N = Rail("L1"), Rail("N")
+"""
+
+
+def drawing(declarations: str, rows: str = "") -> str:
+    """Return a drawing with *declarations* in Main and *rows* under one power(L1, ret=N) on sheet S."""
+    text = HEAD + "with MAIN:\n" + declarations
+    if rows:
+        text += 'with Sheet("S"):\n    with power(L1, ret=N):\n' + rows
+    return text
+
+
+def problems(built: BuiltProject) -> list[tuple[str, str, str]]:
+    return [(f.code, f.level, f.frames[0].label) for f in built.findings]
+
+
+def parts(built: BuiltProject, tag: str) -> dict[str, tuple[tuple[str, ...], str]]:
+    """Return the pins and the symbol of each part of device *tag*, by the name that rows use."""
+    (device,) = [d for d in built.devices if d.tag == tag]
+    return {p.name: (p.pins, p.symbol) for p in device.parts}
+
+
+SEAL_IN = drawing(
+    '    C1 = Contactor("C1", aux="NO").unused("poles")\n'
+    '    PB1 = Pushbutton("PB1", "Start", contacts="NO")\n'
+    '    PB2 = Pushbutton("PB2", "Stop", contacts="NC", color="red")\n'
+    '    ES1 = EStop("ES1", "E-stop", contacts="NC NC").unused("contact[2]")\n',
+    "        with wire(~ES1, ~PB2, Or(PB1, C1.aux)): load(C1)\n",
+)
+
+
+def test_a_start_stop_seal_in_row_wires_the_generic_buttons(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SEAL_IN)
+    assert problems(built) == []
+    assert wires(built) >= {
+        ("L1", "ES1:11", "L1"),
+        ("ES1:12", "PB2:11", "1"),
+        ("PB2:12", "PB1:13", "2"),
+        ("PB2:12", "C1:13", "2"),
+        ("C1:14", "PB1:14", "3"),
+        ("PB1:14", "C1:A1", "3"),
+    }
+    # EN 50013: the first digit is the position of the contact, the second its function.
+    assert parts(built, "PB1") == {"contact[1]": (("13", "14"), "pushbutton")}
+    assert parts(built, "PB2") == {"contact[1]": (("11", "12"), "pushbutton")}
+    assert parts(built, "ES1") == {
+        "contact[1]": (("11", "12"), "estop"),
+        "contact[2]": (("21", "22"), "estop"),
+    }
+
+
+def test_an_estop_has_one_nc_contact_by_default_and_draws_the_mushroom(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n    ES1 = EStop("ES1")\n',
+        "        with wire(~ES1): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert ("L1", "ES1:11", "L1") in wires(built)
+    assert parts(built, "ES1") == {"contact[1]": (("11", "12"), "estop")}
+
+
+STACK = drawing(
+    '    R1 = ControlRelay("R1").unused("contact")\n'
+    '    R2 = ControlRelay("R2").unused("contact")\n'
+    '    PB1 = Pushbutton("PB1", "Start").mount([ECX1040(), ECX1030()])\n',
+    "        with wire(PB1.contact[1]): load(R1)\n        with wire(~PB1.contact[2]): load(R2)\n",
+)
+
+
+def test_an_operator_with_two_stacked_blocks_numbers_each_by_its_position(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, STACK)
+    assert problems(built) == []
+    assert wires(built) >= {
+        ("L1", "PB1:13", "L1"),
+        ("PB1:14", "R1:A1", "1"),
+        ("L1", "PB1:21", "L1"),
+        ("PB1:22", "R2:A1", "2"),
+    }
+    assert parts(built, "PB1") == {
+        "contact[1]": (("13", "14"), "pushbutton"),
+        "contact[2]": (("21", "22"), "pushbutton"),
+    }
+
+
+def test_each_block_of_a_stack_takes_the_operators_tag_and_has_its_own_bom_line(
+    tmp_path: Path,
+) -> None:
+    _, built = build_all(tmp_path, STACK)
+    lines = [(part, kind, tags) for part, kind, _, _, _, tags in bom(built)]
+    assert ("ECX1040", "ContactBlock", "PB1") in lines
+    assert ("ECX1030", "ContactBlock", "PB1") in lines
+    assert ("", "Pushbutton", "PB1") in lines
+
+
+def test_two_identical_blocks_print_their_positions_and_do_not_clash(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1040()]).unused("23", "24")\n',
+        "        with wire(PB1.contact[1]): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert parts(built, "PB1") == {
+        "contact[1]": (("13", "14"), "pushbutton"),
+        "contact[2]": (("23", "24"), "pushbutton"),
+    }
+
+
+def test_a_lone_block_is_the_bare_name_of_its_operator(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    PB1 = Pushbutton("PB1").mount(ECX1040())\n',
+        "        with wire(PB1): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert ("L1", "PB1:13", "L1") in wires(built)
+
+
+def test_a_block_on_an_estop_draws_the_mushroom(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    ES1 = EStop("ES1", contacts=None).mount(ECX1030())\n',
+        "        with wire(~ES1): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert parts(built, "ES1") == {"contact": (("11", "12"), "estop")}
+
+
+def test_an_illuminated_button_has_a_lamp_on_x1_x2_that_a_row_loads(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1")\n'
+        '    PB1 = Pushbutton("PB1", "Start", contacts="NO", color="green", lamp=True)\n',
+        "        with wire(PB1): load(R1)\n        with wire(R1): load(PB1.lamp)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert wires(built) >= {("R1:14", "PB1:X1", "2"), ("N", "PB1:X2", "N")}
+    assert parts(built, "PB1")["lamp"] == (("X1", "X2"), "lamp")
+
+
+def test_a_button_without_lamp_has_no_lamp_part(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SEAL_IN)
+    assert "lamp" not in parts(built, "PB1")
+
+
+# ── Findings ──────────────────────────────────────────────────────────
+
+
+def test_contacts_and_blocks_on_one_button_warn_and_the_blocks_follow(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    PB1 = Pushbutton("PB1", contacts="NO").mount(ECX1030())\n',
+        "        with wire(PB1.contact[1], ~PB1.contact[2]): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == [
+        (
+            "contacts-and-blocks",
+            "warning",
+            "PB1 has contacts= and contact blocks, so its blocks follow its own contacts",
+        )
+    ]
+    (found,) = built.findings
+    assert caret_text(found) == 'contacts="NO"'
+    assert found.hint == "remove contacts= from PB1, or mount no contact block on it"
+    assert parts(built, "PB1")["contact[2]"] == (("21", "22"), "pushbutton")
+
+
+def test_a_button_with_no_contacts_and_no_blocks_warns(tmp_path: Path) -> None:
+    text = drawing('    PB1 = Pushbutton("PB1").unused()\n')
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == [("no-contacts", "warning", "PB1 has no contacts")]
+    (found,) = built.findings
+    assert caret_text(found) == '"PB1"'
+    assert found.hint == 'write contacts="NO" on PB1, or mount a contact block on it'
+
+
+def record_error(tmp_path: Path, text: str) -> Finding:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(OptionError) as caught:
+        ferrule.record(path)
+    return caught.value.finding
+
+
+def test_a_contacts_word_that_the_type_does_not_list_is_an_option_value(tmp_path: Path) -> None:
+    found = record_error(tmp_path, drawing('    PB1 = Pushbutton("PB1", contacts="NO NO NO")\n'))
+    assert found.code == "option-value"
+    assert caret_text(found) == 'contacts="NO NO NO"'
+
+
+def test_a_contact_block_must_state_no_or_nc(tmp_path: Path) -> None:
+    found = record_error(tmp_path, drawing('    PB1 = Pushbutton("PB1").mount(ContactBlock())\n'))
+    assert (found.code, found.frames[0].label, found.hint) == (
+        "option-value",
+        "ContactBlock needs contacts=, and the declaration leaves it out",
+        "give contacts one of 'NO' or 'NC'",
+    )
+
+
+def test_the_ecx_blocks_follow_the_automationdirect_sheets() -> None:
+    # plastic22mmmush.pdf, tPIL-10: ECX1030 is N.C. and ECX1040 is N.O. adcpilotselection.pdf,
+    # tPIL-3: "Typical Wiring" marks N.C. 1-2 and N.O. 3-4.
+    assert ECX1030._narrowed["contacts"] == ("NC",)
+    assert ECX1040._narrowed["contacts"] == ("NO",)
+
+
+# ── Pages ─────────────────────────────────────────────────────────────
+
+
+def test_every_set_lists_the_pushbutton_and_the_estop() -> None:
+    assert {"pushbutton", "estop"} <= symbols.NAMES
+
+
+@pytest.mark.parametrize("text", [SEAL_IN, STACK], ids=["seal-in", "stack"])
+def test_the_pages_of_the_buttons_pass_the_grid_checks(text: str) -> None:
+    check_grid(text)
+
+
+def test_the_package_of_an_illuminated_button_reports_nothing(tmp_path: Path) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1")\n'
+        '    PB1 = Pushbutton("PB1", "Start", contacts="NO", lamp=True)\n',
+        "        with wire(PB1): load(R1)\n        with wire(R1): load(PB1.lamp)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert package(built).findings == ()
