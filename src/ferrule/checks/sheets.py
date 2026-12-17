@@ -41,8 +41,8 @@ def block_sheet(model: Model) -> list[Finding]:
     sheet whose rows name it (decisions #130, #134). A block reached only by
     `.pin()` entries has neither, so a renderer would leave it out. A device
     that nothing uses has `device-unused` instead, and so does one that a
-    bare `.unused()` declares fitted and not wired. A block with only some
-    pins in `.unused()`, such as a spare card, is fitted and drawn, so it is
+    bare `.unused()` declares installed and not wired. A block with only some
+    pins in `.unused()`, such as a spare card, is installed and drawn, so it is
     reported here.
     """
     drawing = Drawing(model)

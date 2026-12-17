@@ -1480,12 +1480,13 @@ class _Resolver:
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
         mounts = [c for c in standing if c.kind == "mount"]
-        mounted = {id(self.nodes[c.b].device) for c in mounts}
+        mounted_ids = {id(self.nodes[c.b].device) for c in mounts}
         mounted = self._united(
             [
                 c
                 for c in standing
-                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in mounted)
+                if c.kind == "mount"
+                or (c.kind == "join" and id(self.nodes[c.a].device) in mounted_ids)
             ]
         )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}

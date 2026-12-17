@@ -22,27 +22,31 @@ Each call pairs its own devices, in the order that it lists them:
 - A keyword names a face. It names the receiver's face of that name, or
   else the device's own face. A device under a keyword mounts on the
   receiver only.
-- A face that the call has paired already takes no other device.
+- A face that the call has paired already takes no other device. A face
+  that a keyword of the call names takes no positional device, wherever
+  the keyword stands in the call.
 - The device must fit in exactly one way. When it fits in two, the call is
   a `mount-misfit`, and its hint names the keyword that picks each way.
 - Two faces are interchangeable when neither has pins, both have one
   kind, and both are plugs or both are sockets. They can be on either
   device. The call takes the first free one.
-- Faces with pins, of one kind and with the same number of pins, are
-  identical. When the call names several devices for the identical faces
-  of the receiver, outside a list and with no keyword, it fills those
-  faces in the order of the receiver's type (`_fill`). One device for a
-  choice of identical faces is a `mount-misfit`, from either side.
+- Two faces with pins are identical when they have one kind and the same
+  number of pins, and both are plugs or both are sockets. When the call
+  names several devices for the identical faces of the receiver, outside
+  a list and with no keyword, it fills those faces in the order of the
+  receiver's type (`_fill`). One device for a choice of identical faces
+  is a `mount-misfit`, from either side.
 
 Calls add up. A face that two calls pair is a mistake, except among
-interchangeable faces. The devices that several calls put on
-interchangeable faces of one device take those faces in the order of
-`_call_key`: the tag of each call's receiver, then the tags of the devices
-that the call names. Within one call, they keep the call's order. So the
-order of the declarations changes no pair (#201). Identical faces with
-pins never pool across calls: each call fills them from the first, and
-two calls that do so collide, as a `mount-misfit`. Devices mounted on
-each other in a cycle are a `mount-cycle`.
+interchangeable faces. A keyword holds its face in any call. The devices
+that several calls put on interchangeable faces of one device take the
+other faces in the order of `_call_key`: the tag of each call's
+receiver, then the tags of the devices that the call names. Within one
+call, they keep the call's order. So the order of the declarations
+changes no pair (#201). Identical faces with pins never pool across
+calls. Each call fills the faces that no keyword holds from the first
+(`_fill_free`), and two calls that do so collide, as a `mount-misfit`.
+Devices mounted on each other in a cycle are a `mount-cycle`.
 """
 
 from __future__ import annotations
@@ -241,6 +245,13 @@ def _call(
     """
     # Each face that the call has paired, with the device on its other side.
     taken: dict[tuple[int, str], DeviceRec] = {}
+    # A keyword holds its face for its device, wherever it stands in the call. So a
+    # positional device never takes a face that a keyword names, as in X1.mount(K1, s1=K2).
+    reserved = {
+        (id(r.on), r.face): r.device
+        for r in requests
+        if r.face is not None and r.face in r.on.attach
+    }
     placed: list[DeviceRec] = [requests[0].receiver]
     pairs: list[Pair] = []
     for r in requests:
@@ -251,8 +262,12 @@ def _call(
             continue
         homes = [r.on] if r.alone else placed
         fits = _fits(r, homes, taken)
+        held = taken
+        if r.face is None:
+            fits = [f for f in fits if (id(f.home), f.home_face) not in reserved]
+            held = {**reserved, **taken}
         filled = _fill(r, fits, requests)
-        mistake = _mistake(r, fits, homes, taken, filled=filled)
+        mistake = _mistake(r, fits, homes, held, filled=filled)
         if mistake is not None:
             out.findings.append(mistake)
             out.drop(_plug_side(r, fits or _fits(r, homes, {})))
@@ -332,12 +347,16 @@ def _fill(r: Request, fits: list[_Fit], requests: list[Request]) -> bool:
         return False
     if any(_shape(receiver.attach[f.home_face]) != _shape(first) for f in fits):
         return False
+    # Only a device with a face that pairs with these faces, pin for pin, counts.
     several = [
         q
         for q in requests
         if q.face is None
         and not q.alone
-        and any(p.kind == first.kind and p.plug != first.plug for p in q.device.attach.values())
+        and any(
+            p.kind == first.kind and p.plug != first.plug and len(p.pins) == len(first.pins)
+            for p in q.device.attach.values()
+        )
     ]
     return len(several) > 1
 
@@ -508,6 +527,7 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
     that kind in the order of `Pair.order`. More of them than faces is a
     mistake too. Each mistake drops the device with the plug of each pair.
     """
+    found = _fill_free(found)
     fixed: dict[tuple[int, str], list[Pair]] = {}
     faces: dict[tuple[int, str], Face] = {}
     pools: dict[tuple[int, str, bool], list[Pair]] = {}
@@ -534,7 +554,7 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
             else:
                 out.findings.append(_twice(faces[key], pairs))
             bad |= {id(p) for p in pairs}
-    out.findings += [_refilled(collided) for collided in refilled.values()]
+    out.findings += [_refilled(collided, found) for collided in refilled.values()]
     settled: dict[int, Pair] = {}
     for key in sorted(pools, key=lambda k: _face_order(sides[k])):
         rec, name = sides[key]
@@ -561,6 +581,39 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
         if id(p) in bad:
             out.drop(p.plug)
     return [settled.get(id(p), p) for p in found if id(p) not in bad]
+
+
+def _fill_free(found: list[Pair]) -> list[Pair]:
+    """Return *found* with the pairs that each call fills by place on the faces that keywords leave.
+
+    A keyword in any call holds its face. Each call that fills identical
+    faces with pins by place (`_fill`) takes the faces that no keyword
+    holds, from the first, in the order of the call. So `X1.mount(K1, K2)`
+    with `X1.mount(s1=K3)` puts K1 and K2 on s2 and s3, as one call with
+    all three does. Two calls that fill the same faces still collide there.
+    """
+    held: set[tuple[int, str]] = set()
+    for p in found:
+        if not p.filled:
+            for (rec, name), loose in ((p.other_face, p.other_loose), (p.home_face, p.loose)):
+                if not loose:
+                    held.add((id(rec), name))
+    calls: dict[tuple[int, int], list[Pair]] = {}
+    for p in found:
+        if p.filled:
+            calls.setdefault((p.request.call, id(p.home)), []).append(p)
+    moved: dict[int, Pair] = {}
+    for pairs in calls.values():
+        rec = pairs[0].home
+        shape = _shape(rec.attach[pairs[0].home_face[1]])
+        free = [
+            name
+            for name, point in rec.attach.items()
+            if _shape(point) == shape and (id(rec), name) not in held
+        ]
+        for p, name in zip(sorted(pairs, key=lambda p: p.order), free, strict=False):
+            moved[id(p)] = _moved(p, rec, name)
+    return [moved.get(id(p), p) for p in found]
 
 
 def _moved(p: Pair, rec: DeviceRec, name: str) -> Pair:
@@ -607,28 +660,62 @@ def _twice(face: Face, pairs: list[Pair]) -> Finding:
     return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
 
 
-def _refilled(collided: list[tuple[Face, list[Pair]]]) -> Finding:
+def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Finding:
     """Return the finding for the faces of one device that several calls fill by place.
 
-    Faces with pins never pool across calls. Each call fills them from the
-    first, so two calls that fill them collide there. *collided* lists
-    each face with the pairs on it.
+    Faces with pins never pool across calls. Each call fills the faces that
+    no keyword holds from the first, so two calls that fill them collide
+    there. *collided* lists each face with the pairs on it, and *found*
+    holds every pair. The hint writes one call: every device that a call
+    fills by place, in the order of the calls, then every device that a
+    keyword puts on one of these faces, by its keyword. When that call
+    would mount more devices than the faces hold, the hint says so instead.
     """
     rec = collided[0][0][0]
     names = [name for (_, name), _ in collided]
     pairs = [p for _, on in collided for p in on]
-    others = [
-        py_name(tag) for tag in _tags([p.plug if p.socket is rec else p.socket for p in pairs])
-    ]
+    shape = _shape(rec.attach[names[0]])
+
+    def partner(p: Pair) -> str:
+        return py_name((p.plug if p.socket is rec else p.socket).tag)
+
+    def face_on_rec(p: Pair) -> str | None:
+        for face_rec, name in (p.home_face, p.other_face):
+            if face_rec is rec and _shape(rec.attach[name]) == shape:
+                return name
+        return None
+
+    filled = sorted((p for p in found if p.filled and p.home is rec), key=lambda p: p.order)
+    filled = [p for p in filled if face_on_rec(p) is not None]
+    named = [(face_on_rec(p), p) for p in found if not p.filled]
+    named = sorted(
+        ((name, p) for name, p in named if name is not None),
+        key=lambda item: list(rec.attach).index(item[0]),
+    )
+    listed = [partner(p) for p in filled] + [f"{name}={partner(p)}" for name, p in named]
+    # The example keyword puts the first device that a call filled onto the first face.
+    first = min((p for p in collided[0][1] if p.filled), key=lambda p: p.order)
     receiver = py_name(rec.tag)
     faces = f"the {names[0]} face" if len(names) == 1 else f"the {_and(names)} faces"
+    side = f"{shape[0]} {'plugs' if shape[1] else 'sockets'}"
+    count = sum(_shape(point) == shape for point in rec.attach.values())
+    hint = (
+        f"list every device in one call, {receiver}.mount({', '.join(listed)}), or name the "
+        f"face of each, such as {receiver}.mount({names[0]}={partner(first)})"
+    )
+    if len(listed) > count:
+        # One call with every device would not fit either, so the hint says so.
+        hint = (
+            f"mount {len(listed) - count} of these {len(listed)} devices on another device, "
+            f"because {rec.tag} has {count} {side}"
+        )
     return finding(
         "mount-misfit",
         *_sites(pairs),
-        problem=f"{_partners(rec, pairs)} are mounted on {faces} of {rec.tag}, because each "
-        "call fills those faces from the first.",
-        hint=f"list every device in one call, {receiver}.mount({', '.join(others)}), or name "
-        f"the face of each, such as {receiver}.mount({names[0]}={others[0]})",
+        problem=f"{_partners(rec, pairs)} are mounted on {faces} of {rec.tag}, because "
+        f"{len({p.request.call for p in filled})} calls fill the {side} of {rec.tag} by place, "
+        "and each call starts at the first free one.",
+        hint=hint,
     )
 
 

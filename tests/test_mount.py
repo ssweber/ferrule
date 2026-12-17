@@ -70,15 +70,25 @@ class Starter(Contactor):
 @dataclass(kw_only=True)
 class Rack(Device):
     a1, a2, b1, b2, c1, c2 = Pin("1"), Pin("2"), Pin("3"), Pin("4"), Pin("5"), Pin("6")
+    d1, d2, e1, e2 = Pin("7"), Pin("8"), Pin("9"), Pin("10")
     s1 = Attach("1", "2", kind="relay")
     s2 = Attach("3", "4", kind="relay")
     s3 = Attach("5", "6", kind="relay")
+    s4 = Attach("7", "8", kind="relay")
+    s5 = Attach("9", "10", kind="relay")
 
 
 @dataclass(kw_only=True)
 class PlugRelay(Device):
     coil = Load("A1", Return("A2"), default=True)
     base = Attach("A1", "A2", kind="relay", plug=True)
+
+
+@dataclass(kw_only=True)
+class WideRelay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    common = Pin("11")
+    base = Attach("A1", "A2", "11", kind="relay", plug=True)
 
 
 MAIN = Location("Main")
@@ -225,10 +235,11 @@ def test_a_list_is_a_stack_from_front_to_back(tmp_path: Path, devices: str) -> N
 
 # ── identical faces with pins ───────────────────────────────────────────
 
-# A rack of three relay sockets with pins, and four relays that plug into it.
+# A rack of five relay sockets with pins, and six relays that plug into it.
 RELAYS = '    X1 = Rack("X1").unused()\n' + "".join(
-    f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 5)
+    f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 7)
 )
+EVERY_FACE = "X1.mount(s1=K1), X1.mount(s2=K1), X1.mount(s3=K1), X1.mount(s4=K1) or X1.mount(s5=K1)"
 
 
 def racked(calls: str) -> str:
@@ -263,17 +274,20 @@ def test_one_device_on_a_choice_of_identical_faces_is_a_misfit(tmp_path: Path) -
     text = racked("    X1.mount(K1)\n")
     path, built = build_all(tmp_path, text)
     finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
-    assert finding.message == "fits X1 in 3 ways"
+    assert finding.message == "fits X1 in 5 ways"
     assert caret_text(finding) == "K1"
-    assert finding.hint == "name the face: X1.mount(s1=K1), X1.mount(s2=K1) or X1.mount(s3=K1)"
+    assert finding.hint == "name the face: " + EVERY_FACE
 
 
 def test_a_device_mounted_from_the_single_side_names_the_faces(tmp_path: Path) -> None:
     text = racked("    K1.mount(X1)\n")
     path, built = build_all(tmp_path, text)
     finding = found(built.findings, "mount-misfit", path, line_of(text, "K1.mount("))
-    assert finding.message == "fits K1 in 3 ways"
-    assert finding.hint == "name the face: K1.mount(s1=X1), K1.mount(s2=X1) or K1.mount(s3=X1)"
+    assert finding.message == "fits K1 in 5 ways"
+    assert finding.hint == (
+        "name the face: K1.mount(s1=X1), K1.mount(s2=X1), K1.mount(s3=X1), K1.mount(s4=X1) or "
+        "K1.mount(s5=X1)"
+    )
 
 
 def test_a_keyword_picks_one_of_identical_faces(tmp_path: Path) -> None:
@@ -283,20 +297,87 @@ def test_a_keyword_picks_one_of_identical_faces(tmp_path: Path) -> None:
     assert sockets(tmp_path, text) == {"s2": "K1", "s3": "K2"}
 
 
-def test_identical_faces_with_pins_never_pool_across_calls(tmp_path: Path) -> None:
-    # Each call fills s1 and s2, so the two calls collide there.
-    text = racked("    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n")
+BY_PLACE = "because 2 calls fill the relay sockets of X1 by place, and each call starts at the first free one."
+REFILLED = {
+    "two calls": (
+        "    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n",
+        f"K1, K2, K3 and K4 are mounted on the s1 and s2 faces of X1, {BY_PLACE}",
+        "list every device in one call, X1.mount(K1, K2, K3, K4), or name the face of each, "
+        "such as X1.mount(s1=K1)",
+    ),
+    # The keyword holds s1 in any call, so both calls start at s2.
+    "two calls and a keyword": (
+        "    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n    X1.mount(s1=K5)\n",
+        f"K1, K2, K3 and K4 are mounted on the s2 and s3 faces of X1, {BY_PLACE}",
+        "list every device in one call, X1.mount(K1, K2, K3, K4, s1=K5), or name the face of "
+        "each, such as X1.mount(s2=K1)",
+    ),
+    # One call with all six would not fit the five sockets either.
+    "more devices than faces": (
+        "    X1.mount(K1, K2, K3)\n    X1.mount(K4, K5, K6)\n",
+        f"K1, K2, K3, K4, K5 and K6 are mounted on the s1, s2 and s3 faces of X1, {BY_PLACE}",
+        "mount 1 of these 6 devices on another device, because X1 has 5 relay sockets",
+    ),
+}
+
+
+@pytest.mark.parametrize(("calls", "message", "hint"), list(REFILLED.values()), ids=list(REFILLED))
+def test_identical_faces_with_pins_never_pool_across_calls(
+    tmp_path: Path, calls: str, message: str, hint: str
+) -> None:
+    # Each call fills the free faces from the first, so the two calls collide there.
+    text = racked(calls)
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["mount-misfit"]
-    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount(K3"))
-    assert finding.message == (
-        "K1, K2, K3 and K4 are mounted on the s1 and s2 faces of X1, because each call fills "
-        "those faces from the first."
-    )
-    assert finding.hint == (
-        "list every device in one call, X1.mount(K1, K2, K3, K4), or name the face of each, "
-        "such as X1.mount(s1=K1)"
-    )
+    second = calls.splitlines()[1].strip()
+    finding = found(built.findings, "mount-misfit", path, line_of(text, second))
+    assert finding.message == message
+    assert finding.hint == hint
+
+
+KEYWORDED = {
+    "one call": "    X1.mount(K1, K2, s1=K3)\n",
+    "two calls": "    X1.mount(K1, K2)\n    X1.mount(s1=K3)\n",
+    "two calls, the keyword first": "    X1.mount(s1=K3)\n    X1.mount(K1, K2)\n",
+    "from the relay": "    X1.mount(K1, K2)\n    K3.mount(s1=X1)\n",
+}
+
+
+@pytest.mark.parametrize("calls", list(KEYWORDED.values()), ids=list(KEYWORDED))
+def test_a_keyword_holds_its_face_before_devices_fill_by_place(tmp_path: Path, calls: str) -> None:
+    text = racked(calls)
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == {"s1": "K3", "s2": "K1", "s3": "K2"}
+
+
+def test_a_device_with_another_number_of_pins_does_not_fill_by_place(tmp_path: Path) -> None:
+    # W1's plug has three pins, so it pairs with no socket of X1. K1 is then alone.
+    text = racked('    W1 = WideRelay("W1").unused()\n    X1.mount(K1, W1)\n')
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
+    assert [caret_text(finding)] == ["K1"]
+    assert finding.message == "fits X1 in 5 ways"
+
+
+INTERLOCK_KEYWORDS = {
+    "one call": "    MI1.mount(C1, left=C2)\n",
+    "two calls": "    MI1.mount(C1)\n    MI1.mount(left=C2)\n",
+    "two calls, the keyword first": "    MI1.mount(left=C2)\n    MI1.mount(C1)\n",
+}
+
+
+@pytest.mark.parametrize("calls", list(INTERLOCK_KEYWORDS.values()), ids=list(INTERLOCK_KEYWORDS))
+def test_a_keyword_holds_an_interchangeable_face(tmp_path: Path, calls: str) -> None:
+    text = INTERLOCKED.replace("{calls}", calls)
+    _, built = build_text(tmp_path, text)
+    assert built.findings == []
+    _, project = recorded(tmp_path, text)
+    mi1 = project.device("MI1")
+    assert {face: partner.tag for face in mi1.attach if (partner := mi1.partner(face))} == {
+        "left": "C2",
+        "right": "C1",
+    }
 
 
 # The interlock has two plugs, and three contactors take it.

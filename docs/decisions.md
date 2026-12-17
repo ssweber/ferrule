@@ -64,7 +64,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - `.mount()` mounts devices on each other, in either direction, and calls add up. A positional device goes on the receiver, a keyword names a face, and a list is a stack, front to back (#216). [dsl]
 - Two faces are interchangeable when neither has pins, both have one kind, and both are plugs or both are sockets. Several calls fill them in the order of the tags, so the order of the file picks no face (#218). [engine]
-- When you list several devices in one call from the side that holds identical faces with pins, they fill those faces in the order of the type: `relays.mount(R5, R6, R7, R8)` (#216). One device for a choice of such faces is `mount-misfit`, from either side. Two calls that fill the same faces by place are `mount-misfit` too (#218). [dsl]
+- When you list several devices in one call from the side that holds identical faces with pins, they fill those faces in the order of the type: `relays.mount(R5, R6, R7, R8)` (#216). One device for a choice of such faces is `mount-misfit`, from either side. A keyword holds its face in any call, and devices that a call fills by place take the faces that no keyword holds. Two calls that fill the same faces by place are `mount-misfit` (#218). [dsl]
 - Inside a type, a face name such as `top:` names the part or pin of the device on that face. The text before a colon names a face only when the type has that face, and a name that could be read both ways raises `TypeError` (#217). [dsl]
 - A mounted plug pin carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
 - A device's hosts are the devices that its plugs go into, so a block's host is the block below it (#218). [engine]

@@ -20,8 +20,8 @@ def device_unused(model: Model) -> list[Finding]:
         finding(
             "device-unused",
             site(rec.where, "no row, .pin() or cable uses it"),
-            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is fitted "
-            "and not wired",
+            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is "
+            "installed and not wired",
         )
         for rec in model.project.devices
         if not _checked(model, rec)
