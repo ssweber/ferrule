@@ -600,6 +600,17 @@ class Device:
     _class_at: ClassVar[Where | None] = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
+        # A type declared with a plain @dataclass takes its options positionally too. The
+        # build tells a value of `takes` that the declaration writes by its keyword, so a
+        # positional one would pass for the type's default.
+        positional = [f.name for f in fields(cls) if f.init and not f.kw_only][: len(args)]
+        for name, value in zip(positional, args, strict=False):
+            if name in cls.takes:
+                raise TypeError(
+                    f"{cls.__name__}(...): write {name}={shown(value)} as a keyword. "
+                    f"Declare the type with @dataclass(kw_only=True), so that a "
+                    f"declaration can't give {name} by its place."
+                )
         device = super().__new__(cls)
         # The keywords that the declaration writes. The generated `__init__` writes a
         # default for each option that it leaves out, so only this call tells them apart.
@@ -645,6 +656,7 @@ class Device:
         _check_labels(cls)
         cls._narrowed = _narrow(cls, options)
         cls._lined = frozenset(options)
+        _check_fixed_parts(cls, defs)
         cls._class_at = statement = _class_statement()
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
@@ -2301,6 +2313,34 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
                 f"{cls.__name__}: {_and(names)} each state the {kind} of the same parts. Keep one."
             )
     return found
+
+
+def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
+    """Raise TypeError when *cls* fixes an option of `takes` to another value than its part writes.
+
+    `class Contra(LoopTransmitter, signal="4..20ma")` with `loop =
+    Through(..., signal="0..10vdc")` in its body states two signals for one
+    part. The build would read the part's and drop the class line's, so the
+    class statement stops with both values (decisions #225). Only the parts
+    in the class body are checked, because define() runs when a device is
+    declared.
+    """
+    for name, values in cls._narrowed.items():
+        if name not in cls.takes or len(values) != 1:
+            continue
+        kind, *on = cls.takes[name]
+        fixed = parse(name, values[0], kind)
+        for key in on:
+            part = defs.get(key)
+            if not isinstance(part, Part) or kind not in part.stated:
+                continue
+            written = part.stated[kind]
+            if written != fixed:
+                raise TypeError(
+                    f"{cls.__name__}(..., {name}={shown(values[0])}) fixes {name} to {fixed}, "
+                    f"and its part {key} writes {name}={written}. Write the {name} "
+                    "in one place."
+                )
 
 
 def _option_owner(cls: type[Device], name: str) -> type[Device]:

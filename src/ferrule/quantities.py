@@ -393,9 +393,11 @@ def signal(name: str, given: object) -> Signal | Wrong:
     if unit == "v":
         return Wrong(f"{written} is not a signal", f'write "{span}vdc"', f"{name}=")
     if unit == "a":
-        # A current in amps is written in mA, so the hint gives the numbers 1000 times larger.
+        # A range below 1 A is a current in amps, so the hint gives it in mA. A larger range,
+        # such as "4..20a", is most likely "4..20ma" with the m left out.
         milli = f"{float(low) * 1000:g}..{float(high) * 1000:g}ma"
-        return Wrong(f"{written} is not a signal", f'write "{milli}"', f"{name}=")
+        hint = f'write "{milli}"' if float(high) < 1 else f'write "{span}ma"'
+        return Wrong(f"{written} is not a signal", hint, f"{name}=")
     if unit.startswith("v"):
         return Wrong(
             f"{written} is not a signal, because an analog signal is DC",
