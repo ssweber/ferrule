@@ -34,7 +34,7 @@ import weakref
 from collections import ChainMap, Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import KW_ONLY, MISSING, dataclass, fields, replace
+from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -1643,13 +1643,32 @@ def _mixin_keywords(cls: type[Device]) -> set[str]:
         hook = vars(k).get("__init_subclass__")
         if hook is None:
             continue
-        params = inspect.signature(hook.__func__ if isinstance(hook, classmethod) else hook)
+        try:
+            params = inspect.signature(hook.__func__ if isinstance(hook, classmethod) else hook)
+        except (ValueError, TypeError):
+            # A hook written in C, such as Generic's, has no signature to read.
+            continue
         names.update(
             p.name
             for p in list(params.parameters.values())[1:]
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
         )
     return names - set(_narrowable(cls))
+
+
+def _restated_default(value: object) -> str:
+    """Return the text of the default that a restated option gives, or `...` when it gives none.
+
+    *value* is what the class body assigns to the option: a plain value, a
+    PartOption, a dataclass field, or MISSING when the body assigns nothing.
+    """
+    if isinstance(value, PartOption):
+        value = value.default
+    elif isinstance(value, Field):
+        value = value.default
+    if value is MISSING or value is _REQUIRED:
+        return "..."
+    return shown(value)
 
 
 def _narrowable(cls: type[Device]) -> list[str]:
@@ -1690,11 +1709,11 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
         # `fields()` still holds the inherited fields here, because @dataclass runs on the
         # class after this. So a name among them is an option that the class restates.
         if name in options:
-            shown_value = shown(vars(cls)[name]) if name in vars(cls) else "..."
             raise TypeError(
                 f"{name_of}.{name}: {name} is an option that {name_of} inherits. A part class "
                 f"fixes or narrows it on its class line, such as class {name_of}(..., "
-                f"{name}={shown_value}). Remove {name}: ... from the body."
+                f"{name}={_restated_default(vars(cls).get(name, MISSING))}). Remove "
+                f"{name}: ... from the body."
             )
     for name, value in vars(cls).items():
         if name in options and not isinstance(value, PartOption):

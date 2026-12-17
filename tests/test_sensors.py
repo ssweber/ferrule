@@ -271,8 +271,28 @@ def test_an_annotation_that_adds_a_field_of_its_own_is_an_option() -> None:
     assert namespace["Narrow"]._narrowed == {"beam": ("diffuse",)}
 
 
+def test_a_restated_part_option_shows_its_default_in_the_hint() -> None:
+    source = (
+        "from dataclasses import dataclass\n"
+        "from ferrule.device import PartOption\n"
+        "from ferrule.hardware.generic import Breaker\n"
+        "@dataclass(kw_only=True)\n"
+        "class Bad(Breaker):\n"
+        "    poles: int = {value}\n"
+    )
+    with pytest.raises(TypeError, match=r"class Bad\(\.\.\., poles=2\)\. Remove poles: \.\.\."):
+        exec(source.format(value="PartOption(2)"), {})
+    # A PartOption with no default shows `...` in its place.
+    with pytest.raises(
+        TypeError, match=r"class Bad\(\.\.\., poles=\.\.\.\)\. Remove poles: \.\.\."
+    ):
+        exec(source.format(value="PartOption()"), {})
+
+
 MIXIN = """\
+from typing import Generic, TypeVar
 from ferrule.hardware.generic import Sensor
+T = TypeVar("T")
 class Shelved:
     shelf = None
     def __init_subclass__(cls, shelf=None, **rest):
@@ -283,13 +303,23 @@ class Stocked({bases}, shelf="B4", switching="NPN"):
 """
 
 
-@pytest.mark.parametrize("bases", ["Sensor, Shelved", "Shelved, Sensor"])
+@pytest.mark.parametrize(
+    "bases", ["Sensor, Shelved", "Shelved, Sensor", "Sensor, Shelved, Generic[T]"]
+)
 def test_a_mixin_takes_its_own_class_keywords(bases: str) -> None:
     namespace: dict[str, Any] = {}
     exec(MIXIN.format(bases=bases), namespace)
     stocked = namespace["Stocked"]
     assert stocked.shelf == "B4"
     assert stocked._narrowed == {"switching": ("NPN",)}
+
+
+def test_a_generic_part_class_takes_its_options_on_the_class_line() -> None:
+    # Generic's __init_subclass__ is written in C, so it has no signature to read.
+    namespace: dict[str, Any] = {}
+    source = MIXIN.format(bases="Sensor, Shelved")
+    exec(source + 'class M6(Sensor, Generic[T], switching="NPN"): ...\n', namespace)
+    assert namespace["M6"]._narrowed == {"switching": ("NPN",)}
 
 
 @pytest.mark.parametrize("bases", ["Sensor, Shelved", "Shelved, Sensor"])
