@@ -664,7 +664,9 @@ class BuiltStrip:
     `location` is the name of the location that the strip is mounted in.
     `terminals` lists every terminal, separate or in a bank, in the order
     of the strip's list. A strip declared with no list has none. `combs`
-    lists each pair of banks that a comb joins, by their names.
+    lists each pair of banks that a comb joins, by their names. `part`,
+    `maker` and `catalog` are the part facts that the strip's class states,
+    such as a ZIPLink module's, or None (decisions #227).
     """
 
     tag: str
@@ -673,6 +675,9 @@ class BuiltStrip:
     combs: tuple[tuple[str, str], ...]
     file: str
     line: int
+    part: str | None = None
+    maker: str | None = None
+    catalog: str | None = None
 
 
 @dataclass(frozen=True)

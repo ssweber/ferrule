@@ -256,7 +256,10 @@ def built_project(model: Model) -> BuiltProject:
             premade=rec.premade,
         )
 
-    devices = [device(rec) for rec in project.devices if rec.lender is None]
+    # A device that takes its tag from a strip, such as a ZIPLink cable, is listed on its own.
+    devices = [
+        device(rec) for rec in project.devices if rec.lender is None or rec.lender.type == "Strip"
+    ]
     rails = [
         BuiltRail(
             r.name,

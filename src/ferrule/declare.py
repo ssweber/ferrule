@@ -17,10 +17,10 @@ from types import MethodType
 from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
 
 from ferrule.context import current, where
-from ferrule.device import Device, Ref, _arg_places, check_fact_texts, to_element
+from ferrule.device import Device, Ref, _arg_places, check_fact_texts, mount_on, to_element
 from ferrule.findings import RecordError, UnknownName, Where, site
 from ferrule.ids import TerminalId
-from ferrule.parts import Core, Pin, Terminal
+from ferrule.parts import Attach, Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
     DeviceRec,
@@ -611,7 +611,25 @@ class Strip(Places):
     of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then lands on
     that terminal. The terminal is still on the bank's point. A strip with
     no list has a name and a location only.
+
+    A part class of a strip names a part that you buy, such as a ZIPLink
+    module. It states `part`, `maker` and `catalog` as a device's part class
+    does, and its terminals in `items`. A declaration with no list takes
+    those. A list of its own may mark them, as a label strip does, and must
+    hold as many. A class attribute `Attach(kind=...)` is a socket face that
+    holds every terminal, numbered by place from 1. `.mount()` puts a
+    device's plug into it, as `Device.mount` does, and a wire to a pin of
+    that plug lands on the terminal under it (decisions #227).
     """
+
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
+    items: ClassVar[Sequence[Bank | Terminals | Comb]] = ()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        check_fact_texts(cls)
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
@@ -652,12 +670,23 @@ class Strip(Places):
         self._alike: dict[str, list[str]] = {}
         # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
         self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
-        parts = self._read(project, items)
+        stated = type(self).items
+        parts = self._read(project, items or stated)
+        if items and stated and _count(items) != _count(stated):
+            project.report(
+                "strip-item",
+                site(
+                    self.where,
+                    f"{type(self).__name__} has {_count(stated)} terminals, and the list "
+                    f"holds {_count(items)}",
+                ),
+                hint="mark each terminal of the part once, in order, or leave the list out",
+            )
         self._rec = DeviceRec(
             tag=tag,
             type="Strip",
             description=None,
-            part=None,
+            part=type(self).part,
             location=self.location,
             options={},
             pins={name: part.pins[0] for name, part in parts.items()},
@@ -666,7 +695,16 @@ class Strip(Places):
             links=(),
             drawn_as=None,
             where=self.where,
+            maker=type(self).maker,
+            catalog=type(self).catalog,
         )
+        # Each face holds the separate terminals in their order, numbered by place.
+        separate = self._rec.separate
+        numbers = [str(n) for n in range(1, len(separate) + 1)]
+        for name, face in _faces(type(self)).items():
+            made = Attach(*separate, kind=face.kind, plug=face.plug, numbers=numbers)
+            made.attr = name
+            self._rec.attach[name] = made
         project.strips.append(self)
 
     def _read(
@@ -844,6 +882,15 @@ class Strip(Places):
             )
         super()._wrong_name(name)
 
+    def mount(self, *devices: Any, **faces: Any) -> Self:
+        """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
+
+        Only a strip whose class declares a face takes a device (decisions
+        #227). Mount the device before a row names the strip.
+        """
+        mount_on(self, devices, faces)
+        return self
+
     def unused(self, *markings: int | str) -> Self:
         """Mark terminals that have one side empty on purpose: `TB.unused(6, "6.3")`.
 
@@ -972,6 +1019,24 @@ class Strip(Places):
 
     def __repr__(self) -> str:
         return f"Strip({self.tag!r})"
+
+
+def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
+    """Return how many terminals *items* hold. An item with a mistake in its size counts none."""
+    listed = list(items) if isinstance(items, list | tuple) else [items]
+    sizes = [item.size for item in listed if isinstance(item, Bank | Terminals)]
+    return sum(
+        len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
+        for size in sizes
+    )
+
+
+def _faces(cls: type) -> dict[str, Attach]:
+    """Return the faces that the strip class *cls* and its bases declare, by name."""
+    found: dict[str, Attach] = {}
+    for base in reversed(cls.__mro__):
+        found |= {name: value for name, value in vars(base).items() if isinstance(value, Attach)}
+    return found
 
 
 def strip_method(item: object) -> tuple[str, str] | None:

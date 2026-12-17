@@ -33,7 +33,9 @@ def bom(built: BuiltProject) -> list[Row]:
     that its class states, or empty cells (decisions #227). A strip's line
     counts the terminals that its declaration lists, and is empty in that
     column when it lists none. A bank's line is for one set of bars across
-    the whole bank, such as TB2:P. The lines come in the order of their first tag.
+    the whole bank, such as TB2:P. A strip whose class states a part, such
+    as a ZIPLink module, is one part, with its facts and a quantity of 1.
+    The lines come in the order of their first tag.
 
     A device that ships with another, because the other's part class mounts
     it, is not ordered on its own (decisions #220). Its line comes after the
@@ -44,6 +46,11 @@ def bom(built: BuiltProject) -> list[Row]:
     rows: list[tuple[str, Row]] = []
     for strip in built.strips:
         count = str(len(strip.terminals)) if strip.terminals else ""
+        if strip.part is not None:
+            # A module bought whole is one part, such as a ZIPLink module (decisions #227).
+            facts = (strip.part, "Strip", strip.maker or "", strip.catalog or "", "1")
+            rows.append((strip.tag, (*facts, strip.tag)))
+            continue
         rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
         banks = [t.bank for t in strip.terminals if t.bank is not None]
         for bank in dict.fromkeys(b for b in banks if banks.count(b) > 1):

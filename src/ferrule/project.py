@@ -336,13 +336,16 @@ class DeviceRec:
         A pin of a plug that sits in a socket under the same tag has the id
         of the socket pin, so a relay's coil pin A1 in socket 1 of R5-8 is
         R5-8:5. A plug under a tag of its own keeps its pins, such as the
-        line side of OL1 on C1, because its symbol prints them. A pin of a
-        positioned block prints with its position in front, such as PB1:23.
+        line side of OL1 on C1, because its symbol prints them. A pin in a
+        strip's socket, such as a ZIPLink cable's in its module, keeps its
+        own name too (decisions #227). A pin of a positioned block prints
+        with its position in front, such as PB1:23.
         """
         rec, seen = self, {id(self)}
         tag = (rec.shown_on or rec).tag
         while (seat := rec.seats.get(name)) is not None and id(seat[0]) not in seen:
-            if (seat[0].shown_on or seat[0]).tag != tag:
+            # A strip's terminal is a node of another kind, and the pin keeps its own name.
+            if (seat[0].shown_on or seat[0]).tag != tag or seat[0].type == "Strip":
                 break
             rec, name = seat
             seen.add(id(rec))

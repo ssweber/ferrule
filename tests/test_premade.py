@@ -233,3 +233,116 @@ def test_a_double_ended_cable_runs_from_a_machine_to_a_panel(tmp_path: Path) -> 
     lines = bom(built)
     assert ("EXT12", "Extension", "", "", "1", "LS2") in lines
     assert ("RCPT12", "Cordset", "", "", "1", "LS2") in lines
+
+
+# ── ZIPLink ────────────────────────────────────────────────────────────
+
+ZIP = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+MAIN, MACH = Location("Main"), Location("Machine")
+P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
+SPARE = ("X3", "X4", "C2", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
+with MAIN:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("ETH", "24vdc", "0V", *SPARE)
+    PLC1.unused("Y5", "Y6", "C0")
+    ZL1 = {module}.mount([ZL_C0_CBL20(), PLC1])
+with MACH:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS2, {second}): sense(PLC1.x[2])
+    PLC1.pin("C1", N)
+"""
+
+
+def zip_text(module: str = 'ZL_RTB20("ZL1")', second: str = "ZL1[13]") -> str:
+    """Return the drawing ZIP with *module* declared as ZL1 and *second* in LS2's header."""
+    return ZIP.format(module=module, second=second)
+
+
+def test_a_wire_to_a_ziplinked_input_lands_on_the_module(tmp_path: Path) -> None:
+    # X1 is position 2 of the CPU's connector, and the cable takes position 2 to terminal 12.
+    # The header may name the terminal too, as LS2's does. C1's .pin() lands on terminal 11.
+    _, built = build_all(tmp_path, zip_text())
+    assert built.findings == []
+    assert ends(built) == {
+        ("P", "LS1:13"),
+        ("LS1:14", "ZL1:12"),
+        ("P", "LS2:13"),
+        ("LS2:14", "ZL1:13"),
+        ("N", "ZL1:11"),
+        ("PE", "PLC1:GRD"),
+    }
+
+
+def test_the_module_takes_the_markings_of_its_label(tmp_path: Path) -> None:
+    labels = '["C2", "X5", "X6", "X7", "X8", "Y4", "V2", "Y5", "Y6", "C0", ' + (
+        '"C1", "X1", "X2", "X3", "X4", "N11", "V1", "Y1", "Y2", "Y3"]'
+    )
+    module = f'ZL_RTB20("ZL1", [Terminals({labels})])'
+    _, built = build_all(tmp_path, zip_text(module, "ZL1.X2"))
+    assert built.findings == []
+    assert {("LS1:14", "ZL1:X1"), ("LS2:14", "ZL1:X2"), ("N", "ZL1:C1")} <= ends(built)
+
+
+def test_a_label_list_of_the_wrong_length_is_a_finding(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text('ZL_RTB20("ZL1", [Terminals(19)])', "ZL1[13]"))
+    found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
+    assert found == [("strip-item", "ZL_RTB20 has 20 terminals, and the list holds 19")]
+
+
+def test_the_ziplink_cable_takes_the_module_tag_and_has_bom_lines(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text())
+    cable = next(d for d in built.devices if d.type == "ZL_C0_CBL20")
+    assert (cable.tag, cable.premade) == ("ZL1", True)
+    lines = bom(built)
+    assert (
+        "ZL-RTB20",
+        "Strip",
+        "AutomationDirect",
+        "ZIPLink feedthrough connector module, 20-pole",
+        "1",
+        "ZL1",
+    ) in lines
+    assert [line[0] for line in lines if line[5] == "ZL1"] == ["ZL-RTB20", "ZL-C0-CBL20"]
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+
+
+def test_an_unwired_ziplinked_pin_is_unconnected(tmp_path: Path) -> None:
+    # The module's terminal has no pin of its own, so the CPU's pin is reported, as it is
+    # without a ZIPLink.
+    text = zip_text().replace('    PLC1.pin("C1", N)\n', "")
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("unconnected-pin", "PLC1:C1 is unconnected")
+    ]
+
+
+def test_a_ziplink_to_a_module_in_another_box_is_no_mount_location(tmp_path: Path) -> None:
+    # Sam: "even zip links you might take from a click to another box, even if it's a short run."
+    old = '    ZL1 = ZL_RTB20("ZL1")'
+    text = zip_text().replace(old, f"    pass\nwith MACH:\n{old}")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert [(s.tag, s.location) for s in built.strips] == [("ZL1", "Machine")]
+
+
+def test_a_cpu_whose_connector_holds_no_cable_is_fine(tmp_path: Path) -> None:
+    # cordset-missing is for a sensor's connector only. The CPU's screws take the wires.
+    text = zip_text().replace('    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n', "")
+    text = text.replace("with wire(LS2, ZL1[13])", "with wire(LS2)")
+    assert "ZL1" not in text
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert {("LS1:14", "PLC1:X1"), ("N", "PLC1:C1")} <= ends(built)
+
+
+def test_a_device_mounted_on_a_strip_without_a_face_misfits(tmp_path: Path) -> None:
+    text = zip_text('Strip("ZL1", [Terminals(20)])')
+    _, built = build_all(tmp_path, text)
+    assert "mount-misfit" in {f.code for f in built.findings}

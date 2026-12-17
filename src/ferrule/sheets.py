@@ -493,6 +493,9 @@ class Drawing:
             combs=tuple(strip._combs),
             file=strip.where.file,
             line=strip.where.line,
+            part=rec.part,
+            maker=rec.maker,
+            catalog=rec.catalog,
         )
 
 

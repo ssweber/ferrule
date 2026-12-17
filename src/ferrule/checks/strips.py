@@ -19,7 +19,8 @@ def strip_tag(model: Model) -> list[Finding]:
 
     A cable whose cores are named counts as such a strip. The wire list would
     show two ends with one name. Two strips in one location, and two cables,
-    have a `duplicate-tag` finding from the recorder.
+    have a `duplicate-tag` finding from the recorder. A device that takes
+    its tag from the strip, such as a ZIPLink cable, shares it on purpose.
     """
     found = []
     strips = [strip._rec for strip in model.project.strips if strip._rec.parts]
@@ -29,7 +30,7 @@ def strip_tag(model: Model) -> list[Finding]:
     for i, rec in enumerate(recs):
         others = [s for s in recs[:i] if s.location is not rec.location]
         for other in [*model.project.devices, *others]:
-            if other.tag == rec.tag:
+            if other.tag == rec.tag and other.lender is not rec:
                 token = f'"{rec.tag}"'
                 kind, spots = ("cable", "cores") if rec in named else ("strip", "terminals")
                 found.append(

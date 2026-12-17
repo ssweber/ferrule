@@ -44,6 +44,8 @@ from ferrule import (
     Port,
     Reference,
     Return,
+    Strip,
+    Terminals,
     Through,
     finding,
     site,
@@ -54,6 +56,7 @@ from ferrule.hardware.generic import (
     EStop,
     PlcModule,
     PowerSupply,
+    PremadeCable,
     Pushbutton,
     RelayModule,
     RelaySocket,
@@ -80,7 +83,19 @@ __all__ = [
     "PSR_24_120_3",
     "RB105_DE",
     "RS4N_DE",
+    "ZL_C0_CBL20",
+    "ZL_C0_CBL20_1",
+    "ZL_C0_CBL20_2",
+    "ZL_RTB20",
 ]
+
+# The I/O pins of the C0-10DD2E-D on its 20-position connector, and the position of each.
+# Position 11 is empty.
+_CPU_IO = (
+    "C1", "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8",
+    "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
+)  # fmt: skip
+_CPU_POSITIONS = tuple(str(n) for n in (*range(1, 11), *range(12, 21)))
 
 
 # The catalog text is quoted from the heading of the spec sheet, page tCLP-97:
@@ -146,6 +161,10 @@ class C0_10DD2E_D(PlcModule):
         parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power", draw=Amps(0.12))
         parts["grd"] = Earth("GRD")
         parts["ethernet"] = Port("ETH", confirmed=False)
+        # The 20-position I/O connector takes a ZIPLink cable (ZL_C0_CBL20). Its positions
+        # are from the cable's label sheet, page 1: C1 X1-X4 C2 X5-X8, an empty 11, then
+        # V1 Y1-Y4 V2 Y5 Y6 C0. The face is a plug, so a wire to X1 lands on the module.
+        parts["io"] = Attach(*_CPU_IO, kind="click-20", plug=True, numbers=_CPU_POSITIONS)
         return parts
 
 
@@ -593,3 +612,79 @@ class GCX3226_120(EStop, contacts="NC", lamp=True):
         "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
         "actuator, 120 VDC/VAC, one N.C. contact block"
     )
+
+
+# The catalog text is composed from the cells of the ZL-RTB20 column of the "Specifications"
+# table on page 1 of the module's spec sheet, read on 2026-12-17:
+# https://cdn.automationdirect.com/static/manuals/ziplinks/specsheets/ZL-RTB20_ZL-RTB40.pdf
+class ZL_RTB20(Strip):
+    """A ZIPLink 20-pole feedthrough module (ZL1), the end of a ZIPLink cable in the panel.
+
+    It is a strip of 20 terminals. Its face `cable` takes the module end of
+    a ZIPLink cable, such as `ZL_C0_CBL20`. Terminals 1-10 are the top row
+    and 11-20 the bottom row, as the "ZL-RTB20 Pinouts" table on the same
+    page numbers them. A declaration may mark them as the cable's label
+    does: `ZL_RTB20("ZL1", [Terminals(["C2", "X5", ...])])`.
+    """
+
+    part = "ZL-RTB20"
+    maker = "AutomationDirect"
+    catalog = "ZIPLink feedthrough connector module, 20-pole"
+    items = (Terminals(20),)
+    cable = Attach(kind="ziplink-20")
+
+
+# Which terminal of a ZL-RTB20 each position of the CLICK connector reaches through the
+# cable. The cable's drawing gives the module connector pin of each position, page 1:
+# https://cdn.automationdirect.com/static/manuals/ziplinks/cabledrawings/ZL-C0-CBL20.pdf
+# The module's "ZL-RTB20 Pinouts" table, page 1 of its spec sheet, gives the terminal of each
+# connector pin. Two conductors carry each of positions 1, 6, 11 and 16, and they reach one
+# terminal. The cable's label sheet, page 1, prints the same terminals, such as C1 on 11:
+# https://cdn.automationdirect.com/static/manuals/ziplinks/labelsheets/ZL-C0-CBL20.pdf
+_CBL20_TERMINALS = (11, 12, 13, 14, 15, 1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 6, 7, 8, 9, 10)
+
+
+# The catalog text is quoted from the cable's row on page tZIP-53 of the ZIPLink cables
+# section, with the length in metres only. Read on 2026-12-17:
+# https://cdn.automationdirect.com/static/specs/fzipcables.pdf
+# The CLICK selector on page tCLP-167 pairs the C0-10DD2E-D with this cable and the ZL-RTB20:
+# https://cdn.automationdirect.com/static/specs/clickziplinks.pdf
+class ZL_C0_CBL20(PremadeCable):
+    """A ZIPLink cable from a CLICK 20-position I/O connector to a ZIPLink module, 0.5 m.
+
+    Mount it between the CPU and the module. It takes the module's tag:
+    `ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])`. Its face `card` takes
+    the CPU's connector, and its face `module` goes into the module. So a
+    wire that a row runs to `PLC1.x[1]` lands on the module's terminal 12
+    (decisions #227). Its pins are the 20 positions of its CLICK end, P1-1
+    to P1-20.
+    """
+
+    part = "ZL-C0-CBL20"
+    maker = "AutomationDirect"
+    catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 0.5 m"
+
+    def define(self) -> dict[str, Decl]:
+        names = tuple(f"P1-{n}" for n in range(1, 21))
+        parts: dict[str, Decl] = {f"p{n}": Pin(name) for n, name in enumerate(names, 1)}
+        parts.update(super().define())
+        numbers = tuple(str(n) for n in range(1, 21))
+        parts["card"] = Attach(*names, kind="click-20", numbers=numbers)
+        terminals = tuple(str(n) for n in _CBL20_TERMINALS)
+        parts["module"] = Attach(*names, kind="ziplink-20", plug=True, numbers=terminals)
+        return parts
+
+
+# The same row on page tZIP-53 gives the lengths: no suffix is 0.5 m, -1 is 1.0 m, -2 is 2.0 m.
+class ZL_C0_CBL20_1(ZL_C0_CBL20):
+    """A ZL_C0_CBL20 that is 1.0 m long."""
+
+    part = "ZL-C0-CBL20-1"
+    catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 1.0 m"
+
+
+class ZL_C0_CBL20_2(ZL_C0_CBL20):
+    """A ZL_C0_CBL20 that is 2.0 m long."""
+
+    part = "ZL-C0-CBL20-2"
+    catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 2.0 m"
