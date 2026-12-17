@@ -126,9 +126,7 @@ def _mismatch(
         return finding("signal-mismatch", site(where, label, token), other, hint=hint)
     label = f"{tag} is set to {puts}, which runs outside the {reads} that {channel} reads"
     hint = f"set {tag} to a range within {reads}, or wire {tag} to an input that reads {puts}"
-    return finding(
-        "signal-mismatch", site(where, label, token), other, hint=hint, level="warning"
-    )
+    return finding("signal-mismatch", site(where, label, token), other, hint=hint, level="warning")
 
 
 def _written(rec: DeviceRec, part: str) -> Value | None:

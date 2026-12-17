@@ -61,8 +61,8 @@ from ferrule.checks.polarity import polarity
 from ferrule.checks.protection import protection_current, wire_gauge
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
-from ferrule.checks.signals import signal_mismatch
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
+from ferrule.checks.signals import signal_mismatch
 from ferrule.checks.strips import (
     screw_not_fed,
     spare_wired,

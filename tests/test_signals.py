@@ -320,20 +320,25 @@ def test_a_part_that_fixes_its_signal_puts_it_out(tmp_path: Path) -> None:
 def test_a_signal_that_the_class_leaves_open_is_a_setting(
     tmp_path: Path, declaration: str, settings: dict[str, str]
 ) -> None:
-    built = build(tmp_path, drawing(f'PT1 = {declaration}.unused()', ""))
+    built = build(tmp_path, drawing(f"PT1 = {declaration}.unused()", ""))
     assert next(d for d in built.devices if d.tag == "PT1").settings == settings
 
 
 @pytest.mark.parametrize(
     ("line", "message"),
     [
-        ('signal=("4..20ma", "0..10v")', r"Bad\(signal=\.\.\.\): signal='0\.\.10v' is not a signal"),
+        (
+            'signal=("4..20ma", "0..10v")',
+            r"Bad\(signal=\.\.\.\): signal='0\.\.10v' is not a signal",
+        ),
         ("signal=None", r"Bad\(signal=\.\.\.\): signal=None is not a signal"),
         ('signal=["4..20ma"]', r"Bad\(signal=\.\.\.\) is a list"),
     ],
 )
 def test_a_class_signal_that_does_not_read_is_a_type_error(line: str, message: str) -> None:
-    source = f"from ferrule.hardware.generic import Transmitter\nclass Bad(Transmitter, {line}): ...\n"
+    source = (
+        f"from ferrule.hardware.generic import Transmitter\nclass Bad(Transmitter, {line}): ...\n"
+    )
     with pytest.raises(TypeError, match=message):
         exec(source, {})
 

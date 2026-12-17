@@ -167,9 +167,7 @@ class C0_04AD_1(PlcModule):
             # draw of 20 mA through the CPU's bus, and 65 mA from the external 24 VDC. Page
             # tCLP-158 gives the same two numbers.
             "logic": Bus("cpu", "logic", draw=Amps(0.02)),
-            "field": Load(
-                "24V", Return("0V-6", label="0V"), symbol="plc_power", draw=Amps(0.065)
-            ),
+            "field": Load("24V", Return("0V-6", label="0V"), symbol="plc_power", draw=Amps(0.065)),
             **{name: Pin(name, label="0V") for name in zero[:5]},
             # The wiring diagram says that all 0V terminals are connected internally.
             "zero": Joins(*zero),
