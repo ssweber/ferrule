@@ -81,12 +81,17 @@ class Ends:
         self._mounted = {r.name: r.location for r in built.rails if r.location is not None}
         # The pins of the pre-made cables, such as the leads of a cordset, as the wire list
         # prints them (decisions #227).
-        self.leads: set[PinId] = {
+        self.leads: set[NodeId] = {
             PinId(d.tag, d.seated.get(name, name))
             for d in _every(built.devices)
             if d.premade
             for name in d.points
         }
+        # The ends that mounting joins to each end with no wire, such as ZL1:P1-2 to ZL1:12.
+        self.ties: dict[NodeId, list[NodeId]] = {}
+        for a, b in built.ties:
+            self.ties.setdefault(a, []).append(b)
+            self.ties.setdefault(b, []).append(a)
 
     def end(self, node: NodeId) -> End:
         """Return what the end *node* is."""
@@ -107,6 +112,53 @@ class Ends:
     def wires_at(self, node: NodeId) -> list[BuiltWire]:
         """Return each wire with an end *node*, in the order of `built.wires`."""
         return self._at.get(node, [])
+
+    def tied(self, node: NodeId) -> list[NodeId]:
+        """Return the ends that a pre-made cable joins to *node*, in the order that they are met.
+
+        The walk crosses each mount tie from *node*, and passes on through
+        the pins of a pre-made cable. So PLC1:X1 is tied to ZL1:12 through
+        the ZIPLink cable's pin ZL1:P1-2. The list leaves out *node* and the
+        cable's pins. A tie with no pre-made cable on the way, such as an
+        overload's pin on its contactor's, is not followed.
+        """
+        found: list[NodeId] = []
+        for _, far in self.spans(node):
+            if far not in found:
+                found.append(far)
+        return found
+
+    def spans(self, node: NodeId) -> list[tuple[tuple[NodeId, ...], NodeId]]:
+        """Return each run of mount ties from *node* through pre-made cable pins to another end.
+
+        Each run is the cable pins on the way, from *node* on, and the end
+        that it reaches, which is not such a pin. A run with no cable pin
+        on the way is left out (decisions #227).
+        """
+        found: list[tuple[tuple[NodeId, ...], NodeId]] = []
+        seen = {node}
+        todo: list[tuple[NodeId, tuple[NodeId, ...]]] = [
+            (n, ()) for n in reversed(self.ties.get(node, []))
+        ]
+        while todo:
+            here, via = todo.pop()
+            if here in seen:
+                continue
+            seen.add(here)
+            if here not in self.leads:
+                if via:
+                    found.append((via, here))
+                continue
+            todo += [(n, (*via, here)) for n in reversed(self.ties.get(here, []))]
+        return found
+
+    def at(self, node: NodeId) -> list[tuple[NodeId, BuiltWire]]:
+        """Return each wire at *node*, or at an end that a pre-made cable ties to it, with that end.
+
+        A wire to the ZIPLink module's terminal ZL1:12 is at PLC1:X1 too,
+        so the I/O list finds the device that the channel reads.
+        """
+        return [(end, w) for end in [node, *self.tied(node)] for w in self.wires_at(end)]
 
     def location(self, node: NodeId) -> str | None:
         """Return the name of the location of the end *node*, or None when it has none.
@@ -142,18 +194,21 @@ class Ends:
         """Return the Source pins that the name *name* stands for, sorted by name."""
         return self._sources.get(name, [])
 
-    def beyond(self, node: NodeId, wire: BuiltWire) -> list[PinId]:
+    def beyond(self, node: NodeId, wire: BuiltWire | None) -> list[PinId]:
         """Return the device pins that the end *node* of *wire* reaches, sorted by name.
 
         A pin reaches itself. A terminal or a core passes a wire on. So it
         reaches the pins that the other wires on it reach, through any
-        further terminals and cores. A name reaches the Source pins that it
+        further terminals and cores. A terminal passes a wire on through a
+        pre-made cable that is mounted on it too, such as a ZIPLink cable
+        to PLC1:X1 (`tied()`). A name reaches the Source pins that it
         stands for, such as PWS1:+ for 24vdc, and a rail with none reaches
-        no pin.
+        no pin. With no *wire*, the walk starts at *node* and may leave it
+        on any wire.
         """
         found: set[PinId] = set()
         seen: set[NodeId] = set()
-        todo = [(node, wire.id)]
+        todo = [(node, None if wire is None else wire.id)]
         while todo:
             here, came = todo.pop()
             if here in seen:
@@ -166,6 +221,7 @@ class Ends:
                     todo += [
                         (other_end(w, here), w.id) for w in self.wires_at(here) if w.id != came
                     ]
+                    todo += [(far, None) for far in self.tied(here)]
                 case RailId() | SupplyId():
                     found.update(self.sources(here))
                 case _:

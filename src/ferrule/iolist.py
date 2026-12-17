@@ -155,7 +155,9 @@ def io_list(built: BuiltProject) -> list[Row]:
     A row holds the module's tag, the channel's name, its address, its
     name, its terminals, the wire number on each terminal, the devices
     that the wires reach through terminals and cores (`Ends.beyond()`) and
-    their descriptions. Several terminals, wires or devices have ", "
+    their descriptions. A wire on the terminal that a ZIPLink cable ties
+    to a channel's pin counts as a wire on the pin (`Ends.at()`). Several
+    terminals, wires or devices have ", "
     between them. A channel whose terminals are all spares has "spare" for
     its device.
 
@@ -179,8 +181,9 @@ def io_list(built: BuiltProject) -> list[Row]:
             {
                 far
                 for pin in channel.ids
-                for wire in ends.wires_at(pin)
-                for far in _reached(ends, pin, wire)
+                for end, wire in ends.at(pin)
+                for far in _reached(ends, end, wire)
+                if far not in channel.ids
             },
             key=end_order,
         )
@@ -207,9 +210,9 @@ def io_list(built: BuiltProject) -> list[Row]:
     return rows
 
 
-def _reached(ends: Ends, pin: PinId, wire: BuiltWire) -> list[PinId]:
-    """Return the device pins that *wire* reaches from *pin*, leaving out *pin* itself."""
-    return [p for p in ends.beyond(other_end(wire, pin), wire) if p != pin]
+def _reached(ends: Ends, end: NodeId, wire: BuiltWire) -> list[PinId]:
+    """Return the device pins that *wire* reaches from *end*, leaving out *end* itself."""
+    return [p for p in ends.beyond(other_end(wire, end), wire) if p != end]
 
 
 def io_list_csv(built: BuiltProject) -> str:

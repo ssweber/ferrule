@@ -347,6 +347,11 @@ def built_project(model: Model) -> BuiltProject:
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         strips=drawing.strips(),
+        ties=[
+            (a, b)
+            for c in model.connections
+            if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
+        ],
     )
     return replace(built, wires=[*built.wires, *_bars(built)])
 

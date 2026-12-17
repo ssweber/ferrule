@@ -314,7 +314,9 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
 
     A channel takes the nickname of the address that its type states with
     `address=`. *declared* maps each device's tag to the line that declares
-    it. The findings are those of the file, and these warnings:
+    it. A wire reaches a channel when it ends on the channel's pin, or on
+    the terminal that a ZIPLink cable ties to the pin (`Ends.at()`). The
+    findings are those of the file, and these warnings:
 
     - `address-twice`: two channels or more state one address. The build
       joins that address to none of them, and checks none of them.
@@ -345,7 +347,7 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
         [channel] = those
         row = read.rows.get(address)
         on = sorted(
-            (w for pin in channel.ids for w in ends.wires_at(pin)), key=lambda w: (w.file, w.line)
+            (w for pin in channel.ids for _, w in ends.at(pin)), key=lambda w: (w.file, w.line)
         )
         if row is not None:
             joined.names[channel.text] = row.name

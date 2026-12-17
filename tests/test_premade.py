@@ -18,6 +18,8 @@ import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.fieldlist import field_list
+from ferrule.iolist import io_list
+from ferrule.terminallist import terminal_list
 
 # A card whose input X1 plugs into a feed-through, directly or through a cable with two
 # plugs. In ferrule, the plug is the side that hands its wire to its mate.
@@ -375,3 +377,49 @@ def test_a_list_with_a_bank_keeps_each_terminal_at_its_place(
     assert found == [BANKED.format(places, bank) for places, bank in banks]
     if landed:
         assert {("LS1:14", "ZL1:12"), ("N", "ZL1:11")} <= ends(built)
+
+
+# ── Outputs that walk the ends cross the ZIPLink cable ─────────────────
+
+
+def test_the_io_list_reaches_the_device_on_a_ziplinked_terminal(tmp_path: Path) -> None:
+    text = zip_text().replace('LS1 = LimitSwitch("LS1")', 'LS1 = LimitSwitch("LS1", "Door closed")')
+    _, built = build_all(tmp_path, text)
+    rows = {r[1]: r for r in io_list(built)}
+    assert rows["x[1]"][3:] == ("Door closed", "X1", "1", "LS1", "Door closed")
+    assert rows["x[2]"][6] == "LS2"
+
+
+def test_the_field_list_reaches_the_cpu_through_the_ziplink(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text())
+    rows = {(r[0], r[1], r[4], r[5], r[6]) for r in field_list(built)}
+    assert ("Machine", "LS1:14", "ZL1:12", "Main", "PLC1") in rows
+    assert ("Main", "ZL1:12", "LS1:14", "Machine", "LS1") in rows
+
+
+def test_a_ziplink_to_a_module_in_another_box_is_in_the_field_list(tmp_path: Path) -> None:
+    # Sam: "even zip links you might take from a click to another box, even if it's a short run."
+    old = '    ZL1 = ZL_RTB20("ZL1")'
+    text = zip_text().replace(old, f"    pass\nwith MACH:\n{old}")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = [r for r in field_list(built) if "ZL1:P1" in r[3]]
+    assert rows == [
+        ("Machine", "ZL1:11", "N", "ZL1:P1-1", "PLC1:C1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:12", "1", "ZL1:P1-2", "PLC1:X1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:13", "2", "ZL1:P1-3", "PLC1:X2", "Main", "PLC1", ""),
+        ("Main", "PLC1:C1", "N", "ZL1:P1-1", "ZL1:11", "Machine", "", ""),
+        ("Main", "PLC1:X1", "1", "ZL1:P1-2", "ZL1:12", "Machine", "LS1", ""),
+        ("Main", "PLC1:X2", "2", "ZL1:P1-3", "ZL1:13", "Machine", "LS2", ""),
+    ]
+
+
+def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path) -> None:
+    # A spare on either side of the cable is one spare. ZL1:14 is under X3.
+    text = zip_text().replace('SPARE = ("X3", ', "SPARE = (")
+    text = text.replace(".mount([ZL_C0_CBL20(), PLC1])", ".mount([ZL_C0_CBL20(), PLC1]).unused(14)")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = {r[1]: r for r in io_list(built)}
+    assert rows["x[3]"][6] == "spare"
+    assert ("ZL1", "Main", "14", "", "spare", "") in terminal_list(built)

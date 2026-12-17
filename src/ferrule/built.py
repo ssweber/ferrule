@@ -1069,6 +1069,12 @@ class BuiltProject:
     `nicknames` maps each I/O channel that the nickname file names, written
     as a row names it, such as "PLC1.x[1]", to its nickname
     (`ferrule.nicknames`). It is empty when the build read no nickname file.
+
+    `ties` lists the pairs of ends that mounting joins with no wire: a
+    socket's pin or terminal, then the pin of the plug in it. A pair whose
+    two ends have one id, such as a relay's pin in its socket under one
+    tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
+    ZL1:P1-2 and PLC1:X1 (decisions #227).
     """
 
     project: str
@@ -1092,6 +1098,7 @@ class BuiltProject:
     cables: list[BuiltCable] = field(default_factory=list)
     strips: list[BuiltStrip] = field(default_factory=list)
     nicknames: dict[str, str] = field(default_factory=dict)
+    ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property

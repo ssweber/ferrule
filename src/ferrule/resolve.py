@@ -1508,6 +1508,14 @@ class _Resolver:
             for n in self.nodes
             if n.index in unused or n.index in open_sides or self._spare_pin(n.index)
         }
+        # A separate terminal that `.unused()` marks is a spare for the pins mounted on it, such
+        # as the CPU pin that a ZIPLink cable ties to a module's terminal (decisions #227).
+        declared |= {
+            col.pin(strip._rec, part)
+            for strip in self.project.strips
+            for part, terminal in strip._spares
+            if terminal is None and (id(strip._rec), part) in col.pins
+        }
         touched = {n for c in standing for n in (c.a, c.b)} | col.ports
         open_pins = {
             n.index
