@@ -641,6 +641,19 @@ def test_a_family_in_the_list_of_parts_is_written_as_a_row_writes_it(tmp_path: P
     assert caught.value.finding.hint == 'use one of its parts: o["1, 1"], o["2, 1"]'
 
 
+def test_a_family_in_the_parts_of_an_unknown_pin_is_written_as_pin_reads_it(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, CARD + 'D1.unused("zz")\n')
+    # Each name is quoted, because its index holds a comma (#222).
+    assert (
+        caught.value.finding.hint == 'use a pin (1a, 1b, 2a, 2b) or a part ("o[1, 1]", "o[2, 1]")'
+    )
+    _, project = record_text(tmp_path, CARD + 'D1.unused("o[1, 1]", "o[2, 1]")\n')
+    assert [decl.pins for decl in project.unused_decls] == [("1a", "1b", "2a", "2b")]
+
+
 @pytest.mark.parametrize(
     ("row", "hint"),
     [

@@ -128,6 +128,8 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
 }
 _BASE_FIELDS = ("tag", "description", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
+# A range of indexed parts, such as "ch[1..4]" (decisions #222).
+_PART_RANGE = re.compile(r"^(\w+)\[(\d+)\.\.(\d+)\]$")
 
 
 class OptionError(RecordError, TypeError):
@@ -866,7 +868,7 @@ class Device:
             "unknown-part",
             where(),
             f"{type(self).__name__} has no part {name!r}",
-            f"use one of its parts: {_part_list(self)}",
+            f"use one of its parts: {_part_list(self, as_key=False)}",
             token=name,
         )
 
@@ -932,8 +934,9 @@ class Device:
         """Connect pins that no row reaches: `.pin(Return, DC_0V)` or `.pin({Earth: PE, ...})`.
 
         *what* is a pin function, a pin label, a range such as `"1..4"`, a part
-        name, or a tuple of these. `jumpered=True` says the pins are linked by
-        the jumpers supplied with the device.
+        name, a range of parts such as `"ch[1..4]"`, or a tuple of these.
+        `jumpered=True` says the pins are linked by the jumpers supplied with
+        the device.
         """
         project = current()
         at = where()
@@ -1053,7 +1056,7 @@ class Device:
         return self
 
     def unused(self, *what: Any) -> Self:
-        """Declare pins left unconnected on purpose: labels, part names, or nothing for all.
+        """Declare pins left unconnected on purpose: labels, part names, ranges, or nothing for all.
 
         An earth pin can't be left unused. With no arguments, earth pins stay
         to be connected.
@@ -1156,6 +1159,9 @@ class Device:
         named = pins_named(self._parts, self._pins, key)
         if named:
             return named
+        parts = self._part_range(key, at)
+        if parts is not None:
+            return [name for part in parts for name in pins_named(self._parts, self._pins, part)]
         m = _RANGE.match(key)
         members = (
             [f"{m[1]}{i}" for i in range(int(m[2]), int(m[4]) + 1)]
@@ -1168,10 +1174,35 @@ class Device:
         raise self._unknown(
             at,
             f"{type(self).__name__} has no pin or part {key!r}",
-            f"use a pin ({self._pin_list()}) or a part ({_part_list(self)})",
+            f"use a pin ({self._pin_list()}) or a part ({_part_list(self, as_key=True)})",
             f'"{key}"',
             [key],
         )
+
+    def _part_range(self, key: str, at: Where) -> list[str] | None:
+        """Return the parts that a range of parts such as "ch[1..4]" names, lowest first.
+
+        Return None when *key* is not a range of a family of the device's
+        parts. Raise `unknown-pin` when a part in the range is not one of the
+        device's parts, or when the range counts down.
+        """
+        m = _PART_RANGE.match(key)
+        if m is None or not family_members(self, m[1]):
+            return None
+        family, low, high = m[1], int(m[2]), int(m[3])
+        parts = f"use a part ({_part_list(self, as_key=True)})"
+        members = [f"{family}[{i}]" for i in range(min(low, high), max(low, high) + 1)]
+        missing = [part for part in members if part not in self._parts]
+        if low > high:
+            problem, hint = f'"{key}" counts down', parts
+            # Suggest the range the other way round only when the device has all its parts.
+            if not missing:
+                hint = f'write the low end first, "{family}[{high}..{low}]", or {parts}'
+        elif missing:
+            problem, hint = f"{type(self).__name__} has no part {missing[0]}", parts
+        else:
+            return members
+        raise self._unknown(at, problem, hint, f'"{key}"', [key])
 
     def _pin_list(self) -> str:
         """Return the labels of the device's pins as a hint lists them, each once.
@@ -1262,26 +1293,63 @@ class Device:
         )
 
 
-def _part_list(device: Device) -> str:
+def _part_list(device: Device, as_key: bool) -> str:
+    """Return the parts of *device* as a hint lists them, separated by commas.
+
+    With *as_key*, write each family as `.pin()` and `.unused()` read it:
+    `coil[1..4]` when its indexes count up by one. Otherwise write each
+    family as a row writes it after the device's name, such as `coil[1],
+    coil[2]` or `coil[1] to coil[4]` (`_run_or_list()`).
+    """
     names: dict[str, None] = {}
     for key in device._parts:
         family = key.split("[")[0]
-        names[_family_range(device, family, bare=True) if "[" in key else family] = None
+        if "[" not in key:
+            names[family] = None
+        elif as_key:
+            names[_key_range(device, family)] = None
+        else:
+            names[_run_or_list(*_written_members(device, family), ", ".join)] = None
     return ", ".join(names) or "none"
 
 
-def _family_range(device: Device, family: str, bare: bool = False) -> str:
+def _key_range(device: Device, family: str) -> str:
+    """Return one key of `.pin()`, such as `coil[1..4]`, that names every part of *family*.
+
+    If no one key names them, return each part's name, separated by commas.
+    A name whose index is not a number is in quotes, as in `"o[1, 1]"`,
+    because the index can hold a comma.
+    """
+    keys = family_members(device, family)
+    first = keys[0][len(family) + 1 : -1]
+    if len(keys) > 1 and first.isdecimal():
+        low, high = int(first), int(first) + len(keys) - 1
+        if keys == [f"{family}[{n}]" for n in range(low, high + 1)]:
+            return f"{family}[{low}..{high}]"
+    return ", ".join(key if key[len(family) + 1 : -1].isdecimal() else f'"{key}"' for key in keys)
+
+
+def _family_range(device: Device, family: str) -> str:
     """Return the parts of *family* without the device's name: `coil[1] to coil[4]`.
 
-    With *bare*, return `coil[1..4]` when the indexes count up by one, and
-    otherwise the parts separated by commas. Without *bare*, a family that
-    does not count up by one lists each part, joined with "or".
+    `_run_or_list()` decides when to write the first and the last part only.
+    Otherwise the parts are joined with "or".
     """
-    written, counted_up = _written_members(device, family)
-    if not counted_up:
-        return ", ".join(written) if bare else _or(written)
-    first, last = (part[len(family) + 1 : -1] for part in (written[0], written[-1]))
-    return f"{family}[{first}..{last}]" if bare else f"{family}[{first}] to {family}[{last}]"
+    return _run_or_list(*_written_members(device, family), _or)
+
+
+def _run_or_list(
+    written: Sequence[str], counted_up: bool, join: Callable[[Sequence[str]], str]
+) -> str:
+    """Return *written* as `coil[1] to coil[4]`, or joined with *join*.
+
+    Three or more parts whose indexes count up by one show only the first
+    and the last. Two parts are listed. `family_text()` and the hints of
+    `unknown-part` share this rule.
+    """
+    if counted_up and len(written) >= 3:
+        return f"{written[0]} to {written[-1]}"
+    return join(written)
 
 
 def _key_text(key: Any) -> str:
@@ -1302,7 +1370,8 @@ def _report_bad_key(project: RecordedProject, key: Any, at: Where) -> None:
         "pin-what",
         site(at, "can't name a pin", _written(key)),
         hint="name pins with a pin function (Return, Supply, Earth, Shield), a label such "
-        'as "A2", a range such as "1..4", a part name such as "ch[2]", or a tuple of these',
+        'as "A2", a range such as "1..4", a part name such as "ch[2]", a range of parts such '
+        'as "ch[1..4]", or a tuple of these',
     )
 
 
@@ -3334,16 +3403,14 @@ def _member(family: str, key: str) -> str:
 
 
 def family_text(device: Device, family: str) -> str:
-    """Return the parts of *family* as a hint names them: `M1.aux[1], M1.aux[2] or M1.aux[3]`.
+    """Return the parts of *family* as a hint names them: `M1.aux[1] or M1.aux[2]`.
 
-    More than four parts whose numbers count up by one show only the first
-    and the last: `R5.coil[1] to R5.coil[8]`.
+    Three or more parts whose numbers count up by one show only the first
+    and the last: `R5.coil[1] to R5.coil[4]` (`_run_or_list()`).
     """
     written, counted_up = _written_members(device, family)
     members = [f"{py_name(device._rec.tag)}.{part}" for part in written]
-    if len(members) > 4 and counted_up:
-        return f"{members[0]} to {members[-1]}"
-    return _or(members)
+    return _run_or_list(members, counted_up, _or)
 
 
 def family_hint(device: Device, family: str) -> str:
@@ -3351,13 +3418,22 @@ def family_hint(device: Device, family: str) -> str:
 
     A device that is mounted as a block lends its parts to the device at the
     bottom of its stack, so the hint names them there: `PB1.block[1] or
-    PB1.block[2]`. Otherwise it is `family_text()`.
+    PB1.block[2]`. Otherwise it is `family_text()`. Both follow the rule
+    of `_run_or_list()`.
     """
     rec = device._rec
     if rec.named_on is None:
         return family_text(device, family)
     owners = [rec.names.get(key, (rec, key)) for key in family_members(device, family)]
-    return _or([owner.part_text(key) for owner, key in owners])
+    texts = [owner.part_text(key) for owner, key in owners]
+    found = [re.fullmatch(r"(.+)\[(\d+)\]", text) for text in texts]
+    numbers = [int(m[2]) for m in found if m]
+    counted_up = (
+        len(numbers) == len(texts)
+        and len({m[1] for m in found if m}) == 1
+        and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    )
+    return _run_or_list(texts, counted_up, _or)
 
 
 def _one_ac(volts: Voltage) -> bool:
