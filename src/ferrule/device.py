@@ -316,6 +316,7 @@ class RefList:
                 f"name one of its parts: {family_text(self.device, self.name)}",
             )
         key = f"{self.name}[{index}]"
+        current().read(self.device._rec, key)
         if key not in self.device._parts:
             raise UnknownName(
                 "unknown-part",
@@ -840,6 +841,7 @@ class Device:
 
     def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
+        current().read(rec, name)
         if name in self._parts:
             return Ref(self, name)
         if any(key.startswith(name + "[") for key in self._parts):
@@ -1094,7 +1096,6 @@ class Device:
 
         Return None when *key* is not something that can name a pin.
         """
-        current()._named.add(id(self._rec))
         if isinstance(key, PinFunction):
             found = [(n, True) for n, p in self._pins.items() if p.function == key.name]
             if not found:
@@ -1124,6 +1125,7 @@ class Device:
         return [(n, False) for n in self._names(key, at)]
 
     def _names(self, key: str, at: Where) -> list[str]:
+        current().read(self._rec, key)
         named = pins_named(self._parts, self._pins, key)
         if named:
             return named
@@ -2747,6 +2749,11 @@ def to_element(
             labels_at=ref.where if ref.labels else None,
         )
     part = ref.part if ref.part is not None else default_part(rec, verb)
+    project = current()
+    if ref.part is None:
+        project._bare.setdefault(id(rec), set()).add(verb)
+    if part is not None:
+        project.read(rec, part)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
     via = None
     if (owner, key) != (rec, part):
@@ -2789,13 +2796,15 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
     first, so the device at the bottom names the parts last. The
     `label-clash` findings of this naming replace those of the last one.
 
-    A row or a declaration that named a part of a device has read the
-    device's names. A call at *at* that then takes away one of those names,
-    or points it at another part, is a `mount-late` error. A call that only
-    adds names is not.
+    The project records each name of a part that a row, a `.pin()` or a
+    `.unused()` read, and each verb of a row that named a device bare. A
+    call at *at* that takes away one of those names, points it at another
+    part, or changes the part that a bare name means for one of those verbs,
+    is a `mount-late` error. A call that changes no name that was read is
+    not.
     """
     devices = list(project._mounted.values())
-    before = {id(d._rec): _naming(d) for d in devices if id(d._rec) in project._named}
+    before = {id(d._rec): _naming(d, project) for d in devices}
     for device in devices:
         rec = device._rec
         rec.faces, rec.hosts, rec.fitted = {}, [], []
@@ -2830,23 +2839,50 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
             block.named_on, block.named_as, block.shown_on = None, {}, None
     for device in devices:
         rec = device._rec
-        after = _naming(device)
-        if id(rec) in before and any(
-            after.get(name) != owner for name, owner in before[id(rec)].items()
-        ):
+        after = _naming(device, project)
+        # A name that meant nothing before has its own finding where it was read.
+        changed = _and_list(
+            sorted(
+                name
+                for name, meant in before[id(rec)].items()
+                if meant is not None and after[name] != meant
+            )
+        )
+        if changed:
             project.report(
                 "mount-late",
-                site(at, f"renames parts of {rec.tag} after a row or a declaration named them"),
-                hint=f"mount on {rec.tag} before the rows and declarations that name its parts, "
-                "such as on the line that declares it",
+                site(at, f"changes what {changed} means after a row or a declaration read it"),
+                hint=f"move this .mount() call above the rows, .pin() and .unused() calls "
+                f"that read {changed}",
             )
 
 
-def _naming(device: Device) -> dict[str, tuple[int, str]]:
-    """Return the device and the part that each name of a part on *device* names."""
+def _naming(device: Device, project: RecordedProject) -> dict[str, tuple[int, str] | None]:
+    """Return what each name of a part on *device* that a row or a declaration read names.
+
+    A name names a device and a part, or None when the device has no part
+    by that name. The keys are written as a row writes them: `M1.aux` for a
+    part, and `M1 in load()` for the bare name in a row of that verb.
+    """
     rec = device._rec
     names = rec.names or {key: (rec, key) for key in rec.parts}
-    return {name: (id(owner), key) for name, (owner, key) in names.items()}
+    tag = py_name(rec.tag)
+    out: dict[str, tuple[int, str] | None] = {}
+    for name in project._read.get(id(rec), ()):
+        found = names.get(name)
+        out[f"{tag}.{name}"] = None if found is None else (id(found[0]), found[1])
+    for verb in project._bare.get(id(rec), ()):
+        part = default_part(rec, verb)
+        found = None if part is None else names.get(part)
+        out[f"{tag} in {verb}()"] = None if found is None else (id(found[0]), found[1])
+    return out
+
+
+def _and_list(items: Sequence[str]) -> str:
+    """Return *items* joined as a list in a sentence: "A", "A and B", "A, B and C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def _face_index(found: Pair) -> tuple[int, tuple[CallKey, int]]:

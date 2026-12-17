@@ -658,7 +658,6 @@ def _element(
             )
         return to_element(Ref(item, None), verb, at=place, written=arg.text)
     element = to_element(item, verb, at=place, written=arg.text)
-    project._named.add(id(element.via_device or element.device))
     check_element(project, element, verb)
     return element
 

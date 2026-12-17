@@ -246,33 +246,55 @@ def test_a_face_prefix_in_a_type_with_no_face() -> None:
             trip = Contact(nc=("95", "96"), guards="top:coil")
 
 
-LATE = (
-    HEAD
-    + "with MAIN:\n"
-    + '    PB1 = OwnOperator("PB1").pin("1", DC_24V).unused("2")\n'
-    + '    B1 = EndBlock("B1").unused()\n'
-    + "    PB1.mount(B1)\n"
-)
+LATE = {
+    # .unused() read M1.aux when it was M1's own contact. AUX1 makes it M1.aux[1].
+    "a later line": '    M1 = Contactor("M1", aux="NO").unused("aux")\n    M1.mount(AUX1)\n',
+    "a chain": '    M1 = Contactor("M1", aux="NO").unused("aux").mount(AUX1)\n',
+    "a row": (
+        '    M1 = Contactor("M1", aux="NO")\n'
+        'with Sheet("S"):\n'
+        "    with power(DC_24V): load(M1.aux)\n"
+        "with MAIN:\n"
+        "    M1.mount(AUX1)\n"
+    ),
+}
 
 
-def test_a_mount_that_renames_parts_already_named_is_late(tmp_path: Path) -> None:
-    # .pin() read PB1's names when "block" was its own contact. B1 makes it block[1].
+def recorded(tmp_path: Path, text: str) -> tuple[Path, ferrule.RecordedProject]:
     path = tmp_path / "panel.py"
-    path.write_text(LATE, encoding="utf-8")
-    project = ferrule.record(path)
-    finding = found(project.findings, "mount-late", path, line_of(LATE, "PB1.mount("))
-    assert finding.message == "renames parts of PB1 after a row or a declaration named them"
+    path.write_text(text, encoding="utf-8")
+    return path, ferrule.record(path)
+
+
+@pytest.mark.parametrize("devices", list(LATE.values()), ids=list(LATE))
+def test_a_mount_that_renames_a_name_already_read_is_late(tmp_path: Path, devices: str) -> None:
+    text = HEAD + "with MAIN:\n" + AUX + devices
+    path, project = recorded(tmp_path, text)
+    line = line_of(text, "M1.mount(") if "    M1.mount(" in text else line_of(text, "M1 = ")
+    finding = found(project.findings, "mount-late", path, line)
+    assert finding.message == "changes what M1.aux means after a row or a declaration read it"
     assert finding.hint == (
-        "mount on PB1 before the rows and declarations that name its parts, such as on the "
-        "line that declares it"
+        "move this .mount() call above the rows, .pin() and .unused() calls that read M1.aux"
     )
 
 
-def test_a_mount_that_only_adds_names_is_not_late(tmp_path: Path) -> None:
-    # C1 has no aux of its own, so AUX1's aux is a name that no row has read.
-    text = starter(OL1 + AUX + C1.replace(".unused", ".mount(OL1).unused") + "    C1.mount(AUX1)\n")
-    _, built = build_text(tmp_path, text, "panel.py")
-    assert built.findings == []
+NOT_LATE = {
+    "a row reads the coil only": (
+        '    M1 = Contactor("M1", aux="NO")\n'
+        'with Sheet("S"):\n'
+        "    with power(DC_24V): load(M1)\n"
+        "with MAIN:\n"
+        "    M1.mount(AUX1)\n"
+    ),
+    ".pin() reads a pin": '    M1 = Contactor("M1", aux="NO").pin("A2", DC_0V)\n    M1.mount(AUX1)\n',
+    "the mount only adds names": '    M1 = Contactor("M1").unused("A1")\n    M1.mount(AUX1)\n',
+}
+
+
+@pytest.mark.parametrize("devices", list(NOT_LATE.values()), ids=list(NOT_LATE))
+def test_a_mount_that_renames_no_name_read_is_not_late(tmp_path: Path, devices: str) -> None:
+    _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + AUX + devices)
+    assert [f for f in project.findings if f.code == "mount-late"] == []
 
 
 # ── a part class that mounts its own accessories ───────────────────────

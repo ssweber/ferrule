@@ -605,12 +605,19 @@ class RecordedProject:
         self._labels: list[tuple[type, DeviceRec, tuple[str, ...], tuple[str, ...]]] = []
         # Each device that a `.mount()` call names, by the id of its record, and the number
         # of calls so far. `_clashes` holds the `label-clash` findings of the latest naming of
-        # the blocks' parts, which `finish()` reports. `_named` holds the ids of the devices
-        # whose part names a row, a `.pin()` or a `.unused()` has read.
+        # the blocks' parts, which `finish()` reports. `_read` holds, by the id of each
+        # device's record, the names of its parts that a row, a `.pin()` or a `.unused()`
+        # has read. `_bare` holds the verbs of the rows that named the device bare, such as
+        # `load(M1)`.
         self._mounted: dict[int, Any] = {}
         self._mount_calls = 0
         self._clashes: list[Finding] = []
-        self._named: set[int] = set()
+        self._read: dict[int, set[str]] = {}
+        self._bare: dict[int, set[Verb]] = {}
+
+    def read(self, rec: DeviceRec, name: str) -> None:
+        """Record that a row or a declaration read the name *name* of a part of *rec*."""
+        self._read.setdefault(id(rec), set()).add(name)
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""
