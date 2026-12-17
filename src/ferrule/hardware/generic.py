@@ -52,7 +52,6 @@ from ferrule import (
     Host,
     Jumper,
     Load,
-    OptionError,
     PartOption,
     Pin,
     Port,
@@ -66,10 +65,6 @@ from ferrule import (
     site,
     tolerance_of,
 )
-from ferrule.context import where
-from ferrule.device import _REQUIRED
-from ferrule.parts import Part
-from ferrule.quantities import shown
 
 __all__ = [
     "HMI",
@@ -691,32 +686,18 @@ class Sensor(Device):
             parts[f"contact[{k}]"] = Contact(
                 no=no, nc=nc, symbol="prox", default=k == 1, solid_state=True
             )
-        connector = _connector(self, required=False)
+        connector: Connector | None = self.option("connector")
         if connector is not None:
             leads = {decl.name for decl in parts.values() if isinstance(decl, Pin)}
             leads |= {
-                p.name for decl in parts.values() if isinstance(decl, Part) for p in decl.pins
+                p.name
+                for decl in parts.values()
+                if isinstance(decl, Load | Contact | Through)
+                for p in decl.pins
             }
             held = {n: c for n, c in connector.pins.items() if c in leads}
             parts["cord"] = Attach(*held.values(), kind="connector", plug=True, numbers=tuple(held))
         return parts
-
-
-def _connector(device: Device, *, required: bool) -> Connector | None:
-    """Return the connector that option `connector` of *device* names, or None for none.
-
-    A value that is not a `Connector` stops the run with `option-value`.
-    """
-    given = device.option("connector")
-    if isinstance(given, Connector) or (given is None and not required):
-        return given
-    raise OptionError(
-        "option-value",
-        where(),
-        f"connector={shown(given)} is not a connector",
-        "give connector= a connector, such as M12_4",
-        token="connector=",
-    )
 
 
 @dataclass(kw_only=True)
@@ -738,7 +719,8 @@ class Cordset(Device):
     A lead whose pin no sensor lead plugs into is spare (decisions #224).
     """
 
-    connector: Connector = _REQUIRED
+    # The annotation leaves out None, so a declaration with no connector is `option-value`.
+    connector: Connector = None  # ty: ignore[invalid-assignment]
     colours: ClassVar[Mapping[int | str, str] | None] = None
 
     def __init_subclass__(cls, **options: object) -> None:
@@ -748,12 +730,11 @@ class Cordset(Device):
             _colours(cls, fixed[0])
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        connector = _connector(self, required=True)
-        assert connector is not None
+        connector: Connector = self.option("connector")
         colours = _colours(type(self), connector)
-        for number, colour in colours.items():
-            parts[f"lead_{number}"] = Pin(colour)
+        # The leads come first, so a subclass that restates one keeps the order of the pins.
+        parts: dict[str, Decl] = {f"lead_{n}": Pin(colour) for n, colour in colours.items()}
+        parts.update(super().define())
         parts["sensor"] = Attach(*colours.values(), kind="connector", numbers=tuple(colours))
         return parts
 
@@ -794,15 +775,15 @@ class Extension(Device):
     does (decisions #224).
     """
 
-    connector: Connector = _REQUIRED
+    # The annotation leaves out None, so a declaration with no connector is `option-value`.
+    connector: Connector = None  # ty: ignore[invalid-assignment]
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        connector = _connector(self, required=True)
-        assert connector is not None
+        connector: Connector = self.option("connector")
         numbers = tuple(connector.pins)
-        for number in numbers:
-            parts[f"pin_{number}"] = Pin(number)
+        # The pins come first, so a subclass that restates one keeps the order of the pins.
+        parts: dict[str, Decl] = {f"pin_{n}": Pin(n) for n in numbers}
+        parts.update(super().define())
         parts["sensor"] = Attach(*numbers, kind="connector", numbers=numbers)
         parts["cord"] = Attach(*numbers, kind="connector", plug=True, numbers=numbers)
         return parts

@@ -103,7 +103,11 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
             and issubclass(value, Device)
             and value.__module__ == module.__name__
         }
-        assert set(module.__all__) == defined, module.__name__
+        # A module may also list the connectors that it ships, such as M12_4 (decisions #224).
+        connectors = {
+            name for name in module.__all__ if isinstance(getattr(module, name), ferrule.Connector)
+        }
+        assert set(module.__all__) - connectors == defined, module.__name__
         for name in defined:
             assert name not in listed, f"{name} is in {listed.get(name)} and {module.__name__}"
             listed[name] = module.__name__

@@ -697,6 +697,7 @@ class Device:
             if f.name not in _BASE_FIELDS and f.name not in cls.takes and f.name not in hosts
         }
         _check_literals(self, options, at)
+        _check_connectors(self, options, at)
         defs = self.define()
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -1595,6 +1596,8 @@ def _use_identity(cls: type) -> None:
 
 
 _LITERALS: weakref.WeakKeyDictionary[type, dict[str, tuple[Any, ...]]] = weakref.WeakKeyDictionary()
+# Each option of a type that is annotated `Connector`, and whether the declaration must give it.
+_CONNECTOR_OPTIONS: weakref.WeakKeyDictionary[type, dict[str, bool]] = weakref.WeakKeyDictionary()
 
 
 def _option_literals(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
@@ -1858,6 +1861,46 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
                 f"give {name} one of {listed}",
                 token=f"{name}=",
             )
+
+
+def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
+    """Stop the run with `option-value` when an option annotated `Connector` has a wrong value.
+
+    An annotation of `Connector | None` lets None stand for no connector. An
+    annotation of `Connector` alone makes the option required, so None
+    there means that the declaration leaves it out (decisions #224). Either
+    way, `define()` reads a connector or None, and checks nothing.
+    """
+    cls = type(device)
+    if cls not in _CONNECTOR_OPTIONS:
+        try:
+            hints = typing.get_type_hints(cls)
+        except Exception:  # a hint that doesn't evaluate is not ours to check
+            hints = {}
+        _CONNECTOR_OPTIONS[cls] = {
+            name: hint is Connector
+            for name, hint in hints.items()
+            if Connector in (hint, *typing.get_args(hint))
+        }
+    for name, required in _CONNECTOR_OPTIONS[cls].items():
+        value = options.get(name)
+        if isinstance(value, Connector) or (value is None and not required):
+            continue
+        if value is None:
+            raise OptionError(
+                "option-value",
+                at,
+                f"{cls.__name__} needs {name}=, and the declaration leaves it out",
+                f"give {name}= a connector, such as M12_4",
+                token=f"{cls.__name__}(",
+            )
+        raise OptionError(
+            "option-value",
+            at,
+            f"{name}={shown(value)} is not a connector",
+            f"give {name}= a connector, such as M12_4",
+            token=f"{name}=",
+        )
 
 
 def _host_options(cls: type[Device]) -> tuple[str, ...]:
