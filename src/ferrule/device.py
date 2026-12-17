@@ -95,6 +95,7 @@ from ferrule.quantities import (
     Kind,
     Quantity,
     TableTolerance,
+    UnreadSignal,
     UnreadTolerance,
     Unusable,
     Value,
@@ -523,7 +524,10 @@ class Device:
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
-    "neg", are a supply's output pair.
+    "neg", are a supply's output pair. A text option may also give the
+    analog signal of its parts, such as `"signal": ("signal", "out")` on a
+    transmitter. The recorder reads it as a `Signal`, from text such as
+    "4..20ma" or "0..10vdc".
 
     `tolerance=` describes the parts that `volts=` describes. It replaces
     the tolerance that the type gives those parts. On a type that takes no
@@ -552,7 +556,11 @@ class Device:
     A required option that no
     declaration and no class gives is `option-value` too. An option that
     `takes` maps is not narrowed this way. A part class states its value as
-    a keyword value in its body, the same as `volts`.
+    a keyword value in its body, the same as `volts`. A signal option is
+    the exception, because it is a mode of the part: `class X(Transmitter,
+    signal=("4..20ma", "0..10vdc"))` narrows it, and the declaration's text
+    must be one of those texts as written. Each value must read as a
+    signal. Otherwise the class statement raises TypeError.
     """
 
     tag: str | None = None
@@ -587,8 +595,22 @@ class Device:
     _stated: ClassVar[Mapping[str, _Stated]] = {}
     # The values that the class and the classes above it narrow each option to.
     _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
+    # The options that the class's own class line names, and the line of its class statement.
+    _lined: ClassVar[frozenset[str]] = frozenset()
+    _class_at: ClassVar[Where | None] = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
+        # A type declared with a plain @dataclass takes its options positionally too. The
+        # build tells a value of `takes` that the declaration writes by its keyword, so a
+        # positional one would pass for the type's default.
+        positional = [f.name for f in fields(cls) if f.init and not f.kw_only][: len(args)]
+        for name, value in zip(positional, args, strict=False):
+            if name in cls.takes:
+                raise TypeError(
+                    f"{cls.__name__}(...): write {name}={shown(value)} as a keyword. "
+                    f"Declare the type with @dataclass(kw_only=True), so that a "
+                    f"declaration can't give {name} by its place."
+                )
         device = super().__new__(cls)
         # The keywords that the declaration writes. The generated `__init__` writes a
         # default for each option that it leaves out, so only this call tells them apart.
@@ -633,11 +655,14 @@ class Device:
         _check_part_facts(cls)
         _check_labels(cls)
         cls._narrowed = _narrow(cls, options)
+        cls._lined = frozenset(options)
+        _check_fixed_parts(cls, defs)
+        cls._class_at = statement = _class_statement()
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
             # _assemble() checks its face names once the device is declared.
             _check_faces(cls, defs, {k: v for k, v in defs.items() if isinstance(v, Attach)})
-        cls._stated = _class_values(cls, _class_statement())
+        cls._stated = _class_values(cls, statement)
         cls._class_defs = defs
         own = vars(cls).get("define")
         if isinstance(own, types.FunctionType):
@@ -682,6 +707,8 @@ class Device:
         }
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
+        # A value that the class does not allow stops the run before the value is parsed.
+        _pick_options(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
         self._read = {
@@ -693,7 +720,6 @@ class Device:
         }
         # An option that names a host device is read into `bus`, so the record leaves it out too.
         hosts = _host_options(cls)
-        _pick_options(self, at)
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
@@ -777,7 +803,7 @@ class Device:
             ),
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
-            settings=_settings(cls, options),
+            settings=_settings(cls, options, self),
         )
         if cls.labels:
             owner = _labels_owner(cls)
@@ -1684,7 +1710,9 @@ def _narrowable(cls: type[Device]) -> list[str]:
 
     They are the fields that a declaration writes, less the tag and the
     description, the host options, and the options that `takes` maps, which
-    a part class states as class values (decisions #210).
+    a part class states as class values (decisions #210). An option that
+    `takes` maps to a signal is a mode of the part, such as 4-20 mA or
+    0-10 V, so a part class narrows it on the class line too (#225).
     """
     # `fields()` leaves out the ClassVars, such as `terminals`.
     known = fields(cls) if hasattr(cls, "__dataclass_fields__") else ()
@@ -1693,7 +1721,7 @@ def _narrowable(cls: type[Device]) -> list[str]:
         for f in known
         if f.init
         and f.name not in _BASE_FIELDS
-        and f.name not in cls.takes
+        and (f.name not in cls.takes or cls.takes[f.name][0] == "signal")
         and not f.metadata.get(HOST_OPTION)
     ]
 
@@ -1775,6 +1803,12 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
                     f"{name_of}({name}=...): {shown(wrong[0])} is not a value of {name}. "
                     f"Write one of {_listed(allowed[name])}, or a tuple of them."
                 )
+        if name in cls.takes:
+            # A signal option holds text, and each value that the part allows must read.
+            for v in values:
+                read = parse(name, v, cls.takes[name][0])
+                if isinstance(read, Wrong):
+                    raise TypeError(f"{name_of}({name}=...): {read.message}. Hint: {read.hint}.")
         narrowed[name] = values
     return narrowed
 
@@ -1829,20 +1863,27 @@ def _pick_options(device: Device, at: Where) -> None:
             )
 
 
-def _settings(cls: type[Device], options: Mapping[str, Any]) -> dict[str, str]:
-    """Return each option in *options* that has a choice of values on *cls*, with its value as text.
+def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> dict[str, str]:
+    """Return each option of *device* that has a choice of values on *cls*, with its value as text.
 
-    The choice is the values that *cls* narrows the option to, else the
-    values of its `Literal` annotation. An option with one value, or with
-    the value None, is left out.
+    The options are those in *options*, and each option that `takes` maps
+    to a signal. The choice is the values that *cls* narrows the option to,
+    else the values of its `Literal` annotation. A signal option that *cls*
+    does not narrow allows any signal, so it is a choice too. An option
+    with one value, or with the value None, is left out.
     """
     allowed = _LITERALS.get(cls)
     if allowed is None:
         allowed = _LITERALS[cls] = _option_literals(cls)
+    signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
     found: dict[str, str] = {}
-    for name, value in options.items():
-        values = cls._narrowed.get(name, allowed.get(name, ()))
-        if len(values) > 1 and value is not None:
+    for name in [*options, *signals]:
+        value = options[name] if name in options else device.option(name)
+        if name in cls._narrowed:
+            choice = len(cls._narrowed[name]) > 1
+        else:
+            choice = name in signals or len(allowed.get(name, ())) > 1
+        if choice and value is not None:
             found[name] = str(value)
     return found
 
@@ -2274,6 +2315,52 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
     return found
 
 
+def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
+    """Raise TypeError when *cls* fixes an option of `takes` to another value than its part writes.
+
+    `class Contra(LoopTransmitter, signal="4..20ma")` with `loop =
+    Through(..., signal="0..10vdc")` in its body states two signals for one
+    part. The build would read the part's and drop the class line's, so the
+    class statement stops with both values (decisions #225). Only the parts
+    in the class body are checked, because define() runs when a device is
+    declared.
+    """
+    for name, values in cls._narrowed.items():
+        if name not in cls.takes or len(values) != 1:
+            continue
+        kind, *on = cls.takes[name]
+        fixed = parse(name, values[0], kind)
+        for key in on:
+            part = defs.get(key)
+            if not isinstance(part, Part) or kind not in part.stated:
+                continue
+            written = part.stated[kind]
+            if written != fixed:
+                raise TypeError(
+                    f"{cls.__name__}(..., {name}={shown(values[0])}) fixes {name} to {fixed}, "
+                    f"and its part {key} writes {name}={written}. Write the {name} "
+                    "in one place."
+                )
+
+
+def _option_owner(cls: type[Device], name: str) -> type[Device]:
+    """Return the class that gives option *name* of *cls* its value when a declaration leaves it out.
+
+    It is the nearest class that fixes the option on its class line, such
+    as `class Fixed(Transmitter, signal="0..10vdc")`, or that annotates it
+    with a default, such as `LoopTransmitter`.
+    """
+    return next(
+        (
+            k
+            for k in cls.__mro__
+            if issubclass(k, Device)
+            and (name in vars(k).get("_lined", ()) or name in inspect.get_annotations(k))
+        ),
+        cls,
+    )
+
+
 def _stated_by(owner: type | None) -> str | None:
     """Return the `class_key()` of *owner* when it is a part class, else None."""
     return class_key(owner) if owner is not None and getattr(owner, "part", None) else None
@@ -2410,6 +2497,9 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
             )
         kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
+        if name not in KEYWORDS:
+            # A text option may give the analog signal of the parts, such as a transmitter's.
+            kinds += ("signal",)
         if name == "amps":
             # An overload relay's amps= is the range of currents that it can be set to.
             kinds += ("setting",)
@@ -2457,6 +2547,13 @@ def _values(
     number writes on a part is left out (`_other_part`). The `owner` of each
     part, `Group` and `Bus` is the class that writes it.
 
+    An option of `takes` that the declaration leaves out may still have a
+    value: the type's default, such as `LoopTransmitter`'s signal, or the
+    value that a class line fixes. That value has no keyword and cites the
+    class that gave it (`_option_owner`). It stands in only for a part
+    that states no value of its kind, so a part class that writes
+    `signal=` on its part replaces it (decisions #225).
+
     The second list holds what the part class states: each keyword value
     of the class, whether or not the declaration replaces it, each value
     that it writes on a part or a `Bus`, and each limit of its groups,
@@ -2478,11 +2575,17 @@ def _values(
             )
     declared: set[tuple[str, str]] = set()
     from_class: list[Value] = []
+    unwritten: list[Value] = []
+    given_names = device.__dict__.get("_given", frozenset())
     for name, (kind, *on) in cls.takes.items():
         stated = device._from_class.get(name)
-        if stated is None and name in device._read:
+        if stated is None and name in device._read and name in given_names:
             declared |= {(kind, p) for p in on}
-        read = accepted(device._read[name], at) if name in device._read else None
+        given = device._read.get(name)
+        read = accepted(given, at) if given is not None else None
+        if kind == "signal" and isinstance(given, Wrong):
+            # The part still states a signal, so the check reads it as unusable, not as unstated.
+            read = UnreadSignal(given.message)
         if isinstance(read, Voltage) and len(on) == 2 and read.ac and read.dc:
             # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
             current().report(
@@ -2498,7 +2601,14 @@ def _values(
             continue
         if read is None:
             continue
-        if stated is None:
+        if stated is None and name not in given_names:
+            # The type's default or the class line gave the option, not the declaration.
+            owner = _option_owner(cls, name)
+            line = owner._class_at or at
+            unwritten.append(
+                Value(tuple(on), kind, read, line.file, line.line, None, _stated_by(owner))
+            )
+        elif stated is None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
         else:
             line = stated.at
@@ -2584,6 +2694,10 @@ def _values(
                 ratings.append(
                     Value(group.parts, "rating", limit, where.file, where.line, keyword, owner)
                 )
+    # A value that the declaration leaves out stands in only for the parts that state none
+    # of their own, such as the loop of a part class that writes its signal on the part.
+    own = {(v.kind, p) for v in found for p in v.parts}
+    found += [v for v in unwritten if not any((v.kind, p) in own for p in v.parts)]
     return found, ratings
 
 

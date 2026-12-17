@@ -23,10 +23,13 @@ from ferrule.quantities import (
     Kind,
     Quantity,
     TableTolerance,
+    UnreadSignal,
     Watts,
+    Wrong,
     accepted,
     quantity,
     shown,
+    signal,
     written_at,
 )
 from ferrule.quantities import tolerance as read_tolerance
@@ -219,7 +222,8 @@ class Part:
 
     `stated` maps "draw" or "rating" to the quantity that the type writes on
     the part. `at` is the line that writes it. A Load takes `draw=`, and a
-    Through part takes `rating=` and `draw=`. `declared` is the line that
+    Through part takes `rating=` and `draw=`. An Input, a Source and a
+    Through part take `signal=`, kept under "signal". `declared` is the line that
     makes the part, in the device type. `owner` is the device type whose own
     `define()` made the part (`DEFINING`), or the class whose body holds it.
     It is None for a part made anywhere else.
@@ -269,6 +273,22 @@ class Part:
         if read is not None:
             self.stated[keyword] = read
             self.at = written_at()
+
+    def _signal(self, given: object) -> None:
+        """Parse *given* as the analog signal of the part, such as "4..20ma", and keep it.
+
+        Text that does not read is reported as `rating-value`, and the part
+        keeps an `UnreadSignal` in its place, so the build still knows that
+        it states a signal. Outside a recording it raises TypeError.
+        """
+        if given is None:
+            return
+        read = signal("signal", given)
+        if isinstance(read, Wrong):
+            accepted(read)
+            read = UnreadSignal(read.message)
+        self.stated["signal"] = read
+        self.at = written_at()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
@@ -331,6 +351,11 @@ class Through(Part):
     device type maps to it, is what it trips at (design §7, "Protection").
 
     `address=` is the PLC address of an output channel, such as "Y001".
+
+    `signal=` is the analog signal that the part puts out of each pole's
+    second pin, such as "4..20ma" on a loop-powered transmitter. The
+    `signal-mismatch` check compares it with the input that a row
+    connects to that pin.
     """
 
     role = "Through"
@@ -349,6 +374,7 @@ class Through(Part):
         draw: Watts | VA | Amps | None = None,
         protects: bool = False,
         address: str | None = None,
+        signal: str | None = None,
     ) -> None:
         if not _check_pins(self, poles, poles=True):
             poles = ()
@@ -360,6 +386,7 @@ class Through(Part):
         self._state("rating", rating, (Amps, HP))
         self._state("draw", draw, (Watts, VA, Amps))
         self._address(address)
+        self._signal(signal)
 
 
 class Contact(Through):
@@ -518,6 +545,11 @@ class Input(_Ends):
     """An input that something reads: a PLC input or an analog channel.
 
     `address=` is the PLC address of the channel, such as "X001".
+
+    `signal=` is the analog signal that the channel reads, as a range and a
+    unit: `Input("CH1", signal="0..20ma")`. The text reads as a voltage
+    does, with ma or vdc for the unit. The `signal-mismatch` check compares
+    it with the output that a row connects to the first pin.
     """
 
     role = "Input"
@@ -530,9 +562,11 @@ class Input(_Ends):
         default: bool = False,
         confirmed: bool = True,
         address: str | None = None,
+        signal: str | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._address(address)
+        self._signal(signal)
 
 
 class Source(_Ends):
@@ -543,6 +577,9 @@ class Source(_Ends):
 
     `address=` is the PLC address of an output channel that the type writes
     as a Source part, such as "Y001".
+
+    `signal=` is the analog signal that the part puts out of its first pin,
+    such as "0..10vdc" on a transmitter's output.
     """
 
     role = "Source"
@@ -556,10 +593,12 @@ class Source(_Ends):
         confirmed: bool = True,
         minus: bool = False,
         address: str | None = None,
+        signal: str | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self.minus = minus
         self._address(address)
+        self._signal(signal)
 
 
 class Port(_Ends):

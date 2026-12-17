@@ -436,7 +436,18 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   - An extension or a whip goes between the sensor and its cordset. You mount the pieces as a stack, from the sensor outward: `Prox18("LS2").mount([M12Ext(), M12Cord()])`, where `class M12Ext(Extension, connector=M12_4)`. Pins pass through each joint by number, and the panel wires land on the leads of the last piece.
   - A sensor with a connector and no cordset, or with a chain that ends in an extension, is the warning `cordset-missing`. A joint whose two pieces name different connectors is the error `connector-mismatch`. A row whose wire lands on a lead that the cordset lacks, such as WH on a 3-wire cordset, is the error `cordset-pin`.
   - `Style.texts.leads` says how a pin on a connector prints on the page: `"colour"` (BK, the default), `"pin"` (4) or `"both"` (4 BK). The wire list prints the colour.
-  - `LoopTransmitter` is a 2-wire 4-20 mA transmitter, a Through part from + to -. `Transmitter` has a power Load from + to 0V and an output OUT. `Rtd` has the pins A, B and B'. The build reads no analog signal on them yet, and their pin labels are unconfirmed.
+  - `LoopTransmitter` is a 2-wire 4-20 mA transmitter, a Through part from + to -. `Transmitter` has a power Load from + to 0V and an output OUT. `Rtd` has the pins A, B and B'. Their pin labels are unconfirmed.
+  - An analog input and an analog output each state their signal with `signal=`, a range and a unit, mA or VDC (#225). `Input("CH1", signal="0..20ma")` in a device type says what the channel reads. `Source` and `Through` take `signal=` too, for what they put out. `LoopTransmitter` puts out 4..20 mA unless the declaration says otherwise, and `Transmitter` states no signal until the drawing or its part class gives one. A part that you can set to either range narrows it on its class line, and the declaration picks one:
+
+    ```python
+    class PT(Transmitter, signal=("4..20ma", "0..10vdc")):   # set by a switch on the part
+        part = "PT-SEL"
+
+    PT2 = PT("PT2", signal="4..20ma").pin({"+": DC_24V, "0V": DC_0V})
+    with power(PT2.out):  sense(AI1.ch[2])   # AI1 is a C0-04AD-1, which reads 0..20 mA
+    ```
+
+    The declaration's text must be one of the class line's texts as written, so `PT("PT2", signal="4..20 mA")` is `option-value`. A text that does not read, such as `"0..10v"`, is `rating-value`, with the hint `write "0..10vdc"`. The check `signal-mismatch` (§9) compares each input that states a signal with the output that the build's rows connect to it. The sheet does not print the setting yet.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
   ```python
@@ -467,7 +478,8 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   | `Contactor` | `watts=`, `va=` or `ma=`, for what the coil draws, `volts=`, and `hp=`, for the horsepower that its main poles can switch at the motor's voltage |
   | `Overload` | `amps=`, for the currents that it can be set to: one current, such as `amps=4`, or the lowest and the highest, such as `amps=(2.5, 4)` |
   | `Sensor` | `ma=`, for what the sensor draws for its own power, and `volts=` |
-  | `Sensor2W`, `LoopTransmitter` | `volts=` |
+  | `Sensor2W` | `volts=` |
+  | `LoopTransmitter`, `Transmitter` | `volts=`, and `signal=`, for the analog signal that it puts out, such as `"4..20ma"`. `Transmitter` takes `ma=` too, for what it draws for its own power |
   | `Motor` | `fla=`, for the full-load amps that the motor draws, `hp=`, for its size, and `volts=`. A motor may state both `hp=` and `fla=`. |
   | `PowerSupply`, `Breaker`, `Fuse` | `amps=`, for what it can carry or give |
   | `Transformer` | `va=`, for how many volt-amps x1 and x2 can give |
@@ -476,7 +488,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   - A keyword that the type does not take is the error `rating-keyword`. `GasValve("SV1", hp=3)` gets the hint `write watts=, va=, ma= or volts=`.
   - Every number must be above 0. `va=-5`, `va="10"` and `VA(sealed=0)` are the error `rating-value`, and the build leaves the value out. `ma=` becomes amps before the check, so `ma=1e-321` is an error too: it is 0 A as a float.
   - `draw=` takes `Watts`, `VA`, `Amps` or `HP`, and `rating=` takes `Amps` or `HP`. Anything else is `rating-value` too. A Through part takes `draw=` as well, for what a sensor draws for its own power. The part reads the numbers in the quantity that you write, and keeps a new quantity made from them.
-  - The build lists each value in `BuiltDevice.values`: the parts it describes, its kind (draw, rating, size, setting, volts or tolerance), the quantity, and the file and line that wrote it. A value that a part class states is in the list too, unless a keyword of the declaration replaces it (§5, "Part classes").
+  - The build lists each value in `BuiltDevice.values`: the parts it describes, its kind (draw, rating, size, setting, volts, tolerance or signal), the quantity, and the file and line that wrote it. A value that a part class states is in the list too, unless a keyword of the declaration replaces it (§5, "Part classes").
   - The checks of §7 read the values.
   - A setting is the range of currents that a device can be set to. Only `amps=` on a type's own `takes` can state one, and it describes one Through part. An `Overload` maps it to its poles. `amps=(4, 2.5)` is a `rating-value` error, with the hint `write the lower current first: amps=(2.5, 4)`. So are a tuple of three numbers, a list, and text such as `"2.5..4"`. A range on a type whose `amps=` is a rating, such as `Breaker("CB1", amps=(2, 4))`, is a `rating-value` error too.
 - **Voltages are text.** Every voltage is written the same way: a number or a range, then `vac`, `vdc` or `vac/dc`. Case and spaces don't matter.
@@ -707,7 +719,7 @@ Fourteen primitives, in four groups. A new device type is a combination of them,
 
 | Primitive | What it is | Lives on |
 | --- | --- | --- |
-| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail.supply("L1", "L2", "L3", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, and a load's `volts=` (§4) | Points (rails), Transform outputs |
+| Supply | AC/DC, volts, phases; or a signal: type K mV, 4–20 mA, 0–10 V. Built so far: `Rail.supply("L1", "L2", "L3", volts="480vac")`, a supply's options such as `volts_out="24vdc"`, a load's `volts=`, and an analog signal in mA or VDC, `signal="4..20ma"` (§4) | Points (rails), Transform outputs, Input, Source and Through parts |
 | Draw | What a load consumes: watts, VA or amps, plus inrush. Built so far: `draw=Watts(...)`, `VA(...)`, `Amps(...)` or `HP(...)`, and keywords such as `va=` (§4) | Load parts |
 | Rating | What something can carry: amps, volts, AWG range, SCCR. Built so far: `rating=Amps(...)` or `HP(...)`, `amps=` (§4), and `per_point=Amps(...)` and `per_common=Amps(...)` on a Group | Through parts, groups, terminals, wire |
 
@@ -1192,7 +1204,7 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
       ```
 
       Each `RB105_DE()` has no tag, so it takes R5-8, the tag of the base it sits in. Rows name its coil and its contact on the base, as `coil[1]` and `ch[1]`, and each of its pins prints as the screw under it. The relays ship with the module, so the BOM lists them on a line after the module's line, as "4 included with R5-8", with no quantity to order. A device with no tag that sits in no base, or between two devices that could lend a tag, is `untagged`.
-    - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable. Built, except the analog signal (#223):
+    - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable. Built (#223, #225):
 
       ```python
       class PnpNo(Sensor, switching="PNP", contacts="NO"):   # a part that comes only as PNP NO
@@ -1203,7 +1215,7 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
           with wire(~PX1):  sense(PLC1.x[1])   # 0vdc to PX1:BU, PX1:BK to PLC1:X1
       ```
 
-      The connectors and cordsets are built (#224), and section 4 (Sensors) gives them. M12 5-pin and 1/2"-20 connectors come later. The analog signal of a transmitter comes next.
+      The connectors and cordsets are built (#224), and section 4 (Sensors) gives them. M12 5-pin and 1/2"-20 connectors come later. The analog signal is built (#225), and section 4 (Sensors) gives it. Printing the setting of a part that lets you choose, such as "SET 4-20 mA", comes later.
 - **Then fan out.**
   - **Cables and ZIPLinks** (§6), as one `Cable`.
     - A part class states its `cores` in pin order, and an `Attach` for each end that plugs in. The host mounts the cable with `.mount()`.
@@ -1717,7 +1729,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Common over its rating | Error, or a warning above 80% of the rating | "PLC1's outputs carry 0.7 A together, over their rating of 0.6 A per common". `outputs` is the group's name in the device type. Hint: move a load to an output on another common, or drive loads through interposing relays. The finding points at the device's declaration. The code is `common-current` |
 | Supply over its rating | Error, or a warning above 80% of the rating | "PWS1 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". Hint: use a PWS1 with a larger rating, or move loads off PWS1. The caret marks `amps=`. The total counts every load whose voltage comes from the supply alone (§7). The code is `supply-current` |
 | Transformer over its rating | Error, or a warning above 80% of the rating | "T1 supplies 80 VA to SV1 and SV2, over its rating of 75 VA". Hint: use a T1 with a larger rating, or move loads off T1. The caret marks `va=`. The code is `supply-va` |
-| Signal mismatch | Error | Type J thermocouple on a type K channel |
+| Signal mismatch | Error, or a warning for a range outside the input's | `signal-mismatch`. An input that states a signal, such as a C0-04AD-1 channel at 0..20 mA, and an output in another unit that the build's rows connect to it: "AI1.ch[1] reads 0..20 mA, and PT2 is set to 0..10 VDC". Hint: set PT2 to a range in mA within 0..20 mA, or wire PT2 to an input that reads VDC. The caret marks the output's `signal=`, or its declaration when the type or the class line gives the signal. A second frame marks the input's device. The check reads only the outputs on the input's own point, so an output one step away, through an indicator in series, is not checked. An output in the same unit whose range runs outside the input's is a warning: "PT1 is set to 0..24 mA, which runs outside the 0..20 mA that AI1.ch[1] reads". A side that states no signal, or one that does not read, is not checked (decisions #225). A type J thermocouple on a type K channel is the same check, once a signal can name a thermocouple type |
 | Coil whose contacts are never used | Warning | `CR3` energised but never read. A row uses the device's Load part, and no row names any of its Contact or Through parts. No `.pin()` or `.unused()` names one of their pins either, apart from a pin that they share with the Load part. A part that another finding already reports counts as used. The parts of the blocks mounted on the device count as its own, and the finding names them as rows do: `M1.aux[2]`. The code is `contacts-unused` |
 | Wired I/O point with no nickname | Warning | `io-unnamed`, when the build reads a nickname file (§10). A row wires `PLC1.x[4]`, and the file names no X004: "PLC1.x[4] is at X004, which has no nickname". Hint: name X004 in the PLC program, and export the nickname file again. The caret marks the first row that names the channel. Only a channel whose type states `address=` is checked |
 | Nickname on a point that no row wires | Warning | `nickname-unwired`, at the row of the nickname file. The file names X007, and PLC1.x[7] is spare: "SpareIn7 names X007, but no row wires PLC1.x[7], the channel there", with the hint `wire PLC1.x[7], or remove the nickname of X007`. The build checks only the addresses that a channel states. A nickname on any other address, such as X101 on an expansion module that states no address yet, or C1 or DS1, which hold the program's own data, is not checked |
