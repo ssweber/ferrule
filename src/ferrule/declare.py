@@ -17,7 +17,7 @@ from types import MethodType
 from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
 
 from ferrule.context import current, where
-from ferrule.device import Device, Ref, _arg_places, to_element
+from ferrule.device import Device, Ref, _arg_places, check_fact_texts, to_element
 from ferrule.findings import RecordError, UnknownName, Where, site
 from ferrule.ids import TerminalId
 from ferrule.parts import Core, Pin, Terminal
@@ -1035,9 +1035,35 @@ class Cable(Places):
     Any other value is a `cable-shield` finding, and the cable then has no
     shield. A `description` that is not text is a `text-value` finding, and
     the cable then has no description.
+
+    A cable that you buy is a subclass that states the part facts of #209
+    as plain class attributes: `part`, `maker` and `catalog`. It may state
+    `cores` too, in the same forms as the keyword. If a declaration of
+    such a class writes `cores=` as well, the build reports `cable-cores`
+    and keeps the class's cores. The BOM prints the part facts on the
+    cable's line (decisions #227).
+
+    A rule decides between a `Cable` and a Device that you mount. If a
+    connector fixes which core carries which pin, the piece is a Device
+    that you mount, such as a `Cordset`. If a row chooses the core, it is
+    a `Cable`.
     """
 
     _ref = CoreRef
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
+    cores: ClassVar[int | Sequence[int | str] | None] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        check_fact_texts(cls)
+        stated = vars(cls).get("cores")
+        if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
+            raise TypeError(
+                f"{cls.__name__}.cores: {stated!r} is not a number of cores or a list of them. "
+                'Write how many cores the cable has, or list their markings: cores = ("BN", "BU").'
+            )
 
     def __init__(
         self,
@@ -1049,9 +1075,16 @@ class Cable(Places):
         ends: tuple[Any, ...] = (),
         shield: Location | None = None,
     ) -> None:
-        self.cores = cores
         self.where = where()
         project = current()
+        stated = type(self).cores
+        self._cores = cores if stated is None else stated
+        if stated is not None and cores is not None:
+            project.report(
+                "cable-cores",
+                site(self.where, f"{type(self).__name__} states its cores", "cores="),
+                hint=f"remove cores=, or declare a Cable that states none: Cable({tag!r}, ...)",
+            )
         if isinstance(tag, str):
             project.report_colon(
                 tag, self.where, f'"{tag}"', f'Cable("{tag.replace(":", "")}", ...)'
@@ -1138,7 +1171,7 @@ class Cable(Places):
         def wrong(label: str, hint: str) -> None:
             project.report("cable-cores", site(self.where, label, "cores="), hint=hint)
 
-        cores = self.cores
+        cores = self._cores
         if cores is None:
             return {}
         if type(cores) is int and cores > 0:
@@ -1171,7 +1204,7 @@ class Cable(Places):
         names = [part_name(self.tag, key) for key in self._rec.pins]
         if not names:
             return "give the cable its cores, such as cores=4"
-        if isinstance(self.cores, int) and len(names) > 1:
+        if isinstance(self._cores, int) and len(names) > 1:
             return f"name one core{each}: {names[0]} to {names[-1]}"
         return f"name one core{each}: {', '.join(names)}"
 

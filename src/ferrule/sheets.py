@@ -622,6 +622,9 @@ def built_cables(cables: list[Cable]) -> list[BuiltCable]:
                 shield=None if cable.shield is None else cable.shield.name,
                 file=cable.where.file,
                 line=cable.where.line,
+                part=type(cable).part,
+                maker=type(cable).maker,
+                catalog=type(cable).catalog,
             )
         )
     return out

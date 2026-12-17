@@ -2063,13 +2063,22 @@ def _check_part_facts(cls: type[Device]) -> None:
     part number. `maker` is inherited, because a variant of a part usually
     has the same maker.
     """
-    annotated = inspect.get_annotations(cls)
     own = vars(cls)
     if "part" in own:
         # `_stated` is still the parent's here: __init_subclass__ sets the class's own later.
         for name in (*_PER_PART, *cls._stated):
             if name not in own:
                 setattr(cls, name, None)
+    check_fact_texts(cls)
+
+
+def check_fact_texts(cls: type) -> None:
+    """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
+
+    A device's part class and a cable's part class both state these facts
+    (decisions #209, #227).
+    """
+    annotated = inspect.get_annotations(cls)
     for name in _PART_FACTS:
         if name in annotated:
             raise TypeError(

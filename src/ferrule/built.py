@@ -621,7 +621,8 @@ class BuiltCable:
     the cores in order. A link has no cores. `shield` is the name of the
     location where the shield's drain is grounded, or None. It is None too
     when `shield=` is not one of the cable's locations. A finding reports
-    that.
+    that. `part`, `maker` and `catalog` are the part facts that the cable's
+    class states, or None (decisions #227).
     """
 
     tag: str
@@ -632,6 +633,9 @@ class BuiltCable:
     shield: str | None
     file: str
     line: int
+    part: str | None = None
+    maker: str | None = None
+    catalog: str | None = None
 
 
 @dataclass(frozen=True)
