@@ -60,6 +60,7 @@ __all__ = [
     "AD_BSMM_24",
     "ADC_782_2C_24D",
     "ADC_782_2C_SKT",
+    "C0_04AD_1",
     "C0_04THM",
     "C0_10DD2E_D",
     "PH50MLI",
@@ -133,6 +134,53 @@ class C0_10DD2E_D(PlcModule):
         parts["grd"] = Earth("GRD")
         parts["ethernet"] = Port("ETH", confirmed=False)
         return parts
+
+
+# The catalog text is quoted from the heading of the spec sheet, page tCLP-158, read on
+# 2026-12-17: https://cdn.automationdirect.com/static/specs/c004ad1.pdf
+class C0_04AD_1(PlcModule):
+    """A CLICK 4-channel analog current input module (AI1). It names its CPU with `cpu=`.
+
+    Each channel reads 0..20 mA. Nobody has read the faces of the module
+    from its spec sheet yet, so the figure draws every terminal down one
+    face.
+    """
+
+    part = "C0-04AD-1"
+    maker = "AutomationDirect"
+    catalog = "4-Channel Analog Current Input Module"
+    # Order from the wiring diagram on page tCLP-158: CH1 to CH4, five 0V terminals, then
+    # 24V and 0V for the module's own supply. The 11-pin cable ZL-C0-CBL11 on the same page
+    # agrees with the count.
+    terminals = (
+        "CH1", "CH2", "CH3", "CH4", "0V-1", "0V-2", "0V-3", "0V-4", "0V-5", "24V", "0V-6",
+    )  # fmt: skip
+
+    ch = Each()
+
+    def define(self) -> dict[str, Decl]:
+        zero = [f"0V-{n}" for n in range(1, 7)]
+        # The inputs state no address=, because the CLICK project, not the module, assigns
+        # each channel its DF register.
+        return super().define() | {
+            # The power budget table of "CLICK PLCs", page tCLP-20 of the same PDF, gives a
+            # draw of 20 mA through the CPU's bus, and 65 mA from the external 24 VDC. Page
+            # tCLP-158 gives the same two numbers.
+            "logic": Bus("cpu", "logic", draw=Amps(0.02)),
+            "field": Load(
+                "24V", Return("0V-6", label="0V"), symbol="plc_power", draw=Amps(0.065)
+            ),
+            **{name: Pin(name, label="0V") for name in zero[:5]},
+            # The wiring diagram says that all 0V terminals are connected internally.
+            "zero": Joins(*zero),
+            # The Input Specifications table on page tCLP-158 gives an input range of
+            # 0-20 mA (sink), single ended with one common.
+            **{
+                f"ch[{n}]": Input(f"CH{n}", symbol="plc_analog_input", signal="0..20ma")
+                for n in range(1, 5)
+            },
+            "inputs": Group("ch", common="0V-1"),
+        }
 
 
 # The catalog text is quoted from the heading of the spec sheet, page tCLP-161:

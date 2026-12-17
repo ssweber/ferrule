@@ -432,6 +432,8 @@ def test_the_module_narrows_what_its_class_lines_say() -> None:
             typed_parts.SelectableSensor,
             typed_parts.OnePole,
             typed_parts.TwoOrThreePoles,
+            typed_parts.VoltsTransmitter,
+            typed_parts.SelectableTransmitter,
         )
     }
     assert narrowed == {
@@ -439,4 +441,6 @@ def test_the_module_narrows_what_its_class_lines_say() -> None:
         "SelectableSensor": {"contacts": ("NO", "NC")},
         "OnePole": {"poles": (1,)},
         "TwoOrThreePoles": {"poles": (2, 3)},
+        "VoltsTransmitter": {"signal": ("0..10vdc",)},
+        "SelectableTransmitter": {"signal": ("4..20ma", "0..10vdc")},
     }

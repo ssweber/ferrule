@@ -95,6 +95,7 @@ from ferrule.quantities import (
     Kind,
     Quantity,
     TableTolerance,
+    UnreadSignal,
     UnreadTolerance,
     Unusable,
     Value,
@@ -523,7 +524,10 @@ class Device:
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
-    "neg", are a supply's output pair.
+    "neg", are a supply's output pair. A text option may also give the
+    analog signal of its parts, such as `"signal": ("signal", "out")` on a
+    transmitter. The recorder reads it as a `Signal`, from text such as
+    "4..20ma" or "0..10vdc".
 
     `tolerance=` describes the parts that `volts=` describes. It replaces
     the tolerance that the type gives those parts. On a type that takes no
@@ -552,7 +556,11 @@ class Device:
     A required option that no
     declaration and no class gives is `option-value` too. An option that
     `takes` maps is not narrowed this way. A part class states its value as
-    a keyword value in its body, the same as `volts`.
+    a keyword value in its body, the same as `volts`. A signal option is
+    the exception, because it is a mode of the part: `class X(Transmitter,
+    signal=("4..20ma", "0..10vdc"))` narrows it, and the declaration's text
+    must be one of those texts as written. Each value must read as a
+    signal. Otherwise the class statement raises TypeError.
     """
 
     tag: str | None = None
@@ -682,6 +690,8 @@ class Device:
         }
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
+        # A value that the class does not allow stops the run before the value is parsed.
+        _pick_options(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
         self._read = {
@@ -693,7 +703,6 @@ class Device:
         }
         # An option that names a host device is read into `bus`, so the record leaves it out too.
         hosts = _host_options(cls)
-        _pick_options(self, at)
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
@@ -777,7 +786,7 @@ class Device:
             ),
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
-            settings=_settings(cls, options),
+            settings=_settings(cls, options, self),
         )
         if cls.labels:
             owner = _labels_owner(cls)
@@ -1684,7 +1693,9 @@ def _narrowable(cls: type[Device]) -> list[str]:
 
     They are the fields that a declaration writes, less the tag and the
     description, the host options, and the options that `takes` maps, which
-    a part class states as class values (decisions #210).
+    a part class states as class values (decisions #210). An option that
+    `takes` maps to a signal is a mode of the part, such as 4-20 mA or
+    0-10 V, so a part class narrows it on the class line too (#225).
     """
     # `fields()` leaves out the ClassVars, such as `terminals`.
     known = fields(cls) if hasattr(cls, "__dataclass_fields__") else ()
@@ -1693,7 +1704,7 @@ def _narrowable(cls: type[Device]) -> list[str]:
         for f in known
         if f.init
         and f.name not in _BASE_FIELDS
-        and f.name not in cls.takes
+        and (f.name not in cls.takes or cls.takes[f.name][0] == "signal")
         and not f.metadata.get(HOST_OPTION)
     ]
 
@@ -1775,6 +1786,12 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
                     f"{name_of}({name}=...): {shown(wrong[0])} is not a value of {name}. "
                     f"Write one of {_listed(allowed[name])}, or a tuple of them."
                 )
+        if name in cls.takes:
+            # A signal option holds text, and each value that the part allows must read.
+            for v in values:
+                read = parse(name, v, cls.takes[name][0])
+                if isinstance(read, Wrong):
+                    raise TypeError(f"{name_of}({name}=...): {read.message}. Hint: {read.hint}.")
         narrowed[name] = values
     return narrowed
 
@@ -1829,20 +1846,27 @@ def _pick_options(device: Device, at: Where) -> None:
             )
 
 
-def _settings(cls: type[Device], options: Mapping[str, Any]) -> dict[str, str]:
-    """Return each option in *options* that has a choice of values on *cls*, with its value as text.
+def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> dict[str, str]:
+    """Return each option of *device* that has a choice of values on *cls*, with its value as text.
 
-    The choice is the values that *cls* narrows the option to, else the
-    values of its `Literal` annotation. An option with one value, or with
-    the value None, is left out.
+    The options are those in *options*, and each option that `takes` maps
+    to a signal. The choice is the values that *cls* narrows the option to,
+    else the values of its `Literal` annotation. A signal option that *cls*
+    does not narrow allows any signal, so it is a choice too. An option
+    with one value, or with the value None, is left out.
     """
     allowed = _LITERALS.get(cls)
     if allowed is None:
         allowed = _LITERALS[cls] = _option_literals(cls)
+    signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
     found: dict[str, str] = {}
-    for name, value in options.items():
-        values = cls._narrowed.get(name, allowed.get(name, ()))
-        if len(values) > 1 and value is not None:
+    for name in [*options, *signals]:
+        value = options[name] if name in options else device.option(name)
+        if name in cls._narrowed:
+            choice = len(cls._narrowed[name]) > 1
+        else:
+            choice = name in signals or len(allowed.get(name, ())) > 1
+        if choice and value is not None:
             found[name] = str(value)
     return found
 
@@ -2410,6 +2434,9 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
             )
         kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
+        if name not in KEYWORDS:
+            # A text option may give the analog signal of the parts, such as a transmitter's.
+            kinds += ("signal",)
         if name == "amps":
             # An overload relay's amps= is the range of currents that it can be set to.
             kinds += ("setting",)
@@ -2482,7 +2509,11 @@ def _values(
         stated = device._from_class.get(name)
         if stated is None and name in device._read:
             declared |= {(kind, p) for p in on}
-        read = accepted(device._read[name], at) if name in device._read else None
+        given = device._read.get(name)
+        read = accepted(given, at) if given is not None else None
+        if kind == "signal" and isinstance(given, Wrong):
+            # The part still states a signal, so the check reads it as unusable, not as unstated.
+            read = UnreadSignal(given.message)
         if isinstance(read, Voltage) and len(on) == 2 and read.ac and read.dc:
             # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
             current().report(

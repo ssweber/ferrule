@@ -320,6 +320,7 @@ DEFINED = {
     "ADC_782_2C_24D": [("", "14")],
     "C0_10DD2E_D": [("", "C1")],
     "C0_04THM": [("", "Common-1")],
+    "C0_04AD_1": [("", "0V-1")],
     "Contactor": [('aux="NO"', "A2")],
     "Motor": [('speed_switch="NO"', "T1")],
     "Sensor": [("", "BK"), ('contacts="NO NC"', "BK")],
@@ -388,7 +389,7 @@ def test_a_subclass_pin_that_the_type_lacks_is_not_dropped(tmp_path: Path, kind:
     # faces. Any other type gets the pin, and a drawing that uses the device then reports
     # it as unconnected.
     refuses = {"PowerSupply": "ZZ is in no list"} | dict.fromkeys(
-        ("RelayModule", "RS4N_DE", "C0_10DD2E_D", "C0_04THM"), "does not list ZZ"
+        ("RelayModule", "RS4N_DE", "C0_10DD2E_D", "C0_04THM", "C0_04AD_1"), "does not list ZZ"
     )
     if kind in refuses:
         with pytest.raises(TypeError, match=refuses[kind]):

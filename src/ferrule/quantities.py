@@ -31,7 +31,7 @@ from typing import Literal, TypeVar
 
 from ferrule.findings import Where, site
 
-Kind = Literal["draw", "rating", "size", "setting", "volts", "tolerance"]
+Kind = Literal["draw", "rating", "size", "setting", "volts", "tolerance", "signal"]
 T = TypeVar("T")
 
 
@@ -305,6 +305,87 @@ def tolerance(name: str, given: object) -> Tolerance | TableTolerance | Wrong:
             )
         ends.append(read)
     return Tolerance(*ends)
+
+
+@dataclass(frozen=True)
+class Signal(Quantity):
+    """The range of an analog signal, in mA or in VDC, read from text by `signal()`.
+
+    "4..20ma" gives `Signal(4, 20, "mA")`, and "0..10vdc" gives
+    `Signal(0, 10, "VDC")`. An analog input states the range that it
+    reads, and a transmitter the range that it puts out.
+    """
+
+    low: float
+    high: float
+    unit: Literal["mA", "VDC"]
+
+    def __str__(self) -> str:
+        """Return the signal as a message writes it: "4..20 mA" or "0..10 VDC"."""
+        return f"{self.low:g}..{self.high:g} {self.unit}"
+
+    def holds(self, other: Signal) -> bool:
+        """Say whether *other* has this signal's unit and lies within its range."""
+        return other.unit == self.unit and self.low <= other.low and other.high <= self.high
+
+
+@dataclass(frozen=True)
+class UnreadSignal(Quantity):
+    """A `signal=` on a declaration or a part that does not read, such as `signal="0..10v"`.
+
+    The recorder reports it as `rating-value` and keeps this in its place,
+    so the build knows that the part states a signal. `reason` is the
+    message of that finding. The `signal-mismatch` check reads it as an
+    `Unusable` and does not check the part. A drawing never writes one.
+    """
+
+    reason: str
+
+
+_END = r"-?\d+(?:\.\d+)?"
+# One number or a range, then any unit, such as "20ma", "0..10v" or "0..10vac".
+_SIGNAL = re.compile(rf"({_END})(?:\.\.({_END}))?([a-z/]*)")
+
+
+def signal(name: str, given: object) -> Signal | Wrong:
+    """Read the text *given*, written as `name=`, as an analog signal, or say why it isn't one.
+
+    The text is a range `lo..hi`, then ma or vdc. Case and spaces don't
+    matter: "4..20ma", "4..20 mA", "0..10vdc", "-10..10vdc". The low end
+    comes first. Anything but a str is not a signal. The hint keeps the
+    numbers as written: "0..10v" gets `write "0..10vdc"`.
+    """
+    written = f"{name}={shown(given)}"
+    found = _SIGNAL.fullmatch(_text(given)) if isinstance(given, str) else None
+    if found is None:
+        hint = 'write a range and a unit, such as "4..20ma" or "0..10vdc"'
+        return Wrong(f"{written} is not a signal", hint, f"{name}=")
+    low, high, unit = found[1], found[2], found[3]
+    if high is None:
+        return Wrong(
+            f"{written} is one value, and a signal is a range",
+            'write the range from the low end to the high end, such as "4..20ma" or "0..10vdc"',
+            f"{name}=",
+        )
+    span = f"{low}..{high}"
+    if not all(math.isfinite(float(end)) for end in (low, high)):
+        return Wrong(f"{written} is too large", "write each end as a number", f"{name}=")
+    if unit in ("ma", "vdc"):
+        if float(low) < float(high):
+            return Signal(float(low), float(high), "mA" if unit == "ma" else "VDC")
+        hint = f'write the low end first: "{high}..{low}{unit}"'
+        if float(low) == float(high):
+            hint = 'write the range from the low end to the high end, such as "4..20ma"'
+        return Wrong(f"{written} is not a range", hint, f"{name}=")
+    if unit == "v":
+        return Wrong(f"{written} is not a signal", f'write "{span}vdc"', f"{name}=")
+    if unit.startswith("v"):
+        return Wrong(
+            f"{written} is not a signal, because an analog signal is DC",
+            f'write "{span}vdc", or the range in ma for a current',
+            f"{name}=",
+        )
+    return Wrong(f"{written} is not a signal", f'write "{span}ma" or "{span}vdc"', f"{name}=")
 
 
 @dataclass(frozen=True)
@@ -599,10 +680,13 @@ def amp_range(name: str, given: object) -> AmpRange | Wrong:
 def parse(name: str, given: object, kind: Kind | None = None) -> Quantity | Wrong:
     """Read *given* as the quantity of the number keyword *name*, or else as a voltage.
 
-    A keyword that the type takes as a "setting" reads as an `AmpRange`.
+    A keyword that the type takes as a "setting" reads as an `AmpRange`,
+    and an option that it takes as a "signal" reads as a `Signal`.
     """
     if kind == "setting":
         return amp_range(name, given)
+    if kind == "signal":
+        return signal(name, given)
     if name not in NUMBERS:
         return voltage(name, given)
     make, scale = NUMBERS[name]
@@ -632,6 +716,9 @@ class Value:
       Tolerance. The recorder keeps a `TableTolerance` as it is, and the
       build looks its number up (`ferrule.data.with_tolerances()`). A
       `tolerance=` that does not read is an `UnreadTolerance`.
+    - "signal", the analog signal that an input reads or an output puts
+      out, as a Signal. A `signal=` that does not read is an
+      `UnreadSignal`.
 
     `keyword` is the keyword or the option that wrote the value, such as
     "ma" or "volts_out". It is None for `draw=` and `rating=`. `ma=15`

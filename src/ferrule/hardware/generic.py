@@ -818,11 +818,13 @@ class LoopTransmitter(Device):
     A row runs through it to an analog input: `with power(DC_24V): with
     wire(PT1): sense(AI1.ch[1])`. The labels follow common maker practice.
     No source in the repo confirms them yet, so they are marked
-    unconfirmed. The type states no signal yet. That comes with the
-    analog signal check.
+    unconfirmed. `signal=` is the range that it puts out of -, "4..20ma"
+    unless the declaration writes another. The `signal-mismatch` check
+    compares it with the input that the row reaches.
     """
 
-    takes = {"volts": ("volts", "loop")}
+    takes = {"volts": ("volts", "loop"), "signal": ("signal", "loop")}
+    signal: str | None = "4..20ma"
     loop = Through(Supply("+"), "-", symbol="path", confirmed=False)
 
 
@@ -833,11 +835,18 @@ class Transmitter(Device):
     Its output is a Source, so a row starts at it: `with power(PT2.out):
     sense(AI1.ch[2])`. A 4-wire part restates `out` and `power` in its
     class. The labels follow common maker practice. No source in the repo
-    confirms them yet, so they are marked unconfirmed. The type states no
-    signal yet. That comes with the analog signal check.
+    confirms them yet, so they are marked unconfirmed. `signal=` is the
+    range that it puts out, such as "0..10vdc". A part that you can set to
+    either range narrows it on its class line: `class PT(Transmitter,
+    signal=("4..20ma", "0..10vdc"))`.
     """
 
-    takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}
+    takes = {
+        "ma": ("draw", "power"),
+        "volts": ("volts", "power"),
+        "signal": ("signal", "out"),
+    }
+    signal: str | None = None
     power = Load(Supply("+"), Return("0V"), symbol="box", default=True, confirmed=False)
     out = Source("OUT", confirmed=False)
 
