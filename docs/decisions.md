@@ -17,7 +17,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 ## T2 DSL words and grammar
 
-- The language has thirteen words. A new word needs Sam's agreement and a rule in design §3. `.via()` (#169) is to be the fourteenth when it is built. [dsl]
+- The language has fourteen words. A new word needs Sam's agreement and a rule in design §3. The device verb `.mount()` is the fourteenth (#216). `.via()` (#169) is to be the fifteenth when it is built. [dsl]
 - A row is `with wire(...)`, listing the parts that current passes through, in order. [dsl]
 - `power()` starts a circuit and never starts mid-row. [dsl]
 - `as NAME` names a point that a later `power(NAME)` continues from. [dsl]
@@ -62,11 +62,16 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 ## T5 Fitting and mounting
 
-- Mounted devices are listed in the host's `fitted=`. [dsl]
-- Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
+- `.mount()` mounts devices on each other, in either direction, and calls add up. A positional device goes on the receiver, a keyword names a face, and a list is a stack, front to back (#216). [dsl]
+- Faces with no pins and of one kind are interchangeable. Several calls fill them in the order of the tags, so the order of the file picks no face. Faces with pins are never interchangeable, and a device that fits two of them is `mount-misfit` (#216). [engine]
+- Inside a type, a face name such as `top:` names the part or pin of the device on that face (#216). [dsl]
+- A mounted plug pin carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
+- A device's hosts are the devices that its plugs go into, so a block's host is the block below it (#216). [engine]
+- A part class may mount its own accessories with `self.mount(...)` in `__post_init__` (#216). [dsl]
+- Rows name a block's parts on its host, as `M1.aux[2]`. A `.mount()` that renames a part after a row or a declaration has named it is `mount-late` (#216). [dsl]
 - A block's part is moved by what moves its family on the host, and draws as the host's part (#160). [engine]
 - A mount or a jumper ties pins but does not place them. [engine]
-- A fitted device connects its host's pin only when it leads past the host. It leads past the host when it has a Source pin on that pin, or when one of its poles leads to a pin outside the host that has a wire or needs one. A fitted load, such as an LED module or a suppressor across a coil, never connects the host's pin. A pole that leads past the host to a spare pin leaves the host's pin spare (#207). [engine]
+- A mounted device connects its host's pin only when it leads past the host. It leads past the host when it has a Source pin on that pin, or when one of its poles leads to a pin outside the host that has a wire or needs one. A fitted load, such as an LED module or a suppressor across a coil, never connects the host's pin. A pole that leads past the host to a spare pin leaves the host's pin spare (#207). [engine]
 - The build closes every tie before it judges any pin or `ret=`. The ties are mounting, a device's jumper and a `Joins`. Pins that ties connect, also through other pins, are judged as one pin. Two `Joins` that share a pin act as one `Joins` (#200). [engine]
 
 ## T6 Points, wires and numbering
