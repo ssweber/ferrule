@@ -17,6 +17,7 @@ from test_strips import wires
 import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
+from ferrule.fieldlist import field_list
 
 # A card whose input X1 plugs into a feed-through, directly or through a cable with two
 # plugs. In ferrule, the plug is the side that hands its wire to its mate.
@@ -153,3 +154,82 @@ def test_a_plain_cable_has_an_empty_bom_line(tmp_path: Path) -> None:
 def test_a_cable_class_with_a_fact_it_cannot_read_stops_the_class(body: str, message: str) -> None:
     with pytest.raises(TypeError, match=re.escape(message)):
         exec(f"class Bad(Cable):\n    {body}\n", {"Cable": ferrule.Cable})
+
+
+# ── Pre-made cables span Locations ────────────────────────────────────
+
+SPAN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class CylSwitch(Sensor, connector=M8_3):
+    part = "CPS9Q-AP-F"
+class M8Cord(Cordset, connector=M8_3):
+    part = "CD08-0A-020-A1"
+class Prox18(Sensor, connector=M12_4):
+    part = "PROX18"
+class M12Ext(Extension, connector=M12_4):
+    part = "EXT12"
+class M12Receptacle(Cordset, connector=M12_4):
+    part = "RCPT12"
+MAIN, MACH = Location("Main"), Location("Machine")
+P, N = Rail("P"), Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+{main}
+with MACH:
+{mach}
+with Sheet("S"):
+    with power(P, ret=N):
+{rows}
+"""
+
+
+def span(main: str, mach: str, rows: str) -> str:
+    """Return the drawing SPAN with *main* in Main, *mach* in Machine and *rows* on sheet S."""
+
+    def body(text: str) -> str:
+        return "\n".join(f"    {line}" for line in text.splitlines()) or "    pass"
+
+    rows = "\n".join(f"        {line}" for line in rows.splitlines())
+    return SPAN.format(main=body(main), mach=body(mach), rows=rows)
+
+
+def test_a_cordset_on_a_machine_sensor_is_in_the_cable_column(tmp_path: Path) -> None:
+    text = span("", 'LS1 = CylSwitch("LS1", "Clamp").mount(M8Cord())', "with wire(LS1): load(R1)")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = {(r[0], r[1], r[3], r[4], r[5]) for r in field_list(built)}
+    assert ("Main", "R1:A1", "LS1:BK", "LS1:BK", "Machine") in rows
+    assert ("Machine", "LS1:BK", "LS1:BK", "R1:A1", "Main") in rows
+
+
+def test_a_cordset_lead_takes_one_wire_and_the_build_chains_the_next(tmp_path: Path) -> None:
+    # A flying lead lands once. The second load's wire leaves the first load instead.
+    text = span(
+        'R2 = ControlRelay("R2").unused("contact")',
+        'LS1 = CylSwitch("LS1").mount(M8Cord())',
+        "with wire(LS1):\n    load(R1)\n    load(R2)",
+    )
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.level, f.problem) for f in built.findings] == [
+        ("chained", "info", "LS1:BK is chained to R1:A1, R2:A1.")
+    ]
+    assert {("LS1:BK", "R1:A1"), ("R1:A1", "R2:A1")} <= ends(built)
+
+
+def test_a_double_ended_cable_runs_from_a_machine_to_a_panel(tmp_path: Path) -> None:
+    # The sensor and the extension are on the machine. The extension plugs into a panel
+    # receptacle with flying leads in Main, and the panel wires land on those leads.
+    text = span(
+        "RCPT = M12Receptacle()",
+        'LS2 = Prox18("LS2", "Part present").mount([M12Ext(), RCPT])',
+        "with wire(LS2): load(R1)",
+    )
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert ("LS2:BK", "R1:A1") in ends(built)
+    rows = {(r[0], r[1], r[3], r[4], r[5], r[6]) for r in field_list(built)}
+    assert ("Main", "R1:A1", "LS2:BK", "LS2:BK", "Machine", "LS2") in rows
+    lines = bom(built)
+    assert ("EXT12", "Extension", "", "", "1", "LS2") in lines
+    assert ("RCPT12", "Cordset", "", "", "1", "LS2") in lines

@@ -96,6 +96,7 @@ __all__ = [
     "PlcModule",
     "LoopTransmitter",
     "PowerSupply",
+    "PremadeCable",
     "Pushbutton",
     "RelayModule",
     "RelaySocket",
@@ -710,7 +711,20 @@ class Sensor(Device):
 
 
 @dataclass(kw_only=True)
-class Cordset(Device):
+class PremadeCable(Device):
+    """A pre-made cable: a piece with a connector that fixes which core carries which pin.
+
+    You mount it, as you mount a cordset on its sensor. Its two ends may be
+    in two Locations, so `mount-location` does not report it, and the field
+    list prints it in its Cable column. A cable whose rows choose the cores
+    is a `Cable` instead (decisions #227).
+    """
+
+    premade = True
+
+
+@dataclass(kw_only=True)
+class Cordset(PremadeCable):
     """A cordset: a cable with a socket for a sensor's connector on one end, and flying leads.
 
     A part class names its connector on its class line, `class
@@ -741,7 +755,10 @@ class Cordset(Device):
         connector: Connector = self.option("connector")
         colours = _colours(type(self), connector)
         # The leads come first, so a subclass that restates one keeps the order of the pins.
-        parts: dict[str, Decl] = {f"lead_{n}": Pin(colour) for n, colour in colours.items()}
+        # A flying lead lands once, so a second wire on it is `screw-full` (decisions #227).
+        parts: dict[str, Decl] = {
+            f"lead_{n}": Pin(colour, wires=1) for n, colour in colours.items()
+        }
         parts.update(super().define())
         parts["sensor"] = Attach(*colours.values(), kind="connector", numbers=tuple(colours))
         return parts
@@ -771,7 +788,7 @@ def _colours(cls: type[Cordset], connector: Connector) -> dict[str, str]:
 
 
 @dataclass(kw_only=True)
-class Extension(Device):
+class Extension(PremadeCable):
     """A double-ended cordset, such as an extension or a whip, between a sensor and its cordset.
 
     Its face `sensor` takes the sensor's connector, and its face `cord`

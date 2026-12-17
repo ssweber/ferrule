@@ -42,7 +42,9 @@ def field_list(built: BuiltProject) -> list[Row]:
     connection to it, even one that stays in its location.
 
     A row holds the location, the end there, the wire's number, the cores
-    of the run from the near end on, the other end and its location. It
+    of the run from the near end on, the other end and its location. When
+    an end is a pin of a pre-made cable, such as the lead of a cordset, the
+    Cable column lists that pin too (decisions #227). It
     ends with the devices in that other location that the other end
     reaches through terminals and cores (`Ends.beyond()`), and their
     descriptions. A supply's name, such as 24vdc, reaches its supply. A
@@ -60,7 +62,10 @@ def field_list(built: BuiltProject) -> list[Row]:
         reached = [p for p in ends.beyond(run.far, run.into) if ends.location(p) == there]
         device, description = ends.described(reached)
         number = run.leaves.number or run.into.number or ""
-        cores = ", ".join(str(core) for core in run.cores)
+        # A lead of a pre-made cable at either end, such as a cordset's, is in the cable too.
+        cable = [run.near] if run.near in ends.leads else []
+        cable += [*run.cores, *([run.far] if run.far in ends.leads else [])]
+        cores = ", ".join(str(core) for core in cable)
         rows.append(
             (here, str(run.near), number, cores, str(run.far), there or "", device, description)
         )

@@ -761,6 +761,9 @@ class BuiltDevice:
     `tagged` is False for a device declared with no tag that takes none,
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
+
+    `premade` is True for a pre-made cable, such as a cordset (decisions
+    #227).
     """
 
     tag: str
@@ -789,6 +792,7 @@ class BuiltDevice:
     included_with: str | None = None
     settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
+    premade: bool = False
 
 
 @dataclass(frozen=True)

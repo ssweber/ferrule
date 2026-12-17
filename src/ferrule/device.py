@@ -515,6 +515,9 @@ class Device:
     (decisions #226).
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
+    A type sets `premade = True` when it is a pre-made cable, whose
+    connector fixes which core carries which pin. Its pieces may be in two
+    Locations (decisions #227).
     A type sets `moves` to say which part moves which others, such as
     `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
     part that moves, such as a coil, and its value lists the parts that it
@@ -609,6 +612,7 @@ class Device:
     parts_on_host: ClassVar[bool] = False
     positioned: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
+    premade: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
@@ -810,6 +814,7 @@ class Device:
             positioned=cls.positioned,
             family_symbols=dict(_family_symbols(cls)),
             contactor=cls.contactor,
+            premade=cls.premade,
             moves={
                 mover: tuple(part for part in moved if part in parts)
                 for mover, moved in cls.moves.items()

@@ -605,16 +605,26 @@ def mount_location(model: Model) -> list[Finding]:
 
     A device mounted on hosts in two locations is reported once, with a frame
     at each `.mount()` call that mounts it on a host. A device whose
-    mounting is in error has its own finding, so this check skips it.
+    mounting is in error has its own finding, so this check skips it. A
+    pre-made cable runs from one place to another. So the check skips it,
+    and it skips a host that is one (decisions #227).
     """
     found = []
     held = model.collected.fits
     for rec in model.project.devices:
-        hosts = rec.hosts if id(rec) in held else []
+        if rec.premade:
+            continue
+        hosts = [host for host in rec.hosts if not host.premade] if id(rec) in held else []
         places = list(dict.fromkeys(host.location_name for host in hosts))
         tags = joined([host.called for host in hosts])
         # The pair of each plug of the device, in the order of its faces, as `hosts` is.
-        plugs = [rec.faces[f] for f in rec.attach if f in rec.faces and rec.faces[f].plug is rec]
+        plugs = [
+            pair
+            for f in rec.attach
+            if (pair := rec.faces.get(f)) is not None
+            and pair.plug is rec
+            and not pair.socket.premade
+        ]
         if len(places) > 1:
             found.append(
                 finding(

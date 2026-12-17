@@ -253,6 +253,7 @@ def built_project(model: Model) -> BuiltProject:
             included_with=None if rec.included_with is None else rec.included_with.tag,
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
+            premade=rec.premade,
         )
 
     devices = [device(rec) for rec in project.devices if rec.lender is None]

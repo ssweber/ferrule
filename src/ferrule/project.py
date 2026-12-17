@@ -135,7 +135,8 @@ class DeviceRec:
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor. `moves` is the type's `moves`, with only the
+    type is a contactor. `premade` is True when the type is a pre-made
+    cable, such as a cordset (decisions #227). `moves` is the type's `moves`, with only the
     moved parts that the device has. Once a block fits, its parts that join
     a family that `moves` lists are moved parts of the device too, under
     their names on the device. `shipped` is True when the type
@@ -251,6 +252,7 @@ class DeviceRec:
     printed: dict[str, str] = field(default_factory=dict)
     family_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
+    premade: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     shipped: bool = False
     maker: str | None = None

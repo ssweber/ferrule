@@ -79,6 +79,14 @@ class Ends:
                 self._sources[rail] = on
         # The location of each rail that a Location block declares.
         self._mounted = {r.name: r.location for r in built.rails if r.location is not None}
+        # The pins of the pre-made cables, such as the leads of a cordset, as the wire list
+        # prints them (decisions #227).
+        self.leads: set[PinId] = {
+            PinId(d.tag, d.seated.get(name, name))
+            for d in _every(built.devices)
+            if d.premade
+            for name in d.points
+        }
 
     def end(self, node: NodeId) -> End:
         """Return what the end *node* is."""
@@ -173,6 +181,13 @@ class Ends:
         tags = list(dict.fromkeys(pin.tag for pin in pins))
         texts = [d for tag in tags if (d := self.devices[tag].description)]
         return ", ".join(tags), ", ".join(texts)
+
+
+def _every(devices: Iterable[BuiltDevice]) -> Iterable[BuiltDevice]:
+    """Yield *devices* and the devices that take a tag from each, such as a sensor's cordset."""
+    for device in devices:
+        yield device
+        yield from _every(device.fitted)
 
 
 def other_end(wire: BuiltWire, end: NodeId) -> NodeId:
