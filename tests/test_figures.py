@@ -346,10 +346,10 @@ with Sheet("Control"):
         load(K1)
 """
 PS1 = """\
-    PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
+    PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
     DC_24V, DC_0V = PS1.pos("24vdc"), PS1.neg("0vdc")
 """
-PS2 = '    PS2 = PowerSupply("PS2", volts_in="480vac", volts_out="24vdc")\n'
+PS2 = '    PS2 = PowerSupply("PS2", volts_in="480vac", volts_out="24vdc", phases=3)\n'
 PS2_PINS = '    PS2.pin(Earth, PE).pin("-", DC_0V).unused("+")\n'
 
 

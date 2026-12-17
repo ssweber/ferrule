@@ -378,7 +378,7 @@ L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1", fitted=[OL1]{option}).pin(Return, N).unused("A1")
-    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1-1", "24v-3")
+    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)
@@ -401,8 +401,8 @@ def test_single_phase_adds_the_jumper(tmp_path: Path) -> None:
     )
     assert jumper.number == "3"
     wires = printed({(w.start, w.end): w.number for w in built.wires})
-    assert wires[("OL1:2T1", "T1:240v-7")] == "1"
-    assert wires[("OL1:6T3", "T1:H1")] == "2"
+    assert wires[("OL1:2T1", "T1:H1")] == "1"
+    assert wires[("OL1:6T3", "T1:H2")] == "2"
 
 
 def test_single_phase_missing_is_a_line_count_error(tmp_path: Path) -> None:
@@ -1025,9 +1025,9 @@ def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, 
     assert printed(
         [(w.number, w.start, w.end) for w in built.wires if str(w.start).startswith("OL1:")]
     ) == [
-        ("1", "OL1:2T1", "MTR1:U"),
-        ("2", "OL1:4T2", "MTR1:V"),
-        ("3", "OL1:6T3", "MTR1:W"),
+        ("1", "OL1:2T1", "MTR1:T1"),
+        ("2", "OL1:4T2", "MTR1:T2"),
+        ("3", "OL1:6T3", "MTR1:T3"),
     ]
     assert [printed(p.pins) for p in built.points if not p.wired] == [
         ("C1:2T1", "OL1:1L1"),
@@ -1799,9 +1799,9 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE, N0 = Rail("PE", earth=True), Rail("N0")
 with MAIN:
     CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").pin(Earth, PE)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
     DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")
-    PWS2 = PowerSupply("PWS2", volts_in="480vac", volts_out="24vdc").pin(Earth, PE).pin("-", DC_0V)
+    PWS2 = PowerSupply("PWS2", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE).pin("-", DC_0V)
     DC_24B = PWS2.pos("24vdc-B")
     R1, R2 = (ControlRelay(tag).unused("contact") for tag in ("R1", "R2"))
 with Sheet("S"):
@@ -1868,7 +1868,7 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1").pin(Earth, PE).pin("-", PE)
+    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).pin("-", PE)
     DC_24V, DC_0V = PWS1.pos("DC_24V"), PWS1.neg("DC_0V")
     HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).unused("ETH")
 with Sheet("S"):
@@ -1984,7 +1984,7 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V, PE = Rail("DC_24V"), Rail("DC_0V"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
+    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
     R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
     HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: DC_0V}).unused("ETH")
 with Sheet("S", show=[PWS1]):
@@ -2053,7 +2053,7 @@ class Sensor(Device):
 
 
 with Location("Main"):
-    PWS1 = PowerSupply("PWS1").pin(Earth, PE).pin("-", PE)
+    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).pin("-", PE)
     DC_24V, DC_0V = PWS1.pos("DC_24V"), PWS1.neg("DC_0V")
     S1 = Sensor("S1").pin({Return: DC_0V, Shield: PE})
 with Sheet("S"):

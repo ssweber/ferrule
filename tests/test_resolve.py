@@ -364,7 +364,7 @@ with MAIN:
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1) as (A, B, C): ...
-MTR1.pin("U", A).pin("V", B).pin("W", C)
+MTR1.pin("T1", A).pin("T2", B).pin("T3", C)
 """
 # Two rows land on R1:A1, one from A and one from B, so A and B name one point.
 TWO_AS = rows() + (
@@ -1048,7 +1048,7 @@ def test_a_pin_on_a_pin_that_as_names(tmp_path: Path, point: str, token: str) ->
     assert caret_text(finding) == token
     # The .pin() is left out, so A stays apart from the other point.
     on = printed({pin: set(p.pins) for p in built.points for pin in p.pins})
-    assert on["C1:2T1"] == {"C1:2T1", "MTR1:U"}
+    assert on["C1:2T1"] == {"C1:2T1", "MTR1:T1"}
 
 
 def test_two_pins_onto_a_rail_do_not_join_it_to_another(tmp_path: Path) -> None:

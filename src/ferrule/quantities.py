@@ -270,7 +270,7 @@ class UnreadTolerance(Quantity):
 def tolerance_of(kind: str) -> TableTolerance:
     """Return the tolerance in the row of *kind*, such as "motor", of a tolerances table.
 
-    A type writes it on a part: `Load("U", "V", "W", tolerance=tolerance_of("motor"))`.
+    A type writes it on a part: `Load("T1", "T2", "T3", tolerance=tolerance_of("motor"))`.
     The build looks the number up. Raise TypeError when *kind* is not text.
     """
     if not isinstance(kind, str) or not kind.strip():

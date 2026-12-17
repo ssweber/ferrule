@@ -188,7 +188,7 @@ def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
         ("TB:7", "R2:A2", "neutral"),
     } <= wires(built)
     hot = next(p for p in built.points if p.name == "hot")
-    assert printed(hot.pins) == ("LS1:13", "LS2:13", "T1:X1-1", "TB:P", "TB:12")
+    assert printed(hot.pins) == ("LS1:13", "LS2:13", "T1:X1", "TB:P", "TB:12")
 
 
 def test_passing_through_builds_the_same_wires_as_feed_and_power(tmp_path: Path) -> None:

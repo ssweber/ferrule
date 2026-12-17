@@ -158,7 +158,7 @@ PE = Rail("PE", earth=True)
 CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
 
 with PANEL:
-    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
     PLC1 = (C0_10DD2E_D("PLC1")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
@@ -242,7 +242,7 @@ CBL1 = Cable("CBL1", "Home run", cores=["1", "2"], ends=(PANEL, BOX))
 CBL2 = Cable("CBL2", "Drop", cores=["1", "2"], ends=(BOX, FIELD))
 
 with PANEL:
-    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
     PLC1 = (C0_10DD2E_D("PLC1")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
@@ -279,7 +279,7 @@ from ferrule.hardware.generic import *
 PANEL, FIELD = Location("Panel"), Location("Field")
 PE = Rail("PE", earth=True)
 with PANEL:
-    PS1 = PowerSupply("PS1").pin(Earth, PE).unused("L1", "L2", "L3")
+    PS1 = PowerSupply("PS1", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
     CR1 = ControlRelay("CR1", "Run").unused("contact")
 with FIELD:
@@ -309,7 +309,7 @@ PANEL, FIELD = Location("Panel"), Location("Field")
 L9 = Rail("L9")
 with PANEL:
     PE = Rail("PE", earth=True)
-    PS1 = PowerSupply("PS1", volts_out="24vdc").pin(Earth, PE).pin("L1", L9).unused("L2", "L3")
+    PS1 = PowerSupply("PS1", volts_out="24vdc", phases=3).pin(Earth, PE).pin("L1", L9).unused("L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
 with FIELD:
     HMI1 = HMI("HMI1").pin(Earth, PE).unused("ETH")
@@ -407,7 +407,7 @@ def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path
     text = STRIP_NAMED.replace('    Q, N = Rail("TB"), Rail("N")\n', "").replace(
         "with MAIN:\n",
         "with MAIN:\n"
-        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")\n'
+        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")\n'
         '    Q, N = PWS1.pos("TB"), PWS1.neg("0vdc")\n',
     )
     built = build_text(tmp_path, text, "named.py")[1]
@@ -519,11 +519,11 @@ def test_pump_field_list(pump: BuiltProject) -> None:
     assert rows == [
         ("Panel", "24vdc", "24vdc", "", "LS1:13", "Field", "LS1", "Door closed"),
         ("Panel", "24vdc", "24vdc", "", "LS2:13", "Field", "LS2", "Tank has water"),
-        ("Panel", "OL1:2T1", "4", "", "MTR1:U", "Field", "MTR1", "Pump"),
-        ("Panel", "OL1:4T2", "5", "", "MTR1:V", "Field", "MTR1", "Pump"),
-        ("Panel", "OL1:6T3", "6", "", "MTR1:W", "Field", "MTR1", "Pump"),
+        ("Panel", "OL1:2T1", "4", "", "MTR1:T1", "Field", "MTR1", "Pump"),
+        ("Panel", "OL1:4T2", "5", "", "MTR1:T2", "Field", "MTR1", "Pump"),
+        ("Panel", "OL1:6T3", "6", "", "MTR1:T3", "Field", "MTR1", "Pump"),
         # PE is mounted in the panel, so only the motor's earth lead leaves it.
-        ("Panel", "PE", "PE", "", "MTR1:E", "Field", "MTR1", "Pump"),
+        ("Panel", "PE", "PE", "", "MTR1:PE", "Field", "MTR1", "Pump"),
         ("Panel", "PLC1:X1", "10", "", "LS1:14", "Field", "LS1", "Door closed"),
         ("Panel", "PLC1:X2", "11", "", "LS2:14", "Field", "LS2", "Tank has water"),
     ]
@@ -606,7 +606,7 @@ class Card(Device):
 MAIN = Location("Main")
 DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc").unused().pin(Earth, PE)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).unused().pin(Earth, PE)
     DC_0V = PWS1.neg("0vdc")
     LS1 = LimitSwitch("LS1", "Door")
     CR1 = ControlRelay("CR1", "Run").unused("contact")

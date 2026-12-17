@@ -242,33 +242,33 @@ def pairs(built: BuiltProject) -> list[str]:
 WIRES = {
     "prox": "CBL3:BN P, CBL3:BN PRS1:BN, CBL3:BK PRS1:BK, CBL3:BK R1:A1, CBL3:BU N1, "
     "CBL3:BU PRS1:BU, N1 R1:A2",
-    "motor": "CBL2:1 L1, CBL2:2 L2, CBL2:3 L3, CBL2:1 MTR1:U, CBL2:2 MTR1:V, CBL2:3 MTR1:W, "
-    "CBL2:GNYE PE, CBL2:GNYE MTR1:E",
+    "motor": "CBL2:1 L1, CBL2:2 L2, CBL2:3 L3, CBL2:1 MTR1:T1, CBL2:2 MTR1:T2, CBL2:3 MTR1:T3, "
+    "CBL2:GNYE PE, CBL2:GNYE MTR1:PE",
     "five devices": "CBL1:1 P, " + ", ".join(f"CBL1:1 R{n}:A1, N1 R{n}:A2" for n in range(1, 6)),
     "core to core": "CBL1:1 P, CBL1:1 CBL1:2, CBL1:2 R1:A1, N1 R1:A2",
     "ret": "CBL1:2 N1, CBL1:2 R1:A2, P R1:A1",
     "names of every kind": "C:BU/WH P, C:BU/WH C:if, C:24V C:if, C:24V R1:A1, C:tag P, C:3 C:tag, "
     "C:3 R2:A1, N1 R1:A2, N1 R2:A2",
-    "several named cores": "C:BK L1, C:BU/WH L2, C:24V L3, C:BK MTR1:U, C:BU/WH MTR1:V, "
-    "C:24V MTR1:W, MTR1:E PE",
+    "several named cores": "C:BK L1, C:BU/WH L2, C:24V L3, C:BK MTR1:T1, C:BU/WH MTR1:T2, "
+    "C:24V MTR1:T3, MTR1:PE PE",
     "feed and power of three cores": "CBL2:1 L1, CBL2:2 L2, CBL2:3 L3, CBL1:7 CBL2:1, CBL1:9 CBL2:2, "
-    "CBL1:8 CBL2:3, CBL1:7 MTR1:U, CBL1:9 MTR1:V, CBL1:8 MTR1:W, MTR1:E PE",
-    "named points of three cores": "C:BU/WH L1, C:24V L2, C:RD L3, C:BU/WH MTR1:U, C:24V MTR1:V, "
-    "C:RD MTR1:W, MTR1:E PE",
+    "CBL1:8 CBL2:3, CBL1:7 MTR1:T1, CBL1:9 MTR1:T2, CBL1:8 MTR1:T3, MTR1:PE PE",
+    "named points of three cores": "C:BU/WH L1, C:24V L2, C:RD L3, C:BU/WH MTR1:T1, C:24V MTR1:T2, "
+    "C:RD MTR1:T3, MTR1:PE PE",
     "terminals by their numbers": "TB:1 L1, TB:2 L2, TB:3 L3, CBL2:3 TB:1, CBL2:1 TB:2, "
-    "CBL2:2 TB:3, CBL2:3 MTR1:U, CBL2:1 MTR1:V, CBL2:2 MTR1:W, MTR1:E PE",
-    "cores with a name of their own": "CBL2:1 L1, CBL2:2 L2, CBL2:3 L3, CBL2:1 MTR1:U, "
-    "CBL2:2 MTR1:V, CBL2:3 MTR1:W, MTR1:E PE",
-    "a range of numbers": "TB:1 L1, TB:2 L2, TB:3 L3, TB:1 MTR1:U, TB:2 MTR1:V, TB:3 MTR1:W, "
-    "MTR1:E PE",
-    "group of terminals": "TB:1 L1, TB:2 L2, TB:3 L3, TB:1 MTR1:U, TB:2 MTR1:V, TB:3 MTR1:W, "
-    "MTR1:E PE",
-    "group of a core, a terminal and a bank": "CBL2:1 L1, TB:2 L2, L3 TB:11, CBL2:1 MTR1:U, "
-    "TB:2 MTR1:V, TB:11 MTR1:W, MTR1:E PE",
-    "group in feed and power": "TB:1 L1, CBL2:2 L2, CBL3:BN L3, TB:1 MTR1:U, CBL2:2 MTR1:V, "
-    "CBL3:BN MTR1:W, MTR1:E PE",
-    "groups in one power": "TB:1 L1, CBL2:2 L2, TB:3 L3, TB:1 MTR1:U, CBL2:2 MTR1:V, TB:3 MTR1:W, "
-    "MTR1:E PE",
+    "CBL2:2 TB:3, CBL2:3 MTR1:T1, CBL2:1 MTR1:T2, CBL2:2 MTR1:T3, MTR1:PE PE",
+    "cores with a name of their own": "CBL2:1 L1, CBL2:2 L2, CBL2:3 L3, CBL2:1 MTR1:T1, "
+    "CBL2:2 MTR1:T2, CBL2:3 MTR1:T3, MTR1:PE PE",
+    "a range of numbers": "TB:1 L1, TB:2 L2, TB:3 L3, TB:1 MTR1:T1, TB:2 MTR1:T2, TB:3 MTR1:T3, "
+    "MTR1:PE PE",
+    "group of terminals": "TB:1 L1, TB:2 L2, TB:3 L3, TB:1 MTR1:T1, TB:2 MTR1:T2, TB:3 MTR1:T3, "
+    "MTR1:PE PE",
+    "group of a core, a terminal and a bank": "CBL2:1 L1, TB:2 L2, L3 TB:11, CBL2:1 MTR1:T1, "
+    "TB:2 MTR1:T2, TB:11 MTR1:T3, MTR1:PE PE",
+    "group in feed and power": "TB:1 L1, CBL2:2 L2, CBL3:BN L3, TB:1 MTR1:T1, CBL2:2 MTR1:T2, "
+    "CBL3:BN MTR1:T3, MTR1:PE PE",
+    "groups in one power": "TB:1 L1, CBL2:2 L2, TB:3 L3, TB:1 MTR1:T1, CBL2:2 MTR1:T2, TB:3 MTR1:T3, "
+    "MTR1:PE PE",
     "group of one": "P TB:1, CBL1:1 TB:1, CBL1:1 R1:A1, N1 R1:A2",
     "group and as": "P TB:1, CBL3:BN N2, TB:1 R1:A1, CBL3:BN R2:A1, N1 R1:A2, N1 R2:A2",
     "start and pin": "CBL1:2 N1, CBL1:2 R1:A2, P R1:A1",
@@ -299,7 +299,7 @@ def test_an_input_row_and_a_starter_row(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, imports + drawing(devices, sheet))
     assert not [f for f in built.findings if f.code in ("line-count", "rows-joined", "not-fed")]
     expected = "CBL3:BN P, CBL3:BN PRS1:BN, CBL3:BK PRS1:BK, CBL3:BK PLC1:X1, CBL2:1 OL1:2T1, "
-    expected += "CBL2:2 OL1:4T2, CBL2:3 OL1:6T3, CBL2:1 MTR1:U, CBL2:2 MTR1:V, CBL2:3 MTR1:W"
+    expected += "CBL2:2 OL1:4T2, CBL2:3 OL1:6T3, CBL2:1 MTR1:T1, CBL2:2 MTR1:T2, CBL2:3 MTR1:T3"
     assert {" ".join(sorted(p.split())) for p in expected.split(", ")} <= set(pairs(built))
 
 
@@ -330,7 +330,7 @@ def test_two_devices_on_one_core_list_its_wire_once(tmp_path: Path) -> None:
 def test_the_cores_come_in_the_order_written(tmp_path: Path) -> None:
     text = drawing(f"{MTR1}.pin(Earth, PE)", MOTOR.replace("1, 2, 3", "3, 1, 2"))
     _, built = build_text(tmp_path, text, "panel.py")
-    assert {"CBL2:3 L1", "CBL2:1 L2", "CBL2:2 L3", "CBL2:3 MTR1:U"} <= set(pairs(built))
+    assert {"CBL2:3 L1", "CBL2:1 L2", "CBL2:2 L3", "CBL2:3 MTR1:T1"} <= set(pairs(built))
 
 
 # ── A core for a return or an earth ─────────────────────────────────────

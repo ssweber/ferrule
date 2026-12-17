@@ -46,7 +46,7 @@ def drawing(devices: str, sheet: str) -> str:
         'MAIN = Location("Main")\n'
         'PE = Rail("PE", earth=True)\n'
         "with MAIN:\n"
-        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc").pin(Earth, PE).unused("L1", "L2", "L3")\n'
+        '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'

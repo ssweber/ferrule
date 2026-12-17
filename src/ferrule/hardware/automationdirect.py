@@ -7,7 +7,8 @@ a drawing declares the part class:
     from ferrule.hardware.automationdirect import C0_10DD2E_D
     PLC1 = C0_10DD2E_D("PLC1", "PLC")
 
-A part class needs no `@dataclass` unless it adds an option. `maker` names
+A part class needs no `@dataclass` unless it adds an option or narrows one,
+as `PSR_24_120_3` narrows `phases` to 3. `maker` names
 the company that makes the part. AutomationDirect also sells the Fuji
 Electric RS4N-DE and the Hammond PH50MLI. `catalog` is the part's short
 description, worded from the maker's sheet. The comment above each class
@@ -23,6 +24,9 @@ own. The comment above each rating names the page that it comes from.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
 
 from ferrule import (
     Amps,
@@ -41,7 +45,7 @@ from ferrule import (
     Through,
     Watts,
 )
-from ferrule.hardware.generic import PlcModule, PowerSupply, RelayModule, Transformer
+from ferrule.hardware.generic import PlcModule, PowerSupply, RelayModule, Tap, Transformer
 
 __all__ = ["C0_04THM", "C0_10DD2E_D", "PH50MLI", "PSR_24_120_3", "RS4N_DE"]
 
@@ -185,12 +189,21 @@ class RS4N_DE(RelayModule):
 # The sheet has no catalog text for each part. This composed text joins the cells of the
 # PSR-24-120-3 row of the selection chart in "PSR Series DC Switching Power Supplies", page
 # tPWR-130: https://cdn.automationdirect.com/static/specs/rhinopsr.pdf
+@dataclass(kw_only=True)
 class PSR_24_120_3(PowerSupply):
-    """An AutomationDirect RHINO PSR supply with a three-phase input and a 24 VDC output (PWS1)."""
+    """An AutomationDirect RHINO PSR supply with a three-phase input and a 24 VDC output (PWS1).
+
+    The part takes three phases only, so the class narrows `phases` to 3. A
+    declaration that writes `phases=1` is an `option-value` error.
+    """
 
     part = "PSR-24-120-3"
     maker = "AutomationDirect"
     catalog = "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W"
+    # The selection chart on page tPWR-130 lists the PSR-24-120-3 as a 3-phase input supply.
+    # ty reports a narrowed field as an unsafe override. The recorder checks each declaration's
+    # value against this Literal, so the narrowing holds where it matters.
+    phases: Literal[3] = 3  # ty: ignore[incompatible-mutable-override]
     # The PSR-24-120-3 row of the selection chart on page tPWR-130 gives 24 VDC out, 5 A and
     # 120 W. Read on 2026-12-16. The input voltage depends on how the supply is wired, so each
     # declaration states volts_in=.
@@ -211,3 +224,22 @@ class PH50MLI(Transformer):
     # The PH50MLI row on page tTXF-10 gives 50 VA. Read on 2026-12-16. The taps that the
     # drawing uses are its own choice, so each declaration states primary= and secondary=.
     va = 50
+    # The taps are from "PH***MLI Schematic for 50, 75 and 100VA Units" on page tTXF-12 of the
+    # same PDF, read on 2026-12-16. The class lists the sheet's unfused rows only. Supply lines
+    # connect to terminals 1 and 3 for 480, 460 or 440 V, to 1 and 7 for 240, 230 or 220 V, and
+    # to 1 and 2 for 208 or 200 V. Load lines connect to 1 and 4 for 120, 115 or 110 V, and to
+    # 1 and 3 for 25, 24 or 23 V.
+    # The labels are those that the Tumbler PDF prints on T1, sheet 2. H1 is terminal 1 of the
+    # primary, and X1-1 is terminal 1 of the secondary. The PDF prints "2" beside the secondary,
+    # which has no terminal 2. The class reads it as terminal 2 of the primary, the 208 V tap on
+    # the sheet.
+    terminals = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
+    primaries = {
+        **dict.fromkeys((480, 460, 440), Tap("480v-3", "H1")),
+        **dict.fromkeys((240, 230, 220), Tap("240v-7", "H1")),
+        **dict.fromkeys((208, 200), Tap("2", "H1")),
+    }
+    secondaries = {
+        **dict.fromkeys((120, 115, 110), Tap("X1-1", "115v-4")),
+        **dict.fromkeys((25, 24, 23), Tap("X1-1", "24v-3")),
+    }

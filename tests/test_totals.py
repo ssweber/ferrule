@@ -39,7 +39,7 @@ def drawing(devices: str, sheet: str, supply: str = "", xfmr: str = "") -> str:
         'MAIN = Location("Main")\n'
         'PE = Rail("PE", earth=True)\n'
         "with MAIN:\n"
-        f'    PWS1 = PowerSupply("PWS1", volts_out="24vdc", {supply})\n'
+        f'    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3, {supply})\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
         f'    T1 = Transformer("T1", primary="240vac", secondary="24vac", {xfmr})\n'
         '    AC_A, AC_B = T1.x1("24vac-A"), T1.x2("24vac-B")\n'
@@ -286,7 +286,7 @@ def test_a_watts_rating_on_dc_counts_as_watts_over_volts(tmp_path: Path) -> None
 
 def test_an_amps_rating_on_an_ac_supply_reads_in_amps(tmp_path: Path) -> None:
     devices = (
-        'PWS2 = PowerSupply("PWS2", volts_out="24vac", amps=0.5)\n'
+        'PWS2 = PowerSupply("PWS2", volts_out="24vac", amps=0.5, phases=3)\n'
         'A_24V, A_0V = PWS2.pos("24vac-2"), PWS2.neg("0vac-2")\n'
         f"{VALVES}"
     )
@@ -307,7 +307,7 @@ WATT_PSU = (
     "class WattPSU(PowerSupply):\n"
     '    takes = {**PowerSupply.takes, "watts": ("rating", "pos", "neg"), '
     '"va": ("rating", "pos", "neg")}\n'
-    'PWS2 = WattPSU("PWS2", volts_out="24vdc", watts=12)\n'
+    'PWS2 = WattPSU("PWS2", volts_out="24vdc", watts=12, phases=3)\n'
     'W_24V, W_0V = PWS2.pos("24vdc-2"), PWS2.neg("0vdc-2")'
 )
 
@@ -391,7 +391,7 @@ def test_two_draws_for_one_part_fall_back_to_no_other_draw(
 
 def test_a_supply_rating_with_no_voltage_is_a_finding(tmp_path: Path) -> None:
     devices = (
-        'PWS2 = PowerSupply("PWS2", amps=0.5)\n'
+        'PWS2 = PowerSupply("PWS2", amps=0.5, phases=3)\n'
         'A2, B2 = PWS2.pos("a2"), PWS2.neg("b2")\n'
         'SV1 = GasValve("SV1", ma=900)'
     )
@@ -407,7 +407,7 @@ def test_a_supply_rating_with_no_voltage_is_a_finding(tmp_path: Path) -> None:
 
 def test_a_rating_that_didnt_parse_and_has_no_voltage_is_one_finding(tmp_path: Path) -> None:
     devices = (
-        'PWS2 = PowerSupply("PWS2", amps=-1)\n'
+        'PWS2 = PowerSupply("PWS2", amps=-1, phases=3)\n'
         'A2, B2 = PWS2.pos("a2"), PWS2.neg("b2")\n'
         'SV1 = GasValve("SV1", ma=900)'
     )
@@ -436,7 +436,7 @@ def test_a_supply_whose_voltage_lists_its_outputs_the_other_way_round_is_checked
     devices = (
         "class Backwards(PowerSupply):\n"
         '    takes = {**PowerSupply.takes, "volts_out": ("volts", "neg", "pos")}\n'
-        'PWS2 = Backwards("PWS2", volts_out="24vdc", amps=0.5)\n'
+        'PWS2 = Backwards("PWS2", volts_out="24vdc", amps=0.5, phases=3)\n'
         'A2, B2 = PWS2.pos("a2"), PWS2.neg("b2")\n'
         'SV1 = GasValve("SV1", ma=900)'
     )
@@ -448,7 +448,7 @@ def test_a_supply_whose_voltage_lists_its_outputs_the_other_way_round_is_checked
 
 
 def test_a_supply_output_of_ac_and_dc_is_a_finding(tmp_path: Path) -> None:
-    devices = 'PWS2 = PowerSupply("PWS2", volts_out="24vac/dc")'
+    devices = 'PWS2 = PowerSupply("PWS2", volts_out="24vac/dc", phases=3)'
     built = build(tmp_path, devices, "pass")
     wrong = [(f.message, f.hint) for f in built.findings if f.code == "rating-value"]
     assert wrong == [
@@ -493,7 +493,7 @@ def test_a_load_between_two_supplies_is_listed_on_each(tmp_path: Path) -> None:
 
 
 PAIR = (
-    'PWS2 = PowerSupply("PWS2", volts_out="24vdc").pin("-", DC_0V)\n'
+    'PWS2 = PowerSupply("PWS2", volts_out="24vdc", phases=3).pin("-", DC_0V)\n'
     'DC2_24V = PWS2.pos("24vdc-2")\n'
     'SV1 = GasValve("SV1", ma=300)\n'
     'SV2 = GasValve("SV2", ma=100)\n'
@@ -546,7 +546,7 @@ def test_a_click_cpu_draws_its_logic_power_from_its_supply(tmp_path: Path) -> No
 
 SPARE = '.unused("tc[1]", "tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
 PWS2 = (
-    'PWS2 = PowerSupply("PWS2", volts_out="24vdc")\n'
+    'PWS2 = PowerSupply("PWS2", volts_out="24vdc", phases=3)\n'
     'DC2_24V, DC2_0V = PWS2.pos("24vdc-2"), PWS2.neg("0vdc-2")'
 )
 CLICK2 = (

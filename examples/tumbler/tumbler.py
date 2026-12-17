@@ -15,12 +15,13 @@ from ferrule.hardware.generic import (
     Motor, Overload, Prox3W, TempSwitch, Thermocouple)
 
 # ── Stand-ins ──────────────────────────────────────────────────────────
-# The PDF names no part for these devices, and it prints other labels than their generic types.
-# Each stand-in maps the pins of its type that the PDF labels otherwise to the PDF's labels.
+# The PDF names no part for these devices. Each stand-in maps the pins of its type to the labels that the PDF prints.
 class TumblerBreaker(Breaker):              # CB1, sheet 2
     labels = {"1": "1L1", "2": "2T1", "3": "3L2", "4": "4T2", "5": "5L3", "6": "6T3"}
 class TumblerFuse(Fuse):                    # FU1, sheet 4
     labels = {"1": "1L1", "2": "2T1"}
+class TumblerMotor(Motor):                  # MTR1 and MTR2, sheet 2
+    labels = {"T1": "U", "T2": "V", "T3": "W", "PE": "E"}
 
 class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
     labels = {"13": "1", "14": "2"}
@@ -28,7 +29,6 @@ class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
     labels = {"11": "1", "12": "2"}
 class TumblerRelay(ControlRelay):           # R4: coil A1-A2 on sheet 8, contact 1-2 on sheet 4
     labels = {"13": "1", "14": "2"}
-
 class TumblerHMI(HMI):                      # HMI1, sheet 7. The PDF draws no Ethernet port, so ETH stays.
     labels = {"+": "1", "-": "2", "FG": "3"}
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
@@ -75,9 +75,9 @@ with MAIN:
     TB4  = Strip("TB4", [Terminals(4, wires=4)])     # 15, 24, 25 and 26, on a barrier strip
 
 with MACH:
-    MTR1 = Motor("MTR1", "RotateMotor").pin(Earth, PE)
-    MTR2 = Motor("MTR2", "BlowerMotor", speed_switch="NO",            # closed at running speed
-                 leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
+    MTR1 = TumblerMotor("MTR1", "RotateMotor").pin(Earth, PE)
+    MTR2 = TumblerMotor("MTR2", "BlowerMotor", speed_switch="NO",     # closed at running speed
+                        leads={"speed.in": "WHT/BRN", "speed.out": "BRN/WHT"}).pin(Earth, PE)
     R3   = IgnitionControl("R3", "Intermittent Burner Control",
                            leads={"2": "White/Purple"})   # drawn as a relay: call-for-heat input
                                                           # A1-A2, gas valve output 2

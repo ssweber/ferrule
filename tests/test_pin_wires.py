@@ -150,7 +150,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
     "a labelled supply output": (
         panel(
             'PE = Rail("PE", earth=True)\n'
-            f'PWS1 = PowerSupply("PWS1").pin(Earth, PE).unused("-")\n{R1N}\n{R2N}\n{R3N}',
+            f'PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).unused("-")\n{R1N}\n{R2N}\n{R3N}',
             'with power(PWS1.pos("24vdc")):\n    load(R1)\n    load(R2)\n    load(R3)\n'
             "with power(P, N1, N2): load(PWS1)",
         ),
@@ -311,13 +311,14 @@ def test_a_subclass_sets_the_number_of_a_shipped_type(tmp_path: Path) -> None:
 # and a pin to set the number on.
 DEFINED = {
     "Breaker": [("poles=3", "1")],
-    "Transformer": [('primary="480vac", secondary="24vac"', "24v-3")],
+    "PowerSupply": [("", "N"), ("phases=3", "L2")],
+    "Transformer": [('primary="480vac", secondary="24vac"', "X2")],
     "RelayModule": [("", "2")],
     "RS4N_DE": [("", "2")],
     "C0_10DD2E_D": [("", "C1")],
     "C0_04THM": [("", "Common-1")],
     "Contactor": [('aux="NO"', "A2")],
-    "Motor": [('speed_switch="NO"', "U")],
+    "Motor": [('speed_switch="NO"', "T1")],
 }
 
 
@@ -375,13 +376,17 @@ def test_a_subclass_pin_that_the_type_lacks_is_not_dropped(tmp_path: Path, kind:
     args, pin = DEFINED[kind][0]
     path = tmp_path / "panel.py"
     path.write_text(subclassed(kind, args, pin).replace(f'"{pin}"', '"ZZ"', 1), encoding="utf-8")
-    # A type that lists its terminals refuses the pin. Any other type gets the pin, and a
-    # drawing that uses the device then reports it as unconnected.
-    try:
-        _, big = ferrule.record(path).devices
-    except TypeError as error:
-        assert "does not list ZZ" in str(error)
+    # A type that lists its terminals refuses the pin, and so does a type that lists its
+    # faces. Any other type gets the pin, and a drawing that uses the device then reports
+    # it as unconnected.
+    refuses = {"PowerSupply": "ZZ is in no list"} | dict.fromkeys(
+        ("RelayModule", "RS4N_DE", "C0_10DD2E_D", "C0_04THM"), "does not list ZZ"
+    )
+    if kind in refuses:
+        with pytest.raises(TypeError, match=refuses[kind]):
+            ferrule.record(path)
     else:
+        _, big = ferrule.record(path).devices
         assert big.pins["ZZ"].wires == 3
 
 

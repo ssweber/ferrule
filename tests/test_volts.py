@@ -37,7 +37,7 @@ NO_VOLTS = Unusable("the build can't tell the voltage")
 
 RAILS = 'L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")'
 DC = (
-    'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+    'PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
     'DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")'
 )
 AC = (
@@ -626,7 +626,7 @@ def test_a_rail_named_like_a_supply_output_keeps_its_name_as_its_id(
     tmp_path: Path,
 ) -> None:
     devices = (
-        'PWS1 = PowerSupply("PWS1").unused("L1", "L2", "L3").pin(Earth, PE)\n'
+        'PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3").pin(Earth, PE)\n'
         'DC, OV = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
         'R1 = ControlRelay("R1").unused("contact")\n'
         'R2 = ControlRelay("R2").unused("contact")'
@@ -643,7 +643,7 @@ def test_a_rail_named_like_a_supply_output_keeps_its_name_as_its_id(
 
 def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_path: Path) -> None:
     devices = (
-        'PWS1 = PowerSupply("PWS1", volts_out="24vdc")\n'
+        'PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
         'DC, OV = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
         'R1 = ControlRelay("R1").unused("contact")\n'
         'R2 = ControlRelay("R2").unused("contact")'
@@ -680,7 +680,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
     tmp_path: Path, tag: str, pinned: str, ret: str, line: int
 ) -> None:
     devices = (
-        f'PWS1 = PowerSupply("{tag}", volts_out="24vdc")\n'
+        f'PWS1 = PowerSupply("{tag}", volts_out="24vdc", phases=3)\n'
         f'R1 = ControlRelay("R1").unused("contact"){pinned}'
     )
     sheet = f'with power(PWS1.pos("DC"){ret}): load(R1)'
@@ -1052,7 +1052,7 @@ def test_a_load_whose_voltage_holds_the_supply_is_not_reported(
 
 
 def test_a_supply_input_is_checked_like_a_load(tmp_path: Path) -> None:
-    devices = 'PWS1 = PowerSupply("PWS1", volts_in="100..240vac").unused("pos", "neg")'
+    devices = 'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", phases=3).unused("pos", "neg")'
     built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(PWS1)"))
     assert mismatches(built) == [
         (
@@ -1227,7 +1227,10 @@ def test_a_long_form_on_a_part_is_a_rating_value(
 def test_a_long_form_on_a_transformer_tap_stops_the_run_with_the_long_form_message(
     tmp_path: Path,
 ) -> None:
-    devices = 'T1 = Transformer("T1", primary="480y/277vac", secondary="24vac")'
+    devices = (
+        "from ferrule.hardware.automationdirect import PH50MLI\n"
+        'T1 = PH50MLI("T1", primary="480y/277vac", secondary="24vac")'
+    )
     path = tmp_path / "panel.py"
     path.write_text(panel(devices, "pass"), encoding="utf-8")
     with pytest.raises(ferrule.OptionError) as caught:

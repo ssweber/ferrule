@@ -28,6 +28,9 @@ url = "https://PGE.com/assets/pge/docs/contact-us/report-an-issue/Voltage_Tolera
 
 # minus is how far below the voltage, and plus is how far above it.
 # "motor" is a motor's windings, and "contactor-coil" is a contactor's coil.
+# The "contactor-coil" row is one maker's figure, for one series of contactors. The generic
+# Contactor uses it as the default for every contactor, and a part class restates its coil with
+# the figure from its own sheet. The row stays until a standard's figure is entered from its text.
 # "ac-supply" is how far an incoming line swings. A transformer secondary swings with its line.
 [tolerances]
 columns = ["kind", "minus", "plus", "source"]

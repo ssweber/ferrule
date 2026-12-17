@@ -29,10 +29,14 @@ def device_unused(model: Model) -> list[Finding]:
 
 
 def unused_connected(model: Model) -> list[Finding]:
-    """Report each pin that `.unused()` names and a wire or a cable reaches.
+    """Report each pin that `.unused()` names and a wire or a cable of the drawing reaches.
 
     A join inside the device puts a pin on a point with no wire to it. That
-    pin is a spare, so `.unused()` may name it.
+    pin is a spare, so `.unused()` may name it. A jumper that a device type
+    adds, such as the link of a transformer's tap or an overload's
+    single-phase jumper, is a wire, and the build numbers it and lists it.
+    The drawing can't remove it, so `.unused()` may name a pin that only
+    such jumpers reach.
     """
     found = []
     for rec in model.project.devices:
@@ -41,7 +45,7 @@ def unused_connected(model: Model) -> list[Finding]:
         for name in rec.pins:
             node = model.collected.pin(rec, name)
             decl = model.unused.get(node)
-            if decl is not None and node in model.wired:
+            if decl is not None and node in model.drawn_to:
                 at, token = decl.places.get(name, (decl.where, f'"{name}"'))
                 found.append(
                     finding(

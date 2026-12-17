@@ -18,7 +18,7 @@ import ferrule
 from ferrule.built import BuiltProject
 
 SPARES = '"X1..X8", "Y2..Y6", "ETH"'
-PWS2 = 'PWS2 = PowerSupply("PWS2", volts_out="24vdc").pin(Earth, PE)\nB_24V, B_0V = PWS2.pos("b24"), PWS2.neg("b0")'
+PWS2 = 'PWS2 = PowerSupply("PWS2", volts_out="24vdc", phases=3).pin(Earth, PE)\nB_24V, B_0V = PWS2.pos("b24"), PWS2.neg("b0")'
 FU1 = 'FU1 = Fuse("FU1")'
 SV1 = 'SV1 = GasValve("SV1", ma=50)'
 # y[1] drives SV1 from V1, and V1 is on DC_24V unless a case pins it elsewhere.
