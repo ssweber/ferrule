@@ -409,7 +409,7 @@ def test_a_misspelt_moved_part_is_a_type_error(tmp_path: Path) -> None:
 SHIPPED = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule.hardware.automationdirect import RB105_DE
+from ferrule.hardware.automationdirect import ADC_782_2C_24D, RB105_DE
 
 with Location("Main"):
     OL1 = Overload("OL1")
@@ -418,6 +418,7 @@ with Location("Main"):
     R1 = ControlRelay("R1")
     MTR1 = Motor("MTR1", speed_switch="NO")
     K1 = RB105_DE("K1")
+    CR1 = ADC_782_2C_24D("CR1")
 """
 
 

@@ -455,6 +455,11 @@ class Load(_Ends):
     and +10 %. `tolerance_of("motor")` names a row of a tolerances table,
     which the build reads. A drawing's `tolerance=` on the device replaces
     it.
+
+    `polarized=True` says that the part takes + on the pins without a
+    function and - on its Return pins, as the maker's sheet marks them. A
+    diode module and a DC coil with an LED are polarized. The `polarity`
+    check reports a part that the rows wire the other way round.
     """
 
     role = "Load"
@@ -468,7 +473,14 @@ class Load(_Ends):
         confirmed: bool = True,
         draw: Watts | VA | Amps | HP | None = None,
         tolerance: float | tuple[float, float] | TableTolerance | None = None,
+        polarized: bool = False,
     ) -> None:
+        if not isinstance(polarized, bool):
+            raise TypeError(
+                f"{type(self).__name__}(polarized={polarized!r}): write polarized=True, "
+                "or leave it out."
+            )
+        self.polarized = polarized
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))
         read = None if tolerance is None else accepted(read_tolerance("tolerance", tolerance))

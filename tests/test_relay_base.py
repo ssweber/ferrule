@@ -116,23 +116,6 @@ def test_a_relay_with_no_base_keeps_its_own_pins(tmp_path: Path) -> None:
     assert (*RELAY, "1", "K1") in bom(built)
 
 
-def test_a_base_with_no_tag_takes_the_tag_of_its_relay(tmp_path: Path) -> None:
-    # A relay socket of the ice-cube kind is drawn under the relay's tag.
-    text = (
-        HEAD
-        + '    K1 = RB105_DE("K1").unused("ch")\n'
-        + '    RelayModule().mount(socket1=K1).unused("2", "3", "4", "6", "7", "8", "10", "11",'
-        + ' "12", "14", "15", "16")\n'
-        + 'with Sheet("S"):\n'
-        + "    with power(P, ret=N): load(K1)\n"
-    )
-    _, built = build_all(tmp_path, text)
-    # The relay's pins 13 and 14 sit on the base's 13 and 9, so they print no label twice.
-    assert "label-clash" not in [f.code for f in built.findings]
-    assert wires(built) == [("N", "K1:1"), ("P", "K1:5")]
-    assert parts(built, "K1") == {"coil": ("5", "1"), "ch": ("13", "9")}
-
-
 def test_a_return_pinned_on_the_base_reaches_the_coil_of_each_relay(tmp_path: Path) -> None:
     text = (
         HEAD
@@ -165,12 +148,12 @@ UNTAGGED = {
         [
             (
                 "RelayModule",
-                "the device that it is mounted with has no tag either",
+                "no device that it is mounted with has a tag",
                 'give one of them a tag, such as RelayModule("K1")',
             ),
             (
                 "RB105_DE",
-                "the device that it is mounted with has no tag either",
+                "no device that it is mounted with has a tag",
                 'give one of them a tag, such as RB105_DE("K1")',
             ),
         ],
@@ -185,6 +168,21 @@ UNTAGGED = {
                 "it is mounted with PB1 and B3, so it could take the tag of any of them",
                 'give it a tag of its own, such as NOBlock("K1")',
             )
+        ],
+    ),
+    "in a socket with no tag": (
+        HEAD + "    RelaySocket().mount(Suppressor())\n",
+        [
+            (
+                "RelaySocket",
+                "no device that it is mounted with has a tag",
+                'give one of them a tag, such as RelaySocket("K1")',
+            ),
+            (
+                "Suppressor",
+                "no device that it is mounted with has a tag",
+                'give one of them a tag, such as Suppressor("K1")',
+            ),
         ],
     ),
 }

@@ -51,11 +51,24 @@ from ferrule.hardware.generic import (
     PlcModule,
     PowerSupply,
     RelayModule,
+    RelaySocket,
+    Suppressor,
     Tap,
     Transformer,
 )
 
-__all__ = ["C0_04THM", "C0_10DD2E_D", "PH50MLI", "PSR_24_120_3", "RB105_DE", "RS4N_DE"]
+__all__ = [
+    "AD_BSMD_250",
+    "AD_BSMM_24",
+    "ADC_782_2C_24D",
+    "ADC_782_2C_SKT",
+    "C0_04THM",
+    "C0_10DD2E_D",
+    "PH50MLI",
+    "PSR_24_120_3",
+    "RB105_DE",
+    "RS4N_DE",
+]
 
 
 # The catalog text is quoted from the heading of the spec sheet, page tCLP-97:
@@ -228,6 +241,107 @@ class RS4N_DE(RelayModule):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.mount(*(RB105_DE() for _ in range(4)))
+
+
+# A Python name can't start with a digit, so the classes of the 78 series start with ADC_.
+# The sheets are "Electromechanical Relays 78 Series", pages tREL-16 to tREL-21:
+# https://cdn.automationdirect.com/static/specs/78relays.pdf
+# The catalog text joins the title of the relay's drawing with the cells of its row in the
+# selection guide, page tREL-17. The drawing is
+# https://cdn.automationdirect.com/static/drawings/2d/782-2c-24d.pdf
+class ADC_782_2C_24D(ControlRelay):
+    """An AutomationDirect 782-2C-24D ice cube relay, with a 24 VDC coil and two changeover contacts.
+
+    It plugs into an `ADC_782_2C_SKT` socket. The contacts are
+    `contact[1]` on 11-12-14 and `contact[2]` on 41-42-44.
+    """
+
+    part = "782-2C-24D"
+    maker = "AutomationDirect"
+    catalog = "Ice cube control relay, socket mount, 15A contact rating, 24 VDC coil, DPDT."
+    # The coil specifications on page tREL-18 give 24 VDC and a power consumption of 1.15 W DC.
+    volts = "24vdc"
+    watts = 1.15
+    moves = {"coil": ("contact[1]", "contact[2]")}
+    # Page tREL-18 gives a pull-in voltage of 80 % of nominal or less, and a maximum continuous
+    # voltage of 110 % of the rated coil voltage. The wiring diagram on page tREL-20 marks A1 +
+    # and A2 -.
+    coil = Load(
+        "A1", Return("A2"), symbol="coil", default=True, tolerance=(0.20, 0.10), polarized=True
+    )
+    # The relay has two poles where `ControlRelay` has one, so rows name `CR1.contact[1]`.
+    contact = Each()  # ty: ignore[incompatible-attribute-override]
+    # "Wiring Diagrams 78 Series", page tREL-20, marks each pin with its NEMA number and its
+    # IEC marking in brackets. The pins here have the IEC markings: A1 and A2 on the coil,
+    # 11 common, 12 NC and 14 NO on the first pole, and 41, 42 and 44 on the second.
+    plug = Attach("A1", "A2", "11", "12", "14", "41", "42", "44", kind="adc-782", plug=True)
+
+    def define(self) -> dict[str, Decl]:
+        # The two contacts take the place of the one contact of `ControlRelay`, so a subclass
+        # that numbers a pin keeps the pins in order.
+        poles = {
+            "contact[1]": Contact(no=("11", "14"), nc=("11", "12")),
+            "contact[2]": Contact(no=("41", "44"), nc=("41", "42")),
+        }
+        parts: dict[str, Decl] = {}
+        for name, decl in super().define().items():
+            parts |= poles if name == "contact" else {name: decl}
+        return parts
+
+
+# The catalog text is quoted from the Description cell of the 782-2C-SKT row of "Relay
+# Sockets 78 Series", page tREL-21. The faces are from the socket's drawing, which marks each
+# screw with the relay's NEMA number and its IEC marking in brackets:
+# https://cdn.automationdirect.com/static/drawings/2d/782-2c-skt.pdf
+class ADC_782_2C_SKT(RelaySocket):
+    """An AutomationDirect 782-2C-SKT socket for a 782 series relay, such as `ADC_782_2C_24D`.
+
+    Its screws have the relay's IEC markings. The `module` face takes a
+    suppressor module of the B family, such as `AD_BSMD_250`.
+    """
+
+    part = "782-2C-SKT"
+    maker = "AutomationDirect"
+    catalog = (
+        "AutomationDirect relay socket, 35mm DIN rail or panel mount. "
+        "For use with 782 and AD-70S2 series cube relays."
+    )
+    relay = Attach("A1", "A2", "11", "12", "14", "41", "42", "44", kind="adc-782")
+    # The Mating Socket column of "Protection Devices", page tREL-30, pairs the B modules with
+    # the 782-2C-SKT. The A modules fit the 783, 784 and 750 sockets only.
+    # https://cdn.automationdirect.com/static/specs/relaymov.pdf
+    module = Attach("A1", "A2", kind="adc-b-module")
+
+
+# The catalog text of each module is quoted from its Description cell of "Protection Devices",
+# page tREL-30, and its voltage from the Nominal Input Voltage cell of the same row:
+# https://cdn.automationdirect.com/static/specs/relaymov.pdf
+class AD_BSMD_250(Suppressor):
+    """An AutomationDirect AD-BSMD-250 diode module for the socket of a 782 series relay.
+
+    The diode suits a DC coil only. Its rating of 6-250 VDC holds no AC
+    voltage, so on an AC coil the `volts-mismatch` check reports it. The
+    diode is polarized, so the `polarity` check reports a coil whose A1 the
+    rows wire to the - side.
+    """
+
+    part = "AD-BSMD-250"
+    maker = "AutomationDirect"
+    catalog = "Protection diode module for 782 series relays."
+    volts = "6..250vdc"
+    # The figure of the diode module on page tREL-30 marks A1 + and A2 -.
+    suppressor = Load("A1", Return("A2"), symbol="box", polarized=True)
+    plug = Attach("A1", "A2", kind="adc-b-module", plug=True)
+
+
+class AD_BSMM_24(Suppressor):
+    """An AutomationDirect AD-BSMM-24 varistor (MOV) module for the socket of a 782 series relay."""
+
+    part = "AD-BSMM-24"
+    maker = "AutomationDirect"
+    catalog = "MOV module for 782 series relays that operate at 24 VAC coil voltage."
+    volts = "24vac/dc"
+    plug = Attach("A1", "A2", kind="adc-b-module", plug=True)
 
 
 # The sheet has no catalog text for each part. This composed text joins the cells of the

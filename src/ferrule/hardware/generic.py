@@ -82,6 +82,8 @@ __all__ = [
     "PowerSupply",
     "Prox3W",
     "RelayModule",
+    "RelaySocket",
+    "Suppressor",
     "TempSwitch",
     "Thermocouple",
     "Transformer",
@@ -448,12 +450,66 @@ class ControlRelay(Device):
     """A relay with a coil on A1-A2 and one NO contact on 13-14.
 
     The labels are the standard markings of EN 50005 (decisions #213).
+
+    You can plug the relay into a socket: `ControlRelay("CR1").mount(RelaySocket())`.
+    Its plug fits a face of kind "relay", and a socket is optional. An
+    untagged socket takes the relay's tag, and the wire list prints the
+    relay's pins, such as `CR1:A1` (decisions #220).
     """
 
     moves = {"coil": ("contact",)}
     takes = _load_keywords("coil")
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
     contact = Contact(no=("13", "14"), default=True)
+    plug = Attach("A1", "A2", "13", "14", kind="relay", plug=True)
+
+
+@dataclass(kw_only=True)
+class RelaySocket(Device):
+    """A socket for a plug-in relay, with a screw under each pin of the relay.
+
+    You mount it on the relay, and you leave out its tag:
+    `ControlRelay("CR1").mount(RelaySocket())`. The socket then takes the
+    relay's tag. Each screw has the label of the relay pin above it, so the
+    wire list prints `CR1:A1` and `CR1:14`. The socket draws no figure of
+    its own. The BOM lists it on a line of its own, tagged CR1.
+
+    The `module` face takes a coil suppressor across A1 and A2:
+    `ControlRelay("CR1").mount(RelaySocket(), Suppressor())`. The face
+    has kind "coil", as a contactor's `coil_socket` face does.
+
+    The socket has a screw for each pin that its `relay` face lists. A part
+    class for a maker's socket restates both faces with the pins and the
+    kinds of its series, and the screws follow the `relay` face.
+    """
+
+    relay = Attach("A1", "A2", "13", "14", kind="relay")
+    module = Attach("A1", "A2", kind="coil")
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        relay = parts["relay"]
+        assert isinstance(relay, Attach)
+        return {f"screw_{pin}": Pin(pin) for pin in relay.pins} | parts
+
+
+@dataclass(kw_only=True)
+class Suppressor(Device):
+    """A coil suppressor that plugs in across a coil, such as a varistor or a diode module.
+
+    It mounts on a face of kind "coil": a contactor's `coil_socket`, or the
+    `module` face of a `RelaySocket`. Its pins A1 and A2 join the coil's A1
+    and A2. Write `volts=` for the voltage that it is rated for. The
+    `volts-mismatch` check compares that voltage with the voltage across the
+    coil. So a diode module rated "6..250vdc" on a 24 VAC coil is an error.
+
+    The suppressor is a load beside the coil. It draws nothing, and it
+    connects neither pin of the coil (decisions #207).
+    """
+
+    takes = {"volts": ("volts", "suppressor")}
+    suppressor = Load("A1", Return("A2"), symbol="box")
+    plug = Attach("A1", "A2", kind="coil", plug=True)
 
 
 @dataclass(kw_only=True)

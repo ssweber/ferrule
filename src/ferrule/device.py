@@ -903,7 +903,7 @@ class Device:
         one pin.
         """
         at = where()
-        pins = ", ".join(p.text for p in self._pins.values()) or "none"
+        pins = self._pin_list() or "none"
         hint = f"name one of its pins by its label: {pins}"
         if not isinstance(label, str | int) or isinstance(label, bool):
             raise UnknownName("unknown-pin", at, "brackets accept only the label of a pin", hint)
@@ -1165,11 +1165,18 @@ class Device:
         raise self._unknown(
             at,
             f"{type(self).__name__} has no pin or part {key!r}",
-            f"use a pin ({', '.join(p.text for p in self._pins.values())}) "
-            f"or a part ({_part_list(self)})",
+            f"use a pin ({self._pin_list()}) or a part ({_part_list(self)})",
             f'"{key}"',
             [key],
         )
+
+    def _pin_list(self) -> str:
+        """Return the labels of the device's pins as a hint lists them, each once.
+
+        A relay in a socket and the socket's screws under it have the same
+        labels, and the hint lists such a label once.
+        """
+        return ", ".join(dict.fromkeys(p.text for p in self._pins.values()))
 
     def _labeled(self) -> list[DeviceRec]:
         """Return the record of this device and of each block whose pins it names."""
@@ -2936,47 +2943,75 @@ def _name_mounted(project: RecordedProject) -> Mounting:
 
 
 def _lend(devices: Sequence[Device], pairs: Sequence[Pair]) -> None:
-    """Give each device with no tag the tag of the one device that *pairs* mount it with.
+    """Give each device with no tag the tag of the one device that can lend it one.
 
-    The device that lends its tag becomes the untagged device's `lender`.
-    A device mounted with no device, with several, or only with another
-    device that has no tag, keeps its placeholder tag and no lender.
-    `report_untagged` reports it once the file has run.
+    The devices that can lend a tag to a device with no tag are the devices
+    that *pairs* mount it with and that have a tag of their own (`_givers`).
+    When none of them has one, the devices that took a tag can lend it. So
+    a suppressor in the socket of CR1 takes CR1 from the socket, which
+    takes it from the relay. The device that lends the tag becomes the
+    `lender`. A device that no device, or more than one, can lend a tag to
+    keeps its placeholder tag and no lender. `report_untagged` reports it
+    once the file has run.
+
+    Each round decides from the lenders of the round before, so the order
+    of the declarations changes no lender (decisions #201).
     """
+    waiting = []
     for device in devices:
         rec = device._rec
         if rec.tagged:
             continue
+        waiting.append(device)
         for found in pairs:
             mate = (
                 found.socket if found.plug is rec else found.plug if found.socket is rec else None
             )
             if mate is not None and not any(mate is other for other in rec.mates):
                 rec.mates.append(mate)
-        if len(rec.mates) == 1 and rec.mates[0].tagged:
-            rec.lender = rec.mates[0]
-            rec.tag = device.tag = rec.lender.tag
+    while lent := [
+        (device, givers[0])
+        for device in waiting
+        if len(givers := _givers(device._rec)) == 1 and device._rec.lender is None
+    ]:
+        for device, lender in lent:
+            device._rec.lender = lender
+            device._rec.tag = device.tag = lender.tag
+
+
+def _givers(rec: DeviceRec) -> list[DeviceRec]:
+    """Return the devices that can lend *rec* a tag: its mates with a tag of their own.
+
+    When no mate has a tag of its own, return the mates that took one.
+    """
+    return [mate for mate in rec.mates if mate.tagged] or [
+        mate for mate in rec.mates if mate.lender is not None
+    ]
 
 
 def report_untagged(project: RecordedProject) -> None:
     """Report `untagged` for each device with no tag that takes no tag from a device mounted with it.
 
     The project calls it once the file has run, when every `.mount()` call
-    is known (decisions #220).
+    is known (decisions #220). A device that a `.mount()` call names and
+    that fits no face has a `mount-misfit` error, and that error is its only
+    finding (#80).
     """
+    called = {id(request.device) for request in project.mounts}
     for rec in project.devices:
-        if rec.tagged or rec.lender is not None:
+        if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
             continue
         example = f'{rec.type}("K1")'
+        givers = _givers(rec)
         if not rec.mates:
             problem = "it is mounted with no device, so nothing gives it a tag"
             hint = f"give it a tag, such as {example}, or mount it on the device that holds it"
-        elif len(rec.mates) > 1:
-            tags = _and([mate.tag for mate in rec.mates])
+        elif len(givers) > 1:
+            tags = _and([giver.tag for giver in givers])
             problem = f"it is mounted with {tags}, so it could take the tag of any of them"
             hint = f"give it a tag of its own, such as {example}"
         else:
-            problem = "the device that it is mounted with has no tag either"
+            problem = "no device that it is mounted with has a tag"
             hint = f"give one of them a tag, such as {example}"
         project.report(
             "untagged",
