@@ -478,9 +478,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
     C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3")
-    OL1.unused("97", "98", "2T1", "4T2", "6T3")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 """
@@ -506,7 +505,7 @@ with Sheet("S2"):
     assert isinstance(row, BuiltRow)
     assert row.pinned == (PinId("C1", "A2"),)
     (pin,) = device(built, "C1").pinned
-    assert (pin.what, pin.pins, pin.line) == ("Return", ("A2",), 17)
+    assert (pin.what, pin.pins, pin.line) == ("Return", ("A2",), 16)
     assert isinstance(pin.target, BuiltPointRef)
     assert pin.target == row.points[0]
     assert pin.target.name == "C1_RET"
@@ -934,7 +933,7 @@ PWS1.pin(Earth, EARTHY)
 """,
         "panel.py",
     )
-    row = find_row(built, 16)
+    row = find_row(built, 15)
     assert row.points[0].name == "EARTHY"
     # A renderer draws the pin of a block with the block, so the row does not list it.
     assert row.pinned == ()
@@ -961,7 +960,7 @@ with Sheet("S"):
     (finding,) = [f for f in built.findings if f.code == "block-sheet"]
     assert (finding.level, finding.where.line, finding.message) == (
         "warning",
-        11,
+        10,
         "no row names PWS1 and no show= lists it",
     )
     assert finding.hint == "list PWS1 in the show= of the sheet where it should be drawn"
@@ -1003,7 +1002,7 @@ with Sheet("S"):
         "panel.py",
     )
     assert [(f.code, f.where.line) for f in built.findings if f.code == "block-sheet"] == [
-        ("block-sheet", 11)
+        ("block-sheet", 10)
     ]
 
 
@@ -1020,7 +1019,7 @@ with Sheet("S", show=[PWS1]):
     )
     assert device(built, "PWS1").sheet == 2
     found = [(f.code, f.where.line) for f in built.findings]
-    assert ("device-unused", 11) in found
+    assert ("device-unused", 10) in found
     assert "block-sheet" not in {code for code, _ in found}
 
 
@@ -1093,8 +1092,8 @@ def test_a_block_shown_on_two_sheets_is_reported_and_the_first_places_it(
     (finding,) = project.findings
     assert finding.code == "show-item"
     assert [(f.where.line, f.label) for f in finding.frames] == [
-        (18, "PWS1 is shown twice"),
-        (15, "'B' shows it first"),
+        (17, "PWS1 is shown twice"),
+        (14, "'B' shows it first"),
     ]
     assert finding.hint == "list PWS1 in the show= of one sheet"
     built = ferrule.build(project)
@@ -1121,7 +1120,7 @@ def test_show_rejects_a_device_that_is_not_a_block(tmp_path: Path) -> None:
     (finding,) = ferrule.record(path).findings
     assert (finding.code, finding.where.line, finding.frames[0].label) == (
         "show-item",
-        18,
+        17,
         "not a strip, a cable or a block",
     )
 
@@ -1191,7 +1190,7 @@ with Sheet("S"):
     ]
     assert strip.combs == (("P", "Q"),)
     # The row names the bare strip. Its part lists the terminal that the build picked.
-    assert pins(built, find_row(built, 15).items[2]) == [[("TB:5", "1")]]
+    assert pins(built, find_row(built, 14).items[2]) == [[("TB:5", "1")]]
 
 
 def test_a_bank_in_a_row_lists_the_terminals_that_the_build_picked(tmp_path: Path) -> None:

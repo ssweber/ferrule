@@ -624,7 +624,8 @@ class RecordedProject:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.unused()`.
 
         The first use settles the device's assembly, so a later `.mount()`
-        that names the device is `mount-late` (decisions #219).
+        that puts a plug into a socket of the device is `mount-late`
+        (decisions #219).
         """
         self._used.setdefault(id(rec), Use(at, how))
 

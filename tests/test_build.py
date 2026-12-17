@@ -353,14 +353,13 @@ from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with FIELD:
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with MAIN:
     C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1, OL1): load(MTR1)
-OL1.unused("95", "96", "97", "98")
 """,
         "panel.py",
     )
@@ -379,13 +378,12 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1"{option}).mount(OL1).pin(Return, N).unused("A1")
     T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)
-OL1.unused("95", "96", "97", "98")
 """
 
 
@@ -1005,9 +1003,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("95", "96", "97", "98")
     C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
-    OL1.unused("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3):
@@ -1213,7 +1210,7 @@ class DCContactor(Device):
 L1, L2, L3, N = Rail("L1"), Rail("L2"), Rail("L3"), Rail("N")
 PE = Rail("PE", earth=True)
 with Location("Main"):
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("97", "98")
     C1 = DCContactor("C1").mount(OL1).pin(Return, N)
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
@@ -1221,7 +1218,6 @@ with Sheet("S"):
         with wire(C1, OL1): load(MTR1)
     with power(L1):
         with wire(~OL1.trip): load(C1)
-OL1.unused("97", "98")
 """
 
 
@@ -1446,9 +1442,9 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,
         tumbler(
+            (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
             (146, ', ~OL1.trip("17")', ""),
-        )
-        + 'OL1.unused("95", "96")\n',
+        ),
     )
     finding = found(built.findings, "guard-not-in-series", path, 56)
     assert finding.level == "warning"
@@ -1473,7 +1469,7 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1")
+    OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
     C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3"){ret}
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -1484,7 +1480,6 @@ BYPASS = (
 with Sheet("S"):
     with power(L1):
         with wire(LS1, Or(~OL1.trip, LS2)): load(C1)
-OL1.unused("97", "98", "2T1", "4T2", "6T3")
 """
 )
 RETURN_SIDE = (
@@ -1497,7 +1492,6 @@ with Sheet("S2"):
     with power(N):
         with wire(~OL1.trip) as C1_RET: ...
     C1.pin(Return, C1_RET)
-OL1.unused("97", "98", "2T1", "4T2", "6T3")
 """
 )
 

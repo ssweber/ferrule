@@ -64,9 +64,7 @@ class EndBlock(Device):
 class Starter(Contactor):
     def __post_init__(self):
         super().__post_init__()
-        overload = Overload(self.tag + "OL")
-        self.mount(overload)
-        overload.unused("95", "96", "97", "98")
+        self.mount(Overload(self.tag + "OL").unused("95", "96", "97", "98"))
 
 
 @dataclass(kw_only=True)
@@ -104,14 +102,13 @@ STARTER = (
     + "with MAIN:\n"
     + '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
     + "{devices}"
-    + '    OL1.unused("95", "96", "97", "98")\n'
     + '    C1.unused("A1", "A2")\n'
     + 'with Sheet("S"):\n'
     + "    with power(L1, L2, L3):\n"
     + "        with wire(C1, OL1): load(MTR1)\n"
 )
-# A device is mounted before its first use, so STARTER declares the unused pins after {devices}.
-OL1 = '    OL1 = Overload("OL1")\n'
+OL1 = '    OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+# C1 takes the overload's plug, so STARTER declares its unused pins after {devices}.
 C1 = '    C1 = Contactor("C1")\n'
 
 
@@ -154,12 +151,11 @@ def test_a_mount_pairs_the_same_faces_in_either_direction(tmp_path: Path, device
     assert (ol1.host, ol1.hosts) == ("C1", ("C1",))
 
 
-AUX = '    AUX1 = AuxBlock("AUX1")\n'
-AUX_UNUSED = "    AUX1.unused()\n"
+AUX = '    AUX1 = AuxBlock("AUX1").unused()\n'
 CALLS = {
-    "one call": OL1 + AUX + mounting(".mount(OL1, AUX1)") + AUX_UNUSED,
-    "two calls in a chain": OL1 + AUX + mounting(".mount(OL1).mount(AUX1)") + AUX_UNUSED,
-    "two statements": OL1 + AUX + C1 + "    C1.mount(AUX1)\n    OL1.mount(C1)\n" + AUX_UNUSED,
+    "one call": OL1 + AUX + mounting(".mount(OL1, AUX1)"),
+    "two calls in a chain": OL1 + AUX + mounting(".mount(OL1).mount(AUX1)"),
+    "two statements": OL1 + AUX + C1 + "    C1.mount(AUX1)\n    OL1.mount(C1)\n",
 }
 
 
@@ -249,13 +245,14 @@ def test_a_list_is_a_stack_from_front_to_back(tmp_path: Path, devices: str) -> N
 # ── identical faces with pins ───────────────────────────────────────────
 
 # A rack of five relay sockets with pins, and six relays that plug into it.
-RELAYS = '    X1 = Rack("X1")\n' + "".join(f'    K{n} = PlugRelay("K{n}")\n' for n in range(1, 7))
-UNUSED_RELAYS = "    X1.unused()\n" + "".join(f"    K{n}.unused()\n" for n in range(1, 7))
+RELAYS = '    X1 = Rack("X1")\n' + "".join(
+    f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 7)
+)
 EVERY_FACE = "X1.mount(s1=K1), X1.mount(s2=K1), X1.mount(s3=K1), X1.mount(s4=K1) or X1.mount(s5=K1)"
 
 
 def racked(calls: str) -> str:
-    return HEAD + "with MAIN:\n" + RELAYS + calls + UNUSED_RELAYS
+    return HEAD + "with MAIN:\n" + RELAYS + calls + "    X1.unused()\n"
 
 
 def sockets(tmp_path: Path, text: str) -> dict[str, str]:
@@ -365,7 +362,7 @@ def test_a_keyword_holds_its_face_before_devices_fill_by_place(tmp_path: Path, c
 
 def test_a_device_with_another_number_of_pins_does_not_fill_by_place(tmp_path: Path) -> None:
     # W1's plug has three pins, so it pairs with no socket of X1. K1 is then alone.
-    text = racked('    W1 = WideRelay("W1")\n    X1.mount(K1, W1)\n    W1.unused()\n')
+    text = racked('    W1 = WideRelay("W1").unused()\n    X1.mount(K1, W1)\n')
     path, built = build_all(tmp_path, text)
     finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
     assert [caret_text(finding)] == ["K1"]
@@ -417,11 +414,9 @@ def test_blocks_are_named_by_the_faces_that_hold_them(tmp_path: Path) -> None:
     text = (
         HEAD
         + "with MAIN:\n"
-        + '    B1, B2 = EndBlock("B1"), EndBlock("B2")\n'
+        + '    B1, B2 = EndBlock("B1").unused(), EndBlock("B2").unused()\n'
         + '    PB1 = TwinOperator("PB1").mount(B1)\n'
         + "    PB1.mount(left=B2)\n"
-        + "    B1.unused()\n"
-        + "    B2.unused()\n"
     )
     assert names_on(tmp_path, text, "PB1") == {
         "block[1]": ("B2", "block"),
@@ -454,11 +449,11 @@ def test_devices_mounted_on_each_other_are_a_cycle(tmp_path: Path) -> None:
 
 def test_two_blocks_that_fit_each_other_both_ways_are_a_misfit(tmp_path: Path) -> None:
     # Each block has a plug and a seat, so either one could hold the other.
-    text = HEAD + 'with MAIN:\n    B1 = NOBlock("B1").mount(NCBlock("B2")).unused()\n'
+    text = HEAD + 'with MAIN:\n    B1 = NOBlock("B1").mount(NCBlock("B2").unused()).unused()\n'
     path, built = build_all(tmp_path, text)
     finding = found(built.findings, "mount-misfit", path, line_of(text, "B1 = "))
     assert finding.message == "fits B1 in 2 ways"
-    assert caret_text(finding) == 'NCBlock("B2")'
+    assert caret_text(finding) == 'NCBlock("B2").unused()'
     assert finding.hint == "name the face: B1.mount(plug=B2) or B1.mount(seat=B2)"
 
 
@@ -523,30 +518,18 @@ def test_a_name_that_reads_both_ways_is_refused() -> None:
     )
 
 
-# ── the first use settles a device's assembly ───────────────────────────
+# ── add to a device before you use it ───────────────────────────────────
 
 ROW = 'with Sheet("S"):\n    with power(DC_24V): load(M1)\n'
-# Each case uses a device, and then mounts it. The text names the device and its first use.
+M1 = '    M1 = Contactor("M1")\n'
+# Each case uses M1, and then a call puts AUX1's plug into M1's socket. The case names M1's
+# first use.
 LATE = {
-    "a row": (
-        '    M1 = Contactor("M1")\n' + ROW + "with MAIN:\n    M1.mount(AUX1)\n",
-        "M1",
-        "load(M1)",
-    ),
-    ".pin()": ('    M1 = Contactor("M1").pin("A2", DC_0V)\n    M1.mount(AUX1)\n', "M1", "M1 = "),
-    ".unused()": ('    M1 = Contactor("M1").unused("A1")\n    M1.mount(AUX1)\n', "M1", "M1 = "),
-    "the mounted device": (
-        '    M1 = Contactor("M1")\n    AUX1.unused()\n    M1.mount(AUX1)\n',
-        "AUX1",
-        "AUX1.unused(",
-    ),
-    "the other direction": (
-        '    M1 = Contactor("M1").unused("A1")\n    AUX1.mount(M1)\n',
-        "M1",
-        "M1 = ",
-    ),
+    "a row": (M1 + ROW + "with MAIN:\n    M1.mount(AUX1)\n", "load(M1)"),
+    ".pin()": ('    M1 = Contactor("M1").pin("A2", DC_0V)\n    M1.mount(AUX1)\n', "M1 = "),
+    ".unused()": ('    M1 = Contactor("M1").unused("A1")\n    M1.mount(AUX1)\n', "M1 = "),
+    "the other direction": ('    M1 = Contactor("M1").unused("A1")\n    AUX1.mount(M1)\n', "M1 = "),
 }
-KINDS = {"M1": "Contactor", "AUX1": "AuxBlock"}
 
 
 def recorded(tmp_path: Path, text: str) -> tuple[Path, ferrule.RecordedProject]:
@@ -559,22 +542,20 @@ def late(project: ferrule.RecordedProject) -> list[str]:
     return [f.message for f in project.findings if f.code == "mount-late"]
 
 
-@pytest.mark.parametrize(("devices", "tag", "use"), list(LATE.values()), ids=list(LATE))
-def test_a_mount_after_the_first_use_is_late(
-    tmp_path: Path, devices: str, tag: str, use: str
-) -> None:
+@pytest.mark.parametrize(("devices", "use"), list(LATE.values()), ids=list(LATE))
+def test_a_mount_on_a_device_in_use_is_late(tmp_path: Path, devices: str, use: str) -> None:
     text = HEAD + "with MAIN:\n" + AUX + devices
     path, project = recorded(tmp_path, text)
     first = line_of(text, use)
     call = devices.splitlines()[-1].strip()
     finding = found(project.findings, "mount-late", path, line_of(text, call))
-    assert late(project) == [f"{tag} is already in use (line {first}); its assembly is settled"]
+    assert late(project) == [f"M1 is already in use (line {first}); its assembly is settled"]
     assert caret_text(finding) == call
     assert finding.frames[1].where.line == first
-    assert finding.frames[1].label == f"{tag} is first used here"
+    assert finding.frames[1].label == "M1 is first used here"
     assert finding.hint == (
-        f"mount {tag} before its first use, such as on the line that declares it: "
-        f"{KINDS[tag]}(...).mount(...)"
+        "add to M1 before you use it, such as on the line that declares it: "
+        "Contactor(...).mount(...)"
     )
 
 
@@ -582,20 +563,45 @@ def test_a_mount_after_a_use_in_its_chain_says_to_mount_first(tmp_path: Path) ->
     text = HEAD + "with MAIN:\n" + AUX + '    M1 = Contactor("M1").unused("A1").mount(AUX1)\n'
     path, project = recorded(tmp_path, text)
     finding = found(project.findings, "mount-late", path, line_of(text, "M1 = "))
-    assert finding.hint == "put .mount() first in the chain: Contactor(...).mount(...).unused(...)"
+    assert finding.hint == (
+        "add to M1 before you use it, with .mount() first in the chain: "
+        "Contactor(...).mount(...).unused(...)"
+    )
 
 
-def test_an_interlock_mounted_after_the_rows_is_late(tmp_path: Path) -> None:
+# The overload plugs into the contactor. Each case uses one of them, then mounts them in the
+# direction that the case names. Only a use of the contactor, which takes the plug, is late.
+PREPARED = {
+    f"{used} used first, {call}": (
+        f'    OL1 = Overload("OL1"){"" if used == "C1" else '.unused("95", "96")'}\n'
+        f'    C1 = Contactor("C1"){"" if used == "OL1" else '.unused("A1")'}\n'
+        f"    {call}\n",
+        ["C1"] if used == "C1" else [],
+    )
+    for used in ("OL1", "C1")
+    for call in ("C1.mount(OL1)", "OL1.mount(C1)")
+}
+
+
+@pytest.mark.parametrize(("devices", "tags"), list(PREPARED.values()), ids=list(PREPARED))
+def test_a_device_that_plugs_in_may_be_used_first(
+    tmp_path: Path, devices: str, tags: list[str]
+) -> None:
+    _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + devices)
+    assert [message.split()[0] for message in late(project)] == tags
+
+
+def test_an_interlock_mounted_on_a_contactor_after_its_rows_is_late(tmp_path: Path) -> None:
+    # The interlock gives C1 no part to name, but C1's socket takes its plug, so C1 gains it.
     text = (
         HEAD
         + "with MAIN:\n"
         + '    MI1 = MechInterlock("MI1")\n'
         + '    C1 = Contactor("C1")\n'
-        + '    C2 = Contactor("C2")\n'
         + 'with Sheet("S"):\n'
         + "    with power(DC_24V): load(C1)\n"
         + "with MAIN:\n"
-        + "    MI1.mount(C1, C2)\n"
+        + "    MI1.mount(left=C1)\n"
     )
     path, project = recorded(tmp_path, text)
     found(project.findings, "mount-late", path, line_of(text, "MI1.mount("))
@@ -606,13 +612,13 @@ def test_an_interlock_mounted_after_the_rows_is_late(tmp_path: Path) -> None:
 NOT_LATE = {
     "a chain that mounts first": '    M1 = Contactor("M1").mount(AUX1).unused("A1")\n',
     "a row after the mount": '    M1 = Contactor("M1").mount(AUX1)\n' + ROW,
-    # AUX1 goes onto M1, which nothing has used. AUX1 is used after the mount.
-    "a use of the mounted device after": '    M1 = Contactor("M1").mount(AUX1)\n    AUX1.unused()\n',
+    # AUX1 is declared unused before the mount, and it plugs into M1, which nothing has used.
+    "a block used first": M1 + "    M1.mount(AUX1)\n",
 }
 
 
 @pytest.mark.parametrize("devices", list(NOT_LATE.values()), ids=list(NOT_LATE))
-def test_a_mount_before_the_first_use_is_not_late(tmp_path: Path, devices: str) -> None:
+def test_a_mount_before_the_device_is_used_is_not_late(tmp_path: Path, devices: str) -> None:
     _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + AUX + devices)
     assert late(project) == []
 
@@ -640,7 +646,6 @@ LANDING = (
     + OL1
     + '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
     + '    C1 = Contactor("C1").mount(OL1).unused("coil", "1L1", "3L2", "5L3")\n'
-    + '    OL1.unused("95", "96", "97", "98")\n'
     + '    C2 = Contactor("C2").unused("coil")\n'
     + 'with Sheet("S"):\n'
     + "    with power(L1, L2, L3):\n"

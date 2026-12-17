@@ -49,7 +49,7 @@ from typing import (
 from ferrule.carets import keys_of, line_of
 from ferrule.context import current, user_frame, where
 from ferrule.findings import Finding, Frame, RecordError, UnknownName, Where, finding, site
-from ferrule.mount import CallKey, Pair, Request, pair
+from ferrule.mount import CallKey, Mounting, Pair, Request, pair
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     DEFINING,
@@ -965,9 +965,9 @@ class Device:
         mounts. The call works both ways, so `OL1.mount(C1)` is the same as
         `C1.mount(OL1)`. Several calls add up. `ferrule.mount` says how the
         faces pair, and the build reports a device that fits no face or
-        fits more than one. The first row, `.pin()` or `.unused()` that uses
-        a device settles its assembly, so a later call that names it is
-        `mount-late` (decisions #219).
+        fits more than one. Add to a device before you use it: a call that
+        puts a plug into a socket of a device that a row, `.pin()` or
+        `.unused()` has used is `mount-late` (decisions #219).
         """
         project = current()
         at = where()
@@ -1024,8 +1024,7 @@ class Device:
                     )
                 )
                 on = rec
-        _report_late(project, seen, at)
-        _name_mounted(project)
+        _report_late(project, _sockets(_name_mounted(project), call), at)
         return self
 
     def unused(self, *what: Any) -> Self:
@@ -2823,7 +2822,7 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
 _Stacks = dict[int, list[Pair]]
 
 
-def _name_mounted(project: RecordedProject) -> None:
+def _name_mounted(project: RecordedProject) -> Mounting:
     """Pair the faces of every `.mount()` call so far, and name the parts of each stack again.
 
     Each device that a call names gets its `faces`, `hosts` and `mounted`
@@ -2835,6 +2834,7 @@ def _name_mounted(project: RecordedProject) -> None:
     and after the mistake (decisions #83). A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
     `label-clash` findings of this naming replace those of the last one.
+    Return the pairs and mistakes of every call so far.
     """
     devices = list(project._mounted.values())
     for device in devices:
@@ -2869,12 +2869,24 @@ def _name_mounted(project: RecordedProject) -> None:
         if sum(found.plug is block for found in mounting.called) > 1:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on = None, {}, None
+    return mounting
+
+
+def _sockets(mounting: Mounting, call: int) -> list[DeviceRec]:
+    """Return each device whose socket takes a plug in the `.mount()` call *call*, once."""
+    out: list[DeviceRec] = []
+    for found in mounting.called:
+        if found.request.call == call and not any(found.socket is rec for rec in out):
+            out.append(found.socket)
+    return out
 
 
 def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where) -> None:
     """Report `mount-late` at the `.mount()` call at *at* for each of *recs* already in use.
 
-    A device's first use settles its assembly (decisions #219). The finding
+    *recs* are the devices whose sockets the call fills. A device's first
+    use settles what it holds, so add to a device before you use it
+    (decisions #219). A device that plugs in may be used first. The finding
     points at the call and at that use. When the use is a `.pin()` or an
     `.unused()` on the line of the call, the call follows it in a chain.
     """
@@ -2885,10 +2897,13 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
         kind = type(project._mounted[id(rec)]).__name__
         place = f"line {use.at.line}" if use.at.file == at.file else str(use.at)
         if use.how in ("pin", "unused") and (use.at.file, use.at.line) == (at.file, at.line):
-            hint = f"put .mount() first in the chain: {kind}(...).mount(...).{use.how}(...)"
+            hint = (
+                f"add to {rec.tag} before you use it, with .mount() first in the chain: "
+                f"{kind}(...).mount(...).{use.how}(...)"
+            )
         else:
             hint = (
-                f"mount {rec.tag} before its first use, such as on the line that declares it: "
+                f"add to {rec.tag} before you use it, such as on the line that declares it: "
                 f"{kind}(...).mount(...)"
             )
         project.report(

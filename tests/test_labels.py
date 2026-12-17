@@ -225,9 +225,8 @@ def test_the_labels_rename_a_guard_on_the_device(tmp_path: Path) -> None:
 def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) -> None:
     # Overload's jumper names top:5L3, the pin of Contactor that PrintedContactor prints L3.
     devices = (
-        'OL1 = Overload("OL1")\n'
+        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
         'C1 = PrintedContactor("C1", single_phase=True).mount(OL1).pin(Return, N).unused("A1")\n'
-        'OL1.unused("95", "96", "97", "98")\n'
         'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
     )
     sheet = 'with power(P, N):\n    with wire(C1, OL1("1,2")): load(T1)'
@@ -471,7 +470,7 @@ def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
     tmp_path: Path, host: str, misfits: list[str]
 ) -> None:
     # TripBlock guards plug:IN, the label that Coiled prints on x1. PrintedCoiled prints 1 there.
-    devices = f'TB1 = TripBlock("TB1")\nH1 = {host}("H1").mount(TB1).unused()\nTB1.unused()'
+    devices = f'TB1 = TripBlock("TB1").unused()\nH1 = {host}("H1").mount(TB1).unused()'
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
