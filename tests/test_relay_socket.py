@@ -564,3 +564,29 @@ def test_a_module_that_fits_no_face_is_counted_under_no_tag(tmp_path: Path) -> N
         )
     ]
     assert (*DIODE, "1", "") in bom(built)
+
+
+def test_a_device_that_borrows_its_tag_adds_no_second_unused_finding(tmp_path: Path) -> None:
+    # PB1.unused() clears the block too, so one finding with that hint is enough.
+    text = MOUNT_HEAD + "with MAIN:\n" + '    PB1 = Operator("PB1").mount(NOBlock())\n'
+    assert messages(tmp_path, text, "device-unused") == [
+        (
+            "no row, .pin() or cable uses it",
+            "use it in a row, or declare PB1.unused() if it is installed and not wired",
+        )
+    ]
+
+
+def test_a_same_supply_finding_names_the_part_of_a_relay_on_its_base(tmp_path: Path) -> None:
+    # The relay borrows K1, so "K1" alone would name the base.
+    unused = '"ch[1]", "ch[2]", "ch[3]", "ch[4]", "coil[2]", "coil[3]", "coil[4]"'
+    text = generic(
+        DC + f'    K1 = RS4N_DE("K1").unused({unused})\n',
+        "    with power(DC_24V, ret=DC_24V): load(K1.coil[1])\n",
+    )
+    assert messages(tmp_path, text, "same-supply") == [
+        (
+            "K1.coil[1] has 24vdc on both sides",
+            "change power() or ret= so that K1.coil[1] is between the two sides of its supply",
+        )
+    ]

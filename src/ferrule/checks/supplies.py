@@ -185,7 +185,9 @@ def _found(
         ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
         change = ways.get(last.kind, change)
     loads = [part for part in rec.parts.values() if isinstance(part, Load)]
-    text = py_name(rec.tag) if len(loads) == 1 else rec.part_text(name)
+    # A device that borrows its tag shares it with its lender, so the tag alone names the lender.
+    alone = len(loads) == 1 and rec.lender is None
+    text = py_name(rec.tag) if alone else rec.part_text(name)
     if len(pins) == 2:
         label = f"{text} has {supply} on both sides"
         hint = f"change {change} so that {text} is between the two sides of its supply"

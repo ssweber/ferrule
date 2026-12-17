@@ -15,7 +15,11 @@ from ferrule.resolve import Meet, Model, OtherStart
 
 
 def device_unused(model: Model) -> list[Finding]:
-    """Report each device that nothing uses and no `.unused()` names."""
+    """Report each device that nothing uses and no `.unused()` names.
+
+    A device that borrows its tag gets no finding of its own when its lender
+    gets one, because the hint's `.unused()` on the lender clears both.
+    """
     return [
         finding(
             "device-unused",
@@ -24,7 +28,7 @@ def device_unused(model: Model) -> list[Finding]:
             "installed and not wired",
         )
         for rec in model.project.devices
-        if not _checked(model, rec)
+        if not _checked(model, rec) and (rec.lender is None or _checked(model, rec.lender))
     ]
 
 
