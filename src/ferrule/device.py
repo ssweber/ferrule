@@ -2883,7 +2883,7 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
         if use is None:
             continue
         kind = type(project._mounted[id(rec)]).__name__
-        line = str(use.at.line) if use.at.file == at.file else str(use.at)
+        place = f"line {use.at.line}" if use.at.file == at.file else str(use.at)
         if use.how in ("pin", "unused") and (use.at.file, use.at.line) == (at.file, at.line):
             hint = f"put .mount() first in the chain: {kind}(...).mount(...).{use.how}(...)"
         else:
@@ -2893,7 +2893,7 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
             )
         project.report(
             "mount-late",
-            site(at, f"{rec.tag} is already in use (line {line}); its assembly is settled"),
+            site(at, f"{rec.tag} is already in use ({place}); its assembly is settled"),
             site(use.at, f"{rec.tag} is first used here"),
             hint=hint,
         )
