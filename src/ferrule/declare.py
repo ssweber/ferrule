@@ -615,11 +615,14 @@ class Strip(Places):
     A part class of a strip names a part that you buy, such as a ZIPLink
     module. It states `part`, `maker` and `catalog` as a device's part class
     does, and its terminals in `items`. A declaration with no list takes
-    those. A list of its own may mark them, as a label strip does, and must
-    hold as many. A class attribute `Attach(kind=...)` is a socket face that
-    holds every terminal, numbered by place from 1. `.mount()` puts a
-    device's plug into it, as `Device.mount` does, and a wire to a pin of
-    that plug lands on the terminal under it (decisions #227).
+    those. A declaration may give its own list, such as the marks of a
+    label strip. That list must hold as many terminals as `items`. A class
+    attribute `Attach(kind=...)` is a socket face that holds every terminal,
+    numbered by its place on the strip from 1. A list that puts a terminal
+    of the face in a bank is `strip-item`, because the plug meets each
+    terminal on its own. `.mount()` puts a device's plug into the face, as
+    `Device.mount` does, and a wire to a pin of that plug lands on the
+    terminal under it (decisions #227).
     """
 
     part: ClassVar[str | None] = None
@@ -670,6 +673,9 @@ class Strip(Places):
         self._alike: dict[str, list[str]] = {}
         # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
         self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
+        # The part of each separate terminal, and the bank of each terminal in a bank, by place.
+        self._places: dict[int, str] = {}
+        self._banked: dict[int, str] = {}
         stated = type(self).items
         parts = self._read(project, items or stated)
         if items and stated and _count(items) != _count(stated):
@@ -698,14 +704,43 @@ class Strip(Places):
             maker=type(self).maker,
             catalog=type(self).catalog,
         )
-        # Each face holds the separate terminals in their order, numbered by place.
-        separate = self._rec.separate
-        numbers = [str(n) for n in range(1, len(separate) + 1)]
-        for name, face in _faces(type(self)).items():
-            made = Attach(*separate, kind=face.kind, plug=face.plug, numbers=numbers)
+        self._fill_faces(project)
+        project.strips.append(self)
+
+    def _fill_faces(self, project: RecordedProject) -> None:
+        """Give the strip each face that its class declares, with a pin at each place.
+
+        A face numbers every terminal of the strip by its place on the
+        strip, counting banks too, because the part fixes which pin of a
+        plug meets which terminal. A terminal of a bank is not a point of
+        its own, so no pin of the face meets it, and the build reports
+        `strip-item` (decisions #227).
+        """
+        faces = _faces(type(self))
+        if not faces:
+            return
+        places = sorted(self._places)
+        for name, face in faces.items():
+            made = Attach(
+                *(self._places[p] for p in places),
+                kind=face.kind,
+                plug=face.plug,
+                numbers=[str(p) for p in places],
+            )
             made.attr = name
             self._rec.attach[name] = made
-        project.strips.append(self)
+        for bank, spots in _by_bank(self._banked).items():
+            numbers = ", ".join(map(str, spots))
+            project.report(
+                "strip-item",
+                site(
+                    self.where,
+                    f"{type(self).__name__} takes a plug on each terminal, and the list puts "
+                    f"terminals {numbers} in bank {bank}",
+                ),
+                hint="list the part's terminals with Terminals(...), and join them with wires "
+                "where they share a point",
+            )
 
     def _read(
         self, project: RecordedProject, items: Sequence[Bank | Terminals | Comb]
@@ -779,6 +814,8 @@ class Strip(Places):
                 )
             spots = range(number, number + len(marks))
             number += len(marks)
+            if isinstance(item, Bank):
+                self._banked |= dict.fromkeys(spots, item.name)
             if isinstance(item, Terminals):
                 self._by_place &= list(marks) == list(spots)
                 for at, mark in enumerate(marks):
@@ -787,6 +824,7 @@ class Strip(Places):
                     if key is None:
                         continue
                     parts[key] = Terminal(Pin(key, label=str(mark)))
+                    self._places[spots[at]] = key
                     if counted:
                         self._wires[key] = item.wires
             elif any(part.bank and name == item.name for name, part in parts.items()):
@@ -1029,6 +1067,14 @@ def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
         len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
         for size in sizes
     )
+
+
+def _by_bank(banked: dict[int, str]) -> dict[str, list[int]]:
+    """Return the places of each bank in *banked*, which maps a place to its bank."""
+    found: dict[str, list[int]] = {}
+    for place, bank in sorted(banked.items()):
+        found.setdefault(bank, []).append(place)
+    return found
 
 
 def _faces(cls: type) -> dict[str, Attach]:

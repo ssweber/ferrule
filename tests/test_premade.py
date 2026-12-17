@@ -346,3 +346,32 @@ def test_a_device_mounted_on_a_strip_without_a_face_misfits(tmp_path: Path) -> N
     text = zip_text('Strip("ZL1", [Terminals(20)])')
     _, built = build_all(tmp_path, text)
     assert "mount-misfit" in {f.code for f in built.findings}
+
+
+# A stated list says how the user groups the module's terminals. The cable still meets each
+# terminal by its place, so a terminal in a bank has no pin of the cable on it.
+BANKED = "ZL_RTB20 takes a plug on each terminal, and the list puts terminals {} in bank {}"
+
+
+@pytest.mark.parametrize(
+    ("items", "banks", "landed"),
+    [
+        ('Bank("S", 2), Terminals(18)', [("1, 2", "S")], True),
+        ('Bank("N", 20)', [(", ".join(map(str, range(1, 21))), "N")], False),
+        ('Terminals(10), Bank("N", 10)', [(", ".join(map(str, range(11, 21))), "N")], False),
+        (
+            'Bank("A", 10), Comb(), Bank("B", 10)',
+            [(", ".join(map(str, range(1, 11))), "A"), (", ".join(map(str, range(11, 21))), "B")],
+            False,
+        ),
+    ],
+    ids=["bank-first", "all-bank", "terminals-bank", "bank-comb-bank"],
+)
+def test_a_list_with_a_bank_keeps_each_terminal_at_its_place(
+    tmp_path: Path, items: str, banks: list[tuple[str, str]], landed: bool
+) -> None:
+    _, built = build_all(tmp_path, zip_text(f'ZL_RTB20("ZL1", [{items}])', "ZL1[13]"))
+    found = [f.message for f in built.findings if f.code == "strip-item"]
+    assert found == [BANKED.format(places, bank) for places, bank in banks]
+    if landed:
+        assert {("LS1:14", "ZL1:12"), ("N", "ZL1:11")} <= ends(built)
