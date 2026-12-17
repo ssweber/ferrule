@@ -89,7 +89,7 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
         "4 included with R5-8", "SV1", "T1",
         "TB1", "TB2", "TB3", "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
-    assert ("", "Prox3W", "", "", "1", "LS4") in lines
+    assert ("", "Sensor", "", "", "1", "LS4") in lines
     # A stand-in states no part number, so the Type column names it (decisions #213).
     assert ("", "TumblerLimitSwitch", "", "", "1", "LS1") in lines
     assert ("", "TumblerBreaker", "", "", "1", "CB1") in lines

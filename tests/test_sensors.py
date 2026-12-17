@@ -1,0 +1,291 @@
+"""The sensor types, and the options that a part class fixes or narrows (decisions #223)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import build_all, build_text
+from test_ret import R1, panel
+
+import ferrule
+from ferrule.device import _REQUIRED, PartOption
+from ferrule.hardware.generic import Breaker
+from ferrule.parts import Contact, Load, Return, Supply, Through, lone_returns
+
+
+def parts_of(tmp_path: Path, declaration: str, classes: str = "") -> dict[str, object]:
+    """Return the parts of the device that *declaration* declares as PX1, after *classes*."""
+    path = tmp_path / "panel.py"
+    text = panel(declaration, "pass")
+    if classes:
+        text = text.replace("MAIN = ", f"{classes}\nMAIN = ", 1)
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    rec = next(d for d in project.devices if d.tag == "PX1")
+    return dict(rec.parts)
+
+
+def sides(part: object) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
+    """Return the NO and the NC poles of a contact, as pin names."""
+    assert isinstance(part, Contact)
+    return (
+        tuple((a.name, b.name) for a, b in part.poles),
+        tuple((a.name, b.name) for a, b in part.nc),
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "contacts"),
+    [
+        ("", {"contact[1]": ((("BN", "BK"),), ())}),
+        ('switching="NPN"', {"contact[1]": ((("BU", "BK"),), ())}),
+        ('contacts="NC"', {"contact[1]": ((), (("BN", "BK"),))}),
+        (
+            'contacts="NO NC"',
+            {"contact[1]": ((("BN", "BK"),), ()), "contact[2]": ((), (("BN", "WH"),))},
+        ),
+        (
+            'switching="NPN", contacts="NC NC"',
+            {"contact[1]": ((), (("BU", "BK"),)), "contact[2]": ((), (("BU", "WH"),))},
+        ),
+    ],
+)
+def test_a_sensor_switches_its_outputs_from_the_lead_that_its_switching_names(
+    tmp_path: Path, options: str, contacts: dict[str, object]
+) -> None:
+    unused = ", ".join(f'"{name}"' for name in contacts)
+    found = parts_of(tmp_path, f'PX1 = Sensor("PX1", {options}).unused({unused})')
+    power = found.pop("power")
+    assert isinstance(power, Load)
+    assert [(p.name, p.function) for p in power.pins] == [("BN", "Supply"), ("BU", "Return")]
+    assert {name: sides(part) for name, part in found.items()} == contacts
+
+
+def test_a_2_wire_sensor_is_one_contact_on_bn_and_bu(tmp_path: Path) -> None:
+    found = parts_of(tmp_path, 'PX1 = Sensor2W("PX1", contacts="NC").unused("contact")')
+    assert {name: sides(part) for name, part in found.items()} == {"contact": ((), (("BN", "BU"),))}
+
+
+def test_the_transmitters_and_the_rtd_have_their_pins(tmp_path: Path) -> None:
+    loop = parts_of(tmp_path, 'PX1 = LoopTransmitter("PX1").unused("loop")')["loop"]
+    assert isinstance(loop, Through)
+    assert [(p.name, p.function) for p in loop.pins] == [("+", "Supply"), ("-", None)]
+    three = parts_of(tmp_path, 'PX1 = Transmitter("PX1").unused("power", "out")')
+    assert {name: [p.name for p in part.pins] for name, part in three.items()} == {  # ty: ignore[missing-attribute]
+        "power": ["+", "0V"],
+        "out": ["OUT"],
+    }
+    rtd = parts_of(tmp_path, 'PX1 = Rtd("PX1").unused("element")')
+    assert [p.name for p in rtd["element"].pins] == ["A", "B", "B'"]  # ty: ignore[missing-attribute]
+
+
+# A PNP sensor's output under a row, and the input that it switches.
+ROWS = "with power(P, ret=N1):\n    with wire({row}): load(R1)"
+
+
+@pytest.mark.parametrize(("contacts", "row"), [("NO", "PX1"), ("NC", "~PX1")])
+def test_a_row_writes_the_side_that_the_output_has(tmp_path: Path, contacts: str, row: str) -> None:
+    text = panel(f'PX1 = Sensor("PX1", contacts="{contacts}")\n{R1}', ROWS.format(row=row))
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [f.code for f in built.findings] == []
+    wires = {(str(w.start), str(w.end)) for w in built.wires}
+    assert {("P", "PX1:BN"), ("PX1:BK", "R1:A1")} <= wires
+    # The row passes the sensor's output, so ret= lands its BU too (decisions #223).
+    assert ("N1", "PX1:BU") in wires or ("PX1:BU", "N1") in wires
+
+
+@pytest.mark.parametrize(
+    ("contacts", "row", "code"), [("NO", "~PX1", "no-nc"), ("NC", "PX1", "no-no")]
+)
+def test_a_row_that_writes_the_other_side_is_a_finding(
+    tmp_path: Path, contacts: str, row: str, code: str
+) -> None:
+    text = panel(f'PX1 = Sensor("PX1", contacts="{contacts}")\n{R1}', ROWS.format(row=row))
+    _, built = build_all(tmp_path, text)
+    assert code in [f.code for f in built.findings]
+
+
+# Part classes of a sensor, written in the drawing file.
+PARTS = """\
+class PnpNo(Sensor):
+    part = "PNP-NO-1"
+    switching = "PNP"
+    contacts = "NO"
+class Selectable(Sensor):
+    part = "SEL-1"
+    contacts = ("NO", "NC")
+"""
+
+
+def part_text(declaration: str) -> str:
+    return panel(declaration, "pass").replace("MAIN = ", f"{PARTS}MAIN = ", 1)
+
+
+def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ferrule.OptionError) as caught:
+        ferrule.record(path)
+    return caught.value.finding
+
+
+@pytest.mark.parametrize(
+    ("declaration", "options", "settings"),
+    [
+        (
+            'Sensor("PX1")',
+            {"switching": "PNP", "contacts": "NO"},
+            {"switching": "PNP", "contacts": "NO"},
+        ),
+        ('PnpNo("PX1")', {"switching": "PNP", "contacts": "NO"}, {}),
+        ('PnpNo("PX1", contacts="NO")', {"switching": "PNP", "contacts": "NO"}, {}),
+        (
+            'Selectable("PX1", contacts="NC")',
+            {"switching": "PNP", "contacts": "NC"},
+            {"switching": "PNP", "contacts": "NC"},
+        ),
+    ],
+)
+def test_a_part_class_fixes_or_narrows_an_option(
+    tmp_path: Path, declaration: str, options: dict[str, str], settings: dict[str, str]
+) -> None:
+    text = part_text(f'PX1 = {declaration}.unused("BK")')
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    rec = next(d for d in project.devices if d.tag == "PX1")
+    assert rec.options == options
+    assert rec.settings == settings
+    built = ferrule.build(project)
+    assert next(d for d in built.devices if d.tag == "PX1").settings == settings
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message", "hint", "caret"),
+    [
+        (
+            'PnpNo("PX1", contacts="NC")',
+            "contacts='NC' is not allowed: PnpNo allows 'NO'",
+            "leave contacts= out, because PnpNo is always 'NO'",
+            'contacts="NC"',
+        ),
+        (
+            'Selectable("PX1", contacts="NO NC")',
+            "contacts='NO NC' is not allowed: Selectable allows 'NO' or 'NC'",
+            "give contacts one of 'NO' or 'NC'",
+            'contacts="NO NC"',
+        ),
+        (
+            'Selectable("PX1")',
+            "Selectable lets you choose contacts, and the declaration leaves it out",
+            "give contacts one of 'NO' or 'NC'",
+            'Selectable("PX1")',
+        ),
+    ],
+)
+def test_a_value_that_the_part_does_not_allow_is_option_value(
+    tmp_path: Path, declaration: str, message: str, hint: str, caret: str
+) -> None:
+    found = record_error(tmp_path, part_text(f"PX1 = {declaration}"))
+    assert (found.code, found.message, found.hint) == ("option-value", message, hint)
+    line, col, length = found.frames[0].caret  # ty: ignore[not-iterable]
+    assert found.frames[0].lines[line][col : col + length] == caret
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('switching = "PNP NPN"', "'PNP NPN' is not a value of switching"),
+        ('contacts = ("NO", 1)', "1 is not a value of contacts"),
+        ("contacts = ()", "the tuple is empty"),
+        ('contacts = ("NO", "NO")', "a value is written twice"),
+    ],
+)
+def test_a_class_value_that_the_type_does_not_allow_is_a_type_error(
+    body: str, message: str
+) -> None:
+    namespace: dict[str, object] = {}
+    source = f"from ferrule.hardware.generic import Sensor\nclass Bad(Sensor):\n    {body}\n"
+    with pytest.raises(TypeError, match=message):
+        exec(source, namespace)
+
+
+# A breaker's poles are a required PartOption, and a part class fixes them.
+ONE_POLE = """\
+class QO120(Breaker):
+    part = "QO120"
+    poles = 1
+class TwoOrThree(Breaker):
+    part = "TWO-OR-THREE"
+    poles = (2, 3)
+"""
+
+
+def test_a_required_part_option_reports_a_default_once_a_part_class_fixes_it() -> None:
+    namespace: dict[str, object] = {}
+    exec(f"from ferrule.hardware.generic import Breaker\n{ONE_POLE}", namespace)
+    one, two = namespace["QO120"], namespace["TwoOrThree"]
+    option = vars(Breaker)["poles"]
+    assert isinstance(option, PartOption)
+    # The generated __init__ of Breaker reads the marker as the default, so it demands nothing.
+    assert option.__get__(None, Breaker) is _REQUIRED
+    # The part class that fixes one value has that value as its default. A choice has none.
+    assert option.__get__(None, one) == 1
+    assert one.poles == 1  # ty: ignore[missing-attribute]
+    assert option.__get__(None, two) is _REQUIRED
+    # The class value moved into the PartOption, so the class body no longer hides it.
+    assert "poles" not in vars(one)
+
+
+def test_a_part_class_that_fixes_a_required_part_option_declares_with_no_keyword(
+    tmp_path: Path,
+) -> None:
+    text = panel('CB1 = QO120("CB1").unused("poles")', "pass").replace(
+        "MAIN = ", f"{ONE_POLE}MAIN = ", 1
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    rec = next(d for d in project.devices if d.tag == "CB1")
+    assert rec.options == {"poles": 1}
+    assert [(a.name, b.name) for a, b in rec.parts["poles"].poles] == [("1", "2")]  # ty: ignore[missing-attribute]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message", "hint"),
+    [
+        (
+            'Breaker("CB1")',
+            "Breaker needs poles=, and the declaration leaves it out",
+            "give poles one of 1, 2 or 3",
+        ),
+        (
+            'TwoOrThree("CB1")',
+            "TwoOrThree lets you choose poles, and the declaration leaves it out",
+            "give poles one of 2 or 3",
+        ),
+    ],
+)
+def test_a_required_option_left_out_is_option_value(
+    tmp_path: Path, declaration: str, message: str, hint: str
+) -> None:
+    text = panel(f"CB1 = {declaration}", "pass").replace("MAIN = ", f"{ONE_POLE}MAIN = ", 1)
+    found = record_error(tmp_path, text)
+    assert (found.code, found.message, found.hint) == ("option-value", message, hint)
+
+
+def test_the_return_of_a_power_load_goes_with_the_row() -> None:
+    sensor = {
+        "power": Load(Supply("BN"), Return("BU")),
+        "contact": Contact(no=("BN", "BK")),
+    }
+    pins = {"BN": Supply("BN"), "BU": Return("BU"), "BK": Contact(no=("BN", "BK")).pins[1]}
+    assert lone_returns(sensor, pins) == ("BU",)
+    # An NPN output holds BU, so a row through it brings BU itself.
+    npn = {"power": sensor["power"], "contact": Contact(no=("BU", "BK"))}
+    assert lone_returns(npn, pins) == ()
+    # A coil's A1 is no Supply pin, so its A2 stays with the coil.
+    coil = {"coil": Load("A1", Return("A2")), "contact": Contact(no=("13", "14"))}
+    coil_pins = {p.name: p for part in coil.values() for p in part.pins}
+    assert lone_returns(coil, coil_pins) == ()

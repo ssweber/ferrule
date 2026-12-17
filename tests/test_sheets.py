@@ -748,7 +748,7 @@ MAIN, FIELD = Location("Main"), Location("Field")
 P, N = Rail("P"), Rail("N")
 CBL1 = Cable("CBL1", "Prox", cores=["BN", "BU", "BK"], ends=(MAIN, FIELD), shield={shield})
 with FIELD:
-    PRS1 = Prox3W("PRS1")
+    PRS1 = Sensor("PRS1")
 with MAIN:
     R1 = ControlRelay("R1").unused("contact")
 with Sheet("S"):

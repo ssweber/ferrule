@@ -68,7 +68,7 @@ DEVICES = {
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
     "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
-    **{f"PX{n}": f'Prox3W("PX{n}")' for n in (1, 2)},
+    **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
 }
 
 

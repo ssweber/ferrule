@@ -82,9 +82,9 @@ class PinFunction:
 
 
 Return = PinFunction("Return")
-"""The always-connected side of a load: coil A2, lamp X2, prox BU."""
+"""The always-connected side of a load: coil A2, lamp X2, sensor BU."""
 Supply = PinFunction("Supply")
-"""A device's own power: prox BN, V+."""
+"""A device's own power: sensor BN, V+."""
 Earth = PinFunction("Earth")
 """Protective earth. An earth pin can't be declared unused."""
 Shield = PinFunction("Shield")
@@ -892,10 +892,21 @@ def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) ->
 
 
 def lone_returns(parts: Mapping[str, Part], pins: Mapping[str, Pin]) -> tuple[str, ...]:
-    """Return the Return pins of a device that none of its *parts* has, such as BU of a 3-wire prox.
+    """Return the Return pins of a device's own power, such as BU of a 3-wire sensor.
 
-    Such a pin is the return of the device's own power, and it goes with
-    whichever part a row passes through (decisions #175).
+    Such a pin is one that no part of the device has, or that only the
+    device's power Load has. A power Load is a Load whose pins other than
+    its Return pins are all Supply pins, such as `Load(Supply("BN"),
+    Return("BU"))`. The pin goes with whichever part a row passes through
+    (decisions #175, #223). A coil's A2 is not one, because A1 is no
+    Supply pin.
     """
-    held = {pin for part in parts.values() for pin in part.pin_names}
+
+    def own_power(part: Part) -> bool:
+        if part.role != "Load":
+            return False
+        others = [pins[p.name].function for p in part.pins if pins[p.name].function != "Return"]
+        return bool(others) and all(f == "Supply" for f in others)
+
+    held = {pin for part in parts.values() if not own_power(part) for pin in part.pin_names}
     return tuple(n for n, p in pins.items() if p.function == "Return" and n not in held)

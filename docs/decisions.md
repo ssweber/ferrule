@@ -74,6 +74,15 @@ A tag ends the first line of each entry in T1 to T16:
       amps = 5
   ```
 - A part class states its ratings in two places: on its parts, such as `draw=` on a `Load` or `per_point=` on a `Group`, and as class values, such as `volts = "24vdc"` (#210). [dsl]
+- A part class fixes or narrows an option of its type with a plain class attribute (#223). [dsl]
+  - One value fixes it, such as `switching = "PNP"`, and the declaration writes nothing.
+  - A tuple narrows it, such as `contacts = ("NO", "NC")`, and the declaration picks one.
+  - A value that the part doesn't allow is `option-value`. So is an option that the declaration must pick and leaves out, such as a `Breaker`'s `poles`.
+  - `BuiltDevice.settings` holds each option that the class leaves open. No sheet prints it yet.
+- Sensors take one generic type for each electrical shape: `Sensor` (3- or 4-wire DC), `Sensor2W`, `LoopTransmitter`, `Transmitter`, `Thermocouple` and `Rtd` (#223). [dsl]
+  - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.
+  - An NC output is `Contact(nc=...)`, so a row writes `~PX1`. `contacts=` is "NO", "NC", "NO NC", "NO NO" or "NC NC".
+  - The transmitters and `Rtd` have their pins and power. The build reads no analog signal yet.
 - A subclass of a part class follows these rules (#209, #210). [dsl]
   - If it sets its own `part`, it inherits `maker` and no ratings. It states its own `catalog`, or has none.
   - If it keeps the part number, it keeps the ratings. A class value that it states, such as `volts = ...`, raises `TypeError`. A rating that it writes on one of its parts is the warning `part-twice` (T13).
@@ -210,7 +219,8 @@ A tag ends the first line of each entry in T1 to T16:
 
 - `ret=` names the return of a block (#84). It is a fallback: it lands a wire on each Return pin that a row of the block reaches and nothing else places. It never removes a connection (#15, #175). [engine]
   - A row reaches the Return pins of the part that its `load()` ends on.
-  - A row whose header passes through a part of a device also reaches the Return pins that no part of the device holds, such as BU of a prox.
+  - A row whose header passes through a part of a device also reaches the Return pins that no part of the device holds.
+  - The same row also reaches the Return pin of a Load whose other pins are all Supply pins, such as BU of a sensor's power. A coil's A2 is not such a pin (#223).
 - Pins tied by mounting, a jumper or a `Joins` get one `ret=` wire at most. Two `ret=` on two pins that are tied together name one point (#200). [engine]
   - When a row places one of the tied pins, the pin stays on the row's point, `ret=` lands no wire, and the build reports nothing (#66).
   - When a `.pin()` puts one of the tied pins on another point, the pin stays there, and the build reports `pin-two-points`, or `linked-apart` for a jumpered run.
@@ -230,6 +240,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Two sources on one point are an error, with two exceptions: shared DC minus outputs, and the screws of one output that the supply joins inside (#97, #111). [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage (#119). [dsl]
 - A load with the same supply on every pin is `same-supply` (#98). The loads under one tag on the same points get one finding that names each of them, such as a coil and the diode beside it. The check does not walk from a load through a load in parallel with it (#221). [engine]
+- A PLC input in a group with a common is `same-supply` when its pin and its common reach the same supply point, because it never turns on (#223). An NPN sensor on an input whose common is on 0 V is one. [engine]
 - A Supply pin is connected only if a row or a `.pin()` connects it (#175). [engine]
 
 ## T10 Strips and terminals

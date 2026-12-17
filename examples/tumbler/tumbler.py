@@ -12,7 +12,7 @@ from ferrule import *
 from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PSR_24_120_3, RS4N_DE
 from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
-    Motor, Overload, Prox3W, TempSwitch, Thermocouple)
+    Motor, Overload, Sensor, TempSwitch, Thermocouple)
 
 # ── Stand-ins ──────────────────────────────────────────────────────────
 # The PDF names no part for these devices. Each stand-in maps the pins of its type to the labels that the PDF prints.
@@ -86,7 +86,7 @@ with MACH:
     LS2  = TumblerLimitSwitch("LS2", "Lint")         # NO
     LS3  = TumblerLimitSwitch("LS3", "Sail",         # NO sail switch, closed by airflow
                               leads={"in": "ORG/BRN", "out": "WHT/ORG"})
-    LS4  = Prox3W("LS4", "Rotate").pin(Return, DC_0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
+    LS4  = Sensor("LS4", "Rotate").pin(Return, DC_0V)  # NO 3-wire PNP prox; the PDF omits the 0V lead
     TS1  = TumblerTempSwitch("TS1", "CabinetLimit",  # high limits, closed when cool: ~ in rows
                              leads={"in": "VLT", "out": "VLT"})
     TS2  = TumblerTempSwitch("TS2", "Burner Loop Overheat", leads={"out": "Purple"})

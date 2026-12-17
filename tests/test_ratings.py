@@ -85,7 +85,7 @@ def option_error(tmp_path: Path, devices: str, types: str = "") -> ferrule.Findi
         ('ControlRelay("D1", va=12)', ("coil",), "draw", VA(12)),
         ('Contactor("D1", va=12)', ("coil",), "draw", VA(12)),
         ('IgnitionControl("D1", va=12)', ("call",), "draw", VA(12)),
-        ('Prox3W("D1", ma=12)', ("path",), "draw", Amps(0.012)),
+        ('Sensor("D1", ma=12)', ("power",), "draw", Amps(0.012)),
         ('Motor("D1", hp=12)', ("windings",), "size", HP(12)),
         ('Motor("D1", fla=12)', ("windings",), "draw", Amps(12)),
         (
@@ -107,7 +107,7 @@ def option_error(tmp_path: Path, devices: str, types: str = "") -> ferrule.Findi
         ('HMI("D1", volts="24vdc")', ("power",), "volts", dc(24)),
         ('ControlRelay("D1", volts="24vac/dc")', ("coil",), "volts", Voltage(24, 24, True, True)),
         ('IgnitionControl("D1", volts="24vac")', ("call",), "volts", ac(24)),
-        ('Prox3W("D1", volts="10..30vdc")', ("path",), "volts", Voltage(10, 30, False, True)),
+        ('Sensor("D1", volts="10..30vdc")', ("power",), "volts", Voltage(10, 30, False, True)),
         ('Motor("D1", volts="480vac")', ("windings",), "volts", ac(480)),
         ('Contactor("D1", volts="24vac")', ("coil",), "volts", ac(24)),
     ],

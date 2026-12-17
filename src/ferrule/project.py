@@ -117,7 +117,11 @@ class DeviceRec:
 
     `pins` and `parts` keep the order the type lists them, which is the order
     the drawing shows the terminals. `options` holds the type's own declaration
-    options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
+    options (`aux`, `poles`, `single_phase` and so on). `settings` maps each
+    option that the declaration chooses among several allowed values, such
+    as a sensor's `switching`, to the chosen value as text (decisions #223).
+    An option that the part class fixes to one value is not a setting.
+    `leads` maps pin names
     to factory lead colours. `attach` and `jumpers` are the type's faces
     (attachment points) and jumpers. The pins of each face are the pins that
     its entries name.
@@ -253,6 +257,7 @@ class DeviceRec:
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     relabeled: dict[str, str] = field(default_factory=dict)
     unprinted: tuple[str, ...] = ()
+    settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
     lender: DeviceRec | None = None
     mates: list[DeviceRec] = field(default_factory=list)

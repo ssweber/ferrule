@@ -157,6 +157,15 @@ MEET = {
         ),
         ["2 paths from FU1:2 lead to TB1:4: LS1 / LS2"],
     ),
+    # The output of a PNP sensor is a contact from BN, so two sensors on P are two switches
+    # from one wire (decisions #223).
+    "two sensors": (
+        plain(
+            "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
+            "\n".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)' for n in (1, 2)),
+        ),
+        ["2 paths from P lead to TB1:4: PX1.contact[1] / PX2.contact[1]"],
+    ),
     "a place farther along": (
         text(
             stopped("START", HOLD)
@@ -352,10 +361,6 @@ JOINED = {
     "a fuse on one path": plain(
         "with power(P):\n    with wire(FU1, LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
         f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
-    ),
-    "two sensors": plain(
-        "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
-        "\n".join(f'PX{n} = Prox3W("PX{n}").pin(Return, N1)' for n in (1, 2)),
     ),
     "two starters on two rails": starters("N2"),
     "two starters on one bank and two rails": starters("N2", "TB1.A"),

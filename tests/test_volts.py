@@ -940,18 +940,14 @@ def test_a_load_beyond_a_contact_and_a_terminal_gets_the_voltage_of_its_source(
 def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     devices = (
         f"{DC}\n"
-        'PRS1 = Prox3W("PRS1", ma=15, volts="10..30vdc").pin(Return, DC_0V)\n'
+        'PRS1 = Sensor("PRS1", ma=15, volts="10..30vdc").pin(Return, DC_0V)\n'
         'R9 = ControlRelay("R9").unused("contact")'
     )
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PRS1): load(R9)"
     built = build(tmp_path, panel(devices, sheet))
     assert seen(built, "PRS1") == (dc(24), ("PWS1",), 0.015)
-    # The voltage is measured from BN to BU, which no part of the prox holds.
-    assert printed(load(built, "PRS1").points) == {
-        "BN": "PWS1:+",
-        "BK": "PRS1:BK",
-        "BU": "PWS1:-",
-    }
+    # The voltage is measured across the sensor's own power, from BN to BU.
+    assert printed(load(built, "PRS1").points) == {"BN": "PWS1:+", "BU": "PWS1:-"}
     assert mismatches(built) == []
 
 

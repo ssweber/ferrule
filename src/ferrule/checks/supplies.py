@@ -78,7 +78,80 @@ def same_supply(model: Model) -> list[Finding]:
                 # and the diode beside it, so they share a finding.
                 key = (rec.tag, places(tuple(pins)), len(pins), supply)
                 groups.setdefault(key, []).append(_Load(rec, name, pins, warned))
-    return [_found(model, loads, supply) for (_, _, _, supply), loads in groups.items()]
+    found = [_found(model, loads, supply) for (_, _, _, supply), loads in groups.items()]
+    return found + _inputs(model, parts, loose, on, unsure)
+
+
+def _inputs(
+    model: Model,
+    parts: Mapping[tuple[int, str], Nodes],
+    loose: Sequence[Nodes],
+    on: Mapping[int, Sequence[Nodes]],
+    unsure: set[int],
+) -> list[Finding]:
+    """Report each input in a group with a common whose pin and common reach the same supply.
+
+    Such an input never sees a voltage, whatever switches it. A PNP sensor
+    on an input whose common is on the + of its supply is one, and so is an
+    NPN sensor on an input whose common is on the -. The walk leaves out
+    every part of the input's own device, so it does not pass from the
+    input to its common inside the device. The finding is a warning when
+    either walk reaches a terminal or a core first (decisions #98, #223).
+    """
+    col = model.collected
+    found: list[Finding] = []
+    for rec, own_loose in zip(model.project.devices, loose, strict=True):
+        own = {nodes for (key, _), nodes in parts.items() if key == id(rec)} | {own_loose}
+        for group in rec.groups.values():
+            if group.output:
+                continue
+            passed: set[int] = set()
+            commons = {
+                _supplies(model, col.pin(rec, pin), own, on, unsure, passed) for pin in group.common
+            }
+            common = next(iter(commons), frozenset())
+            if len(commons) != 1 or len(common) != 1:
+                continue
+            for name in group.parts:
+                part = rec.parts[name]
+                if part.role != "Input" or len(part.pins) != 1:
+                    continue
+                node = col.pin(rec, part.pins[0].name)
+                walked = set(passed)
+                if _supplies(model, node, own, on, unsure, walked) != common:
+                    continue
+                point = model.points[next(iter(common))]
+                if set(point.nodes) & col.earth:
+                    continue
+                supply = col.nodes[(point.rails or point.sources)[0]].text
+                warned = not walked.isdisjoint(col.terminals)
+                found.append(_input_found(model, rec, name, node, group.common, supply, warned))
+    return found
+
+
+def _input_found(
+    model: Model,
+    rec: DeviceRec,
+    name: str,
+    node: int,
+    common: Sequence[str],
+    supply: str,
+    warned: bool,
+) -> Finding:
+    """Return the finding for input *name* of *rec*, at the first wire to its pin *node*."""
+    text = rec.part_text(name)
+    pins = joined(list(common))
+    to_pin = [c for c in model.connections if node in (c.a, c.b)]
+    first = min(to_pin, key=lambda c: c.order, default=None)
+    where = rec.where
+    if first is not None:
+        where = target_at(first.decl) if first.decl is not None else connection_at(first)
+    label = f"{text} and its common {pins} are both on {supply}, so the input never turns on"
+    hint = f"put {pins} on the other side of the supply, or switch {text} from that side"
+    level: Level = "warning" if warned else "error"
+    if warned:
+        hint += "; this is a warning because a terminal or core may lead off the drawing"
+    return finding("same-supply", site(where, label), hint=hint, level=level)
 
 
 def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:

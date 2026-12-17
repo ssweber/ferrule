@@ -1012,7 +1012,7 @@ def test_ret_and_a_pin_on_one_point_make_one_wire(tmp_path: Path) -> None:
 
 # Two 3-wire proxes in rows' headers. No part holds a prox's BU. Line 11 writes ret=.
 PROX = panel(
-    'PX1 = Prox3W("PX1")\nPX2 = Prox3W("PX2")\n'
+    'PX1 = Sensor("PX1")\nPX2 = Sensor("PX2")\n'
     'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
     "with power(P, ret=N1):\n    with wire(PX1): load(R1)\nwith power(P):\n    with wire(PX2): load(R2)",
 )

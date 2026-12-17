@@ -238,10 +238,23 @@ WARNED = {
     ),
 }
 
-PRS1 = 'PRS1 = Prox3W("PRS1").pin(Return, N1)'
-# The sensor is NPN: its output connects R1 to N1.
-SENSED = "with power(P):\n    with wire(PRS1) as SIG: ...\n"
+PRS1 = 'PRS1 = Sensor("PRS1", switching="NPN").pin(Supply, P)'
+# The sensor is NPN: its output connects SIG to BU, which the row brings from N1.
+SENSED = "with power(N1):\n    with wire(PRS1) as SIG: ...\n"
 NPN = panel(f"{PRS1}\n{R1}", SENSED + "with power(P, ret=SIG): load(R1)")
+# A shop's sensor type whose output is a Through part from its Supply pin. The type does not
+# say which lead the output switches, so the check joins the output to the sensor's return.
+SHOP = panel(
+    f'PRS1 = Valve("PRS1").pin(Return, N1)\n{R1}',
+    "with power(P):\n    with wire(PRS1) as SIG: ...\nwith power(P, ret=SIG): load(R1)",
+)
+PNP = 'PRS1 = Sensor("PRS1").pin(Return, N1)'
+# The sensor's output closes from BN, which is on P, so R1 has P on both sides when it closes.
+REPORTED["PNP sensor in the row of the load"] = (
+    panel(f"{PNP}\n{R1}", "with power(P):\n    with wire(PRS1): load(R1)\nR1.pin(Return, P)"),
+    BOTH,
+    "P",
+)
 
 # Each drawing, with the codes of its findings.
 SILENT: dict[str, tuple[str, list[str]]] = {
@@ -274,7 +287,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     # R1:A1 reaches N1 through the sensor, which needs power itself.
     "sensor": (
         panel(
-            f'{FU1}\nPRS1 = Prox3W("PRS1").pin(Return, N1)\n{R1}\n{R2}',
+            f'{FU1}\nPRS1 = Sensor("PRS1").pin(Return, N1)\n{R1}\n{R2}',
             "with power(P):\n    with wire(FU1) as X: ...\n"
             "with power(X, ret=P): load(R1)\n"
             "with power(X):\n    with wire(PRS1) as Y: ...\n"
@@ -300,7 +313,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     ),
     "NPN sensor, shop type": (
         types(
-            NPN.replace('Prox3W("PRS1")', 'Valve("PRS1")'),
+            SHOP,
             'path = Through(Supply("+"), "OUT")',
             'ret = Return("-")',
         ),
@@ -309,7 +322,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     # The second part names the Supply pin without saying again that it is one.
     "NPN sensor, shop type with two outputs": (
         types(
-            NPN.replace('Prox3W("PRS1")', 'Valve("PRS1").unused("OUT")').replace(
+            SHOP.replace('Valve("PRS1")', 'Valve("PRS1").unused("OUT")').replace(
                 "wire(PRS1)", "wire(PRS1.second)"
             ),
             'path = Through(Supply("+"), "OUT")',
@@ -317,12 +330,6 @@ SILENT: dict[str, tuple[str, list[str]]] = {
             'ret = Return("-")',
         ),
         [],
-    ),
-    # A missed mistake, if the sensor is PNP. The type does not say which it is.
-    # ret= lands the sensor's BU on P too, and its .pin() puts BU on N1 (decisions #175).
-    "sensor in the row of the load": (
-        panel(f"{PRS1}\n{R1}", "with power(P, ret=P):\n    with wire(PRS1): load(R1)"),
-        ["pin-two-points"],
     ),
     "lamp with one pin": (
         types(
@@ -469,3 +476,85 @@ def test_each_load_has_its_own_finding(tmp_path: Path) -> None:
 def test_the_hint_says_what_to_change(tmp_path: Path, name: str, hint: str) -> None:
     _, built = build_text(tmp_path, REPORTED[name][0], "panel.py")
     assert [f.hint for f in built.findings] == [hint]
+
+
+def test_a_pnp_sensor_in_the_row_of_its_load_under_ret_is_caught(tmp_path: Path) -> None:
+    # ret=P lands R1's A2 and the sensor's BU on P (decisions #223). The .pin() puts BU on N1.
+    text = panel(f"{PNP}\n{R1}", "with power(P, ret=P):\n    with wire(PRS1): load(R1)")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert sorted(f.code for f in built.findings) == ["pin-two-points", "same-supply"]
+    assert [f.message for f in built.findings if f.code == "same-supply"] == [BOTH]
+
+
+# A CLICK whose inputs X1-X4 share the common C1, and an input row that a sensor switches.
+SINKING = CLICK + '.unused("X2..X8", "Y1..Y6", "ETH")'
+SOURCING = SINKING.replace('("C1", "C2", "C0", "0V"): N1', '"C1": P, ("C2", "C0", "0V"): N1')
+NPN_PX1 = 'PX1 = Sensor("PX1", switching="NPN").pin(Supply, P)'
+PNP_PX1 = 'PX1 = Sensor("PX1").pin(Return, N1)'
+FROM_P = "with power(P):\n    with wire(PX1): sense(PLC1.x[1])"
+FROM_N1 = FROM_P.replace("power(P)", "power(N1)")
+
+
+def input_text(plc_line: str, sensor: str, rows: str) -> str:
+    """Return a drawing with the CLICK of *plc_line*, the sensor of *sensor*, and *rows*."""
+    return plc(panel(f"{plc_line}\n{sensor}", rows))
+
+
+# Each drawing, with the codes of its findings. In each, the input sees a voltage when the
+# sensor closes.
+PAIRED = {
+    "PNP sensor, common on the minus": input_text(SINKING, PNP_PX1, FROM_P),
+    "NPN sensor, common on the plus": input_text(SOURCING, NPN_PX1, FROM_N1),
+}
+
+
+@pytest.mark.parametrize("name", PAIRED)
+def test_an_input_whose_common_is_on_the_other_side_has_no_finding(
+    tmp_path: Path, name: str
+) -> None:
+    _, built = build_text(tmp_path, PAIRED[name], "panel.py")
+    assert [f.code for f in built.findings if f.level != "info"] == []
+
+
+# Each drawing, with the supply that the input and its common are both on.
+UNPAIRED = {
+    "NPN sensor, common on the minus": (input_text(SINKING, NPN_PX1, FROM_N1), "N1"),
+    "PNP sensor, common on the plus": (input_text(SOURCING, PNP_PX1, FROM_P), "P"),
+}
+
+
+@pytest.mark.parametrize("name", UNPAIRED)
+def test_an_input_whose_common_is_on_the_same_side_is_an_error(tmp_path: Path, name: str) -> None:
+    text, supply = UNPAIRED[name]
+    _, built = build_text(tmp_path, text, "panel.py")
+    found = [f for f in built.findings if f.level != "info"]
+    assert [(f.code, f.level, f.message) for f in found] == [
+        (
+            "same-supply",
+            "error",
+            f"PLC1.x[1] and its common C1 are both on {supply}, so the input never turns on",
+        )
+    ]
+    assert (
+        found[0].hint
+        == "put C1 on the other side of the supply, or switch PLC1.x[1] from that side"
+    )
+    assert caret_text(found[0]) == "PLC1.x[1]"
+
+
+def test_an_input_that_reaches_a_terminal_first_has_a_warning(tmp_path: Path) -> None:
+    text = input_text(f"{SINKING}\n{TB}", NPN_PX1, FROM_N1.replace("wire(PX1)", "wire(PX1, TB[1])"))
+    _, built = build_text(tmp_path, text, "panel.py")
+    found = [f for f in built.findings if f.code == "same-supply"]
+    assert [(f.level, f.message) for f in found] == [
+        ("warning", "PLC1.x[1] and its common C1 are both on N1, so the input never turns on")
+    ]
+
+
+@pytest.mark.parametrize("name", UNPAIRED)
+def test_the_order_of_rows_changes_no_input_finding(tmp_path: Path, name: str) -> None:
+    path, built = build_text(tmp_path, UNPAIRED[name][0], "panel.py")
+    want = sorted(f.message for f in built.findings if f.code == "same-supply")
+    for seed in range(3):
+        got = ferrule.build(shuffle(ferrule.record(path), seed)).findings
+        assert sorted(f.message for f in got if f.code == "same-supply") == want

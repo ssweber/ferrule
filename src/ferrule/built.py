@@ -727,9 +727,10 @@ class BuiltDevice:
     contact of its aux block. It is empty on a device
     whose type does not say which part moves which (decisions #155).
 
-    `returns` lists the Return pins that no part of the device holds, such
-    as BU of a 3-wire prox. A row through one of its parts lands them on
-    the row's `ret=`, and the sheet draws them as a stub (decisions #175).
+    `returns` lists the Return pins that no part of the device holds, and
+    the Return pin of a Load whose other pins are all Supply pins, such as
+    BU of a 3-wire sensor. A row through one of its parts lands them on the
+    row's `ret=`, and the sheet draws them as a stub (decisions #175, #223).
 
     `fitted` lists the devices declared with no tag that take this
     device's tag, such as the four relays in an RS4N-DE (decisions #220).
@@ -737,6 +738,11 @@ class BuiltDevice:
     out. `included_with` is the tag of the device whose part class mounts
     this one in its own `__post_init__`, or None. The BOM lists such a
     device as included with that one, with no quantity to order.
+
+    `settings` maps each option that the declaration chooses among several
+    values, such as a sensor's `switching`, to the chosen value as text. An
+    option that the part class fixes to one value is not listed. No sheet
+    prints the settings yet (decisions #223).
 
     `tagged` is False for a device declared with no tag that takes none,
     such as a module that fits no face. Its `tag` is then the name of its
@@ -765,6 +771,7 @@ class BuiltDevice:
     returns: tuple[str, ...] = ()
     fitted: tuple[BuiltDevice, ...] = ()
     included_with: str | None = None
+    settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
 
 
