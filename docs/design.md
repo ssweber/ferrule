@@ -968,7 +968,7 @@ A part that you can buy is a subclass of its generic type, and the drawing decla
 
   - One value fixes the option: `switching="PNP"`. The declaration writes nothing, and the device takes that value. A declaration that writes the same value is fine.
   - A tuple narrows it: `contacts=("NO", "NC")`. The declaration must pick one of them, such as `contacts="NC"`.
-  - A plain attribute in the body with the name of an option, such as `poles = 1`, raises `TypeError`, and the message shows the class line. A value that the type takes as a keyword, such as `volts`, stays in the body (#210).
+  - A plain attribute or an annotation in the body that restates an inherited option, such as `poles = 1`, raises `TypeError`, and the message shows the class line. A type that adds a field of its own is fine. A keyword that a mixin's `__init_subclass__` names goes on to the mixin. A value that the type takes as a keyword, such as `volts`, stays in the body (#210).
   - A value that the part doesn't allow is the error `option-value` at its keyword: "contacts='NO NC' is not allowed: Selectable allows 'NO' or 'NC'". A tuple option that the declaration leaves out is `option-value` at the call, and so is a required option that it leaves out, such as `Breaker("CB1")` with no `poles=`.
   - A keyword that is no option of the type, a value that the type's `Literal` doesn't allow, an empty tuple, a value written twice in the tuple, and a list or a set raise `TypeError` at the class statement.
   - A part class checks its values against the type's `Literal`, not against the class above it. A subclass that names its own `part` is another part, so it may allow a value that its parent does not, such as `poles=3` under `poles=(1, 2)`.

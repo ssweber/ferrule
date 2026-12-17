@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import typed_parts
@@ -236,6 +238,65 @@ def test_a_plain_class_attribute_for_an_option_is_a_type_error(body: str, messag
     source = f"from ferrule.hardware.generic import {base}\nclass Bad({base}):\n    {body}\n"
     with pytest.raises(TypeError, match=message):
         exec(source, namespace)
+
+
+ANNOTATED = """\
+from dataclasses import dataclass
+from typing import Literal
+from ferrule.hardware.generic import Sensor
+@dataclass(kw_only=True)
+class Bad(Sensor):
+    {body}
+"""
+
+
+def test_an_annotation_that_restates_an_inherited_option_is_a_type_error() -> None:
+    source = ANNOTATED.format(body='switching: Literal["NPN"] = "NPN"')
+    with pytest.raises(
+        TypeError,
+        match=r"Bad\.switching: switching is an option that Bad inherits\. .* "
+        r"class Bad\(\.\.\., switching='NPN'\)\. Remove switching: \.\.\. from the body",
+    ):
+        exec(source, {})
+
+
+def test_an_annotation_that_adds_a_field_of_its_own_is_an_option() -> None:
+    namespace: dict[str, Any] = {}
+    exec(ANNOTATED.format(body='beam: Literal["thru", "diffuse"] = "thru"'), namespace)
+    assert (
+        next(f for f in dataclasses.fields(namespace["Bad"]) if f.name == "beam").default == "thru"
+    )
+    # A part class of the new type may narrow the field like any inherited option.
+    exec("class Narrow(Bad, beam='diffuse'): ...", namespace)
+    assert namespace["Narrow"]._narrowed == {"beam": ("diffuse",)}
+
+
+MIXIN = """\
+from ferrule.hardware.generic import Sensor
+class Shelved:
+    shelf = None
+    def __init_subclass__(cls, shelf=None, **rest):
+        super().__init_subclass__(**rest)
+        cls.shelf = shelf
+class Stocked({bases}, shelf="B4", switching="NPN"):
+    part = "STOCKED-1"
+"""
+
+
+@pytest.mark.parametrize("bases", ["Sensor, Shelved", "Shelved, Sensor"])
+def test_a_mixin_takes_its_own_class_keywords(bases: str) -> None:
+    namespace: dict[str, Any] = {}
+    exec(MIXIN.format(bases=bases), namespace)
+    stocked = namespace["Stocked"]
+    assert stocked.shelf == "B4"
+    assert stocked._narrowed == {"switching": ("NPN",)}
+
+
+@pytest.mark.parametrize("bases", ["Sensor, Shelved", "Shelved, Sensor"])
+def test_a_keyword_that_no_class_takes_is_no_option_beside_a_mixin(bases: str) -> None:
+    source = MIXIN.format(bases=bases).replace('shelf="B4"', 'aisle="B4"')
+    with pytest.raises(TypeError, match="aisle is not an option of Stocked"):
+        exec(source, {})
 
 
 # A breaker's poles are a required PartOption, and a part class fixes them.

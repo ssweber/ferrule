@@ -542,8 +542,10 @@ class Device:
       out, or writes another value, gets `option-value`.
 
     Every value must be one that the type's annotation allows. Otherwise
-    the class statement raises TypeError. So does a plain attribute in the
-    class body with the name of an option. A required option that no
+    the class statement raises TypeError. So does a plain attribute or an
+    annotation in the class body that restates an inherited option. A class
+    keyword that a mixin's `__init_subclass__` names goes on to the mixin.
+    A required option that no
     declaration and no class gives is `option-value` too. An option that
     `takes` maps is not narrowed this way. A part class states its value as
     a keyword value in its body, the same as `volts`.
@@ -592,7 +594,11 @@ class Device:
     def __init_subclass__(cls, **options: object) -> None:
         # The keywords of the class line fix or narrow options, such as
         # `class QO120(Breaker, poles=1)` (decisions #223). `_narrow` reads them.
-        super().__init_subclass__()
+        # A keyword that a mixin after Device in the MRO names in its own __init_subclass__
+        # goes on to it. `_narrow` reports any other keyword that is no option.
+        taken = _mixin_keywords(cls)
+        super().__init_subclass__(**{k: v for k, v in options.items() if k in taken})
+        options = {k: v for k, v in options.items() if k not in taken}
         if "__slots__" in vars(cls):
             # A slotted copy of the class would hide its keyword values and leave its parts
             # owned by the first class.
@@ -1624,6 +1630,28 @@ def _listed(values: Sequence[object]) -> str:
 _PLAIN = (str, int, float, bool, type(None))
 
 
+def _mixin_keywords(cls: type[Device]) -> set[str]:
+    """Return the class keywords that the classes after Device in the MRO of *cls* name.
+
+    Such a class is a mixin, and its `__init_subclass__` takes the keywords
+    that its parameters name. An option of the device type is never one of
+    them, so that the device type reads it.
+    """
+    mro = cls.__mro__
+    names: set[str] = set()
+    for k in mro[mro.index(Device) + 1 :]:
+        hook = vars(k).get("__init_subclass__")
+        if hook is None:
+            continue
+        params = inspect.signature(hook.__func__ if isinstance(hook, classmethod) else hook)
+        names.update(
+            p.name
+            for p in list(params.parameters.values())[1:]
+            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        )
+    return names - set(_narrowable(cls))
+
+
 def _narrowable(cls: type[Device]) -> list[str]:
     """Return the options of *cls* that a part class may fix or narrow with a class keyword.
 
@@ -1651,14 +1679,25 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     narrows it (decisions #223). Raise TypeError, with the fix, for a
     keyword that is no option, an empty tuple, a value written twice, a list
     or a set, and a value that the option's annotation does not allow. Raise
-    it too for a plain class attribute in the body that has the name of an
-    option, because the class line is where a part class narrows it.
+    it too for a plain attribute or an annotation in the body that restates
+    an inherited option, because the class line is where a part class
+    narrows it.
     """
     name_of = cls.__name__
     options = _narrowable(cls)
     annotated = inspect.get_annotations(cls)
+    for name in annotated:
+        # `fields()` still holds the inherited fields here, because @dataclass runs on the
+        # class after this. So a name among them is an option that the class restates.
+        if name in options:
+            shown_value = shown(vars(cls)[name]) if name in vars(cls) else "..."
+            raise TypeError(
+                f"{name_of}.{name}: {name} is an option that {name_of} inherits. A part class "
+                f"fixes or narrows it on its class line, such as class {name_of}(..., "
+                f"{name}={shown_value}). Remove {name}: ... from the body."
+            )
     for name, value in vars(cls).items():
-        if name in options and name not in annotated and not isinstance(value, PartOption):
+        if name in options and not isinstance(value, PartOption):
             raise TypeError(
                 f"{name_of}.{name}: a part class fixes or narrows an option on its class "
                 f"line, such as class {name_of}(..., {name}={shown(value)}). Remove "
