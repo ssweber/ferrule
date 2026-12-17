@@ -58,8 +58,9 @@ def polarity(model: Model) -> list[Finding]:
     The parts that share both points get one finding, with a caret at the
     declaration of each. So a relay's coil and the diode module in its
     socket, wired the wrong way round, give one finding. The finding also
-    names each other load across the same two points, such as the coil beside the diode of an RS4N-DE: "K.suppressor[2],
-    across K.coil[2], takes + on K:6 ...".
+    names each other load across the same two points, such as the coil
+    beside the diode of an RS4N-DE: "K.suppressor[2], across K.coil[2],
+    takes + on K:6 ...".
     """
     volts = voltages(model)
     col = model.collected
