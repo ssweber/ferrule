@@ -356,7 +356,7 @@ WRITE_A_NUMBER = "write 'va' as ('draw', 'rating' or 'size', \"part\", ...)"
         ('{"va": ("draw",)}', WRITE_A_NUMBER),
         ('{"va": ("volts", "coil")}', WRITE_A_NUMBER),
         ('{"volts": ("draw", "coil")}', "write 'volts' as ('volts', \"part\", ...)"),
-        ('{"label": ("draw", "coil")}', "write 'label' as ('volts', \"part\", ...)"),
+        ('{"label": ("draw", "coil")}', "write 'label' as ('volts' or 'signal', \"part\", ...)"),
     ],
 )
 def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) -> None:
