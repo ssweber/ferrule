@@ -1052,7 +1052,7 @@ with Sheet("S"):
 """
 
 
-def test_a_fitted_device_with_no_attachment_point(tmp_path: Path) -> None:
+def test_a_mounted_device_with_no_face(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, MISFIT, "panel.py")
     assert [f.code for f in built.errors] == ["mount-misfit"]
     finding = found(built.findings, "mount-misfit", path, 7)

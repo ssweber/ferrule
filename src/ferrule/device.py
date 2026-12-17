@@ -2789,8 +2789,10 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
     first, so the device at the bottom names the parts last. The
     `label-clash` findings of this naming replace those of the last one.
 
-    A call at *at* that changes the names of a device whose parts a row or
-    a declaration has named already is a `mount-late` error.
+    A row or a declaration that named a part of a device has read the
+    device's names. A call at *at* that then takes away one of those names,
+    or points it at another part, is a `mount-late` error. A call that only
+    adds names is not.
     """
     devices = list(project._mounted.values())
     before = {id(d._rec): _naming(d) for d in devices if id(d._rec) in project._named}
@@ -2828,20 +2830,23 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
             block.named_on, block.named_as, block.shown_on = None, {}, None
     for device in devices:
         rec = device._rec
-        if id(rec) in before and before[id(rec)] != _naming(device):
+        after = _naming(device)
+        if id(rec) in before and any(
+            after.get(name) != owner for name, owner in before[id(rec)].items()
+        ):
             project.report(
                 "mount-late",
-                site(at, f"changes the names of the parts of {rec.tag}, which a row above names"),
-                hint=f"mount on {rec.tag} before the rows that name its parts, such as on the "
-                "line that declares it",
+                site(at, f"renames parts of {rec.tag} after a row or a declaration named them"),
+                hint=f"mount on {rec.tag} before the rows and declarations that name its parts, "
+                "such as on the line that declares it",
             )
 
 
-def _naming(device: Device) -> tuple[tuple[str, int, str], ...]:
-    """Return each name of a part on *device*, with the device and the part that it names."""
+def _naming(device: Device) -> dict[str, tuple[int, str]]:
+    """Return the device and the part that each name of a part on *device* names."""
     rec = device._rec
     names = rec.names or {key: (rec, key) for key in rec.parts}
-    return tuple((name, id(owner), key) for name, (owner, key) in names.items())
+    return {name: (id(owner), key) for name, (owner, key) in names.items()}
 
 
 def _face_index(found: Pair) -> tuple[int, int]:
