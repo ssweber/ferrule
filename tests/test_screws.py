@@ -27,8 +27,8 @@ TB = 'TB = Strip("TB", [Terminals(6, wires=4)])'
 CONTACTORS = (
     'X1, X2, X3, PE = Rail("X1"), Rail("X2"), Rail("X3"), Rail("PE", earth=True)\n'
     'I1 = MechInterlock("I1")\n'
-    'C1 = Contactor("C1", fitted=[I1])\n'
-    'C2 = Contactor("C2", fitted=[I1])\n'
+    'C1 = Contactor("C1").mount(I1)\n'
+    'C2 = Contactor("C2").mount(I1)\n'
     'OL1 = Overload("OL1").unused("trip")\n'
     'MTR1 = Motor("MTR1").pin(Earth, PE)'
 )
@@ -68,7 +68,7 @@ MOUNTED = (
     '    a = Pin("a")\n    b = Pin("b")\n    c = Pin("c")\n'
     '    top = Attach("a", "b", "c", kind="iec-3p-load", plug=True)\n'
     'B1 = Blk("B1")\n'
-    'C1 = Contactor("C1", fitted=[B1]).unused("coil")\n'
+    'C1 = Contactor("C1").mount(B1).unused("coil")\n'
     'MTR1 = Motor("MTR1").pin(Earth, PE)'
 )
 A2_1 = 'R1["A2"]'
@@ -547,11 +547,13 @@ CASES: dict[str, Case] = {
         {'F1["3"]': "F1", 'F3["3"]': "F3"},
         {("F1:3", "F3:1"), ("F3:3", "R1:A1")},
     ),
+    # B1's pins are plugs in C1's load screws. A mounted plug pin carries no wire, so the
+    # wires that the row draws from B1 land on those screws.
     "a block mounted on the load side of a contactor": (
         MOUNTED,
         'with power(X1, X2, X3): feed(C1.poles)\nwith power(B1["a", "b", "c"]): load(MTR1)',
         {'B1["a", "b", "c"]': "C1.poles"},
-        {("B1:a", "MTR1:T1"), ("B1:b", "MTR1:T2"), ("B1:c", "MTR1:T3")},
+        {("C1:2T1", "MTR1:T1"), ("C1:4T2", "MTR1:T2"), ("C1:6T3", "MTR1:T3")},
     ),
     "the second screw of both sides of a changeover contact": (
         "class FormC(Device):\n"

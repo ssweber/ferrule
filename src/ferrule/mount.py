@@ -480,11 +480,9 @@ def _face_order(face: Face) -> tuple[tuple[list[int | str], str], int]:
 
 
 def _sites(pairs: Sequence[Pair]) -> list[Frame]:
-    """Return the frame of each request of *pairs*, the last one in the file first."""
-    requests = sorted(
-        (p.request for p in pairs), key=lambda r: (r.at.file, r.at.line, r.at.col), reverse=True
-    )
-    return [r.site() for r in requests]
+    """Return the frame of each request of *pairs*: the last one in the file, then the rest in order."""
+    requests = sorted((p.request for p in pairs), key=lambda r: (r.at.file, r.at.line, r.at.col))
+    return [r.site() for r in requests[-1:] + requests[:-1]]
 
 
 def _partners(rec: DeviceRec, pairs: Sequence[Pair]) -> str:
@@ -569,8 +567,8 @@ def _free_plugs(found: list[Pair], out: Mounting) -> list[Pair]:
         what = f"{rec.tag} has a plug that no device takes"
         if len(free) > 1:
             what = f"{rec.tag} has {len(free)} plugs that no device takes"
-        noun = "face" if len(free) == 1 else "faces"
-        hint = f"mount {rec.tag} on the device that its {_and(free)} {noun} clips to"
+        faces = "face clips" if len(free) == 1 else "faces clip"
+        hint = f"mount {rec.tag} on the device that its {_and(free)} {faces} to"
         if len(pairs) == 1:
             out.findings.append(finding("mount-free-plug", pairs[0].request.site(what), hint=hint))
         else:

@@ -380,7 +380,7 @@ class Contactor(Device):
                     "no three-pole overload is mounted to take the jumper",
                     "single_phase=",
                 ),
-                hint="mount its overload with .mount(OL1), or remove single_phase=True",
+                hint="mount a three-pole overload on it, or remove single_phase=True",
             )
         ]
 

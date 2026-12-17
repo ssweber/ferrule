@@ -342,7 +342,7 @@ def test_rows_on_two_ends_of_a_chain_join_no_circuits(tmp_path: Path) -> None:
 # K joins A2 and B2 inside, and an accessory is mounted on each. A .pin() puts A2 on N1.
 MOUNTED_PIN = typed(
     'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
-    'K = TwoHosts("K", fitted=[LEDA, LEDB]).pin("A2", N1)',
+    'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1)',
     NO_RET,
 )
 
@@ -359,7 +359,7 @@ def test_a_pin_places_the_accessories_that_a_joins_reaches(tmp_path: Path) -> No
 # Joins into one group. K's .pin()s put A2 and B2 on N1, and a .pin() puts 2i on N2.
 ACROSS = typed(
     'LEDA = Led("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
-    'K = TwoHosts("K", fitted=[LEDA, LEDB]).pin("A2", N1).pin("B2", N1)',
+    'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1).pin("B2", N1)',
     NO_RET,
     'LEDB.pin("2i", N2)\n',
 )
@@ -379,34 +379,34 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
 LEDS = 'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
 # Two accessories on K, each with a Joins. .pin()s put their spare pins on two rails.
 TWO_ACCESSORIES = typed(
-    LEDS + 'K = TwoHosts("K", fitted=[LEDA, LEDB])',
+    LEDS + 'K = TwoHosts("K").mount(LEDA, LEDB)',
     NO_RET,
     'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
 )
 # The same, with LEDB declared and fitted before LEDA.
 TWO_ACCESSORIES_REVERSED = typed(
     'LEDB = LedJ("LEDB").unused("1")\nLEDA = LedJA("LEDA").unused("1")\n'
-    'K = TwoHosts("K", fitted=[LEDB, LEDA])',
+    'K = TwoHosts("K").mount(LEDB, LEDA)',
     NO_RET,
     'LEDB.pin("2i", N2)\nLEDA.pin("2i", N1)\n',
 )
 # Only K's jumper ties the two accessories together. K has no Joins.
 JUMPER_HOST = typed(
-    LEDS + 'K = JumperHost("K", fitted=[LEDA, LEDB])',
+    LEDS + 'K = JumperHost("K").mount(LEDA, LEDB)',
     NO_RET,
     'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
 )
 # T is fitted to M, and M to K. A .pin() puts K:A2 on N1, and another puts T:2x on N2.
 STACKED = typed(
-    'T = Tip("T").unused("1")\nM = Mid("M", fitted=[T]).unused("1")\n'
-    'K = TwoHosts("K", fitted=[M]).pin("A2", N1)',
+    'T = Tip("T").unused("1")\nM = Mid("M").mount(T).unused("1")\n'
+    'K = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
     'T.pin("2x", N2)\n',
 )
 # The same stack, with a middle device that has no Joins.
 STACKED_BARE = typed(
-    'T = Tip("T").unused("1")\nM = Bare("M", fitted=[T]).unused("1")\n'
-    'K = TwoHosts("K", fitted=[M]).pin("A2", N1)',
+    'T = Tip("T").unused("1")\nM = Bare("M").mount(T).unused("1")\n'
+    'K = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
     'T.pin("2x", N2)\n',
 )
@@ -517,11 +517,11 @@ TWO_SCREWS = 'with power(P, ret=B["c1"]): load(C1)\nwith power(P, ret=B["c2"]): 
 # A .pin() puts c1 on N2. B's jumper ties c2 to c3, so without the Joins, c2 and c3 are on a
 # point of their own.
 SCREWS_PINNED = typed(
-    'LED = Led("LED")\nC1 = Host("C1", fitted=[LED])\nB = Bus("B").pin("c1", N2)',
+    'LED = Led("LED")\nC1 = Host("C1").mount(LED)\nB = Bus("B").pin("c1", N2)',
     TWO_SCREWS,
 )
 # B has no jumper, and nothing else connects it.
-SCREWS_ALONE = typed('LED = Led("LED")\nC1 = Host("C1", fitted=[LED])\nB = Pair("B")', TWO_SCREWS)
+SCREWS_ALONE = typed('LED = Led("LED")\nC1 = Host("C1").mount(LED)\nB = Pair("B")', TWO_SCREWS)
 
 
 def test_two_rets_on_two_joined_screws_name_one_point(tmp_path: Path) -> None:
@@ -564,12 +564,12 @@ ONE_HOST = "with power(P): load(K)"
 # drawing without them, and the findings of both.
 REACH_NOTHING = {
     "one host, one LED": (
-        typed(LEDA + 'K = Host("K", fitted=[LEDA])', ONE_HOST),
+        typed(LEDA + 'K = Host("K").mount(LEDA)', ONE_HOST),
         typed('K = Host("K")', ONE_HOST),
         [("unconnected-pin", "K:A2 (Return) is unconnected")],
     ),
     "two hosts, one LED": (
-        typed(LEDA + 'K = TwoHosts("K", fitted=[LEDA])', NO_RET),
+        typed(LEDA + 'K = TwoHosts("K").mount(LEDA)', NO_RET),
         typed('K = TwoHosts("K")', NO_RET),
         [
             ("unconnected-pin", "K:A2 (Return) is unconnected"),
@@ -577,7 +577,7 @@ REACH_NOTHING = {
         ],
     ),
     "two hosts, two LEDs": (
-        typed(LEDA + LEDB + 'K = TwoHosts("K", fitted=[LEDA, LEDB])', NO_RET),
+        typed(LEDA + LEDB + 'K = TwoHosts("K").mount(LEDA, LEDB)', NO_RET),
         typed('K = TwoHosts("K")', NO_RET),
         [
             ("unconnected-pin", "K:A2 (Return) is unconnected"),
@@ -586,7 +586,7 @@ REACH_NOTHING = {
     ),
     # K's Joins ties A2 to M, and .unused() names A2 only. The LED sits across A1 and A2.
     "an LED across a coil whose Return is joined": (
-        typed('L = Across("L")\nK = JoinHost("K", fitted=[L]).unused("A2")', ONE_HOST),
+        typed('L = Across("L")\nK = JoinHost("K").mount(L).unused("A2")', ONE_HOST),
         typed('K = JoinHost("K").unused("A2")', ONE_HOST),
         [("unconnected-pin", "K:M is unconnected")],
     ),
@@ -604,7 +604,7 @@ def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
 
 
 # The LED's pin 1 is on N1, and its pin 2 is mounted on K's A2.
-LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K", fitted=[LEDA])', ONE_HOST)
+LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K").mount(LEDA)', ONE_HOST)
 
 
 def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
@@ -614,23 +614,23 @@ def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
 
 
 # T is mounted on K's A2, and its pole leads on to its pin T. C is mounted on T and has no part.
-STACK_PAST = typed('C = Cap("C")\nT = Tap("T", fitted=[C])\nK = Host("K", fitted=[T])', ONE_HOST)
+STACK_PAST = typed('C = Cap("C")\nT = Tap("T").mount(C)\nK = Host("K").mount(T)', ONE_HOST)
 
 
 def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -> None:
     # The finding is on T:T, past the pole, and K:A2 gets none.
     _, built = build_text(tmp_path, STACK_PAST, "panel.py")
     assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
-    bare = typed('T = Tap("T")\nK = Host("K", fitted=[T])', ONE_HOST)
+    bare = typed('T = Tap("T")\nK = Host("K").mount(T)', ONE_HOST)
     _, without = build_text(tmp_path, bare, "bare.py")
     assert messages(without) == messages(built)
 
 
 # A tap on K's A2, whose pole runs on to its pin T. K's Joins ties A2 to M.
 TAPS = {
-    "a plain tap": typed('T = SideTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST),
+    "a plain tap": typed('T = SideTap("T")\nK = JoinHost("K").mount(T)', ONE_HOST),
     "a tap with its own Joins": typed(
-        'T = JoinedTap("T")\nK = JoinHost("K", fitted=[T])', ONE_HOST
+        'T = JoinedTap("T")\nK = JoinHost("K").mount(T)', ONE_HOST
     ),
 }
 

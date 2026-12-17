@@ -237,7 +237,7 @@ MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
-    M1 = (Contactor("M1", "Pump", aux="NO", fitted=[AuxBlock("AUX1")])
+    M1 = (Contactor("M1", "Pump", aux="NO").mount(AuxBlock("AUX1"))
           .pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
 with Sheet("S"):
     with power(DC_24V):

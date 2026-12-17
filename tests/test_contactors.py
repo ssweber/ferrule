@@ -32,12 +32,13 @@ def drawing(
 ) -> str:
     """Return a file with the contactors C1 and C2, the overload OL1, the motor MTR1, and *rows*.
 
-    *options* go on both contactors. *more* declares other devices.
+    *options* go on both contactors. *c1* and *c2* follow the declarations
+    of C1 and C2, such as `.mount(OL1)`. *more* declares other devices.
     """
     devices = (
         ol
         + more
-        + f'C1 = Contactor("C1"{options}{c1})\nC2 = Contactor("C2"{options}{c2})\n'
+        + f'C1 = Contactor("C1"{options}){c1}\nC2 = Contactor("C2"{options}){c2}\n'
         + MTR
         + LS
     )
@@ -62,7 +63,7 @@ def codes(built: BuiltProject) -> list[str]:
 
 PAIR = "C1 and C2 feed the same point."
 APPROVED = drawing(POWER + RUN + CROSSED, options=AUX)
-MOUNTED = drawing(POWER + RUN + CROSSED, options=AUX, c1=", fitted=[OL1]")
+MOUNTED = drawing(POWER + RUN + CROSSED, options=AUX, c1=".mount(OL1)")
 BARE = drawing(POWER + RUN + COILS)
 
 
@@ -85,8 +86,12 @@ def test_the_overload_may_be_mounted_on_one_contactor(tmp_path: Path) -> None:
     # The trip contact is unwired in this drawing, and OL1 guards the coil of its host.
     assert codes(built) == ["guard-not-in-series"]
     links = {(a, b) for _, a, b in wires(built)}
-    assert ("C2:2T1", "OL1:1L1") in links
-    assert ("C1:2T1", "OL1:1L1") not in links
+    # OL1's plug pins sit in C1's load terminals and carry no wire. The row from C2 to
+    # OL1 lands on C1:2T1, and the wire list draws it to OL1:1L1 as the row does.
+    assert ("C2:2T1", "C1:2T1") in links
+    assert not [link for link in links if "OL1:1L1" in link]
+    drawn = {tuple(map(str, w.drawn)) for w in built.wires if w.drawn}
+    assert ("C2:2T1", "OL1:1L1") in drawn
 
 
 C3 = 'C3 = Contactor("C3")\n'
@@ -171,7 +176,7 @@ def test_other_shapes_stay_an_error(tmp_path: Path, rows: str, unused: str) -> N
 
 def test_an_overload_mounted_on_a_third_contactor_is_refused(tmp_path: Path) -> None:
     # C3 is a third circuit at OL1's line side, and no row feeds OL1 from C3.
-    c3 = 'C3 = Contactor("C3", fitted=[OL1])\n'
+    c3 = 'C3 = Contactor("C3").mount(OL1)\n'
     feed = "with power(L1, L2, L3): feed(C3.poles)\n"
     built = build(tmp_path, drawing(feed + POWER + RUN + COILS, more=c3))
     assert "contact-twice" in codes(built)
@@ -247,29 +252,29 @@ def test_two_contactors_with_a_motor_each_do_not_warn(tmp_path: Path) -> None:
 # ── a mechanical interlock ──────────────────────────────────────────────
 
 MI = 'MI1 = MechInterlock("MI1")\n'
-FITTED = ", fitted=[MI1]"
+MOUNT = ".mount(MI1)"
 
 
 def test_a_mechanical_interlock_warning_covers_the_pair(tmp_path: Path) -> None:
-    built = build(tmp_path, drawing(POWER + RUN + COILS, options=FITTED, more=MI))
+    built = build(tmp_path, drawing(POWER + RUN + COILS, c1=MOUNT, c2=MOUNT, more=MI))
     assert codes(built) == ["interlock-not-in-series", "interlock-not-in-series"]
 
 
 def test_a_mechanical_interlock_with_contacts_is_clean(tmp_path: Path) -> None:
-    built = build(tmp_path, drawing(POWER + RUN + CROSSED, options=AUX + FITTED, more=MI))
+    built = build(tmp_path, drawing(POWER + RUN + CROSSED, options=AUX, c1=MOUNT, c2=MOUNT, more=MI))
     assert built.findings == []
 
 
 def test_a_mechanical_interlock_between_coils_with_no_power_still_warns(tmp_path: Path) -> None:
     # The interlock's own rule skips a coil that has no power.
-    text = drawing(POWER + RUN, options=FITTED, more=MI)
+    text = drawing(POWER + RUN, c1=MOUNT, c2=MOUNT, more=MI)
     built = build(tmp_path, text + 'C1.unused("coil")\nC2.unused("coil")\n')
     assert codes(built) == ["contactors-both-on"]
 
 
 def test_an_interlock_on_another_pair_covers_nothing(tmp_path: Path) -> None:
-    c3 = MI + 'C3 = Contactor("C3", fitted=[MI1]).unused()\n'
-    built = build(tmp_path, drawing(POWER + RUN + COILS, c1=FITTED, more=c3))
+    c3 = MI + 'C3 = Contactor("C3").mount(MI1).unused()\n'
+    built = build(tmp_path, drawing(POWER + RUN + COILS, c1=MOUNT, more=c3))
     assert warned(built) == [PAIR]
 
 

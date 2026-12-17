@@ -356,15 +356,15 @@ with FIELD:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with MAIN:
-    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1, OL1): load(MTR1)
 """,
         "panel.py",
     )
-    finding = found(built.findings, "fitted-location", path, 6)
-    assert finding.message == "fitted to C1, which is in Main"
+    finding = found(built.findings, "mount-location", path, 6)
+    assert finding.message == "mounted on C1, which is in Main"
     assert finding.hint == "declare OL1 in the same Location block as C1"
 
 
@@ -377,7 +377,7 @@ MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
-    C1 = Contactor("C1", fitted=[OL1]{option}).pin(Return, N).unused("A1")
+    C1 = Contactor("C1"{option}).mount(OL1).pin(Return, N).unused("A1")
     T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
@@ -416,14 +416,14 @@ def test_single_phase_missing_is_a_line_count_error(tmp_path: Path) -> None:
 
 
 def test_single_phase_without_an_overload(tmp_path: Path) -> None:
-    text = SINGLE.format(option=", single_phase=True").replace("fitted=[OL1], ", "")
+    text = SINGLE.format(option=", single_phase=True").replace(".mount(OL1)", "")
     text = text.replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)')
     path, built = build_text(tmp_path, text, "panel.py")
     # Contactor.check(view) reports it, from the check registry.
     finding = found(built.findings, "single-phase", path, 7)
-    assert finding.message == "no three-pole overload is fitted to take the jumper"
+    assert finding.message == "no three-pole overload is mounted to take the jumper"
     assert caret_text(finding) == "single_phase=True"
-    assert finding.hint == "fit its overload with fitted=[...], or remove single_phase=True"
+    assert finding.hint == "mount a three-pole overload on it, or remove single_phase=True"
 
 
 def test_single_phase_with_three_lines_names_the_option(tmp_path: Path) -> None:
@@ -1002,7 +1002,7 @@ MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98")
-    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3):
@@ -1045,7 +1045,7 @@ MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
-    C1 = Contactor("C1", fitted=[LS1]).pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1").mount(LS1).pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
 with Sheet("S"):
     with power(DC_24V):
         with wire(LS1): load(C1)
@@ -1054,12 +1054,12 @@ with Sheet("S"):
 
 def test_a_fitted_device_with_no_attachment_point(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, MISFIT, "panel.py")
-    assert [f.code for f in built.errors] == ["fitted-misfit"]
-    finding = found(built.findings, "fitted-misfit", path, 7)
-    assert finding.message == "fits no attachment point of C1"
+    assert [f.code for f in built.errors] == ["mount-misfit"]
+    finding = found(built.findings, "mount-misfit", path, 7)
+    assert finding.message == "fits no face of C1"
     assert caret_text(finding) == "LS1"
     assert finding.hint == (
-        "remove LS1 from fitted= and wire it in rows, because LimitSwitch has no attachment point"
+        "remove LS1 from C1.mount() and wire it in rows, because LimitSwitch has no face"
     )
 
 
@@ -1104,17 +1104,17 @@ def test_attachment_points_with_different_pin_counts(tmp_path: Path) -> None:
     text = TYPES + (
         "with MAIN:\n"
         '    OL1 = TwoPole("OL1")\n'
-        '    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2", "2T1", "4T2", "6T3")\n'
+        '    C1 = Contactor("C1").mount(OL1).unused("A1", "A2", "2T1", "4T2", "6T3")\n'
         '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
         'with Sheet("S"):\n'
         "    with power(L1, L2, L3):\n"
         "        with wire(C1, OL1): load(MTR1)\n"
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, 36)
+    finding = found(built.findings, "mount-misfit", path, 36)
     assert finding.message == "iec-3p-load has 2 pins on OL1 and 3 on C1"
     assert caret_text(finding) == "OL1"
-    assert finding.hint == "list the same number of pins in both iec-3p-load attachment points"
+    assert finding.hint == "list the same number of pins in both iec-3p-load faces"
 
 
 FITS = """\
@@ -1137,19 +1137,19 @@ class TwoWays(Device):
 class FarJumper(Device):
     poles = Through(*POLES)
     top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
-    link = Jumper("2T1", "host:X9")
+    link = Jumper("2T1", "top:X9")
 
 
 @dataclass(kw_only=True)
 class WideJumper(Device):
     poles = Through(*POLES)
     top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
-    link = Jumper("2T1", "host:coil")
+    link = Jumper("2T1", "top:coil")
 
 
 with Location("Main"):
     X1 = {fitted}("X1")
-    H1 = {host}("H1", fitted=[X1])
+    H1 = {host}("H1").mount(X1)
 """
 
 
@@ -1160,13 +1160,13 @@ with Location("Main"):
             "TwoWays",
             "Contactor",
             "fits H1 in 2 ways",
-            "change the kinds so that one plug of TwoWays matches one socket of Contactor",
+            "change the kinds so that one face of TwoWays fits one face of Contactor",
         ),
         (
             "FarJumper",
             "Contactor",
             "H1 has no pin X9 for the jumper of X1",
-            "remove X1 from fitted=, or fit it to a device with a pin X9",
+            "mount X1 on a device with a pin X9",
         ),
         (
             "WideJumper",
@@ -1182,8 +1182,8 @@ def test_a_fitted_device_that_its_host_cannot_take(
 ) -> None:
     text = FITS.replace("{fitted}", fitted).replace("{host}", host)
     path, built = build_text(tmp_path, text, "panel.py")
-    line = text.splitlines().index(f'    H1 = {host}("H1", fitted=[X1])') + 1
-    finding = found(built.findings, "fitted-misfit", path, line)
+    line = text.splitlines().index(f'    H1 = {host}("H1").mount(X1)') + 1
+    finding = found(built.findings, "mount-misfit", path, line)
     assert finding.message == message
     assert caret_text(finding) == "X1"
     assert finding.hint == hint
@@ -1209,7 +1209,7 @@ L1, L2, L3, N = Rail("L1"), Rail("L2"), Rail("L3"), Rail("N")
 PE = Rail("PE", earth=True)
 with Location("Main"):
     OL1 = Overload("OL1").unused("97", "98")
-    C1 = DCContactor("C1", fitted=[OL1]).pin(Return, N)
+    C1 = DCContactor("C1").mount(OL1).pin(Return, N)
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3):
@@ -1232,7 +1232,7 @@ AUX = (
     + """\
 with MAIN:
     AUX1 = AuxBlock("AUX1")
-    C1 = AuxHost("C1", fitted=[AUX1]).unused("A1", "A2", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
+    C1 = AuxHost("C1").mount(AUX1).unused("A1", "A2", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
     R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
 with Sheet("S"):
     with power(DC_24V):
@@ -1468,7 +1468,7 @@ MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1", fitted=[OL1]).unused("1L1", "3L2", "5L3"){ret}
+    C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3"){ret}
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 """
@@ -1512,7 +1512,7 @@ from ferrule.parts import Contact
 
 @dataclass(kw_only=True)
 class PinOverload(Overload):
-    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="host:A1")
+    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="top:A1")
 
 
 """

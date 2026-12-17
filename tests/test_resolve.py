@@ -429,7 +429,7 @@ ORDERS = {
     "trip contact bypassed": BYPASS,
     "trip contact on the return side": RETURN_SIDE,
     "single phase without an overload": SINGLE.format(option=", single_phase=True")
-    .replace("fitted=[OL1], ", "")
+    .replace(".mount(OL1)", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
         (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),

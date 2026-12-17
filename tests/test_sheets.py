@@ -479,7 +479,7 @@ MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
     OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1", fitted=[OL1]).unused("1L1", "3L2", "5L3")
+    C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 """

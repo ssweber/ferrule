@@ -563,7 +563,7 @@ BY_JUMPER = typed(
 BY_JUMPER_SAME = BY_JUMPER.replace("power(N2)", "power(N1)")
 BY_STACK = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID").unused("1")\nTOP = Top("TOP")\n'
-    'C1 = Host("C1", fitted=[MID, TOP])',
+    'C1 = Host("C1").mount(MID, TOP)',
     "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
 )
 BY_JOINS = typed(
@@ -577,7 +577,7 @@ BY_JOINS_DIRECT = typed(
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
     f'{TS1}\nMID = Mid("MID").unused("1")\nTOP = Top("TOP").unused("3")\n'
-    'C1 = Host("C1", fitted=[MID, TOP])',
+    'C1 = Host("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
     'TOP.pin("2", RET)\n',
 )
@@ -591,14 +591,16 @@ AS_JOINS = typed(
     AS_RET + "with power(P, ret=N1): load(K)",
     'K.pin("C", RET)\n',
 )
-# Each drawing is valid. It names the pin that the row or `.pin()` connects, and the other end.
+# Each drawing is valid. It names the pin that the wire lands on, and the other end. In the two
+# mounts, the row and the .pin() name TOP:2. TOP:2 and MID:2 are plugs, and a mounted plug pin
+# carries no wire, so the wire lands on C1:A2.
 SWITCHED_TIES = {
     "row, jumper": (BY_JUMPER, "K:3", "TS1:12"),
     "row, jumper, same rail": (BY_JUMPER_SAME, "K:3", "TS1:12"),
-    "row, two mounts": (BY_STACK, "TOP:2", "TS1:12"),
+    "row, two mounts": (BY_STACK, "C1:A2", "TS1:12"),
     "row, joins": (BY_JOINS, "K:C", "TS1:12"),
     "row, joins, on the rail": (BY_JOINS_DIRECT, "K:C", "N1"),
-    "as, two mounts": (AS_STACK, "TOP:2", "TS1:12"),
+    "as, two mounts": (AS_STACK, "C1:A2", "TS1:12"),
     "as, jumper": (AS_JUMPER, "K:3", "TS1:12"),
     "as, joins": (AS_JOINS, "K:C", "TS1:12"),
 }
@@ -610,9 +612,11 @@ def test_a_return_switched_through_a_tie_keeps_its_row(tmp_path: Path, name: str
     _, built = build_text(tmp_path, text, "panel.py")
     assert messages(built) == []
     assert other in lands(built, pin)
-    # ret= adds no wire to the Return pin, and N1 joins no other point.
-    tag = pin.partition(":")[0].replace("TOP", "C1")
-    assert [end for end in lands(built, f"{tag}:A2") if not end.startswith("K:")] == []
+    # ret= adds no wire to the Return pin, and N1 joins no other point. The wire of the row
+    # is the only one on the Return pin, when it lands there.
+    tag = pin.partition(":")[0]
+    rest = [end for end in lands(built, f"{tag}:A2") if not end.startswith("K:")]
+    assert rest == ([other] if pin == f"{tag}:A2" else [])
     if other != "N1":
         assert point_of(built, pin) not in ("N1", "N2")
 
@@ -643,11 +647,11 @@ TWO_JUMPERED = typed(
 )
 TWO_JOINED = TWO_JUMPERED.replace('= Two("K")', '= TwoJoined("K")')
 MOUNTED_LED = typed(
-    'LED = Led("LED")\nC1 = Host("C1", fitted=[LED])',
+    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)\nwith power(P, ret=N2): load(LED)",
 )
 MOUNTED_LED_REVERSED = typed(
-    'LED = Led("LED")\nC1 = Host("C1", fitted=[LED])',
+    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
     "with power(P, ret=N2): load(LED)\nwith power(P, ret=N1): load(C1)",
 )
 
@@ -777,7 +781,7 @@ def test_ret_leaves_a_junction_that_a_row_runs_through(tmp_path: Path) -> None:
 def two_accessories(sheet: str, devices: str = "") -> str:
     return typed(
         'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
-        f'K = TwoHosts("K", fitted=[LEDA, LEDB]){devices}',
+        f'K = TwoHosts("K").mount(LEDA, LEDB){devices}',
         sheet,
     )
 
@@ -959,7 +963,7 @@ NAME_WITH_NO_WIRE = panel(
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
-    'LED = Led("LED").unused("1").pin("2", N1)\nC1 = Host("C1", fitted=[LED])',
+    'LED = Led("LED").unused("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)",
 )
 
@@ -994,10 +998,12 @@ def test_ret_and_a_pin_on_one_point_make_one_wire(tmp_path: Path) -> None:
     assert messages(built) == []
     assert [(end, number) for end, number, *_ in ends(built, "R1:A2")] == [("PWS1:-", "0vdc")]
 
+    # LED:2 is a plug in C1:A2, and a mounted plug pin carries no wire. The .pin() wire lands
+    # on C1:A2, and ret= adds no second wire there.
     _, built = build_text(tmp_path, PIN_ON_MOUNT, "panel.py")
     assert messages(built) == []
-    assert lands(built, "C1:A2") == []
-    assert lands(built, "LED:2") == ["N1"]
+    assert lands(built, "C1:A2") == ["N1"]
+    assert lands(built, "LED:2") == []
 
 
 # Two 3-wire proxes in rows' headers. No part holds a prox's BU. Line 11 writes ret=.

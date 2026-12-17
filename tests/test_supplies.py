@@ -77,7 +77,7 @@ def on_0v(text: str) -> str:
 SUPPRESSED = types(
     types(
         panel(
-            f'{LS1}\n{VALVE}\nR1 = Relay("R1", fitted=[V1]).unused("contact")',
+            f'{LS1}\n{VALVE}\nR1 = Relay("R1").mount(V1).unused("contact")',
             "with power(P, ret=P):\n    with wire(LS1): load(R1)",
         ),
         'face = Attach("A1", "A2", kind="coil")',
