@@ -14,7 +14,7 @@ from test_build import build_all, build_text, caret_text, found
 from test_fitting import line_of, names_on
 
 import ferrule
-from ferrule import Attach, Contact, Device, Load
+from ferrule import Attach, Contact, Device, Load, Pin, Return
 from ferrule.built import BuiltProject
 
 HEAD = """\
@@ -31,6 +31,12 @@ class Operator(Device):
 @dataclass(kw_only=True)
 class OwnOperator(Operator):
     block = Contact(no=("1", "2"))
+
+
+@dataclass(kw_only=True)
+class TwinOperator(Device):
+    left = Attach(kind="pb")
+    right = Attach(kind="pb")
 
 
 @dataclass(kw_only=True)
@@ -58,6 +64,20 @@ class Starter(Contactor):
     def __post_init__(self):
         super().__post_init__()
         self.mount(Overload(self.tag + "OL").unused("95", "96", "97", "98"))
+
+
+@dataclass(kw_only=True)
+class Rack(Device):
+    a1, a2, b1, b2, c1, c2 = Pin("1"), Pin("2"), Pin("3"), Pin("4"), Pin("5"), Pin("6")
+    s1 = Attach("1", "2", kind="relay")
+    s2 = Attach("3", "4", kind="relay")
+    s3 = Attach("5", "6", kind="relay")
+
+
+@dataclass(kw_only=True)
+class PlugRelay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    base = Attach("A1", "A2", kind="relay", plug=True)
 
 
 MAIN = Location("Main")
@@ -200,6 +220,137 @@ def test_a_list_is_a_stack_from_front_to_back(tmp_path: Path, devices: str) -> N
     }
     _, first = build_text(tmp_path, stack(STACKS["a list under a keyword"]))
     assert outcome(built) == outcome(first)
+
+
+# ── identical faces with pins ───────────────────────────────────────────
+
+# A rack of three relay sockets with pins, and four relays that plug into it.
+RELAYS = (
+    '    X1 = Rack("X1").unused()\n'
+    + "".join(f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 5))
+)
+
+
+def racked(calls: str) -> str:
+    return HEAD + "with MAIN:\n" + RELAYS + calls
+
+
+def sockets(tmp_path: Path, text: str) -> dict[str, str]:
+    """Return the tag of the relay on each socket of X1 that the recorder paired."""
+    _, project = recorded(tmp_path, text)
+    x1 = project.device("X1")
+    return {face: partner.tag for face in x1.attach if (partner := x1.partner(face))}
+
+
+FILLED = {
+    "K1 then K2": ("    X1.mount(K1, K2)\n", {"s1": "K1", "s2": "K2"}),
+    "K2 then K1": ("    X1.mount(K2, K1)\n", {"s1": "K2", "s2": "K1"}),
+    "three relays": ("    X1.mount(K3, K1, K2)\n", {"s1": "K3", "s2": "K1", "s3": "K2"}),
+}
+
+
+@pytest.mark.parametrize(("calls", "held"), list(FILLED.values()), ids=list(FILLED))
+def test_one_call_fills_identical_faces_in_the_order_of_the_type(
+    tmp_path: Path, calls: str, held: dict[str, str]
+) -> None:
+    text = racked(calls)
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == held
+
+
+def test_one_device_on_a_choice_of_identical_faces_is_a_misfit(tmp_path: Path) -> None:
+    text = racked("    X1.mount(K1)\n")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
+    assert finding.message == "fits X1 in 3 ways"
+    assert caret_text(finding) == "K1"
+    assert finding.hint == "name the face: X1.mount(s1=K1), X1.mount(s2=K1) or X1.mount(s3=K1)"
+
+
+def test_a_device_mounted_from_the_single_side_names_the_faces(tmp_path: Path) -> None:
+    text = racked("    K1.mount(X1)\n")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "K1.mount("))
+    assert finding.message == "fits K1 in 3 ways"
+    assert finding.hint == "name the face: K1.mount(s1=X1), K1.mount(s2=X1) or K1.mount(s3=X1)"
+
+
+def test_a_keyword_picks_one_of_identical_faces(tmp_path: Path) -> None:
+    text = racked("    X1.mount(s2=K1)\n    K2.mount(s3=X1)\n")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == {"s2": "K1", "s3": "K2"}
+
+
+def test_identical_faces_with_pins_never_pool_across_calls(tmp_path: Path) -> None:
+    # Each call fills s1 and s2, so the two calls collide there.
+    text = racked("    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n")
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == ["mount-misfit"]
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount(K3"))
+    assert finding.message == (
+        "K1, K2, K3 and K4 are mounted on the s1 and s2 faces of X1, because each call fills "
+        "those faces from the first."
+    )
+    assert finding.hint == (
+        "list every device in one call, X1.mount(K1, K2, K3, K4), or name the face of each, "
+        "such as X1.mount(s1=K1)"
+    )
+
+
+# The interlock has two plugs, and three contactors take it.
+CROWDED = (
+    INTERLOCKED.replace("{calls}", '    C3 = Contactor("C3").unused("A1", "A2", "poles")\n')
+    + "{calls}"
+)
+
+
+def test_a_block_on_more_devices_than_its_plugs_counts_every_plug(tmp_path: Path) -> None:
+    # A keyword puts MI1's left plug on C1. Its right plug is free, and two calls want it.
+    text = CROWDED.replace(
+        "{calls}", "    MI1.mount(left=C1)\n    C2.mount(MI1)\n    C3.mount(MI1)\n"
+    )
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-twice", path, line_of(text, "C3.mount("))
+    assert finding.message == "MI1 is mounted on C1, C2 and C3, and it has 2 mech-interlock plugs."
+    assert finding.hint == "mount MI1 on 2 devices only"
+
+
+# ── names follow the settled faces ──────────────────────────────────────
+
+
+def test_blocks_are_named_by_the_faces_that_hold_them(tmp_path: Path) -> None:
+    # A keyword puts B2 on the first seat of PB1, so B1 settles on the second.
+    text = (
+        HEAD
+        + "with MAIN:\n"
+        + '    B1, B2 = EndBlock("B1").unused(), EndBlock("B2").unused()\n'
+        + '    PB1 = TwinOperator("PB1").mount(B1)\n'
+        + "    PB1.mount(left=B2)\n"
+    )
+    assert names_on(tmp_path, text, "PB1") == {
+        "block[1]": ("B2", "block"),
+        "block[2]": ("B1", "block"),
+    }
+
+
+# ── a cycle ─────────────────────────────────────────────────────────────
+
+
+def test_devices_mounted_on_each_other_are_a_cycle(tmp_path: Path) -> None:
+    text = (
+        HEAD
+        + "with MAIN:\n"
+        + '    B1, B2 = NOBlock("B1").unused(), NCBlock("B2").unused()\n'
+        + "    B1.mount(plug=B2)\n"
+        + "    B2.mount(plug=B1)\n"
+    )
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == ["mount-cycle"]
+    finding = found(built.findings, "mount-cycle", path, line_of(text, "B2.mount("))
+    assert finding.message == "B1 and B2 are mounted on each other."
+    assert finding.hint == "remove one of these .mount() calls"
 
 
 # ── mistakes ────────────────────────────────────────────────────────────

@@ -524,12 +524,17 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
                 fixed.setdefault((id(rec), name), []).append(p)
                 faces[(id(rec), name)] = face
     bad: set[int] = set()
+    # Calls that fill the same faces by place collide on each of them. One finding says so.
+    refilled: dict[int, list[tuple[Face, list[Pair]]]] = {}
     for key in sorted(fixed, key=lambda k: _face_order(faces[k])):
         pairs = fixed[key]
         if len(pairs) > 1:
-            twice = _refilled if any(p.filled for p in pairs) else _twice
-            out.findings.append(twice(faces[key], pairs))
+            if any(p.filled for p in pairs):
+                refilled.setdefault(key[0], []).append((faces[key], pairs))
+            else:
+                out.findings.append(_twice(faces[key], pairs))
             bad |= {id(p) for p in pairs}
+    out.findings += [_refilled(collided) for collided in refilled.values()]
     settled: dict[int, Pair] = {}
     for key in sorted(pools, key=lambda k: _face_order(sides[k])):
         rec, name = sides[key]
@@ -602,23 +607,26 @@ def _twice(face: Face, pairs: list[Pair]) -> Finding:
     return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
 
 
-def _refilled(face: Face, pairs: list[Pair]) -> Finding:
-    """Return the finding for a face that a call filled by place, and that another pair takes.
+def _refilled(collided: list[tuple[Face, list[Pair]]]) -> Finding:
+    """Return the finding for the faces of one device that several calls fill by place.
 
     Faces with pins never pool across calls. Each call fills them from the
-    first, so two calls that fill them collide on the first face.
+    first, so two calls that fill them collide there. *collided* lists
+    each face with the pairs on it.
     """
-    rec, name = face
-    partners = _partners(rec, pairs)
+    rec = collided[0][0][0]
+    names = [name for (_, name), _ in collided]
+    pairs = [p for _, on in collided for p in on]
     others = [py_name(tag) for tag in _tags([p.plug if p.socket is rec else p.socket for p in pairs])]
     receiver = py_name(rec.tag)
+    faces = f"the {names[0]} face" if len(names) == 1 else f"the {_and(names)} faces"
     return finding(
         "mount-misfit",
         *_sites(pairs),
-        problem=f"{partners} are mounted on the {name} face of {rec.tag}, because each call "
-        "fills its faces from the first.",
-        hint=f"list them in one call, {receiver}.mount({', '.join(others)}), or name the face "
-        f"of each, such as {receiver}.mount({name}={others[0]})",
+        problem=f"{_partners(rec, pairs)} are mounted on {faces} of {rec.tag}, because each "
+        "call fills those faces from the first.",
+        hint=f"list every device in one call, {receiver}.mount({', '.join(others)}), or name "
+        f"the face of each, such as {receiver}.mount({names[0]}={others[0]})",
     )
 
 
