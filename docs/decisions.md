@@ -2,10 +2,10 @@
 
 What is decided now, by topic. Each entry cites the numbered entries of [decisions-history.md](decisions-history.md) that it comes from, where it has one. The history says what each entry rejected and why. A decision about the layout from before the grid (#189) holds only where this file or [grid.md](grid.md) restates it. "Not built" at the end lists what is decided and not yet in the code. The open questions are in design.md §12.
 
-Tags:
+A tag ends the first line of each entry in T1 to T16:
 - [dsl]: the language.
 - [engine]: holds for every style.
-- [style: name]: a drawing choice. The word after the colon names the setting of a style preset that it is, or is to become. `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183).
+- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183).
 - [process]: how we work.
 
 ## T1 Principles and scope
@@ -14,25 +14,23 @@ Tags:
 - Every pin is connected by a row or a declaration. The build never guesses one (#15). [engine]
 - Running the file only records. The build resolves everything from the complete set (#56, #75). [engine]
 - The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201, #202). AGENTS.md, "Two passes", lists the things that the order can change, and how the build sorts devices, strips, cables and rails. [engine]
-- A mistake is a finding with its `file:line` and a hint (#50). These mistakes stop the run before the build, with one finding and no output (#163):
+- A mistake is a finding with its `file:line` and a hint (#50). These mistakes stop the run before the build, with one finding and no output (#163). [engine]
   - an unknown part, pin, screw label, terminal or core;
   - an option value that the type does not allow;
   - a bank name that Python cannot use;
   - a device or strip outside a Location block;
-  - a `wire` outside a `power`. [engine]
+  - a `wire` outside a `power`.
 - No check names a maker's part. [engine]
 - Panel layout and routing are out of scope (#32). [process]
 
 ## T2 DSL words and grammar
 
-- The language has fourteen words (#216):
+- The language has fourteen words (#216). A new word needs Sam's agreement, a rule in design §3 and a history entry (#13). [dsl]
   - blocks: `Sheet`, `power`, `wire`, `as`;
   - ends: `load`, `sense`, `feed`;
   - pin verbs: `.pin()`, `.unused()`;
   - the device verb: `.mount()`;
   - from pyrung: `~`, `Or`, `And`, `comment`.
-
-  A new word needs Sam's agreement, a rule in design §3 and a history entry (#13). [dsl]
 - `power()` starts a circuit, and never starts mid-row (#4, #100). A row is `with wire(...)`, and it lists the parts that current passes through, in order (#2, #3). It ends with `load()` on a consumer, `sense()` on an input, or `feed()` on a line side (#10, #39, #85). [dsl]
 
   ```python
@@ -61,7 +59,7 @@ Tags:
 
 ## T4 Devices, parts and pins
 
-- Each part of a device has one of eight roles (#19, #20). [engine]
+- Each part of a device has one of eight roles (#19, #20, #65, #93, #125). [engine]
 - A device's bare name means the part that its type marks as the default (#70, #81). [dsl]
 - A contact set that no row uses needs `.unused()` (#52). [engine]
 - A device type states its own rules (#55, #77). A switching type lists in `moves` which part moves which (#165). [engine]
@@ -76,12 +74,12 @@ Tags:
       amps = 5
   ```
 - A part class states its ratings in two places: on its parts, such as `draw=` on a `Load` or `per_point=` on a `Group`, and as class values, such as `volts = "24vdc"` (#210). [dsl]
-- A subclass of a part class follows these rules (#209, #210):
+- A subclass of a part class follows these rules (#209, #210). [dsl]
   - If it sets its own `part`, it inherits `maker` and no ratings. It states its own `catalog`, or has none.
-  - If it keeps the part number, it keeps the ratings, and a rating that it states raises `TypeError`. [dsl]
+  - If it keeps the part number, it keeps the ratings. A class value that it states, such as `volts = ...`, raises `TypeError`. A rating that it writes on one of its parts is the warning `part-twice` (T13).
 - An agent that selects parts reads the user's module of part classes and writes a part class into the declaration. A part never bought before is a new class (#24, #210). [process]
 - ferrule ships no shop's parts. `ferrule.hardware.automationdirect` is an example of a user's module of parts (#209). [process]
-- The generic types use standard markings (#213 to #215):
+- The generic types use standard markings (#213 to #215). Some labels are marked unconfirmed, because no source in the repo shows them yet: those of `Breaker`, `Fuse`, `HMI` and `Thermocouple`, the motor's PE, the single-phase input, and the transformer's windings. [dsl]
 
   | Type | Markings |
   | --- | --- |
@@ -92,10 +90,8 @@ Tags:
   | `Motor` | Leads T1, T2 and T3, and PE for the protective earth |
   | Supply input | L and N, or L1, L2 and L3 with `phases=3` |
   | `Transformer` | H1-H2 and X1-X2, one AC voltage on each winding |
-
-  Some labels are marked unconfirmed, because no source in the repo shows them yet: those of `Breaker`, `Fuse`, `HMI` and `Thermocouple`, the motor's PE, the single-phase input, and the transformer's windings. [dsl]
 - A part class lists a transformer's taps in `primaries` and `secondaries`, each a map from a voltage to a `Tap`. A tap's link is a `Jumper`, because the shop fits it (#215). [dsl]
-- The generic `Contactor` takes one maker's coil tolerance as its default. A part class restates its coil with `Load(tolerance=)`, taken from its own sheet (#215). [engine]
+- The generic `Contactor` takes one maker's coil tolerance as its default. A part class restates its coil with `Load(tolerance=)`, from its maker's data sheet (#215). [engine]
 - A drawing whose parts print other labels declares a stand-in class (#213). The stand-in's `labels` maps each pin that it renames, by the pin's name in the type, to the label printed on the part. The stand-in restates no part (#214). [dsl]
 
   ```python
@@ -121,30 +117,29 @@ Tags:
   PB1 = Operator("PB1").mount(seat=[NOBlock("B1"), NCBlock("B2")])
   ```
 
-  - The direction means nothing: `C1.mount(OL1)` is the same as `OL1.mount(C1)`.
+  - The direction means nothing electrically: `C1.mount(OL1)` and `OL1.mount(C1)` pair the same faces.
   - The call returns the device, so calls chain, and several calls add up.
   - A positional device goes on the device that receives the call. A keyword names a face. A list is a stack, front to back.
 - Two faces are interchangeable when neither has pins, both have one kind, and both are plugs or both are sockets. Several calls fill them in the order of the tags, so the order of the file picks no face (#218). [engine]
-- Faces that are identical and have pins fill only within one call (#216, #218):
+- Faces that are identical and have pins fill only within one call (#216, #218). [dsl]
   - When you list several devices in one call from the side that holds those faces, they fill them in the order of the type: `relays.mount(R5, R6, R7, R8)`.
   - One device for a choice of such faces is `mount-misfit`, from either side. Name the face with a keyword.
   - Two calls that fill the same faces by place are `mount-misfit`.
-  - A keyword holds its face in any call. Devices that a call fills by place take the faces that no keyword holds. [dsl]
+  - A keyword holds its face in any call. Devices that a call fills by place take the faces that no keyword holds.
 - Inside a type, a face name, as in `guards="top:coil"` and `Jumper("4T2", "top:5L3")`, names the part or pin of the device on that face. The text before a colon names a face only when the type has that face. A name that could be read both ways raises `TypeError` (#217). [dsl]
 - A mounted plug pin (`plug=True`) carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
 - A device's hosts are the devices that its plugs go into, so a block's host is the block below it. Rows still name the block's parts on the device at the bottom of the stack (#218). [engine]
-- A block whose type sets `parts_on_host = True` has its parts named on its host, as `M1.aux[2]` (#81, #160). [dsl]
+- A block whose type sets `parts_on_host = True` has its parts named on the device at the bottom of its stack, as `M1.aux[2]` (#81, #160, #218). [dsl]
 - What moves the matching family on the host moves the block's part, and the part draws as the host's part (#160). The block's own `moves` hold on the host too, so `coil[2]` moves `ch[2]` on R5-8 (#220). [engine]
 - Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or an `.unused()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
 - Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]
 - A part class may mount its own accessories with `self.mount(...)` in `__post_init__` (#216). They ship with the part, and the BOM lists them after it with no quantity, such as "4 included with R5-8" (#220). [dsl]
 - A finding about a device that a part class ships points at the line that declares the part (#220). [engine]
 - Mounting and jumpers tie pins together, but they do not place them (#80, #86). [engine]
-- A mounted device connects its host's pin only when it leads past the host (#207). It leads past the host in two cases:
-  - it has a Source pin on that pin;
-  - one of its poles leads to a pin outside the host that has a wire or needs one.
-
-  A mounted load never connects the host's pin, such as an LED module or a suppressor across a coil. A pole that leads past the host to a spare pin leaves the host's pin spare. [engine]
+- A mounted device connects its host's pin only when it leads past the host (#207). [engine]
+  - It leads past the host when it has a Source pin on that pin, or when one of its poles leads to a pin outside the host that has a wire or needs one.
+  - A mounted load, such as an LED module or a suppressor across a coil, never connects the host's pin.
+  - A pole that leads past the host to a spare pin leaves the host's pin spare.
 - The build closes every tie before it judges any pin or `ret=`. The ties are mounting, a device's jumper and a `Joins`. Pins tied together, directly or through other pins, are judged as one pin. Two `Joins` that share a pin act as one (#200). [engine]
 
 ### Relays, sockets and untagged devices
@@ -152,7 +147,7 @@ Tags:
 - Any `ControlRelay` can plug into a socket: `ControlRelay("CR1").mount(RelaySocket())` (#220). [dsl]
   - The socket is optional. A slim relay is one part with no socket.
   - A socket's screws carry the relay's pin names, so a wire end reads CR1:A1.
-  - A socket prints the IEC names by default. The NEMA numbers can become an option in a later pass over the `us` and `iec` presets (#220; Sam, 2026-12-17).
+  - A socket prints the IEC names by default. The NEMA numbers can become an option in a later pass over the `us` and `iec` presets (#220; Sam, 2026-12-17). The plan view of AutomationDirect's 784-4C-SKT-1 drawing marks the IEC name above each screw and the NEMA number below it (https://cdn.automationdirect.com/static/drawings/2d/784-4c-skt-1.pdf).
   - The socket draws no figure of its own.
   - A socket that the drawing mounts has its own BOM line, tagged with the relay's tag.
 - `ControlRelay(...).mount(RelaySocket(), Suppressor())` puts a suppressor module in the socket. A `Suppressor` fits a socket's module face or a contactor's `coil_socket`, and its `volts=` feeds `volts-mismatch` (#220). [dsl]
@@ -167,12 +162,10 @@ Tags:
 ## T6 Points, wires and numbering
 
 - A wire number belongs to the point, not the wire (#18). [engine]
-- A point's id is chosen in this order (#202, #208):
+- A point's id is chosen in this order (#202, #208). A rail and a supply output with one name have two ids. Pins sort by device tag, then by their place in the type. [engine]
   1. its first Source pin;
   2. failing that, its first rail or supply output whose id no other rail or supply output has;
   3. failing that, its first pin.
-
-  A rail and a supply output with one name have two ids. Pins sort by device tag, then by their place in the type. [engine]
 - The ids of points, wires and their ends are typed values of `ferrule.ids`, such as `PinId("R1", "A1")` and `RailId("L1")` (#208). [engine]
   - Two ids of different kinds are never equal, even when they print alike.
   - `str()` prints an id as the wire list writes it, and ids sort by that text.
@@ -182,9 +175,9 @@ Tags:
 - A colon in a name is a `name-colon` warning, and the build keeps the name as written (#208). This covers a rail or supply output name, a device, strip or cable tag, a pin name in a type, and the marking of a terminal or a core. [engine]
   - The warning on a pin name or a marking points at the class body, the strip or the cable that declares it, once for each declaration. A pin that `define()` makes has its warning at each device's declaration.
   - The build checks a supply output's name where a row in `power()`, a `ret=` or a `.pin()` uses it.
-  - The lock can't key such a pin. So the build writes no number and no chain for it, and the number of its point can change from one build to the next. A `[numbers]`, `[gauges]` or `[chains]` key written by hand on such a pin is `lock-stale`.
+  - The lock can't key a pin whose name has a colon. So the build writes no number and no chain for it, and the number of its point can change from one build to the next. A `[numbers]`, `[gauges]` or `[chains]` key written by hand on such a pin is `lock-stale`.
   - A rail name that is not text is a `rail-name` error, with a stand-in such as `<1>`.
-- Derived numbers count up and never fill a gap. They are sequential unless `Project(numbering=...)` says otherwise (#67, #73). [style: numbering]
+- Derived numbers count up and never fill a gap. They are sequential unless `Project(numbering=...)` says otherwise (#67, #72, #73). [style: numbering]
 - Extra wires on a screw chain device to device (#112). [engine]
 - Once the lock holds a chain, reordering the rows does not change it (#177). [engine]
 
@@ -194,7 +187,7 @@ Tags:
 - `ferrule build` always writes. On an error it exits non-zero, marks the output not clean and leaves the lock alone (#174). It writes nothing when a mistake stops the run before the build (T1). [engine]
 - The lock holds wire numbers, terminal picks, chains and gauges set by hand. The build only adds to it (#58, #177). [engine]
 - The build follows a locked chain. If it can't, it chains by the rows and warns `lock-chain` (#177). [engine]
-- The lock is text, and the build reads its keys in two ways (#208): [engine]
+- The lock is text, and the build reads its keys in two ways (#208). [engine]
   - Each key and screw of `[numbers]`, `[gauges]` and `[chains]` is a `PinId`, read by `ids.pin_key`, which splits it at its last colon.
   - Each `[terminals]` key is read once, against the drawing. A stale key pairs with a wire only by a device pin that the key names. When two ends of the drawing print the same text, that text names neither of them. Neither does a text that is part of a longer end in the key.
 - The PLC program owns the name of each I/O point (#211). The build reads the CLICK nickname file that `--nicknames` or `nicknames=` names. It joins the file to the channels by the address that each Input, Through or Source part states with `address=`. A part keeps its address as the type writes it, and only the join reads it as a CLICK address. [engine]
@@ -207,7 +200,7 @@ Tags:
   1. the nickname;
   2. the first `comment()` among the rows that name the channel;
   3. the descriptions of the devices.
-- The BOM has these columns and lines (#204, #209): [engine]
+- The BOM has these columns and lines (#204, #209). [engine]
   - The Maker and Description columns come from the part class, and the Type column names the generic type.
   - It has a line with an empty part for each strip, for the bars of each bank and for each cable.
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
@@ -218,19 +211,17 @@ Tags:
 - `ret=` names the return of a block (#84). It is a fallback: it lands a wire on each Return pin that a row of the block reaches and nothing else places. It never removes a connection (#15, #175). [engine]
   - A row reaches the Return pins of the part that its `load()` ends on.
   - A row whose header passes through a part of a device also reaches the Return pins that no part of the device holds, such as BU of a prox.
-- Pins tied by mounting, a jumper or a `Joins` get one `ret=` wire at most. Two `ret=` on two pins of one group name one point (#200). [engine]
-  - When a row places a pin of the group, the pin stays on the row's point, `ret=` lands no wire, and the build reports nothing (#66).
-  - When a `.pin()` puts a pin of the group on another point, the pin stays there, and the build reports `pin-two-points`, or `linked-apart` for a jumpered run.
-  - Two `ret=` on different points, or a Source pin of the group on another point, land no wire, and the build reports `ret-two-points`.
+- Pins tied by mounting, a jumper or a `Joins` get one `ret=` wire at most. Two `ret=` on two pins that are tied together name one point (#200). [engine]
+  - When a row places one of the tied pins, the pin stays on the row's point, `ret=` lands no wire, and the build reports nothing (#66).
+  - When a `.pin()` puts one of the tied pins on another point, the pin stays there, and the build reports `pin-two-points`, or `linked-apart` for a jumpered run.
+  - Two `ret=` on different points, or a Source pin among the tied pins on another point, land no wire, and the build reports `ret-two-points`.
 - A nested `power()` with its own `ret=` replaces the outer one for its rows. A nested one-line `power()` without `ret=` keeps the outer one. A nested `power()` of two or three lines does not inherit it, and `ret=` on one is the error `ret-lines` (#84). [dsl]
 - A Return pin that no part holds draws as a stub under its symbol, off the signal path. The stub ends at the screws that its wires land on and the name of its point (#175, #179). [style]
 - Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
-- A rail's name on a page gives one of three things (#179, #198): [style]
+- A rail's name on a page gives one of three things (#179, #198). It gives a device's pin only when the device has several screws on the point. [style]
   - A strip's terminal or a cable's core, such as `TB-8 / N1`, when every line on the page that lands on that strip or cable lands on that one screw.
   - The terminal that a bar comes from, such as `TB-6 / P`, when the first terminal of a bank that the page hasn't drawn yet has a bar into it.
   - Otherwise, the tag alone, such as `TB / P`.
-
-  It gives a device's pin only when the device has several screws on the point.
 
 ## T9 Earth, supplies and bonds
 
@@ -249,7 +240,7 @@ Tags:
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
-- A ZIPLink terminal is written like any terminal, in the `wire` header: `with wire(LS1, ZL1["X1"]): sense(PLC1.x[1])`. There is no `.via()` (Sam, 2026-12-12; numbered with the cables job, amending #169). [dsl]
+- A ZIPLink terminal is written like any terminal, in the `wire` header: `with wire(LS1, ZL1["X1"]): sense(PLC1.x[1])`. There is no `.via()` (Sam, 2026-12-12, recorded in design §6). It amends #169. The history entry comes with the work that builds the ZIPLink module. [dsl]
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
@@ -261,7 +252,7 @@ Tags:
 
 - A row names a cable core as it names a terminal (#101). [dsl]
 - The build never picks a core (#101). [engine]
-- Cables are drawn on the schematic. There is no harness sheet and no WireViz export (#194). [engine]
+- Cables are drawn on the schematic. There is no harness sheet, and the WireViz export is dropped for now (#194). [engine]
 
 ## T12 Findings and checks
 
@@ -269,13 +260,11 @@ Tags:
 - A check that depends on contact state only warns (#90). [engine]
 - `.pin()` calls that disagree with each other connect nothing (#80). [engine]
 - An empty `power()` block is a warning (#162). [engine]
-- The nickname file has these warnings (#211): [engine]
+- The nickname file has these warnings (#211). A nickname on an address that no channel states is not checked. [engine]
   - `io-unnamed`: a wired channel with no nickname.
   - `nickname-unwired`: a nickname on the address of a channel that no row wires.
   - `address-twice`: an address that two channels state, which joins neither of them.
   - `nickname-file`: a mistake in the file, at its line.
-
-  A nickname on an address that no channel states is not checked.
 - `Load(polarized=True)` marks a part that takes + on its pins without a function and - on its Return pins (#220). [engine]
   - A part with its + pin on the - side of a DC voltage and its Return pin on the + side is the error `polarity`.
   - DC supply outputs give a side. So do the lines and the neutral of one DC `Rail.supply()`: the neutral is at 0 V, so the lines are + (Sam).
@@ -287,9 +276,9 @@ Tags:
 
 - Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#25, #113, #210). [process]
 - A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs` (#210). [engine]
-- `part-twice` is a warning in two cases (#210):
+- `part-twice` is a warning in two cases (#210). [engine]
   - two part classes have one part number;
-  - a subclass that keeps the part number states a rating. [engine]
+  - a subclass that keeps the part number writes a rating on one of its parts.
 - Every voltage is text, such as `"24vac"` (#115). [dsl]
 - A part's tolerance must hold the supply's swing (#118). [engine]
 - Each supply totals its loads, as if all are on at once (#122). [engine]
@@ -300,21 +289,19 @@ Tags:
 How the grid works is in [grid.md](grid.md). The rules here are the ones that a drawing's author or a contributor needs.
 
 - Layout derives from the rows, never from coordinates (#60, #189). [engine]
-- A sheet is a scene of plain shapes, and symbols are keyed by `symbol=` (#139). A `symbol=` that the sets don't list draws as `box` and warns `symbol-unknown`. `box` is a name that a type can write (#182). [engine]
+- A sheet is a scene of plain shapes, and symbols are keyed by `symbol=` (#139). The build replaces a `symbol=` that the sets don't list with `box`, and warns `symbol-unknown`. `box` is a name that a type can write (#182). [engine]
 - Every ladder sheet is drawn from a grid of cells (#185, #189). [engine]
   - Two cells side by side join only when the facing side of each is open.
   - A crossing is the only cell with two nets, so a join of four lines is two tees (#192).
   - The grid draws a line only where the build joins both ends.
 - Every row of a sheet shares its columns. An upright line runs only in a lane, and a symbol stands only in a symbol column (#187). [engine]
 - A row that a block outside it starts from ends at arrows. A row of one line keeps its arrow on its line when nothing else ends there. A row of several lines, or a row with a body, gets a track of its own under it for each arrow (#188). [engine]
-- `ferrule check` and `ferrule build` draw every page, and print its findings after the build's (#154, #180, #189, #195): [engine]
+- `ferrule check` and `ferrule build` draw every page, and print its findings after the build's (#154, #180, #189, #195). The rest of the page still draws. [engine]
   - `row-not-drawn`: a header taller than a page;
   - `block-too-tall`: a block whose sources and first load are taller than a page;
   - `earth-not-drawn`;
   - `look-principle`;
   - the warnings `page-crowded`, `block-split-between-rows` and `border-*`.
-
-  The rest of the page still draws.
 - The cut decides a sheet's pages from its grid. It cuts between two tracks, and between two columns when a page is too wide (#189). [engine]
 - Pages fill in source order, with no balancing (#195). [engine]
   - A top-level block that fits on a page is never split.
@@ -350,20 +337,18 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
-- The grid draws with the look of eight principles, and both presets have the look (#184, #189). `Look` holds the relations: [style: look]
+- The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;
   - a filled mark of 4 pens and an open mark of 5 pens;
   - text of 6, 7 and 8 pt.
-
-  Every wire and every line of a symbol uses that one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units.
 - The ANSI fuse is a capped box. The IEC fuse is a box with the line through it (#184). [style: symbols]
 - Each dashed line starts and ends on a full dash (#184). [style: look]
 - A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short. The symbol or the stub at the end decides whether the end is free (#184, #189, #191). [style: look]
 - Coil cross-references go under the coil (#60, #155). [style: cross_reference]
 - Rungs are horizontal, with L1 L2 L3 from the left (#159). [style: orientation]
 - A sheet is labelled "Sheet n" with no "of N", and an extra page is "Sheet 4.1" (#132, #156, #172). [style: sheet_label]
-- Sheets are ANSI B, landscape. [style: sheet]
+- Sheets are ANSI B, landscape (#128). [style: sheet]
 - A block's figures go at the right edge (#158). [style: figures]
 - A name of several lines goes beside a bracket (#149). [style: names]
 - Earth pins are stubs to an earth mark (#150). [style: earth]

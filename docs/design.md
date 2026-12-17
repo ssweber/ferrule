@@ -377,7 +377,7 @@ The build accepts these rows when all of the following are true:
 
 Rows from different points that meet in any other shape are an error (§9). The build does not work out which contacts are closed. It only warns you to make sure that C1 and C2 cannot be on at the same time (§9).
 
-**Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin function or a lock entry. The words rejected so far are in [decisions-history.md](decisions-history.md), #13.
+**Rule for a new word:** it must name a role many device types share, change a check or calculation, and be impossible to express as a device type, a pin function or a lock entry. Decisions-history #13 and the entries that amend it list the rejected words ([decisions-history.md](decisions-history.md)).
 
 ## 4. Devices and declarations
 
