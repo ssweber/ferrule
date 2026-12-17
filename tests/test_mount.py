@@ -1,4 +1,4 @@
-"""`.mount()`: which faces pair, in either direction and across calls (decisions #216).
+"""`.mount()`: which faces pair, in either direction and across calls (decisions #216 to #218).
 
 The device types here exist only for the tests. Their labels come from no
 datasheet, so none of them belongs in the type catalog.
@@ -16,6 +16,7 @@ from test_fitting import line_of, names_on
 import ferrule
 from ferrule import Attach, Contact, Device, Load, Pin, Return
 from ferrule.built import BuiltProject
+from ferrule.parts import split_face
 
 HEAD = """\
 from dataclasses import dataclass
@@ -397,6 +398,34 @@ def test_a_face_prefix_in_a_type_with_no_face() -> None:
         class Bare(Device):
             coil = Load("A1", "A2")
             trip = Contact(nc=("95", "96"), guards="top:coil")
+
+
+def test_a_name_with_a_colon_that_names_no_face_is_read_on_the_type() -> None:
+    # back is no face of the type, so "back:coil" is the name of the type's own coil.
+    @dataclass(kw_only=True)
+    class Colon(Device):
+        coil = Load("back:coil", "A2")
+        trip = Contact(nc=("95", "96"), guards="back:coil")
+        top = Attach(kind="k", plug=True)
+
+    assert Colon.trip.guards == "back:coil"
+    assert split_face("back:coil", ["top"]) == (None, "back:coil")
+    assert split_face("top:coil", ["top"]) == ("top", "coil")
+
+
+def test_a_name_that_reads_both_ways_is_refused() -> None:
+    with pytest.raises(TypeError) as raised:
+
+        @dataclass(kw_only=True)
+        class Both(Device):
+            coil = Load("top:coil", "A2")
+            trip = Contact(nc=("95", "96"), guards="top:coil")
+            top = Attach(kind="k", plug=True)
+
+    assert str(raised.value) == (
+        "Both.trip: top:coil names a part or pin of the device on the face top, and a pin or "
+        "part of Both too. Rename the face top."
+    )
 
 
 LATE = {

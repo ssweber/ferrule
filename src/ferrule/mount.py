@@ -1,4 +1,4 @@
-"""Mounting: which face of one device takes which face of another (decisions #216).
+"""Mounting: which face of one device takes which face of another (decisions #216 to #218).
 
 A face is an attachment point that a device type declares with `Attach`,
 under the name of its attribute. A face is a socket, or a plug when the
