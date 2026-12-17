@@ -346,10 +346,10 @@ class BuiltPartRef:
       On a cable it is a core, such as "[2]" or "BN". `part` is None when
       the row names a screw. It is also None when the row names a bare
       device that has no default part. A finding reports that.
-      For the part of a block fitted to M1, `device` is "M1" and `part` is
+      For the part of a block mounted on M1, `device` is "M1" and `part` is
       the name that rows use on M1, such as "aux[2]" (decisions #79).
     - `text` is the name that the row uses, such as `~OL1.trip`, or
-      `M1.aux[2]` for the part of a block that is fitted to M1.
+      `M1.aux[2]` for the part of a block that is mounted on M1.
     - `written` is the text in the source, such as `DC_24V` for
       `PWS1.pos("24vdc")`. It is None when the recorder can't read the
       source.
@@ -673,7 +673,7 @@ class BuiltDevice:
     """One declared device, its parts, and the point that each pin is on.
 
     `parts` lists the device's own parts under their type keys, then each
-    part of a block fitted to it under the name that rows use on the device,
+    part of a block mounted on it under the name that rows use on the device,
     such as "aux[2]". The
     block lists that part under its own name too. A pin of such a part has
     the name that it is shown with under the device's tag, such as "53".

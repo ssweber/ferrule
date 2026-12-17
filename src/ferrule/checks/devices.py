@@ -40,7 +40,7 @@ def unguarded(model: Model) -> list[Finding]:
                 continue
             target = _guarded(rec, part.guards)
             if target is None:
-                face, key = split_face(part.guards)
+                face, key = split_face(part.guards, rec.attach)
                 other = None if face is None else rec.partner(face)
                 if face is not None and other is not None and key in other.unprinted:
                     found.append(_misfit(rec, name, face, other, key))
@@ -104,7 +104,7 @@ def _guarded(rec: DeviceRec, path: str) -> tuple[DeviceRec, str, list[str]] | No
     when the device has nothing by that name, or when the face is empty.
     """
     owner: DeviceRec | None = rec
-    face, key = split_face(path)
+    face, key = split_face(path, rec.attach)
     if face is not None:
         owner = rec.partner(face)
         if owner is not None:

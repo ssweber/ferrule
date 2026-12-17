@@ -402,7 +402,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
-    """Return the parts that the blocks fitted to *rec* add, under the names that rows use on *rec*.
+    """Return the parts that the blocks mounted on *rec* add, under the names that rows use on *rec*.
 
     Each pin has the name that it is shown with under the tag of *rec*. A
     block whose labels clash is shown under its own tag, so its pins are

@@ -881,7 +881,7 @@ class _Collector:
         option has it off.
         """
         out = self.out
-        faces = [face for face, _ in map(split_face, jumper.ends) if face is not None]
+        faces = [face for face, _ in (split_face(end, rec.attach) for end in jumper.ends) if face]
         owner = rec.partner(faces[0]) if faces else rec.host
         if faces and owner is None:
             return
@@ -890,7 +890,7 @@ class _Collector:
         on = jumper.when is None or bool(owner and owner.options.get(jumper.when))
         ends: list[int] = []
         for end in jumper.ends:
-            face, key = split_face(end)
+            face, key = split_face(end, rec.attach)
             device = rec if face is None else rec.partner(face)
             if device is None:
                 return

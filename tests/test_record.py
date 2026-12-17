@@ -65,7 +65,7 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     c1 = tumbler.device("C1")
     assert c1.location_name == "MainPanel"
     assert c1.options == {"aux": None, "single_phase": False}
-    assert [d.tag for d in c1.fitted] == ["OL1", "AUX1"]
+    assert [d.tag for d in c1.mounted] == ["OL1", "AUX1"]
     assert tumbler.device("OL1").host is c1
     assert list(tumbler.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
     # The CLICK wiring diagram puts X1-X4 on common C1 and X5-X8 on C2, and feeds

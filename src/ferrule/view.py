@@ -147,7 +147,7 @@ class DeviceView:
     `jumpers` lists the jumpers that the build adds with an end on it.
     `parts_on_host` is True for a block, a device whose type sets
     `parts_on_host`. `hosts` are the devices whose sockets take this one's
-    plugs, and `fitted` the devices whose plugs this one's sockets take
+    plugs, and `mounted` the devices whose plugs this one's sockets take
     (`.mount()`). A device whose mounting has a mistake is in neither.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
@@ -177,7 +177,7 @@ class DeviceView:
     ratings: tuple[Value, ...] = ()
     _index: int = field(default=0, repr=False)
     _hosts: tuple[int, ...] = field(default=(), repr=False)
-    _fitted: tuple[int, ...] = field(default=(), repr=False)
+    _mounted: tuple[int, ...] = field(default=(), repr=False)
     _on: Mapping[str, int | None] = field(default_factory=dict, repr=False)
     _all: tuple[DeviceView, ...] = field(default=(), repr=False)
     _circuit: Circuit = field(default=Circuit((), frozenset()), repr=False)
@@ -198,9 +198,9 @@ class DeviceView:
         return self._all[self._hosts[0]] if len(self._hosts) == 1 else None
 
     @property
-    def fitted(self) -> tuple[DeviceView, ...]:
+    def mounted(self) -> tuple[DeviceView, ...]:
         """The devices that this one holds, in the order of its faces."""
-        return tuple(self._all[i] for i in self._fitted)
+        return tuple(self._all[i] for i in self._mounted)
 
     def powered(self, part: str, opened: Iterable[tuple[DeviceView, str]] = ()) -> bool:
         """Say whether a source reaches every pin of *part* while the NC sides in *opened* are open.
@@ -284,7 +284,7 @@ def device_views(model: Model) -> list[DeviceView]:
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts)
                 if id(rec) in col.fits
                 else (),
-                _fitted=tuple(indexes[id(f)] for f in rec.fitted if id(f) in col.fits),
+                _mounted=tuple(indexes[id(m)] for m in rec.mounted if id(m) in col.fits),
                 _on=MappingProxyType(at),
                 _circuit=circuit,
             )

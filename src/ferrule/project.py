@@ -124,7 +124,7 @@ class DeviceRec:
     `faces` maps each face that `.mount()` pairs to the pair (`ferrule.mount`).
     `hosts` lists the devices that this one's plugs go into, in the order of
     its faces. A device has one host for each plug, so a mechanical interlock
-    has two. `fitted` lists the devices whose plugs go into this one's
+    has two. `mounted` lists the devices whose plugs go into this one's
     sockets, in the order of its faces. A pair with a mistake is in none of
     the three (decisions #216).
     `joins` lists the pin groups that are connected inside the device.
@@ -210,7 +210,7 @@ class DeviceRec:
     links: tuple[tuple[str, ...], ...]
     drawn_as: Literal["block"] | None
     where: Where
-    fitted: list[DeviceRec] = field(default_factory=list)
+    mounted: list[DeviceRec] = field(default_factory=list)
     hosts: list[DeviceRec] = field(default_factory=list)
     faces: dict[str, Pair] = field(default_factory=dict)
     attach: dict[str, Attach] = field(default_factory=dict)
@@ -303,7 +303,7 @@ class Element:
     line where the row names it. `written` is the text the row wrote, such as
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
     `via` is the name the row gave the part when it differs from the part's
-    own: `M1.aux[2]` for the part of a block fitted to M1, or `PB1` for the
+    own: `M1.aux[2]` for the part of a block mounted on M1, or `PB1` for the
     one part that a block adds to PB1. `via_device` is the device whose name
     the row used, such as M1. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and

@@ -67,7 +67,7 @@ def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
 def _stack(device: DeviceView) -> list[DeviceView]:
     """Return *device* and the blocks mounted on it, and on those blocks, in the order of faces."""
     out = [device]
-    for fitted in device.fitted:
-        if fitted.parts_on_host:
-            out += _stack(fitted)
+    for mounted in device.mounted:
+        if mounted.parts_on_host:
+            out += _stack(mounted)
     return out

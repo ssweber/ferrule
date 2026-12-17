@@ -25,16 +25,24 @@ Each call pairs its own devices, in the order that it lists them:
 - A face that the call has paired already takes no other device.
 - The device must fit in exactly one way. When it fits in two, the call is
   a `mount-misfit`, and its hint names the keyword that picks each way.
-- Faces with no pins and of one kind are interchangeable, on either
-  device. The call takes the first free one. Faces with pins are never
-  interchangeable.
+- Two faces are interchangeable when neither has pins, both have one
+  kind, and both are plugs or both are sockets. They can be on either
+  device. The call takes the first free one.
+- Faces with pins, of one kind and with the same number of pins, are
+  identical. When the call names several devices for the identical faces
+  of the receiver, outside a list and with no keyword, it fills those
+  faces in the order of the receiver's type (`_fill`). One device for a
+  choice of identical faces is a `mount-misfit`, from either side.
 
 Calls add up. A face that two calls pair is a mistake, except among
 interchangeable faces. The devices that several calls put on
 interchangeable faces of one device take those faces in the order of
 `_call_key`: the tag of each call's receiver, then the tags of the devices
 that the call names. Within one call, they keep the call's order. So the
-order of the declarations changes no pair (#201).
+order of the declarations changes no pair (#201). Identical faces with
+pins never pool across calls: each call fills them from the first, and
+two calls that do so collide, as a `mount-misfit`. Devices mounted on
+each other in a cycle are a `mount-cycle`.
 """
 
 from __future__ import annotations
@@ -93,7 +101,9 @@ class Pair:
     named it, so another face of its kind could take the device instead.
     `other_loose` says the same of the face of the device that the request
     mounts. `order` sorts the request among the requests of every call: the
-    key of its call (`_call_key`), then its place in the call.
+    key of its call (`_call_key`), then its place in the call. `filled`
+    says that the call chose the home's face by the device's place in the
+    call, among identical faces that have pins (`_fill`).
     """
 
     socket: DeviceRec
@@ -105,6 +115,7 @@ class Pair:
     loose: bool
     other_loose: bool
     order: tuple[CallKey, int]
+    filled: bool = False
 
     @property
     def home_face(self) -> Face:
@@ -139,14 +150,18 @@ class Mounting:
     the socket's faces in its type. `dropped` lists each device that a
     mistake leaves out of mounting. It joins none of its pins, and the
     mistake is its only finding. `called` lists the pairs that each call
-    makes on its own, before the calls are checked together. The recorder
-    names the parts of blocks from them.
+    makes, on the faces that hold them once the calls are settled, and
+    with the pairs that only a check across calls drops, such as a block on
+    two devices. The recorder names the parts of blocks from them. It lists
+    no pair between two devices of a cycle. `cycles` holds the ids of the
+    devices that are mounted on each other in a cycle.
     """
 
     pairs: list[Pair] = field(default_factory=list)
     called: list[Pair] = field(default_factory=list)
     dropped: list[DeviceRec] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    cycles: set[int] = field(default_factory=set)
 
     def drop(self, rec: DeviceRec) -> None:
         """Add *rec* to `dropped`, once."""
@@ -173,9 +188,17 @@ def pair(requests: Sequence[Request]) -> Mounting:
     for call in calls:
         found += _call(call, order, out)
     found = [p for p in found if not out.is_dropped(p.plug)]
-    out.called = list(found)
+    called = list(found)
     found = _one_host(found, out)
     found = _across(found, out)
+    # The recorder names blocks by the faces that hold them once the calls are settled.
+    settled = {id(p.request): p for p in found}
+    found = _cycles(found, out)
+    out.called = [
+        settled.get(id(p.request), p)
+        for p in called
+        if not {id(p.plug), id(p.socket)} <= out.cycles
+    ]
     found = [p for p in found if not out.is_dropped(p.plug)]
     found = _free_plugs(found, out)
     out.pairs = sorted(found, key=_socket_order)
@@ -228,7 +251,8 @@ def _call(
             continue
         homes = [r.on] if r.alone else placed
         fits = _fits(r, homes, taken)
-        mistake = _mistake(r, fits, homes, taken)
+        filled = _fill(r, fits, requests)
+        mistake = _mistake(r, fits, homes, taken, filled=filled)
         if mistake is not None:
             out.findings.append(mistake)
             out.drop(_plug_side(r, fits or _fits(r, homes, {})))
@@ -252,6 +276,7 @@ def _call(
                 loose=not home.pins and not named_home,
                 other_loose=not other.pins and not named_own,
                 order=order[id(r)],
+                filled=filled,
             )
         )
         taken[(id(fit.home), fit.home_face)] = x
@@ -285,17 +310,60 @@ def _fits(
     return [f for f in out if f.face == r.face]
 
 
+def _fill(r: Request, fits: list[_Fit], requests: list[Request]) -> bool:
+    """Say whether the call puts the device of *r* on the first of identical faces with pins.
+
+    It does when the receiver has two faces or more with pins, of one kind,
+    plug and number of pins, and the device fits only those. The call must
+    name the device outside a list and with no keyword, and it must name
+    another such device in the same way: `X1.mount(K1, K2)` puts K1 on the
+    first of those faces and K2 on the next, in the order of the
+    receiver's type. One device alone would be a guess, so it stays a
+    `mount-misfit` that asks for the face.
+    """
+    receiver = r.receiver
+    if r.face is not None or r.alone or not fits:
+        return False
+    if any(f.home is not receiver for f in fits) or len({f.face for f in fits}) > 1:
+        return False
+    first = receiver.attach[fits[0].home_face]
+    alike = [p for p in receiver.attach.values() if _shape(p) == _shape(first)]
+    if not first.pins or len(alike) < 2:
+        return False
+    if any(_shape(receiver.attach[f.home_face]) != _shape(first) for f in fits):
+        return False
+    several = [
+        q
+        for q in requests
+        if q.face is None
+        and not q.alone
+        and any(p.kind == first.kind and p.plug != first.plug for p in q.device.attach.values())
+    ]
+    return len(several) > 1
+
+
+def _shape(point: Attach) -> tuple[str, bool, int]:
+    """Return what makes two faces identical: the kind, plug or socket, and the number of pins."""
+    return point.kind, point.plug, len(point.pins)
+
+
 def _mistake(
     r: Request,
     fits: list[_Fit],
     homes: Sequence[DeviceRec],
     taken: dict[tuple[int, str], DeviceRec],
+    *,
+    filled: bool = False,
 ) -> Finding | None:
-    """Return the finding when the device of *r* has no one way to fit, or None when it fits."""
+    """Return the finding when the device of *r* has no one way to fit, or None when it fits.
+
+    When *filled* is True, the call chose the first of *fits* by the
+    device's place in the call (`_fill`).
+    """
     x = r.device
     if not fits:
         return _no_fit(r, homes, taken)
-    if not _interchangeable(x, fits):
+    if not filled and not _interchangeable(x, fits):
         return _ways(r, fits)
     home, other = fits[0].points(x)
     if home.pins and other.pins and len(home.pins) != len(other.pins):
@@ -459,7 +527,8 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
     for key in sorted(fixed, key=lambda k: _face_order(faces[k])):
         pairs = fixed[key]
         if len(pairs) > 1:
-            out.findings.append(_twice(faces[key], pairs))
+            twice = _refilled if any(p.filled for p in pairs) else _twice
+            out.findings.append(twice(faces[key], pairs))
             bad |= {id(p) for p in pairs}
     settled: dict[int, Pair] = {}
     for key in sorted(pools, key=lambda k: _face_order(sides[k])):
@@ -475,7 +544,10 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
         ]
         pairs = sorted(pools[key], key=lambda p: p.order)
         if len(pairs) > len(free):
-            out.findings.append(_full(rec, point, len(free), pairs))
+            # The finding counts every face of the kind, with the devices that keywords put there.
+            alike = [n for n, other in rec.attach.items() if _shape(other) == _shape(point)]
+            held = [p for n in alike for p in fixed.get((id(rec), n), [])]
+            out.findings.append(_full(rec, point, len(alike), held + pairs))
             bad |= {id(p) for p in pairs}
             continue
         for p, name in zip(pairs, free, strict=False):
@@ -530,15 +602,35 @@ def _twice(face: Face, pairs: list[Pair]) -> Finding:
     return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
 
 
+def _refilled(face: Face, pairs: list[Pair]) -> Finding:
+    """Return the finding for a face that a call filled by place, and that another pair takes.
+
+    Faces with pins never pool across calls. Each call fills them from the
+    first, so two calls that fill them collide on the first face.
+    """
+    rec, name = face
+    partners = _partners(rec, pairs)
+    others = [py_name(tag) for tag in _tags([p.plug if p.socket is rec else p.socket for p in pairs])]
+    receiver = py_name(rec.tag)
+    return finding(
+        "mount-misfit",
+        *_sites(pairs),
+        problem=f"{partners} are mounted on the {name} face of {rec.tag}, because each call "
+        "fills its faces from the first.",
+        hint=f"list them in one call, {receiver}.mount({', '.join(others)}), or name the face "
+        f"of each, such as {receiver}.mount({name}={others[0]})",
+    )
+
+
 def _full(rec: DeviceRec, point: Attach, count: int, pairs: list[Pair]) -> Finding:
-    """Return the finding for more devices than *rec* has free interchangeable faces."""
+    """Return the finding for more devices than *rec* has interchangeable faces.
+
+    *rec* has *count* faces like *point*, and *pairs* put a device on them.
+    """
     side = "plug" if point.plug else "socket"
     partners = _partners(rec, pairs)
-    if count == 0:
-        has = f"no free {point.kind} {side}"
-    else:
-        has = f"one {point.kind} {side}" if count == 1 else f"{count} {point.kind} {side}s"
-    many = {0: "fewer devices", 1: "one device only"}.get(count, f"{count} devices only")
+    has = f"one {point.kind} {side}" if count == 1 else f"{count} {point.kind} {side}s"
+    many = "one device only" if count == 1 else f"{count} devices only"
     if point.plug:
         problem = f"{rec.tag} is mounted on {partners}, and it has {has}."
         hint = f"mount {rec.tag} on {many}"
@@ -571,6 +663,53 @@ def _one_host(found: list[Pair], out: Mounting) -> list[Pair]:
                 )
             )
             out.drop(block)
+    return [p for p in found if not out.is_dropped(p.plug)]
+
+
+def _cycles(found: list[Pair], out: Mounting) -> list[Pair]:
+    """Return *found* less the pairs of the devices that are mounted on each other in a cycle.
+
+    A device is in a cycle when its plugs lead, from host to host, back to
+    itself, as when `B1.mount(plug=B2)` and `B2.mount(plug=B1)` put each
+    block on the other. No panel can hold that, so it is `mount-cycle`.
+    """
+    hosts: dict[int, set[int]] = {}
+    recs: dict[int, DeviceRec] = {}
+    for p in found:
+        hosts.setdefault(id(p.plug), set()).add(id(p.socket))
+        recs[id(p.plug)], recs[id(p.socket)] = p.plug, p.socket
+
+    def below(start: int) -> set[int]:
+        seen: set[int] = set()
+        todo = list(hosts.get(start, ()))
+        while todo:
+            at = todo.pop()
+            if at not in seen:
+                seen.add(at)
+                todo += hosts.get(at, ())
+        return seen
+
+    reach = {node: below(node) for node in recs}
+    looped = [node for node in recs if node in reach[node]]
+    groups: list[list[int]] = []
+    for node in looped:
+        if not any(node in group for group in groups):
+            groups.append([other for other in looped if other in reach[node] and node in reach[other]])
+    for group in sorted(groups, key=lambda g: _tags([recs[n] for n in g])):
+        inside = set(group)
+        pairs = [p for p in found if id(p.plug) in inside and id(p.socket) in inside]
+        tags = _tags([recs[n] for n in group])
+        out.findings.append(
+            finding(
+                "mount-cycle",
+                *_sites(pairs),
+                problem=f"{_and(tags)} are mounted on each other.",
+                hint="remove one of these .mount() calls",
+            )
+        )
+        out.cycles |= inside
+        for rec in (recs[n] for n in group):
+            out.drop(rec)
     return [p for p in found if not out.is_dropped(p.plug)]
 
 

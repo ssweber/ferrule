@@ -1452,22 +1452,22 @@ class _Resolver:
 
         Mounting and a `Joins` tie pins into groups. A group reaches a circuit
         when a wire, a `.pin()` or a port is on one of its pins. It also
-        reaches one when a fitted device in it has a Source pin there, or
+        reaches one when a mounted device in it has a Source pin there, or
         when a pole of the device leads from the group past the device's
         hosts (`_leads_past_hosts`) to a pin that reaches a circuit or that
         gets a finding of its own. An overload or a cordset leads past its
-        host. A fitted load, such as an LED module across a coil, is a load
+        host. A mounted load, such as an LED module across a coil, is a load
         beside the host's part, so it never connects the host's pin
         (decisions #207). The build reports the host's pins, and not the
-        pins of the devices fitted to it.
+        pins of the devices mounted on it.
 
         The pins are spare when `.unused()` names one of them, when a device
         type declares one spare, or when one is on the unused side of a
-        changeover contact. Mounting and the `Joins` of a fitted device
+        changeover contact. Mounting and the `Joins` of a mounted device
         carry this to the other pins, even when that device is also a host.
-        The `Joins` of a device that is fitted nowhere does not. So a fitted
+        The `Joins` of a device that is mounted nowhere does not. So a mounted
         device changes no finding of a host whose `Joins` has no wire. The
-        pins are spare too when a fitted device's pole leads from them past
+        pins are spare too when a mounted device's pole leads from them past
         its hosts to a spare pin. So an overload whose outputs are unused
         leaves its host's load side open on purpose.
 
@@ -1480,12 +1480,12 @@ class _Resolver:
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
         mounts = [c for c in standing if c.kind == "mount"]
-        fitted = {id(self.nodes[c.b].device) for c in mounts}
+        mounted = {id(self.nodes[c.b].device) for c in mounts}
         mounted = self._united(
             [
                 c
                 for c in standing
-                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
+                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in mounted)
             ]
         )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
@@ -1529,12 +1529,12 @@ class _Resolver:
     def _leads_past_hosts(
         self, uf: _UnionFind, mounts: list[Connection]
     ) -> tuple[set[int], list[tuple[int, int]]]:
-        """Return where the fitted devices of *mounts* lead past their hosts.
+        """Return where the mounted devices of *mounts* lead past their hosts.
 
-        The first item holds the groups of *uf* where a fitted device has a
-        Source pin. The second lists each pole of a fitted device both ways
+        The first item holds the groups of *uf* where a mounted device has a
+        Source pin. The second lists each pole of a mounted device both ways
         round, as a pair of its pins. A pair is listed only when its second
-        pin is in no group of the pins of the device's hosts. A fitted load
+        pin is in no group of the pins of the device's hosts. A mounted load
         leads nowhere, because it is a load beside the host's part.
         """
         col, nodes = self.col, self.nodes

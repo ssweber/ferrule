@@ -221,7 +221,9 @@ def test_a_keyword_that_names_no_face(tmp_path: Path) -> None:
     finding = found(built.findings, "mount-face", path, line_of(text, "C1 = "))
     assert finding.message == "C1 and OL1 have no face back"
     assert caret_text(finding) == "back=OL1"
-    assert finding.hint == "write a face of C1 or OL1: line=, load=, face=, side=, front= or top="
+    assert finding.hint == (
+        "write a face of C1 or OL1: line=, load=, coil_socket=, side=, front= or top="
+    )
 
 
 def test_a_face_prefix_must_name_a_face_of_the_type() -> None:
@@ -308,7 +310,7 @@ def test_a_part_class_mounts_on_init(tmp_path: Path) -> None:
     assert project.findings == []
     c1, overload = project.device("C1"), project.device("C1OL")
     assert overload.host is c1
-    assert c1.fitted == [overload]
+    assert c1.mounted == [overload]
     assert c1.partner("load") is overload
 
 

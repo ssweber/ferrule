@@ -2395,7 +2395,7 @@ def _relabel(
     def end(old: str) -> str:
         # A jumper end or a guard is read the way `.pin()` reads a name, so it may write a pin's
         # printed label in place of its name. It then names the pin by its new label.
-        if split_face(old)[0] is not None or old in parts:
+        if split_face(old, attach)[0] is not None or old in parts:
             return old
         named = pins_named(parts, pins, old)
         return name(named[0]) if len(named) == 1 else old
@@ -2546,7 +2546,7 @@ def _assemble(
         groups.append(named)
     for name, part in parts.items():
         guards = part.guards
-        if guards is not None and split_face(guards)[0] is None:
+        if guards is not None and split_face(guards, attach)[0] is None:
             if not pins_named(parts, pins, guards):
                 raise TypeError(
                     f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
@@ -2565,10 +2565,10 @@ def _assemble(
                     f"{cls.__name__}.takes: {keyword!r} is a setting of {name!r}, "
                     "and a setting describes a Through part, such as an overload's poles."
                 )
-    _check_faces(cls, {**parts, **jumpers}, attach)
+    _check_faces(cls, {**pins, **parts, **jumpers}, attach)
     for name, jumper in jumpers.items():
         for end in jumper.ends:
-            if split_face(end)[0] is not None:
+            if split_face(end, attach)[0] is not None:
                 continue
             named = pins_named(parts, pins, end)
             if not named:
@@ -2587,11 +2587,15 @@ def _assemble(
 
 
 def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:
-    """Raise TypeError when a guard or a jumper end in *defs* names a face that *faces* lacks.
+    """Raise TypeError when a guard or a jumper end in *defs* with a colon is not read one way only.
 
     A name such as `top:coil` names the pin, label or part coil of the
-    device mounted on the face top. The type must declare that face.
+    device mounted on the face top, when the type declares that face
+    (`parts.split_face`). Otherwise it names a pin, label or part of the
+    type, such as a label that holds a colon. A name that is both, or
+    neither, is an error, so ferrule never guesses which one it means.
     """
+    own = _own_names(defs)
     for name, item in defs.items():
         if isinstance(item, Part):
             ends: tuple[str, ...] = () if item.guards is None else (item.guards,)
@@ -2600,15 +2604,35 @@ def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Atta
         else:
             continue
         for end in ends:
-            face, _ = split_face(end)
-            if face is None or face in faces:
+            prefix, colon, _ = end.partition(":")
+            if not colon:
+                continue
+            face = split_face(end, faces)[0]
+            if face is not None and end in own:
+                raise TypeError(
+                    f"{cls.__name__}.{name}: {end} names a part or pin of the device on the face "
+                    f"{face}, and a pin or part of {cls.__name__} too. Rename the face {face}."
+                )
+            if face is not None or end in own:
                 continue
             listed = ", ".join(faces)
             known = f"Its faces are {listed}." if faces else "It declares no face with Attach."
             raise TypeError(
-                f"{cls.__name__}.{name}: {end} names the face {face}, and {cls.__name__} has no "
-                f"face {face}. {known}"
+                f"{cls.__name__}.{name}: {end} names the face {prefix}, and {cls.__name__} has no "
+                f"face {prefix}. {known}"
             )
+
+
+def _own_names(defs: Mapping[str, object]) -> set[str]:
+    """Return every name, label and part name that a `.pin()` could read on a type with *defs*."""
+    out: set[str] = set()
+    for key, item in defs.items():
+        if isinstance(item, Part):
+            out.add(key)
+            out |= {pin.name for pin in item.pins} | {pin.text for pin in item.pins}
+        elif isinstance(item, Pin):
+            out |= {key, item.name, item.text}
+    return out
 
 
 def _groups(
@@ -2689,7 +2713,7 @@ def default_part(rec: DeviceRec, verb: Verb) -> str | None:
     The name is the one that rows use on *rec*. A bare name means the
     device's own part marked `default=True` for the verb, or its only part
     of its own. No mark counts in feed(). In power(), a mark on a Source
-    counts before one on a Through part. A fitted block's mark never counts.
+    counts before one on a Through part. A mounted block's mark never counts.
     A host with no part of its own means a block's part only when it is the one
     part that rows can name on the host, as on a pushbutton operator with one
     block.
@@ -2786,7 +2810,7 @@ _Stacks = dict[int, list[Pair]]
 def _name_mounted(project: RecordedProject, at: Where) -> None:
     """Pair the faces of every `.mount()` call so far, and name the parts of each stack again.
 
-    Each device that a call names gets its `faces`, `hosts` and `fitted`
+    Each device that a call names gets its `faces`, `hosts` and `mounted`
     from the pairs (`ferrule.mount.pair`), and its own parts and names
     back. Then each device names the parts of the blocks in its stack
     (`_name_parts`). A block that a mistake across calls drops, such as
@@ -2807,7 +2831,7 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
     before = {id(d._rec): _naming(d, project) for d in devices}
     for device in devices:
         rec = device._rec
-        rec.faces, rec.hosts, rec.fitted = {}, [], []
+        rec.faces, rec.hosts, rec.mounted = {}, [], []
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
         rec.moves = {
             mover: tuple(part for part in moved if part in rec.parts)
@@ -2823,7 +2847,7 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
         for face, point in rec.attach.items():
             partner = rec.partner(face)
             if partner is not None:
-                (rec.hosts if point.plug else rec.fitted).append(partner)
+                (rec.hosts if point.plug else rec.mounted).append(partner)
     stacks: _Stacks = {}
     for found in sorted(mounting.called, key=_face_index):
         if found.plug.parts_on_host:
@@ -3079,7 +3103,7 @@ def family_text(device: Device, family: str) -> str:
 def family_hint(device: Device, family: str) -> str:
     """Return the parts of *family* as rows name them once the file has run.
 
-    A device that is fitted as a block lends its parts to the device at the
+    A device that is mounted as a block lends its parts to the device at the
     bottom of its stack, so the hint names them there: `PB1.block[1] or
     PB1.block[2]`. Otherwise it is `family_text()`.
     """

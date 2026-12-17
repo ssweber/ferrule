@@ -363,7 +363,9 @@ with Sheet("S"):
 """,
         "panel.py",
     )
-    finding = found(built.findings, "mount-location", path, 6)
+    # The caret is on the .mount() call, not on OL1's declaration.
+    finding = found(built.findings, "mount-location", path, 9)
+    assert caret_text(finding) == "OL1"
     assert finding.message == "mounted on C1, which is in Main"
     assert finding.hint == "declare OL1 in the same Location block as C1"
 

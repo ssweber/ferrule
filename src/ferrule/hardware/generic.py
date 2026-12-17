@@ -332,7 +332,8 @@ class Contactor(Device):
     that this adds.
 
     An overload plugs onto the load side, a motor protector links onto the
-    line side, and a coil suppressor fits across A1 and A2. A mechanical
+    line side, and a coil suppressor goes on the `coil_socket` face, across
+    A1 and A2. A mechanical
     interlock clips into the side socket, and an `AuxBlock` clips into the
     front socket. Neither socket has pins.
 
@@ -361,7 +362,7 @@ class Contactor(Device):
     poles = Through(*_THREE_POLES, symbol="power_contact", default=True)
     line = Attach("1L1", "3L2", "5L3", kind="iec-3p-line")
     load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
-    face = Attach("A1", "A2", kind="coil")
+    coil_socket = Attach("A1", "A2", kind="coil")
     side = Attach(kind="mech-interlock")
     front = Attach(kind="aux-front")
 

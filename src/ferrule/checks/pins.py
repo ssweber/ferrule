@@ -599,8 +599,8 @@ def mount_location(model: Model) -> list[Finding]:
     """Report each mounted device declared in another location than its hosts.
 
     A device mounted on hosts in two locations is reported once, with a frame
-    at each host. A device whose mounting is in error has its own finding,
-    so this check skips it.
+    at each `.mount()` call that mounts it on a host. A device whose
+    mounting is in error has its own finding, so this check skips it.
     """
     found = []
     held = model.collected.fits
@@ -608,11 +608,16 @@ def mount_location(model: Model) -> list[Finding]:
         hosts = rec.hosts if id(rec) in held else []
         places = list(dict.fromkeys(host.location_name for host in hosts))
         tags = joined([host.tag for host in hosts])
+        # The pair of each plug of the device, in the order of its faces, as `hosts` is.
+        plugs = [rec.faces[f] for f in rec.attach if f in rec.faces and rec.faces[f].plug is rec]
         if len(places) > 1:
             found.append(
                 finding(
                     "mount-location",
-                    *(site(host.where, token=f'"{host.tag}"') for host in hosts),
+                    *(
+                        p.request.site(f"{p.socket.tag} is in {p.socket.location_name}")
+                        for p in plugs
+                    ),
                     problem=f"{rec.tag} is mounted on "
                     + joined([f"{host.tag} in {host.location_name}" for host in hosts])
                     + ", and it can be in one place only.",
@@ -624,7 +629,7 @@ def mount_location(model: Model) -> list[Finding]:
             found.append(
                 finding(
                     "mount-location",
-                    site(rec.where, f"mounted on {tags}, {which} in {places[0]}"),
+                    plugs[0].request.site(f"mounted on {tags}, {which} in {places[0]}"),
                     hint=f"declare {rec.tag} in the same Location block as {tags}",
                 )
             )

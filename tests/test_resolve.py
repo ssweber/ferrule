@@ -1194,7 +1194,7 @@ def test_a_device_view_is_read_only(tmp_path: Path) -> None:
     model = resolve(project, collect(project), read_lock(None))
     views = {view.tag: view for view in device_views(model)}
     c1 = views["C1"]
-    assert c1.fitted == (views["OL1"], views["AUX1"])
+    assert c1.mounted == (views["OL1"], views["AUX1"])
     assert views["OL1"].host is c1
     assert [(use.part, use.written) for use in views["OL1"].uses] == [
         ("poles", 'OL1("L4,L5,L6")'),

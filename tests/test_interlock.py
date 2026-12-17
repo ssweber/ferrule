@@ -235,7 +235,7 @@ def test_a_device_view_lists_both_hosts(tmp_path: Path) -> None:
     every = views(tmp_path, CLEAN)
     mi1, c1, c2 = every["MI1"], every["C1"], every["C2"]
     assert (mi1.hosts, mi1.host, mi1.pins) == ((c1, c2), None, ())
-    assert c1.fitted == (mi1,) and c2.fitted == (mi1,)
+    assert c1.mounted == (mi1,) and c2.mounted == (mi1,)
     assert c1.parts["aux"].nc == (("21", "22"),)
     # C1's coil has power, and none once C2's NC contact opens.
     assert c1.powered("coil")
@@ -313,7 +313,7 @@ def test_an_interlock_in_error_reports_only_its_listing(
     assert [f.code for f in built.findings] == [code]
     view = views(tmp_path, text)
     assert view["MI1"].hosts == ()
-    assert view["MI1"] not in view["C1"].fitted + view["C2"].fitted
+    assert view["MI1"] not in view["C1"].mounted + view["C2"].mounted
 
 
 NC1 = '    NC1 = FrontNC("NC1")\n'
@@ -489,7 +489,13 @@ def test_an_interlock_between_hosts_in_two_locations(tmp_path: Path) -> None:
         "MI1 is mounted on C1 in Main and C2 in Field, and it can be in one place only."
     )
     assert finding.hint == "declare C1 and C2 in the same Location block"
-    assert [caret_text(finding, i) for i in range(2)] == ['"C1"', '"C2"']
+    # A frame at each .mount() call, in the order of MI1's plugs.
+    assert [f.where.line for f in finding.frames] == [
+        line_of(TWO_PLACES, "C1 = "),
+        line_of(TWO_PLACES, "C2 = "),
+    ]
+    assert [caret_text(finding, i) for i in range(2)] == ["MI1", "MI1"]
+    assert [f.label for f in finding.frames] == ["C1 is in Main", "C2 is in Field"]
 
 
 def test_an_interlock_declared_away_from_both_hosts(tmp_path: Path) -> None:
@@ -498,6 +504,7 @@ def test_an_interlock_declared_away_from_both_hosts(tmp_path: Path) -> None:
     )
     path, built = build_text(tmp_path, text, "panel.py")
     assert [f.code for f in built.findings] == ["mount-location"]
-    finding = found(built.findings, "mount-location", path, line_of(text, "MI1 = "))
+    # The caret is on the .mount() call of MI1's first plug.
+    finding = found(built.findings, "mount-location", path, line_of(text, "C1 = "))
     assert finding.message == "mounted on C1 and C2, which are in Main"
     assert finding.hint == "declare MI1 in the same Location block as C1 and C2"

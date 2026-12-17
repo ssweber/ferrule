@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
@@ -839,13 +839,16 @@ jumper, a group of joined pins, a group of parts that share a common, or power f
 bus."""
 
 
-def split_face(name: str) -> tuple[str | None, str]:
+def split_face(name: str, faces: Collection[str]) -> tuple[str | None, str]:
     """Return the face that *name* names and the rest: `"top:coil"` gives ("top", "coil").
 
-    A name with no colon names no face, so it gives (None, *name*).
+    The text before the first colon names a face only when it is one of
+    *faces*, the faces of the type. Any other name names no face, so it
+    gives (None, *name*): a pin label may hold a colon. The type's check
+    (`device._check_faces`) refuses a name that could be read both ways.
     """
     face, colon, key = name.partition(":")
-    return (face, key) if colon else (None, name)
+    return (face, key) if colon and face in faces else (None, name)
 
 
 def renamed(part: Part, names: Mapping[str, str]) -> Part:
