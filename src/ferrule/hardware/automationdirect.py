@@ -32,8 +32,10 @@ from ferrule import (
     Bus,
     Contact,
     Decl,
+    DeviceView,
     Each,
     Earth,
+    Finding,
     Group,
     Input,
     Joins,
@@ -43,6 +45,8 @@ from ferrule import (
     Reference,
     Return,
     Through,
+    finding,
+    site,
 )
 from ferrule.hardware.generic import (
     ContactBlock,
@@ -499,16 +503,52 @@ class ECX1040(ContactBlock, contacts="NO"):
 
 # "Mushroom-Style Illuminated Pushbuttons" on page tPIL-10 (PDF page 1), read 2026-12-17. "All
 # pushbuttons include operator, support base, indicating bulb (if applicable) and contact
-# block." The Description cell of each part ends "one N.C. contact block", so each class
-# fixes contacts="NC" on its class line, and the build marks that contact 11-12. A block that
-# you mount on one adds a second contact, 21-22 or 23-24. The lamp is X1-X2, from "Typical
-# Wiring" on page tPIL-3 of the selection guide. Each part draws the mushroom head.
+# block." The Description cell of each part ends "one N.C. contact block", so each class fixes
+# contacts="NC" on its class line, and the build marks that contact 11-12. A block that you
+# mount on one adds a second contact, 21-22 or 23-24. The lamp is X1-X2, from "Typical
+# Wiring" on page tPIL-3 of the selection guide. Each part draws the mushroom head, and its
+# check is `_gcx_stack`.
 # https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
+#
+# "Features" on PDF page 2 of the same sheet: "Any combination of contact blocks is allowed, up
+# to a total of six (two blocks wide and three blocks deep)". ferrule stacks a button's blocks in
+# one column, so a GCX button takes three, the block in the box included.
+_GCX_DEEP = 3
+
+
+def _gcx_stack(view: DeviceView) -> list[Finding]:
+    """Return the findings of an e-stop, and warn when the stack is deeper than the GCX sheet allows.
+
+    Each contact of the button's own stands for a block in the box.
+    """
+    own = sum(1 for name in view.parts if name.split("[")[0] == "contact")
+    count, block = own, view
+    while (block := next((m for m in block.mounted if m.parts_on_host), None)) is not None:
+        count += 1
+    if count <= _GCX_DEEP:
+        return EStop.check(view)
+    return [
+        *EStop.check(view),
+        finding(
+            "stack-depth",
+            site(
+                view.where,
+                f"{view.tag} has {count} contact blocks in one stack, "
+                f"and the maker allows {_GCX_DEEP}",
+                f'"{view.tag}"',
+            ),
+            hint=f"mount at most {_GCX_DEEP - own} contact blocks on {view.tag}",
+            level="warning",
+        ),
+    ]
+
+
 class GCX3221_24(EStop, contacts="NC", lamp=True):
     """An AutomationDirect GCX3221-24: a momentary illuminated 40 mm red mushroom, 24 V."""
 
     part = "GCX3221-24"
     maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
     catalog = (
         "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
         "actuator, 24 VDC/VAC, one N.C. contact block"
@@ -520,6 +560,7 @@ class GCX3221_120(EStop, contacts="NC", lamp=True):
 
     part = "GCX3221-120"
     maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
     catalog = (
         "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
         "actuator, 120 VDC/VAC, one N.C. contact block"
@@ -531,6 +572,7 @@ class GCX3226_24(EStop, contacts="NC", lamp=True):
 
     part = "GCX3226-24"
     maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
     catalog = (
         "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
         "actuator, 24 VDC/VAC, one N.C. contact block"
@@ -542,6 +584,7 @@ class GCX3226_120(EStop, contacts="NC", lamp=True):
 
     part = "GCX3226-120"
     maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
     catalog = (
         "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
         "actuator, 120 VDC/VAC, one N.C. contact block"

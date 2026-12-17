@@ -540,6 +540,38 @@ def test_two_fitted_parts_that_print_the_same_label(
     assert finding.hint == hint
 
 
+# An untagged block whose pins are named 13 and 14, like M1's own, and print 63 and 64. Its
+# pins stand apart, under the prefix "M1:".
+APART = TYPES + (
+    "\n\n@dataclass(kw_only=True)\n"
+    "class SameNames(Device):\n"
+    "    parts_on_host = True\n"
+    '    aux = Contact(no=(Pin("13", label="63"), Pin("14", label="64")))\n'
+    '    plug = Attach(kind="aux-block", plug=True)\n'
+    "\n\nwith MAIN:\n"
+    + MOTOR.format(fitted="SameNames()", unused='1L1", "3L2", "5L3", "2T1", "4T2", "6T3MORE')
+)
+
+
+def apart(more: str) -> str:
+    return APART.replace("MORE", more)
+
+
+def test_the_hints_for_the_pins_of_a_block_that_stands_apart_name_them_with_the_prefix(
+    tmp_path: Path,
+) -> None:
+    _, built = build_all(tmp_path, apart('", "A1'))
+    hints = sorted(f.hint for f in built.findings if f.code == "unconnected-pin")
+    assert hints == [
+        f'connect it in a row, or declare M1.pin("{pin}", point), '
+        f'or M1.unused("{pin}") if it stays unwired'
+        for pin in ("13", "14", "M1:13", "M1:14")
+    ]
+    # Following the hints for the block's pins clears their findings.
+    _, built = build_all(tmp_path, apart('", "A1", "M1:13", "M1:14'))
+    assert not [f for f in built.findings if "M1:13" in f.hint or "M1:14" in f.hint]
+
+
 # ── a block's own declarations ──────────────────────────────────────────
 
 CHAIN = TYPES + (

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import page_checks
 import pytest
 from test_build import build_all, caret_text
 from test_shapes import check_grid
@@ -21,6 +22,7 @@ from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.grid.page import package
 from ferrule.hardware.automationdirect import ECX1030, ECX1040
+from ferrule.style import PRESETS
 
 HEAD = """\
 from ferrule import *
@@ -340,6 +342,47 @@ def test_every_set_lists_the_pushbutton_and_the_estop() -> None:
 @pytest.mark.parametrize("text", [SEAL_IN, STACK], ids=["seal-in", "stack"])
 def test_the_pages_of_the_buttons_pass_the_grid_checks(text: str) -> None:
     check_grid(text)
+
+
+@pytest.mark.parametrize("text", [SEAL_IN, STACK], ids=["seal-in", "stack"])
+def test_the_iec_pages_of_the_buttons_pass_the_page_checks(tmp_path: Path, text: str) -> None:
+    _, built = build_all(tmp_path, text)
+    style = PRESETS["iec"]
+    pages = package(built, style)
+    assert pages.findings == ()
+    assert page_checks.package_faults(built, pages, style) == []
+    assert page_checks.silent_faults(pages) == []
+
+
+# ── The stack limit of a GCX button ───────────────────────────────────
+
+
+def gcx(blocks: str) -> str:
+    """Return a GCX3226-24 with *blocks* mounted, and each of its contacts used."""
+    count = 1 + blocks.count("(")
+    return drawing(
+        "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in range(count))
+        + f'    ES1 = GCX3226_24("ES1").mount([{blocks}]).unused("lamp")\n',
+        "".join(f"        with wire(ES1.contact[{n + 1}]): load(R{n})\n" for n in range(count)),
+    )
+
+
+def test_a_gcx_button_takes_two_blocks_behind_the_one_in_the_box(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, gcx("ECX1040(), ECX1040()"))
+    assert "stack-depth" not in {f.code for f in built.findings}
+
+
+def test_a_third_block_on_a_gcx_button_is_past_the_sheets_limit(tmp_path: Path) -> None:
+    # "Any combination of contact blocks is allowed, up to a total of six (two blocks wide and
+    # three blocks deep)": plastic22mmmush.pdf, Features.
+    _, built = build_all(tmp_path, gcx("ECX1040(), ECX1040(), ECX1040()"))
+    (found,) = [f for f in built.findings if f.code == "stack-depth"]
+    assert (found.level, found.frames[0].label, found.hint) == (
+        "warning",
+        "ES1 has 4 contact blocks in one stack, and the maker allows 3",
+        "mount at most 2 contact blocks on ES1",
+    )
+    assert caret_text(found) == '"ES1"'
 
 
 def test_the_package_of_an_illuminated_button_reports_nothing(tmp_path: Path) -> None:
