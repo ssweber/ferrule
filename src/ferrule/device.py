@@ -396,7 +396,10 @@ class Each:
 
 
 V = TypeVar("V")
-_REQUIRED: Any = object()
+# The default of an option that each declaration must give: `connector: Connector = REQUIRED`.
+# It is typed Any, so a type checker accepts it as the default of any option. A declaration
+# that leaves the option out gets `option-value` (decisions #224).
+REQUIRED: Any = object()
 
 
 class PartOption(Generic[V]):
@@ -419,7 +422,7 @@ class PartOption(Generic[V]):
     declaration picks one of them (decisions #223).
     """
 
-    def __init__(self, default: V = _REQUIRED) -> None:
+    def __init__(self, default: V = REQUIRED) -> None:
         self.default = default
         self.name = ""
 
@@ -1596,7 +1599,7 @@ def _use_identity(cls: type) -> None:
 
 
 _LITERALS: weakref.WeakKeyDictionary[type, dict[str, tuple[Any, ...]]] = weakref.WeakKeyDictionary()
-# Each option of a type that is annotated `Connector`, and whether the declaration must give it.
+# Each option of a type that is annotated `Connector`, and whether it allows None.
 _CONNECTOR_OPTIONS: weakref.WeakKeyDictionary[type, dict[str, bool]] = weakref.WeakKeyDictionary()
 
 
@@ -1671,7 +1674,7 @@ def _restated_default(value: object) -> str:
         value = value.default
     elif isinstance(value, Field):
         value = value.default
-    if value is MISSING or value is _REQUIRED:
+    if value is MISSING or value is REQUIRED:
         return "..."
     return shown(value)
 
@@ -1813,7 +1816,7 @@ def _pick_options(device: Device, at: Where) -> None:
                 token=f"{name_of}(",
             )
     for f in fields(cls):
-        if f.name not in _BASE_FIELDS and device.option(f.name) is _REQUIRED:
+        if f.name not in _BASE_FIELDS and device.option(f.name) is REQUIRED:
             allowed = _option_literals(cls).get(f.name)
             raise OptionError(
                 "option-value",
@@ -1866,34 +1869,19 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
 def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
     """Stop the run with `option-value` when an option annotated `Connector` has a wrong value.
 
-    An annotation of `Connector | None` lets None stand for no connector. An
-    annotation of `Connector` alone makes the option required, so None
-    there means that the declaration leaves it out (decisions #224). Either
-    way, `define()` reads a connector or None, and checks nothing.
+    An annotation of `Connector | None` lets None stand for no connector,
+    and `Connector` alone does not. A required one has the default
+    `REQUIRED`, which `_pick_options` reports when the declaration leaves
+    it out (decisions #224). So `define()` reads a connector, or None
+    where the annotation allows it, and checks nothing.
     """
     cls = type(device)
     if cls not in _CONNECTOR_OPTIONS:
-        try:
-            hints = typing.get_type_hints(cls)
-        except Exception:  # a hint that doesn't evaluate is not ours to check
-            hints = {}
-        _CONNECTOR_OPTIONS[cls] = {
-            name: hint is Connector
-            for name, hint in hints.items()
-            if Connector in (hint, *typing.get_args(hint))
-        }
-    for name, required in _CONNECTOR_OPTIONS[cls].items():
+        _CONNECTOR_OPTIONS[cls] = _connector_options(cls)
+    for name, takes_none in _CONNECTOR_OPTIONS[cls].items():
         value = options.get(name)
-        if isinstance(value, Connector) or (value is None and not required):
+        if isinstance(value, Connector) or (value is None and takes_none):
             continue
-        if value is None:
-            raise OptionError(
-                "option-value",
-                at,
-                f"{cls.__name__} needs {name}=, and the declaration leaves it out",
-                f"give {name}= a connector, such as M12_4",
-                token=f"{cls.__name__}(",
-            )
         raise OptionError(
             "option-value",
             at,
@@ -1901,6 +1889,27 @@ def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> Non
             f"give {name}= a connector, such as M12_4",
             token=f"{name}=",
         )
+
+
+def _connector_options(cls: type[Device]) -> dict[str, bool]:
+    """Return each option of *cls* that is annotated `Connector`, and whether it allows None.
+
+    A type whose annotations do not evaluate, such as one that names a
+    class that its module never imports, is read from the text of each
+    annotation, so its connector options are still checked.
+    """
+    try:
+        hints: dict[str, Any] = typing.get_type_hints(cls)
+    except Exception:  # the annotation's text says enough
+        hints = {f.name: f.type for f in fields(cls)}
+    found: dict[str, bool] = {}
+    for name, hint in hints.items():
+        if isinstance(hint, str):
+            if re.search(r"\bConnector\b", hint):
+                found[name] = re.search(r"\bNone\b|\bOptional\b", hint) is not None
+        elif Connector in (hint, *typing.get_args(hint)):
+            found[name] = type(None) in typing.get_args(hint)
+    return found
 
 
 def _host_options(cls: type[Device]) -> tuple[str, ...]:
@@ -2235,7 +2244,7 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
                 f"another part, or remove {name}."
             )
         field = getattr(cls, "__dataclass_fields__", {}).get(name)
-        unset = field is not None and any(field.default is d for d in (MISSING, _REQUIRED))
+        unset = field is not None and any(field.default is d for d in (MISSING, REQUIRED))
         if field is not None and unset and field.default_factory is MISSING:
             raise TypeError(
                 f"{cls.__name__}.{name}: each declaration must write {name}=, so a class value "

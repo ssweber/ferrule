@@ -79,13 +79,15 @@ A tag ends the first line of each entry in T1 to T16:
   - A tuple narrows it, such as `contacts=("NO", "NC")`, and the declaration picks one.
   - A plain attribute or an annotation in the body that restates an inherited option raises `TypeError`. A value that the type takes as a keyword, such as `volts`, stays in the body.
   - A value that the part doesn't allow is `option-value`. So is an option that the declaration must pick and leaves out, such as a `Breaker`'s `poles`.
+  - A type marks a plain option that each declaration must give with the default `REQUIRED`, such as `connector: Connector = REQUIRED` on `Cordset`. `REQUIRED` is typed `Any`, so a type checker accepts it with no ignore (#224).
   - A keyword that is no option, and a list or a set as its value, raise `TypeError`. A subclass that names its own `part` may allow a value that its parent does not.
   - `BuiltDevice.settings` holds each option that the class leaves open. No sheet prints it yet.
 - Sensors take one generic type for each electrical shape: `Sensor` (3- or 4-wire DC), `Sensor2W`, `LoopTransmitter`, `Transmitter`, `Thermocouple` and `Rtd` (#223). [dsl]
   - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.
   - An NC output is `Contact(nc=...)`, so a row writes `~PX1`. `contacts=` is "NO", "NC", "NO NC", "NO NO" or "NC NC".
   - The transmitters and `Rtd` have their pins and power. The build reads no analog signal yet.
-  - A sensor's output is a transistor. Two sensor outputs whose rows meet at a terminal are `rows-joined`, as two PLC outputs are (Sam, #224). The drawing ORs sensors in the PLC. Contacts in parallel stay allowed.
+  - A sensor's output is a transistor. Rows from two sensor outputs that meet at a terminal are `rows-joined`, as rows from two PLC outputs are (Sam, #224). OR the sensors in the PLC program, with pyrung's `Or`. Contacts in parallel stay allowed (Sam, #224).
+  - Rows from one sensor output and from switch contacts that meet stay the warning `paths-meet` (#224).
 - A quick-disconnect sensor names its connector with `connector=`, such as `class CylSwitch(Sensor, connector=M8_3)`. A sensor with no connector has a pigtail (Sam, #224). [dsl]
 - A subclass of a part class follows these rules (#209, #210). [dsl]
   - If it sets its own `part`, it inherits `maker` and no ratings. It states its own `catalog`, or has none.
@@ -174,11 +176,11 @@ A tag ends the first line of each entry in T1 to T16:
 
 ### Connectors and cordsets
 
-- A cordset mounts on its sensor with no tag, and takes the sensor's tag: `CylSwitch("LS1").mount(M8Cord())`. An extension or a whip goes between them, in a stack from the sensor outward: `.mount([M12Ext(), M12Cord()])`. Each piece has its own BOM line (Sam, #224). [dsl]
-- `Connector(name, pins)` maps each pin number to the colour of its lead. ferrule ships `M12_4`, `M8_3` and `M8_4`, each from a cited AutomationDirect cordset sheet. A user defines another kind with the same constructor (Sam, #224). [dsl]
+- A cordset mounts on its sensor with no tag, and takes the sensor's tag: `CylSwitch("LS1").mount(M8Cord())`. An extension or a whip goes between them, in a stack from the sensor outward: `.mount([M12Ext(), M12Cord()])` (Sam, #224). Each piece has its own BOM line, and `Extension` is a type of its own (#224). [dsl]
+- Each kind of connector has its own pin table, from a cited source (Sam, #224). `Connector(name, pins)` maps each pin number to the colour of its lead. ferrule ships `M12_4`, `M8_3` and `M8_4`, each from an AutomationDirect cordset sheet. A user defines another kind with the same constructor (#224). [dsl]
 - Pins pair by number at each joint, never by position. Each panel wire lands on the cordset's lead, and the wire list prints the lead's colour, such as `LS1:BK` (Sam, #224). [engine]
 - A cordset whose sheet gives other colours lists every lead in `colours`, such as `{1: "BN", 3: "BU", 4: "BK"}` for a 3-wire cordset. A connector pin that nothing plugs into is spare (#224). [dsl]
-- The findings (#224). [engine]
+- A sensor with a connector and no cordset is a warning, and a mismatched connector and a lead that the cordset lacks are findings (Sam, #224). The codes and their levels were chosen in the build (#224). [engine]
   - `cordset-missing` warns about a sensor with a connector and no cordset, or with a chain that ends in an extension.
   - `connector-mismatch` is an error at a joint whose two pieces name different connectors.
   - `cordset-pin` is an error at a row whose wire lands on a sensor pin with no lead on the cordset.
@@ -364,7 +366,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
-  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print the colour, which most of the reference drawings print. The wire list prints the colour with every setting (Sam, #224).
+  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print the colour, the default that Sam kept on 2026-12-17 (Sam, #224). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
 - The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;

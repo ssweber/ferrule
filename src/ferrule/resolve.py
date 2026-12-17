@@ -216,12 +216,14 @@ class _Way:
 
     It comes through a switch contact or along a row, from the node `start`.
     `start` is None when it comes any other way, such as from a rail or
-    through a fuse. `name` is the name of the contact, or empty.
+    through a fuse. `name` is the name of the contact, or empty. `solid` is
+    True for a transistor output, such as a sensor's (decisions #224).
     """
 
     to: int
     start: int | None = None
     name: str = ""
+    solid: bool = False
 
 
 @dataclass(eq=False)
@@ -904,25 +906,22 @@ class _Resolver:
         that nothing else is wired to.
         """
         col = self.col
-        names: dict[frozenset[int], str] = {}
+        names: dict[frozenset[int], tuple[str, bool]] = {}
         loads: set[int] = set()
         others: set[int] = set()
         for rec in self.project.devices:
             for name, part in rec.parts.items():
                 pins = loads if part.role == "Load" else others
                 pins.update(col.pin(rec, pin) for pin in part.pin_names)
-                # A transistor output, such as a sensor's, may not be on a path, as a PLC
-                # output may not. Its pole has no name, so rows through two of them that meet
-                # stay rows-joined (#224).
-                if isinstance(part, Contact) and not part.solid_state:
+                if isinstance(part, Contact):
                     for nc, poles in ((False, part.poles), (True, part.nc)):
                         for a, b in poles:
                             pole = frozenset((col.pin(rec, a.name), col.pin(rec, b.name)))
-                            names[pole] = side_name(rec, name, nc)
+                            names[pole] = (side_name(rec, name, nc), part.solid_state)
         ways = [_Way(n.index) for n in self.nodes if n.source or n.kind == "supply"]
         for a, b in col.poles:
-            name = names.get(frozenset((a, b)))
-            ways.append(_Way(b, a, name) if name else _Way(b))
+            name, solid = names.get(frozenset((a, b)), ("", False))
+            ways.append(_Way(b, a, name, solid) if name else _Way(b))
         ends = Counter(n for c in col.connections for n in (c.a, c.b))
         for c in col.connections:
             if JOINING[c.kind] == "judged":
@@ -985,6 +984,7 @@ class _Resolver:
         wire = min(near, key=lambda n: near[n])
         paths: set[tuple[_Way, ...]] = set()
         more = False
+        solid: list[set[_Way]] = []
         for start, way in ends:
             assert start is not None and way is not None
             some = list(islice(back(start, (way,), frozenset((at, start))), _PATHS + 1))
@@ -992,6 +992,12 @@ class _Resolver:
                 return None
             more |= len(some) > _PATHS
             paths.update(some[:_PATHS])
+            solid.append({w for path in some for w in path if w.solid})
+        # Two transistor outputs, such as two sensors', may not meet. One may meet a contact,
+        # and one that every path shares is before the place where they meet (decisions #224).
+        shared = set.intersection(*solid) if solid else set()
+        if sum(bool(each - shared) for each in solid) > 1:
+            return None
         pins = [way.to for way in ways if joined.find(way.to) == wire]
         name = self._point_name(joined, [wire], pins)
         nodes = [self.nodes[n] for n in pins or [wire]]

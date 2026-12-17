@@ -15,7 +15,7 @@ from test_build import build_all, build_text
 from test_ret import R1, panel
 
 import ferrule
-from ferrule.device import _REQUIRED, PartOption
+from ferrule.device import REQUIRED, PartOption
 from ferrule.hardware.generic import Breaker
 from ferrule.parts import Contact, Load, Return, Supply, Through, lone_returns
 
@@ -349,11 +349,11 @@ def test_a_required_part_option_reports_a_default_once_a_part_class_fixes_it() -
     option = vars(Breaker)["poles"]
     assert isinstance(option, PartOption)
     # The generated __init__ of Breaker reads the marker as the default, so it demands nothing.
-    assert option.__get__(None, Breaker) is _REQUIRED
+    assert option.__get__(None, Breaker) is REQUIRED
     # The part class that fixes one value has that value as its default. A choice has none.
     assert option.__get__(None, one) == 1
     assert one.poles == 1  # ty: ignore[missing-attribute]
-    assert option.__get__(None, two) is _REQUIRED
+    assert option.__get__(None, two) is REQUIRED
 
 
 def test_a_part_class_that_fixes_a_required_part_option_declares_with_no_keyword(

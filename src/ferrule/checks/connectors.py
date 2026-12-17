@@ -117,10 +117,11 @@ def _no_lead(model: Model, chain: list[DeviceRec]) -> list[Finding]:
                 label = f"{model.text(node)} has no pin on the {_connector(head)} connector"
                 hint = f"use a sensor whose connector has a pin for {pin}, or leave {pin} unused"
             else:
-                label = (
-                    f"{model.text(node)} needs a lead on pin {number}, and {end.called} has none"
-                )
-                hint = f"mount a cordset with a lead on pin {number}, or leave {pin} unused"
+                # A wire on a pin of an extension carries the sensor's lead with that number.
+                lead = pin if rec is head else _lead(head, number) or pin
+                text = model.text(node) if rec is head else f"{head.tag}:{lead}"
+                label = f"{text} needs a lead on pin {number}, and {end.called} has none"
+                hint = f"mount a cordset with a lead on pin {number}, or leave {lead} unused"
             found.append(finding("cordset-pin", site(c.where, label), hint=hint))
     return found
 
@@ -131,4 +132,13 @@ def _number(rec: DeviceRec, pin: str) -> str | None:
         assert face.numbers is not None
         if pin in face.pins:
             return face.numbers[face.pins.index(pin)]
+    return None
+
+
+def _lead(rec: DeviceRec, number: str) -> str | None:
+    """Return the pin of *rec* on connector pin *number*, or None when no face numbers it."""
+    for _, face in _faces(rec, plug=True):
+        assert face.numbers is not None
+        if number in face.numbers:
+            return face.pins[face.numbers.index(number)]
     return None

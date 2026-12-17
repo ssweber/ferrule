@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ferrule import symbols
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
@@ -161,7 +161,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         for line, cell in enumerate(cells):
             if cell.number and into[line]:
                 found.append(Entry("numbers", AtLead(index, line), cell.number))
-    found += _stubs(grid, built)
+    found += _stubs(grid, built, style)
     return tuple(found)
 
 
@@ -238,19 +238,23 @@ def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, 
     "colour" leaves the names as they are, such as "BK". "pin" prints the
     connector's pin number, "4", and "both" prints "4 BK" (decisions #224).
     """
-    setting = style.texts.leads
     device = None if glyph.device is None else under.devices.get(glyph.device)
-    if setting == "colour" or device is None or not device.numbers:
-        return glyph.pins
-    numbers = device.numbers
+    return tuple(
+        (_lead(first, device, style), _lead(last, device, style)) for first, last in glyph.pins
+    )
 
-    def text(name: str | None) -> str | None:
-        number = None if name is None else numbers.get(name)
-        if number is None:
-            return name
-        return number if setting == "pin" else f"{number} {name}"
 
-    return tuple((text(first), text(last)) for first, last in glyph.pins)
+def _lead(name: str | None, device: BuiltDevice | None, style: Style) -> str | None:
+    """Return how pin *name* of *device* prints, as `Texts.leads` says for a pin on a connector.
+
+    The name of a lead at the end of an extension is its number, and
+    "both" prints it once.
+    """
+    setting = style.texts.leads
+    number = None if name is None or device is None else device.numbers.get(name)
+    if number is None or setting == "colour":
+        return name
+    return number if setting == "pin" or number == name else f"{number} {name}"
 
 
 def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:
@@ -264,21 +268,27 @@ def _held(sym: symbols.Symbol, found: list[Entry]) -> list[Entry]:
     ]
 
 
-def _stubs(grid: Grid, built: BuiltProject) -> list[Entry]:
+def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
     """Return the entries of each stub: the stub at its port, the names of its pins, and its name.
 
     A return stub ends at the name of its point, with each screw that its
     wires land on before it, such as "TB-2 / 0V". An earth stub ends at an
     earth mark. The mark has the name of its rail beside it only when the
-    project has several earth rails.
+    project has several earth rails. A pin on a connector prints as
+    `Style.texts.leads` says.
     """
+    devices = {d.tag: d for d in built.devices}
     screws = Screws(built)
     points = {p.id: p.name for p in built.points}
     earths = [rail.name for rail in built.rails if rail.earth]
     found: list[Entry] = []
     for index, stub in enumerate(grid.stubs):
         found.append(Entry("stubs", AtPort(stub.glyph, stub.name), stub=index))
-        pins = ", ".join(p.pin.pin for p in stub.pins if isinstance(p.pin, PinId))
+        pins = ", ".join(
+            _lead(p.pin.pin, devices.get(p.pin.tag), style) or p.pin.pin
+            for p in stub.pins
+            if isinstance(p.pin, PinId)
+        )
         found.append(Entry("pins", AtSlot(stub.glyph, "pin", stub.name), pins))
         if stub.name == "earth":
             text = ", ".join(str(name) for name in stub.to.names) if len(earths) > 1 else ""

@@ -324,8 +324,7 @@ class Texts:
     sensor with `connector=M12_4`. "colour" prints the lead's colour,
     "BK". "pin" prints the connector's pin number, "4". "both" prints the
     number and then the colour, "4 BK". The wire list prints the colour
-    with every setting. Most of the reference drawings that show a sensor
-    on a connector label its leads by colour. So "colour" is the default
+    with every setting. Sam kept "colour" as the default on 2026-12-17
     (decisions #224).
     """
 

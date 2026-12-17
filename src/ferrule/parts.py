@@ -370,9 +370,10 @@ class Contact(Through):
     lists the common pin on both sides: `Contact(no=("C", "NO"), nc=("C", "NC"))`.
 
     `solid_state=True` marks a transistor output that switches like a
-    contact, such as a sensor's. Two such outputs whose rows meet at a
-    terminal are the error `rows-joined`, as two PLC outputs are
-    (decisions #224).
+    contact, such as a sensor's. Rows from two such outputs that meet at a
+    terminal are the error `rows-joined`, as rows from two PLC outputs
+    are. Rows from one such output and from switch contacts that meet stay
+    the warning `paths-meet` (decisions #224).
     """
 
     contact = True

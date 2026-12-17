@@ -9,7 +9,7 @@ them. Pins pair by number at each joint.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import pytest
@@ -225,6 +225,45 @@ def test_colours_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
             colours = {1: "BN", 2: "WH"}
 
 
+@dataclass(kw_only=True)
+class Socket(ferrule.Device):
+    """A type of a shop's own with a required connector. `make lint` type-checks this module."""
+
+    connector: ferrule.Connector = ferrule.REQUIRED
+
+
+def test_a_type_of_your_own_marks_its_connector_required() -> None:
+    (option,) = [f for f in fields(Socket) if f.name == "connector"]
+    assert option.default is ferrule.REQUIRED
+
+
+def test_a_connector_on_a_type_whose_hints_do_not_evaluate_is_still_checked(
+    tmp_path: Path,
+) -> None:
+    # Missing is never imported, so the type's hints do not evaluate. The check reads the
+    # text of the annotation of `connector` instead.
+    text = (
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        "@dataclass(kw_only=True)\n"
+        "class Odd(Sensor):\n"
+        "    extra: Missing | None = None\n"
+        'with Location("Main"):\n'
+        '    LS1 = Odd("LS1", connector="M12")\n'
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ferrule.OptionError) as caught:
+        ferrule.record(path)
+    found = caught.value.finding
+    assert (found.code, found.frames[0].label) == (
+        "option-value",
+        "connector='M12' is not a connector",
+    )
+
+
 @pytest.mark.parametrize(
     ("sensor", "label", "caret"),
     [
@@ -237,6 +276,11 @@ def test_colours_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
             'LS1 = Sensor("LS1", connector="M12").mount(Cordset(connector=M12_4))',
             "connector='M12' is not a connector",
             'connector="M12"',
+        ),
+        (
+            'LS1 = Sensor("LS1", connector=M12_4).mount(Cordset(connector=None))',
+            "connector=None is not a connector",
+            "connector=None",
         ),
     ],
 )
@@ -295,9 +339,11 @@ def test_a_lead_that_the_end_of_a_chain_lacks_is_an_error(tmp_path: Path) -> Non
         "    with power(P, ret=N):\n        with wire(~LS1.contact[2]): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
+    # The row names WH, so the finding names WH, though the wire lands on pin 2 of M12Ext.
     assert problems(built) == [
-        ("cordset-pin", "error", "LS1:2 needs a lead on pin 2, and LS1's M12Cord3 has none")
+        ("cordset-pin", "error", "LS1:WH needs a lead on pin 2, and LS1's M12Cord3 has none")
     ]
+    assert built.findings[0].hint == "mount a cordset with a lead on pin 2, or leave WH unused"
 
 
 def test_a_chain_with_no_flying_leads_is_a_warning(tmp_path: Path) -> None:
@@ -325,6 +371,21 @@ def test_two_sensor_outputs_that_meet_are_an_error(tmp_path: Path) -> None:
     assert "paths-meet" not in {f.code for f in built.findings}
 
 
+def test_a_sensor_output_that_meets_a_contact_is_a_warning(tmp_path: Path) -> None:
+    # Only two transistor outputs that meet are the error. A contact beside one stays allowed.
+    text = drawing(
+        'LS1 = Sensor("LS1")\n    PB1 = LimitSwitch("PB1")\n    TB1 = Strip("TB1", [Terminals(4)])',
+        "    with power(P, ret=N):\n"
+        "        with wire(LS1): feed(TB1[1])\n"
+        "        with wire(PB1): feed(TB1[1])\n"
+        "    with power(TB1[1], ret=N): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    codes = {(f.code, f.level) for f in built.findings}
+    assert ("paths-meet", "warning") in codes
+    assert "rows-joined" not in {code for code, _ in codes}
+
+
 def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
     text = drawing(
         'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")',
@@ -337,26 +398,44 @@ def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
 # ── Pin labels ────────────────────────────────────────────────────────
 
 
-LEADS: dict[str, tuple[Texts, set[str]]] = {
-    "colour": (Texts(leads="colour"), {"BN", "BK"}),
-    "pin": (Texts(leads="pin"), {"1", "4"}),
-    "both": (Texts(leads="both"), {"1 BN", "4 BK"}),
+LEADS: dict[str, Texts] = {
+    "colour": Texts(leads="colour"),
+    "pin": Texts(leads="pin"),
+    "both": Texts(leads="both"),
+}
+
+# A cordset whose sheet gives other colours, one of them the sensor's BK on another pin.
+OTHER = '\nclass OtherCord(Cordset, connector=M12_4):\n    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}'
+
+# The pins of LS1 that the page prints: BN, and BK into R1 on the row, and BU on the stub
+# to N. Each prints as the lead of the cordset that it sits on.
+PRINTED = {
+    ("M12Cord", "colour"): {"BN", "BK", "BU"},
+    ("M12Cord", "pin"): {"1", "4", "3"},
+    ("M12Cord", "both"): {"1 BN", "4 BK", "3 BU"},
+    ("OtherCord", "colour"): {"RD", "OG", "BK"},
+    ("OtherCord", "pin"): {"1", "4", "3"},
+    ("OtherCord", "both"): {"1 RD", "4 OG", "3 BK"},
 }
 
 
-@pytest.mark.parametrize("setting", LEADS)
-def test_the_style_says_how_a_lead_on_a_connector_prints(tmp_path: Path, setting: str) -> None:
-    texts_of, printed = LEADS[setting]
-    _, built = build_all(tmp_path, drawing('LS1 = Prox18("LS1").mount(M12Cord())'))
-    style = replace(STYLE, texts=texts_of)
+@pytest.mark.parametrize(("cord", "setting"), PRINTED)
+def test_the_style_says_how_a_lead_on_a_connector_prints(
+    tmp_path: Path, cord: str, setting: str
+) -> None:
+    text = drawing(f'LS1 = Prox18("LS1").mount({cord}())').replace("MAIN = ", f"{OTHER}\nMAIN = ")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    style = replace(STYLE, texts=LEADS[setting])
     (sheet,) = [s for s in built.sheets if s.blocks]
     grid = composed(built, sheet, style)
     index = next(i for i, g in enumerate(grid.glyphs) if g.device == "LS1")
     texts = {
         e.text
         for e in layers(grid, built, style)
-        if e.layer == "pins" and isinstance(e.at, AtSlot) and e.at.glyph == index
+        if e.layer == "pins" and isinstance(e.at, AtSlot) and e.at.glyph == index and e.text
     }
-    assert printed <= texts
-    # The wire list prints the colour with every setting.
-    assert ("LS1:BK", "R1:A1") in {w[:2] for w in wires(built)}
+    assert texts == PRINTED[cord, setting]
+    # The wire list prints the colour of the lead with every setting.
+    blue = "BK" if cord == "OtherCord" else "BU"
+    assert ("N", f"LS1:{blue}") in {w[:2] for w in wires(built)}

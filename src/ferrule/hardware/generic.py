@@ -39,6 +39,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
 from ferrule import (
+    REQUIRED,
     Attach,
     Connector,
     Contact,
@@ -719,8 +720,7 @@ class Cordset(Device):
     A lead whose pin no sensor lead plugs into is spare (decisions #224).
     """
 
-    # The annotation leaves out None, so a declaration with no connector is `option-value`.
-    connector: Connector = None  # ty: ignore[invalid-assignment]
+    connector: Connector = REQUIRED
     colours: ClassVar[Mapping[int | str, str] | None] = None
 
     def __init_subclass__(cls, **options: object) -> None:
@@ -775,8 +775,7 @@ class Extension(Device):
     does (decisions #224).
     """
 
-    # The annotation leaves out None, so a declaration with no connector is `option-value`.
-    connector: Connector = None  # ty: ignore[invalid-assignment]
+    connector: Connector = REQUIRED
 
     def define(self) -> dict[str, Decl]:
         connector: Connector = self.option("connector")

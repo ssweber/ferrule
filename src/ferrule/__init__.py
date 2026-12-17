@@ -26,6 +26,7 @@ from importlib.metadata import version
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
 from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, Terminals
+from ferrule.device import REQUIRED as REQUIRED
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
 from ferrule.device import OptionError as OptionError
@@ -98,6 +99,7 @@ __all__ = [
     # primitives for writing a device type
     "Device",
     "PartOption",
+    "REQUIRED",
     "Each",
     "Decl",
     "Pin",

@@ -720,10 +720,15 @@ class BuiltDevice:
     A finding reports that. `pinned` lists the device's `.pin()` entries,
     in the order of their declarations.
 
-    `numbers` maps each pin on a connector to its pin number, such as "BK"
-    to "4" on a sensor with `connector=M12_4`. It lists the pins of the
-    device and of each device in `fitted`, such as a cordset. The style
-    setting `Texts.leads` reads it (decisions #224).
+    `numbers` maps each pin on the device's connector to its pin number,
+    such as "BK" to "4" on a sensor with `connector=M12_4`. Its keys are
+    the names that the page prints, so a sensor's pin is keyed by the lead
+    of the cordset that it sits on. The style setting `Texts.leads` reads
+    it (decisions #224).
+
+    `seated` maps each pin that sits in a socket under the device's tag to
+    the name that the page prints for it, such as a sensor's BU to the lead
+    of its cordset. A pin that is in no such socket is left out.
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
@@ -772,6 +777,7 @@ class BuiltDevice:
     leads: dict[str, str | None] = field(default_factory=dict)
     pinned: tuple[BuiltPin, ...] = ()
     numbers: dict[str, str] = field(default_factory=dict)
+    seated: dict[str, str] = field(default_factory=dict)
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()
