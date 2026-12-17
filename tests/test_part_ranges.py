@@ -68,11 +68,8 @@ def test_pin_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
             '"ch[4..1]" counts down',
             f'write the low end first, "ch[1..4]", or use a part ({PARTS})',
         ),
-        (
-            '"ch[9..1]"',
-            '"ch[9..1]" counts down',
-            f'write the low end first, "ch[1..9]", or use a part ({PARTS})',
-        ),
+        # The hint gives no "ch[1..9]", because the device has no ch[5].
+        ('"ch[9..1]"', '"ch[9..1]" counts down', f"use a part ({PARTS})"),
     ],
     ids=["past the last part", "before the first part", "counts down", "counts down past"],
 )

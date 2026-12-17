@@ -485,6 +485,19 @@ def test_a_bare_family_name_lists_its_parts(tmp_path: Path) -> None:
     assert [f.code for f in ferrule.build(project).findings] == ["bare-family"]
 
 
+def test_a_bare_family_through_a_stack_names_three_parts_as_a_run(tmp_path: Path) -> None:
+    text = STACK.replace(".mount(B1, B2, B3)", ".mount([B1, B2, B3])").replace(
+        "wire(PB1.block[1])", "wire(B1.block)"
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    (finding,) = [f for f in project.findings if f.code == "bare-family"]
+    assert finding.message == "B1.block names 3 parts"
+    # The parts are named on PB1, at the bottom of the stack, by the rule of family_text().
+    assert finding.hint == "name one of them: PB1.block[1] to PB1.block[3]"
+
+
 @pytest.mark.parametrize(
     ("fitted", "block", "message", "hint"),
     [

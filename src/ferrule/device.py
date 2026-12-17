@@ -1191,11 +1191,13 @@ class Device:
             return None
         family, low, high = m[1], int(m[2]), int(m[3])
         parts = f"use a part ({_part_list(self, as_key=True)})"
-        members = [f"{family}[{i}]" for i in range(low, high + 1)]
+        members = [f"{family}[{i}]" for i in range(min(low, high), max(low, high) + 1)]
         missing = [part for part in members if part not in self._parts]
         if low > high:
-            problem = f'"{key}" counts down'
-            hint = f'write the low end first, "{family}[{high}..{low}]", or {parts}'
+            problem, hint = f'"{key}" counts down', parts
+            # Suggest the range the other way round only when the device has all its parts.
+            if not missing:
+                hint = f'write the low end first, "{family}[{high}..{low}]", or {parts}'
         elif missing:
             problem, hint = f"{type(self).__name__} has no part {missing[0]}", parts
         else:
@@ -3416,13 +3418,22 @@ def family_hint(device: Device, family: str) -> str:
 
     A device that is mounted as a block lends its parts to the device at the
     bottom of its stack, so the hint names them there: `PB1.block[1] or
-    PB1.block[2]`. Otherwise it is `family_text()`.
+    PB1.block[2]`. Otherwise it is `family_text()`. Both follow the rule
+    of `_run_or_list()`.
     """
     rec = device._rec
     if rec.named_on is None:
         return family_text(device, family)
     owners = [rec.names.get(key, (rec, key)) for key in family_members(device, family)]
-    return _or([owner.part_text(key) for owner, key in owners])
+    texts = [owner.part_text(key) for owner, key in owners]
+    found = [re.fullmatch(r"(.+)\[(\d+)\]", text) for text in texts]
+    numbers = [int(m[2]) for m in found if m]
+    counted_up = (
+        len(numbers) == len(texts)
+        and len({m[1] for m in found if m}) == 1
+        and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    )
+    return _run_or_list(texts, counted_up, _or)
 
 
 def _one_ac(volts: Voltage) -> bool:
