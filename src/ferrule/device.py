@@ -316,7 +316,6 @@ class RefList:
                 f"name one of its parts: {family_text(self.device, self.name)}",
             )
         key = f"{self.name}[{index}]"
-        current().read(self.device._rec, key)
         if key not in self.device._parts:
             raise UnknownName(
                 "unknown-part",
@@ -841,7 +840,6 @@ class Device:
 
     def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
-        current().read(rec, name)
         if name in self._parts:
             return Ref(self, name)
         if any(key.startswith(name + "[") for key in self._parts):
@@ -923,6 +921,7 @@ class Device:
         """
         project = current()
         at = where()
+        project.use(self._rec, at, "pin")
         items = list(what.items()) if isinstance(what, dict) else [(what, point)]
         places, extra = _pin_places(project, len(items), isinstance(what, dict))
         if isinstance(what, dict) and point is not None:
@@ -939,6 +938,7 @@ class Device:
             point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}
             for on, found in self._by_owner(name for name, _ in resolved).items():
+                project.use(on, at, "pin")
                 project.pin_decls.append(
                     PinDecl(
                         device=on,
@@ -1022,7 +1022,8 @@ class Device:
                     )
                 )
                 on = rec
-        _name_mounted(project, at)
+        _report_late(project, seen, at)
+        _name_mounted(project)
         return self
 
     def unused(self, *what: Any) -> Self:
@@ -1058,6 +1059,7 @@ class Device:
                         places.setdefault(name, (key_at, token))
         # The device itself is declared even when every pin named is a block's.
         for on, found in {self._rec: (), **self._by_owner(pins)}.items():
+            project.use(on, at, "unused")
             project.unused_decls.append(
                 UnusedDecl(
                     device=on,
@@ -1125,7 +1127,6 @@ class Device:
         return [(n, False) for n in self._names(key, at)]
 
     def _names(self, key: str, at: Where) -> list[str]:
-        current().read(self._rec, key)
         named = pins_named(self._parts, self._pins, key)
         if named:
             return named
@@ -1372,7 +1373,8 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
     if isinstance(target, And):
         return switched(project, target, at)
     if isinstance(target, Ref | Device):
-        el = to_element(target, "power")
+        el = _element_of(target, "power", None, None)
+        _use(project, target, el, at, "pin")
         role = el.device.parts[el.part].role if el.part is not None else None
         if role == "Source":
             return el
@@ -1404,7 +1406,7 @@ def is_point(item: object) -> bool:
     if isinstance(item, ScrewRef):
         return True
     if isinstance(item, Ref | Device):
-        el = to_element(item, "power")
+        el = _element_of(item, "power", None, None)
         return el.part is not None and el.device.parts[el.part].role in ("Source", "Terminal")
     return isinstance(item, Rail | Point)
 
@@ -2742,7 +2744,22 @@ def to_element(
     *at* is where the row names it, and *written* the text it wrote there. A
     reference kept in a variable (`DC_24V = PWS1.pos("24vdc")`) was made on
     another line, so without *at* the Element has the line of the reference.
+    The row uses the device that it names and the device that owns the part
+    (`RecordedProject.use`).
     """
+    element = _element_of(item, verb, at, written)
+    _use(current(), item, element, element.where, verb)
+    return element
+
+
+def _use(project: RecordedProject, item: Ref | Device, element: Element, at: Where, how: str) -> None:
+    """Record a use at *at* of the device that *item* names, and of the device that *element* is on."""
+    project.use(item.device._rec if isinstance(item, Ref) else item._rec, at, how)
+    project.use(element.device, at, how)
+
+
+def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str | None) -> Element:
+    """Return the Element of `to_element`, and record no use."""
     ref = item if isinstance(item, Ref) else Ref(item, None)
     rec = ref.device._rec
     if isinstance(ref, ScrewRef):
@@ -2773,11 +2790,6 @@ def to_element(
             labels_at=ref.where if ref.labels else None,
         )
     part = ref.part if ref.part is not None else default_part(rec, verb)
-    project = current()
-    if ref.part is None:
-        project._bare.setdefault(id(rec), set()).add(verb)
-    if part is not None:
-        project.read(rec, part)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
     via = None
     if (owner, key) != (rec, part):
@@ -2807,7 +2819,7 @@ def to_element(
 _Stacks = dict[int, list[Pair]]
 
 
-def _name_mounted(project: RecordedProject, at: Where) -> None:
+def _name_mounted(project: RecordedProject) -> None:
     """Pair the faces of every `.mount()` call so far, and name the parts of each stack again.
 
     Each device that a call names gets its `faces`, `hosts` and `mounted`
@@ -2819,16 +2831,8 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
     and after the mistake (decisions #83). A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
     `label-clash` findings of this naming replace those of the last one.
-
-    The project records each name of a part that a row, a `.pin()` or a
-    `.unused()` read, and each verb of a row that named a device bare. A
-    call at *at* that takes away one of those names, points it at another
-    part, or changes the part that a bare name means for one of those verbs,
-    is a `mount-late` error. A call that changes no name that was read is
-    not.
     """
     devices = list(project._mounted.values())
-    before = {id(d._rec): _naming(d, project) for d in devices}
     for device in devices:
         rec = device._rec
         rec.faces, rec.hosts, rec.mounted = {}, [], []
@@ -2861,52 +2865,34 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
         if sum(found.plug is block for found in mounting.called) > 1:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on = None, {}, None
-    for device in devices:
-        rec = device._rec
-        after = _naming(device, project)
-        # A name that meant nothing before has its own finding where it was read.
-        changed = _and_list(
-            sorted(
-                name
-                for name, meant in before[id(rec)].items()
-                if meant is not None and after[name] != meant
-            )
-        )
-        if changed:
-            project.report(
-                "mount-late",
-                site(at, f"changes what {changed} means after a row or a declaration read it"),
-                hint=f"call this .mount() before the rows, .pin() and .unused() calls "
-                f"that read {changed}",
-            )
 
 
-def _naming(device: Device, project: RecordedProject) -> dict[str, tuple[int, str] | None]:
-    """Return what each name of a part on *device* that a row or a declaration read names.
+def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where) -> None:
+    """Report `mount-late` at the `.mount()` call at *at* for each of *recs* already in use.
 
-    A name names a device and a part, or None when the device has no part
-    by that name. The keys are written as a row writes them: `M1.aux` for a
-    part, and `M1 in load()` for the bare name in a row of that verb.
+    A device's first use settles its assembly (decisions #219). The finding
+    points at the call and at that use. When the use is a `.pin()` or an
+    `.unused()` on the line of the call, the call follows it in a chain.
     """
-    rec = device._rec
-    names = rec.names or {key: (rec, key) for key in rec.parts}
-    tag = py_name(rec.tag)
-    out: dict[str, tuple[int, str] | None] = {}
-    for name in project._read.get(id(rec), ()):
-        found = names.get(name)
-        out[f"{tag}.{name}"] = None if found is None else (id(found[0]), found[1])
-    for verb in project._bare.get(id(rec), ()):
-        part = default_part(rec, verb)
-        found = None if part is None else names.get(part)
-        out[f"{tag} in {verb}()"] = None if found is None else (id(found[0]), found[1])
-    return out
-
-
-def _and_list(items: Sequence[str]) -> str:
-    """Return *items* joined as a list in a sentence: "A", "A and B", "A, B and C"."""
-    if len(items) <= 1:
-        return "".join(items)
-    return f"{', '.join(items[:-1])} and {items[-1]}"
+    for rec in recs:
+        use = project._used.get(id(rec))
+        if use is None:
+            continue
+        kind = type(project._mounted[id(rec)]).__name__
+        line = str(use.at.line) if use.at.file == at.file else str(use.at)
+        if use.how in ("pin", "unused") and (use.at.file, use.at.line) == (at.file, at.line):
+            hint = f"put .mount() first in the chain: {kind}(...).mount(...).{use.how}(...)"
+        else:
+            hint = (
+                f"mount {rec.tag} before its first use, such as on the line that declares it: "
+                f"{kind}(...).mount(...)"
+            )
+        project.report(
+            "mount-late",
+            site(at, f"{rec.tag} is already in use (line {line}); its assembly is settled"),
+            site(use.at, f"{rec.tag} is first used here"),
+            hint=hint,
+        )
 
 
 def _face_index(found: Pair) -> tuple[int, tuple[CallKey, int]]:

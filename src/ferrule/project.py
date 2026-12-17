@@ -541,6 +541,14 @@ class UnusedDecl:
     places: dict[str, tuple[Where, str]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Use:
+    """The first use of a device: where, and how (a row's verb, `pin` or `unused`)."""
+
+    at: Where
+    how: str
+
+
 @dataclass
 class _Comment:
     text: str
@@ -605,19 +613,20 @@ class RecordedProject:
         self._labels: list[tuple[type, DeviceRec, tuple[str, ...], tuple[str, ...]]] = []
         # Each device that a `.mount()` call names, by the id of its record, and the number
         # of calls so far. `_clashes` holds the `label-clash` findings of the latest naming of
-        # the blocks' parts, which `finish()` reports. `_read` holds, by the id of each
-        # device's record, the names of its parts that a row, a `.pin()` or a `.unused()`
-        # has read. `_bare` holds the verbs of the rows that named the device bare, such as
-        # `load(M1)`.
+        # the blocks' parts, which `finish()` reports. `_used` holds the first use of each
+        # device, by the id of its record (`use`).
         self._mounted: dict[int, Any] = {}
         self._mount_calls = 0
         self._clashes: list[Finding] = []
-        self._read: dict[int, set[str]] = {}
-        self._bare: dict[int, set[Verb]] = {}
+        self._used: dict[int, Use] = {}
 
-    def read(self, rec: DeviceRec, name: str) -> None:
-        """Record that a row or a declaration read the name *name* of a part of *rec*."""
-        self._read.setdefault(id(rec), set()).add(name)
+    def use(self, rec: DeviceRec, at: Where, how: str) -> None:
+        """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.unused()`.
+
+        The first use settles the device's assembly, so a later `.mount()`
+        that pairs a face of the device is `mount-late` (decisions #219).
+        """
+        self._used.setdefault(id(rec), Use(at, how))
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""
