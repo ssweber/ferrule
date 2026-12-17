@@ -69,6 +69,7 @@ DEVICES = {
     "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
+    "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
 }
 
 
@@ -253,6 +254,8 @@ SHAPES = {
         "        with wire(PX1): load(R1)\n"
         "        with wire(LS1, PX2): load(R2)\n"
     ),
+    # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
+    "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
         "    R1.pin(Return, N2)\n"

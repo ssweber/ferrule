@@ -216,12 +216,14 @@ class _Way:
 
     It comes through a switch contact or along a row, from the node `start`.
     `start` is None when it comes any other way, such as from a rail or
-    through a fuse. `name` is the name of the contact, or empty.
+    through a fuse. `name` is the name of the contact, or empty. `solid` is
+    True for a transistor output, such as a sensor's (decisions #224).
     """
 
     to: int
     start: int | None = None
     name: str = ""
+    solid: bool = False
 
 
 @dataclass(eq=False)
@@ -904,7 +906,7 @@ class _Resolver:
         that nothing else is wired to.
         """
         col = self.col
-        names: dict[frozenset[int], str] = {}
+        names: dict[frozenset[int], tuple[str, bool]] = {}
         loads: set[int] = set()
         others: set[int] = set()
         for rec in self.project.devices:
@@ -915,11 +917,11 @@ class _Resolver:
                     for nc, poles in ((False, part.poles), (True, part.nc)):
                         for a, b in poles:
                             pole = frozenset((col.pin(rec, a.name), col.pin(rec, b.name)))
-                            names[pole] = side_name(rec, name, nc)
+                            names[pole] = (side_name(rec, name, nc), part.solid_state)
         ways = [_Way(n.index) for n in self.nodes if n.source or n.kind == "supply"]
         for a, b in col.poles:
-            name = names.get(frozenset((a, b)))
-            ways.append(_Way(b, a, name) if name else _Way(b))
+            name, solid = names.get(frozenset((a, b)), ("", False))
+            ways.append(_Way(b, a, name, solid) if name else _Way(b))
         ends = Counter(n for c in col.connections for n in (c.a, c.b))
         for c in col.connections:
             if JOINING[c.kind] == "judged":
@@ -982,6 +984,7 @@ class _Resolver:
         wire = min(near, key=lambda n: near[n])
         paths: set[tuple[_Way, ...]] = set()
         more = False
+        solid: list[set[_Way]] = []
         for start, way in ends:
             assert start is not None and way is not None
             some = list(islice(back(start, (way,), frozenset((at, start))), _PATHS + 1))
@@ -989,6 +992,12 @@ class _Resolver:
                 return None
             more |= len(some) > _PATHS
             paths.update(some[:_PATHS])
+            solid.append({w for path in some for w in path if w.solid})
+        # Two transistor outputs, such as two sensors', may not meet. One may meet a contact,
+        # and one that every path shares is before the place where they meet (decisions #224).
+        shared = set.intersection(*solid) if solid else set()
+        if sum(bool(each - shared) for each in solid) > 1:
+            return None
         pins = [way.to for way in ways if joined.find(way.to) == wire]
         name = self._point_name(joined, [wire], pins)
         nodes = [self.nodes[n] for n in pins or [wire]]
@@ -1462,9 +1471,11 @@ class _Resolver:
         pins of the devices mounted on it.
 
         The pins are spare when `.unused()` names one of them, when a device
-        type declares one spare, or when one is on the unused side of a
-        changeover contact. Mounting and the `Joins` of a mounted device
-        carry this to the other pins, even when that device is also a host.
+        type declares one spare, when one is on the unused side of a
+        changeover contact, or when one is a connector pin with nothing
+        plugged into it (`Collected.empty`). Mounting and the `Joins` of a
+        mounted device carry this to the other pins, even when that device
+        is also a host.
         The `Joins` of a device that is mounted nowhere does not. So a mounted
         device changes no finding of a host whose `Joins` has no wire. The
         pins are spare too when a mounted device's pole leads from them past
@@ -1562,7 +1573,9 @@ class _Resolver:
         return sources, leads
 
     def _spare_pin(self, node: int) -> bool:
-        """Say whether the device type declares the pin *node* spare."""
+        """Say whether the pin *node* is spare by its type, or is a connector pin with nothing in it."""
+        if node in self.col.empty:
+            return True
         rec, pin = self.nodes[node].device, self.nodes[node].pin
         return rec is not None and pin is not None and rec.pins[pin].spare
 
@@ -2328,6 +2341,7 @@ def _spares(model: Model) -> list[NodeId]:
             if node in model.wired:
                 continue
             joined = node in model.connected
-            if joined or node in model.unused or pin.spare or node in other_sides:
+            spare = pin.spare or node in col.empty
+            if joined or node in model.unused or spare or node in other_sides:
                 spares.append(model.id(node))
     return spares

@@ -319,11 +319,19 @@ class Texts:
     texts. The strip stands over a level terminal and the screw under it.
     The strip stands left of an upright terminal and the screw right of
     it.
+
+    `leads` says how a pin on a connector prints, such as the BK lead of a
+    sensor with `connector=M12_4`. "colour" prints the lead's colour,
+    "BK". "pin" prints the connector's pin number, "4". "both" prints the
+    number and then the colour, "4 BK". The wire list prints the colour
+    with every setting. Sam kept "colour" as the default on 2026-12-17
+    (decisions #224).
     """
 
     upright_numbers: Literal["turned", "level"] = "turned"
     upright_pins: Literal["left", "right"] = "left"
     terminals: Literal["joined", "split"] = "joined"
+    leads: Literal["colour", "pin", "both"] = "colour"
 
 
 @dataclass(frozen=True)

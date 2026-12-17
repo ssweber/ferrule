@@ -26,6 +26,7 @@ from importlib.metadata import version
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
 from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, Terminals
+from ferrule.device import REQUIRED as REQUIRED
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
 from ferrule.device import OptionError as OptionError
@@ -44,6 +45,7 @@ from ferrule.lock import new_terminals as new_terminals
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Attach as Attach
 from ferrule.parts import Bus as Bus
+from ferrule.parts import Connector as Connector
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Decl as Decl
 from ferrule.parts import Earth, Return, Shield, Supply
@@ -97,6 +99,7 @@ __all__ = [
     # primitives for writing a device type
     "Device",
     "PartOption",
+    "REQUIRED",
     "Each",
     "Decl",
     "Pin",
@@ -109,6 +112,7 @@ __all__ = [
     "Port",
     "Reference",
     "Attach",
+    "Connector",
     "Joins",
     "Jumper",
     "Group",

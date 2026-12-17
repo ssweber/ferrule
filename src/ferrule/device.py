@@ -57,6 +57,7 @@ from ferrule.parts import (
     HOST_OPTION,
     Attach,
     Bus,
+    Connector,
     Decl,
     Faces,
     Group,
@@ -395,7 +396,10 @@ class Each:
 
 
 V = TypeVar("V")
-_REQUIRED: Any = object()
+# The default of an option that each declaration must give: `connector: Connector = REQUIRED`.
+# It is typed Any, so a type checker accepts it as the default of any option. A declaration
+# that leaves the option out gets `option-value` (decisions #224).
+REQUIRED: Any = object()
 
 
 class PartOption(Generic[V]):
@@ -418,7 +422,7 @@ class PartOption(Generic[V]):
     declaration picks one of them (decisions #223).
     """
 
-    def __init__(self, default: V = _REQUIRED) -> None:
+    def __init__(self, default: V = REQUIRED) -> None:
         self.default = default
         self.name = ""
 
@@ -696,6 +700,7 @@ class Device:
             if f.name not in _BASE_FIELDS and f.name not in cls.takes and f.name not in hosts
         }
         _check_literals(self, options, at)
+        _check_connectors(self, options, at)
         defs = self.define()
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -1594,6 +1599,8 @@ def _use_identity(cls: type) -> None:
 
 
 _LITERALS: weakref.WeakKeyDictionary[type, dict[str, tuple[Any, ...]]] = weakref.WeakKeyDictionary()
+# Each option of a type that is annotated `Connector`, and whether it allows None.
+_CONNECTOR_OPTIONS: weakref.WeakKeyDictionary[type, dict[str, bool]] = weakref.WeakKeyDictionary()
 
 
 def _option_literals(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
@@ -1627,7 +1634,8 @@ def _listed(values: Sequence[object]) -> str:
 
 
 # The types of a value that a class attribute narrows an option to.
-_PLAIN = (str, int, float, bool, type(None))
+# A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's (#224).
+_PLAIN = (str, int, float, bool, type(None), Connector)
 
 
 def _mixin_keywords(cls: type[Device]) -> set[str]:
@@ -1666,7 +1674,7 @@ def _restated_default(value: object) -> str:
         value = value.default
     elif isinstance(value, Field):
         value = value.default
-    if value is MISSING or value is _REQUIRED:
+    if value is MISSING or value is REQUIRED:
         return "..."
     return shown(value)
 
@@ -1748,8 +1756,8 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
         values = value if isinstance(value, tuple) else (value,)
         if not all(isinstance(v, _PLAIN) for v in values):
             raise TypeError(
-                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number "
-                "or None, or a tuple of them."
+                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number, "
+                "None or a connector, or a tuple of them."
             )
         if not values:
             raise TypeError(
@@ -1808,7 +1816,7 @@ def _pick_options(device: Device, at: Where) -> None:
                 token=f"{name_of}(",
             )
     for f in fields(cls):
-        if f.name not in _BASE_FIELDS and device.option(f.name) is _REQUIRED:
+        if f.name not in _BASE_FIELDS and device.option(f.name) is REQUIRED:
             allowed = _option_literals(cls).get(f.name)
             raise OptionError(
                 "option-value",
@@ -1856,6 +1864,52 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
                 f"give {name} one of {listed}",
                 token=f"{name}=",
             )
+
+
+def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
+    """Stop the run with `option-value` when an option annotated `Connector` has a wrong value.
+
+    An annotation of `Connector | None` lets None stand for no connector,
+    and `Connector` alone does not. A required one has the default
+    `REQUIRED`, which `_pick_options` reports when the declaration leaves
+    it out (decisions #224). So `define()` reads a connector, or None
+    where the annotation allows it, and checks nothing.
+    """
+    cls = type(device)
+    if cls not in _CONNECTOR_OPTIONS:
+        _CONNECTOR_OPTIONS[cls] = _connector_options(cls)
+    for name, takes_none in _CONNECTOR_OPTIONS[cls].items():
+        value = options.get(name)
+        if isinstance(value, Connector) or (value is None and takes_none):
+            continue
+        raise OptionError(
+            "option-value",
+            at,
+            f"{name}={shown(value)} is not a connector",
+            f"give {name}= a connector, such as M12_4",
+            token=f"{name}=",
+        )
+
+
+def _connector_options(cls: type[Device]) -> dict[str, bool]:
+    """Return each option of *cls* that is annotated `Connector`, and whether it allows None.
+
+    A type whose annotations do not evaluate, such as one that names a
+    class that its module never imports, is read from the text of each
+    annotation, so its connector options are still checked.
+    """
+    try:
+        hints: dict[str, Any] = typing.get_type_hints(cls)
+    except Exception:  # the annotation's text says enough
+        hints = {f.name: f.type for f in fields(cls)}
+    found: dict[str, bool] = {}
+    for name, hint in hints.items():
+        if isinstance(hint, str):
+            if re.search(r"\bConnector\b", hint):
+                found[name] = re.search(r"\bNone\b|\bOptional\b", hint) is not None
+        elif Connector in (hint, *typing.get_args(hint)):
+            found[name] = type(None) in typing.get_args(hint)
+    return found
 
 
 def _host_options(cls: type[Device]) -> tuple[str, ...]:
@@ -2190,7 +2244,7 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
                 f"another part, or remove {name}."
             )
         field = getattr(cls, "__dataclass_fields__", {}).get(name)
-        unset = field is not None and any(field.default is d for d in (MISSING, _REQUIRED))
+        unset = field is not None and any(field.default is d for d in (MISSING, REQUIRED))
         if field is not None and unset and field.default_factory is MISSING:
             raise TypeError(
                 f"{cls.__name__}.{name}: each declaration must write {name}=, so a class value "
@@ -3465,17 +3519,22 @@ def _block(found: Pair, host: DeviceRec) -> DeviceRec:
     return found.socket if found.plug is host else found.plug
 
 
-def _blocks(rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()) -> list[Pair]:
+def _blocks(
+    rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()
+) -> list[tuple[Pair, DeviceRec]]:
     """Return the pairs of the blocks on *rec* and on its blocks, depth first, in face order.
 
-    A block is a device whose type sets `parts_on_host`, or a device that
-    takes the tag of the device that it is mounted with.
+    Each pair comes with its block. A block is a device whose type sets
+    `parts_on_host`, or a device that takes the tag of the device that it
+    is mounted with. A block of a block may be its plug, such as a
+    suppressor module, or its socket, such as the cordset at the end of an
+    extension (decisions #224).
     """
-    out: list[Pair] = []
+    out: list[tuple[Pair, DeviceRec]] = []
     for found in stacks.get(id(rec), []):
         block = _block(found, rec)
-        if id(block) not in seen and not any(block is _block(other, rec) for other in out):
-            out += [found, *_blocks(block, stacks, seen | {id(rec)})]
+        if id(block) not in seen and not any(block is other for _, other in out):
+            out += [(found, block), *_blocks(block, stacks, seen | {id(rec)})]
     return out
 
 
@@ -3511,8 +3570,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
         (key, part, rec) for key, part in rec.parts.items()
     ]
     named: list[DeviceRec] = []
-    for mounted in blocks:
-        brec = _block(mounted, rec)
+    for mounted, brec in blocks:
         named.append(brec)
         shown = {name: pin for name, pin in brec.pins.items() if name not in brec.seats}
         clashes = {pin.text: printed[pin.text] for pin in shown.values() if pin.text in printed}

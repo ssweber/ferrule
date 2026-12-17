@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ferrule.checks.capacity import capacity
+from ferrule.checks.connectors import connectors
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
@@ -82,6 +83,7 @@ CHECKS: tuple[Check, ...] = (
     data_file,
     sheet_clash,
     mount_location,
+    connectors,
     device_rules,
     contact_twice,
     branch_twice,

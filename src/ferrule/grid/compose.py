@@ -83,6 +83,7 @@ from ferrule.built import (
     BOX,
     BuiltBankRef,
     BuiltBranches,
+    BuiltDevice,
     BuiltEnd,
     BuiltItem,
     BuiltLines,
@@ -1486,13 +1487,13 @@ class _Composer:
                     break
                 if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
                     continue
-                ports = self._ports(device.tag, entry.pins, device.points, drawn)
+                ports = self._ports(device, entry.pins, drawn)
                 if ports:
                     to = Port(None, self.rails.get(entry.target.name), (RailId(entry.target.name),))
                     found.append(stub(earthed, "earth", ports, to))
             if returned is None:
                 continue
-            returns = self._ports(device.tag, device.returns, device.points, drawn)
+            returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None)
@@ -1501,15 +1502,18 @@ class _Composer:
         return tuple(found)
 
     def _ports(
-        self,
-        tag: str,
-        names: tuple[str, ...],
-        points: dict[str, NodeId | None],
-        drawn: set[NodeId],
+        self, device: BuiltDevice, names: tuple[str, ...], drawn: set[NodeId]
     ) -> tuple[Port, ...]:
-        """Return a port for each pin of *names* on device *tag* that no cell draws."""
+        """Return a port for each pin of *names* on *device* that no cell draws.
+
+        A pin that sits in a socket under the device's tag has the id of
+        the socket's pin, as a wire to it has, such as a sensor's BU on the
+        lead of its cordset (decisions #224).
+        """
         return tuple(
-            Port(pin, points.get(name)) for name in names if (pin := PinId(tag, name)) not in drawn
+            Port(pin, device.points.get(name))
+            for name in names
+            if (pin := PinId(device.tag, device.seated.get(name, name))) not in drawn
         )
 
     # ── Lookups ────────────────────────────────────────────────────────

@@ -245,6 +245,8 @@ def built_project(model: Model) -> BuiltProject:
             sheet=drawing.block_sheet(rec),
             leads=dict(rec.leads),
             pinned=drawing.pins(rec),
+            numbers=_numbers(rec),
+            seated=_seated(rec),
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -449,6 +451,33 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         pins = _shown(owner, part.pin_names, rec.tag)
         out.append(BuiltPart(name, part.role, pins, _listed(part.symbol), part.address))
     return out
+
+
+def _numbers(rec: DeviceRec) -> dict[str, str]:
+    """Return the connector pin number of each pin of *rec*'s connector, under the name it prints.
+
+    A sensor's pin prints as the lead that it sits on at the end of its
+    chain, such as BK on a cordset or 4 on an extension, so the map uses
+    that name. Only the sensor's own connector counts, so a cordset that
+    gives a sensor's colour to another pin can't change its number
+    (decisions #224).
+    """
+    found: dict[str, str] = {}
+    for face in rec.attach.values():
+        if face.kind == "connector" and face.plug and face.numbers is not None:
+            for pin, number in zip(face.pins, face.numbers, strict=True):
+                found[rec.pin_id(pin).pin] = number
+    return found
+
+
+def _seated(rec: DeviceRec) -> dict[str, str]:
+    """Return the name that the page prints for each pin of *rec* that sits in a socket of its tag.
+
+    A sensor's BU on a cordset prints as the cordset's lead, and a relay's
+    A1 in a socket prints as the socket's screw. A pin in no such socket
+    is left out.
+    """
+    return {name: found.pin for name in rec.pins if (found := rec.pin_id(name)).pin != name}
 
 
 def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:

@@ -368,6 +368,12 @@ class Contact(Through):
     The plain name in a row means the NO side, and `~` means the NC side. Give
     each side as one (in, out) pair or as several pairs. A changeover contact
     lists the common pin on both sides: `Contact(no=("C", "NO"), nc=("C", "NC"))`.
+
+    `solid_state=True` marks a transistor output that switches like a
+    contact, such as a sensor's. Rows from two such outputs that meet at a
+    terminal are the error `rows-joined`, as rows from two PLC outputs
+    are. Rows from one such output and from switch contacts that meet stay
+    the warning `paths-meet` (decisions #224).
     """
 
     contact = True
@@ -383,7 +389,9 @@ class Contact(Through):
         confirmed: bool = True,
         guards: str | None = None,
         rating: Amps | HP | None = None,
+        solid_state: bool = False,
     ) -> None:
+        self.solid_state = solid_state
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
         for side in (_side(no), _side(nc)):
@@ -630,12 +638,31 @@ class Attach:
     decides what fits, so `Attach("1L1", "3L2", "5L3", kind="iec-3p-load",
     plug=True)` on an overload fits a contactor's `Attach("2T1", "4T2",
     "6T3", kind="iec-3p-load")` and nothing else.
+
+    `numbers=` gives the number of the connector pin under each entry, such
+    as `Attach("BN", "BU", "BK", kind="connector", plug=True, numbers=("1",
+    "3", "4"))` on a sensor with an M8 3-pin connector. When both faces of
+    a pair have numbers, mounting joins the pins that have the same number,
+    and the two faces may list different numbers (decisions #224). Each
+    entry of such a face names one pin. A `Sensor` with `connector=`, a
+    `Cordset` and an `Extension` build these faces from their connector.
     """
 
-    def __init__(self, *pins: str, kind: str, plug: bool = False) -> None:
+    def __init__(
+        self,
+        *pins: str,
+        kind: str,
+        plug: bool = False,
+        numbers: Sequence[str] | None = None,
+    ) -> None:
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
         self.kind = kind
         self.plug = plug
+        self.numbers: tuple[str, ...] | None = None
+        if numbers is not None:
+            self.numbers = tuple(str(n) for n in numbers)
+            if len(self.numbers) != len(self.pins) or len(set(self.numbers)) != len(self.numbers):
+                raise TypeError(f"{self!r}: give one number for each pin, and each number once.")
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -643,13 +670,87 @@ class Attach:
 
     def resolved(self, pins: Sequence[str]) -> Attach:
         """Return a copy of this attachment point that lists *pins*, the pins its entries name."""
-        out = Attach(*pins, kind=self.kind, plug=self.plug)
+        if self.numbers is not None and len(pins) != len(self.numbers):
+            raise TypeError(
+                f"{self!r}: an entry of a face with numbers= names {len(pins)} pins for "
+                f"{len(self.numbers)} numbers. Name one pin in each entry."
+            )
+        out = Attach(*pins, kind=self.kind, plug=self.plug, numbers=self.numbers)
         out.attr = self.attr
         return out
 
+    def by_number(self, other: Attach) -> list[tuple[str, str]]:
+        """Return each pin of this face with the pin of *other* that has its number, in this face's order.
+
+        A number that only one face lists pairs no pin.
+        """
+        assert self.numbers is not None and other.numbers is not None
+        theirs = dict(zip(other.numbers, other.pins, strict=True))
+        return [
+            (pin, theirs[n]) for pin, n in zip(self.pins, self.numbers, strict=True) if n in theirs
+        ]
+
     def __repr__(self) -> str:
         plug = ", plug=True" if self.plug else ""
-        return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug})"
+        numbers = f", numbers={self.numbers!r}" if self.numbers is not None else ""
+        return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug}{numbers})"
+
+
+class Connector:
+    """A kind of connector, with the colour of the lead on each of its pins.
+
+    `M8_3 = Connector("M8_3", {1: "BN", 3: "BU", 4: "BK"})` is an M8
+    3-pin connector, whose pins are numbered 1, 3 and 4. Give each pin's
+    number and the colour of its lead, from the maker's sheet, with the
+    page cited in a comment. A pin's number never gives its colour, so
+    list each pin. `ferrule.hardware.generic` has M12_4, M8_3 and M8_4.
+
+    A `Sensor` names its connector with `connector=`, and so do a
+    `Cordset` and an `Extension` (decisions #224). Two connectors are the
+    same when their names and their pins are the same.
+    """
+
+    def __init__(self, name: str, pins: Mapping[int | str, str]) -> None:
+        if not isinstance(name, str) or not name.strip():
+            raise TypeError(f"Connector({name!r}, ...): give the connector a name, such as M8_3.")
+        if not isinstance(pins, Mapping) or not pins:
+            raise TypeError(
+                f'Connector("{name}", ...): give each pin and its colour, such as '
+                '{1: "BN", 3: "BU", 4: "BK"}.'
+            )
+        found: dict[str, str] = {}
+        for number, colour in pins.items():
+            if isinstance(number, bool) or not isinstance(number, int | str) or not str(number):
+                raise TypeError(
+                    f'Connector("{name}", ...): {number!r} is not a pin number. Write a '
+                    "number or text, such as 1."
+                )
+            if not isinstance(colour, str) or not colour.strip():
+                raise TypeError(
+                    f'Connector("{name}", ...): pin {number} has the colour {colour!r}. '
+                    'Write its colour as text, such as "BN".'
+                )
+            if str(number) in found:
+                raise TypeError(f'Connector("{name}", ...): pin {number} is written twice.')
+            found[str(number)] = colour
+        if len(set(found.values())) != len(found):
+            raise TypeError(
+                f'Connector("{name}", ...): two pins have one colour. Give each pin its own '
+                "colour, because the colour names the pin."
+            )
+        self.name = name
+        self.pins: dict[str, str] = found
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Connector):
+            return NotImplemented
+        return (self.name, self.pins) == (other.name, other.pins)
+
+    def __hash__(self) -> int:
+        return hash((self.name, tuple(self.pins.items())))
+
+    def __repr__(self) -> str:
+        return self.name
 
 
 class Jumper:

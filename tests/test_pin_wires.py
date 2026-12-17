@@ -324,6 +324,8 @@ DEFINED = {
     "Motor": [('speed_switch="NO"', "T1")],
     "Sensor": [("", "BK"), ('contacts="NO NC"', "BK")],
     "Sensor2W": [('contacts="NC"', "BN")],
+    "Cordset": [("connector=M12_4", "BK")],
+    "Extension": [("connector=M8_3", "4")],
 }
 
 

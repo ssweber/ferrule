@@ -15,7 +15,7 @@ from test_build import build_all, build_text
 from test_ret import R1, panel
 
 import ferrule
-from ferrule.device import _REQUIRED, PartOption
+from ferrule.device import REQUIRED, PartOption
 from ferrule.hardware.generic import Breaker
 from ferrule.parts import Contact, Load, Return, Supply, Through, lone_returns
 
@@ -138,14 +138,18 @@ def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
     [
         (
             'Sensor("PX1")',
-            {"switching": "PNP", "contacts": "NO"},
+            {"switching": "PNP", "contacts": "NO", "connector": None},
             {"switching": "PNP", "contacts": "NO"},
         ),
-        ('PnpNo("PX1")', {"switching": "PNP", "contacts": "NO"}, {}),
-        ('PnpNo("PX1", contacts="NO")', {"switching": "PNP", "contacts": "NO"}, {}),
+        ('PnpNo("PX1")', {"switching": "PNP", "contacts": "NO", "connector": None}, {}),
+        (
+            'PnpNo("PX1", contacts="NO")',
+            {"switching": "PNP", "contacts": "NO", "connector": None},
+            {},
+        ),
         (
             'Selectable("PX1", contacts="NC")',
-            {"switching": "PNP", "contacts": "NC"},
+            {"switching": "PNP", "contacts": "NC", "connector": None},
             {"switching": "PNP", "contacts": "NC"},
         ),
     ],
@@ -212,7 +216,7 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
             "colour is not an option of Bad. Its options are switching, contacts",
         ),
         ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
-        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number or None"),
+        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number, None or a connector"),
     ],
 )
 def test_a_class_keyword_that_the_type_does_not_allow_is_a_type_error(
@@ -345,11 +349,11 @@ def test_a_required_part_option_reports_a_default_once_a_part_class_fixes_it() -
     option = vars(Breaker)["poles"]
     assert isinstance(option, PartOption)
     # The generated __init__ of Breaker reads the marker as the default, so it demands nothing.
-    assert option.__get__(None, Breaker) is _REQUIRED
+    assert option.__get__(None, Breaker) is REQUIRED
     # The part class that fixes one value has that value as its default. A choice has none.
     assert option.__get__(None, one) == 1
     assert one.poles == 1  # ty: ignore[missing-attribute]
-    assert option.__get__(None, two) is _REQUIRED
+    assert option.__get__(None, two) is REQUIRED
 
 
 def test_a_part_class_that_fixes_a_required_part_option_declares_with_no_keyword(
