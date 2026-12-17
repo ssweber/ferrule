@@ -341,9 +341,9 @@ def test_rows_on_two_ends_of_a_chain_join_no_circuits(tmp_path: Path) -> None:
 
 # K joins A2 and B2 inside, and an accessory is mounted on each. A .pin() puts A2 on N1.
 MOUNTED_PIN = typed(
-    'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
-    'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1)',
+    'LEDA = Led("LEDA")\nLEDB = LedB("LEDB")\nK = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1)',
     NO_RET,
+    'LEDA.unused("1")\nLEDB.unused("1")\n',
 )
 
 
@@ -358,10 +358,10 @@ def test_a_pin_places_the_accessories_that_a_joins_reaches(tmp_path: Path) -> No
 # K's Joins ties A2 to B2, and the accessory on B2 joins its pin 2 to 2i. Mounting ties the two
 # Joins into one group. K's .pin()s put A2 and B2 on N1, and a .pin() puts 2i on N2.
 ACROSS = typed(
-    'LEDA = Led("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+    'LEDA = Led("LEDA")\nLEDB = LedJ("LEDB")\n'
     'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1).pin("B2", N1)',
     NO_RET,
-    'LEDB.pin("2i", N2)\n',
+    'LEDA.unused("1")\nLEDB.unused("1")\nLEDB.pin("2i", N2)\n',
 )
 
 
@@ -376,39 +376,37 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     assert point_of(built, "LEDB:2i") == "N2"
 
 
-LEDS = 'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+LEDS = 'LEDA = LedJA("LEDA")\nLEDB = LedJ("LEDB")\n'
+LEDS_UNUSED = 'LEDA.unused("1")\nLEDB.unused("1")\n'
 # Two accessories on K, each with a Joins. .pin()s put their spare pins on two rails.
 TWO_ACCESSORIES = typed(
     LEDS + 'K = TwoHosts("K").mount(LEDA, LEDB)',
     NO_RET,
-    'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
+    LEDS_UNUSED + 'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
 )
 # The same, with LEDB declared and fitted before LEDA.
 TWO_ACCESSORIES_REVERSED = typed(
-    'LEDB = LedJ("LEDB").unused("1")\nLEDA = LedJA("LEDA").unused("1")\n'
-    'K = TwoHosts("K").mount(LEDB, LEDA)',
+    'LEDB = LedJ("LEDB")\nLEDA = LedJA("LEDA")\nK = TwoHosts("K").mount(LEDB, LEDA)',
     NO_RET,
-    'LEDB.pin("2i", N2)\nLEDA.pin("2i", N1)\n',
+    'LEDB.unused("1")\nLEDA.unused("1")\nLEDB.pin("2i", N2)\nLEDA.pin("2i", N1)\n',
 )
 # Only K's jumper ties the two accessories together. K has no Joins.
 JUMPER_HOST = typed(
     LEDS + 'K = JumperHost("K").mount(LEDA, LEDB)',
     NO_RET,
-    'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
+    LEDS_UNUSED + 'LEDA.pin("2i", N1)\nLEDB.pin("2i", N2)\n',
 )
 # T is fitted to M, and M to K. A .pin() puts K:A2 on N1, and another puts T:2x on N2.
 STACKED = typed(
-    'T = Tip("T").unused("1")\nM = Mid("M").mount(T).unused("1")\n'
-    'K = TwoHosts("K").mount(M).pin("A2", N1)',
+    'T = Tip("T")\nM = Mid("M").mount(T)\nK = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
-    'T.pin("2x", N2)\n',
+    'T.unused("1")\nM.unused("1")\nT.pin("2x", N2)\n',
 )
 # The same stack, with a middle device that has no Joins.
 STACKED_BARE = typed(
-    'T = Tip("T").unused("1")\nM = Bare("M").mount(T).unused("1")\n'
-    'K = TwoHosts("K").mount(M).pin("A2", N1)',
+    'T = Tip("T")\nM = Bare("M").mount(T)\nK = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
-    'T.pin("2x", N2)\n',
+    'T.unused("1")\nM.unused("1")\nT.pin("2x", N2)\n',
 )
 # Each drawing whose group spans devices, and the pins that its one finding names.
 ACROSS_SHAPES = {
@@ -556,20 +554,20 @@ def test_two_rets_on_two_joined_screws_of_two_relays_name_one_point(tmp_path: Pa
 
 # ── an accessory that reaches nothing past its host ─────────────────────
 
-LEDA = 'LEDA = Led("LEDA").unused("1")\n'
-LEDB = 'LEDB = LedB("LEDB").unused("1")\n'
+LEDA = 'LEDA = Led("LEDA")\n'
+LEDB = 'LEDB = LedB("LEDB")\n'
 ONE_HOST = "with power(P): load(K)"
 # Each LED's pin 1 is unused, so the LED leads nowhere past the host's pin that it is mounted
 # on. No row, .pin() or ret= reaches that pin. Each shape gives the drawing with the LEDs, the
 # drawing without them, and the findings of both.
 REACH_NOTHING = {
     "one host, one LED": (
-        typed(LEDA + 'K = Host("K").mount(LEDA)', ONE_HOST),
+        typed(LEDA + 'K = Host("K").mount(LEDA)', ONE_HOST, 'LEDA.unused("1")\n'),
         typed('K = Host("K")', ONE_HOST),
         [("unconnected-pin", "K:A2 (Return) is unconnected")],
     ),
     "two hosts, one LED": (
-        typed(LEDA + 'K = TwoHosts("K").mount(LEDA)', NO_RET),
+        typed(LEDA + 'K = TwoHosts("K").mount(LEDA)', NO_RET, 'LEDA.unused("1")\n'),
         typed('K = TwoHosts("K")', NO_RET),
         [
             ("unconnected-pin", "K:A2 (Return) is unconnected"),
@@ -577,7 +575,11 @@ REACH_NOTHING = {
         ],
     ),
     "two hosts, two LEDs": (
-        typed(LEDA + LEDB + 'K = TwoHosts("K").mount(LEDA, LEDB)', NO_RET),
+        typed(
+            LEDA + LEDB + 'K = TwoHosts("K").mount(LEDA, LEDB)',
+            NO_RET,
+            'LEDA.unused("1")\nLEDB.unused("1")\n',
+        ),
         typed('K = TwoHosts("K")', NO_RET),
         [
             ("unconnected-pin", "K:A2 (Return) is unconnected"),
@@ -604,7 +606,9 @@ def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
 
 
 # The LED's pin 1 is on N1, and its pin 2 is mounted on K's A2.
-LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K").mount(LEDA)', ONE_HOST)
+LED_TO_RAIL = typed(
+    'LEDA = Led("LEDA")\nK = Host("K").mount(LEDA)', ONE_HOST, 'LEDA.pin("1", N1)\n'
+)
 
 
 def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
@@ -642,7 +646,7 @@ def test_following_the_hint_past_a_tap_leaves_only_the_hosts_joined_pin(
     _, built = build_text(tmp_path, TAPS[name], "panel.py")
     assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
     assert built.findings[0].hint.endswith('or T.unused("T") if it stays unwired')
-    followed = TAPS[name].replace('Tap("T")', 'Tap("T").unused("T")')
+    followed = TAPS[name] + 'T.unused("T")\n'
     _, after = build_text(tmp_path, followed, "followed.py")
     assert messages(after) == [("unconnected-pin", "K:M is unconnected")]
 

@@ -965,7 +965,9 @@ class Device:
         mounts. The call works both ways, so `OL1.mount(C1)` is the same as
         `C1.mount(OL1)`. Several calls add up. `ferrule.mount` says how the
         faces pair, and the build reports a device that fits no face or
-        fits more than one.
+        fits more than one. The first row, `.pin()` or `.unused()` that uses
+        a device settles its assembly, so a later call that names it is
+        `mount-late` (decisions #219).
         """
         project = current()
         at = where()

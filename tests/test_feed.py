@@ -456,8 +456,9 @@ def test_a_lock_keeps_the_numbers_of_both_sides(tmp_path: Path) -> None:
 # The feed lands on a contactor that has an overload mounted on it.
 MOUNTED = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+        'OL1 = Overload("OL1")\n'
         'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+        'OL1.unused("95", "96", "97", "98")\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
         "with power(L1, L2, L3): feed(C1.poles)\n"
         "with power(C1.poles):\n    with wire(OL1): load(MTR1)",
@@ -567,8 +568,9 @@ def codes_of(built: BuiltProject) -> list[str]:
 # The feed brings two lines to a contactor that three poles of an overload are mounted on.
 SINGLE_PHASE = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+        'OL1 = Overload("OL1")\n'
         'C1 = Contactor("C1", single_phase=True).mount(OL1).unused("A1", "A2")\n'
+        'OL1.unused("95", "96", "97", "98")\n'
         'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")',
         "with power(L1, L2): feed(C1.poles)\nwith power(C1.poles):\n    with wire(OL1): load(T1)",
     )
@@ -712,8 +714,9 @@ AB = ("with power(D1.a): load(R1)", "with power(D1.b): load(R2)")
 # A row that feeds OL1, which is mounted on C1, when another row passes through C1.
 MOUNT_TWO = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+        'OL1 = Overload("OL1")\n'
         'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+        'OL1.unused("95", "96", "97", "98")\n'
         'CB1 = Breaker("CB1", poles=3)\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
         "with power(L1, L2, L3):\n"
@@ -1147,8 +1150,9 @@ def starter(sheet: str, option: str = "", lines: str = "L1, L2, L3") -> str:
     """Return a file where a feed lands on C1, which has OL1 mounted on it, and then *sheet*."""
     return three_lines(
         panel(
-            'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-            f'C1 = Contactor("C1"{option}).mount(OL1).unused("A1", "A2")\n{MTR}\n{XFMR}',
+            'OL1 = Overload("OL1")\n'
+            f'C1 = Contactor("C1"{option}).mount(OL1).unused("A1", "A2")\n'
+            f'OL1.unused("95", "96", "97", "98")\n{MTR}\n{XFMR}',
             f"with power({lines}): feed(C1.poles)\n{sheet}",
         )
     )
@@ -1448,8 +1452,9 @@ class Fan(Device):
 
 MOTORS = f"{MTR}\n{MTR.replace('MTR1', 'MTR2')}"
 TWO_MOTORS = (
-    'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-    f'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n{MOTORS}'
+    'OL1 = Overload("OL1")\n'
+    'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+    f'OL1.unused("95", "96", "97", "98")\n{MOTORS}'
 )
 
 
@@ -1503,8 +1508,9 @@ def pinned(device: str, pins: tuple[str, ...], more: str = "") -> str:
     )
     text = three_lines(
         panel(
-            'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-            'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n' + f"{switches}\n{coils}",
+            'OL1 = Overload("OL1")\n'
+            'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+            'OL1.unused("95", "96", "97", "98")\n' + f"{switches}\n{coils}",
             "\n".join([*rows, "with power(L1, L2, L3): feed(C1.poles)"]),
         )
     )

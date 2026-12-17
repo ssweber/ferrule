@@ -13,7 +13,8 @@ from test_ret import panel
 import ferrule
 from ferrule.built import BuiltProject
 
-OL = 'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+# The overload's unused pins, declared after the contactors mount it.
+OL = 'OL1.unused("95", "96", "97", "98")\n'
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)\n'
 LS = "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in (1, 2, 3))
 AUX = ', aux="NC"'
@@ -33,16 +34,17 @@ def drawing(
     """Return a file with the contactors C1 and C2, the overload OL1, the motor MTR1, and *rows*.
 
     *options* go on both contactors. *c1* and *c2* follow the declarations
-    of C1 and C2, such as `.mount(OL1)`. *more* declares other devices.
+    of C1 and C2, such as `.mount(OL1)`. *more* declares other devices. *ol*
+    declares the overload's unused pins after the rows.
     """
     devices = (
-        ol
+        'OL1 = Overload("OL1")\n'
         + more
         + f'C1 = Contactor("C1"{options}){c1}\nC2 = Contactor("C2"{options}){c2}\n'
         + MTR
         + LS
     )
-    unused = "".join(f"LS{n}.unused()\n" for n in (1, 2, 3) if f"LS{n}" not in rows)
+    unused = ol + "".join(f"LS{n}.unused()\n" for n in (1, 2, 3) if f"LS{n}" not in rows)
     return three_lines(panel(devices, rows, unused))
 
 

@@ -115,14 +115,16 @@ def pair(
 
 NO_NC = {"row1": "LS1", "row2": "LS2", "unused1": '"poles", "aux"', "unused2": '"poles", "aux"'}
 C3 = 'with MAIN:\n    C3 = SideContactor("C3").mount(MI1).unused()\n'
-AUX1 = '    AUX1 = SideAux("AUX1").unused()\n'
+AUX1 = '    AUX1 = SideAux("AUX1")\n'
+# AUX1's pins, declared at the end of the file, after the contactors mount it.
+AUX1_UNUSED = "AUX1.unused()\n"
 
 CLEAN = pair()
 NONE = pair(**NO_NC)
 ONE_MISSING = pair(row2="LS2", unused1='"poles", "aux"')
 ONE_HOST = pair(fitted2="")
 THREE_HOSTS = pair() + C3
-TAKEN = pair(fitted2="MI1, AUX1", extra=AUX1)
+TAKEN = pair(fitted2="MI1, AUX1", extra=AUX1) + AUX1_UNUSED
 TAKEN_FIRST = TAKEN.replace(".mount(MI1, AUX1)", ".mount(AUX1, MI1)")
 TWO_PLACES = pair().replace(
     HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
@@ -298,7 +300,7 @@ def test_two_hosts_that_take_the_same_plug(tmp_path: Path) -> None:
 
 # A device whose mounting has a mistake has no hosts, so its rule finds nothing to check.
 IN_ERROR = {
-    "misfit": (pair(**NO_NC, fitted2="AUX1, MI1", extra=AUX1), "mount-misfit"),
+    "misfit": (pair(**NO_NC, fitted2="AUX1, MI1", extra=AUX1) + AUX1_UNUSED, "mount-misfit"),
     "one plug taken twice": (pair(**NO_NC, interlock="OddInterlock"), "mount-twice"),
     "three hosts": (pair(**NO_NC) + C3, "mount-twice"),
     "one host": (pair(**NO_NC, fitted2=""), "mount-free-plug"),
@@ -394,10 +396,11 @@ PERMUTED = {
     ),
     "block with two plugs in two hosts": ('    NC1 = TwinNC("NC1")\n', TWO, ROWS),
     "block with one plug in two hosts": ('    NC1 = FrontNC("NC1")\n', TWO, ROWS),
-    "pin on the line of the first host": (
+    # The .pin() comes after both hosts mount NC1, so it is no mount-late in either order.
+    "a pin of the block through the first host": (
         '    NC1 = FrontNC("NC1")\n',
-        {"C1": host("C1", "NC1", more='.pin("41", DC_24V)'), "C2": host("C2", "NC1")},
-        ROWS,
+        TWO,
+        ROWS + 'C1.pin("41", DC_24V)\n',
     ),
     "rows that use the block on each host": ('    NC1 = FrontNC("NC1")\n', TWO, CROSS),
     # B2 and B3 each have a plug and a seat, so seat= says that B3 goes on B2.

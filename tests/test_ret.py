@@ -562,9 +562,10 @@ BY_JUMPER = typed(
 )
 BY_JUMPER_SAME = BY_JUMPER.replace("power(N2)", "power(N1)")
 BY_STACK = typed(
-    f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID").unused("1")\nTOP = Top("TOP")\n'
+    f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID")\nTOP = Top("TOP")\n'
     'C1 = Host("C1").mount(MID, TOP)',
     "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
+    'MID.unused("1")\n',
 )
 BY_JOINS = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nK = Joined("K")',
@@ -576,10 +577,9 @@ BY_JOINS_DIRECT = typed(
 )
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
-    f'{TS1}\nMID = Mid("MID").unused("1")\nTOP = Top("TOP").unused("3")\n'
-    'C1 = Host("C1").mount(MID, TOP)',
+    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP")\nC1 = Host("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
-    'TOP.pin("2", RET)\n',
+    'MID.unused("1")\nTOP.unused("3")\nTOP.pin("2", RET)\n',
 )
 AS_JUMPER = typed(
     f'{TS1}\nK = Jmp("K").unused("4")',
@@ -780,9 +780,9 @@ def test_ret_leaves_a_junction_that_a_row_runs_through(tmp_path: Path) -> None:
 # An accessory is mounted on each of two joined Return pins.
 def two_accessories(sheet: str, devices: str = "") -> str:
     return typed(
-        'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
-        f'K = TwoHosts("K").mount(LEDA, LEDB){devices}',
+        f'LEDA = Led("LEDA")\nLEDB = LedB("LEDB")\nK = TwoHosts("K").mount(LEDA, LEDB){devices}',
         sheet,
+        'LEDA.unused("1")\nLEDB.unused("1")\n',
     )
 
 
@@ -963,8 +963,9 @@ NAME_WITH_NO_WIRE = panel(
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
-    'LED = Led("LED").unused("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)",
+    'LED.unused("1").pin("2", N1)\n',
 )
 
 

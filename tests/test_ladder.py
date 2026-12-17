@@ -108,8 +108,9 @@ Project("Power")
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3, amps=15)
-    OL1 = Overload("OL1", amps=(2.5, 4)).unused("95", "96", "97", "98")
+    OL1 = Overload("OL1", amps=(2.5, 4))
     C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
+    OL1.unused("95", "96", "97", "98")
     MTR1 = Motor("MTR1")
 
 with Sheet("Power"):
