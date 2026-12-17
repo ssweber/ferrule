@@ -40,14 +40,16 @@ def polarity(model: Model) -> list[Finding]:
       as `PWS1.pos()` and `PWS1.neg()`. The check reports a part when the -
       output feeds its + pin, and the + output of the same supply feeds its
       Return pin.
-    - Rails that state a DC voltage. Between two of them, the one with the
-      higher voltage is +. The neutral of a DC `Rail.supply()` is at 0 V.
-      So with `P, N = Rail.supply("P", neutral="N", volts="24vdc")`, a part
-      with its + pin on N and its Return pin on P is reported (Sam,
-      2026-12-17).
+    - The rails of one `Rail.supply()` that states a DC voltage. Its
+      neutral is at 0 V and its lines at the stated voltage, so the lines
+      are + (Sam, 2026-12-17). So with `P, N = Rail.supply("P",
+      neutral="N", volts="24vdc")`, a part with its + pin on N and its
+      Return pin on P is reported.
 
     An AC voltage, a rail that states no voltage, and two rails at one
-    voltage give no side, and a part across them is not checked. Nor is a
+    voltage give no side, and a part across them is not checked. Nor do
+    the rails of two supplies: each supply's voltage is measured from its
+    own 0 V, and no one bonds the two on purpose (#220). Nor is a
     part with more than one + pin or Return pin. The check never reads a
     side from a `power()` and its `ret=`, because a sinking output puts the
     load on the + side.
@@ -114,7 +116,7 @@ def _reversed(
     on_plus: Iterable[Feed],
     on_minus: Iterable[Feed],
     pairs: dict[tuple[int, int], Pair],
-    levels: dict[str, float],
+    levels: dict[str, tuple[float, tuple[str, ...]]],
 ) -> list[tuple[object, _Wrong]]:
     """Return each way that the feeds of a part's + point and - point wire it the wrong way round.
 
@@ -131,10 +133,19 @@ def _reversed(
             supply = pairs[key].rec.tag
             minus_out, plus_out = f"the - output of {supply}", f"the + output of {supply}"
             found.append((key, _Wrong(minus_out, "its + output", plus_out, "its - output")))
-    # Each rail that can feed the + point is below each rail that can feed the - point.
+    # Each rail that can feed the + point is below each rail that can feed the - point, and
+    # all of them are rails of one supply, so that one 0 V measures each level.
     below = {f.name: levels[f.name] for f in on_plus if f.pair is None and f.name in levels}
     above = {f.name: levels[f.name] for f in on_minus if f.pair is None and f.name in levels}
-    if below and above and max(below.values()) < min(above.values()):
+    supplies = {supply for _, supply in [*below.values(), *above.values()]}
+    low_level = max((level for level, _ in below.values()), default=None)
+    high_level = min((level for level, _ in above.values()), default=None)
+    if (
+        len(supplies) == 1
+        and low_level is not None
+        and high_level is not None
+        and (low_level < high_level)
+    ):
         low_rails, high_rails = joined(sorted(below)), joined(sorted(above))
         key = (tuple(sorted(below)), tuple(sorted(above)))
         found.append((key, _Wrong(low_rails, high_rails, high_rails, low_rails)))
@@ -151,20 +162,21 @@ def _dc(voltage: Voltage) -> bool:
     return voltage.dc and not voltage.ac
 
 
-def _rail_levels(rails: Iterable[Rail]) -> dict[str, float]:
-    """Return the DC voltage of each rail that states one, by the rail's name.
+def _rail_levels(rails: Iterable[Rail]) -> dict[str, tuple[float, tuple[str, ...]]]:
+    """Return the DC voltage of each rail that states one, and the names of its supply's rails.
 
     A line of a `Rail.supply()` that states one DC voltage is at that
-    voltage. The neutral of such a supply is at 0 V.
+    voltage. The neutral of such a supply is at 0 V. Only `Rail.supply()`
+    states a voltage, so each rail here has a supply.
     """
     rails = list(rails)
-    levels: dict[str, float] = {}
+    levels: dict[str, tuple[float, tuple[str, ...]]] = {}
     for rail in rails:
         voltage = rail.voltage
         if voltage is not None and _dc(voltage) and voltage.low == voltage.high:
-            levels[rail.name] = voltage.high
+            levels[rail.name] = (voltage.high, rail.supply_names)
     for rail in rails:
         lines = [other for other in rails if other.name in rail.supply_names and other is not rail]
         if rail.neutral and lines and all(line.name in levels for line in lines):
-            levels[rail.name] = 0.0
+            levels[rail.name] = (0.0, rail.supply_names)
     return levels

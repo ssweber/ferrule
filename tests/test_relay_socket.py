@@ -370,16 +370,6 @@ def test_the_neutral_of_a_dc_supply_is_its_minus_side(tmp_path: Path) -> None:
     assert found.hint == "wire CR1:A1 to 24V, and CR1:A2 to 0V"
 
 
-def test_the_higher_of_two_dc_rails_is_plus(tmp_path: Path) -> None:
-    text = rails_drawing(
-        'V12, = Rail.supply("12V", volts="12vdc")\nV24, = Rail.supply("24V", volts="24vdc")',
-        "V12, ret=V24",
-    )
-    _, built = build_all(tmp_path, text)
-    (found,) = [f for f in built.findings if f.code == "polarity"]
-    assert found.hint == "wire CR1:A1 to 24V, and CR1:A2 to 12V"
-
-
 RAILS_WITH_NO_SIDE = {
     "the right way round": (
         'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")',
@@ -391,6 +381,20 @@ RAILS_WITH_NO_SIDE = {
         "VA, ret=VB",
     ),
     "rails that state no voltage": ('VA, VB = Rail("A"), Rail("B")', "VA, ret=VB"),
+    # Each supply's voltage is measured from its own 0 V, so two supplies give no side.
+    "the rails of two supplies": (
+        'V12, = Rail.supply("12V", volts="12vdc")\nV24, = Rail.supply("24V", volts="24vdc")',
+        "V12, ret=V24",
+    ),
+    "the neutral of one supply and the line of another": (
+        'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\n'
+        'W24, W0 = Rail.supply("W24", neutral="W0", volts="24vdc")',
+        "W0, ret=V24",
+    ),
+    "a rail with no supply and the line of a supply": (
+        'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\nZ = Rail("Z")',
+        "Z, ret=V24",
+    ),
 }
 
 
