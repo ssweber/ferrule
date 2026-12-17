@@ -209,6 +209,14 @@ A tag ends the first line of each entry in T1 to T16:
   - `cordset-missing` warns about a sensor with a connector and no cordset, or with a chain that ends in an extension.
   - `connector-mismatch` is an error at a joint whose two pieces name different connectors.
   - `cordset-pin` is an error at a row whose wire lands on a sensor pin with no lead on the cordset.
+- If a connector fixes which core carries which pin, the piece is a Device that you mount. If a row chooses the core, it is a `Cable` (Sam, #227). [dsl]
+  - A cordset, an extension and a ZIPLink cable are pre-made cables. Each type derives from `PremadeCable` (#227).
+  - A pre-made cable may run between two Locations, so `mount-location` skips it (Sam, #227). [engine]
+  - The field list puts the lead of a pre-made cable in its Cable column, such as `LS1:BK` (Sam, #227). [engine]
+  - Each lead of a cordset takes one wire. The build chains a second wire, as at any full screw (#227). [engine]
+  - A pre-made cable between two tagged devices takes the tag of the device that its plug goes into (#227). [engine]
+  - `cordset-missing` is for a sensor's connector only. A PLC card's connector is another kind of face (Sam, #227). [engine]
+- A row step between two pins that mounting ties is one point already, so it lands no wire (#227). [engine]
 
 ## T6 Points, wires and numbering
 
@@ -294,7 +302,19 @@ A tag ends the first line of each entry in T1 to T16:
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
-- A ZIPLink terminal is written like any terminal, in the `wire` header: `with wire(LS1, ZL1["X1"]): sense(PLC1.x[1])`. There is no `.via()` (Sam, 2026-12-12, recorded in design §6). It amends #169. The history entry comes with the work that builds the ZIPLink module. [dsl]
+- A ZIPLink module is a strip, and a ZIPLink cable mounts between it and the PLC card (Sam, #227). [dsl]
+
+  ```python
+  ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
+  with wire(LS1): sense(PLC1.x[1])          # lands on ZL1:12
+  with wire(LS2, ZL1[13]): sense(PLC1.x[2])
+  ```
+
+  - A wire to a pin of the card lands on the module terminal under it. The header may name the terminal too, like any terminal. There is no `.via()` (Sam, #227).
+  - A module's terminals are numbered 1 to 20 by place. A declaration may mark them as the cable's label does, and a row then names one after a dot, such as `ZL1.X1` (#101, #227).
+  - The cable takes the module's tag. The BOM lists the module and the cable each on a line (Sam, #227).
+  - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink (#227).
+- A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that holds every terminal, numbered by place, and `.mount()` on the strip fills it (#227). [dsl]
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
@@ -306,6 +326,8 @@ A tag ends the first line of each entry in T1 to T16:
 
 - A row names a cable core as it names a terminal (#101). [dsl]
 - The build never picks a core (#101). [engine]
+- A `Cable` subclass states `part`, `maker`, `catalog` and `cores` as class attributes. The BOM lists each cable on a line of its own with those facts. A declaration that writes `cores=` for such a class is `cable-cores` (Sam, #227). [dsl]
+- A comms link is a `Cable` with two ports as `ends=` (#54, #227). [dsl]
 - Cables are drawn on the schematic. There is no harness sheet, and the WireViz export is dropped for now (#194). [engine]
 
 ## T12 Findings and checks
@@ -427,7 +449,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A terminal takes its wire count from its strip part's rating. Going over is a warning, not `terminal-full` (#168).
 - A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
 - The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
-- PLC I/O lands on ZIPLink modules (#29).
+- A ZIPLink for a CLICK card other than the C0-10DD2E-D, and the 11-position cable (#29, #227).
+- The page draws the cores of a pre-made cable (#227).
 - The build warns for each extra page, naming the row to split at (#172).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).
