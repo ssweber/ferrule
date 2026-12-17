@@ -131,6 +131,31 @@ def test_calls_add_up(tmp_path: Path, devices: str) -> None:
     assert names_on(tmp_path, text, "C1")["aux"] == ("AUX1", "aux")
 
 
+# The interlock's two plugs have no pins, so either one can take either contactor.
+INTERLOCKED = (
+    HEAD
+    + "with MAIN:\n"
+    + '    MI1 = MechInterlock("MI1")\n'
+    + '    C1 = Contactor("C1").unused("A1", "A2", "poles")\n'
+    + '    C2 = Contactor("C2").unused("A1", "A2", "poles")\n'
+    + "{calls}"
+)
+SWAPPED = {
+    "the contactors mount the interlock": ("    C1.mount(MI1)\n", "    C2.mount(MI1)\n"),
+    "the interlock mounts the contactors": ("    MI1.mount(C1)\n", "    MI1.mount(C2)\n"),
+}
+
+
+@pytest.mark.parametrize("calls", list(SWAPPED.values()), ids=list(SWAPPED))
+def test_the_order_of_the_calls_changes_no_pair(tmp_path: Path, calls: tuple[str, str]) -> None:
+    hosts = []
+    for order in (calls, calls[::-1]):
+        _, built = build_text(tmp_path, INTERLOCKED.replace("{calls}", "".join(order)))
+        assert built.findings == []
+        hosts.append(next(d.hosts for d in built.devices if d.tag == "MI1"))
+    assert hosts == [("C1", "C2"), ("C1", "C2")]
+
+
 # ── stacks ──────────────────────────────────────────────────────────────
 
 BLOCKS = '    B1, B2, B3 = NOBlock("B1"), NCBlock("B2"), EndBlock("B3")\n'

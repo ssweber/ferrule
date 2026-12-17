@@ -11,7 +11,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 ## Principles
 
 - **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, lock), never missing.
-- **Thirteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .unused()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
+- **Fourteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .unused()`, the device verb `.mount()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.

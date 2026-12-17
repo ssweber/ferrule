@@ -72,7 +72,7 @@ from ferrule.parts import (
     renamed,
     split_face,
 )
-from ferrule.mount import Pair, Request, pair
+from ferrule.mount import CallKey, Pair, Request, pair
 from ferrule.project import (
     BusPower,
     DeviceRec,
@@ -2849,8 +2849,8 @@ def _naming(device: Device) -> dict[str, tuple[int, str]]:
     return {name: (id(owner), key) for name, (owner, key) in names.items()}
 
 
-def _face_index(found: Pair) -> tuple[int, int]:
-    """Return where the socket of *found* is among the faces of its device, then its request."""
+def _face_index(found: Pair) -> tuple[int, tuple[CallKey, int]]:
+    """Return where the socket of *found* is among the faces of its device, then `Pair.order`."""
     return list(found.socket.attach).index(found.socket_face), found.order
 
 

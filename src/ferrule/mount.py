@@ -31,9 +31,10 @@ Each call pairs its own devices, in the order that it lists them:
 
 Calls add up. A face that two calls pair is a mistake, except among
 interchangeable faces. The devices that several calls put on
-interchangeable faces of one device take those faces in the order of the
-calls. No pin joins another through those faces, so the order of the
-calls decides only which face holds which device.
+interchangeable faces of one device take those faces in the order of
+`_call_key`: the tag of each call's receiver, then the tags of the devices
+that the call names. Within one call, they keep the call's order. So the
+order of the declarations changes no pair (#201).
 """
 
 from __future__ import annotations
@@ -48,6 +49,10 @@ from ferrule.project import DeviceRec, name_order, py_name
 
 # A face: the device, and the name of the face in its type.
 Face = tuple[DeviceRec, str]
+
+# A sort key for a name (`name_order`), and for a `.mount()` call (`_call_key`).
+NameKey = tuple[list[int | str], str]
+CallKey = tuple[NameKey, tuple[NameKey, ...]]
 
 
 @dataclass(frozen=True, eq=False)
@@ -87,7 +92,8 @@ class Pair:
     move. `loose` says that the home's face has no pins and that no keyword
     named it, so another face of its kind could take the device instead.
     `other_loose` says the same of the face of the device that the request
-    mounts. `order` is the place of the request in the project's list.
+    mounts. `order` sorts the request among the requests of every call: the
+    key of its call (`_call_key`), then its place in the call.
     """
 
     socket: DeviceRec
@@ -98,7 +104,7 @@ class Pair:
     home: DeviceRec
     loose: bool
     other_loose: bool
-    order: int
+    order: tuple[CallKey, int]
 
     @property
     def home_face(self) -> Face:
@@ -162,9 +168,10 @@ def pair(requests: Sequence[Request]) -> Mounting:
     """
     out = Mounting()
     found: list[Pair] = []
-    order = {id(r): i for i, r in enumerate(requests)}
-    for _, group in groupby(requests, key=lambda r: r.call):
-        found += _call(list(group), order, out)
+    calls = [list(group) for _, group in groupby(requests, key=lambda r: r.call)]
+    order = {id(r): (_call_key(call), i) for call in calls for i, r in enumerate(call)}
+    for call in calls:
+        found += _call(call, order, out)
     found = [p for p in found if not out.is_dropped(p.plug)]
     out.called = list(found)
     found = _one_host(found, out)
@@ -177,6 +184,15 @@ def pair(requests: Sequence[Request]) -> Mounting:
 
 def _socket_order(p: Pair) -> tuple[tuple[list[int | str], str], int]:
     return name_order(p.socket.tag), list(p.socket.attach).index(p.socket_face)
+
+
+def _call_key(call: list[Request]) -> CallKey:
+    """Return a sort key for a call that the place of the call in the file does not change.
+
+    The key is the receiver's tag, then the tags of the devices that the
+    call names, in the order that it names them.
+    """
+    return name_order(call[0].receiver.tag), tuple(name_order(r.device.tag) for r in call)
 
 
 # ── one call ───────────────────────────────────────────────────────────
@@ -192,7 +208,9 @@ class _Fit:
         return self.home.attach[self.home_face], device.attach[self.face]
 
 
-def _call(requests: list[Request], order: dict[int, int], out: Mounting) -> list[Pair]:
+def _call(
+    requests: list[Request], order: dict[int, tuple[CallKey, int]], out: Mounting
+) -> list[Pair]:
     """Return the pairs that the requests of one call make, in their order.
 
     A request that fails adds its finding to *out* and drops a device: the
@@ -418,7 +436,7 @@ def _across(found: list[Pair], out: Mounting) -> list[Pair]:
 
     A face that two pairs use, other than a loose one, is a mistake. The
     loose pairs on one kind of face of one device take the free faces of
-    that kind in the order of their requests. More of them than faces is a
+    that kind in the order of `Pair.order`. More of them than faces is a
     mistake too. Each mistake drops the device with the plug of each pair.
     """
     fixed: dict[tuple[int, str], list[Pair]] = {}
