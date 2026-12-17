@@ -78,6 +78,7 @@ A tag ends the first line of each entry in T1 to T16:
   - One value fixes it, such as `switching = "PNP"`, and the declaration writes nothing.
   - A tuple narrows it, such as `contacts = ("NO", "NC")`, and the declaration picks one.
   - A value that the part doesn't allow is `option-value`. So is an option that the declaration must pick and leaves out, such as a `Breaker`'s `poles`.
+  - A list or a set as the class value raises `TypeError`. A subclass that names its own `part` may allow a value that its parent does not.
   - `BuiltDevice.settings` holds each option that the class leaves open. No sheet prints it yet.
 - Sensors take one generic type for each electrical shape: `Sensor` (3- or 4-wire DC), `Sensor2W`, `LoopTransmitter`, `Transmitter`, `Thermocouple` and `Rtd` (#223). [dsl]
   - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.
@@ -241,6 +242,7 @@ A tag ends the first line of each entry in T1 to T16:
 - `Rail.supply(...)` is the only way to state a rail's voltage (#119). [dsl]
 - A load with the same supply on every pin is `same-supply` (#98). The loads under one tag on the same points get one finding that names each of them, such as a coil and the diode beside it. The check does not walk from a load through a load in parallel with it (#221). [engine]
 - A PLC input in a group with a common is `same-supply` when its pin and its common reach the same supply point, because it never turns on (#223). An NPN sensor on an input whose common is on 0 V is one. [engine]
+- The walks of `same-supply` do not pass through a device's own power, a Load whose other pins than its Return pins are all Supply pins, such as a sensor's Load from BN to BU (#223). [engine]
 - A Supply pin is connected only if a row or a `.pin()` connects it (#175). [engine]
 
 ## T10 Strips and terminals

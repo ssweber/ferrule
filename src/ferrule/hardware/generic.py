@@ -660,14 +660,14 @@ class Sensor(Device):
 
 @dataclass(kw_only=True)
 class Sensor2W(Device):
-    """A 2-wire switched sensor, DC or AC, with its leads on BN and BU (PX1).
+    """A 2-wire switched sensor with its leads on BN and BU (PX1).
 
     The sensor switches the current that its load draws, and takes its own
     power from the same two leads, so it is wired like a limit switch.
     `contacts` is "NO" or "NC", and a row writes `~PX1` for an NC sensor.
-    `volts=` is the voltage that it runs on, AC or DC. The page cited
-    above `Sensor` gives BN and BU for a 2-wire DC sensor. A part whose
-    leads have other colours maps them in `labels`.
+    `volts=` is the voltage that it runs on. The page cited above `Sensor`
+    gives BN and BU for a 2-wire DC sensor only. A part whose leads have
+    other colours, such as an AC sensor, maps them in `labels`.
     """
 
     takes = {"volts": ("volts", "contact")}

@@ -1645,6 +1645,14 @@ def _narrow(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
             continue
         if name in cls.takes or name in hosts or not known[name].init:
             continue
+        if isinstance(value, (list, set, frozenset)) or (
+            isinstance(value, tuple) and not all(isinstance(v, _PLAIN) for v in value)
+        ):
+            kind = type(value).__name__
+            raise TypeError(
+                f"{cls.__name__}.{name} is a {kind}. Write the values that the part allows as "
+                f"a tuple of text, numbers or None, such as {name} = (...), or write one value."
+            )
         values = value if isinstance(value, tuple) else (value,)
         if not all(isinstance(v, _PLAIN) for v in values):
             continue

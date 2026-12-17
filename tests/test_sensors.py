@@ -200,13 +200,18 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
         ('contacts = ("NO", 1)', "1 is not a value of contacts"),
         ("contacts = ()", "the tuple is empty"),
         ('contacts = ("NO", "NO")', "a value is written twice"),
+        ('contacts = ["NO", "NC"]', r"Bad.contacts is a list\. Write .* as a tuple"),
+        ('contacts = {"NO", "NC"}', r"Bad.contacts is a set\. Write .* as a tuple"),
+        ('contacts = ("NO", ["NC"])', r"Bad.contacts is a tuple\. Write .* as a tuple"),
+        ("poles = [2, 3]", r"Bad.poles is a list\. Write .* as a tuple"),
     ],
 )
 def test_a_class_value_that_the_type_does_not_allow_is_a_type_error(
     body: str, message: str
 ) -> None:
     namespace: dict[str, object] = {}
-    source = f"from ferrule.hardware.generic import Sensor\nclass Bad(Sensor):\n    {body}\n"
+    base = "Breaker" if body.startswith("poles") else "Sensor"
+    source = f"from ferrule.hardware.generic import {base}\nclass Bad({base}):\n    {body}\n"
     with pytest.raises(TypeError, match=message):
         exec(source, namespace)
 

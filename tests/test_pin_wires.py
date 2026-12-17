@@ -322,6 +322,8 @@ DEFINED = {
     "C0_04THM": [("", "Common-1")],
     "Contactor": [('aux="NO"', "A2")],
     "Motor": [('speed_switch="NO"', "T1")],
+    "Sensor": [("", "BK"), ('contacts="NO NC"', "BK")],
+    "Sensor2W": [('contacts="NC"', "BN")],
 }
 
 

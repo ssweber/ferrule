@@ -891,22 +891,25 @@ def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) ->
     return [n for n, p in pins.items() if p.label == name]
 
 
+def own_power(part: Part, pins: Mapping[str, Pin]) -> bool:
+    """Say whether *part* is a device's own power: a Load whose other pins than its Return pins
+    are all Supply pins, such as `Load(Supply("BN"), Return("BU"))` (decisions #223).
+
+    *pins* are the device's pins, which give each pin its function. A coil
+    is not one, because A1 is no Supply pin.
+    """
+    if part.role != "Load":
+        return False
+    others = [pins[p.name].function for p in part.pins if pins[p.name].function != "Return"]
+    return bool(others) and all(f == "Supply" for f in others)
+
+
 def lone_returns(parts: Mapping[str, Part], pins: Mapping[str, Pin]) -> tuple[str, ...]:
     """Return the Return pins of a device's own power, such as BU of a 3-wire sensor.
 
     Such a pin is one that no part of the device has, or that only the
-    device's power Load has. A power Load is a Load whose pins other than
-    its Return pins are all Supply pins, such as `Load(Supply("BN"),
-    Return("BU"))`. The pin goes with whichever part a row passes through
-    (decisions #175, #223). A coil's A2 is not one, because A1 is no
-    Supply pin.
+    device's power Load has (`own_power`). The pin goes with whichever part
+    a row passes through (decisions #175, #223).
     """
-
-    def own_power(part: Part) -> bool:
-        if part.role != "Load":
-            return False
-        others = [pins[p.name].function for p in part.pins if pins[p.name].function != "Return"]
-        return bool(others) and all(f == "Supply" for f in others)
-
-    held = {pin for part in parts.values() if not own_power(part) for pin in part.pin_names}
+    held = {pin for part in parts.values() if not own_power(part, pins) for pin in part.pin_names}
     return tuple(n for n, p in pins.items() if p.function == "Return" and n not in held)

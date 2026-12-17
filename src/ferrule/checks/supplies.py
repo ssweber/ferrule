@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, shorted, target_at
 from ferrule.findings import Finding, Level, finding, site
-from ferrule.parts import Load, Part, Through
+from ferrule.parts import Load, Part, Through, own_power
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model, is_bond
 
@@ -23,7 +23,9 @@ def same_supply(model: Model) -> list[Finding]:
     drawing does not show. The finding is a warning when a pin reaches a
     terminal or core before it reaches the supply, because that place may lead
     off the drawing. A Reference part carries no current, so the walk does
-    not pass through it.
+    not pass through it. Nor does it pass through a device's own power, such
+    as a sensor's Load from BN to BU: the sensor's supply is not a path for
+    the current of what it switches (decisions #223).
 
     The loads under one tag whose pins are on the same points get one
     finding that names each of them. A relay's coil and the diode module in
@@ -40,8 +42,14 @@ def same_supply(model: Model) -> list[Finding]:
         (id(socket), pin) for rec in model.project.devices for socket, pin in rec.seats.values()
     }
     loose = [_loose(model, rec, plugged) for rec in model.project.devices]
+    powers = {
+        parts[id(rec), name]
+        for rec in model.project.devices
+        for name, part in rec.parts.items()
+        if own_power(part, rec.pins)
+    }
     on: dict[int, list[Nodes]] = {}
-    for nodes in [*parts.values(), *loose]:
+    for nodes in [*(n for n in parts.values() if n not in powers), *loose]:
         for node in nodes:
             on.setdefault(node, []).append(nodes)
     unsure = _unsure(model)
@@ -123,10 +131,38 @@ def _inputs(
                 point = model.points[next(iter(common))]
                 if set(point.nodes) & col.earth:
                     continue
-                supply = col.nodes[(point.rails or point.sources)[0]].text
+                supply = _supply_text(model, point.index)
                 warned = not walked.isdisjoint(col.terminals)
-                found.append(_input_found(model, rec, name, node, group.common, supply, warned))
+                other = _other_side(model, rec, point.index)
+                found.append(
+                    _input_found(model, rec, name, node, group.common, supply, other, warned)
+                )
     return found
+
+
+def _supply_text(model: Model, index: int) -> str:
+    """Return the name of the supply point *index*: its rail, else its first source."""
+    point = model.points[index]
+    return model.collected.nodes[(point.rails or point.sources)[0]].text
+
+
+def _other_side(model: Model, rec: DeviceRec, index: int) -> str | None:
+    """Return the name of the one other supply point that a pin of *rec* is on, if there is one.
+
+    A PLC's own supply pins, such as V1 on 24 V and 0V on 0 V, name the
+    other side of the supply that its input and common share at *index*.
+    The earth rail is not a side.
+    """
+    col = model.collected
+    found = set()
+    for pin in rec.pins:
+        at = model.point_of.get(col.pin(rec, pin))
+        if at is None or at == index:
+            continue
+        point = model.points[at]
+        if point.sources and not set(point.nodes) & col.earth:
+            found.add(at)
+    return _supply_text(model, found.pop()) if len(found) == 1 else None
 
 
 def _input_found(
@@ -136,9 +172,14 @@ def _input_found(
     node: int,
     common: Sequence[str],
     supply: str,
+    other: str | None,
     warned: bool,
 ) -> Finding:
-    """Return the finding for input *name* of *rec*, at the first wire to its pin *node*."""
+    """Return the finding for input *name* of *rec*, at the first wire to its pin *node*.
+
+    The hint names *other*, the other side of the supply, when the device
+    shows it.
+    """
     text = rec.part_text(name)
     pins = joined(list(common))
     to_pin = [c for c in model.connections if node in (c.a, c.b)]
@@ -147,7 +188,13 @@ def _input_found(
     if first is not None:
         where = target_at(first.decl) if first.decl is not None else connection_at(first)
     label = f"{text} and its common {pins} are both on {supply}, so the input never turns on"
-    hint = f"put {pins} on the other side of the supply, or switch {text} from that side"
+    if other is None:
+        hint = (
+            f"wire {pins} to the other side of the supply of {supply}, "
+            f"or switch {text} from that other side"
+        )
+    else:
+        hint = f"wire {pins} to {other}, or switch {text} from {other} instead of {supply}"
     level: Level = "warning" if warned else "error"
     if warned:
         hint += "; this is a warning because a terminal or core may lead off the drawing"

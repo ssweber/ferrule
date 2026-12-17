@@ -284,19 +284,6 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         ),
         [],
     ),
-    # R1:A1 reaches N1 through the sensor, which needs power itself.
-    "sensor": (
-        panel(
-            f'{FU1}\nPRS1 = Sensor("PRS1").pin(Return, N1)\n{R1}\n{R2}',
-            "with power(P):\n    with wire(FU1) as X: ...\n"
-            "with power(X, ret=P): load(R1)\n"
-            "with power(X):\n    with wire(PRS1) as Y: ...\n"
-            "with power(Y, ret=X): load(R2)",
-        ),
-        # The wires to R1, the sensor and R2's return all start at the fuse's screw. The
-        # build chains them from device to device, so the screw is not full (decisions #112).
-        ["chained"],
-    ),
     "NPN sensor, ret=": (NPN, []),
     "NPN sensor, .pin()": (
         panel(f"{PRS1}\n{R1}", SENSED + "with power(P): load(R1)\nR1.pin(Return, SIG)"),
@@ -516,16 +503,29 @@ def test_an_input_whose_common_is_on_the_other_side_has_no_finding(
     assert [f.code for f in built.findings if f.level != "info"] == []
 
 
-# Each drawing, with the supply that the input and its common are both on.
+FUSED = 'FU1 = Fuse("FU1")\n'
+# Each drawing, with the supply that the input and its common are both on, and the other side
+# of the supply. The walk does not pass through the sensor's own power from BN to BU, so a
+# fuse before the sensor hides nothing (decisions #223).
 UNPAIRED = {
-    "NPN sensor, common on the minus": (input_text(SINKING, NPN_PX1, FROM_N1), "N1"),
-    "PNP sensor, common on the plus": (input_text(SOURCING, PNP_PX1, FROM_P), "P"),
+    "NPN sensor, common on the minus": (input_text(SINKING, NPN_PX1, FROM_N1), "N1", "P"),
+    "PNP sensor, common on the plus": (input_text(SOURCING, PNP_PX1, FROM_P), "P", "N1"),
+    "NPN sensor through a fuse, common on the minus": (
+        input_text(SINKING, FUSED + NPN_PX1, FROM_N1.replace("wire(PX1)", "wire(FU1, PX1)")),
+        "N1",
+        "P",
+    ),
+    "PNP sensor through a fuse, common on the plus": (
+        input_text(SOURCING, FUSED + PNP_PX1, FROM_P.replace("wire(PX1)", "wire(FU1, PX1)")),
+        "P",
+        "N1",
+    ),
 }
 
 
 @pytest.mark.parametrize("name", UNPAIRED)
 def test_an_input_whose_common_is_on_the_same_side_is_an_error(tmp_path: Path, name: str) -> None:
-    text, supply = UNPAIRED[name]
+    text, supply, other = UNPAIRED[name]
     _, built = build_text(tmp_path, text, "panel.py")
     found = [f for f in built.findings if f.level != "info"]
     assert [(f.code, f.level, f.message) for f in found] == [
@@ -535,11 +535,37 @@ def test_an_input_whose_common_is_on_the_same_side_is_an_error(tmp_path: Path, n
             f"PLC1.x[1] and its common C1 are both on {supply}, so the input never turns on",
         )
     ]
-    assert (
-        found[0].hint
-        == "put C1 on the other side of the supply, or switch PLC1.x[1] from that side"
+    assert found[0].hint == (
+        f"wire C1 to {other}, or switch PLC1.x[1] from {other} instead of {supply}"
     )
     assert caret_text(found[0]) == "PLC1.x[1]"
+
+
+def test_the_hint_names_the_other_side_only_when_the_device_shows_it(tmp_path: Path) -> None:
+    # The CLICK's own supply pins are spares here, so no pin of it shows the other side.
+    plc_line = SINKING.replace('("V1", "V2", "24vdc"): P, ', "").replace(
+        '"ETH")', '"ETH", "V1", "V2", "24vdc")'
+    )
+    _, built = build_text(tmp_path, input_text(plc_line, NPN_PX1, FROM_N1), "panel.py")
+    assert [f.hint for f in built.findings if f.code == "same-supply"] == [
+        "wire C1 to the other side of the supply of N1, or switch PLC1.x[1] from that other side"
+    ]
+
+
+# R1 has P from the fuse on A1 and P on A2. R2 has the sensor's output on A1 and the fuse's
+# output on A2, so it has P on both sides when the sensor closes. The walk passed through the
+# sensor's own power to N1 before, which hid both (decisions #223).
+def test_a_load_beside_a_sensor_is_caught(tmp_path: Path) -> None:
+    text = panel(
+        f'{FU1}\nPRS1 = Sensor("PRS1").pin(Return, N1)\n{R1}\n{R2}',
+        "with power(P):\n    with wire(FU1) as X: ...\n"
+        "with power(X, ret=P): load(R1)\n"
+        "with power(X):\n    with wire(PRS1) as Y: ...\n"
+        "with power(Y, ret=X): load(R2)",
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    found = sorted((f.code, f.message) for f in built.findings if f.code != "chained")
+    assert found == [("same-supply", BOTH), ("same-supply", BOTH.replace("R1", "R2"))]
 
 
 def test_an_input_that_reaches_a_terminal_first_has_a_warning(tmp_path: Path) -> None:
