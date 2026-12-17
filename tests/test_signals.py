@@ -8,13 +8,14 @@ import pytest
 from test_build import caret_text
 
 import ferrule
+from ferrule.built import BuiltDevice
 from ferrule.checks.signals import signal_mismatch, signal_of
 from ferrule.connect import collect
-from ferrule.lock import read_lock
-from ferrule.resolve import resolve
 from ferrule.hardware.automationdirect import C0_04AD_1
+from ferrule.lock import read_lock
 from ferrule.parts import Input, Source, Through
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Wrong, parse, signal
+from ferrule.resolve import resolve
 
 PARTS = """\
 class Selectable(Transmitter, signal=("4..20ma", "0..10vdc")):
@@ -261,7 +262,7 @@ def test_a_signal_that_the_type_writes_on_the_input_is_checked(tmp_path: Path) -
     assert Path(value.file).name == "generic.py"
 
 
-def device(built: ferrule.BuiltProject, tag: str) -> ferrule.BuiltDevice:
+def device(built: ferrule.BuiltProject, tag: str) -> BuiltDevice:
     return next(d for d in built.devices if d.tag == tag)
 
 
@@ -300,9 +301,7 @@ class TwoPole(Device):
 def test_a_part_with_two_poles_on_the_input_is_one_output(tmp_path: Path) -> None:
     # The second pin of each pole, 2 and 4, is on AI1.ch[1].
     devices = (
-        'X = Rail("X")\n'
-        'TP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\n'
-        'AI1.pin("CH1", X)'
+        'X = Rail("X")\nTP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\nAI1.pin("CH1", X)'
     )
     text = drawing(devices, "").replace("MAIN = ", TWO_POLES + "MAIN = ", 1)
     path = tmp_path / "panel.py"
@@ -316,9 +315,7 @@ def test_a_part_with_two_poles_on_the_input_is_one_output(tmp_path: Path) -> Non
 
 
 def test_each_output_on_one_input_is_checked(tmp_path: Path) -> None:
-    devices = "\n".join(
-        f'PT{n} = Transmitter("PT{n}", signal="0..10vdc"){POWERED}' for n in (2, 3)
-    )
+    devices = "\n".join(f'PT{n} = Transmitter("PT{n}", signal="0..10vdc"){POWERED}' for n in (2, 3))
     rows = "with power(PT2.out):  sense(AI1.ch[1])\nwith power(PT3.out):  sense(AI1.ch[1])"
     built = build(tmp_path, drawing(devices, rows))
     assert sorted(m[1] for m in mismatches(built)) == [
