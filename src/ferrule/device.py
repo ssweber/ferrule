@@ -804,21 +804,43 @@ class Device:
         option is not a voltage, or no tap fits it, the run stops with
         `option-value`. The hint lists the taps.
         """
+        read = self._option_volts(name)
+        if isinstance(read, Voltage) and _one_ac(read) and read.low in taps:
+            return taps[read.low]
+        if isinstance(read, Voltage):
+            read = f"{name}={shown(self.option(name))} fits no tap of {type(self).__name__}"
+        allowed = " or ".join(f'"{volts:g}vac"' for volts in taps)
+        raise OptionError("option-value", where(), read, f"give {name} {allowed}", token=f"{name}=")
+
+    def option_ac(self, name: str) -> float:
+        """Return option *name* read as one AC voltage, such as the primary of a transformer.
+
+        A value that is not a voltage, or that is a DC voltage, a range or an
+        AC/DC voltage, stops the run with `option-value`.
+        """
+        read = self._option_volts(name)
+        if isinstance(read, Voltage) and _one_ac(read):
+            return read.low
+        if isinstance(read, Voltage):
+            read = f"{name}={shown(self.option(name))} is not one AC voltage"
+        raise OptionError(
+            "option-value",
+            where(),
+            read,
+            f'give {name} one AC voltage, such as "480vac"',
+            token=f"{name}=",
+        )
+
+    def _option_volts(self, name: str) -> Voltage | str:
+        """Return option *name* read as a voltage, or the message that says why it is not one."""
         given = self.option(name)
         read = self._read[name] if name in self._read else parse(name, given)
         if isinstance(read, Wrong):
             # The reader's own message, such as for a long form like "480y/277vac".
-            message = read.message
-        elif not isinstance(read, Voltage):
-            message = f"{name}={shown(given)} is not a voltage"
-        elif read.ac and not read.dc and read.low == read.high and read.low in taps:
-            return taps[read.low]
-        else:
-            message = f"{name}={shown(given)} fits no tap of {type(self).__name__}"
-        allowed = " or ".join(f'"{volts:g}vac"' for volts in taps)
-        raise OptionError(
-            "option-value", where(), message, f"give {name} {allowed}", token=f"{name}="
-        )
+            return read.message
+        if not isinstance(read, Voltage):
+            return f"{name}={shown(given)} is not a voltage"
+        return read
 
     # ── rows ────────────────────────────────────────────────────────────
 
@@ -2835,6 +2857,11 @@ def family_hint(device: Device, family: str) -> str:
         return family_text(device, family)
     owners = [rec.names.get(key, (rec, key)) for key in family_members(device, family)]
     return _or([owner.part_text(key) for owner, key in owners])
+
+
+def _one_ac(volts: Voltage) -> bool:
+    """Return True if *volts* is one AC voltage: not DC, not AC/DC and not a range."""
+    return volts.ac and not volts.dc and volts.low == volts.high
 
 
 def _or(items: Sequence[str]) -> str:

@@ -521,7 +521,7 @@ def test_a_transformer_tap_may_be_written_any_way_a_voltage_reads(tmp_path: Path
     ]
 
 
-PRIMARY = 'give primary "208vac" or "240vac" or "480vac"'
+PRIMARY = 'give primary "480vac" or "460vac" or "440vac" or "240vac" or "230vac" or "220vac" or "208vac" or "200vac"'
 
 
 @pytest.mark.parametrize(
@@ -531,7 +531,11 @@ PRIMARY = 'give primary "208vac" or "240vac" or "480vac"'
         ('primary="480vdc"', "primary='480vdc' fits no tap of PH50MLI", PRIMARY),
         ("primary=480", "primary=480 is not a voltage", PRIMARY),
         ('primary="hot"', "primary='hot' is not a voltage", PRIMARY),
-        ('secondary="24"', "secondary='24' is not a voltage", 'give secondary "24vac" or "115vac"'),
+        (
+            'secondary="24"',
+            "secondary='24' is not a voltage",
+            'give secondary "120vac" or "115vac" or "110vac" or "25vac" or "24vac" or "23vac"',
+        ),
     ],
 )
 def test_a_transformer_voltage_that_no_tap_fits_lists_the_taps(

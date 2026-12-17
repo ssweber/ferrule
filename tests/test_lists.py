@@ -523,7 +523,7 @@ def test_pump_field_list(pump: BuiltProject) -> None:
         ("Panel", "OL1:4T2", "5", "", "MTR1:T2", "Field", "MTR1", "Pump"),
         ("Panel", "OL1:6T3", "6", "", "MTR1:T3", "Field", "MTR1", "Pump"),
         # PE is mounted in the panel, so only the motor's earth lead leaves it.
-        ("Panel", "PE", "PE", "", "MTR1:GND", "Field", "MTR1", "Pump"),
+        ("Panel", "PE", "PE", "", "MTR1:PE", "Field", "MTR1", "Pump"),
         ("Panel", "PLC1:X1", "10", "", "LS1:14", "Field", "LS1", "Door closed"),
         ("Panel", "PLC1:X2", "11", "", "LS2:14", "Field", "LS2", "Tank has water"),
     ]

@@ -14,12 +14,12 @@ The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2 (decisions
 #214). The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
 
-The leads of `Motor` are T1, T2 and T3, as NEMA MG 1 marks them, and its
-earth is GND. `PowerSupply` takes its input on L and N, or on L1, L2 and
+The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
+earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
 L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
-secondary on X1-X2 (decisions #215). A part class lists its taps with
-`Tap`, which it imports by name, because `__all__` lists the device types
-only.
+secondary on X1-X2 (decisions #215). `__all__` lists only the device
+types. A part class imports `Tap` by name:
+`from ferrule.hardware.generic import Tap`.
 
 A drawing whose parts print other labels declares a stand-in class, a
 subclass that maps the type's pins to the printed labels in `labels`, such
@@ -35,7 +35,7 @@ as `labels = {"13": "1", "14": "2"}` on a limit switch.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
 from ferrule import (
@@ -49,7 +49,6 @@ from ferrule import (
     Faces,
     Finding,
     Host,
-    Joins,
     Jumper,
     Load,
     PartOption,
@@ -134,11 +133,17 @@ class PowerSupply(Device):
     """A DC power supply (PWS1).
 
     `phases` is the number of phases of its input. With `phases=1`, the
-    default, the input is on L and N, and N is a Return pin. L and N follow
-    common maker practice. No source in the repo confirms them yet, so they
-    are marked unconfirmed. With `phases=3`, the input is on L1, L2 and L3,
-    the labels that the Tumbler PDF prints on PWS1. A part class restates
-    the labels from its sheet.
+    default, the input is on L and N, and N is a Return pin. Sam confirmed
+    L and N for the shop on 2026-12-16. No source in the repo shows them
+    yet, so they are marked unconfirmed. With `phases=3`, the input is on L1, L2 and L3,
+    the labels that the Tumbler PDF prints on PWS1. A 24 VDC supply that
+    takes three phases is written
+    `PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3)`.
+
+    A part class whose sheet prints other input labels restates `input`,
+    such as `input = Transform("L1", Return("L2/N"), symbol="power_supply",
+    default=True)`. The figure then puts the pins of that part on its west
+    face.
 
     The Tumbler PDF draws no earth terminal. tumbler.py pins Earth to PE, so
     the type has one, with an unconfirmed label.
@@ -167,8 +172,8 @@ class PowerSupply(Device):
     earth = Earth("PE", confirmed=False)
 
     def define(self) -> dict[str, Decl]:
-        # The input comes first, as the supply draws it. A part class that restates
-        # `input` in its body keeps its own.
+        # The input comes first, as the supply draws it. An `input` that a part class
+        # restates in its body replaces the one for `phases`.
         if self.phases == 1:
             own = Transform("L", Return("N"), symbol="power_supply", default=True, confirmed=False)
         else:
@@ -178,9 +183,10 @@ class PowerSupply(Device):
     def sides(self) -> Faces:
         """Return the faces of the class, with the input's pins on the west face when it has none."""
         faces = super().sides()
-        if faces.west:
+        part = self.define()["input"]
+        if faces.west or not isinstance(part, Load):
             return faces
-        west = "L N" if self.phases == 1 else "L1 L2 L3"
+        west = " ".join(pin.name for pin in part.pins)
         return Faces(north=faces.north, south=faces.south, east=faces.east, west=west)
 
 
@@ -188,9 +194,10 @@ class Tap:
     """The two pins of a winding that one voltage lands on, and the links that the voltage needs.
 
     `Tap("H1", "H4", links=[("H2", "H3")])` feeds H1 and H4, and links H2 to
-    H3 inside the transformer. A link is a `Joins`, so it has no wire and no
-    number. A pin is a name, or a `Pin` with its own flags, such as
-    `Pin("240v-7", confirmed=False)`.
+    H3. A link is a `Jumper` that the shop fits, so the build numbers it and
+    lists it as a wire. A pin is a name, or a `Pin` with its own flags, such
+    as `Pin("240v-7", confirmed=False)`. The pin keeps its flags whether the
+    declaration picks the tap or not.
     """
 
     def __init__(
@@ -221,18 +228,19 @@ class Transformer(Device):
 
     `primary` and `secondary` are voltages, such as "480vac". `secondary` is
     the voltage between x1 and x2. `va=` is how many volt-amps the
-    transformer can give, so it is a rating of x1 and x2. The labels H1, H2,
-    X1 and X2 follow common maker practice. No source in the repo confirms
-    them yet, so they are marked unconfirmed.
+    transformer can give, so it is a rating of x1 and x2. Each is one AC
+    voltage. A value that is not a voltage, or that is a DC voltage, a range
+    or an AC/DC voltage, is an `option-value` error. Sam confirmed the labels
+    H1, H2, X1 and X2 for the shop on 2026-12-16. No source in the repo
+    shows them yet, so they are marked unconfirmed.
 
     A part with taps lists them in `primaries` and `secondaries`. Each maps
     a voltage to the `Tap` that it lands on, such as
     `primaries = {240: Tap("240v-7", "H1"), 480: Tap("480v-3", "H1")}`.
-    `primary` and `secondary` then pick the taps. A value that is not a
-    voltage, or a voltage that no tap fits, is an `option-value` error. The
-    pins of the other taps, and the pins in `terminals` that no tap names,
-    are spare. `PH50MLI` in `ferrule.hardware.automationdirect` lists its
-    taps this way.
+    `primary` and `secondary` then pick the taps. A voltage that no tap fits
+    is an `option-value` error too. The pins of the other taps, and the pins
+    in `terminals` that no tap names, are spare. `PH50MLI` in
+    `ferrule.hardware.automationdirect` lists its taps this way.
     """
 
     takes = {
@@ -246,11 +254,12 @@ class Transformer(Device):
     secondaries: ClassVar[Mapping[float, Tap]] = {}
 
     def define(self) -> dict[str, Decl]:
-        high = self.option_tap("primary", self.primaries) if self.primaries else _PRIMARY
-        low = self.option_tap("secondary", self.secondaries) if self.secondaries else _SECONDARY
+        high, low = self._tap("primary", self.primaries), self._tap("secondary", self.secondaries)
         named = [p.name if isinstance(p, Pin) else p for p in self.terminals]
+        flagged = {p.name: p for p in self.terminals if isinstance(p, Pin)}
         for tap in (*self.primaries.values(), *self.secondaries.values()):
             named += tap.pins
+            flagged |= {p.name: p for p in tap.ends if isinstance(p, Pin)}
         used = {*high.pins, *low.pins}
         ends = {*high.pins[:2], *low.pins[:2]}
         links = (*high.links, *low.links)
@@ -260,13 +269,24 @@ class Transformer(Device):
             "x1": Source(low.ends[0]),
             "x2": Source(low.ends[1]),
         }
-        parts |= {t: Pin(t, spare=True) for t in dict.fromkeys(named) if t not in used}
-        # A pin that only a link names belongs to no part, and the link is its only
-        # connection. No wire lands on it, so it is spare.
-        parts |= {p: Pin(p, spare=True) for link in links for p in link if p not in ends}
+        parts |= {
+            t: replace(flagged.get(t, Pin(t)), spare=True)
+            for t in dict.fromkeys(named)
+            if t not in used
+        }
+        # A pin that only a link names belongs to no part. The link's jumper lands on it.
+        parts |= {p: flagged.get(p, Pin(p)) for link in links for p in link if p not in ends}
         for n, link in enumerate(links, 1):
-            parts[f"link{n}"] = Joins(*link)
+            parts[f"link{n}"] = Jumper(*link)
         return parts | {k: v for k, v in super().define().items() if k not in parts}
+
+    def _tap(self, name: str, taps: Mapping[float, Tap]) -> Tap:
+        """Return the tap that option *name* picks, or the plain winding when the class lists no taps."""
+        if taps:
+            return self.option_tap(name, taps)
+        # The generic winding takes any one AC voltage, and the run stops on any other value.
+        self.option_ac(name)
+        return _PRIMARY if name == "primary" else _SECONDARY
 
 
 @dataclass(kw_only=True)
@@ -484,11 +504,11 @@ class PlcModule(Device):
 class Motor(Device):
     """A three-phase motor, with its leads on T1, T2 and T3 and an optional speed switch (MTR1).
 
-    T1 to T3 are the lead markings of NEMA MG 1, which US makers use. The
-    earth is GND, which no source in the repo confirms yet, so it is marked
-    unconfirmed. A motor whose leads are marked U, V and W, as IEC 60034-8
-    marks them, is a subclass that maps the type's pins to its labels:
-    `labels = {"T1": "U", "T2": "V", "T3": "W", "GND": "PE"}`.
+    T1 to T3 are the lead markings that US makers print. The earth is PE,
+    the protective earth (decisions #215). No cut sheet in the repo shows
+    it yet, so it is marked unconfirmed. A motor whose leads are marked U,
+    V and W, as IEC 60034-8 marks them, is a subclass that maps the type's
+    pins to its labels: `labels = {"T1": "U", "T2": "V", "T3": "W"}`.
 
     `hp=` is the motor's size, and `fla=` is its full-load current in amps.
     The windings may run 10 % below or above `volts=`. That number is in
@@ -497,7 +517,7 @@ class Motor(Device):
     """
 
     # AutomationDirect's "IronHorse General Purpose AC Motors User Manual", 11th edition,
-    # revision D, page 2-13, marks the leads of its three-phase motors T1 to T9, and wires
+    # revision D, page 2-14, marks the leads of its three-phase motors T1 to T9, and wires
     # T1, T2 and T3 to L1, L2 and L3.
     # https://cdn.automationdirect.com/static/manuals/ironhorsemanual/ch2.pdf
 
@@ -510,7 +530,7 @@ class Motor(Device):
     speed_switch: Literal["NO"] | None = None
 
     windings = Load("T1", "T2", "T3", symbol="motor", default=True, tolerance=tolerance_of("motor"))
-    earth = Earth("GND", confirmed=False)
+    earth = Earth("PE", confirmed=False)
 
     def define(self) -> dict[str, Decl]:
         parts = super().define()

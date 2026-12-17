@@ -224,12 +224,22 @@ class PH50MLI(Transformer):
     # The PH50MLI row on page tTXF-10 gives 50 VA. Read on 2026-12-16. The taps that the
     # drawing uses are its own choice, so each declaration states primary= and secondary=.
     va = 50
-    # The taps are from "PH***MLI Schematic for 50, 75 and 100VA Units" on page tTXF-11 of the
-    # same PDF, read on 2026-12-16. Supply lines connect to terminals 1 and 3 for 480 V, 1 and 7
-    # for 240 V, and 1 and 2 for 208 V, with no jumpers. Load lines connect to 1 and 3 for 24 V,
-    # and 1 and 4 for 115 V. The labels are those that the Tumbler PDF prints on T1, sheet 2.
-    # Each ends in the terminal's number. H1 is terminal 1 of the primary, and X1-1 is
-    # terminal 1 of the secondary.
+    # The taps are from "PH***MLI Schematic for 50, 75 and 100VA Units" on page tTXF-12 of the
+    # same PDF, read on 2026-12-16. The class lists the sheet's unfused rows only. Supply lines
+    # connect to terminals 1 and 3 for 480, 460 or 440 V, to 1 and 7 for 240, 230 or 220 V, and
+    # to 1 and 2 for 208 or 200 V. Load lines connect to 1 and 4 for 120, 115 or 110 V, and to
+    # 1 and 3 for 25, 24 or 23 V.
+    # The labels are those that the Tumbler PDF prints on T1, sheet 2. H1 is terminal 1 of the
+    # primary, and X1-1 is terminal 1 of the secondary. The PDF prints "2" beside the secondary,
+    # which has no terminal 2. The class reads it as terminal 2 of the primary, the 208 V tap on
+    # the sheet.
     terminals = ("240v-7", "480v-3", "H1", "X1-1", "2", "24v-3", "115v-4")
-    primaries = {208: Tap("2", "H1"), 240: Tap("240v-7", "H1"), 480: Tap("480v-3", "H1")}
-    secondaries = {24: Tap("X1-1", "24v-3"), 115: Tap("X1-1", "115v-4")}
+    primaries = {
+        **dict.fromkeys((480, 460, 440), Tap("480v-3", "H1")),
+        **dict.fromkeys((240, 230, 220), Tap("240v-7", "H1")),
+        **dict.fromkeys((208, 200), Tap("2", "H1")),
+    }
+    secondaries = {
+        **dict.fromkeys((120, 115, 110), Tap("X1-1", "115v-4")),
+        **dict.fromkeys((25, 24, 23), Tap("X1-1", "24v-3")),
+    }

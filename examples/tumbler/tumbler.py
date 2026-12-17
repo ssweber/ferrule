@@ -21,7 +21,7 @@ class TumblerBreaker(Breaker):              # CB1, sheet 2
 class TumblerFuse(Fuse):                    # FU1, sheet 4
     labels = {"1": "1L1", "2": "2T1"}
 class TumblerMotor(Motor):                  # MTR1 and MTR2, sheet 2
-    labels = {"T1": "U", "T2": "V", "T3": "W", "GND": "E"}
+    labels = {"T1": "U", "T2": "V", "T3": "W", "PE": "E"}
 
 class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
     labels = {"13": "1", "14": "2"}

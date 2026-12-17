@@ -986,7 +986,7 @@ with Sheet("S"):
 
 # Where the earth stub of a motor prints its pin's name and its rail's name, from the end of
 # the stub, in the default style: (x, y, anchor).
-STUB_TEXTS = {("GND", "pin"): (-3.0, -7.4, "end"), ("TE", "rail"): (8.4, 4.1333, "start")}
+STUB_TEXTS = {("PE", "pin"): (-3.0, -7.4, "end"), ("TE", "rail"): (8.4, 4.1333, "start")}
 
 
 def test_the_slots_of_a_stub_print_the_pin_and_the_rail_beside_its_end(tmp_path) -> None:
@@ -1001,7 +1001,7 @@ def test_the_slots_of_a_stub_print_the_pin_and_the_rail_beside_its_end(tmp_path)
         for put in found.puts
         if getattr(found.entries[put.entry].at, "glyph", None) == index
         for t in put.texts
-        if t.text in ("GND", "TE")
+        if t.text in ("PE", "TE")
     }
     assert set(grid_path) == set(STUB_TEXTS)
     for key, (x, y, anchor) in STUB_TEXTS.items():
