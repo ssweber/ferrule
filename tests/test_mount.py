@@ -14,7 +14,7 @@ from test_build import build_all, build_text, caret_text, found
 from test_fitting import line_of, names_on
 
 import ferrule
-from ferrule import Attach, Contact, Device, Load, Pin, Return
+from ferrule import Attach, Contact, Device, Load
 from ferrule.built import BuiltProject
 from ferrule.parts import split_face
 
@@ -226,9 +226,8 @@ def test_a_list_is_a_stack_from_front_to_back(tmp_path: Path, devices: str) -> N
 # ── identical faces with pins ───────────────────────────────────────────
 
 # A rack of three relay sockets with pins, and four relays that plug into it.
-RELAYS = (
-    '    X1 = Rack("X1").unused()\n'
-    + "".join(f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 5))
+RELAYS = '    X1 = Rack("X1").unused()\n' + "".join(
+    f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 5)
 )
 
 

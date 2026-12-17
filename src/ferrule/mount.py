@@ -617,7 +617,9 @@ def _refilled(collided: list[tuple[Face, list[Pair]]]) -> Finding:
     rec = collided[0][0][0]
     names = [name for (_, name), _ in collided]
     pairs = [p for _, on in collided for p in on]
-    others = [py_name(tag) for tag in _tags([p.plug if p.socket is rec else p.socket for p in pairs])]
+    others = [
+        py_name(tag) for tag in _tags([p.plug if p.socket is rec else p.socket for p in pairs])
+    ]
     receiver = py_name(rec.tag)
     faces = f"the {names[0]} face" if len(names) == 1 else f"the {_and(names)} faces"
     return finding(
@@ -702,7 +704,9 @@ def _cycles(found: list[Pair], out: Mounting) -> list[Pair]:
     groups: list[list[int]] = []
     for node in looped:
         if not any(node in group for group in groups):
-            groups.append([other for other in looped if other in reach[node] and node in reach[other]])
+            groups.append(
+                [other for other in looped if other in reach[node] and node in reach[other]]
+            )
     for group in sorted(groups, key=lambda g: _tags([recs[n] for n in g])):
         inside = set(group)
         pairs = [p for p in found if id(p.plug) in inside and id(p.socket) in inside]
