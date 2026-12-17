@@ -345,6 +345,8 @@ class UnreadSignal(Quantity):
 _END = r"-?\d+(?:\.\d+)?"
 # One number or a range, then any unit, such as "20ma", "0..10v" or "0..10vac".
 _SIGNAL = re.compile(rf"({_END})(?:\.\.({_END}))?([a-z/]*)")
+# A range written with a dash, such as "4-20ma", as a data sheet often prints it.
+_DASHED = re.compile(rf"({_END})-({_END})([a-z/]*)")
 
 
 def signal(name: str, given: object) -> Signal | Wrong:
@@ -353,12 +355,19 @@ def signal(name: str, given: object) -> Signal | Wrong:
     The text is a range `lo..hi`, then ma or vdc. Case and spaces don't
     matter: "4..20ma", "4..20 mA", "0..10vdc", "-10..10vdc". The low end
     comes first. Anything but a str is not a signal. The hint keeps the
-    numbers as written: "0..10v" gets `write "0..10vdc"`.
+    numbers as written: "0..10v" gets `write "0..10vdc"`, and "4-20ma" gets
+    `write "4..20ma"`. A current in amps gets the numbers in mA.
     """
     written = f"{name}={shown(given)}"
     found = _SIGNAL.fullmatch(_text(given)) if isinstance(given, str) else None
     if found is None:
         hint = 'write a range and a unit, such as "4..20ma" or "0..10vdc"'
+        dashed = _DASHED.fullmatch(_text(given))
+        if dashed is not None:
+            # "4-20ma" gets the same range with two dots, or the hint for that text.
+            dotted = f"{dashed[1]}..{dashed[2]}{dashed[3]}"
+            read = signal(name, dotted)
+            hint = f'write "{dotted}"' if isinstance(read, Signal) else read.hint
         return Wrong(f"{written} is not a signal", hint, f"{name}=")
     low, high, unit = found[1], found[2], found[3]
     if high is None:
@@ -369,7 +378,11 @@ def signal(name: str, given: object) -> Signal | Wrong:
         )
     span = f"{low}..{high}"
     if not all(math.isfinite(float(end)) for end in (low, high)):
-        return Wrong(f"{written} is too large", "write each end as a number", f"{name}=")
+        return Wrong(
+            f"{written} is too large",
+            "write each end as a number of usual size, such as 20",
+            f"{name}=",
+        )
     if unit in ("ma", "vdc"):
         if float(low) < float(high):
             return Signal(float(low), float(high), "mA" if unit == "ma" else "VDC")
@@ -379,6 +392,10 @@ def signal(name: str, given: object) -> Signal | Wrong:
         return Wrong(f"{written} is not a range", hint, f"{name}=")
     if unit == "v":
         return Wrong(f"{written} is not a signal", f'write "{span}vdc"', f"{name}=")
+    if unit == "a":
+        # A current in amps is written in mA, so the hint gives the numbers 1000 times larger.
+        milli = f"{float(low) * 1000:g}..{float(high) * 1000:g}ma"
+        return Wrong(f"{written} is not a signal", f'write "{milli}"', f"{name}=")
     if unit.startswith("v"):
         return Wrong(
             f"{written} is not a signal, because an analog signal is DC",

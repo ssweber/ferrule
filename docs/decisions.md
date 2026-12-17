@@ -85,14 +85,15 @@ A tag ends the first line of each entry in T1 to T16:
 - Sensors take one generic type for each electrical shape: `Sensor` (3- or 4-wire DC), `Sensor2W`, `LoopTransmitter`, `Transmitter`, `Thermocouple` and `Rtd` (#223). [dsl]
   - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.
   - An NC output is `Contact(nc=...)`, so a row writes `~PX1`. `contacts=` is "NO", "NC", "NO NC", "NO NO" or "NC NC".
-  - The transmitters and `Rtd` have their pins and power. `LoopTransmitter` puts out 4..20 mA unless the declaration says otherwise, and `Transmitter` states no signal until the drawing or the part class gives one (#225).
+  - The transmitters and `Rtd` have their pins and power. `LoopTransmitter` puts out 4..20 mA unless the declaration says otherwise, and `Transmitter` states no signal until the drawing or the part class gives one (Sam, #225).
   - A sensor's output is a transistor. Rows from two sensor outputs that meet at a terminal are `rows-joined`, as rows from two PLC outputs are (Sam, #224). OR the sensors in the PLC program, with pyrung's `Or`. Contacts in parallel stay allowed (Sam, #224).
   - Rows from one sensor output and from switch contacts that meet stay the warning `paths-meet` (#224).
 - A quick-disconnect sensor names its connector with `connector=`, such as `class CylSwitch(Sensor, connector=M8_3)`. A sensor with no connector has a pigtail (Sam, #224). [dsl]
 - An analog input and an analog output each state their signal with `signal=`, an argument of `Input`, `Source` and `Through` like `rating=` (Sam, #225). The text is a range and a unit, such as `"4..20ma"` or `"0..10vdc"`, and the recorder parses it once into a `Signal` (Sam, #225). [dsl]
-  - The units are mA and VDC. A range may run below zero, such as `"-10..10vdc"` (#225).
+  - The units are mA and VDC. A range may run below zero, such as `"-10..10vdc"`. `"0..10v"` and one value, such as `"20ma"`, are refused (#225).
   - A part class narrows the signal on its class line, such as `class PT(Transmitter, signal=("4..20ma", "0..10vdc"))` (Sam, #225). The declaration's text must be one of the allowed texts as written, and each text on the class line must read (#225).
   - A signal that does not read is the error `rating-value`, and the build keeps it as a value that it can't read (#225).
+  - A signal from the type's default or from a class line that fixes it cites that class, not the declaration. It stands in only for a part that states no signal of its own (#225).
   - The sheet does not print the setting yet. Printing it on a part that lets you choose comes later (#225).
 - A subclass of a part class follows these rules (#209, #210). [dsl]
   - If it sets its own `part`, it inherits `maker` and no ratings. It states its own `catalog`, or has none.
@@ -307,6 +308,7 @@ A tag ends the first line of each entry in T1 to T16:
 - `signal-mismatch` reads each `Input` that states a signal, and the Source or Through that the build's rows connect to it, never the geometry (Sam, #225). [engine]
   - A different unit is an error: "AI1.ch[1] reads 0..20 mA, and PT2 is set to 0..10 VDC". A range outside the input's range is a warning (Sam, #225).
   - A side that states no signal, or a signal that does not read, is not checked (#225).
+  - The check reads only the outputs on the input's own point, so an output one step away, through an indicator in series, is not checked (#225).
 - An `Or` with one point or rail as two branches warns `branch-twice`. An `Or` whose every branch is only terminals or cores warns `or-always-closed`. Both build and draw as written. A branch of terminals beside a branch with a part is the error `bypassed` (#96, #181). [engine]
 
 ## T13 Calculations and data

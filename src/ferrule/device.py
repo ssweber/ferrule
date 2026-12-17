@@ -595,6 +595,9 @@ class Device:
     _stated: ClassVar[Mapping[str, _Stated]] = {}
     # The values that the class and the classes above it narrow each option to.
     _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
+    # The options that the class's own class line names, and the line of its class statement.
+    _lined: ClassVar[frozenset[str]] = frozenset()
+    _class_at: ClassVar[Where | None] = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         device = super().__new__(cls)
@@ -641,11 +644,13 @@ class Device:
         _check_part_facts(cls)
         _check_labels(cls)
         cls._narrowed = _narrow(cls, options)
+        cls._lined = frozenset(options)
+        cls._class_at = statement = _class_statement()
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
             # _assemble() checks its face names once the device is declared.
             _check_faces(cls, defs, {k: v for k, v in defs.items() if isinstance(v, Attach)})
-        cls._stated = _class_values(cls, _class_statement())
+        cls._stated = _class_values(cls, statement)
         cls._class_defs = defs
         own = vars(cls).get("define")
         if isinstance(own, types.FunctionType):
@@ -2298,6 +2303,24 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
     return found
 
 
+def _option_owner(cls: type[Device], name: str) -> type[Device]:
+    """Return the class that gives option *name* of *cls* its value when a declaration leaves it out.
+
+    It is the nearest class that fixes the option on its class line, such
+    as `class Fixed(Transmitter, signal="0..10vdc")`, or that annotates it
+    with a default, such as `LoopTransmitter`.
+    """
+    return next(
+        (
+            k
+            for k in cls.__mro__
+            if issubclass(k, Device)
+            and (name in vars(k).get("_lined", ()) or name in inspect.get_annotations(k))
+        ),
+        cls,
+    )
+
+
 def _stated_by(owner: type | None) -> str | None:
     """Return the `class_key()` of *owner* when it is a part class, else None."""
     return class_key(owner) if owner is not None and getattr(owner, "part", None) else None
@@ -2484,6 +2507,13 @@ def _values(
     number writes on a part is left out (`_other_part`). The `owner` of each
     part, `Group` and `Bus` is the class that writes it.
 
+    An option of `takes` that the declaration leaves out may still have a
+    value: the type's default, such as `LoopTransmitter`'s signal, or the
+    value that a class line fixes. That value has no keyword and cites the
+    class that gave it (`_option_owner`). It stands in only for a part
+    that states no value of its kind, so a part class that writes
+    `signal=` on its part replaces it (decisions #225).
+
     The second list holds what the part class states: each keyword value
     of the class, whether or not the declaration replaces it, each value
     that it writes on a part or a `Bus`, and each limit of its groups,
@@ -2505,9 +2535,11 @@ def _values(
             )
     declared: set[tuple[str, str]] = set()
     from_class: list[Value] = []
+    unwritten: list[Value] = []
+    given_names = device.__dict__.get("_given", frozenset())
     for name, (kind, *on) in cls.takes.items():
         stated = device._from_class.get(name)
-        if stated is None and name in device._read:
+        if stated is None and name in device._read and name in given_names:
             declared |= {(kind, p) for p in on}
         given = device._read.get(name)
         read = accepted(given, at) if given is not None else None
@@ -2529,7 +2561,14 @@ def _values(
             continue
         if read is None:
             continue
-        if stated is None:
+        if stated is None and name not in given_names:
+            # The type's default or the class line gave the option, not the declaration.
+            owner = _option_owner(cls, name)
+            line = owner._class_at or at
+            unwritten.append(
+                Value(tuple(on), kind, read, line.file, line.line, None, _stated_by(owner))
+            )
+        elif stated is None:
             found.append(Value(tuple(on), kind, read, at.file, at.line, name))
         else:
             line = stated.at
@@ -2615,6 +2654,10 @@ def _values(
                 ratings.append(
                     Value(group.parts, "rating", limit, where.file, where.line, keyword, owner)
                 )
+    # A value that the declaration leaves out stands in only for the parts that state none
+    # of their own, such as the loop of a part class that writes its signal on the part.
+    own = {(v.kind, p) for v in found for p in v.parts}
+    found += [v for v in unwritten if not any((v.kind, p) in own for p in v.parts)]
     return found, ratings
 
 

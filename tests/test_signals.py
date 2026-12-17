@@ -8,7 +8,10 @@ import pytest
 from test_build import caret_text
 
 import ferrule
-from ferrule.checks.signals import signal_of
+from ferrule.checks.signals import signal_mismatch, signal_of
+from ferrule.connect import collect
+from ferrule.lock import read_lock
+from ferrule.resolve import resolve
 from ferrule.hardware.automationdirect import C0_04AD_1
 from ferrule.parts import Input, Source, Through
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Wrong, parse, signal
@@ -99,6 +102,12 @@ def test_a_signal_reads_as_a_range_and_a_unit(text: str, read: Signal) -> None:
             'write "0..10vdc", or the range in ma for a current',
         ),
         ("4..20", "signal='4..20' is not a signal", 'write "4..20ma" or "4..20vdc"'),
+        # A data sheet often writes the range with a dash.
+        ("4-20mA", "signal='4-20mA' is not a signal", 'write "4..20ma"'),
+        ("0-10v", "signal='0-10v' is not a signal", 'write "0..10vdc"'),
+        ("4-20", "signal='4-20' is not a signal", 'write "4..20ma" or "4..20vdc"'),
+        # A current in amps gets the hint in mA, not the same numbers with ma after them.
+        ("0.004..0.02a", "signal='0.004..0.02a' is not a signal", 'write "4..20ma"'),
         (
             "20ma",
             "signal='20ma' is one value, and a signal is a range",
@@ -242,6 +251,80 @@ def test_a_signal_that_the_type_writes_on_the_input_is_checked(tmp_path: Path) -
     assert [m[:2] for m in mismatches(built)] == [
         ("error", "AI3.ch[2] reads 0..10 VDC, and PT1 is set to 4..20 mA")
     ]
+    # The declaration writes no signal=, so the caret marks the declaration with the label.
+    (found,) = [f for f in built.findings if f.code == "signal-mismatch"]
+    assert caret_text(found).startswith('LoopTransmitter("PT1")')
+    assert found.frames[0].label == "AI3.ch[2] reads 0..10 VDC, and PT1 is set to 4..20 mA"
+    # The type's default wrote the signal, so the value cites LoopTransmitter, not the drawing.
+    (value,) = [v for v in device(built, "PT1").values if v.kind == "signal"]
+    assert (value.keyword, value.part_class) == (None, None)
+    assert Path(value.file).name == "generic.py"
+
+
+def device(built: ferrule.BuiltProject, tag: str) -> ferrule.BuiltDevice:
+    return next(d for d in built.devices if d.tag == tag)
+
+
+VOLT_LOOP = """\
+@dataclass(kw_only=True)
+class VoltLoop(LoopTransmitter):
+    part = "PT-VL"
+    loop = Through(Supply("+"), "-", signal="0..10vdc")
+
+"""
+
+
+def test_a_signal_that_a_part_class_writes_on_its_part_replaces_the_type_default(
+    tmp_path: Path,
+) -> None:
+    text = drawing('PT1 = VoltLoop("PT1")', LOOP).replace("MAIN = ", VOLT_LOOP + "MAIN = ", 1)
+    built = build(tmp_path, text)
+    # The declaration writes no signal=, so nothing differs from the part class.
+    assert [f.code for f in built.findings if f.code == "rating-differs"] == []
+    assert [m[:2] for m in mismatches(built)] == [
+        ("error", "AI1.ch[1] reads 0..20 mA, and PT1 is set to 0..10 VDC")
+    ]
+    assert [v.quantity for v in device(built, "PT1").values if v.kind == "signal"] == [
+        Signal(0, 10, "VDC")
+    ]
+
+
+TWO_POLES = """\
+@dataclass(kw_only=True)
+class TwoPole(Device):
+    loop = Through(("1", "2"), ("3", "4"), signal="0..10vdc")
+
+"""
+
+
+def test_a_part_with_two_poles_on_the_input_is_one_output(tmp_path: Path) -> None:
+    # The second pin of each pole, 2 and 4, is on AI1.ch[1].
+    devices = (
+        'X = Rail("X")\n'
+        'TP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\n'
+        'AI1.pin("CH1", X)'
+    )
+    text = drawing(devices, "").replace("MAIN = ", TWO_POLES + "MAIN = ", 1)
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    project = ferrule.record(path)
+    # The check itself reports once: the build would drop a second finding that is the same.
+    model = resolve(project, collect(project), read_lock(None))
+    assert [f.message for f in signal_mismatch(model)] == [
+        "AI1.ch[1] reads 0..20 mA, and TP1 is set to 0..10 VDC"
+    ]
+
+
+def test_each_output_on_one_input_is_checked(tmp_path: Path) -> None:
+    devices = "\n".join(
+        f'PT{n} = Transmitter("PT{n}", signal="0..10vdc"){POWERED}' for n in (2, 3)
+    )
+    rows = "with power(PT2.out):  sense(AI1.ch[1])\nwith power(PT3.out):  sense(AI1.ch[1])"
+    built = build(tmp_path, drawing(devices, rows))
+    assert sorted(m[1] for m in mismatches(built)) == [
+        "AI1.ch[1] reads 0..20 mA, and PT2 is set to 0..10 VDC",
+        "AI1.ch[1] reads 0..20 mA, and PT3 is set to 0..10 VDC",
+    ]
 
 
 def test_the_check_follows_the_build_through_a_terminal(tmp_path: Path) -> None:
@@ -304,7 +387,16 @@ def test_a_part_that_fixes_its_signal_puts_it_out(tmp_path: Path) -> None:
         "AI1.ch[1] reads 0..20 mA, and PT2 is set to 0..10 VDC"
     ]
     # The part allows one signal, so the declaration chooses nothing.
-    assert next(d for d in built.devices if d.tag == "PT2").settings == {}
+    assert device(built, "PT2").settings == {}
+    # The class line wrote the signal, so the caret marks the declaration with the label,
+    # and the value cites the class line.
+    (found,) = [f for f in built.findings if f.code == "signal-mismatch"]
+    assert caret_text(found).startswith('Fixed("PT2")')
+    assert found.frames[0].label == "AI1.ch[1] reads 0..20 mA, and PT2 is set to 0..10 VDC"
+    (value,) = [v for v in device(built, "PT2").values if v.kind == "signal"]
+    assert (value.keyword, value.part_class) == (None, "panel.Fixed")
+    lines = (tmp_path / "panel.py").read_text(encoding="utf-8").splitlines()
+    assert lines[value.line - 1].startswith("class Fixed(")
 
 
 @pytest.mark.parametrize(
