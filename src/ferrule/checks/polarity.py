@@ -58,8 +58,7 @@ def polarity(model: Model) -> list[Finding]:
     The parts that share both points get one finding, with a caret at the
     declaration of each. So a relay's coil and the diode module in its
     socket, wired the wrong way round, give one finding. The finding also
-    names each load that is not polarized and sits across the same two
-    points, such as the coil beside the diode of an RS4N-DE: "K.suppressor[2],
+    names each other load across the same two points, such as the coil beside the diode of an RS4N-DE: "K.suppressor[2],
     across K.coil[2], takes + on K:6 ...".
     """
     volts = voltages(model)
@@ -91,7 +90,7 @@ def polarity(model: Model) -> list[Finding]:
         minus = joined(list(dict.fromkeys(m for _, m in pins)))
         texts = [load.text for load in loads]
         verb = "takes" if len(texts) == 1 else "take"
-        # A load beside them that is not polarized, such as the coil that a row names, tells
+        # Any other load across the same two points, such as the coil that a row names, tells
         # the reader which row the finding is about.
         beside = sorted(
             {
