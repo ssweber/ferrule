@@ -68,8 +68,13 @@ def test_pin_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
             '"ch[4..1]" counts down',
             f'write the low end first, "ch[1..4]", or use a part ({PARTS})',
         ),
+        (
+            '"ch[9..1]"',
+            '"ch[9..1]" counts down',
+            f'write the low end first, "ch[1..9]", or use a part ({PARTS})',
+        ),
     ],
-    ids=["past the last part", "before the first part", "counts down"],
+    ids=["past the last part", "before the first part", "counts down", "counts down past"],
 )
 def test_a_bad_range_of_parts_is_unknown_pin_on_the_key(
     tmp_path: Path, key: str, message: str, hint: str
@@ -102,6 +107,8 @@ def test_an_unknown_part_lists_the_parts_as_a_row_writes_them(tmp_path: Path) ->
     path.write_text(panel(CARD + 'K = RS4N_DE("K")\nK.foo', "pass"), encoding="utf-8")
     with pytest.raises(UnknownName) as caught:
         ferrule.record(path)
+    # A family of four parts lists each one, as `family_text()` does.
     assert caught.value.finding.hint == (
-        "use one of its parts: suppressor[1] to suppressor[4], coil[1] to coil[4], ch[1] to ch[4]"
+        "use one of its parts: suppressor[1], suppressor[2], suppressor[3], suppressor[4], "
+        "coil[1], coil[2], coil[3], coil[4], ch[1], ch[2], ch[3], ch[4]"
     )

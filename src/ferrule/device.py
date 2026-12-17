@@ -1191,13 +1191,13 @@ class Device:
             return None
         family, low, high = m[1], int(m[2]), int(m[3])
         parts = f"use a part ({_part_list(self, as_key=True)})"
-        members = [f"{family}[{i}]" for i in range(min(low, high), max(low, high) + 1)]
+        members = [f"{family}[{i}]" for i in range(low, high + 1)]
         missing = [part for part in members if part not in self._parts]
-        if missing:
-            problem, hint = f"{type(self).__name__} has no part {missing[0]}", parts
-        elif low > high:
+        if low > high:
             problem = f'"{key}" counts down'
             hint = f'write the low end first, "{family}[{high}..{low}]", or {parts}'
+        elif missing:
+            problem, hint = f"{type(self).__name__} has no part {missing[0]}", parts
         else:
             return members
         raise self._unknown(at, problem, hint, f'"{key}"', [key])
@@ -1296,7 +1296,8 @@ def _part_list(device: Device, as_key: bool) -> str:
 
     With *as_key*, write each family as `.pin()` and `.unused()` read it:
     `coil[1..4]` when its indexes count up by one. Otherwise write each
-    family as a row writes it after the device's name: `coil[1] to coil[4]`.
+    family as a row writes it after the device's name, such as `coil[1],
+    coil[2]` or `coil[1] to coil[8]` (`_run_or_list()`).
     """
     names: dict[str, None] = {}
     for key in device._parts:
@@ -1306,16 +1307,16 @@ def _part_list(device: Device, as_key: bool) -> str:
         elif as_key:
             names[_key_range(device, family)] = None
         else:
-            written, counted_up = _written_members(device, family)
-            run = counted_up and len(written) > 1
-            names[f"{written[0]} to {written[-1]}" if run else ", ".join(written)] = None
+            names[_run_or_list(*_written_members(device, family), ", ".join)] = None
     return ", ".join(names) or "none"
 
 
 def _key_range(device: Device, family: str) -> str:
-    """Return the parts of *family* as one key of `.pin()`, such as `coil[1..4]`, if one names them.
+    """Return one key of `.pin()`, such as `coil[1..4]`, that names every part of *family*.
 
-    Otherwise return each part's name, separated by commas.
+    If no one key names them, return each part's name, separated by commas.
+    A name whose index is not a number is in quotes, as in `"o[1, 1]"`,
+    because the index can hold a comma.
     """
     keys = family_members(device, family)
     first = keys[0][len(family) + 1 : -1]
@@ -1323,18 +1324,30 @@ def _key_range(device: Device, family: str) -> str:
         low, high = int(first), int(first) + len(keys) - 1
         if keys == [f"{family}[{n}]" for n in range(low, high + 1)]:
             return f"{family}[{low}..{high}]"
-    return ", ".join(keys)
+    return ", ".join(key if key[len(family) + 1 : -1].isdecimal() else f'"{key}"' for key in keys)
 
 
 def _family_range(device: Device, family: str) -> str:
-    """Return the parts of *family* without the device's name: `coil[1] to coil[4]`.
+    """Return the parts of *family* without the device's name: `coil[1] to coil[8]`.
 
-    A family that does not count up by one lists each part, joined with "or".
+    `_run_or_list()` decides when to write the first and the last part only.
+    Otherwise the parts are joined with "or".
     """
-    written, counted_up = _written_members(device, family)
-    if not counted_up:
-        return _or(written)
-    return f"{written[0]} to {written[-1]}"
+    return _run_or_list(*_written_members(device, family), _or)
+
+
+def _run_or_list(
+    written: Sequence[str], counted_up: bool, join: Callable[[Sequence[str]], str]
+) -> str:
+    """Return *written* as `coil[1] to coil[8]`, or joined with *join*.
+
+    More than four parts whose indexes count up by one show only the first
+    and the last. `family_text()` and the hints of `unknown-part` share
+    this rule.
+    """
+    if counted_up and len(written) > 4:
+        return f"{written[0]} to {written[-1]}"
+    return join(written)
 
 
 def _key_text(key: Any) -> str:
@@ -3395,9 +3408,7 @@ def family_text(device: Device, family: str) -> str:
     """
     written, counted_up = _written_members(device, family)
     members = [f"{py_name(device._rec.tag)}.{part}" for part in written]
-    if len(members) > 4 and counted_up:
-        return f"{members[0]} to {members[-1]}"
-    return _or(members)
+    return _run_or_list(members, counted_up, _or)
 
 
 def family_hint(device: Device, family: str) -> str:
