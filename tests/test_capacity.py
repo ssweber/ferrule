@@ -555,7 +555,7 @@ def test_the_order_of_rows_and_declarations_changes_no_current(tmp_path: Path) -
 
 
 # PX1 draws 15 mA for its own power, from BN to BU.
-PROX = f'{PLC}\nPX1 = Prox3W("PX1", ma=15).pin("BU", DC_0V)\nSV1 = GasValve("SV1", ma=50)'
+PROX = f'{PLC}\nPX1 = Sensor("PX1", ma=15).pin("BU", DC_0V)\nSV1 = GasValve("SV1", ma=50)'
 
 
 def test_a_prox_in_parallel_with_an_output_adds_nothing_to_it(tmp_path: Path) -> None:
@@ -575,9 +575,9 @@ def test_a_prox_pinned_in_parallel_with_an_output_adds_nothing_to_it(tmp_path: P
         'PX1.pin({"BN": DC_24V, "BK": Y1})'
     )
     built = build(tmp_path, PROX, sheet)
-    # No row passes PX1's path, so it is listed. Its draw is not on y[1] either way.
+    # No row passes PX1's output, so it is listed. Its draw is not on y[1] either way.
     assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
-        "y[1]", 0.05, ("SV1.coil",), ("PX1.path: no row passes it",)
+        "y[1]", 0.05, ("SV1.coil",), ("PX1.contact[1]: no row passes it",)
     )
 
 
@@ -585,7 +585,7 @@ def test_a_prox_powered_from_an_output_counts_on_it(tmp_path: Path) -> None:
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PLC1.y[1], PX1): load(SV1)"
     built = build(tmp_path, PROX, sheet)
     assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
-        "y[1]", 0.065, ("PX1.path", "SV1.coil"), ()
+        "y[1]", 0.065, ("PX1.power", "SV1.coil"), ()
     )
 
 

@@ -578,8 +578,8 @@ class _Collector:
         self.line_counts: dict[int, int] = {}
         self.loads: list[tuple[Endpoint, Element, Part, SheetBlock | None]] = []
         # `passes` lists each part in a `wire()` header whose device has Return pins that
-        # no part holds, such as BU of a 3-wire prox, with the block and the sheet. Those
-        # pins land on the block's ret= (decisions #175). `header` is the `wire()` block
+        # no part holds, such as BU of a 3-wire sensor, with the block and the sheet. Those
+        # pins land on the block's ret= (decisions #175, #223). `header` is the `wire()` block
         # whose header is being read.
         self.passes: list[tuple[WireBlock, Element, SheetBlock | None]] = []
         self.header: WireBlock | None = None

@@ -859,6 +859,7 @@ MEET_PAST_TERMINALS = {
     "paths, three paths": [["M1:14", "START:14"], ["LS1:14", "LS2:14", "LS3:14"]],
     "paths, two starters on one rail": [["C1:14", "C2:14", "START1:14", "START2:14"]],
     "paths, a wire from a fuse": [["LS1:14", "LS2:14"]],
+    "paths, two sensors": [["PX1:BK", "PX2:BK"]],
     "paths, a place farther along": [["M1:14", "START:14"], ["LS1:14", "LS2:14"]],
     "paths, a terminal at the end of an Or": [["M1:14", "START:14", "STOP:12"]],
     "paths, a terminal before the coil": [["LS1:14", "LS2:14", "LS3:14"]],

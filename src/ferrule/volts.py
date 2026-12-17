@@ -281,8 +281,8 @@ def between(a: Feed, b: Feed) -> Voltage | None:
 def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
     """Return the pins that the voltage across part *name* of *rec* is measured on.
 
-    When the part has no Return pin, such as a prox's path, the build also
-    uses the device's Return pins that no other part has.
+    When the part has no Return pin, such as a sensor's output, the build
+    also uses the device's Return pins that `lone_returns` lists.
     """
     part = rec.parts[name]
     pins = list(part.pin_names)

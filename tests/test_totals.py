@@ -898,13 +898,15 @@ def test_the_order_of_rows_and_devices_changes_no_total(tmp_path: Path) -> None:
 def test_tumbler_supplies_carry_the_plc_and_the_relay_coils() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     # 120 mA for the CPU, 25 mA for AI2 through PLC1's bus, and 200 mW at 24 VDC
-    # for each relay coil. The diode and LED of R5-8 across each coil state no draw.
+    # for each relay coil. The diode and LED of R5-8 across each coil state no draw, and
+    # so does LS4's own power, because the PDF gives the prox no current.
     assert facts(built, "PWS1") == (
         round(0.12 + 0.025 + 4 * 0.2 / 24, 9),
         ("AI2.logic", "PLC1.logic", *(f"R5-8.coil[{n}]" for n in range(1, 5))),
         (
             "AS1.horn: states no draw",
             "HMI1.power: states no draw",
+            "LS4.power: states no draw",
             *(f"R5-8.suppressor[{n}]: states no draw" for n in range(1, 5)),
         ),
     )

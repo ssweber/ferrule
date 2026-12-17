@@ -434,7 +434,10 @@ def test_a_part_class_narrows_the_phases_of_a_supply(tmp_path: Path) -> None:
     with pytest.raises(ferrule.OptionError) as caught:
         ferrule.record(path)
     found = caught.value.finding
-    assert (found.code, found.message) == ("option-value", "phases=1 is not allowed")
+    assert (found.code, found.message) == (
+        "option-value",
+        "phases=1 is not allowed: PSR_24_120_3 allows 3",
+    )
 
 
 def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None:

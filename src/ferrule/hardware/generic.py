@@ -44,6 +44,7 @@ from ferrule import (
     Decl,
     Device,
     DeviceView,
+    Each,
     Earth,
     Faces,
     Finding,
@@ -79,14 +80,18 @@ __all__ = [
     "Motor",
     "Overload",
     "PlcModule",
+    "LoopTransmitter",
     "PowerSupply",
-    "Prox3W",
     "RelayModule",
     "RelaySocket",
+    "Rtd",
+    "Sensor",
+    "Sensor2W",
     "Suppressor",
     "TempSwitch",
     "Thermocouple",
     "Transformer",
+    "Transmitter",
 ]
 
 _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
@@ -602,17 +607,122 @@ class LimitSwitch(Device):
     contact = Contact(no=("13", "14"), symbol="limit_switch")
 
 
-@dataclass(kw_only=True)
-class Prox3W(Device):
-    """A 3-wire DC proximity sensor. Lead colours from design.md section 4.
+# Pepperl+Fuchs, "Sensor Types: Wire Colors and Plug Assignment According to EN 60947-5-2",
+# read on 2026-12-17. A 2-wire DC sensor that observes polarity has its leads on brown (BN)
+# and blue (BU). A 3-wire DC sensor has brown (BN), blue (BU) and black (BK). A 4-wire DC
+# sensor adds white (WH), and the page names black the NO output and white the NC output.
+# https://www.pepperl-fuchs.com/en/support/knowledge-and-literature/knowledge-bases-for-industrial-sensors/knowledge-base-for-inductive-sensors/sensor-versions/connection-methods-gp28962
+_OUTPUT_LEADS = ("BK", "WH")
 
-    The PDF draws LS4 as a two-wire switch on 1 and 2, which is wrong.
-    `ma=` is the current that the sensor draws for its own power.
+
+@dataclass(kw_only=True)
+class Sensor(Device):
+    """A 3-wire or 4-wire DC sensor with switched outputs, with its leads named by colour (PX1).
+
+    It covers inductive, capacitive, photoelectric and ultrasonic sensors,
+    and the electronic pressure, flow and level switches. The leads are
+    brown (BN) for +, blue (BU) for -, and black (BK) and white (WH) for
+    the outputs, as EN 60947-5-2 marks them.
+
+    The sensor's own power is the part `power`, a Load from BN to BU. Each
+    output is a contact from the lead that it switches: BN for a PNP
+    sensor, BU for an NPN sensor. `contacts` lists the outputs in order,
+    BK first: "NO", "NC", or two words such as "NO NC". The first output is
+    `contact[1]`, which a bare `PX1` names in a row. A row writes `~PX1`
+    for an NC output. The second is `contact[2]`.
+
+    A row through an output of a PNP sensor lands BU on the row's `ret=`
+    (decisions #223). `ma=` is the current that the sensor draws for its
+    own power, and `volts=` the voltage that it runs on.
+
+    A part class fixes or narrows `switching` and `contacts` on its class
+    line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
+    "NC"))`.
     """
 
-    takes = {"ma": ("draw", "path"), "volts": ("volts", "path")}
-    path = Through(Supply("BN"), "BK", symbol="prox")
-    ret = Return("BU")
+    takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}
+    switching: Literal["PNP", "NPN"] = "PNP"
+    contacts: Literal["NO", "NC", "NO NC", "NO NO", "NC NC"] = "NO"
+
+    power = Load(Supply("BN"), Return("BU"), symbol="box", default=True)
+    contact = Each()
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        common = "BN" if self.option("switching") == "PNP" else "BU"
+        words = str(self.option("contacts")).split()
+        for k, (word, lead) in enumerate(zip(words, _OUTPUT_LEADS, strict=False), 1):
+            pole = (common, lead)
+            no, nc = (pole, ()) if word == "NO" else ((), pole)
+            parts[f"contact[{k}]"] = Contact(no=no, nc=nc, symbol="prox", default=k == 1)
+        return parts
+
+
+@dataclass(kw_only=True)
+class Sensor2W(Device):
+    """A 2-wire switched sensor with its leads on BN and BU (PX1).
+
+    The sensor switches the current that its load draws, and takes its own
+    power from the same two leads, so it is wired like a limit switch.
+    `contacts` is "NO" or "NC", and a row writes `~PX1` for an NC sensor.
+    `volts=` is the voltage that it runs on. The page cited above `Sensor`
+    gives BN and BU for a 2-wire DC sensor only. A part whose leads have
+    other colours, such as an AC sensor, maps them in `labels`.
+    """
+
+    takes = {"volts": ("volts", "contact")}
+    contacts: Literal["NO", "NC"] = "NO"
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        pole = ("BN", "BU")
+        no, nc = (pole, ()) if self.option("contacts") == "NO" else ((), pole)
+        parts["contact"] = Contact(no=no, nc=nc, symbol="prox")
+        return parts
+
+
+@dataclass(kw_only=True)
+class LoopTransmitter(Device):
+    """A 2-wire 4-20 mA transmitter that its loop powers, on + and - (PT1).
+
+    A row runs through it to an analog input: `with power(DC_24V): with
+    wire(PT1): sense(AI1.ch[1])`. The labels follow common maker practice.
+    No source in the repo confirms them yet, so they are marked
+    unconfirmed. The type states no signal yet. That comes with the
+    analog signal check.
+    """
+
+    takes = {"volts": ("volts", "loop")}
+    loop = Through(Supply("+"), "-", symbol="path", confirmed=False)
+
+
+@dataclass(kw_only=True)
+class Transmitter(Device):
+    """A 3-wire analog transmitter, powered on + and 0V, with its output on OUT (PT2).
+
+    Its output is a Source, so a row starts at it: `with power(PT2.out):
+    sense(AI1.ch[2])`. A 4-wire part restates `out` and `power` in its
+    class. The labels follow common maker practice. No source in the repo
+    confirms them yet, so they are marked unconfirmed. The type states no
+    signal yet. That comes with the analog signal check.
+    """
+
+    takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}
+    power = Load(Supply("+"), Return("0V"), symbol="box", default=True, confirmed=False)
+    out = Source("OUT", confirmed=False)
+
+
+@dataclass(kw_only=True)
+class Rtd(Device):
+    """A 3-wire resistance temperature detector, on A, B and B' (RT1).
+
+    A row starts at it: `with power(RT1): sense(AI3.ch[1])`. A 2-wire or
+    4-wire part restates `element` in its class. The labels follow common
+    maker practice. No source in the repo confirms them yet, so they are
+    marked unconfirmed.
+    """
+
+    element = Source("A", "B", "B'", confirmed=False)
 
 
 @dataclass(kw_only=True)

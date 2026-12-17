@@ -174,7 +174,7 @@ def current_pins(rec: DeviceRec, name: str) -> tuple[str, ...]:
     that is not a common pin, so that the walk starts there. For any other
     part, they are the pins that its voltage is measured on (`pins_of`),
     less its Return pins and the pins of its poles, except a Supply pin. So
-    a prox's path counts through BN, never through BK or BU. A load counts
+    a 3-wire sensor's power counts through BN, never through BU. A load counts
     on a point only through these pins. A part with none, such as a
     two-wire switch, has no pin to count its draw through.
     """

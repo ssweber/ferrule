@@ -34,7 +34,7 @@ import weakref
 from collections import ChainMap, Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import KW_ONLY, MISSING, dataclass, fields, replace
+from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -410,7 +410,12 @@ class PartOption(Generic[V]):
     `options`.
 
     Type checkers show an option with no default as optional. A declaration
-    that leaves it out still fails when it runs.
+    that leaves it out gets `option-value`.
+
+    A part class fixes the option to one value on its class line,
+    `class QO120(Breaker, poles=1)`, and that value is then the option's
+    default. A tuple, `poles=(1, 2)`, narrows it to those values, and the
+    declaration picks one of them (decisions #223).
     """
 
     def __init__(self, default: V = _REQUIRED) -> None:
@@ -426,11 +431,11 @@ class PartOption(Generic[V]):
     def __get__(self, obj: object, owner: type | None = None) -> Ref: ...
     def __get__(self, obj: object | None, owner: type | None = None) -> Any:
         if obj is None:
-            # `dataclass` reads the default through the class. AttributeError
-            # tells it there is none.
-            if self.default is _REQUIRED:
-                raise AttributeError(self.name)
-            return self.default
+            # `dataclass` reads the default through the class. A required option has the
+            # marker as its default, so the generated `__init__` never demands it, and
+            # `Device.__post_init__` reports a declaration that leaves it out.
+            fixed = getattr(owner, "_narrowed", {}).get(self.name, ())
+            return fixed[0] if len(fixed) == 1 else self.default
         return obj._ref(self.name)  # ty: ignore[missing-attribute]
 
     def __set__(self, obj: object, value: V) -> None:
@@ -524,6 +529,26 @@ class Device:
     CLICK, names the device that this one plugs into. A `Bus` in the type
     reads it. The record keeps the host in `bus`, and leaves the
     option out of `options`.
+
+    A subclass fixes or narrows an option of its type with a keyword on its
+    class line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
+    "NC"))` (decisions #223):
+
+    - `switching="NPN"` fixes the option. A declaration of the class
+      writes nothing, and a declaration that writes another value gets
+      `option-value`.
+    - `contacts=("NO", "NC")` narrows the option to those values. Each
+      declaration of the class picks one, and a declaration that leaves it
+      out, or writes another value, gets `option-value`.
+
+    Every value must be one that the type's annotation allows. Otherwise
+    the class statement raises TypeError. So does a plain attribute or an
+    annotation in the class body that restates an inherited option. A class
+    keyword that a mixin's `__init_subclass__` names goes on to the mixin.
+    A required option that no
+    declaration and no class gives is `option-value` too. An option that
+    `takes` maps is not narrowed this way. A part class states its value as
+    a keyword value in its body, the same as `volts`.
     """
 
     tag: str | None = None
@@ -556,9 +581,24 @@ class Device:
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
+    # The values that the class and the classes above it narrow each option to.
+    _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
+    def __new__(cls, *args: Any, **kwargs: Any) -> Self:
+        device = super().__new__(cls)
+        # The keywords that the declaration writes. The generated `__init__` writes a
+        # default for each option that it leaves out, so only this call tells them apart.
+        device.__dict__["_given"] = frozenset(kwargs)
+        return device
+
+    def __init_subclass__(cls, **options: object) -> None:
+        # The keywords of the class line fix or narrow options, such as
+        # `class QO120(Breaker, poles=1)` (decisions #223). `_narrow` reads them.
+        # A keyword that a mixin after Device in the MRO names in its own __init_subclass__
+        # goes on to it. `_narrow` reports any other keyword that is no option.
+        taken = _mixin_keywords(cls)
+        super().__init_subclass__(**{k: v for k, v in options.items() if k in taken})
+        options = {k: v for k, v in options.items() if k not in taken}
         if "__slots__" in vars(cls):
             # A slotted copy of the class would hide its keyword values and leave its parts
             # owned by the first class.
@@ -588,6 +628,7 @@ class Device:
         _check_moves(cls)
         _check_part_facts(cls)
         _check_labels(cls)
+        cls._narrowed = _narrow(cls, options)
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
             # _assemble() checks its face names once the device is declared.
@@ -648,6 +689,7 @@ class Device:
         }
         # An option that names a host device is read into `bus`, so the record leaves it out too.
         hosts = _host_options(cls)
+        _pick_options(self, at)
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
@@ -730,6 +772,7 @@ class Device:
             ),
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
+            settings=_settings(cls, options),
         )
         if cls.labels:
             owner = _labels_owner(cls)
@@ -1553,22 +1596,254 @@ def _use_identity(cls: type) -> None:
 _LITERALS: weakref.WeakKeyDictionary[type, dict[str, tuple[Any, ...]]] = weakref.WeakKeyDictionary()
 
 
+def _option_literals(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
+    """Return the values that the annotation of each option of *cls* allows, for a `Literal` one."""
+    allowed: dict[str, tuple[Any, ...]] = {}
+    try:
+        hints = typing.get_type_hints(cls)
+    except Exception:  # a hint that doesn't evaluate is not ours to check
+        hints = {}
+    for f in fields(cls):
+        hint = hints.get(f.name)
+        if typing.get_origin(hint) is PartOption:
+            hint = typing.get_args(hint)[0]
+        values = _literal_values(hint)
+        if values is not None:
+            allowed[f.name] = values
+    return allowed
+
+
+def _among(value: object, values: Iterable[object]) -> bool:
+    """Say whether *value* is one of *values*, of the same type: 1 is not True."""
+    return any(value == v and type(value) is type(v) for v in values)
+
+
+def _listed(values: Sequence[object]) -> str:
+    """Return *values* as a declaration writes them, joined by commas and a last "or"."""
+    shown_values = [repr(v) for v in values]
+    if len(shown_values) == 1:
+        return shown_values[0]
+    return f"{', '.join(shown_values[:-1])} or {shown_values[-1]}"
+
+
+# The types of a value that a class attribute narrows an option to.
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _mixin_keywords(cls: type[Device]) -> set[str]:
+    """Return the class keywords that the classes after Device in the MRO of *cls* name.
+
+    Such a class is a mixin, and its `__init_subclass__` takes the keywords
+    that its parameters name. An option of the device type is never one of
+    them, so that the device type reads it.
+    """
+    mro = cls.__mro__
+    names: set[str] = set()
+    for k in mro[mro.index(Device) + 1 :]:
+        hook = vars(k).get("__init_subclass__")
+        if hook is None:
+            continue
+        try:
+            params = inspect.signature(hook.__func__ if isinstance(hook, classmethod) else hook)
+        except (ValueError, TypeError):
+            # A hook written in C, such as Generic's, has no signature to read.
+            continue
+        names.update(
+            p.name
+            for p in list(params.parameters.values())[1:]
+            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        )
+    return names - set(_narrowable(cls))
+
+
+def _restated_default(value: object) -> str:
+    """Return the text of the default that a restated option gives, or `...` when it gives none.
+
+    *value* is what the class body assigns to the option: a plain value, a
+    PartOption, a dataclass field, or MISSING when the body assigns nothing.
+    """
+    if isinstance(value, PartOption):
+        value = value.default
+    elif isinstance(value, Field):
+        value = value.default
+    if value is MISSING or value is _REQUIRED:
+        return "..."
+    return shown(value)
+
+
+def _narrowable(cls: type[Device]) -> list[str]:
+    """Return the options of *cls* that a part class may fix or narrow with a class keyword.
+
+    They are the fields that a declaration writes, less the tag and the
+    description, the host options, and the options that `takes` maps, which
+    a part class states as class values (decisions #210).
+    """
+    # `fields()` leaves out the ClassVars, such as `terminals`.
+    known = fields(cls) if hasattr(cls, "__dataclass_fields__") else ()
+    return [
+        f.name
+        for f in known
+        if f.init
+        and f.name not in _BASE_FIELDS
+        and f.name not in cls.takes
+        and not f.metadata.get(HOST_OPTION)
+    ]
+
+
+def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[Any, ...]]:
+    """Return the values that *cls* and the classes above it narrow each option to.
+
+    *given* holds the keywords of the class statement, such as
+    `class QO120(Breaker, poles=1)`: one value fixes the option, and a tuple
+    narrows it (decisions #223). Raise TypeError, with the fix, for a
+    keyword that is no option, an empty tuple, a value written twice, a list
+    or a set, and a value that the option's annotation does not allow. Raise
+    it too for a plain attribute or an annotation in the body that restates
+    an inherited option, because the class line is where a part class
+    narrows it.
+    """
+    name_of = cls.__name__
+    options = _narrowable(cls)
+    annotated = inspect.get_annotations(cls)
+    for name in annotated:
+        # `fields()` still holds the inherited fields here, because @dataclass runs on the
+        # class after this. So a name among them is an option that the class restates.
+        if name in options:
+            raise TypeError(
+                f"{name_of}.{name}: {name} is an option that {name_of} inherits. A part class "
+                f"fixes or narrows it on its class line, such as class {name_of}(..., "
+                f"{name}={_restated_default(vars(cls).get(name, MISSING))}). Remove "
+                f"{name}: ... from the body."
+            )
+    for name, value in vars(cls).items():
+        if name in options and not isinstance(value, PartOption):
+            raise TypeError(
+                f"{name_of}.{name}: a part class fixes or narrows an option on its class "
+                f"line, such as class {name_of}(..., {name}={shown(value)}). Remove "
+                f"{name} = {shown(value)} from the body."
+            )
+    narrowed = dict(cls._narrowed)
+    allowed: dict[str, tuple[Any, ...]] | None = None
+    for name, value in given.items():
+        if name not in options:
+            stated = name in cls.takes or name in (*KEYWORDS, "tolerance")
+            raise TypeError(
+                f"{name_of}({name}=...): "
+                + (
+                    f"{name} is a value that the part states. Write {name} = ... in the "
+                    "body of the class."
+                    if stated
+                    else f"{name} is not an option of {name_of}. Its options are "
+                    f"{', '.join(options) or 'none'}."
+                )
+            )
+        if isinstance(value, (list, set, frozenset)) or (
+            isinstance(value, tuple) and not all(isinstance(v, _PLAIN) for v in value)
+        ):
+            raise TypeError(
+                f"{name_of}({name}=...) is a {type(value).__name__}. Write the values that the "
+                f"part allows as a tuple of text, numbers or None, such as {name}=(...), or "
+                "write one value."
+            )
+        values = value if isinstance(value, tuple) else (value,)
+        if not all(isinstance(v, _PLAIN) for v in values):
+            raise TypeError(
+                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number "
+                "or None, or a tuple of them."
+            )
+        if not values:
+            raise TypeError(
+                f"{name_of}({name}=()): the tuple is empty. Give the values that the part "
+                f"allows, such as {name}=(...), or one value."
+            )
+        if len(set(map(repr, values))) != len(values):
+            raise TypeError(f"{name_of}({name}=...): a value is written twice. Write each once.")
+        if allowed is None:
+            allowed = _option_literals(cls)
+        if name in allowed:
+            wrong = [v for v in values if not _among(v, allowed[name])]
+            if wrong:
+                raise TypeError(
+                    f"{name_of}({name}=...): {shown(wrong[0])} is not a value of {name}. "
+                    f"Write one of {_listed(allowed[name])}, or a tuple of them."
+                )
+        narrowed[name] = values
+    return narrowed
+
+
+def _pick_options(device: Device, at: Where) -> None:
+    """Give each option that the declaration of *device* leaves out the value that its class fixes.
+
+    Raise `option-value` for a value that the class does not allow, for an
+    option that the class narrows to several values and the declaration
+    leaves out, and for a required option that nothing gives.
+    """
+    cls = type(device)
+    given = device.__dict__.get("_given", frozenset())
+    name_of = cls.__name__
+    for name, values in cls._narrowed.items():
+        if name in given:
+            value = device.option(name)
+            if not _among(value, values):
+                hint = (
+                    f"leave {name}= out, because {name_of} is always {values[0]!r}"
+                    if len(values) == 1
+                    else f"give {name} one of {_listed(values)}"
+                )
+                raise OptionError(
+                    "option-value",
+                    at,
+                    f"{name}={shown(value)} is not allowed: {name_of} allows {_listed(values)}",
+                    hint,
+                    token=f"{name}=",
+                )
+        elif len(values) == 1:
+            setattr(device, name, values[0])
+        else:
+            raise OptionError(
+                "option-value",
+                at,
+                f"{name_of} lets you choose {name}, and the declaration leaves it out",
+                f"give {name} one of {_listed(values)}",
+                token=f"{name_of}(",
+            )
+    for f in fields(cls):
+        if f.name not in _BASE_FIELDS and device.option(f.name) is _REQUIRED:
+            allowed = _option_literals(cls).get(f.name)
+            raise OptionError(
+                "option-value",
+                at,
+                f"{name_of} needs {f.name}=, and the declaration leaves it out",
+                f"give {f.name}="
+                if allowed is None
+                else f"give {f.name} one of {_listed(allowed)}",
+                token=f"{name_of}(",
+            )
+
+
+def _settings(cls: type[Device], options: Mapping[str, Any]) -> dict[str, str]:
+    """Return each option in *options* that has a choice of values on *cls*, with its value as text.
+
+    The choice is the values that *cls* narrows the option to, else the
+    values of its `Literal` annotation. An option with one value, or with
+    the value None, is left out.
+    """
+    allowed = _LITERALS.get(cls)
+    if allowed is None:
+        allowed = _LITERALS[cls] = _option_literals(cls)
+    found: dict[str, str] = {}
+    for name, value in options.items():
+        values = cls._narrowed.get(name, allowed.get(name, ()))
+        if len(values) > 1 and value is not None:
+            found[name] = str(value)
+    return found
+
+
 def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
     cls = type(device)
     allowed = _LITERALS.get(cls)
     if allowed is None:
-        allowed = {}
-        try:
-            hints = typing.get_type_hints(cls)
-        except Exception:  # a hint that doesn't evaluate is not ours to check
-            hints = {}
-        for f in fields(cls):
-            hint = hints.get(f.name)
-            if typing.get_origin(hint) is PartOption:
-                hint = typing.get_args(hint)[0]
-            values = _literal_values(hint)
-            if values is not None:
-                allowed[f.name] = values
+        allowed = _option_literals(cls)
         _LITERALS[cls] = allowed
     for name, values in allowed.items():
         value = options[name] if name in options else getattr(device, name)
@@ -1915,7 +2190,8 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
                 f"another part, or remove {name}."
             )
         field = getattr(cls, "__dataclass_fields__", {}).get(name)
-        if field is not None and field.default is MISSING and field.default_factory is MISSING:
+        unset = field is not None and any(field.default is d for d in (MISSING, _REQUIRED))
+        if field is not None and unset and field.default_factory is MISSING:
             raise TypeError(
                 f"{cls.__name__}.{name}: each declaration must write {name}=, so a class value "
                 f"never stands in for it. Remove {name}, and write {name}= in each declaration."

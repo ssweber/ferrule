@@ -169,7 +169,7 @@ with PANEL:
     TB7 = Strip("TB7", [Terminals(2)])
 with FIELD:
     LS1 = LimitSwitch("LS1", "Door")
-    PRS1 = Prox3W("PRS1", "Part present").pin(Return, CBL3.BU)
+    PRS1 = Sensor("PRS1", "Part present").pin(Return, CBL3.BU)
 
 with Sheet("S"):
     with power(P):

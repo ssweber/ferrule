@@ -7,8 +7,9 @@ a drawing declares the part class:
     from ferrule.hardware.automationdirect import C0_10DD2E_D
     PLC1 = C0_10DD2E_D("PLC1", "PLC")
 
-A part class needs no `@dataclass` unless it adds an option or narrows one,
-as `PSR_24_120_3` narrows `phases` to 3. `maker` names
+A part class needs no `@dataclass` unless it adds an option. It fixes or
+narrows an option on its class line, as `PSR_24_120_3(PowerSupply,
+phases=3)` fixes `phases` to 3 (decisions #223). `maker` names
 the company that makes the part. AutomationDirect also sells the Fuji
 Electric RS4N-DE and the Hammond PH50MLI. `catalog` is the part's short
 description, worded from the maker's sheet. The comment above each class
@@ -24,9 +25,6 @@ own. The comment above each rating names the page that it comes from.
 """
 
 from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Literal
 
 from ferrule import (
     Amps,
@@ -368,21 +366,17 @@ class AD_BSMM_24(Suppressor):
 # The sheet has no catalog text for each part. This composed text joins the cells of the
 # PSR-24-120-3 row of the selection chart in "PSR Series DC Switching Power Supplies", page
 # tPWR-130: https://cdn.automationdirect.com/static/specs/rhinopsr.pdf
-@dataclass(kw_only=True)
-class PSR_24_120_3(PowerSupply):
+# The selection chart on page tPWR-130 lists the PSR-24-120-3 as a 3-phase input supply.
+class PSR_24_120_3(PowerSupply, phases=3):
     """An AutomationDirect RHINO PSR supply with a three-phase input and a 24 VDC output (PWS1).
 
-    The part takes three phases only, so the class narrows `phases` to 3. A
+    The part takes three phases only, so the class fixes `phases` to 3. A
     declaration that writes `phases=1` is an `option-value` error.
     """
 
     part = "PSR-24-120-3"
     maker = "AutomationDirect"
     catalog = "PSR Series DC switching power supply, 3-phase input, 24 VDC @ 5A/120W"
-    # The selection chart on page tPWR-130 lists the PSR-24-120-3 as a 3-phase input supply.
-    # ty reports a narrowed field as an unsafe override. The recorder checks each declaration's
-    # value against this Literal, so the narrowing holds where it matters.
-    phases: Literal[3] = 3  # ty: ignore[incompatible-mutable-override]
     # The PSR-24-120-3 row of the selection chart on page tPWR-130 gives 24 VDC out, 5 A and
     # 120 W. Read on 2026-12-16. The input voltage depends on how the supply is wired, so each
     # declaration states volts_in=.

@@ -457,12 +457,12 @@ def test_a_lone_pin_names_itself_in_pin(tmp_path: Path) -> None:
         tmp_path,
         """\
 with MAIN:
-    PX = Prox3W("PX")
-    PX.pin(PX.ret, DC_24V)
+    HMI1 = HMI("HMI1")
+    HMI1.pin(HMI1.earth, DC_24V)
 """,
     )
     assert project.findings == []
-    assert project.pin_decls[0].pins == ("BU",)
+    assert project.pin_decls[0].pins == ("FG",)
 
 
 def test_a_rail_given_to_load_is_one_finding(tmp_path: Path) -> None:

@@ -41,7 +41,7 @@ CBL2 = Cable("CBL2", "Motor", cores=[1, 2, 3, "GNYE"], ends=(PANEL, FIELD))
 CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
 """
 
-PRS1 = 'PRS1 = Prox3W("PRS1")'
+PRS1 = 'PRS1 = Sensor("PRS1")'
 MTR1 = 'MTR1 = Motor("MTR1")'
 PROX = "with power(P):\n    with wire(CBL3.BN, PRS1, CBL3.BK): load(R1)"
 MOTOR = "with power(L1, L2, L3):\n    with wire(CBL2[1, 2, 3]): load(MTR1)"
@@ -79,7 +79,7 @@ TB10 = "name one terminal or bank for each line, in parentheses: TB.A, TB.B, TB[
 FIVE = [R1N.replace("R1", f"R{n}") for n in range(1, 6)]
 FIVE_LOADS = "".join(f"        load(R{n})\n" for n in range(1, 6))
 TWO_PROX = f"{R1N}\n{R2N}\n" + "\n".join(
-    f'{tag} = Prox3W("{tag}").pin(Return, CBL3.BU)' for tag in ("PRS1", "PRS2")
+    f'{tag} = Sensor("{tag}").pin(Return, CBL3.BU)' for tag in ("PRS1", "PRS2")
 )
 GOOD = {
     "prox": drawing(f"{R1N}\n{PRS1}.pin(Return, CBL3.BU)", f"{PROX}\n{BU}"),
