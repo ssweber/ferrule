@@ -139,11 +139,15 @@ class Pair:
         """Return each pin of the socket with the pin of the plug that it takes.
 
         The list is empty when either face has no pins. Such faces fit
-        mechanically.
+        mechanically. When both faces number their pins, as a connector's
+        faces do, a pin takes the pin of the same number. A number that
+        only one face lists pairs nothing (decisions #224).
         """
-        socket = self.socket.attach[self.socket_face].pins
-        plug = self.plug.attach[self.plug_face].pins
-        return list(zip(socket, plug, strict=True)) if socket and plug else []
+        socket = self.socket.attach[self.socket_face]
+        plug = self.plug.attach[self.plug_face]
+        if socket.numbers is not None and plug.numbers is not None:
+            return socket.by_number(plug)
+        return list(zip(socket.pins, plug.pins, strict=True)) if socket.pins and plug.pins else []
 
 
 @dataclass
@@ -385,7 +389,8 @@ def _mistake(
     if not filled and not _interchangeable(x, fits):
         return _ways(r, fits)
     home, other = fits[0].points(x)
-    if home.pins and other.pins and len(home.pins) != len(other.pins):
+    numbered = home.numbers is not None and other.numbers is not None
+    if home.pins and other.pins and len(home.pins) != len(other.pins) and not numbered:
         return finding(
             "mount-misfit",
             r.site(

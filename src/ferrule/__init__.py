@@ -44,6 +44,7 @@ from ferrule.lock import new_terminals as new_terminals
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Attach as Attach
 from ferrule.parts import Bus as Bus
+from ferrule.parts import Connector as Connector
 from ferrule.parts import Contact as Contact
 from ferrule.parts import Decl as Decl
 from ferrule.parts import Earth, Return, Shield, Supply
@@ -109,6 +110,7 @@ __all__ = [
     "Port",
     "Reference",
     "Attach",
+    "Connector",
     "Joins",
     "Jumper",
     "Group",

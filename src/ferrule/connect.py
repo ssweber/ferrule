@@ -342,7 +342,9 @@ class Collected:
     `ret=` asks for, which are not in `connections`. `fits` holds the ids of
     the devices whose plugs are in sockets, with no mistake in their
     mounting. `unmounted` holds the ids of the devices that a mistake in
-    mounting drops.
+    mounting drops. `empty` holds the socket pins of a connector whose
+    number the plug in it lacks, such as the WH lead of a cordset on a
+    3-wire sensor. They are spare (decisions #224).
     `terminals` holds the nodes of the terminals and banks of the strips, and
     of the cores of the cables. In the lists below, a terminal may also be a
     core, unless the text says otherwise.
@@ -408,6 +410,7 @@ class Collected:
     rets: list[Ret] = field(default_factory=list)
     fits: set[int] = field(default_factory=set)
     unmounted: set[int] = field(default_factory=set)
+    empty: set[int] = field(default_factory=set)
     terminals: set[int] = field(default_factory=set)
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
@@ -886,6 +889,13 @@ class _Collector:
                 self._connect("mount", a, b, plug.where)
                 self.mounted.setdefault(a, []).append(b)
                 self.mounted.setdefault(b, []).append(a)
+            socket = found.socket.attach[found.socket_face]
+            if socket.numbers is not None and plug.attach[found.plug_face].numbers is not None:
+                # A connector pin with nothing plugged into it carries nothing (#224).
+                taken = {pin for pin, _ in joined}
+                out.empty.update(
+                    out.pin(found.socket, pin) for pin in socket.pins if pin not in taken
+                )
         for rec in mounting.dropped:
             # The mistake's finding covers the device and its pins.
             out.unmounted.add(id(rec))

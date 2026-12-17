@@ -17,9 +17,9 @@ and 5L3-6T3.
 The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
 earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
 L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
-secondary on X1-X2 (decisions #215). `__all__` lists only the device
-types. A part class imports `Tap` by name:
-`from ferrule.hardware.generic import Tap`.
+secondary on X1-X2 (decisions #215). `__all__` lists the device types
+and the connectors `M12_4`, `M8_3` and `M8_4` (decisions #224). A part
+class imports `Tap` by name: `from ferrule.hardware.generic import Tap`.
 
 A drawing whose parts print other labels declares a stand-in class, a
 subclass that maps the type's pins to the printed labels in `labels`, such
@@ -40,6 +40,7 @@ from typing import ClassVar, Literal
 
 from ferrule import (
     Attach,
+    Connector,
     Contact,
     Decl,
     Device,
@@ -51,6 +52,7 @@ from ferrule import (
     Host,
     Jumper,
     Load,
+    OptionError,
     PartOption,
     Pin,
     Port,
@@ -64,13 +66,22 @@ from ferrule import (
     site,
     tolerance_of,
 )
+from ferrule.context import where
+from ferrule.device import _REQUIRED
+from ferrule.parts import Part
+from ferrule.quantities import shown
 
 __all__ = [
     "HMI",
+    "M8_3",
+    "M8_4",
+    "M12_4",
     "AuxBlock",
     "Breaker",
     "Contactor",
     "ControlRelay",
+    "Cordset",
+    "Extension",
     "Fuse",
     "GasValve",
     "Horn",
@@ -93,6 +104,20 @@ __all__ = [
     "Transformer",
     "Transmitter",
 ]
+
+# The connectors of a sensor and its cordset, each with the colour of the lead on each pin
+# (decisions #224). M12 5-pin and 1/2"-20 come later.
+#
+# AutomationDirect, "Connection Cables Sensor and Signal", PDF page 3 (catalog page tSCC-9),
+# "Wiring Diagrams", read 2026-12-17. The 4-wire A-coded M12 cordset: pin 1 BN, 2 WH, 3 BU
+# and 4 BK. https://cdn.automationdirect.com/static/specs/m12sensorcbl.pdf
+M12_4 = Connector("M12_4", {1: "BN", 2: "WH", 3: "BU", 4: "BK"})
+# AutomationDirect, "M8 Sensor Cables with Quick-Disconnect", PDF page 3 (catalog page tSCC-3),
+# "Contact Diagrams" and "Wiring Diagrams", read 2026-12-17. The 3-pole M8 has pins 1 BN, 3 BU
+# and 4 BK, and no pin 2. The 4-pole M8 has 1 BN, 2 WH, 3 BU and 4 BK.
+# https://cdn.automationdirect.com/static/specs/m8sensorcbl.pdf
+M8_3 = Connector("M8_3", {1: "BN", 3: "BU", 4: "BK"})
+M8_4 = Connector("M8_4", {1: "BN", 2: "WH", 3: "BU", 4: "BK"})
 
 _THREE_POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 _POLES = (("1", "2"), ("3", "4"), ("5", "6"))
@@ -638,11 +663,20 @@ class Sensor(Device):
     A part class fixes or narrows `switching` and `contacts` on its class
     line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
     "NC"))`.
+
+    `connector=` names the sensor's quick-disconnect connector, such as
+    `M8_3`. Without it, the sensor has a pigtail, whose leads are its pins.
+    With it, the sensor has a face `cord` that takes a `Cordset`, or an
+    `Extension` and then a cordset: `CylSwitch("LS1").mount(M8Cord())`.
+    The face lists each lead of the sensor under the connector pin of its
+    colour. Rows still name BN, BU and BK, and each wire lands on the lead
+    of the cordset with the same pin number (decisions #224).
     """
 
     takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}
     switching: Literal["PNP", "NPN"] = "PNP"
     contacts: Literal["NO", "NC", "NO NC", "NO NO", "NC NC"] = "NO"
+    connector: Connector | None = None
 
     power = Load(Supply("BN"), Return("BU"), symbol="box", default=True)
     contact = Each()
@@ -654,7 +688,122 @@ class Sensor(Device):
         for k, (word, lead) in enumerate(zip(words, _OUTPUT_LEADS, strict=False), 1):
             pole = (common, lead)
             no, nc = (pole, ()) if word == "NO" else ((), pole)
-            parts[f"contact[{k}]"] = Contact(no=no, nc=nc, symbol="prox", default=k == 1)
+            parts[f"contact[{k}]"] = Contact(
+                no=no, nc=nc, symbol="prox", default=k == 1, solid_state=True
+            )
+        connector = _connector(self, required=False)
+        if connector is not None:
+            leads = {p.name for part in parts.values() if isinstance(part, Part) for p in part.pins}
+            held = {n: c for n, c in connector.pins.items() if c in leads}
+            parts["cord"] = Attach(
+                *held.values(), kind="connector", plug=True, numbers=tuple(held)
+            )
+        return parts
+
+
+def _connector(device: Device, *, required: bool) -> Connector | None:
+    """Return the connector that option `connector` of *device* names, or None for none.
+
+    A value that is not a `Connector` stops the run with `option-value`.
+    """
+    given = device.option("connector")
+    if isinstance(given, Connector) or (given is None and not required):
+        return given
+    raise OptionError(
+        "option-value",
+        where(),
+        f"connector={shown(given)} is not a connector",
+        "give connector= a connector, such as M12_4",
+        token="connector=",
+    )
+
+
+@dataclass(kw_only=True)
+class Cordset(Device):
+    """A cordset: a cable with a socket for a sensor's connector on one end, and flying leads.
+
+    A part class names its connector on its class line, `class
+    M8Cord(Cordset, connector=M8_3)`, and you mount it on the sensor with
+    no tag: `CylSwitch("LS1").mount(M8Cord())`. The cordset then takes the
+    sensor's tag, and the BOM lists it on a line of its own. Its face
+    `sensor` takes the sensor's connector, or the far end of an
+    `Extension`, pin by number. Each lead is a pin named by its colour,
+    and the panel wire lands on it, so the wire list prints `LS1:BK`.
+
+    The leads are the connector's colours. A cordset whose sheet gives
+    other colours, or that leaves a pin with no lead, lists every lead
+    in `colours`, from pin number to colour, with the page cited:
+    `colours = {1: "BN", 3: "BU", 4: "BK"}` for a 3-wire M12 cordset.
+    A lead whose pin no sensor lead plugs into is spare (decisions #224).
+    """
+
+    connector: Connector = _REQUIRED
+    colours: ClassVar[Mapping[int | str, str] | None] = None
+
+    def __init_subclass__(cls, **options: object) -> None:
+        super().__init_subclass__(**options)
+        fixed = cls._narrowed.get("connector", ())
+        if len(fixed) == 1 and isinstance(fixed[0], Connector):
+            _colours(cls, fixed[0])
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        connector = _connector(self, required=True)
+        assert connector is not None
+        colours = _colours(type(self), connector)
+        for number, colour in colours.items():
+            parts[f"lead_{number}"] = Pin(colour)
+        parts["sensor"] = Attach(*colours.values(), kind="connector", numbers=tuple(colours))
+        return parts
+
+
+def _colours(cls: type[Cordset], connector: Connector) -> dict[str, str]:
+    """Return the colour of each lead of a cordset of class *cls*, by pin number.
+
+    Raise TypeError when `colours` names a pin that *connector* lacks, or
+    gives two leads one colour.
+    """
+    given = cls.colours
+    if given is None:
+        return dict(connector.pins)
+    try:
+        # Connector checks the numbers and the colours, and the pins must be the connector's.
+        read = Connector(connector.name, given).pins
+    except TypeError as error:
+        raise TypeError(f"{cls.__name__}.colours: {error}") from None
+    extra = [n for n in read if n not in connector.pins]
+    if extra:
+        raise TypeError(
+            f"{cls.__name__}.colours: {connector.name} has no pin {extra[0]}. Its pins are "
+            f"{', '.join(connector.pins)}."
+        )
+    return {n: read[n] for n in connector.pins if n in read}
+
+
+@dataclass(kw_only=True)
+class Extension(Device):
+    """A double-ended cordset, such as an extension or a whip, between a sensor and its cordset.
+
+    Its face `sensor` takes the sensor's connector, and its face `cord`
+    plugs into the next piece: another extension, or a `Cordset`. Each
+    pin passes through by number. You mount the pieces as a stack, from the
+    sensor outward: `Prox18("LS2").mount([M12Ext(), M12Cord()])`. The
+    extension takes the sensor's tag, and the BOM lists it on a line of its
+    own. A part class names its connector on its class line, as a cordset
+    does (decisions #224).
+    """
+
+    connector: Connector = _REQUIRED
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        connector = _connector(self, required=True)
+        assert connector is not None
+        numbers = tuple(connector.pins)
+        for number in numbers:
+            parts[f"pin_{number}"] = Pin(number)
+        parts["sensor"] = Attach(*numbers, kind="connector", numbers=numbers)
+        parts["cord"] = Attach(*numbers, kind="connector", plug=True, numbers=numbers)
         return parts
 
 
@@ -677,7 +826,7 @@ class Sensor2W(Device):
         parts = super().define()
         pole = ("BN", "BU")
         no, nc = (pole, ()) if self.option("contacts") == "NO" else ((), pole)
-        parts["contact"] = Contact(no=no, nc=nc, symbol="prox")
+        parts["contact"] = Contact(no=no, nc=nc, symbol="prox", solid_state=True)
         return parts
 
 

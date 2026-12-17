@@ -57,6 +57,7 @@ from ferrule.parts import (
     HOST_OPTION,
     Attach,
     Bus,
+    Connector,
     Decl,
     Faces,
     Group,
@@ -1627,7 +1628,8 @@ def _listed(values: Sequence[object]) -> str:
 
 
 # The types of a value that a class attribute narrows an option to.
-_PLAIN = (str, int, float, bool, type(None))
+# A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's (#224).
+_PLAIN = (str, int, float, bool, type(None), Connector)
 
 
 def _mixin_keywords(cls: type[Device]) -> set[str]:

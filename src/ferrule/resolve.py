@@ -1462,8 +1462,9 @@ class _Resolver:
         pins of the devices mounted on it.
 
         The pins are spare when `.unused()` names one of them, when a device
-        type declares one spare, or when one is on the unused side of a
-        changeover contact. Mounting and the `Joins` of a mounted device
+        type declares one spare, when one is on the unused side of a
+        changeover contact, or when one is a connector pin with nothing
+        plugged into it (`Collected.empty`). Mounting and the `Joins` of a mounted device
         carry this to the other pins, even when that device is also a host.
         The `Joins` of a device that is mounted nowhere does not. So a mounted
         device changes no finding of a host whose `Joins` has no wire. The
@@ -1562,7 +1563,9 @@ class _Resolver:
         return sources, leads
 
     def _spare_pin(self, node: int) -> bool:
-        """Say whether the device type declares the pin *node* spare."""
+        """Say whether the device type declares the pin *node* spare, or it is an empty connector pin."""
+        if node in self.col.empty:
+            return True
         rec, pin = self.nodes[node].device, self.nodes[node].pin
         return rec is not None and pin is not None and rec.pins[pin].spare
 
@@ -2328,6 +2331,7 @@ def _spares(model: Model) -> list[NodeId]:
             if node in model.wired:
                 continue
             joined = node in model.connected
-            if joined or node in model.unused or pin.spare or node in other_sides:
+            spare = pin.spare or node in col.empty
+            if joined or node in model.unused or spare or node in other_sides:
                 spares.append(model.id(node))
     return spares
