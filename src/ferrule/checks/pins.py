@@ -595,11 +595,11 @@ def _side(el: Element) -> tuple[int, str | None, bool]:
     return id(el.device), el.part, el.nc
 
 
-def fitted_location(model: Model) -> list[Finding]:
-    """Report each fitted device declared in another location than its hosts.
+def mount_location(model: Model) -> list[Finding]:
+    """Report each mounted device declared in another location than its hosts.
 
-    A device fitted to hosts in two locations is reported once, with a frame
-    at each host. A device whose listings are in error has its own finding,
+    A device mounted on hosts in two locations is reported once, with a frame
+    at each host. A device whose mounting is in error has its own finding,
     so this check skips it.
     """
     found = []
@@ -611,9 +611,9 @@ def fitted_location(model: Model) -> list[Finding]:
         if len(places) > 1:
             found.append(
                 finding(
-                    "fitted-location",
+                    "mount-location",
                     *(site(host.where, token=f'"{host.tag}"') for host in hosts),
-                    problem=f"{rec.tag} is fitted to "
+                    problem=f"{rec.tag} is mounted on "
                     + joined([f"{host.tag} in {host.location_name}" for host in hosts])
                     + ", and it can be in one place only.",
                     hint=f"declare {tags} in the same Location block",
@@ -623,8 +623,8 @@ def fitted_location(model: Model) -> list[Finding]:
             which = "which is" if len(hosts) == 1 else "which are"
             found.append(
                 finding(
-                    "fitted-location",
-                    site(rec.where, f"fitted to {tags}, {which} in {places[0]}"),
+                    "mount-location",
+                    site(rec.where, f"mounted on {tags}, {which} in {places[0]}"),
                     hint=f"declare {rec.tag} in the same Location block as {tags}",
                 )
             )

@@ -1,0 +1,600 @@
+"""Mounting: which face of one device takes which face of another (decisions #216).
+
+A face is an attachment point that a device type declares with `Attach`,
+under the name of its attribute. A face is a socket, or a plug when the
+type declares it with `plug=True`. `A.mount(B)` pairs a face of B with a
+face of A: one plug and one socket of the same kind. The call pairs the
+same faces in either direction, so `C1.mount(OL1)` and `OL1.mount(C1)` are
+one mounting.
+
+`Device.mount()` records one `Request` for each device that it mounts. The
+recorder and the build both call `pair()` on every request of the project,
+so they agree on which faces pair. The recorder names the parts of blocks
+from the pairs. The build joins the pins of each pair and reports the
+mistakes.
+
+Each call pairs its own devices, in the order that it lists them:
+
+- A device outside a list mounts on the receiver, or on a device that the
+  call mounted before it. The receiver is the device whose `.mount()` runs.
+- A device in a list mounts on the device before it in the list. The
+  first device of the list mounts as a device outside a list does.
+- A keyword names a face. It names the receiver's face of that name, or
+  else the device's own face. A device under a keyword mounts on the
+  receiver only.
+- A face that the call has paired already takes no other device.
+- The device must fit in exactly one way. When it fits in two, the call is
+  a `mount-misfit`, and its hint names the keyword that picks each way.
+- Faces with no pins and of one kind are interchangeable, on either
+  device. The call takes the first free one. Faces with pins are never
+  interchangeable.
+
+Calls add up. A face that two calls pair is a mistake, except among
+interchangeable faces. The devices that several calls put on
+interchangeable faces of one device take those faces in the order of the
+calls. No pin joins another through those faces, so the order of the
+calls decides only which face holds which device.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from itertools import groupby
+
+from ferrule.findings import Finding, Frame, Where, finding, site
+from ferrule.parts import Attach
+from ferrule.project import DeviceRec, name_order, py_name
+
+# A face: the device, and the name of the face in its type.
+Face = tuple[DeviceRec, str]
+
+
+@dataclass(frozen=True, eq=False)
+class Request:
+    """One device that a `.mount()` call mounts.
+
+    `receiver` is the device whose `.mount()` runs. `on` is the device that
+    the request mounts `device` on: the receiver, or the device before it
+    in a list. `face` is the keyword that names a face, or None. `alone`
+    says that the request looks only at the faces of `on`. Without it, the
+    request also looks at the devices that the call mounted before it.
+    `call` numbers the call. `at` is the argument as the call writes it.
+    When the source can't be read, `at` is the call and `token` is the
+    device's name. `call_at` is the call.
+    """
+
+    receiver: DeviceRec
+    on: DeviceRec
+    device: DeviceRec
+    face: str | None
+    alone: bool
+    call: int
+    at: Where
+    call_at: Where
+    token: str = ""
+
+    def site(self, label: str = "") -> Frame:
+        """Return the frame of the argument, with *label* on its caret."""
+        return site(self.at, label, self.token)
+
+
+@dataclass(frozen=True, eq=False)
+class Pair:
+    """A plug in a socket, and the request that put it there.
+
+    `home` is the device that the request looked at, the one that does not
+    move. `loose` says that the home's face has no pins and that no keyword
+    named it, so another face of its kind could take the device instead.
+    `other_loose` says the same of the face of the device that the request
+    mounts. `order` is the place of the request in the project's list.
+    """
+
+    socket: DeviceRec
+    socket_face: str
+    plug: DeviceRec
+    plug_face: str
+    request: Request
+    home: DeviceRec
+    loose: bool
+    other_loose: bool
+    order: int
+
+    @property
+    def home_face(self) -> Face:
+        """The face of the home device."""
+        if self.home is self.socket:
+            return (self.socket, self.socket_face)
+        return (self.plug, self.plug_face)
+
+    @property
+    def other_face(self) -> Face:
+        """The face of the device that the request mounts."""
+        if self.home is self.socket:
+            return (self.plug, self.plug_face)
+        return (self.socket, self.socket_face)
+
+    def pins(self) -> list[tuple[str, str]]:
+        """Return each pin of the socket with the pin of the plug that it takes.
+
+        The list is empty when either face has no pins. Such faces fit
+        mechanically.
+        """
+        socket = self.socket.attach[self.socket_face].pins
+        plug = self.plug.attach[self.plug_face].pins
+        return list(zip(socket, plug, strict=True)) if socket and plug else []
+
+
+@dataclass
+class Mounting:
+    """The pairs that every `.mount()` call of a project makes, and its mistakes.
+
+    `pairs` come in the order of the socket's tag (`name_order`), then of
+    the socket's faces in its type. `dropped` lists each device that a
+    mistake leaves out of mounting. It joins none of its pins, and the
+    mistake is its only finding. `called` lists the pairs that each call
+    makes on its own, before the calls are checked together. The recorder
+    names the parts of blocks from them.
+    """
+
+    pairs: list[Pair] = field(default_factory=list)
+    called: list[Pair] = field(default_factory=list)
+    dropped: list[DeviceRec] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+
+    def drop(self, rec: DeviceRec) -> None:
+        """Add *rec* to `dropped`, once."""
+        if not any(rec is other for other in self.dropped):
+            self.dropped.append(rec)
+
+    def is_dropped(self, rec: DeviceRec) -> bool:
+        """Say whether a mistake leaves *rec* out of mounting."""
+        return any(rec is other for other in self.dropped)
+
+
+def pair(requests: Sequence[Request]) -> Mounting:
+    """Return the pairs that *requests* make, and the mistakes in them.
+
+    *requests* come in the order of the calls. Each call pairs its own
+    devices (`_call`). Then the pairs of all the calls are checked together
+    (`_across`): no face takes two devices, no block has two hosts, and a
+    mounted device has no free plug.
+    """
+    out = Mounting()
+    found: list[Pair] = []
+    order = {id(r): i for i, r in enumerate(requests)}
+    for _, group in groupby(requests, key=lambda r: r.call):
+        found += _call(list(group), order, out)
+    found = [p for p in found if not out.is_dropped(p.plug)]
+    out.called = list(found)
+    found = _one_host(found, out)
+    found = _across(found, out)
+    found = [p for p in found if not out.is_dropped(p.plug)]
+    found = _free_plugs(found, out)
+    out.pairs = sorted(found, key=_socket_order)
+    return out
+
+
+def _socket_order(p: Pair) -> tuple[tuple[list[int | str], str], int]:
+    return name_order(p.socket.tag), list(p.socket.attach).index(p.socket_face)
+
+
+# ── one call ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Fit:
+    home: DeviceRec
+    home_face: str
+    face: str
+
+    def points(self, device: DeviceRec) -> tuple[Attach, Attach]:
+        return self.home.attach[self.home_face], device.attach[self.face]
+
+
+def _call(requests: list[Request], order: dict[int, int], out: Mounting) -> list[Pair]:
+    """Return the pairs that the requests of one call make, in their order.
+
+    A request that fails adds its finding to *out* and drops a device: the
+    one with the plug, or the device that it mounts when that is unclear.
+    """
+    # Each face that the call has paired, with the device on its other side.
+    taken: dict[tuple[int, str], DeviceRec] = {}
+    placed: list[DeviceRec] = [requests[0].receiver]
+    pairs: list[Pair] = []
+    for r in requests:
+        x = r.device
+        if r.face is not None and r.face not in r.on.attach and r.face not in x.attach:
+            out.findings.append(_no_face(r))
+            out.drop(x)
+            continue
+        homes = [r.on] if r.alone else placed
+        fits = _fits(r, homes, taken)
+        mistake = _mistake(r, fits, homes, taken)
+        if mistake is not None:
+            out.findings.append(mistake)
+            out.drop(_plug_side(r, fits or _fits(r, homes, {})))
+            continue
+        fit = fits[0]
+        home, other = fit.points(x)
+        # A keyword names the face of `on` when `on` has one of that name, else the device's.
+        named_home = r.face is not None and r.face in r.on.attach
+        named_own = r.face is not None and not named_home
+        socket, plug = (fit.home, fit.home_face), (x, fit.face)
+        if home.plug:
+            socket, plug = plug, socket
+        pairs.append(
+            Pair(
+                socket=socket[0],
+                socket_face=socket[1],
+                plug=plug[0],
+                plug_face=plug[1],
+                request=r,
+                home=fit.home,
+                loose=not home.pins and not named_home,
+                other_loose=not other.pins and not named_own,
+                order=order[id(r)],
+            )
+        )
+        taken[(id(fit.home), fit.home_face)] = x
+        taken[(id(x), fit.face)] = fit.home
+        placed.append(x)
+    return pairs
+
+
+def _fits(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]) -> list[_Fit]:
+    """Return each free face of *homes* that a face of the device of *r* fits, in search order.
+
+    A keyword keeps the faces that it names. It names the face of `on`
+    when `on` has a face of that name, and else the device's own face.
+    """
+    x = r.device
+    out: list[_Fit] = []
+    for home in homes:
+        for home_face, point in home.attach.items():
+            if (id(home), home_face) in taken:
+                continue
+            for face, other in x.attach.items():
+                if (id(x), face) in taken or other.kind != point.kind or other.plug == point.plug:
+                    continue
+                out.append(_Fit(home, home_face, face))
+    if r.face is None:
+        return out
+    if r.face in r.on.attach:
+        return [f for f in out if f.home is r.on and f.home_face == r.face]
+    return [f for f in out if f.face == r.face]
+
+
+def _mistake(
+    r: Request,
+    fits: list[_Fit],
+    homes: Sequence[DeviceRec],
+    taken: dict[tuple[int, str], DeviceRec],
+) -> Finding | None:
+    """Return the finding when the device of *r* has no one way to fit, or None when it fits."""
+    x = r.device
+    if not fits:
+        return _no_fit(r, homes, taken)
+    if not _interchangeable(x, fits):
+        return _ways(r, fits)
+    home, other = fits[0].points(x)
+    if home.pins and other.pins and len(home.pins) != len(other.pins):
+        return finding(
+            "mount-misfit",
+            r.site(
+                f"{home.kind} has {len(other.pins)} pins on {x.tag} and "
+                f"{len(home.pins)} on {fits[0].home.tag}"
+            ),
+            hint=f"list the same number of pins in both {home.kind} faces",
+        )
+    return None
+
+
+def _interchangeable(x: DeviceRec, fits: list[_Fit]) -> bool:
+    """Say whether every way in *fits* to mount *x* is as good as the first.
+
+    The faces on each side must have no pins, or be one face. A mechanical
+    interlock has two plugs with no pins and of one kind, and it makes no
+    difference which one goes onto a contactor.
+    """
+    homes = list(dict.fromkeys((id(f.home), f.home_face) for f in fits))
+    faces = list(dict.fromkeys(f.face for f in fits))
+    if len(homes) > 1 and any(f.home.attach[f.home_face].pins for f in fits):
+        return False
+    if len(faces) > 1:
+        points = [x.attach[face] for face in faces]
+        return not any(p.pins for p in points) and len({(p.kind, p.plug) for p in points}) == 1
+    return True
+
+
+def _plug_side(r: Request, fits: list[_Fit]) -> DeviceRec:
+    """Return the device of a failed request that has the plug, or the device it mounts if unclear.
+
+    *fits* are the ways that the device could fit, free or not. The plug is
+    on a home device when every way puts it on the same one.
+    """
+    homes = {id(f.home) for f in fits}
+    if fits and len(homes) == 1 and all(f.home.attach[f.home_face].plug for f in fits):
+        return fits[0].home
+    return r.device
+
+
+def _no_face(r: Request) -> Finding:
+    """Return the finding for a keyword that names no face of either device."""
+    x, on = r.device, r.on
+    names = list(dict.fromkeys([*on.attach, *x.attach]))
+    if names:
+        hint = f"write a face of {on.tag} or {x.tag}: " + _or([f"{n}=" for n in names])
+    else:
+        hint = f"remove {r.face}=. Neither {on.type} nor {x.type} has a face"
+    return finding(
+        "mount-face",
+        site(r.call_at, f"{on.tag} and {x.tag} have no face {r.face}", f"{r.face}="),
+        hint=hint,
+    )
+
+
+def _no_fit(r: Request, homes: Sequence[DeviceRec], taken: dict[tuple[int, str], DeviceRec]) -> Finding:
+    """Return the finding for a device that fits no free face."""
+    x, on = r.device, r.on
+    mount = f"{py_name(r.receiver.tag)}.mount()"
+    blocked = _fits(r, homes, {})
+    if blocked:
+        # Each face that fits is taken by a device that this call mounted before.
+        sockets = [f for f in blocked if not f.home.attach[f.home_face].plug] or blocked
+        holders = list(dict.fromkeys(taken[(id(f.home), f.home_face)].tag for f in sockets))
+        places = list(dict.fromkeys(f.home.tag for f in sockets))
+        kinds = _and(list(dict.fromkeys(f.home.attach[f.home_face].kind for f in sockets)))
+        side = "plug" if sockets[0].home.attach[sockets[0].home_face].plug else "socket"
+        count = len({(id(f.home), f.home_face) for f in sockets})
+        noun = side if count == 1 else f"{side}s"
+        verb = "takes" if len(holders) == 1 else "take"
+        return finding(
+            "mount-misfit",
+            r.site(f"{_and(holders)} already {verb} the {kinds} {noun} on {_and(places)}"),
+            hint=f"remove {x.tag} from {mount}, or mount it on a device with a free {kinds} "
+            f"{side}",
+        )
+    if r.face is not None and _fits(replace(r, face=None), homes, taken):
+        label = f"does not fit the {r.face} face of {on.tag}"
+        if r.face not in on.attach:
+            label = f"does not fit {on.tag} by its {r.face} face"
+        return finding(
+            "mount-misfit", r.site(label), hint=f"name a face that fits, or leave out {r.face}="
+        )
+    label = f"fits no face of {on.tag}"
+    kinds = _and(list(dict.fromkeys(point.kind for point in x.attach.values())))
+    if not x.attach:
+        hint = (
+            f"remove {x.tag} from {mount} and wire it in rows, because {x.type} has no face"
+        )
+    elif not any(point.plug for point in x.attach.values()) and not any(
+        point.plug and point.kind in {p.kind for p in x.attach.values()}
+        for home in homes
+        for point in home.attach.values()
+    ):
+        hint = (
+            f"remove {x.tag} from {mount}, or declare the face of {x.type} that goes onto "
+            f"{on.tag} with plug=True"
+        )
+    else:
+        hint = f"remove {x.tag} from {mount}, or mount it on a device with a face of kind {kinds}"
+    return finding("mount-misfit", r.site(label), hint=hint)
+
+
+def _ways(r: Request, fits: list[_Fit]) -> Finding:
+    """Return the finding for a device that fits in more than one way.
+
+    The hint names a call with a keyword for each way, when a keyword picks
+    each way alone.
+    """
+    x = r.device
+    calls = [_keyword_call(r, f, fits) for f in fits]
+    if all(calls):
+        hint = "name the face: " + _or([c for c in calls if c])
+    else:
+        hint = f"change the kinds so that one face of {x.type} fits one face of {r.on.type}"
+    return finding("mount-misfit", r.site(f"fits {r.on.tag} in {len(fits)} ways"), hint=hint)
+
+
+def _keyword_call(r: Request, fit: _Fit, fits: list[_Fit]) -> str | None:
+    """Return a `.mount()` call whose keyword picks *fit* alone among *fits*, or None."""
+    home = fit.home
+    receiver = py_name(home.tag)
+    x = py_name(r.device.tag)
+    if [f for f in fits if f.home is home and f.home_face == fit.home_face] == [fit]:
+        return f"{receiver}.mount({fit.home_face}={x})"
+    own = [f for f in fits if f.home is home and f.face == fit.face]
+    if fit.face not in home.attach and own == [fit]:
+        return f"{receiver}.mount({fit.face}={x})"
+    return None
+
+
+# ── all calls ──────────────────────────────────────────────────────────
+
+
+def _across(found: list[Pair], out: Mounting) -> list[Pair]:
+    """Return *found* with the faces of interchangeable pairs settled, less the pairs in conflict.
+
+    A face that two pairs use, other than a loose one, is a mistake. The
+    loose pairs on one kind of face of one device take the free faces of
+    that kind in the order of their requests. More of them than faces is a
+    mistake too. Each mistake drops the device with the plug of each pair.
+    """
+    fixed: dict[tuple[int, str], list[Pair]] = {}
+    faces: dict[tuple[int, str], Face] = {}
+    pools: dict[tuple[int, str, bool], list[Pair]] = {}
+    sides: dict[tuple[int, str, bool], Face] = {}
+    for p in found:
+        for face, loose in ((p.other_face, p.other_loose), (p.home_face, p.loose)):
+            rec, name = face
+            if loose:
+                point = rec.attach[name]
+                key = (id(rec), point.kind, point.plug)
+                pools.setdefault(key, []).append(p)
+                sides[key] = face
+            else:
+                fixed.setdefault((id(rec), name), []).append(p)
+                faces[(id(rec), name)] = face
+    bad: set[int] = set()
+    for key in sorted(fixed, key=lambda k: _face_order(faces[k])):
+        pairs = fixed[key]
+        if len(pairs) > 1:
+            out.findings.append(_twice(faces[key], pairs))
+            bad |= {id(p) for p in pairs}
+    settled: dict[int, Pair] = {}
+    for key in sorted(pools, key=lambda k: _face_order(sides[k])):
+        rec, name = sides[key]
+        point = rec.attach[name]
+        free = [
+            name
+            for name, other in rec.attach.items()
+            if other.kind == point.kind
+            and other.plug == point.plug
+            and not other.pins
+            and (id(rec), name) not in fixed
+        ]
+        pairs = sorted(pools[key], key=lambda p: p.order)
+        if len(pairs) > len(free):
+            out.findings.append(_full(rec, point, len(free), pairs))
+            bad |= {id(p) for p in pairs}
+            continue
+        for p, name in zip(pairs, free, strict=False):
+            settled[id(p)] = _moved(settled.get(id(p), p), rec, name)
+    for p in found:
+        if id(p) in bad:
+            out.drop(p.plug)
+    return [settled.get(id(p), p) for p in found if id(p) not in bad]
+
+
+def _moved(p: Pair, rec: DeviceRec, name: str) -> Pair:
+    """Return *p* with the face *name* of *rec* in place of the one that its call took."""
+    if p.socket is rec:
+        return replace(p, socket_face=name)
+    return replace(p, plug_face=name)
+
+
+def _face_order(face: Face) -> tuple[tuple[list[int | str], str], int]:
+    rec, name = face
+    return name_order(rec.tag), list(rec.attach).index(name)
+
+
+def _sites(pairs: Sequence[Pair]) -> list[Frame]:
+    """Return the frame of each request of *pairs*, the last one in the file first."""
+    requests = sorted(
+        (p.request for p in pairs), key=lambda r: (r.at.file, r.at.line, r.at.col), reverse=True
+    )
+    return [r.site() for r in requests]
+
+
+def _partners(rec: DeviceRec, pairs: Sequence[Pair]) -> str:
+    """Return the devices that *pairs* mount *rec* with, as a sentence names them."""
+    others = [p.plug if p.socket is rec else p.socket for p in pairs]
+    tags = _tags(others)
+    if len(tags) == 1 and len(others) > 1:
+        return f"{tags[0]} {'twice' if len(others) == 2 else f'{len(others)} times'}"
+    return _and(tags)
+
+
+def _twice(face: Face, pairs: list[Pair]) -> Finding:
+    """Return the finding for a face that several calls pair, other than a loose one."""
+    rec, name = face
+    partners = _partners(rec, pairs)
+    if rec.attach[name].plug:
+        problem = f"{rec.tag} is mounted on {partners}, and it has one plug."
+        if sum(point.plug for point in rec.attach.values()) > 1:
+            problem = f"{rec.tag} is mounted on {partners} by its {name} face, which takes one device."
+        hint = f"mount {rec.tag} once, on one device"
+    else:
+        problem = f"{partners} are mounted on the {name} face of {rec.tag}, which takes one device."
+        hint = f"mount one device only on the {name} face of {rec.tag}"
+    return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
+
+
+def _full(rec: DeviceRec, point: Attach, count: int, pairs: list[Pair]) -> Finding:
+    """Return the finding for more devices than *rec* has free interchangeable faces."""
+    side = "plug" if point.plug else "socket"
+    partners = _partners(rec, pairs)
+    if count == 0:
+        has = f"no free {point.kind} {side}"
+    else:
+        has = f"one {point.kind} {side}" if count == 1 else f"{count} {point.kind} {side}s"
+    many = {0: "fewer devices", 1: "one device only"}.get(count, f"{count} devices only")
+    if point.plug:
+        problem = f"{rec.tag} is mounted on {partners}, and it has {has}."
+        hint = f"mount {rec.tag} on {many}"
+    else:
+        problem = f"{partners} are mounted on {rec.tag}, which has {has}."
+        hint = f"mount {many} on {rec.tag}"
+    return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
+
+
+def _one_host(found: list[Pair], out: Mounting) -> list[Pair]:
+    """Return *found* less the pairs of each block that is mounted on two devices.
+
+    A block names its parts on its host, so it can have one host only.
+    """
+    hosts: dict[int, list[Pair]] = {}
+    for p in found:
+        if p.plug.parts_on_host:
+            hosts.setdefault(id(p.plug), []).append(p)
+    for pairs in hosts.values():
+        tags = _tags([p.socket for p in pairs])
+        if len(tags) > 1:
+            block = pairs[0].plug
+            out.findings.append(
+                finding(
+                    "mount-twice",
+                    *_sites(pairs),
+                    problem=f"{block.tag} is mounted on {_and(tags)}, and a block can have one "
+                    "host only.",
+                    hint=f"mount {block.tag} on one device only",
+                )
+            )
+            out.drop(block)
+    return [p for p in found if not out.is_dropped(p.plug)]
+
+
+def _free_plugs(found: list[Pair], out: Mounting) -> list[Pair]:
+    """Return *found* less the pairs of each mounted device that has a plug in no socket."""
+    used: dict[int, list[Pair]] = {}
+    for p in found:
+        used.setdefault(id(p.plug), []).append(p)
+    for pairs in used.values():
+        rec = pairs[0].plug
+        taken = {p.plug_face for p in pairs}
+        free = [name for name, point in rec.attach.items() if point.plug and name not in taken]
+        if not free:
+            continue
+        what = f"{rec.tag} has a plug that no device takes"
+        if len(free) > 1:
+            what = f"{rec.tag} has {len(free)} plugs that no device takes"
+        noun = "face" if len(free) == 1 else "faces"
+        hint = f"mount {rec.tag} on the device that its {_and(free)} {noun} clips to"
+        if len(pairs) == 1:
+            out.findings.append(finding("mount-free-plug", pairs[0].request.site(what), hint=hint))
+        else:
+            out.findings.append(
+                finding("mount-free-plug", *_sites(pairs), problem=f"{what}.", hint=hint)
+            )
+        out.drop(rec)
+    return [p for p in found if not out.is_dropped(p.plug)]
+
+
+def _tags(recs: Sequence[DeviceRec]) -> list[str]:
+    """Return the tags of *recs* once each, in `name_order`."""
+    return sorted(dict.fromkeys(rec.tag for rec in recs), key=name_order)
+
+
+def _and(items: Sequence[str]) -> str:
+    """Return *items* joined as a list in a sentence: "A", "A and B", "A, B and C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _or(items: Sequence[str]) -> str:
+    """Return *items* joined as a choice in a sentence: "A", "A or B", "A, B or C"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} or {items[-1]}"

@@ -443,7 +443,7 @@ def joined_apart(model: Model) -> list[Finding]:
 
     A group inside one device names its pins as the type does. A group that
     mounting or a jumper ties across devices names each pin with its device.
-    It does not say how the devices are fitted, because the fitting that
+    It does not say how the devices are mounted, because the mounting that
     ties the pins can run through devices that own none of them.
     """
     found = []

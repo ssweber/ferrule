@@ -22,7 +22,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
     col = model.collected
     views = device_views(model)
     view_of = {id(rec): view for rec, view in zip(model.project.devices, views, strict=True)}
-    # A device with no pins that has a rule, fitted to both contactors, is a mechanical interlock.
+    # A device with no pins that has a rule, mounted on both contactors, is a mechanical interlock.
     interlocks = [
         {id(host) for host in rec.hosts}
         for rec in model.project.devices

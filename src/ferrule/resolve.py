@@ -272,8 +272,10 @@ class ModelWire:
     """A connection that is a wire, and the point whose name it carries.
 
     On each wire of a chain (chain.py), `chain` is the full screw, and
-    `drawn` is the connection as the rows draw it, from that screw. Both are
-    None on every other wire.
+    `drawn` is the connection as the rows draw it, from that screw. A wire
+    that lands on a socket pin in place of the plug pin that the rows name
+    has `drawn` too, with the plug pin (decisions #216). Both are None on
+    every other wire.
     """
 
     connection: Connection
@@ -691,7 +693,10 @@ class _Resolver:
         wires_by_root, wire_list, wire_of = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
-        wires = [ModelWire(c, point_of[self._wire_node(c)]) for c in wire_list]
+        wires = [
+            ModelWire(c, point_of[self._wire_node(c)], drawn=drawn_as)
+            for c, drawn_as in wire_list
+        ]
         bonds = self._bonds(standing, point_of)
         connected = {c.a for c in drawn} | {c.b for c in drawn} | col.ports
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
@@ -1787,31 +1792,44 @@ class _Resolver:
 
     def _wires(
         self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
-    ) -> tuple[dict[int, int], list[Connection], list[tuple[Connection, int]]]:
+    ) -> tuple[
+        dict[int, int], list[tuple[Connection, Connection | None]], list[tuple[Connection, int]]
+    ]:
         """Return each point root's first wire index, the wires in source order, and `wire_of`.
 
-        `wire_of` lists each connection that draws a wire, with the wire's
-        index. A connection that repeats a wire's ends draws that wire.
+        Each wire comes with the connection that the rows draw, or None when
+        that is the wire itself. They differ when an end of the connection is
+        a mounted plug pin. A plug pin carries no wire, so the wire lands on
+        the socket pin under it (decisions #216). `wire_of` lists each
+        connection that draws a wire, with the wire's index. A connection
+        that repeats a wire's ends draws that wire.
         """
-        mounted = {frozenset((c.a, c.b)) for c in standing if c.kind == "mount"}
+        # The socket pin under each mounted plug pin.
+        seat: dict[int, int] = {}
+        for c in standing:
+            if c.kind == "mount":
+                seat.setdefault(c.b, c.a)
         repeats = self._repeats(standing, run_pins, uf)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
         # Each connection that may draw a wire, with its key.
         keyed: list[tuple[Connection, tuple[bool, _Ends]]] = []
+        landed: dict[int, Connection] = {}
         for c in standing:
             if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
                 continue
-            if c.kind in ("row", "pin") and frozenset((c.a, c.b)) in mounted:
-                continue  # Mounting already makes this connection.
             if id(c) in repeats:
                 continue
+            wire = _seated(c, seat)
+            if wire.a == wire.b:
+                continue  # Mounting already makes this connection.
+            landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             # An end is also the terminal of a bank that the drawing names there.
             ends = frozenset(
                 (names.setdefault(self._end(n, uf), n), at)
-                for n, at in ((c.a, c.a_at), (c.b, c.b_at))
+                for n, at in ((wire.a, wire.a_at), (wire.b, wire.b_at))
             )
             key = (c.kind == "jumper", ends)
             if len(ends) == 1:
@@ -1826,7 +1844,7 @@ class _Resolver:
         for c, ends in found:
             nodes = frozenset(n for n, _ in ends)
             between.setdefault((c.kind == "jumper", nodes), []).append(ends)
-        wires: list[Connection] = []
+        wires: list[tuple[Connection, Connection | None]] = []
         first: dict[int, int] = {}
         by_key: dict[tuple[bool, _Ends], int] = {}
         by_nodes: dict[tuple[bool, frozenset[int]], int] = {}
@@ -1834,10 +1852,11 @@ class _Resolver:
             nodes = frozenset(n for n, _ in ends)
             if _names_less(ends, between[c.kind == "jumper", nodes]):
                 continue
-            first.setdefault(uf.find(self._wire_node(c)), len(wires))
+            wire = landed[id(c)]
+            first.setdefault(uf.find(self._wire_node(wire)), len(wires))
             by_key[c.kind == "jumper", ends] = len(wires)
             by_nodes.setdefault((c.kind == "jumper", nodes), len(wires))
-            wires.append(c)
+            wires.append((wire, None if wire is c else c))
         # A connection that names its ends less exactly than the wire does, such as a whole
         # bank against one terminal, draws the first wire between the same nodes.
         wire_of: list[tuple[Connection, int]] = []
@@ -2049,6 +2068,27 @@ class _Resolver:
 
 
 _Ends = frozenset[tuple[int, TerminalId | None]]
+
+
+def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
+    """Return *c* with each end that is a mounted plug pin moved to the socket pin under it.
+
+    *seat* maps each mounted plug pin to its socket pin. A socket pin that is
+    itself a plug pin of a device further down the stack moves on down.
+    Return *c* itself when no end moves.
+    """
+
+    def down(node: int) -> int:
+        seen = {node}
+        while node in seat and seat[node] not in seen:
+            node = seat[node]
+            seen.add(node)
+        return node
+
+    a, b = down(c.a), down(c.b)
+    if (a, b) == (c.a, c.b):
+        return c
+    return replace(c, a=a, b=b)
 
 
 def _names_less(ends: _Ends, others: list[_Ends]) -> bool:

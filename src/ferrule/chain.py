@@ -457,6 +457,6 @@ def _moves(plan: _Plan) -> dict[int, ModelWire]:
         c = wire.connection
         if at != plan.hub:
             c = replace(c, a=at) if c.a == plan.hub else replace(c, b=at)
-        moved[id(wire)] = replace(wire, connection=c, chain=plan.hub, drawn=wire.connection)
+        moved[id(wire)] = replace(wire, connection=c, chain=plan.hub, drawn=wire.drawn or wire.connection)
         at = run[-1]
     return moved

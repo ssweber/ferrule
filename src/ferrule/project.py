@@ -22,6 +22,7 @@ from ferrule.quantities import shown
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail, Strip
     from ferrule.grammar import And, Or
+    from ferrule.mount import Pair, Request
     from ferrule.quantities import Unusable, Value
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
@@ -117,11 +118,15 @@ class DeviceRec:
     `pins` and `parts` keep the order the type lists them, which is the order
     the drawing shows the terminals. `options` holds the type's own declaration
     options (`aux`, `poles`, `single_phase` and so on). `leads` maps pin names
-    to factory lead colours. `hosts` lists the devices whose `fitted=` lists
-    this one, in the order of their declarations. A device can have one host
-    for each of its plugs, so a mechanical interlock has two.
-    `attach` and `jumpers` are the type's attachment points and jumpers.
-    The pins of each attachment point are the pins that its entries name.
+    to factory lead colours. `attach` and `jumpers` are the type's faces
+    (attachment points) and jumpers. The pins of each face are the pins that
+    its entries name.
+    `faces` maps each face that `.mount()` pairs to the pair (`ferrule.mount`).
+    `hosts` lists the devices that this one's plugs go into, in the order of
+    its faces. A device has one host for each plug, so a mechanical interlock
+    has two. `fitted` lists the devices whose plugs go into this one's
+    sockets, in the order of its faces. A pair with a mistake is in none of
+    the three (decisions #216).
     `joins` lists the pin groups that are connected inside the device.
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
@@ -147,16 +152,13 @@ class DeviceRec:
     `named_on` is that device, and `named_as` maps each part of the block
     to its name there. `names` maps each name of a part on the device, its
     own parts' included, to the device and part it names. It is empty when
-    no block adds a part. The device's own declaration and the blocks in its
-    `fitted=` decide it, so a later declaration that fits the device does
-    not change it. A row should use the names of the device at the bottom
-    of a stack. The build reports a row that uses the names of a block. `shown_on` is the device whose tag shows the
-    block's pins, such as `M1:53`. It is None when a pin of the block shares
-    a name or a printed label with a pin already shown under that tag.
-    A block in the stack of more than one device has no single device at
-    the bottom of its stack. Once the file has run, its `named_on`,
-    `named_as` and `shown_on` are empty, and each of those devices keeps
-    its names for the block's parts.
+    no block adds a part. The recorder names the parts again after each
+    `.mount()` call, from every call so far. A row names the parts as they
+    are named when the row runs. A row should use the names of the device
+    at the bottom of a stack. The build reports a row that uses the names
+    of a block. `shown_on` is the device whose tag shows the block's pins,
+    such as `M1:53`. It is None when a pin of the block shares a name or a
+    printed label with a pin already shown under that tag.
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
@@ -210,6 +212,7 @@ class DeviceRec:
     where: Where
     fitted: list[DeviceRec] = field(default_factory=list)
     hosts: list[DeviceRec] = field(default_factory=list)
+    faces: dict[str, Pair] = field(default_factory=dict)
     attach: dict[str, Attach] = field(default_factory=dict)
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
@@ -244,12 +247,15 @@ class DeviceRec:
 
     @property
     def host(self) -> DeviceRec | None:
-        """The device that this one is fitted to, or None when no device or more than one lists it.
-
-        `host:` in the type's declarations names this device, so it names
-        nothing on a device with two hosts.
-        """
+        """The device that this one's only plug goes into, or None without one host."""
         return self.hosts[0] if len(self.hosts) == 1 else None
+
+    def partner(self, face: str) -> DeviceRec | None:
+        """Return the device that `.mount()` pairs with *face* of this one, or None."""
+        found = self.faces.get(face)
+        if found is None:
+            return None
+        return found.plug if found.socket is self else found.socket
 
     @property
     def location_name(self) -> str:
@@ -555,6 +561,8 @@ class RecordedProject:
     `named` lists the devices whose parts a row names as a family with no
     index, such as `M1.aux`. The row connects none of them, and the build
     counts each one as used, so it reports no device as unused for it.
+    `mounts` lists each device that a `.mount()` call mounts, in the order
+    of the calls (`ferrule.mount.Request`).
     The attributes that start with an underscore hold recording state and
     mean nothing afterwards.
     """
@@ -576,6 +584,7 @@ class RecordedProject:
         self.findings: list[Finding] = []
         self.covered: list[tuple[DeviceRec, str]] = []
         self.named: list[DeviceRec] = []
+        self.mounts: list[Request] = []
         self._stack: list[SheetBlock | PowerBlock | WireBlock] = []
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []
@@ -594,6 +603,14 @@ class RecordedProject:
         # its pins by their names in the type, and the keys that name none of them
         # (`device.report_labels`).
         self._labels: list[tuple[type, DeviceRec, tuple[str, ...], tuple[str, ...]]] = []
+        # Each device that a `.mount()` call names, by the id of its record, and the number
+        # of calls so far. `_clashes` holds the `label-clash` findings of the latest naming of
+        # the blocks' parts, which `finish()` reports. `_named` holds the ids of the devices
+        # whose part names a row, a `.pin()` or a `.unused()` has read.
+        self._mounted: dict[int, Any] = {}
+        self._mount_calls = 0
+        self._clashes: list[Finding] = []
+        self._named: set[int] = set()
 
     def device(self, tag: str) -> DeviceRec:
         """Return the first device declared with *tag*."""

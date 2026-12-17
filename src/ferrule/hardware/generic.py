@@ -295,10 +295,11 @@ class Overload(Device):
 
     The trip contact is NC on 95-96 and NO on 97-98, from the Tumbler README.
     The PDF draws it as NC on 97-98, which is wrong. The trip contact guards
-    the host's coil, so its NC side must be in series with that coil.
+    the coil of the contactor on its face `top`, so its NC side must be in
+    series with that coil.
 
-    When the host sets `single_phase=True`, a jumper runs from 4T2 to the
-    host's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so
+    When that contactor sets `single_phase=True`, a jumper runs from 4T2 to
+    the contactor's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so
     all three heaters carry current (design.md section 4).
 
     Write `amps=` for the currents that the overload can be set to trip at:
@@ -313,9 +314,9 @@ class Overload(Device):
     takes = {"amps": ("setting", "poles")}
     terminals = ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "95", "96", "97", "98")
     poles = Through(*_THREE_POLES, symbol="overload", default=True)
-    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="host:coil")
+    trip = Contact(nc=("95", "96"), no=("97", "98"), symbol="overload_contact", guards="top:coil")
     top = Attach("1L1", "3L2", "5L3", kind="iec-3p-load", plug=True)
-    single_phase = Jumper("4T2", "host:5L3", when="single_phase")
+    single_phase = Jumper("4T2", "top:5L3", when="single_phase")
 
 
 @dataclass(kw_only=True)
@@ -327,7 +328,7 @@ class Contactor(Device):
     the built-in aux in its table of IEC/EN 60947 terminal markings. An aux
     block on the front of a contactor has other labels. `AuxBlock` declares
     one on 53-54 and 61-62. `single_phase=True` says a single-phase motor runs
-    through all three poles. The fitted overload's type declares the jumper
+    through all three poles. The mounted overload's type declares the jumper
     that this adds.
 
     An overload plugs onto the load side, a motor protector links onto the
@@ -366,7 +367,7 @@ class Contactor(Device):
 
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
-        """Report `single_phase=True` when no fitted device adds a jumper for it."""
+        """Report `single_phase=True` when no mounted device adds a jumper for it."""
         if not view.options.get("single_phase"):
             return []
         if any(j.when == "single_phase" for j in view.jumpers):
@@ -376,10 +377,10 @@ class Contactor(Device):
                 "single-phase",
                 site(
                     view.where,
-                    "no three-pole overload is fitted to take the jumper",
+                    "no three-pole overload is mounted to take the jumper",
                     "single_phase=",
                 ),
-                hint="fit its overload with fitted=[...], or remove single_phase=True",
+                hint="mount its overload with .mount(OL1), or remove single_phase=True",
             )
         ]
 
@@ -401,8 +402,8 @@ class Contactor(Device):
 class AuxBlock(Device):
     """An aux contact block with one NO and one NC contact, on a contactor's front (C1, C2).
 
-    You list it in the contactor's `fitted=[...]`. Rows name its contact on
-    the contactor: `C1.aux` is the NO side and `~C1.aux` is the NC side.
+    You mount it on the contactor: `C1.mount(AuxBlock("AUX1"))`. Rows name
+    its contact on the contactor: `C1.aux` is the NO side and `~C1.aux` is the NC side.
     When the contactor has a built-in aux as well, the built-in one is
     `C1.aux[1]` and the block's is `C1.aux[2]`. The wire list shows the
     block's pins under the contactor's tag, such as `C1:53`.
@@ -425,8 +426,8 @@ class AuxBlock(Device):
 class MechInterlock(Device):
     """A mechanical interlock that clips between two contactors and stops them closing together.
 
-    It has no pins. You list it in the `fitted=` of both contactors, and each
-    contactor takes one of its plugs. Its rule warns when the coil circuit of
+    It has no pins. You mount it on both contactors, `MI1.mount(C1, C2)`, and
+    each contactor takes one of its plugs. Its rule warns when the coil circuit of
     either contactor has no NC contact of the other in series.
 
     A plug fits a socket of kind "mech-interlock". `Contactor` declares

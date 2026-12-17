@@ -146,10 +146,9 @@ class DeviceView:
     `uses` lists the rows that use its parts, in the order of the files.
     `jumpers` lists the jumpers that the build adds with an end on it.
     `parts_on_host` is True for a block, a device whose type sets
-    `parts_on_host`. `hosts` are the devices that hold this one, and
-    `fitted` the devices that this one holds. A host holds a fitted device
-    when the device fits every host that lists it, and the build reports
-    no mistake in those listings.
+    `parts_on_host`. `hosts` are the devices whose sockets take this one's
+    plugs, and `fitted` the devices whose plugs this one's sockets take
+    (`.mount()`). A device whose mounting has a mistake is in neither.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
     part's short description that the device's class states, or None where
@@ -190,7 +189,7 @@ class DeviceView:
 
     @property
     def hosts(self) -> tuple[DeviceView, ...]:
-        """The devices that hold this one, in the order of their declarations."""
+        """The devices that hold this one, in the order of its faces."""
         return tuple(self._all[i] for i in self._hosts)
 
     @property
@@ -200,7 +199,7 @@ class DeviceView:
 
     @property
     def fitted(self) -> tuple[DeviceView, ...]:
-        """The devices that this one holds, in the order `fitted=` lists them."""
+        """The devices that this one holds, in the order of its faces."""
         return tuple(self._all[i] for i in self._fitted)
 
     def powered(self, part: str, opened: Iterable[tuple[DeviceView, str]] = ()) -> bool:

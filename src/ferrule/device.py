@@ -52,7 +52,6 @@ from ferrule.findings import Finding, Frame, RecordError, UnknownName, Where, fi
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
     DEFINING,
-    HOST,
     HOST_OPTION,
     Attach,
     Bus,
@@ -69,10 +68,11 @@ from ferrule.parts import (
     Source,
     Through,
     counted,
-    fit_all,
     pins_named,
     renamed,
+    split_face,
 )
+from ferrule.mount import Pair, Request, pair
 from ferrule.project import (
     BusPower,
     DeviceRec,
@@ -125,7 +125,7 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
     "feed": (),
     "power": (("Source",), ("Through",)),
 }
-_BASE_FIELDS = ("tag", "description", "fitted", "leads", *KEYWORDS, "tolerance")
+_BASE_FIELDS = ("tag", "description", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
 
 
@@ -439,8 +439,11 @@ class Device:
     """Base for device types. Declaring an instance records it in the current project.
 
     `tag` is the name on the drawing. `description` is the text printed under
-    it. `fitted` lists accessories and devices mounted on this one. `leads`
-    maps pins to factory lead colours.
+    it. `leads` maps pins to factory lead colours. `.mount()` mounts
+    accessories and other devices on this one. A part class may call
+    `self.mount(...)` in its own `__post_init__`, after
+    `super().__post_init__()`, to mount the accessories that come with the
+    part.
     A lead key is a pin name, `"in"` or `"out"` for the one pole of the
     device's only Through part, or `"part.in"` and `"part.out"`.
 
@@ -474,7 +477,7 @@ class Device:
     from the order its parts list them, `links` for the pin rows that its
     supplied jumpers can join, and `drawn_as = "block"` for a device drawn as
     one block with every terminal. A type sets `parts_on_host = True` when a
-    device of the type, once fitted, adds its parts and pins to its host, as
+    device of the type, once mounted, adds its parts and pins to its host, as
     an auxiliary contact block does. Rows then name those parts on the host.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
@@ -520,7 +523,6 @@ class Device:
     tag: str
     description: str | None = None
     _: KW_ONLY
-    fitted: Sequence[Device] = ()
     leads: Mapping[str, str] | None = None
     watts: float | None = None
     va: float | None = None
@@ -580,6 +582,10 @@ class Device:
         _check_moves(cls)
         _check_part_facts(cls)
         _check_labels(cls)
+        if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
+            # A type that builds parts in define() may build its faces there too, so
+            # _assemble() checks its face names once the device is declared.
+            _check_faces(cls, defs, {k: v for k, v in defs.items() if isinstance(v, Attach)})
         cls._stated = _class_values(cls, _class_statement())
         cls._class_defs = defs
         own = vars(cls).get("define")
@@ -725,23 +731,6 @@ class Device:
             rec.leads[self._lead_pin(key, at)] = project.text(
                 colour, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
             )
-        for item in self.fitted:
-            if not isinstance(item, Device):
-                project.report(
-                    "fitted-item",
-                    site(at, "not a device", _written(item)),
-                    hint="list declared devices only, such as fitted=[OL1]",
-                )
-            elif any(other is item._rec for other in rec.fitted):
-                project.report(
-                    "fitted-twice",
-                    site(at, f"{item.tag} is listed twice", py_name(item.tag)),
-                    hint=f"list {item.tag} once",
-                )
-            else:
-                rec.fitted.append(item._rec)
-                item._rec.hosts.append(rec)
-        _name_parts(project, self, at)
         for other in project.devices:
             if other.tag == self.tag:
                 tag = f'"{self.tag}"'
@@ -782,7 +771,7 @@ class Device:
 
         The build calls it for each device once the model is resolved. *view*
         is read-only. It holds the device's pins and the points they are on,
-        the rows that use its parts, and its host and fitted devices. Override
+        the rows that use its parts, and the devices mounted with it. Override
         it with a static method. The default has no rules.
         """
         return []
@@ -868,7 +857,7 @@ class Device:
     def _ref(self, name: str | None) -> Ref | RefList | GroupRef:
         if name is None or "_parts" not in self.__dict__:
             raise AttributeError(name)
-        # A fitted block can add a second part to a family, so the name of a
+        # A mounted block can add a second part to a family, so the name of a
         # part can mean the family: `M1.aux` once a block adds `M1.aux[2]`.
         return self._lookup(name)
 
@@ -963,6 +952,77 @@ class Device:
                 )
         return self
 
+    def mount(self, *devices: Any, **faces: Any) -> Self:
+        """Mount devices on this one: `C1.mount(OL1, AuxBlock("AUX1"))` (decisions #216).
+
+        Each device puts a face into a face of this device, or of a device
+        that the call mounted before it: a plug into a socket of the same
+        kind. A list is a stack: `PB1.mount([B1, B2])` mounts B2 on B1. A
+        keyword names a face, `MI1.mount(left=C1, right=C2)`. It names this
+        device's face of that name, or else the face of the device that it
+        mounts. The call works both ways, so `OL1.mount(C1)` is the same as
+        `C1.mount(OL1)`. Several calls add up. `ferrule.mount` says how the
+        faces pair, and the build reports a device that fits no face or
+        fits more than one.
+        """
+        project = current()
+        at = where()
+        call = project._mount_calls
+        project._mount_calls += 1
+        places, keyed = _mount_places(project, len(devices), list(faces))
+        project._mounted[id(self._rec)] = self
+        seen: list[DeviceRec] = [self._rec]
+        given = [(item, place, None) for item, place in zip(devices, places, strict=True)]
+        given += [(item, keyed[face], face) for face, item in faces.items()]
+        for item, place, face in given:
+            stack = list(item) if isinstance(item, list | tuple) else [item]
+            # A list's items have places of their own when the call writes the list there.
+            item_places = place.items if len(place.items) == len(stack) else (place,) * len(stack)
+            on = self._rec
+            for index, (device, item_place) in enumerate(zip(stack, item_places, strict=True)):
+                spot = item_place.at or at
+                token = "" if item_place.at else _written(device)
+                if not isinstance(device, Device):
+                    project.report(
+                        "mount-item",
+                        site(spot, "not a device", token),
+                        hint=f"mount declared devices only, such as {py_name(self.tag)}.mount(OL1)",
+                    )
+                    break
+                rec = device._rec
+                if rec is self._rec:
+                    project.report(
+                        "mount-item",
+                        site(spot, "the device itself", token),
+                        hint=f"mount another device on {self.tag}",
+                    )
+                    break
+                if any(rec is other for other in seen):
+                    project.report(
+                        "mount-twice",
+                        site(spot, f"{rec.tag} is listed twice", token),
+                        hint=f"list {rec.tag} once",
+                    )
+                    break
+                seen.append(rec)
+                project._mounted[id(rec)] = device
+                project.mounts.append(
+                    Request(
+                        receiver=self._rec,
+                        on=on,
+                        device=rec,
+                        face=face if index == 0 else None,
+                        alone=face is not None or index > 0,
+                        call=call,
+                        at=spot,
+                        call_at=at,
+                        token=token and py_name(rec.tag),
+                    )
+                )
+                on = rec
+        _name_mounted(project, at)
+        return self
+
     def unused(self, *what: Any) -> Self:
         """Declare pins left unconnected on purpose: labels, part names, or nothing for all.
 
@@ -1034,6 +1094,7 @@ class Device:
 
         Return None when *key* is not something that can name a pin.
         """
+        current()._named.add(id(self._rec))
         if isinstance(key, PinFunction):
             found = [(n, True) for n, p in self._pins.items() if p.function == key.name]
             if not found:
@@ -1252,6 +1313,31 @@ def _arg_places(project: RecordedProject, name: str, count: int) -> list[Where |
         return [None] * count
     source, call = found
     return [node_where(source, frame.f_code.co_filename, arg) for arg in call.args]
+
+
+def _mount_places(
+    project: RecordedProject, count: int, keywords: Sequence[str]
+) -> tuple[list[Written], dict[str, Written]]:
+    """Return how the running `.mount()` writes each of its *count* devices, and each keyword's.
+
+    A list's `items` hold the place of each device in it. A place that
+    can't be read from the source is a blank Written.
+    """
+    blank = [Written()] * count, {name: Written() for name in keywords}
+    frame = user_frame()
+    found = call_node(project, frame, "mount") if frame is not None else None
+    if frame is None or found is None:
+        return blank
+    source, call = found
+    file = frame.f_code.co_filename
+    by_name = {kw.arg: kw.value for kw in call.keywords if kw.arg is not None}
+    keyed = {
+        name: written_at(source, file, by_name[name]) if name in by_name else Written()
+        for name in keywords
+    }
+    if len(call.args) != count or any(isinstance(a, ast.Starred) for a in call.args):
+        return blank[0], keyed
+    return [written_at(source, file, arg) for arg in call.args], keyed
 
 
 def _key_labels(key: Any) -> set[str]:
@@ -2298,7 +2384,7 @@ def _relabel(
     *names* is keyed by each pin's name in the type. A pin that gets a new
     label prints it, and is confirmed. Everything that named the pin by its
     old name names it by the new label. A jumper end or a guard that names
-    a part, or a pin of the host, stays as it is.
+    a part, or a pin of the device on a face, stays as it is.
     """
 
     def name(old: str) -> str:
@@ -2307,7 +2393,7 @@ def _relabel(
     def end(old: str) -> str:
         # A jumper end or a guard is read the way `.pin()` reads a name, so it may write a pin's
         # printed label in place of its name. It then names the pin by its new label.
-        if old.startswith(HOST) or old in parts:
+        if split_face(old)[0] is not None or old in parts:
             return old
         named = pins_named(parts, pins, old)
         return name(named[0]) if len(named) == 1 else old
@@ -2458,7 +2544,7 @@ def _assemble(
         groups.append(named)
     for name, part in parts.items():
         guards = part.guards
-        if guards is not None and not guards.startswith(HOST):
+        if guards is not None and split_face(guards)[0] is None:
             if not pins_named(parts, pins, guards):
                 raise TypeError(
                     f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
@@ -2477,9 +2563,10 @@ def _assemble(
                     f"{cls.__name__}.takes: {keyword!r} is a setting of {name!r}, "
                     "and a setting describes a Through part, such as an overload's poles."
                 )
+    _check_faces(cls, {**parts, **jumpers}, attach)
     for name, jumper in jumpers.items():
         for end in jumper.ends:
-            if end.startswith(HOST):
+            if split_face(end)[0] is not None:
                 continue
             named = pins_named(parts, pins, end)
             if not named:
@@ -2491,10 +2578,35 @@ def _assemble(
         if jumper.when in own:
             raise TypeError(
                 f"{cls.__name__}.{name}: when={jumper.when!r} names an option of "
-                f"{cls.__name__}. A jumper's when= must name an option of the host that "
-                f"{cls.__name__} is fitted to."
+                f"{cls.__name__}. A jumper's when= must name an option of the device that "
+                f"{cls.__name__} is mounted on."
             )
     return parts, pins, attach, jumpers, tuple(groups), _groups(cls, shared, parts, pins), buses
+
+
+def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:
+    """Raise TypeError when a guard or a jumper end in *defs* names a face that *faces* lacks.
+
+    A name such as `top:coil` names the pin, label or part coil of the
+    device mounted on the face top. The type must declare that face.
+    """
+    for name, item in defs.items():
+        if isinstance(item, Part):
+            ends: tuple[str, ...] = () if item.guards is None else (item.guards,)
+        elif isinstance(item, Jumper):
+            ends = item.ends
+        else:
+            continue
+        for end in ends:
+            face, _ = split_face(end)
+            if face is None or face in faces:
+                continue
+            listed = ", ".join(faces)
+            known = f"Its faces are {listed}." if faces else "It declares no face with Attach."
+            raise TypeError(
+                f"{cls.__name__}.{name}: {end} names the face {face}, and {cls.__name__} has no "
+                f"face {face}. {known}"
+            )
 
 
 def _groups(
@@ -2659,73 +2771,150 @@ def to_element(
 # ── names that blocks add to the device at the bottom of their stack ────
 
 
-def _blocks(device: Device) -> list[Device]:
-    """Return the blocks fitted to *device* and to its blocks, depth first, in `fitted=` order.
+# The blocks on each device, by the id of the device: each pair that mounts a block on
+# one of its faces, in the order of the faces.
+_Stacks = dict[int, list[Pair]]
 
-    A block is a device whose type sets `parts_on_host`. A device that does
-    not fit adds nothing, and neither do the devices fitted to it. A block
-    that other hosts list too is still in the stack of *device*.
+
+def _name_mounted(project: RecordedProject, at: Where) -> None:
+    """Pair the faces of every `.mount()` call so far, and name the parts of each stack again.
+
+    Each device that a call names gets its `faces`, `hosts` and `fitted`
+    from the pairs (`ferrule.mount.pair`), and its own parts and names
+    back. Then each device names the parts of the blocks in its stack
+    (`_name_parts`). A block that a mistake across calls drops, such as
+    one block on two hosts, still names its parts on each host. Only the
+    build drops it, so a row that names its parts reads the same before
+    and after the mistake (decisions #83). A device higher in a stack comes
+    first, so the device at the bottom names the parts last. The
+    `label-clash` findings of this naming replace those of the last one.
+
+    A call at *at* that changes the names of a device whose parts a row or
+    a declaration has named already is a `mount-late` error.
     """
+    devices = list(project._mounted.values())
+    before = {id(d._rec): _naming(d) for d in devices if id(d._rec) in project._named}
+    for device in devices:
+        rec = device._rec
+        rec.faces, rec.hosts, rec.fitted = {}, [], []
+        rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
+        rec.moves = {
+            mover: tuple(part for part in moved if part in rec.parts)
+            for mover, moved in type(device).moves.items()
+        }
+        device._parts, device._pins, device._owners = rec.parts, rec.pins, {}
+    mounting = pair(project.mounts)
+    for found in mounting.pairs:
+        found.socket.faces[found.socket_face] = found
+        found.plug.faces[found.plug_face] = found
+    for device in devices:
+        rec = device._rec
+        for face, point in rec.attach.items():
+            partner = rec.partner(face)
+            if partner is not None:
+                (rec.hosts if point.plug else rec.fitted).append(partner)
+    stacks: _Stacks = {}
+    for found in sorted(mounting.called, key=_face_index):
+        if found.plug.parts_on_host:
+            stacks.setdefault(id(found.socket), []).append(found)
+    project._clashes = []
+    order = sorted(devices, key=lambda d: -_height(d._rec, mounting.called, set()))
+    for device in order:
+        project._clashes += _name_parts(device, stacks)
+    named = [found.plug for found in mounting.called if found.plug.parts_on_host]
+    for block in named:
+        if sum(found.plug is block for found in mounting.called) > 1:
+            # No single device shows the block's parts, so findings use the block's own tag.
+            block.named_on, block.named_as, block.shown_on = None, {}, None
+    for device in devices:
+        rec = device._rec
+        if id(rec) in before and before[id(rec)] != _naming(device):
+            project.report(
+                "mount-late",
+                site(at, f"changes the names of the parts of {rec.tag}, which a row above names"),
+                hint=f"mount on {rec.tag} before the rows that name its parts, such as on the "
+                "line that declares it",
+            )
+
+
+def _naming(device: Device) -> tuple[tuple[str, int, str], ...]:
+    """Return each name of a part on *device*, with the device and the part that it names."""
     rec = device._rec
-    fits = {id(fitted) for fitted, fit in fit_all(rec) if fit.ok}
-    out: list[Device] = []
-    for item in device.fitted:
-        if (
-            isinstance(item, Device)
-            and any(host is rec for host in item._rec.hosts)
-            and id(item._rec) in fits
-            and item.parts_on_host
-        ):
-            out += [item, *_blocks(item)]
+    names = rec.names or {key: (rec, key) for key in rec.parts}
+    return tuple((name, id(owner), key) for name, (owner, key) in names.items())
+
+
+def _face_index(found: Pair) -> tuple[int, int]:
+    """Return where the socket of *found* is among the faces of its device, then its request."""
+    return list(found.socket.attach).index(found.socket_face), found.order
+
+
+def _height(rec: DeviceRec, pairs: Sequence[Pair], seen: set[int]) -> int:
+    """Return the number of blocks below *rec* in its stack: 0 for a device that is no block."""
+    if not rec.parts_on_host or id(rec) in seen:
+        return 0
+    below = [found.socket for found in pairs if found.plug is rec]
+    if not below:
+        return 0
+    return 1 + max(_height(other, pairs, seen | {id(rec)}) for other in below)
+
+
+def _blocks(rec: DeviceRec, stacks: _Stacks, seen: frozenset[int] = frozenset()) -> list[Pair]:
+    """Return the pairs of the blocks on *rec* and on its blocks, depth first, in face order.
+
+    A block is a device whose type sets `parts_on_host`.
+    """
+    out: list[Pair] = []
+    for found in stacks.get(id(rec), []):
+        block = found.plug
+        if id(block) not in seen and not any(block is other.plug for other in out):
+            out += [found, *_blocks(block, stacks, seen | {id(rec)})]
     return out
 
 
-def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
-    """Give *host* a name for each part of the blocks in its stack, in the order they fit.
+def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
+    """Give *host* a name for each part of the blocks in its stack, and return the clashes.
 
     The blocks keep their parts and pins. *host* only gains names for them.
     A block keeps the names of its own stack too. So a row that names a part
-    on the block means the same part whether it comes before or after this
-    declaration, and the build reports it in both cases.
+    on the block means the same part whether it comes before or after the
+    `.mount()` call, and the build reports it in both cases.
 
     A part joins the host's family of the same name. A family with one
     member keeps the plain name. A family with more is indexed: the host's
-    own parts come first, then each block's parts. A pin is shown under the
-    host's tag with the name that the block's type gives it. If a pin of
-    the block prints the same label as a pin already shown there, a finding
-    reports it, and the block's pins are shown under its own tag.
-
-    A block that several hosts list names its parts on each of them. Each
-    host's names depend only on its own stack, so the order of the
-    declarations does not change them. The build reports the block and
-    drops it.
+    own parts come first, then each block's parts, in the order of
+    `_blocks`. A pin is shown under the host's tag with the name that the
+    block's type gives it. If a pin of the block prints the same label as a
+    pin already shown there, a `label-clash` finding reports it, and the
+    block's pins are shown under its own tag.
     """
     rec = host._rec
-    blocks = _blocks(host)
+    blocks = _blocks(rec, stacks)
+    found: list[Finding] = []
     if not blocks:
-        return
+        return found
     pins = dict(rec.pins)
     owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
     printed = {pin.text: rec.tag for pin in rec.pins.values()}
     entries: list[tuple[str, Part, DeviceRec]] = [
         (key, part, rec) for key, part in rec.parts.items()
     ]
-    for block in blocks:
-        brec = block._rec
+    for mounted in blocks:
+        brec = mounted.plug
         clashes = {pin.text: printed[pin.text] for pin in brec.pins.values() if pin.text in printed}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
             owners_text = _and([other + "'s" for other in others])
             each = "both" if len(others) == 1 else "all"
-            project.report(
-                "label-clash",
-                site(
-                    at,
-                    f"{_and([*others, brec.tag])} {each} print {_and(list(clashes))}",
-                    py_name(brec.tag),
-                ),
-                hint=f"choose a part for {brec.tag} whose labels differ from "
-                f"{owners_text}, or fit it to another host",
+            found.append(
+                finding(
+                    "label-clash",
+                    mounted.request.site(
+                        f"{_and([*others, brec.tag])} {each} print {_and(list(clashes))}"
+                    ),
+                    hint=f"choose a part for {brec.tag} whose labels differ from "
+                    f"{owners_text}, or mount it on another host",
+                )
             )
         apart = bool(clashes) or any(name in pins for name in brec.pins)
         names: dict[str, str] = {}
@@ -2763,6 +2952,7 @@ def _name_parts(project: RecordedProject, host: Device, at: Where) -> None:
     host._parts = parts
     host._pins = pins
     host._owners = owners
+    return found
 
 
 def _family(key: str) -> str:

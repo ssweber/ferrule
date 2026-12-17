@@ -21,7 +21,7 @@ def contacts_unused(model: Model) -> list[Finding]:
     then gets one finding for that mistake, not two. The check reads only
     the roles of the parts, never the device type.
 
-    A device and the blocks fitted to it are checked as one, by the names
+    A device and the blocks mounted on it are checked as one, by the names
     that rows use for their parts: `M1.aux[2]` in a row is a used contact
     of M1. A block is checked with the device at the bottom of its stack.
     """

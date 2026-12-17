@@ -27,6 +27,7 @@ RECORDER = {
     "device",
     "findings",
     "grammar",
+    "mount",
     "names",
     "parts",
     "project",
