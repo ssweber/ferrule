@@ -74,11 +74,12 @@ A tag ends the first line of each entry in T1 to T16:
       amps = 5
   ```
 - A part class states its ratings in two places: on its parts, such as `draw=` on a `Load` or `per_point=` on a `Group`, and as class values, such as `volts = "24vdc"` (#210). [dsl]
-- A part class fixes or narrows an option of its type with a plain class attribute (#223). [dsl]
-  - One value fixes it, such as `switching = "PNP"`, and the declaration writes nothing.
-  - A tuple narrows it, such as `contacts = ("NO", "NC")`, and the declaration picks one.
+- A part class fixes or narrows an option of its type with a keyword on its class line, such as `class QO120(Breaker, poles=1)` (Sam, #223). [dsl]
+  - One value fixes it, such as `switching="PNP"`, and the declaration writes nothing.
+  - A tuple narrows it, such as `contacts=("NO", "NC")`, and the declaration picks one.
+  - A plain attribute in the body with the name of an option raises `TypeError`. A value that the type takes as a keyword, such as `volts`, stays in the body.
   - A value that the part doesn't allow is `option-value`. So is an option that the declaration must pick and leaves out, such as a `Breaker`'s `poles`.
-  - A list or a set as the class value raises `TypeError`. A subclass that names its own `part` may allow a value that its parent does not.
+  - A keyword that is no option, and a list or a set as its value, raise `TypeError`. A subclass that names its own `part` may allow a value that its parent does not.
   - `BuiltDevice.settings` holds each option that the class leaves open. No sheet prints it yet.
 - Sensors take one generic type for each electrical shape: `Sensor` (3- or 4-wire DC), `Sensor2W`, `LoopTransmitter`, `Transmitter`, `Thermocouple` and `Rtd` (#223). [dsl]
   - A powered sensor's power is a Load from BN to BU. Each output is a `Contact` from BN, or from BU when `switching="NPN"`, to BK or WH. The lead colours are those of EN 60947-5-2.

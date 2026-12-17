@@ -635,9 +635,9 @@ class Sensor(Device):
     (decisions #223). `ma=` is the current that the sensor draws for its
     own power, and `volts=` the voltage that it runs on.
 
-    A part class fixes or narrows `switching` and `contacts` with plain
-    class attributes, such as `switching = "NPN"` or `contacts = ("NO",
-    "NC")`.
+    A part class fixes or narrows `switching` and `contacts` on its class
+    line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
+    "NC"))`.
     """
 
     takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}

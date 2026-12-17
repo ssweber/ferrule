@@ -886,7 +886,7 @@ The generic switches and relays use standard markings (#213), and so do the brea
 
 Sam chose the labels of `Breaker` and `Fuse` and the motor's PE. He confirmed the single-phase input of `PowerSupply` and the windings of `Transformer` for the shop. The labels of `Thermocouple` and `HMI` follow common maker practice. No source in the repo shows these labels yet, so they are marked unconfirmed. So is the supply's PE. AutomationDirect's IronHorse motor manual marks the leads T1 to T9 (page 2-14), and the Tumbler PDF prints L1, L2 and L3 on its three-phase supply. `ControlRelay` has one NO contact until batch 0 adds `contacts=`, a class attribute that lists a type's contacts in their physical order.
 
-`phases` on `PowerSupply` is `1` or `3`. It builds no part, so it is a dataclass field and not a `PartOption`. A 24 VDC supply that takes three phases is `PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3)`. A part class narrows `phases` to what the part takes: `PSR_24_120_3` writes `phases: Literal[3] = 3` under `@dataclass(kw_only=True)`, and `phases=1` on its declaration is the error `option-value`. A part class whose sheet prints other input labels restates `input`, and the figure puts the pins of that part on its west face. A motor that prints U, V and W, as IEC 60034-8 marks them, is a subclass with `labels = {"T1": "U", "T2": "V", "T3": "W"}`.
+`phases` on `PowerSupply` is `1` or `3`. It builds no part, so it is a dataclass field and not a `PartOption`. A 24 VDC supply that takes three phases is `PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3)`. A part class fixes `phases` to what the part takes on its class line, `class PSR_24_120_3(PowerSupply, phases=3)`, and `phases=1` on its declaration is the error `option-value` (#223). A part class whose sheet prints other input labels restates `input`, and the figure puts the pins of that part on its west face. A motor that prints U, V and W, as IEC 60034-8 marks them, is a subclass with `labels = {"T1": "U", "T2": "V", "T3": "W"}`.
 
 When a drawing's parts print other labels, and you don't know the part, declare a stand-in (#214). A stand-in is a subclass of the generic type. Its `labels` maps each pin that the part prints another label for, by the pin's name in the type, to the printed label. Tumbler's limit switches print 1-2:
 
@@ -956,12 +956,22 @@ A part that you can buy is a subclass of its generic type, and the drawing decla
   - A subclass that sets its own `part` inherits none of its parent's class keyword values. A value that the parent writes on a part, a `Group` or a `Bus` doesn't count for the subclass either. The subclass states its own ratings.
   - A subclass that keeps the part number keeps its parent's keyword values and states none of its own. A rating that such a subclass writes on a part in its own `define()` describes the part a second time. The build reads it, and warns `part-twice`.
   - A rating on a part belongs to the class whose own `define()` made the part, or whose body holds it. That holds when a helper function or a `Part` subclass makes the part, too.
-- A part class fixes or narrows an option with a plain class attribute, with no annotation (#223). The option is a field of the type with a `Literal` annotation, such as a `Sensor`'s `switching`, or a `PartOption`, such as a `Breaker`'s `poles`.
-  - One value fixes the option: `switching = "PNP"`. The declaration writes nothing, and the device takes that value. A declaration that writes the same value is fine.
-  - A tuple narrows it: `contacts = ("NO", "NC")`. The declaration must pick one of them, such as `contacts="NC"`.
+- A part class fixes or narrows an option with a keyword on its class line (Sam, #223). The option is a field of the type with a `Literal` annotation, such as a `Sensor`'s `switching`, or a `PartOption`, such as a `Breaker`'s `poles`. A type checker accepts the keywords with no ignore comment.
+
+  ```python
+  class E3Z_T61(Sensor, switching="PNP", contacts=("NO", "NC")):
+      part = "E3Z-T61"
+
+  class QO120(Breaker, poles=1):
+      part = "QO120"
+  ```
+
+  - One value fixes the option: `switching="PNP"`. The declaration writes nothing, and the device takes that value. A declaration that writes the same value is fine.
+  - A tuple narrows it: `contacts=("NO", "NC")`. The declaration must pick one of them, such as `contacts="NC"`.
+  - A plain attribute in the body with the name of an option, such as `poles = 1`, raises `TypeError`, and the message shows the class line. A value that the type takes as a keyword, such as `volts`, stays in the body (#210).
   - A value that the part doesn't allow is the error `option-value` at its keyword: "contacts='NO NC' is not allowed: Selectable allows 'NO' or 'NC'". A tuple option that the declaration leaves out is `option-value` at the call, and so is a required option that it leaves out, such as `Breaker("CB1")` with no `poles=`.
-  - A class value that the type's `Literal` doesn't allow, an empty tuple, a value written twice in the tuple, and a list or a set raise `TypeError` at the class statement.
-  - A part class checks its values against the type's `Literal`, not against the class above it. A subclass that names its own `part` is another part, so it may allow a value that its parent does not, such as `poles = 3` under `poles = (1, 2)`.
+  - A keyword that is no option of the type, a value that the type's `Literal` doesn't allow, an empty tuple, a value written twice in the tuple, and a list or a set raise `TypeError` at the class statement.
+  - A part class checks its values against the type's `Literal`, not against the class above it. A subclass that names its own `part` is another part, so it may allow a value that its parent does not, such as `poles=3` under `poles=(1, 2)`.
   - `BuiltDevice.settings` holds each option that the device's class leaves open, such as `{"switching": "PNP", "contacts": "NC"}`. No sheet prints it yet, because no symbol has a place for a setting.
 - When a declaration's keyword states a value for a part that a value of the part class describes, and the two differ, the build reads the declaration's value and warns `rating-differs` at the keyword (§9). A generic type's value is a default that the drawing replaces, so it gets no warning. Two part classes that state one part number get the warning `part-twice`.
 - `DeviceView` lists the part, the maker, the short description, the stated values and the ratings, so a `check(view)` can read them. `ratings` lists what the part class states: each keyword value of the class, even one that the declaration replaces, each value that it writes on a part or a `Bus`, and each limit of its groups.
@@ -1156,9 +1166,8 @@ The order of the work from here, set on 2026-12-12 (#194) and revised on 2026-12
     - Sensors take one generic type per electrical shape: Sensor, Sensor2W, LoopTransmitter, Transmitter, Thermocouple and Rtd. A part narrows the modes it allows, such as NO or NC, or 0-10 V or 4-20 mA, and the drawing picks one. IO-Link is metadata: electrically, an IO-Link sensor is a plain 3- or 4-wire device on a cable. Built, except the analog signal (#223):
 
       ```python
-      class PnpNo(Sensor):     # a part that comes only as PNP NO
-          switching = "PNP"
-          contacts = "NO"
+      class PnpNo(Sensor, switching="PNP", contacts="NO"):   # a part that comes only as PNP NO
+          part = "PNP-NO"
 
       PX1 = Sensor("PX1", switching="NPN", contacts="NC").pin(Supply, DC_24V)
       with power(DC_0V):

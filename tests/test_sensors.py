@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import typed_parts
 from test_build import build_all, build_text
 from test_ret import R1, panel
 
@@ -108,13 +112,10 @@ def test_a_row_that_writes_the_other_side_is_a_finding(
 
 # Part classes of a sensor, written in the drawing file.
 PARTS = """\
-class PnpNo(Sensor):
+class PnpNo(Sensor, switching="PNP", contacts="NO"):
     part = "PNP-NO-1"
-    switching = "PNP"
-    contacts = "NO"
-class Selectable(Sensor):
+class Selectable(Sensor, contacts=("NO", "NC")):
     part = "SEL-1"
-    contacts = ("NO", "NC")
 """
 
 
@@ -194,21 +195,42 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
 
 
 @pytest.mark.parametrize(
-    ("body", "message"),
+    ("line", "message"),
     [
-        ('switching = "PNP NPN"', "'PNP NPN' is not a value of switching"),
-        ('contacts = ("NO", 1)', "1 is not a value of contacts"),
-        ("contacts = ()", "the tuple is empty"),
-        ('contacts = ("NO", "NO")', "a value is written twice"),
-        ('contacts = ["NO", "NC"]', r"Bad.contacts is a list\. Write .* as a tuple"),
-        ('contacts = {"NO", "NC"}', r"Bad.contacts is a set\. Write .* as a tuple"),
-        ('contacts = ("NO", ["NC"])', r"Bad.contacts is a tuple\. Write .* as a tuple"),
-        ("poles = [2, 3]", r"Bad.poles is a list\. Write .* as a tuple"),
+        ('Sensor, switching="PNP NPN"', r"\.\.\.\): 'PNP NPN' is not a value of switching"),
+        ('Sensor, contacts=("NO", 1)', r"\.\.\.\): 1 is not a value of contacts"),
+        ("Sensor, contacts=()", r"Bad\(contacts=\(\)\): the tuple is empty"),
+        ('Sensor, contacts=("NO", "NO")', "a value is written twice"),
+        ('Sensor, contacts=["NO", "NC"]', r"Bad\(contacts=\.\.\.\) is a list\. Write .* a tuple"),
+        ('Sensor, contacts={"NO", "NC"}', r"Bad\(contacts=\.\.\.\) is a set\. Write .* a tuple"),
+        ('Sensor, contacts=("NO", ["NC"])', r"is a tuple\. Write .* a tuple of text"),
+        ("Breaker, poles=[2, 3]", r"Bad\(poles=\.\.\.\) is a list\. Write .* a tuple"),
+        (
+            'Sensor, colour="red"',
+            "colour is not an option of Bad. Its options are switching, contacts",
+        ),
+        ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
+        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number or None"),
     ],
 )
-def test_a_class_value_that_the_type_does_not_allow_is_a_type_error(
-    body: str, message: str
+def test_a_class_keyword_that_the_type_does_not_allow_is_a_type_error(
+    line: str, message: str
 ) -> None:
+    namespace: dict[str, object] = {}
+    source = f"from ferrule.hardware.generic import Breaker, Sensor\nclass Bad({line}): ...\n"
+    with pytest.raises(TypeError, match=message):
+        exec(source, namespace)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('switching = "PNP"', r"class Bad\(\.\.\., switching='PNP'\)\. Remove switching = 'PNP'"),
+        ('contacts = ("NO", "NC")', r"class Bad\(\.\.\., contacts=\('NO', 'NC'\)\)"),
+        ("poles = 1", r"class Bad\(\.\.\., poles=1\)\. Remove poles = 1 from the body"),
+    ],
+)
+def test_a_plain_class_attribute_for_an_option_is_a_type_error(body: str, message: str) -> None:
     namespace: dict[str, object] = {}
     base = "Breaker" if body.startswith("poles") else "Sensor"
     source = f"from ferrule.hardware.generic import {base}\nclass Bad({base}):\n    {body}\n"
@@ -218,12 +240,10 @@ def test_a_class_value_that_the_type_does_not_allow_is_a_type_error(
 
 # A breaker's poles are a required PartOption, and a part class fixes them.
 ONE_POLE = """\
-class QO120(Breaker):
+class QO120(Breaker, poles=1):
     part = "QO120"
-    poles = 1
-class TwoOrThree(Breaker):
+class TwoOrThree(Breaker, poles=(2, 3)):
     part = "TWO-OR-THREE"
-    poles = (2, 3)
 """
 
 
@@ -239,8 +259,6 @@ def test_a_required_part_option_reports_a_default_once_a_part_class_fixes_it() -
     assert option.__get__(None, one) == 1
     assert one.poles == 1  # ty: ignore[missing-attribute]
     assert option.__get__(None, two) is _REQUIRED
-    # The class value moved into the PartOption, so the class body no longer hides it.
-    assert "poles" not in vars(one)
 
 
 def test_a_part_class_that_fixes_a_required_part_option_declares_with_no_keyword(
@@ -294,3 +312,36 @@ def test_the_return_of_a_power_load_goes_with_the_row() -> None:
     coil = {"coil": Load("A1", Return("A2")), "contact": Contact(no=("13", "14"))}
     coil_pins = {p.name: p for part in coil.values() for p in part.pins}
     assert lone_returns(coil, coil_pins) == ()
+
+
+def test_a_module_of_part_classes_with_class_keywords_type_checks() -> None:
+    if importlib.util.find_spec("ty") is None:
+        pytest.skip("ty is a dev dependency")
+    module = Path(typed_parts.__file__)
+    checked = subprocess.run(
+        [sys.executable, "-m", "ty", "check", "--project", str(module.parents[1]), str(module)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "ty: ignore" not in module.read_text(encoding="utf-8")
+
+
+def test_the_module_narrows_what_its_class_lines_say() -> None:
+    narrowed = {
+        cls.__name__: dict(cls._narrowed)
+        for cls in (
+            typed_parts.PnpNoSensor,
+            typed_parts.SelectableSensor,
+            typed_parts.OnePole,
+            typed_parts.TwoOrThreePoles,
+        )
+    }
+    assert narrowed == {
+        "PnpNoSensor": {"switching": ("PNP",), "contacts": ("NO",)},
+        "SelectableSensor": {"contacts": ("NO", "NC")},
+        "OnePole": {"poles": (1,)},
+        "TwoOrThreePoles": {"poles": (2, 3)},
+    }

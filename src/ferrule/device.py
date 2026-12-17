@@ -412,10 +412,10 @@ class PartOption(Generic[V]):
     Type checkers show an option with no default as optional. A declaration
     that leaves it out gets `option-value`.
 
-    A part class fixes the option to one value with a plain class attribute,
-    `poles = 1`, and that value is then the option's default. A tuple,
-    `poles = (1, 2)`, narrows it to those values, and the declaration picks
-    one of them (decisions #223).
+    A part class fixes the option to one value on its class line,
+    `class QO120(Breaker, poles=1)`, and that value is then the option's
+    default. A tuple, `poles=(1, 2)`, narrows it to those values, and the
+    declaration picks one of them (decisions #223).
     """
 
     def __init__(self, default: V = _REQUIRED) -> None:
@@ -530,21 +530,23 @@ class Device:
     reads it. The record keeps the host in `bus`, and leaves the
     option out of `options`.
 
-    A subclass narrows an option of its type with a plain class attribute,
-    with no annotation and no `@dataclass` (decisions #223):
+    A subclass fixes or narrows an option of its type with a keyword on its
+    class line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
+    "NC"))` (decisions #223):
 
-    - `switching = "NPN"` fixes the option. A declaration of the class
+    - `switching="NPN"` fixes the option. A declaration of the class
       writes nothing, and a declaration that writes another value gets
       `option-value`.
-    - `contacts = ("NO", "NC")` narrows the option to those values. Each
+    - `contacts=("NO", "NC")` narrows the option to those values. Each
       declaration of the class picks one, and a declaration that leaves it
       out, or writes another value, gets `option-value`.
 
     Every value must be one that the type's annotation allows. Otherwise
-    the class statement raises TypeError. A required option that no
+    the class statement raises TypeError. So does a plain attribute in the
+    class body with the name of an option. A required option that no
     declaration and no class gives is `option-value` too. An option that
     `takes` maps is not narrowed this way. A part class states its value as
-    a keyword value, the same as `volts`.
+    a keyword value in its body, the same as `volts`.
     """
 
     tag: str | None = None
@@ -587,8 +589,10 @@ class Device:
         device.__dict__["_given"] = frozenset(kwargs)
         return device
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
+    def __init_subclass__(cls, **options: object) -> None:
+        # The keywords of the class line fix or narrow options, such as
+        # `class QO120(Breaker, poles=1)` (decisions #223). `_narrow` reads them.
+        super().__init_subclass__()
         if "__slots__" in vars(cls):
             # A slotted copy of the class would hide its keyword values and leave its parts
             # owned by the first class.
@@ -618,7 +622,7 @@ class Device:
         _check_moves(cls)
         _check_part_facts(cls)
         _check_labels(cls)
-        cls._narrowed = _narrow(cls)
+        cls._narrowed = _narrow(cls, options)
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
             # _assemble() checks its face names once the device is declared.
@@ -1620,62 +1624,92 @@ def _listed(values: Sequence[object]) -> str:
 _PLAIN = (str, int, float, bool, type(None))
 
 
-def _narrow(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
+def _narrowable(cls: type[Device]) -> list[str]:
+    """Return the options of *cls* that a part class may fix or narrow with a class keyword.
+
+    They are the fields that a declaration writes, less the tag and the
+    description, the host options, and the options that `takes` maps, which
+    a part class states as class values (decisions #210).
+    """
+    # `fields()` leaves out the ClassVars, such as `terminals`.
+    known = fields(cls) if hasattr(cls, "__dataclass_fields__") else ()
+    return [
+        f.name
+        for f in known
+        if f.init
+        and f.name not in _BASE_FIELDS
+        and f.name not in cls.takes
+        and not f.metadata.get(HOST_OPTION)
+    ]
+
+
+def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[Any, ...]]:
     """Return the values that *cls* and the classes above it narrow each option to.
 
-    A plain class attribute in the body of *cls* that has the name of an
-    option narrows it: one value, or a tuple of values. An attribute with
-    an annotation is a field of its own, and an option that `takes` maps is
-    a keyword value, so neither is narrowed. Raise TypeError for an empty
-    tuple, a value written twice, and a value that the option's annotation
-    does not allow.
-
-    An attribute that hides a `PartOption` is removed from the class body,
-    so that the device still stores the option and names the part through
-    the PartOption. The PartOption reports a single value as its default.
+    *given* holds the keywords of the class statement, such as
+    `class QO120(Breaker, poles=1)`: one value fixes the option, and a tuple
+    narrows it (decisions #223). Raise TypeError, with the fix, for a
+    keyword that is no option, an empty tuple, a value written twice, a list
+    or a set, and a value that the option's annotation does not allow. Raise
+    it too for a plain class attribute in the body that has the name of an
+    option, because the class line is where a part class narrows it.
     """
-    narrowed = dict(cls._narrowed)
-    # `fields()` leaves out the ClassVars, such as `terminals`.
-    known = {f.name: f for f in fields(cls)} if hasattr(cls, "__dataclass_fields__") else {}
+    name_of = cls.__name__
+    options = _narrowable(cls)
     annotated = inspect.get_annotations(cls)
-    hosts = {name for name, f in known.items() if f.metadata.get(HOST_OPTION)}
+    for name, value in vars(cls).items():
+        if name in options and name not in annotated and not isinstance(value, PartOption):
+            raise TypeError(
+                f"{name_of}.{name}: a part class fixes or narrows an option on its class "
+                f"line, such as class {name_of}(..., {name}={shown(value)}). Remove "
+                f"{name} = {shown(value)} from the body."
+            )
+    narrowed = dict(cls._narrowed)
     allowed: dict[str, tuple[Any, ...]] | None = None
-    for name, value in list(vars(cls).items()):
-        if name not in known or name in annotated or name in _BASE_FIELDS:
-            continue
-        if name in cls.takes or name in hosts or not known[name].init:
-            continue
+    for name, value in given.items():
+        if name not in options:
+            stated = name in cls.takes or name in (*KEYWORDS, "tolerance")
+            raise TypeError(
+                f"{name_of}({name}=...): "
+                + (
+                    f"{name} is a value that the part states. Write {name} = ... in the "
+                    "body of the class."
+                    if stated
+                    else f"{name} is not an option of {name_of}. Its options are "
+                    f"{', '.join(options) or 'none'}."
+                )
+            )
         if isinstance(value, (list, set, frozenset)) or (
             isinstance(value, tuple) and not all(isinstance(v, _PLAIN) for v in value)
         ):
-            kind = type(value).__name__
             raise TypeError(
-                f"{cls.__name__}.{name} is a {kind}. Write the values that the part allows as "
-                f"a tuple of text, numbers or None, such as {name} = (...), or write one value."
+                f"{name_of}({name}=...) is a {type(value).__name__}. Write the values that the "
+                f"part allows as a tuple of text, numbers or None, such as {name}=(...), or "
+                "write one value."
             )
         values = value if isinstance(value, tuple) else (value,)
         if not all(isinstance(v, _PLAIN) for v in values):
-            continue
+            raise TypeError(
+                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number "
+                "or None, or a tuple of them."
+            )
         if not values:
             raise TypeError(
-                f"{cls.__name__}.{name}: the tuple is empty. Give the values that the part "
-                f"allows, such as {name} = (...), or one value."
+                f"{name_of}({name}=()): the tuple is empty. Give the values that the part "
+                f"allows, such as {name}=(...), or one value."
             )
         if len(set(map(repr, values))) != len(values):
-            raise TypeError(f"{cls.__name__}.{name}: a value is written twice. Write each once.")
+            raise TypeError(f"{name_of}({name}=...): a value is written twice. Write each once.")
         if allowed is None:
             allowed = _option_literals(cls)
         if name in allowed:
             wrong = [v for v in values if not _among(v, allowed[name])]
             if wrong:
                 raise TypeError(
-                    f"{cls.__name__}.{name}: {shown(wrong[0])} is not a value of {name}. "
+                    f"{name_of}({name}=...): {shown(wrong[0])} is not a value of {name}. "
                     f"Write one of {_listed(allowed[name])}, or a tuple of them."
                 )
         narrowed[name] = values
-        hidden = next((vars(k)[name] for k in cls.__mro__[1:] if name in vars(k)), None)
-        if isinstance(hidden, PartOption):
-            delattr(cls, name)
     return narrowed
 
 
