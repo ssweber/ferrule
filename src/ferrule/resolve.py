@@ -1821,8 +1821,10 @@ class _Resolver:
             if id(c) in repeats:
                 continue
             wire = _seated(c, seat)
-            if wire.a == wire.b:
-                continue  # Mounting already makes this connection.
+            # Two terminals of one bank are one node, and a wire may run between them. Only a
+            # connection that landing moved onto one pin is made by mounting already.
+            if wire is not c and wire.a == wire.b:
+                continue
             landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             # An end is also the terminal of a bank that the drawing names there.
