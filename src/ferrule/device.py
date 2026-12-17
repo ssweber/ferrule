@@ -381,7 +381,17 @@ class Each:
 
     Write it as a class attribute, `x = Each()`, so that an editor knows
     `PLC1.x[1]` is a reference.
+
+    `symbol=` names the symbol that a block's part draws when it joins the
+    family on a device of the type, such as `contact = Each(symbol="estop")`
+    on an e-stop. The operator decides how its contact blocks draw, so one
+    `ContactBlock` draws a pushbutton on a pushbutton and a mushroom on an
+    e-stop (decisions #226). The parts that `define()` builds state their
+    own symbol.
     """
+
+    def __init__(self, symbol: str | None = None) -> None:
+        self.symbol = symbol
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
@@ -495,6 +505,11 @@ class Device:
     one block with every terminal. A type sets `parts_on_host = True` when a
     device of the type, once mounted, adds its parts and pins to its host, as
     an auxiliary contact block does. Rows then name those parts on the host.
+    A block type sets `positioned = True` when its pins carry only the
+    function digit of EN 50005, such as 3-4 on a NO contact block. The host
+    then prints the block's position in the family that its contact joins
+    as the first digit: the second contact of a pushbutton prints 23-24
+    (decisions #226).
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A type sets `moves` to say which part moves which others, such as
@@ -589,6 +604,7 @@ class Device:
     east: ClassVar[str] = ""
     west: ClassVar[str] = ""
     parts_on_host: ClassVar[bool] = False
+    positioned: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
@@ -785,6 +801,8 @@ class Device:
             groups=groups,
             check=cls.check,
             parts_on_host=cls.parts_on_host,
+            positioned=cls.positioned,
+            family_symbols=dict(_family_symbols(cls)),
             contactor=cls.contactor,
             moves={
                 mover: tuple(part for part in moved if part in parts)
@@ -2347,6 +2365,23 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
                 )
 
 
+@functools.cache
+def _family_symbols(cls: type[Device]) -> dict[str, str]:
+    """Return the symbol that each `Each(symbol=)` of *cls* names, by the name of its family.
+
+    A class that declares the name again with no symbol, or as a part,
+    drops the symbol of a class above it.
+    """
+    found: dict[str, str | None] = {}
+    for k in reversed(cls.__mro__):
+        for name, value in vars(k).items():
+            if isinstance(value, Each):
+                found[name] = value.symbol
+            elif name in found:
+                found[name] = None
+    return {name: symbol for name, symbol in found.items() if symbol is not None}
+
+
 def _option_owner(cls: type[Device], name: str) -> type[Device]:
     """Return the class that gives option *name* of *cls* its value when a declaration leaves it out.
 
@@ -3433,7 +3468,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         rec = device._rec
         rec.faces, rec.hosts, rec.mounted = {}, [], []
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
-        rec.seats, rec.mates, rec.lender = {}, [], None
+        rec.seats, rec.mates, rec.lender, rec.printed = {}, [], None, {}
         if not rec.tagged:
             rec.tag = device.tag = _untagged(type(device))
         rec.moves = {
@@ -3468,7 +3503,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     for block in named:
         if sum(found.plug is block for found in mounting.called) > 1:
             # No single device shows the block's parts, so findings use the block's own tag.
-            block.named_on, block.named_as, block.shown_on = None, {}, None
+            block.named_on, block.named_as, block.shown_on, block.printed = None, {}, None, {}
     return mounting
 
 
@@ -3668,7 +3703,8 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     member keeps the plain name. A family with more is indexed: the host's
     own parts come first, then each block's parts, in the order of
     `_blocks`. A pin is shown under the host's tag with the name that the
-    block's type gives it. If a pin of the block prints the same label as a
+    block's type gives it. A pin of a positioned block is shown with its
+    position in front, such as 23 (`_positioned`). If a pin of the block prints the same label as a
     pin already shown there, a `label-clash` finding reports it, and the
     block's pins are shown under its own tag. A pin that sits in a socket
     prints as the socket pin under it (`DeviceRec.pin_id`), so the host
@@ -3691,7 +3727,9 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     for mounted, brec in blocks:
         named.append(brec)
         shown = {name: pin for name, pin in brec.pins.items() if name not in brec.seats}
-        clashes = {pin.text: printed[pin.text] for pin in shown.values() if pin.text in printed}
+        brec.printed = _positioned(brec, shown, entries)
+        texts = {name: brec.printed.get(name, pin.text) for name, pin in shown.items()}
+        clashes = {text: printed[text] for text in texts.values() if text in printed}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
             owners_text = _and([other + "'s" for other in others])
@@ -3716,13 +3754,14 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
                     hint=hint,
                 )
             )
-        apart = bool(clashes) or any(name in pins for name in shown)
+        apart = bool(clashes) or any(brec.printed.get(name, name) in pins for name in shown)
         names: dict[str, str] = {}
         for name, pin in shown.items():
-            key = f"{brec.tag}:{name}" if apart else name
-            pins[key] = pin._copy(name=key, label=pin.text) if apart else pin
+            as_printed = brec.printed.get(name, name)
+            key = f"{brec.tag}:{as_printed}" if apart else as_printed
+            pins[key] = pin._copy(name=key, label=texts[name]) if key != name else pin
             owners[key] = (brec, name)
-            printed.setdefault(pin.text, brec.called)
+            printed.setdefault(texts[name], brec.called)
             names[name] = key
         # A pin in a socket of the host is the screw under it. So a `.pin()` on the host that
         # names the block's part lands on the screws, and the screw takes the pin's function:
@@ -3735,7 +3774,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
                     pins[screw] = pins[screw]._copy(function=function)
                 screws[name] = pins[screw]
         for key, part in brec.parts.items():
-            part = renamed(part, names) if apart else part
+            part = renamed(part, names, texts) if apart or brec.printed else part
             entries.append((key, _on_screws(part, screws) if screws else part, brec))
         brec.named_on = rec
         brec.named_as = {}
@@ -3771,6 +3810,25 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     host._pins = pins
     host._owners = owners
     return found
+
+
+def _positioned(
+    brec: DeviceRec, shown: Mapping[str, Pin], entries: Sequence[tuple[str, Part, DeviceRec]]
+) -> dict[str, str]:
+    """Return the name that each pin in *shown* prints on its host, for a positioned block.
+
+    The block's contact joins a family of the host. Its position is the
+    number of parts already in that family, the host's own and those of the
+    blocks before it, plus one. Each pin prints the position, then its own
+    name: pin 3 of the second contact prints 23, as EN 50005 marks it
+    (decisions #226). Return an empty map for a block that is not
+    positioned.
+    """
+    if not brec.positioned or not brec.parts:
+        return {}
+    family = _family(next(iter(brec.parts)))
+    position = 1 + sum(_family(key) == family for key, _, _ in entries)
+    return {name: f"{position}{name}" for name in shown}
 
 
 def _on_screws(part: Part, screws: Mapping[str, Pin]) -> Part:

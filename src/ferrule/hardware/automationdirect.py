@@ -45,6 +45,7 @@ from ferrule import (
     Through,
 )
 from ferrule.hardware.generic import (
+    ContactBlock,
     ControlRelay,
     PlcModule,
     PowerSupply,
@@ -63,6 +64,8 @@ __all__ = [
     "C0_04AD_1",
     "C0_04THM",
     "C0_10DD2E_D",
+    "ECX1030",
+    "ECX1040",
     "PH50MLI",
     "PSR_24_120_3",
     "RB105_DE",
@@ -462,3 +465,28 @@ class PH50MLI(Transformer):
         **dict.fromkeys((120, 115, 110), Tap("X1-1", "115v-4")),
         **dict.fromkeys((25, 24, 23), Tap("X1-1", "24v-3")),
     }
+
+
+# "GCX Series 22mm Plastic Illuminated Pushbuttons", page tPIL-10 (PDF page 1), read
+# 2026-12-17: "All switches in this series use replacement contact block ECX1030 (Red, N.C.) or
+# ECX1040 (Green, N.O.)". The catalog text is quoted from the Description cell that the ECX1030
+# and ECX1040 rows share on page tPIL-20 (PDF page 4). The sheet sells each block in packs of
+# two and five, such as ECX1030-2 and ECX1030-5.
+# https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
+# "Typical Wiring" in the selection guide, page tPIL-3, marks an N.C. block 1-2 and an N.O.
+# block 3-4: https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
+class ECX1030(ContactBlock, contacts="NC"):
+    """An AutomationDirect ECX1030 contact block, red, with one NC contact on 1-2."""
+
+    part = "ECX1030"
+    maker = "AutomationDirect"
+    catalog = "Replacement contact block for 22mm pushbuttons and selector switches."
+
+
+# The same pages and the same Description cell as ECX1030.
+class ECX1040(ContactBlock, contacts="NO"):
+    """An AutomationDirect ECX1040 contact block, green, with one NO contact on 3-4."""
+
+    part = "ECX1040"
+    maker = "AutomationDirect"
+    catalog = "Replacement contact block for 22mm pushbuttons and selector switches."

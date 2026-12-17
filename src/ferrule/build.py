@@ -442,6 +442,8 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
     block whose labels clash is shown under its own tag, so its pins are
     named `AUX1:53` there. A pin that sits in a socket has the name of the
     socket pin, such as 5 for the coil pin A1 of the first relay in R5-8.
+    A part that joins a family whose `Each(symbol=)` names a symbol draws
+    that symbol, so a contact block on an e-stop draws the mushroom.
     """
     out = []
     for name, (owner, key) in rec.names.items():
@@ -449,7 +451,8 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
             continue
         part = owner.parts[key]
         pins = _shown(owner, part.pin_names, rec.tag)
-        out.append(BuiltPart(name, part.role, pins, _listed(part.symbol), part.address))
+        symbol = rec.family_symbols.get(name.split("[")[0], part.symbol)
+        out.append(BuiltPart(name, part.role, pins, _listed(symbol), part.address))
     return out
 
 

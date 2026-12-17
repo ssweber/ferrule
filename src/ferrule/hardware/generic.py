@@ -74,9 +74,11 @@ __all__ = [
     "M12_4",
     "AuxBlock",
     "Breaker",
+    "ContactBlock",
     "Contactor",
     "ControlRelay",
     "Cordset",
+    "EStop",
     "Extension",
     "Fuse",
     "GasValve",
@@ -89,6 +91,7 @@ __all__ = [
     "PlcModule",
     "LoopTransmitter",
     "PowerSupply",
+    "Pushbutton",
     "RelayModule",
     "RelaySocket",
     "Rtd",
@@ -872,6 +875,160 @@ class TempSwitch(Device):
     """
 
     contact = Contact(nc=("11", "12"), symbol="temp_switch")
+
+
+# AutomationDirect, "GCX/ECX Series 22mm Metal Pilot Devices Selection Guide", page tPIL-26
+# (PDF page 2), and the plastic series on page tPIL-3 (PDF page 3), read 2026-12-17. "Typical
+# Wiring" marks a contact block Normally Open on 3-4 and Normally Closed on 1-2, and the
+# Indicator on x1-x2. "Terminal Markings: According to CENELEC EN 50013", and the standards
+# reference is CEI EN 60947-5-1. The panel builder adds the position digit in front.
+# https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
+_PUSH_POLES = {"NO": ("3", "4"), "NC": ("1", "2")}
+# The contacts of a pushbutton or an e-stop, in physical order. A button with more takes
+# contact blocks.
+_PushContacts = Literal["NO", "NC", "NO NC", "NC NO", "NO NO", "NC NC"]
+
+
+@dataclass(kw_only=True)
+class _Operator(Device):
+    """What a pushbutton and an e-stop share: the colour, the lamp, the contacts and the blocks.
+
+    Each subclass declares `contacts` with its own default, and the family
+    `contact` with its own symbol.
+    """
+
+    color: str | None = None
+    lamp: PartOption[bool] = PartOption(False)
+
+    contact = Each(symbol="pushbutton")
+    blocks = Attach(kind="contact-block")
+
+    @staticmethod
+    def check(view: DeviceView) -> list[Finding]:
+        """Warn about a button with both its own contacts and contact blocks, or with neither."""
+        blocks = [m for m in view.mounted if m.parts_on_host]
+        if view.options.get("contacts") is None:
+            if blocks:
+                return []
+            return [
+                finding(
+                    "no-contacts",
+                    site(view.where, f"{view.tag} has no contacts", f'"{view.tag}"'),
+                    hint=f'write contacts="NO" on {view.tag}, or mount a contact block on it',
+                    level="warning",
+                )
+            ]
+        if not blocks:
+            return []
+        return [
+            finding(
+                "contacts-and-blocks",
+                site(
+                    view.where,
+                    f"{view.tag} has contacts= and contact blocks, so its blocks follow "
+                    "its own contacts",
+                    "contacts=",
+                ),
+                hint=f"remove contacts= from {view.tag}, or mount no contact block on it",
+                level="warning",
+            )
+        ]
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        symbol = type(self).contact.symbol or "pushbutton"
+        words = str(self.option("contacts") or "").split()
+        for k, word in enumerate(words, 1):
+            function, other = _PUSH_POLES[word]
+            pole = (f"{k}{function}", f"{k}{other}")
+            no, nc = (pole, ()) if word == "NO" else ((), pole)
+            parts[f"contact[{k}]"] = Contact(no=no, nc=nc, symbol=symbol, default=k == 1)
+        if self.option("lamp"):
+            # The "Typical Wiring" of tPIL-26 marks the indicator x1-x2 in small letters. Sam
+            # ruled on 2026-12-17 for "a lamp part X1-X2", as the generic transformer's
+            # secondary writes it.
+            parts["lamp"] = Load("X1", Return("X2"), symbol="lamp")
+        return parts
+
+
+@dataclass(kw_only=True)
+class Pushbutton(_Operator):
+    """A pushbutton operator, with its contacts, or with contact blocks on its back (PB1).
+
+    `contacts` lists the contacts in their physical order: "NO", "NC", or
+    two words such as "NO NC". Each is a part of the family `contact`. The
+    first is `contact[1]`, which a bare `PB1` names in a row, and a row
+    writes `~PB1` for an NC contact. The k-th contact is marked by its
+    position and its function, as EN 50013 marks it: NO on k3-k4 and NC on
+    k1-k2. So `contacts="NO NC"` has 13-14 and 21-22.
+
+    Without `contacts`, the button takes its contacts from the
+    `ContactBlock`s that you mount on it, front to back:
+    `PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()])`. Each block
+    joins the family `contact` in the order of the stack, and prints its
+    position in front of its pins, so this stack has 13-14 and 21-22. Each
+    block takes the operator's tag and has a line of its own on the BOM.
+    With both, the blocks follow the operator's own contacts, and the
+    build warns (`contacts-and-blocks`). A button with neither has no
+    contact to draw, and the build warns (`no-contacts`). The operator has
+    one column of blocks.
+
+    `color` is the colour of the button, as text. `lamp=True` makes it an
+    illuminated button: the part `lamp` is a lamp on X1-X2, which a row
+    loads with `load(PB1.lamp)` (decisions #226). The lamp draws the
+    symbol of a pilot light.
+    """
+
+    contacts: _PushContacts | None = None
+
+
+@dataclass(kw_only=True)
+class EStop(_Operator):
+    """An emergency stop: a mushroom head that stays pressed until it is pulled or turned (ES1).
+
+    It has what a `Pushbutton` has, with one NC contact by default, on
+    11-12, and it draws the mushroom. A row writes `~ES1` for its first
+    contact, and `ES1.contact[2]` for the second. Contact blocks mounted on
+    it draw the mushroom too.
+    """
+
+    contacts: _PushContacts | None = "NC"
+
+    contact = Each(symbol="estop")
+
+
+@dataclass(kw_only=True)
+class ContactBlock(Device):
+    """A contact block for the back of a pushbutton, with one NO or one NC contact.
+
+    `contacts` is "NO" or "NC", and each declaration or part class states
+    it. The block marks only the function digit: NO on 3-4 and NC on 1-2.
+    On its operator, the block prints its position in front, so the second
+    contact of a stack prints 23-24 (decisions #226). Mount it with no tag,
+    `PB1.mount(ECX1040())`, and it takes the operator's tag. Rows name its
+    contact on the operator, as `PB1` or `PB1.contact[2]`. A block takes
+    another block on its back, so a list mounts a stack:
+    `PB1.mount([ECX1040(), ECX1030()])`. The contact draws the symbol that
+    the operator's family `contact` names, such as the mushroom on an
+    e-stop.
+
+    A part class fixes `contacts` on its class line:
+    `class ECX1040(ContactBlock, contacts="NO")`.
+    """
+
+    parts_on_host = True
+    positioned = True
+    contacts: Literal["NO", "NC"] = REQUIRED
+
+    plug = Attach(kind="contact-block", plug=True)
+    back = Attach(kind="contact-block")
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        word = self.option("contacts")
+        pole = _PUSH_POLES[word]
+        no, nc = (pole, ()) if word == "NO" else ((), pole)
+        return {"contact": Contact(no=no, nc=nc)} | parts
 
 
 @dataclass(kw_only=True)

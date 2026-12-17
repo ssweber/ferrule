@@ -1003,12 +1003,17 @@ def split_face(name: str, faces: Collection[str]) -> tuple[str | None, str]:
     return (face, key) if colon and face in faces else (None, name)
 
 
-def renamed(part: Part, names: Mapping[str, str]) -> Part:
-    """Return a copy of *part* whose pins are renamed by *names*, each keeping its printed label."""
+def renamed(part: Part, names: Mapping[str, str], labels: Mapping[str, str] | None = None) -> Part:
+    """Return a copy of *part* whose pins are renamed by *names*.
+
+    Each renamed pin prints the label that *labels* gives it, or else keeps
+    its printed label.
+    """
 
     def one(pin: Pin) -> Pin:
         new = names.get(pin.name, pin.name)
-        return pin if new == pin.name else pin._copy(name=new, label=pin.text)
+        label = (labels or {}).get(pin.name, pin.text)
+        return pin if new == pin.name else pin._copy(name=new, label=label)
 
     out = copy.copy(part)
     out.pins = tuple(one(p) for p in part.pins)
