@@ -718,17 +718,29 @@ def test_a_line_that_runs_on_through_a_jumper_records_each_pole_it_passes(tmp_pa
 
 
 @pytest.mark.parametrize(
-    ("declaration", "coil", "draw", "amps"),
+    ("declaration", "coil", "draw", "amps", "uncounted"),
     [
-        ('RS4N_DE("R5")', "coil[1]", Watts(0.2), 0.2 / 24),
+        # The RS4N-DE's diode and LED across the coil state no draw.
+        (
+            'RS4N_DE("R5")',
+            "coil[1]",
+            Watts(0.2),
+            0.2 / 24,
+            ("R5.suppressor[1]: states no draw",),
+        ),
         # A base with one relay, the drawing's own, in its first socket. A lone relay's coil
         # takes no number.
-        ('RelayModule("R5").mount(socket1=RB105_DE(ma=50))', "coil", Amps(0.05), 0.05),
+        ('RelayModule("R5").mount(socket1=RB105_DE(ma=50))', "coil", Amps(0.05), 0.05, ()),
     ],
     ids=["part-class", "drawing"],
 )
 def test_a_relay_module_coil_draws_its_part_class_draw_unless_the_drawing_states_one(
-    tmp_path: Path, declaration: str, coil: str, draw: Quantity, amps: float
+    tmp_path: Path,
+    declaration: str,
+    coil: str,
+    draw: Quantity,
+    amps: float,
+    uncounted: tuple[str, ...],
 ) -> None:
     devices = f'{PLC}\nR5 = {declaration}.pin("1", DC_0V)'
     built = build(
@@ -740,7 +752,7 @@ def test_a_relay_module_coil_draws_its_part_class_draw_unless_the_drawing_states
     assert isinstance(found.amps, float)
     assert (found.draw, round(found.amps, 9)) == (draw, round(amps, 9))
     assert rounded(group(built, "PLC1", "outputs").currents[0]) == BuiltCurrent(
-        "y[1]", round(amps, 9), (f"R5.{coil}",), ()
+        "y[1]", round(amps, 9), (f"R5.{coil}",), uncounted
     )
 
 
@@ -759,15 +771,17 @@ def test_tumbler_outputs_carry_the_relay_coils_of_the_part_class() -> None:
     outputs = group(built, "PLC1", "outputs")
     # 200 mW at 24 VDC is 0.00833 A per coil.
     coil = round(0.2 / 24, 9)
+    # The base's diode and LED across each coil state no draw, so they are listed uncounted.
+    led = [f"R5-8.suppressor[{n}]: states no draw" for n in range(1, 5)]
     assert [rounded(c) for c in outputs.currents] == [
-        BuiltCurrent("y[1]", coil, ("R5-8.coil[1]",), ()),
-        BuiltCurrent("y[2]", coil, ("R5-8.coil[2]",), ()),
-        BuiltCurrent("y[3]", coil, ("R5-8.coil[3]",), ()),
-        BuiltCurrent("y[4]", coil, ("R5-8.coil[4]",), ()),
+        BuiltCurrent("y[1]", coil, ("R5-8.coil[1]",), (led[0],)),
+        BuiltCurrent("y[2]", coil, ("R5-8.coil[2]",), (led[1],)),
+        BuiltCurrent("y[3]", coil, ("R5-8.coil[3]",), (led[2],)),
+        BuiltCurrent("y[4]", coil, ("R5-8.coil[4]",), (led[3],)),
         BuiltCurrent("y[5]", 0.0, (), ()),
         BuiltCurrent("y[6]", 0.0, (), ()),
     ]
     assert rounded(outputs.common) == BuiltCurrent(
-        None, round(4 * 0.2 / 24, 9), tuple(f"R5-8.coil[{n}]" for n in range(1, 5)), ()
+        None, round(4 * 0.2 / 24, 9), tuple(f"R5-8.coil[{n}]" for n in range(1, 5)), tuple(led)
     )
     assert capacity(built) == []

@@ -584,9 +584,27 @@ def test_a_same_supply_finding_names_the_part_of_a_relay_on_its_base(tmp_path: P
         DC + f'    K1 = RS4N_DE("K1").unused({unused})\n',
         "    with power(DC_24V, ret=DC_24V): load(K1.coil[1])\n",
     )
+    # The base's suppressor across the same screws joins the coil's finding.
     assert messages(tmp_path, text, "same-supply") == [
         (
-            "K1.coil[1] has 24vdc on both sides",
-            "change power() or ret= so that K1.coil[1] is between the two sides of its supply",
+            "K1.coil[1] and K1.suppressor[1] have 24vdc on both sides",
+            "change power() or ret= so that K1.coil[1] and K1.suppressor[1] are between the two "
+            "sides of their supply",
+        )
+    ]
+
+
+def test_a_relay_and_its_diode_on_one_supply_get_one_same_supply_finding(
+    tmp_path: Path,
+) -> None:
+    text = ICE_CUBE.replace(
+        "    with power(DC_24V, ret=DC_0V): load(CR1)\n",
+        "    with power(DC_24V, ret=DC_24V): load(CR1)\n",
+    )
+    assert messages(tmp_path, text, "same-supply") == [
+        (
+            "CR1 and CR1.suppressor have 24vdc on both sides",
+            "change power() or ret= so that CR1 and CR1.suppressor are between the two sides "
+            "of their supply",
         )
     ]

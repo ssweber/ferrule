@@ -189,7 +189,9 @@ class RB105_DE(ControlRelay):
     The sheet prints no pin labels, so the relay keeps the markings of
     `ControlRelay`. They never print: each pin is a plug pin, and the wire
     lands on the screw of the base under it. The contact is named `ch`, so
-    rows on an RS4N-DE name the contact of relay n as `ch[n]`.
+    rows on an RS4N-DE name the contact of relay n as `ch[n]`. The coil is
+    not polarized. Page tREL-14 says that the relay "can be operated with a
+    non-polarity magnet". The RS4N-DE carries the polarity.
     """
 
     part = "RB105-DE"
@@ -227,7 +229,13 @@ class RS4N_DE(RelayModule):
 
     It mounts its relays itself, untagged, so each relay takes the tag of
     the module, and the BOM lists them as included with it.
+
+    The base is polarized. Each socket has a polarized load, `suppressor[n]`,
+    on the screws of relay n's coil. If the rows put screw 4+n on the - side
+    of a DC supply and screw n on the + side, the `polarity` check reports it.
     """
+
+    suppressor = Each()
 
     part = "RS4N-DE"
     maker = "Fuji Electric"
@@ -241,6 +249,19 @@ class RS4N_DE(RelayModule):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.mount(*(RB105_DE() for _ in range(4)))
+
+    def define(self) -> dict[str, Decl]:
+        # Page tREL-12 lists a built-in surge-suppression diode and an indicator LED for each
+        # coil. Page tREL-13 draws a diode and an LED, each with its resistor, across the coil
+        # of each socket, and marks screws 5 to 8 + and 1 to 4 -. Socket n puts the relay's A1
+        # on screw 4+n and its A2 on screw n. Sam ruled on 2026-12-17 that the base is
+        # polarized. The relay itself is not (tREL-14), so the mark is on the base.
+        parts = super().define()
+        for n in range(1, 5):
+            parts[f"suppressor[{n}]"] = Load(
+                str(4 + n), Return(str(n)), symbol="box", polarized=True
+            )
+        return parts
 
 
 # A Python name can't start with a digit, so the classes of the 78 series start with ADC_.

@@ -73,6 +73,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A socket that the drawing mounts has its own BOM line, tagged with the relay's tag (#220). [engine]
 - `ControlRelay(...).mount(RelaySocket(), Suppressor())` puts a suppressor module in the socket. A `Suppressor` fits a socket's module face or a contactor's `coil_socket`, and its `volts=` feeds `volts-mismatch` (#220). [dsl]
 - The card module is the one base whose screws differ from its relays' pins. `RS4N_DE` mounts four `RB105_DE()` relays, and rows name them on the base: `R5_8.coil[2]`, `R5_8.ch[2]` (#220). [dsl]
+- The RS4N-DE is polarized (Sam, 2026-12-17). Page tREL-13 marks screws 5 to 8 + and 1 to 4 -, with a diode, and an LED with a resistor, across each coil. `RS4N_DE` has a polarized load, `suppressor[n]`, across the coil screws of each socket. The relay is not polarized (tREL-14), so `RB105_DE` marks nothing. Sam did not rule where the mark goes (#220). [engine]
 - A device declared with no tag takes the tag of the one device that it is mounted with, and rows name its parts there. A device that is mounted only with devices that have no tag takes the tag that one of them took, so the suppressor in CR1's socket takes CR1. With no mate, several mates that could lend a tag, or only mates with no tag, it is `untagged` (#220). [dsl]
 - A message names a device that borrows its tag as "CR1's RelaySocket". Code in a hint names a device with no tag of its own by a call of its type, such as `RelaySocket()` (#220). [engine]
 - A finding about a device that a part class ships points at the line that declares the part (#220). [engine]
@@ -123,7 +124,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A supply output pinned to earth is a bond, not a short. [engine]
 - Two sources on one point are an error, except shared DC minus outputs and the screws of one output that the supply joins inside (#111). [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage. [dsl]
-- A load with the same supply on every pin is `same-supply`. [engine]
+- A load with the same supply on every pin is `same-supply`. The loads under one tag on the same points get one finding that names each of them, such as a coil and the diode beside it. The check does not walk from a load through a load in parallel with it (#221). [engine]
 - A Supply pin is never connected unless a row or a `.pin()` connects it (#175). [engine]
 
 ## T10 Strips and terminals
@@ -151,7 +152,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - `.pin()`s that disagree with each other connect nothing. [engine]
 - An empty `power()` block is a warning (#162). [engine]
 - A wired channel with no nickname warns `io-unnamed`. A nickname on the address of a channel that no row wires warns `nickname-unwired`. A nickname on an address that no channel states is not checked. An address that two channels state joins neither, and warns `address-twice` (#211). A mistake in the nickname file is a `nickname-file` warning at its line (#211). [engine]
-- `Load(polarized=True)` marks a part that takes + on its pins without a function and - on its Return pins. A part with its + pin on the - side of a DC voltage and its Return pin on the + side is the error `polarity`. DC supply outputs give a side, and so do the lines and the neutral of one DC `Rail.supply()`: the neutral is at 0 V, so the lines are + (Sam). AC, a rail with no voltage, two rails at one voltage, and the rails of two supplies give no side. `power()` and `ret=` never give one (#220). [engine]
+- `Load(polarized=True)` marks a part that takes + on its pins without a function and - on its Return pins. A part with its + pin on the - side of a DC voltage and its Return pin on the + side is the error `polarity`. DC supply outputs give a side, and so do the lines and the neutral of one DC `Rail.supply()`: the neutral is at 0 V, so the lines are + (Sam). AC, a rail with no voltage, two rails at one voltage, and the rails of two supplies give no side. `power()` and `ret=` never give one (#220). The finding also names each other load across the same two points: "K.suppressor[2], across K.coil[2], takes + on K:6 ..." (#221). [engine]
 - An `Or` with one point or rail as two branches warns (`branch-twice`), and so does an `Or` whose every branch is only terminals or cores (`or-always-closed`). Both build and draw as written. A branch of terminals beside a branch with a part stays the error `bypassed` (#96, #181). [engine]
 
 ## T13 Calculations and data
@@ -226,6 +227,5 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 - How does a row pick a selector's contact by its label (#170)?
 - Which marking does a relay socket print, the NEMA number or the IEC name (#220)?
-- Should `RS4N_DE` mark its base polarized? Page tREL-13 marks screws 5 to 8 + and 1 to 4 -, with a diode and an LED at each socket (#220).
 - How is `.via()` written (#169)?
 - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?

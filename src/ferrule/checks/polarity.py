@@ -57,7 +57,10 @@ def polarity(model: Model) -> list[Finding]:
 
     The parts that share both points get one finding, with a caret at the
     declaration of each. So a relay's coil and the diode module in its
-    socket, wired the wrong way round, give one finding.
+    socket, wired the wrong way round, give one finding. The finding also
+    names each other load across the same two points, such as the coil
+    beside the diode of an RS4N-DE: "K.suppressor[2], across K.coil[2],
+    takes + on K:6 ...".
     """
     volts = voltages(model)
     col = model.collected
@@ -79,7 +82,7 @@ def polarity(model: Model) -> list[Finding]:
             found_by.setdefault((plus, minus, key), []).append(load)
             wrong_by[key] = wrong
     found = []
-    for (_, _, key), found_loads in found_by.items():
+    for (plus_at, minus_at, key), found_loads in found_by.items():
         # Sorted by name, so that the order of the declarations changes no message (#201).
         loads = sorted(found_loads, key=lambda load: load.text)
         wrong = wrong_by[key]
@@ -88,8 +91,18 @@ def polarity(model: Model) -> list[Finding]:
         minus = joined(list(dict.fromkeys(m for _, m in pins)))
         texts = [load.text for load in loads]
         verb = "takes" if len(texts) == 1 else "take"
+        # Any other load across the same two points, such as the coil that a row names, tells
+        # the reader which row the finding is about.
+        beside = sorted(
+            {
+                load.text
+                for load in volts.loads
+                if load.text not in texts and _points(model, load) == {plus_at, minus_at}
+            }
+        )
+        across = f", across {joined(beside)}," if beside else ""
         label = (
-            f"{joined(texts)} {verb} + on {plus} and - on {minus}, but the rows wire "
+            f"{joined(texts)}{across} {verb} + on {plus} and - on {minus}, but the rows wire "
             f"{plus} to {wrong.low} and {minus} to {wrong.high}"
         )
         recs = list({id(rec): rec for rec in map(_declared, (load.rec for load in loads))}.values())
@@ -104,6 +117,14 @@ def _declared(rec: DeviceRec) -> DeviceRec:
     while rec.included_with is not None:
         rec = rec.included_with
     return rec
+
+
+def _points(model: Model, load: LoadVolts) -> set[int | None]:
+    """Return the points of the pins of *load*, when it is a part with two pins, or no points."""
+    part = load.rec.parts.get(load.part)
+    if not isinstance(part, Load) or len(part.pin_names) != 2:
+        return set()
+    return {model.point_of.get(model.collected.pin(load.rec, pin)) for pin in part.pin_names}
 
 
 def _pins(load: LoadVolts) -> tuple[str, str]:

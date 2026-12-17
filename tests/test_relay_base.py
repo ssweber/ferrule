@@ -129,6 +129,39 @@ def test_a_return_pinned_on_the_base_reaches_the_coil_of_each_relay(tmp_path: Pa
     assert [end for start, end in wires(built) if start == "N"] == ["K:1", "K:2", "K:3", "K:4"]
 
 
+# ── polarity ────────────────────────────────────────────────────────────
+
+
+def rs4n_across(rows: str) -> str:
+    """Return a drawing with K's second coil across *rows*, on the rails of one 24 VDC supply."""
+    return (
+        HEAD.replace(
+            "MAIN = ", 'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\nMAIN = '
+        )
+        + '    K = RS4N_DE("K").unused("coil[1]", "coil[3]", "coil[4]", "9..16")\n'
+        + 'with Sheet("S"):\n'
+        + f"    with power({rows}): load(K.coil[2])\n"
+    )
+
+
+def test_a_coil_of_an_rs4n_de_wired_the_wrong_way_round_is_reported(tmp_path: Path) -> None:
+    # Socket 2 puts the coil on screws 6 (+) and 2 (-), as page tREL-13 marks them.
+    _, built = build_all(tmp_path, rs4n_across("V0, ret=V24"))
+    (found,) = [f for f in built.findings if f.code == "polarity"]
+    # The coil is not polarized, but the message names it, because the row names it.
+    assert found.message == (
+        "K.suppressor[2], across K.coil[2], takes + on K:6 and - on K:2, but the rows wire K:6 "
+        "to 0V and K:2 to 24V"
+    )
+    assert found.hint == "wire K:6 to 24V, and K:2 to 0V"
+    assert caret_text(found) == "RS4N_DE"
+
+
+def test_a_coil_of_an_rs4n_de_wired_the_right_way_round_is_not_reported(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, rs4n_across("V24, ret=V0"))
+    assert built.findings == []
+
+
 # ── a device with no tag that takes none ────────────────────────────────
 
 

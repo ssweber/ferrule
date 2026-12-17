@@ -314,6 +314,7 @@ DEFINED = {
     "PowerSupply": [("", "N"), ("phases=3", "L2")],
     "Transformer": [('primary="480vac", secondary="24vac"', "X2")],
     "RelayModule": [("", "2")],
+    "RS4N_DE": [("", "6")],
     "RB105_DE": [("", "14")],
     "RelaySocket": [("", "14")],
     "ADC_782_2C_24D": [("", "14")],
@@ -365,7 +366,8 @@ def test_a_subclass_sets_the_number_on_a_catalog_type(
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(subclassed(kind, args, pin), encoding="utf-8")
-    plain, big = ferrule.record(path).devices
+    # An RS4N_DE also records the four relays that it ships.
+    plain, big = [d for d in ferrule.record(path).devices if d.included_with is None]
     assert big.pins[pin].wires == 3
     # The subclass changes nothing else: the same pins, in the same order.
     assert list(big.pins) == list(plain.pins)

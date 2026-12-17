@@ -1821,6 +1821,10 @@ def test_tumbler_shows_the_voltage_of_each_supply_on_its_points() -> None:
         "SV1": "None",
     }
     # Each relay coil of R5-8 is on the 24 VDC that RB105_DE states.
-    relays = [str(x.volts) for x in built.loads if x.device == "R5-8"]
-    assert relays == ["24 VDC"] * 4
+    # The base's diode and LED across each coil, suppressor[n], are on the same 24 VDC.
+    relays = {x.part: str(x.volts) for x in built.loads if x.device == "R5-8"}
+    assert relays == {
+        **{f"coil[{n}]": "24 VDC" for n in range(1, 5)},
+        **{f"suppressor[{n}]": "24 VDC" for n in range(1, 5)},
+    }
     assert mismatches(built) == []
