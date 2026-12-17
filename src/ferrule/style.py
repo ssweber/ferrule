@@ -145,6 +145,19 @@ class SymbolSizes:
     zigzag_half: float = _units(3)
     zigzag_step: float = _units(2.5)
     zigzag_turns: int = 3
+    # A pushbutton (Square D, Table 1): a bridge across the two posts of a switch,
+    # `bridge_rise` above the line when normally open and under the posts when normally
+    # closed. A push rod rises from the middle of the bridge to `push_rod` above an open
+    # bridge. A mushroom head is a dome on the top of the rod.
+    bridge_rise: float = _units(4)
+    push_rod: float = _units(5)
+    dome_radius: float = _units(3)
+    # An IEC pushbutton: a dashed link from the middle of the blade up to the actuator. The
+    # actuator is a bar `push_half` to each side, `push_gap` above the highest point of the
+    # contact, with a tail `push_tail` long at each end, toward the contact.
+    push_gap: float = _units(3)
+    push_half: float = _units(3)
+    push_tail: float = _units(1.5)
 
     # A proximity switch: a diamond, with a contact's plates inside it.
     diamond_half: float = _units(10)
@@ -408,6 +421,12 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "wedge_height": (2 / 3, "M"),
     "zigzag_half": (1 / 2, "M"),
     "zigzag_step": (1 / 4, "M"),
+    "bridge_rise": (3 / 4, "M"),
+    "push_rod": (1, "M"),
+    "dome_radius": (1 / 2, "M"),
+    "push_gap": (1 / 2, "M"),
+    "push_half": (1 / 2, "M"),
+    "push_tail": (1 / 4, "M"),
     "diamond_half": (3 / 2, "M"),
     "inner_half_gap": (1 / 3, "M"),
     "inner_half_height": (2 / 3, "M"),

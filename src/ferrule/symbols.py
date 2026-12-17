@@ -1320,6 +1320,30 @@ def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     )
 
 
+def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> list[Shape]:
+    """Return a pushbutton as Square D's Table 1 draws it: a bridge across two posts and a push rod up from it.
+
+    The bridge of a normally open button stands `bridge_rise` above the
+    posts. The bridge of a normally closed one runs under the posts and
+    touches them. The rod ends at the same height in both forms. *head* puts
+    a mushroom head on the rod: a dome whose top is the top of the rod, as
+    the table draws it.
+    """
+    k = style.sizes
+    c, reach = w / 2, k.post + k.post_radius
+    bridge = y + k.post_radius if nc else y - k.bridge_rise
+    top = y - k.bridge_rise - k.push_rod
+    shapes = _posts(y, w, k) + [Line(c - reach, bridge, c + reach, bridge), Line(c, bridge, c, top)]
+    if head:
+        shapes.append(Arc(c, top + k.dome_radius, k.dome_radius, 180, 360))
+    return shapes
+
+
+def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return a pushbutton with a mushroom head, the symbol of an emergency stop."""
+    return _push(y, w, nc, style, head=True)
+
+
 def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
     """Return *draw* with pin "return" under the middle of its body, on one line (decisions #175).
 
@@ -1629,6 +1653,31 @@ def _iec_prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     ]
 
 
+def _iec_push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> list[Shape]:
+    """Return an IEC contact with a dashed link from its blade up to a push actuator.
+
+    The actuator is a bar across the link, `push_gap` above the highest
+    point of the contact, with a tail at each end toward the contact. *head*
+    puts a mushroom head, a dome, on the bar.
+    """
+    k = style.sizes
+    shapes, (mx, my), _ = _lean(y, w, nc, k)
+    bar = y - (0 if nc else k.blade_tilt) - k.push_gap
+    a, t = k.push_half, k.push_tail
+    shapes += [
+        Line(mx, my, mx, bar, "link"),
+        Polyline(((mx - a, bar + t), (mx - a, bar), (mx + a, bar), (mx + a, bar + t)), "symbol"),
+    ]
+    if head:
+        shapes.append(Arc(mx, bar, k.dome_radius, 180, 360))
+    return shapes
+
+
+def _iec_mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return an IEC pushbutton with a mushroom head, the symbol of an emergency stop."""
+    return _iec_push(y, w, nc, style, head=True)
+
+
 def _iec_overload(y: float, w: float, style: Style) -> list[Shape]:
     """Return an IEC thermal overload: a box, with a step in the line through it."""
     k = style.sizes
@@ -1722,6 +1771,8 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "overload_contact": _CONTACT,
         "limit_switch": Entry(_poles_nc(_limit), per_line=True, nc=True),
         "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
+        "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
+        "estop": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
         # The outside advisor of the ladder sheet found no mark for a speed switch on the
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
@@ -1783,6 +1834,8 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "overload_contact": _IEC_CONTACT,
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
         "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
+        "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
+        "estop": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
         "speed_switch": _IEC_CONTACT,
         "prox": Entry(
             _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),
