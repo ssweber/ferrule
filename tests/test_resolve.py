@@ -431,10 +431,8 @@ ORDERS = {
     "single phase without an overload": SINGLE.format(option=", single_phase=True")
     .replace(".mount(OL1)", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
-    "trip contact in no row": tumbler(
-        (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
-        (146, ', ~OL1.trip("17")', ""),
-    ),
+    "trip contact in no row": tumbler((146, ', ~OL1.trip("17")', ""))
+    + 'OL1.unused("95", "96")\n',
     "joined pins": tumbler(
         (66, AI2, '.pin("Common-1", DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")')
     ),
