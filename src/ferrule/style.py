@@ -145,10 +145,10 @@ class SymbolSizes:
     zigzag_half: float = _units(3)
     zigzag_step: float = _units(2.5)
     zigzag_turns: int = 3
-    # A pushbutton (Square D's Wiring Diagram Book, Table 1): a bridge across the two posts of a switch,
-    # `bridge_rise` above the line when normally open and under the posts when normally
-    # closed. A push rod rises from the middle of the bridge to `push_rod` above an open
-    # bridge. A mushroom head is a dome on the top of the rod.
+    # A pushbutton, from Table 1 of Square D's Wiring Diagram Book: a bridge across the two
+    # posts of a switch. The bridge stands `bridge_rise` above the line when normally open,
+    # and under the posts when normally closed. A push rod rises from the middle of the
+    # bridge to `push_rod` above an open bridge. A mushroom head is a dome on top of the rod.
     bridge_rise: float = _units(4)
     push_rod: float = _units(5)
     dome_radius: float = _units(3)

@@ -3704,12 +3704,13 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     own parts come first, then each block's parts, in the order of
     `_blocks`. A pin is shown under the host's tag with the name that the
     block's type gives it. A pin of a positioned block is shown with its
-    position in front, such as 23 (`_positioned`). If a pin of the block prints the same label as a
-    pin already shown there, a `label-clash` finding reports it, and the
-    block's pins are shown under its own tag. A pin that sits in a socket
-    prints as the socket pin under it (`DeviceRec.pin_id`), so the host
-    shows only the block's other pins. The parts that a block's own `moves`
-    lists move each other under their names on the host too.
+    position in front, such as 23 (`_positioned`). If a pin of the block
+    prints the same label as a pin already shown there, a `label-clash`
+    finding reports it, and the block's pins are shown under its own tag.
+    A pin that sits in a socket prints as the socket pin under it
+    (`DeviceRec.pin_id`), so the host shows only the block's other pins.
+    The parts that a block's own `moves` lists move each other under their
+    names on the host too.
     """
     rec = host._rec
     blocks = _blocks(rec, stacks)
