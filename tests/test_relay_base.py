@@ -148,8 +148,10 @@ def test_a_coil_of_an_rs4n_de_wired_the_wrong_way_round_is_reported(tmp_path: Pa
     # Socket 2 puts the coil on screws 6 (+) and 2 (-), as page tREL-13 marks them.
     _, built = build_all(tmp_path, rs4n_across("V0, ret=V24"))
     (found,) = [f for f in built.findings if f.code == "polarity"]
+    # The coil is not polarized, but the message names it, because the row names it.
     assert found.message == (
-        "K.suppressor[2] takes + on K:6 and - on K:2, but the rows wire K:6 to 0V and K:2 to 24V"
+        "K.suppressor[2], across K.coil[2], takes + on K:6 and - on K:2, but the rows wire K:6 "
+        "to 0V and K:2 to 24V"
     )
     assert found.hint == "wire K:6 to 24V, and K:2 to 0V"
     assert caret_text(found) == "RS4N_DE"
