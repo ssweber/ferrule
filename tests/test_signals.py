@@ -463,6 +463,28 @@ def test_a_class_line_that_fixes_another_signal_than_its_part_writes_is_a_type_e
         exec(source, {})
 
 
+def test_a_part_that_writes_another_signal_than_a_parent_class_line_fixes_names_the_parent() -> (
+    None
+):
+    source = (
+        "from ferrule import Supply, Through\n"
+        "from ferrule.hardware.generic import LoopTransmitter\n"
+        'class Fixed(LoopTransmitter, signal="4..20ma"):\n'
+        "    pass\n"
+        "class Contra(Fixed):\n"
+        '    part = "PT-C"\n'
+        '    loop = Through(Supply("+"), "-", signal="0..10vdc")\n'
+    )
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"Fixed\(\.\.\., signal='4\.\.20ma'\) fixes signal to 4\.\.20 mA, and Contra's part "
+            r"loop writes signal=0\.\.10 VDC\. Write the signal in one place\."
+        ),
+    ):
+        exec(source, {})
+
+
 POSITIONAL = """\
 from dataclasses import dataclass
 from ferrule import *
