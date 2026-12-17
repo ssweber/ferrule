@@ -381,7 +381,7 @@ RAILS_WITH_NO_SIDE = {
         "VA, ret=VB",
     ),
     "rails that state no voltage": ('VA, VB = Rail("A"), Rail("B")', "VA, ret=VB"),
-    # Each supply's voltage is measured from its own 0 V, so two supplies give no side.
+    # Two supplies have no common 0 V unless the drawing joins them, so they give no side.
     "the rails of two supplies": (
         'V12, = Rail.supply("12V", volts="12vdc")\nV24, = Rail.supply("24V", volts="24vdc")',
         "V12, ret=V24",

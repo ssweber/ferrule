@@ -57,7 +57,7 @@ from itertools import groupby
 
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.parts import Attach
-from ferrule.project import DeviceRec, name_order, py_name
+from ferrule.project import DeviceRec, name_order
 
 # A face: the device, and the name of the face in its type.
 Face = tuple[DeviceRec, str]
@@ -446,7 +446,7 @@ def _no_fit(
 ) -> Finding:
     """Return the finding for a device that fits no free face."""
     x, on = r.device, r.on
-    mount = f"{py_name(r.receiver.tag)}.mount()"
+    mount = f"{r.receiver.code}.mount()"
     blocked = _fits(r, homes, {})
     if blocked:
         # Each face that fits is taken by a device that this call mounted before.
@@ -508,8 +508,8 @@ def _ways(r: Request, fits: list[_Fit]) -> Finding:
 def _keyword_call(r: Request, fit: _Fit, fits: list[_Fit]) -> str | None:
     """Return a `.mount()` call whose keyword picks *fit* alone among *fits*, or None."""
     home = fit.home
-    receiver = py_name(home.tag)
-    x = py_name(r.device.tag)
+    receiver = home.code
+    x = r.device.code
     if [f for f in fits if f.home is home and f.home_face == fit.home_face] == [fit]:
         return f"{receiver}.mount({fit.home_face}={x})"
     own = [f for f in fits if f.home is home and f.face == fit.face]
@@ -682,7 +682,7 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
 
     def partner(p: Pair) -> str:
         other = p.plug if p.socket is rec else p.socket
-        return py_name(other.tag) if other.lender is None else other.called
+        return other.code
 
     def face_on_rec(p: Pair) -> str | None:
         for face_rec, name in (p.home_face, p.other_face):
@@ -700,7 +700,7 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
     listed = [partner(p) for p in filled] + [f"{name}={partner(p)}" for name, p in named]
     # The example keyword puts the first device that a call filled onto the first face.
     first = min((p for p in collided[0][1] if p.filled), key=lambda p: p.order)
-    receiver = py_name(rec.tag)
+    receiver = rec.code
     faces = f"the {names[0]} face" if len(names) == 1 else f"the {_and(names)} faces"
     side = f"{shape[0]} {'plugs' if shape[1] else 'sockets'}"
     count = sum(_shape(point) == shape for point in rec.attach.values())

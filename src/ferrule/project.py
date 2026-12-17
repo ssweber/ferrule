@@ -340,6 +340,18 @@ class DeviceRec:
             return f"{self.tag}'s {self.type}"
         return self.tag if self.tagged else f"the {self.type}"
 
+    @property
+    def code(self) -> str:
+        """How a hint that writes code names this device: `R5_8`, or `RelaySocket()`.
+
+        A device that borrows its tag, or has none, is bound to no name that
+        the build knows. So code in a hint writes a call of its type, and
+        the hint stays valid Python (decisions #220).
+        """
+        if self.lender is None and self.tagged:
+            return py_name(self.tag)
+        return f"{self.type}()"
+
     def tag_part(self, name: str) -> str:
         """Return the name of part *name* under the tag that the build prints.
 

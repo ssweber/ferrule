@@ -67,9 +67,9 @@ def _misfit(rec: DeviceRec, name: str, face: str, other: DeviceRec, key: str) ->
     return finding(
         "mount-misfit",
         rec.faces[face].request.site(
-            f"{other.tag} has no pin {key} for {rec.part_text(name)} to guard"
+            f"{other.called} has no pin {key} for {rec.part_text(name)} to guard"
         ),
-        hint=f"mount {rec.tag} on a device with a pin {key}",
+        hint=f"mount {rec.called} on a device with a pin {key}",
     )
 
 

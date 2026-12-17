@@ -48,9 +48,10 @@ def polarity(model: Model) -> list[Finding]:
 
     An AC voltage, a rail that states no voltage, and two rails at one
     voltage give no side, and a part across them is not checked. Nor do
-    the rails of two supplies: each supply's voltage is measured from its
-    own 0 V, and no one bonds the two on purpose (#220). Nor is a
-    part with more than one + pin or Return pin. The check never reads a
+    the rails of two supplies. Two supplies have no common 0 V unless the
+    drawing joins them, and a joint drawn in the file merges their points,
+    which the supply-output check then sees (#220). Nor is a part with
+    more than one + pin or Return pin. The check never reads a
     side from a `power()` and its `ret=`, because a sinking output puts the
     load on the + side.
 
