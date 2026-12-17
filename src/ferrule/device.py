@@ -2876,7 +2876,7 @@ def _name_mounted(project: RecordedProject, at: Where) -> None:
             project.report(
                 "mount-late",
                 site(at, f"changes what {changed} means after a row or a declaration read it"),
-                hint=f"move this .mount() call above the rows, .pin() and .unused() calls "
+                hint=f"call this .mount() before the rows, .pin() and .unused() calls "
                 f"that read {changed}",
             )
 

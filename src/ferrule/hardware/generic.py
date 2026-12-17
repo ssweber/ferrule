@@ -333,9 +333,8 @@ class Contactor(Device):
 
     An overload plugs onto the load side, a motor protector links onto the
     line side, and a coil suppressor goes on the `coil_socket` face, across
-    A1 and A2. A mechanical
-    interlock clips into the side socket, and an `AuxBlock` clips into the
-    front socket. Neither socket has pins.
+    A1 and A2. A mechanical interlock clips into the side socket, and an
+    `AuxBlock` clips into the front socket. Neither socket has pins.
 
     Write `va=`, `watts=` or `ma=` for the power that the coil draws. The
     coil may run 15 % below or 10 % above `volts=`. That number is in the

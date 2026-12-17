@@ -126,7 +126,7 @@ class DeviceRec:
     its faces. A device has one host for each plug, so a mechanical interlock
     has two. `mounted` lists the devices whose plugs go into this one's
     sockets, in the order of its faces. A pair with a mistake is in none of
-    the three (decisions #216).
+    the three (decisions #216, #218).
     `joins` lists the pin groups that are connected inside the device.
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.

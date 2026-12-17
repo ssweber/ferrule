@@ -455,7 +455,7 @@ def test_a_mount_that_renames_a_name_already_read_is_late(tmp_path: Path, device
     finding = found(project.findings, "mount-late", path, line)
     assert finding.message == "changes what M1.aux means after a row or a declaration read it"
     assert finding.hint == (
-        "move this .mount() call above the rows, .pin() and .unused() calls that read M1.aux"
+        "call this .mount() before the rows, .pin() and .unused() calls that read M1.aux"
     )
 
 
