@@ -13,14 +13,7 @@ Tags:
 - A drawing is a Python file of `with` blocks that reads like the drawing (#1, #2). [dsl]
 - Every pin is connected by a row or a declaration. The build never guesses one (#15). [engine]
 - Running the file only records. The build resolves everything from the complete set (#56, #75). [engine]
-- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201). The order changes only these:
-  - A choice among equal answers, until the lock holds it: the derived numbers, the new terminal picks, and the device that each wire of a chain starts at (#112, #177).
-  - Where a thing is drawn: the number of a sheet without `number=` (#131), the sheet of a block that no `show=` lists (#130, #134), the page that a row lands on (#156), the page of the figure of a block's group that no `show=` lists, the place of each figure on its page, the row that a terminal's zone cites (#158), which row draws a wire into a shared pin of a block device, which wire owns a line that several runs share (the shortest, #189), and the rows that join a span (#190). So the `sheet-number` finding, and the findings that `package()` reports on a page, can change with the order too.
-  - Where a finding points: its line (#75), and the order of the names that its message lists.
-  - The comment that a channel's Name falls back to in the I/O list: the first `comment()` among the rows that name the channel (#211).
-  - Whether a `.mount()` call is `mount-late`. Add to a device before a row, a `.pin()` or an `.unused()` uses it (#219).
-
-  The build sorts devices, strips and cables by tag, and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and the build reports them as `duplicate-tag` (#202). A device with no tag of its own sorts after the device that lends it the tag. Two such devices sort by the first pin of the lender that each one meets, then by type, then by the face of the lender that each one is on (#220). [engine]
+- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201, #202). AGENTS.md, "Two passes", lists the things that the order can change, and how the build sorts devices, strips, cables and rails. [engine]
 - A mistake is a finding with its `file:line` and a hint (#50). These mistakes stop the run before the build, with one finding and no output (#163):
   - an unknown part, pin, screw label, terminal or core;
   - an option value that the type does not allow;
@@ -159,6 +152,7 @@ Tags:
 - Any `ControlRelay` can plug into a socket: `ControlRelay("CR1").mount(RelaySocket())` (#220). [dsl]
   - The socket is optional. A slim relay is one part with no socket.
   - A socket's screws carry the relay's pin names, so a wire end reads CR1:A1.
+  - A socket prints the IEC names by default. The NEMA numbers can become an option in a later pass over the `us` and `iec` presets (#220; Sam, 2026-12-17).
   - The socket draws no figure of its own.
   - A socket that the drawing mounts has its own BOM line, tagged with the relay's tag.
 - `ControlRelay(...).mount(RelaySocket(), Suppressor())` puts a suppressor module in the socket. A `Suppressor` fits a socket's module face or a contactor's `coil_socket`, and its `volts=` feeds `volts-mismatch` (#220). [dsl]
@@ -255,6 +249,7 @@ Tags:
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
+- A ZIPLink terminal is written like any terminal, in the `wire` header: `with wire(LS1, ZL1["X1"]): sense(PLC1.x[1])`. There is no `.via()` (Sam, 2026-12-12; numbered with the cables job, amending #169). [dsl]
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
@@ -389,7 +384,6 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
 - The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
 - PLC I/O lands on ZIPLink modules (#29).
-- A breakout such as a ZIPLink is written with `.via()` (#169). Design §6 records a later ruling by Sam that drops `.via()`, and design §12 asks which holds.
 - The build warns for each extra page, naming the row to split at (#172).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

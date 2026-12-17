@@ -1684,7 +1684,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 
 ## 10. Build, lock and outputs
 
-**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set. So the order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201). [decisions.md](decisions.md) T1 lists the five things that the order can change, and how the build sorts devices, strips, cables and rails. Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. It also lists what the calculations of §7 work out: the loads, the groups, the supplies, the protections and the motors. The text of the lock is not part of it.
+**Pipeline.** Running the project file only records. The build first collects every connection that the rows, the `.pin()` declarations, mounting, supplied links and device options ask for. It then resolves points, bonds, wires, numbers and the terminal that each row lands on from the complete set. So the order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201). AGENTS.md, "Two passes", lists the five things that the order can change, and how the build sorts devices, strips, cables and rails. Each check is a function over the resolved model, listed in one registry, that returns findings. The result is the **built project**: plain, serialisable data that is the single interface for everything downstream. It lists the points, each with an id and the names that `as` gave it; the wires, each with its point; the bonds; the devices, with the point that each pin is on; and the terminals that the build picked. It also lists what the calculations of §7 work out: the loads, the groups, the supplies, the protections and the motors. The text of the lock is not part of it.
 
 For the renderer, it also lists these:
 
@@ -1789,9 +1789,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 
 - The language, questions for Sam:
   - How does a row pick a selector's contact by its label (#170)?
-  - Is `.via()` (#169) still planned? #169 says that a breakout such as a ZIPLink is to be written with `.via()`. Section 6 says that Sam ruled on 2026-12-12 to write a ZIPLink terminal like any terminal and to drop `.via()`. No numbered decision records that ruling. If `.via()` stays, how is it written?
   - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
-- Which marking does a relay socket print, the NEMA number or the IEC name (#220)?
 - Is the warning of #172 for each extra page still wanted? A block that breaks between rows already gets `block-split-between-rows`, which names the line to split at (#195). A block that breaks at its boundaries gets no warning, and #195 says that #172's warning is still not built.
 - Terminal strips (#87). These are not settled:
   - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
