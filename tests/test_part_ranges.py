@@ -14,6 +14,8 @@ from ferrule.built import BuiltProject
 from ferrule.findings import UnknownName
 
 LISTED = '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
+# The parts of an RS4N-DE as the hint of `unknown-pin` lists them.
+PARTS = "suppressor[1..4], coil[1..4], ch[1..4]"
 
 
 def wires(built: BuiltProject) -> list[tuple[str, str, str]]:
@@ -59,12 +61,12 @@ def test_pin_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("key", "message", "hint"),
     [
-        ('"ch[1..9]"', "RS4N_DE has no part ch[5]", "use a part (coil[1..4], ch[1..4])"),
-        ('"coil[0..2]"', "RS4N_DE has no part coil[0]", "use a part (coil[1..4], ch[1..4])"),
+        ('"ch[1..9]"', "RS4N_DE has no part ch[5]", f"use a part ({PARTS})"),
+        ('"coil[0..2]"', "RS4N_DE has no part coil[0]", f"use a part ({PARTS})"),
         (
             '"ch[4..1]"',
             '"ch[4..1]" counts down',
-            'write the low end first, "ch[1..4]", or use a part (coil[1..4], ch[1..4])',
+            f'write the low end first, "ch[1..4]", or use a part ({PARTS})',
         ),
     ],
     ids=["past the last part", "before the first part", "counts down"],
@@ -89,7 +91,7 @@ def test_the_parts_that_a_refusal_lists_are_accepted(tmp_path: Path) -> None:
     found = re.search(r"or a part \((.*)\)$", hint)
     assert found is not None, hint
     parts = found[1].split(", ")
-    assert parts == ["coil[1..4]", "ch[1..4]"]
+    assert parts == PARTS.split(", ")
     keys = ", ".join(f'"{part}"' for part in parts)
     _, built = build_text(tmp_path, panel(CARD + f'K = RS4N_DE("K").unused({keys})', "pass"))
     assert not [f for f in built.findings if f.code.startswith("unknown")]
@@ -100,4 +102,6 @@ def test_an_unknown_part_lists_the_parts_as_a_row_writes_them(tmp_path: Path) ->
     path.write_text(panel(CARD + 'K = RS4N_DE("K")\nK.foo', "pass"), encoding="utf-8")
     with pytest.raises(UnknownName) as caught:
         ferrule.record(path)
-    assert caught.value.finding.hint == "use one of its parts: coil[1] to coil[4], ch[1] to ch[4]"
+    assert caught.value.finding.hint == (
+        "use one of its parts: suppressor[1] to suppressor[4], coil[1] to coil[4], ch[1] to ch[4]"
+    )

@@ -138,7 +138,7 @@ def rs4n_across(rows: str) -> str:
         HEAD.replace(
             "MAIN = ", 'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\nMAIN = '
         )
-        + '    K = RS4N_DE("K").unused("coil[1]", "coil[3]", "coil[4]", "9..16")\n'
+        + '    K = RS4N_DE("K").unused("coil[1]", "coil[3]", "coil[4]", "ch[1..4]")\n'
         + 'with Sheet("S"):\n'
         + f"    with power({rows}): load(K.coil[2])\n"
     )
