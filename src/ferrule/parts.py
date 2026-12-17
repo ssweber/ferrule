@@ -371,7 +371,8 @@ class Contact(Through):
 
     `solid_state=True` marks a transistor output that switches like a
     contact, such as a sensor's. Two such outputs whose rows meet at a
-    terminal are the error `outputs-meet` (decisions #224).
+    terminal are the error `rows-joined`, as two PLC outputs are
+    (decisions #224).
     """
 
     contact = True

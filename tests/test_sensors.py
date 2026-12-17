@@ -216,7 +216,7 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
             "colour is not an option of Bad. Its options are switching, contacts",
         ),
         ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
-        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number or None"),
+        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number, None or a connector"),
     ],
 )
 def test_a_class_keyword_that_the_type_does_not_allow_is_a_type_error(

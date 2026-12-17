@@ -225,6 +225,33 @@ def test_colours_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
             colours = {1: "BN", 2: "WH"}
 
 
+@pytest.mark.parametrize(
+    ("sensor", "label", "caret"),
+    [
+        (
+            'LS1 = Sensor("LS1", connector=M12_4).mount(Cordset())',
+            "Cordset needs connector=, and the declaration leaves it out",
+            "Cordset()",
+        ),
+        (
+            'LS1 = Sensor("LS1", connector="M12").mount(Cordset(connector=M12_4))',
+            "connector='M12' is not a connector",
+            'connector="M12"',
+        ),
+    ],
+)
+def test_a_connector_that_is_left_out_or_not_a_connector_stops_the_run(
+    tmp_path: Path, sensor: str, label: str, caret: str
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(sensor), encoding="utf-8")
+    with pytest.raises(ferrule.OptionError) as caught:
+        ferrule.record(path)
+    found = caught.value.finding
+    assert (found.code, found.frames[0].label) == ("option-value", label)
+    assert caret_text(found) == caret
+
+
 # ── Chains ────────────────────────────────────────────────────────────
 
 

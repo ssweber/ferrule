@@ -1750,8 +1750,8 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
         values = value if isinstance(value, tuple) else (value,)
         if not all(isinstance(v, _PLAIN) for v in values):
             raise TypeError(
-                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number "
-                "or None, or a tuple of them."
+                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number, "
+                "None or a connector, or a tuple of them."
             )
         if not values:
             raise TypeError(

@@ -24,15 +24,16 @@ from ferrule.resolve import Model
 
 
 def _faces(rec: DeviceRec, *, plug: bool) -> list[tuple[str, Attach]]:
-    """Return the faces of *rec* whose pins have numbers, the plugs or else the sockets."""
+    """Return the connector faces of *rec* whose pins have numbers, the plugs or else the sockets."""
     return [
         (name, face)
         for name, face in rec.attach.items()
-        if face.numbers is not None and face.plug == plug
+        if face.kind == "connector" and face.numbers is not None and face.plug == plug
     ]
 
 
 def _connector(rec: DeviceRec) -> object:
+    """Return the value of option `connector` of *rec*, such as `M12_4`."""
     return rec.options.get("connector")
 
 
