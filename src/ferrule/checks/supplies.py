@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
+from dataclasses import dataclass
 
-from ferrule.checks._common import connection_at, shorted, target_at
+from ferrule.checks._common import connection_at, joined, shorted, target_at
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.parts import Load, Part, Through
 from ferrule.project import DeviceRec, py_name
@@ -23,6 +24,10 @@ def same_supply(model: Model) -> list[Finding]:
     terminal or core before it reaches the supply, because that place may lead
     off the drawing. A Reference part carries no current, so the walk does
     not pass through it.
+
+    The loads under one tag whose pins are on the same points get one
+    finding that names each of them. A relay's coil and the diode module in
+    its socket are such loads.
     """
     col = model.collected
     parts = {
@@ -40,13 +45,25 @@ def same_supply(model: Model) -> list[Finding]:
         for node in nodes:
             on.setdefault(node, []).append(nodes)
     unsure = _unsure(model)
-    found = []
+
+    def places(nodes: Nodes) -> frozenset[int]:
+        return frozenset(model.point_of.get(node, -1 - node) for node in nodes)
+
+    # The loads on each set of points. A load in parallel with this one leads the walk only
+    # back to this load's own points, so the walk does not pass through it either.
+    loads_at: dict[frozenset[int], set[Nodes]] = {}
+    for rec in model.project.devices:
+        for name, part in rec.parts.items():
+            if isinstance(part, Load):
+                nodes = parts[id(rec), name]
+                loads_at.setdefault(places(nodes), set()).add(nodes)
+    groups: dict[tuple[str, frozenset[int], int, str], list[_Load]] = {}
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             if not isinstance(part, Load):
                 continue
             pins = _needed(model, rec, part)
-            own = parts[id(rec), name]
+            own = loads_at[places(parts[id(rec), name])]
             passed: set[int] = set()
             reached = {_supplies(model, pin, own, on, unsure, passed) for pin in pins}
             supplies = next(iter(reached), frozenset())
@@ -56,9 +73,12 @@ def same_supply(model: Model) -> list[Finding]:
             # The earth-rail-circuit error already reports a load on the earth rail.
             if not set(point.nodes) & col.earth:
                 supply = col.nodes[(point.rails or point.sources)[0]].text
-                level = "error" if passed.isdisjoint(col.terminals) else "warning"
-                found.append(_found(model, rec, name, pins, supply, level))
-    return found
+                warned = not passed.isdisjoint(col.terminals)
+                # The loads under one tag on the same points are one mistake, such as a coil
+                # and the diode beside it, so they share a finding.
+                key = (rec.tag, places(tuple(pins)), len(pins), supply)
+                groups.setdefault(key, []).append(_Load(rec, name, pins, warned))
+    return [_found(model, loads, supply) for (_, _, _, supply), loads in groups.items()]
 
 
 def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:
@@ -134,12 +154,14 @@ def _unsure(model: Model) -> set[int]:
 def _supplies(
     model: Model,
     start: int,
-    own: Nodes,
+    own: Set[Nodes],
     on: Mapping[int, Sequence[Nodes]],
     unsure: set[int],
     passed: set[int],
 ) -> frozenset[int]:
     """Return the points with a source that *start* reaches without passing through *own*.
+
+    *own* holds the load and each load in parallel with it.
 
     The set is empty when *start* may reach anything. The nodes on the way are
     added to *passed*, but not those of a point with a source.
@@ -160,7 +182,7 @@ def _supplies(
             return frozenset()
         seen.update(nodes)
         passed.update(nodes)
-        for part in (part for n in nodes for part in on.get(n, ()) if part is not own):
+        for part in (part for n in nodes for part in on.get(n, ()) if part not in own):
             if len(part) == 1:
                 # Its other side is not in the drawing.
                 return frozenset()
@@ -169,31 +191,58 @@ def _supplies(
     return frozenset(found)
 
 
-def _found(
-    model: Model, rec: DeviceRec, name: str, pins: Sequence[int], supply: str, level: Level
-) -> Finding:
-    """Return the finding for part *name* of *rec*, at the wire that puts its return on the supply.
+@dataclass(frozen=True)
+class _Load:
+    """A load part that has one supply on every pin it needs.
 
-    A part with no Return pin has its finding at the wire to its last pin.
+    `pins` are the nodes of the pins that it needs, with the Return pins
+    last. `warned` is True when a pin reaches a terminal or a core before
+    the supply.
     """
+
+    rec: DeviceRec
+    name: str
+    pins: Sequence[int]
+    warned: bool
+
+    @property
+    def text(self) -> str:
+        """How a finding names the part: the bare tag when the device has no other load."""
+        loads = [part for part in self.rec.parts.values() if isinstance(part, Load)]
+        # A device that borrows its tag shares it with its lender, so the tag alone names the
+        # lender.
+        alone = len(loads) == 1 and self.rec.lender is None
+        return py_name(self.rec.tag) if alone else self.rec.part_text(self.name)
+
+
+def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
+    """Return one finding for *loads*, at the wire that puts their return on the supply.
+
+    The loads share their points and their tag. A part with no Return pin
+    has its finding at the wire to its last pin. The finding is a warning
+    when any of the loads reaches a terminal or a core first.
+    """
+    # Sorted by name, so that the order of the declarations changes no message (#201).
+    loads = sorted(loads, key=lambda load: load.text)
     tied = ("mount", "jumper", "join")
-    to_last = [c for c in model.connections if pins[-1] in (c.a, c.b)]
+    ends = {load.pins[-1] for load in loads}
+    to_last = [c for c in model.connections if ends & {c.a, c.b}]
     last = min(to_last, key=lambda c: (c.kind in tied, c.order), default=None)
-    where, change = rec.where, "power()"
+    where, change = loads[0].rec.where, "power()"
     if last is not None:
         where = target_at(last.decl) if last.decl is not None else connection_at(last)
         ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
         change = ways.get(last.kind, change)
-    loads = [part for part in rec.parts.values() if isinstance(part, Load)]
-    # A device that borrows its tag shares it with its lender, so the tag alone names the lender.
-    alone = len(loads) == 1 and rec.lender is None
-    text = py_name(rec.tag) if alone else rec.part_text(name)
-    if len(pins) == 2:
-        label = f"{text} has {supply} on both sides"
-        hint = f"change {change} so that {text} is between the two sides of its supply"
+    text = joined(list(dict.fromkeys(load.text for load in loads)))
+    many = len(loads) > 1
+    if len(loads[0].pins) == 2:
+        label = f"{text} {'have' if many else 'has'} {supply} on both sides"
+        are, its = ("are", "their") if many else ("is", "its")
+        hint = f"change {change} so that {text} {are} between the two sides of {its} supply"
     else:
-        label = f"{text} has {supply} on every pin"
+        label = f"{text} {'have' if many else 'has'} {supply} on every pin"
         hint = f"change {change} so that the pins of {text} are on different lines"
+    level: Level = "warning" if any(load.warned for load in loads) else "error"
     if level == "warning":
         hint += "; this is a warning because a terminal or core may lead off the drawing"
     return finding("same-supply", site(where, label), hint=hint, level=level)
