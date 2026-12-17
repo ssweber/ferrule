@@ -2357,8 +2357,8 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
                 continue
             written = part.stated[kind]
             if written != fixed:
-                # A class above *cls* may fix the value, so the message names the class whose
-                # class line does, and names *cls* as the class whose part writes the other.
+                # A class above *cls* may fix the value. The message names that class, and names
+                # *cls* as the class whose part writes the other value.
                 owner = _option_owner(cls, name)
                 its = "its" if owner is cls else f"{cls.__name__}'s"
                 raise TypeError(

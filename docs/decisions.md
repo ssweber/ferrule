@@ -116,16 +116,18 @@ A tag ends the first line of each entry in T1 to T16:
   ```python
   PB1 = Pushbutton("PB1", "Start", contacts="NO")
   ES1 = EStop("ES1", "E-stop", contacts="NC NC")
-  PB2 = Pushbutton("PB2", "Stop").mount([ECX1040(), ECX1030()])   # a stack, front to back
+  PB2 = Pushbutton("PB2", "Jog").mount([ECX1040(), ECX1030()])   # a stack, front to back
   PB3 = Pushbutton("PB3", "Reset", contacts="NO", color="green", lamp=True)
   ```
 
-  - `EStop` is its own type, drawn with the mushroom, with one NC contact by default (Sam, #226).
+  - `EStop` is its own type, drawn with the mushroom (Sam, #226). Its default is one NC contact, which it has only while no block is mounted on it (#226).
   - `contacts=` lists one or two contacts in physical order. A button with more takes blocks (#226).
+  - The contacts that `contacts=` writes, on the declaration or on a class line, always count, and the blocks number on after them (#226).
   - Each contact is marked by its position and its function, from AutomationDirect's selection guide, which cites EN 50013. A first NO contact is 13-14, and an NC contact in the second place is 21-22. A `ContactBlock` marks 3-4 or 1-2, and the build prints its position on the operator in front (#226).
   - `lamp=True` adds the part `lamp` on X1-X2, which a row loads with `load(PB3.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look is a later step (Sam, #226).
-  - `contacts=` and blocks on one button is the warning `contacts-and-blocks`. A button with neither is the warning `no-contacts` (#226).
-  - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO) from AutomationDirect's GCX sheet, and no operator part (#226).
+  - A button with no contacts and no blocks is the warning `no-contacts` (#226).
+  - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO), and the illuminated mushrooms GCX3221 and GCX3226, from AutomationDirect's GCX sheet. Each mushroom writes `contacts="NC"` for the block in its box. A GCX stack deeper than the sheet's three blocks is the warning `stack-depth` (#226).
+  - `color` is free text until the pilot-light step. A lamp's voltage goes on a part class's `lamp` Load, not on a generic option. Blocks two wide are a later step (#226).
 - A part class lists a transformer's taps in `primaries` and `secondaries`, each a map from a voltage to a `Tap`. A tap's link is a `Jumper`, because the shop fits it (#215). [dsl]
 - The generic `Contactor` takes one maker's coil tolerance as its default. A part class restates its coil with `Load(tolerance=)`, from its maker's data sheet (#215). [engine]
 - A drawing whose parts print other labels declares a stand-in class (#213). The stand-in's `labels` maps each pin that it renames, by the pin's name in the type, to the label printed on the part. The stand-in restates no part (#214). [dsl]
