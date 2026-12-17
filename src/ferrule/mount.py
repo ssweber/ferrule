@@ -389,8 +389,8 @@ def _mistake(
         return finding(
             "mount-misfit",
             r.site(
-                f"{home.kind} has {len(other.pins)} pins on {x.tag} and "
-                f"{len(home.pins)} on {fits[0].home.tag}"
+                f"{home.kind} has {len(other.pins)} pins on {x.called} and "
+                f"{len(home.pins)} on {fits[0].home.called}"
             ),
             hint=f"list the same number of pins in both {home.kind} faces",
         )
@@ -431,12 +431,12 @@ def _no_face(r: Request) -> Finding:
     x, on = r.device, r.on
     names = list(dict.fromkeys([*on.attach, *x.attach]))
     if names:
-        hint = f"write a face of {on.tag} or {x.tag}: " + _or([f"{n}=" for n in names])
+        hint = f"write a face of {on.called} or {x.called}: " + _or([f"{n}=" for n in names])
     else:
         hint = f"remove {r.face}=. Neither {on.type} nor {x.type} has a face"
     return finding(
         "mount-face",
-        site(r.call_at, f"{on.tag} and {x.tag} have no face {r.face}", f"{r.face}="),
+        site(r.call_at, f"{on.called} and {x.called} have no face {r.face}", f"{r.face}="),
         hint=hint,
     )
 
@@ -451,8 +451,8 @@ def _no_fit(
     if blocked:
         # Each face that fits is taken by a device that this call mounted before.
         sockets = [f for f in blocked if not f.home.attach[f.home_face].plug] or blocked
-        holders = list(dict.fromkeys(taken[(id(f.home), f.home_face)].tag for f in sockets))
-        places = list(dict.fromkeys(f.home.tag for f in sockets))
+        holders = list(dict.fromkeys(taken[(id(f.home), f.home_face)].called for f in sockets))
+        places = list(dict.fromkeys(f.home.called for f in sockets))
         kinds = _and(list(dict.fromkeys(f.home.attach[f.home_face].kind for f in sockets)))
         side = "plug" if sockets[0].home.attach[sockets[0].home_face].plug else "socket"
         count = len({(id(f.home), f.home_face) for f in sockets})
@@ -461,30 +461,32 @@ def _no_fit(
         return finding(
             "mount-misfit",
             r.site(f"{_and(holders)} already {verb} the {kinds} {noun} on {_and(places)}"),
-            hint=f"remove {x.tag} from {mount}, or mount it on a device with a free {kinds} {side}",
+            hint=f"remove {x.called} from {mount}, or mount it on a device with a free {kinds} {side}",
         )
     if r.face is not None and _fits(replace(r, face=None), homes, taken):
-        label = f"does not fit the {r.face} face of {on.tag}"
+        label = f"does not fit the {r.face} face of {on.called}"
         if r.face not in on.attach:
-            label = f"does not fit {on.tag} by its {r.face} face"
+            label = f"does not fit {on.called} by its {r.face} face"
         return finding(
             "mount-misfit", r.site(label), hint=f"name a face that fits, or leave out {r.face}="
         )
-    label = f"fits no face of {on.tag}"
+    label = f"fits no face of {on.called}"
     kinds = _and(list(dict.fromkeys(point.kind for point in x.attach.values())))
     if not x.attach:
-        hint = f"remove {x.tag} from {mount} and wire it in rows, because {x.type} has no face"
+        hint = f"remove {x.called} from {mount} and wire it in rows, because {x.type} has no face"
     elif not any(point.plug for point in x.attach.values()) and not any(
         point.plug and point.kind in {p.kind for p in x.attach.values()}
         for home in homes
         for point in home.attach.values()
     ):
         hint = (
-            f"remove {x.tag} from {mount}, or declare the face of {x.type} that goes onto "
-            f"{on.tag} with plug=True"
+            f"remove {x.called} from {mount}, or declare the face of {x.type} that goes onto "
+            f"{on.called} with plug=True"
         )
     else:
-        hint = f"remove {x.tag} from {mount}, or mount it on a device with a face of kind {kinds}"
+        hint = (
+            f"remove {x.called} from {mount}, or mount it on a device with a face of kind {kinds}"
+        )
     return finding("mount-misfit", r.site(label), hint=hint)
 
 
@@ -500,7 +502,7 @@ def _ways(r: Request, fits: list[_Fit]) -> Finding:
         hint = "name the face: " + _or([c for c in calls if c])
     else:
         hint = f"change the kinds so that one face of {x.type} fits one face of {r.on.type}"
-    return finding("mount-misfit", r.site(f"fits {r.on.tag} in {len(fits)} ways"), hint=hint)
+    return finding("mount-misfit", r.site(f"fits {r.on.called} in {len(fits)} ways"), hint=hint)
 
 
 def _keyword_call(r: Request, fit: _Fit, fits: list[_Fit]) -> str | None:
@@ -648,15 +650,17 @@ def _twice(face: Face, pairs: list[Pair]) -> Finding:
     rec, name = face
     partners = _partners(rec, pairs)
     if rec.attach[name].plug:
-        problem = f"{rec.tag} is mounted on {partners}, and it has one plug."
+        problem = f"{rec.called} is mounted on {partners}, and it has one plug."
         if sum(point.plug for point in rec.attach.values()) > 1:
             problem = (
-                f"{rec.tag} is mounted on {partners} by its {name} face, which takes one device."
+                f"{rec.called} is mounted on {partners} by its {name} face, which takes one device."
             )
-        hint = f"mount {rec.tag} once, on one device"
+        hint = f"mount {rec.called} once, on one device"
     else:
-        problem = f"{partners} are mounted on the {name} face of {rec.tag}, which takes one device."
-        hint = f"mount one device only on the {name} face of {rec.tag}"
+        problem = (
+            f"{partners} are mounted on the {name} face of {rec.called}, which takes one device."
+        )
+        hint = f"mount one device only on the {name} face of {rec.called}"
     return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
 
 
@@ -677,7 +681,8 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
     shape = _shape(rec.attach[names[0]])
 
     def partner(p: Pair) -> str:
-        return py_name((p.plug if p.socket is rec else p.socket).tag)
+        other = p.plug if p.socket is rec else p.socket
+        return py_name(other.tag) if other.lender is None else other.called
 
     def face_on_rec(p: Pair) -> str | None:
         for face_rec, name in (p.home_face, p.other_face):
@@ -707,13 +712,13 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
         # One call with every device would not fit either, so the hint says so.
         hint = (
             f"mount {len(listed) - count} of these {len(listed)} devices on another device, "
-            f"because {rec.tag} has {count} {side}"
+            f"because {rec.called} has {count} {side}"
         )
     return finding(
         "mount-misfit",
         *_sites(pairs),
-        problem=f"{_partners(rec, pairs)} are mounted on {faces} of {rec.tag}, because "
-        f"{len({p.request.call for p in filled})} calls fill the {side} of {rec.tag} by place, "
+        problem=f"{_partners(rec, pairs)} are mounted on {faces} of {rec.called}, because "
+        f"{len({p.request.call for p in filled})} calls fill the {side} of {rec.called} by place, "
         "and each call starts at the first free one.",
         hint=hint,
     )
@@ -729,11 +734,11 @@ def _full(rec: DeviceRec, point: Attach, count: int, pairs: list[Pair]) -> Findi
     has = f"one {point.kind} {side}" if count == 1 else f"{count} {point.kind} {side}s"
     many = "one device only" if count == 1 else f"{count} devices only"
     if point.plug:
-        problem = f"{rec.tag} is mounted on {partners}, and it has {has}."
-        hint = f"mount {rec.tag} on {many}"
+        problem = f"{rec.called} is mounted on {partners}, and it has {has}."
+        hint = f"mount {rec.called} on {many}"
     else:
-        problem = f"{partners} are mounted on {rec.tag}, which has {has}."
-        hint = f"mount {many} on {rec.tag}"
+        problem = f"{partners} are mounted on {rec.called}, which has {has}."
+        hint = f"mount {many} on {rec.called}"
     return finding("mount-twice", *_sites(pairs), problem=problem, hint=hint)
 
 
@@ -754,9 +759,9 @@ def _one_host(found: list[Pair], out: Mounting) -> list[Pair]:
                 finding(
                     "mount-twice",
                     *_sites(pairs),
-                    problem=f"{block.tag} is mounted on {_and(tags)}, and a block can have one "
+                    problem=f"{block.called} is mounted on {_and(tags)}, and a block can have one "
                     "host only.",
-                    hint=f"mount {block.tag} on one device only",
+                    hint=f"mount {block.called} on one device only",
                 )
             )
             out.drop(block)
@@ -823,11 +828,11 @@ def _free_plugs(found: list[Pair], out: Mounting) -> list[Pair]:
         free = [name for name, point in rec.attach.items() if point.plug and name not in taken]
         if not free:
             continue
-        what = f"{rec.tag} has a plug that no device takes"
+        what = f"{rec.called} has a plug that no device takes"
         if len(free) > 1:
-            what = f"{rec.tag} has {len(free)} plugs that no device takes"
+            what = f"{rec.called} has {len(free)} plugs that no device takes"
         faces = "face clips" if len(free) == 1 else "faces clip"
-        hint = f"mount {rec.tag} on the device that its {_and(free)} {faces} to"
+        hint = f"mount {rec.called} on the device that its {_and(free)} {faces} to"
         if len(pairs) == 1:
             out.findings.append(finding("mount-free-plug", pairs[0].request.site(what), hint=hint))
         else:
@@ -839,8 +844,8 @@ def _free_plugs(found: list[Pair], out: Mounting) -> list[Pair]:
 
 
 def _tags(recs: Sequence[DeviceRec]) -> list[str]:
-    """Return the tags of *recs* once each, in `name_order`."""
-    return sorted(dict.fromkeys(rec.tag for rec in recs), key=name_order)
+    """Return the name of each of *recs* once, in `name_order`, as a message names it."""
+    return sorted(dict.fromkeys(rec.called for rec in recs), key=name_order)
 
 
 def _and(items: Sequence[str]) -> str:

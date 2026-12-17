@@ -737,6 +737,10 @@ class BuiltDevice:
     out. `included_with` is the tag of the device whose part class mounts
     this one in its own `__post_init__`, or None. The BOM lists such a
     device as included with that one, with no quantity to order.
+
+    `tagged` is False for a device declared with no tag that takes none,
+    such as a module that fits no face. Its `tag` is then the name of its
+    type in angle brackets, and the BOM counts it under no tag.
     """
 
     tag: str
@@ -761,6 +765,7 @@ class BuiltDevice:
     returns: tuple[str, ...] = ()
     fitted: tuple[BuiltDevice, ...] = ()
     included_with: str | None = None
+    tagged: bool = True
 
 
 @dataclass(frozen=True)

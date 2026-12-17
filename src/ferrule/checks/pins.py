@@ -607,7 +607,7 @@ def mount_location(model: Model) -> list[Finding]:
     for rec in model.project.devices:
         hosts = rec.hosts if id(rec) in held else []
         places = list(dict.fromkeys(host.location_name for host in hosts))
-        tags = joined([host.tag for host in hosts])
+        tags = joined([host.called for host in hosts])
         # The pair of each plug of the device, in the order of its faces, as `hosts` is.
         plugs = [rec.faces[f] for f in rec.attach if f in rec.faces and rec.faces[f].plug is rec]
         if len(places) > 1:
@@ -615,11 +615,11 @@ def mount_location(model: Model) -> list[Finding]:
                 finding(
                     "mount-location",
                     *(
-                        p.request.site(f"{p.socket.tag} is in {p.socket.location_name}")
+                        p.request.site(f"{p.socket.called} is in {p.socket.location_name}")
                         for p in plugs
                     ),
-                    problem=f"{rec.tag} is mounted on "
-                    + joined([f"{host.tag} in {host.location_name}" for host in hosts])
+                    problem=f"{rec.called} is mounted on "
+                    + joined([f"{host.called} in {host.location_name}" for host in hosts])
                     + ", and it can be in one place only.",
                     hint=f"declare {tags} in the same Location block",
                 )
@@ -630,7 +630,7 @@ def mount_location(model: Model) -> list[Finding]:
                 finding(
                     "mount-location",
                     plugs[0].request.site(f"mounted on {tags}, {which} in {places[0]}"),
-                    hint=f"declare {rec.tag} in the same Location block as {tags}",
+                    hint=f"declare {rec.called} in the same Location block as {tags}",
                 )
             )
     return found

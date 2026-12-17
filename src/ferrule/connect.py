@@ -569,6 +569,8 @@ class _Collector:
         self.jumpered: dict[int, list[int]] = {}
         self.optional: dict[tuple[int, str], list[AddedJumper]] = {}
         self.mounted: dict[int, list[int]] = {}
+        # `seated` pairs each plug with the socket that its pins sit in.
+        self.seated: list[tuple[DeviceRec, DeviceRec]] = []
         # `above` maps each endpoint to the power blocks around it, innermost
         # first. `line_counts` holds how many lines each power block starts.
         # `loads` lists the rows that end on a load(), with their sheets.
@@ -729,6 +731,11 @@ class _Collector:
         # stack uses every device of it.
         used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}
         self.out.used.update(id(rec) for rec in project.devices if id(rec.named_on or rec) in used)
+        # A row that names a relay lands on the screws of its socket, so a plug in use puts
+        # the socket that its pins sit in to use too, under a tag of its own as well (#220).
+        for plug, socket in self.seated:
+            if id(plug) in self.out.used:
+                self.out.used.add(id(socket))
         return self.out
 
     # ── nodes and connections ───────────────────────────────────────────
@@ -872,6 +879,8 @@ class _Collector:
             if joined or not plug.pins:
                 # A device with no pins leaves nothing to check.
                 out.used.add(id(plug))
+            if joined:
+                self.seated.append((plug, found.socket))
             for socket_pin, plug_pin in joined:
                 a, b = out.pin(found.socket, socket_pin), out.pin(plug, plug_pin)
                 self._connect("mount", a, b, plug.where)

@@ -328,6 +328,18 @@ class DeviceRec:
         """Return how the wire list and findings show pin *name*: `M1:53` for a block on M1."""
         return str(self.pin_id(name))
 
+    @property
+    def called(self) -> str:
+        """How a message names this device: its tag, or "CR1's RelaySocket" when it borrows the tag.
+
+        A device that borrows its tag shares it with the device that lends
+        it, so the tag alone would name the lender. A device with no tag that
+        takes none is "the RelaySocket" (decisions #220).
+        """
+        if self.lender is not None:
+            return f"{self.tag}'s {self.type}"
+        return self.tag if self.tagged else f"the {self.type}"
+
     def tag_part(self, name: str) -> str:
         """Return the name of part *name* under the tag that the build prints.
 
@@ -345,14 +357,24 @@ class DeviceRec:
         Devices sort by tag (decisions #202). A device that borrows its tag
         sorts after the device that lends it, by the first pin of the lender
         where the two meet (#220). So the four relays of R5-8 sort by socket.
+        Devices that meet it at the same pin, or at none, as two blocks with
+        no pins do, sort by type and then by the face of the lender that each
+        is on.
         """
         lender = self.lender
         if lender is None:
-            return (name_order(self.tag), 0, 0)
+            return (name_order(self.tag), 0, 0, "", "")
         pins = list(lender.pins)
         met = [pins.index(p) for owner, p in self.seats.values() if owner is lender]
         met += [pins.index(p) for p, (owner, _) in lender.seats.items() if owner is self]
-        return (name_order(self.tag), 1, min(met, default=len(pins)))
+        faces = [n for n, pair in lender.faces.items() if pair.plug is self or pair.socket is self]
+        return (
+            name_order(self.tag),
+            1,
+            min(met, default=len(pins)),
+            self.type,
+            min(faces, default=""),
+        )
 
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""

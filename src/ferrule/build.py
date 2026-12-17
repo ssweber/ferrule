@@ -249,6 +249,7 @@ def built_project(model: Model) -> BuiltProject:
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
             included_with=None if rec.included_with is None else rec.included_with.tag,
+            tagged=rec.tagged or rec.lender is not None,
         )
 
     devices = [device(rec) for rec in project.devices if rec.lender is None]

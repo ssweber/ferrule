@@ -605,8 +605,10 @@ class Device:
 
     def __post_init__(self) -> None:
         project = current()
-        at = where()
         cls = type(self)
+        # A part class's own __post_init__ calls this one, and the device is declared where
+        # the drawing calls the class, not inside the class.
+        at = where(_assemblers(cls))
         tagged = self.tag is not None
         if isinstance(self.tag, str):
             example = f'{cls.__name__}("{self.tag.replace(":", "")}")'
@@ -1031,6 +1033,7 @@ class Device:
                 seen.append(rec)
                 if ships:
                     rec.included_with = self._rec
+                    _declared_at(project, rec, self._rec.where)
                 project._mounted[id(rec)] = device
                 project.mounts.append(
                     Request(
@@ -1748,6 +1751,16 @@ def _assembling(post_init: types.FunctionType) -> Callable[..., Any]:
             _ASSEMBLING.reset(token)
 
     return wrapper
+
+
+def _assemblers(cls: type) -> frozenset[types.CodeType]:
+    """Return the code of each `__post_init__` that *cls* and its bases write themselves."""
+    codes = set()
+    for kind in cls.__mro__:
+        own = getattr(vars(kind).get("__post_init__"), "__wrapped__", None)
+        if isinstance(own, types.FunctionType):
+            codes.add(own.__code__)
+    return frozenset(codes)
 
 
 def _untagged(cls: type) -> str:
@@ -2942,6 +2955,22 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     return mounting
 
 
+def _declared_at(project: RecordedProject, rec: DeviceRec, at: Where) -> None:
+    """Point *rec*, and each device that ships with it, at the declaration *at* of their host.
+
+    A part class makes the devices that ship with it in its own
+    `__post_init__`, so their own lines are in the class. A finding about
+    one of them points at the line that declares the part instead, the line
+    that the user can change (decisions #220).
+    """
+    for other in project.devices:
+        shipped = other
+        while shipped is not None and shipped is not rec:
+            shipped = shipped.included_with
+        if shipped is rec:
+            other.where = at
+
+
 def _lend(devices: Sequence[Device], pairs: Sequence[Pair]) -> None:
     """Give each device with no tag the tag of the one device that can lend it one.
 
@@ -3132,7 +3161,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     pins = dict(rec.pins)
     owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
     # A pin of the host that sits in a block's socket prints as the block's pin under it.
-    printed = {pin.text: rec.tag for name, pin in rec.pins.items() if name not in rec.seats}
+    printed = {pin.text: rec.called for name, pin in rec.pins.items() if name not in rec.seats}
     entries: list[tuple[str, Part, DeviceRec]] = [
         (key, part, rec) for key, part in rec.parts.items()
     ]
@@ -3146,14 +3175,24 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
             others = list(dict.fromkeys(clashes.values()))
             owners_text = _and([other + "'s" for other in others])
             each = "both" if len(others) == 1 else "all"
+            hint = (
+                f"choose a part for {brec.tag} whose labels differ from {owners_text}, "
+                "or mount it on another host"
+            )
+            if brec.lender is not None:
+                # The block prints its pins under the host's tag, so its wire ends would read
+                # like the host's. A tag of its own tells them apart (decisions #220).
+                hint = (
+                    f'give the {brec.type} a tag of its own, such as {brec.type}("K1"), or '
+                    f"choose a part whose labels differ from {owners_text}"
+                )
             found.append(
                 finding(
                     "label-clash",
                     mounted.request.site(
-                        f"{_and([*others, brec.tag])} {each} print {_and(list(clashes))}"
+                        f"{_and([*others, brec.called])} {each} print {_and(list(clashes))}"
                     ),
-                    hint=f"choose a part for {brec.tag} whose labels differ from "
-                    f"{owners_text}, or mount it on another host",
+                    hint=hint,
                 )
             )
         apart = bool(clashes) or any(name in pins for name in shown)
@@ -3162,7 +3201,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
             key = f"{brec.tag}:{name}" if apart else name
             pins[key] = pin._copy(name=key, label=pin.text) if apart else pin
             owners[key] = (brec, name)
-            printed.setdefault(pin.text, brec.tag)
+            printed.setdefault(pin.text, brec.called)
             names[name] = key
         # A pin in a socket of the host is the screw under it. So a `.pin()` on the host that
         # names the block's part lands on the screws, and the screw takes the pin's function:

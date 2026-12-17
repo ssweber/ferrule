@@ -52,8 +52,10 @@ def bom(built: BuiltProject) -> list[Row]:
         rows.append((cable.tag, ("", "Cable", "", "", "1", cable.tag)))
     every = _every(built.devices)
     for part, devices in _by_part([d for d in every if d.included_with is None]):
-        tags = list(dict.fromkeys(d.tag for d in devices))
-        rows.append((tags[0], _line(part, devices, str(len(devices)), ", ".join(tags))))
+        # A device with no tag that takes none is counted, and its placeholder is not listed.
+        tags = list(dict.fromkeys(d.tag for d in devices if d.tagged))
+        first = tags[0] if tags else devices[0].tag
+        rows.append((first, _line(part, devices, str(len(devices)), ", ".join(tags))))
     # A line for what ships with a device comes after the device's own line.
     included: dict[tuple[str, str], list[BuiltDevice]] = {}
     for device in every:
