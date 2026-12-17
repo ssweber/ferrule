@@ -135,11 +135,15 @@ class BuiltWire:
     such as SS1:2, when the build ran this wire as part of a chain from
     that screw (decisions #112). `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
-    from that screw. Both are None for any other wire.
+    from that screw. A mounted plug pin carries no wire, so a wire that a
+    row draws to one ends at the socket pin that holds it, and `drawn`
+    holds the ends as the row draws them (decisions #216). `chain` is None
+    on every wire outside a chain. `drawn` is None on every wire that is in
+    no chain and that no row draws to a mounted plug pin.
 
     `places` holds, for each end, the places in the file that put that end
-    on a sheet, sorted (decisions #199). The ends are `drawn` on a wire of
-    a chain, and `start` and `end` on any other wire. A row, a `power()`
+    on a sheet, sorted (decisions #199). The ends are `drawn` on a wire that
+    has them, and `start` and `end` on any other wire. A row, a `power()`
     or a `ret=` puts both ends of its wire on its own place. A `.pin()`
     puts both ends of its wire on its own place, which is on no sheet, and
     on the place of each row that names one of its pins on a line of a part,
@@ -159,7 +163,7 @@ class BuiltWire:
     of a build print the same id. The id prints like this:
 
     - It is the two ends joined by ">", such as "OL1:96>C1:A1". The ends
-      are `drawn` on a wire of a chain, and `start` and `end` on any other
+      are `drawn` on a wire that has them, and `start` and `end` on any other
       wire.
     - The ends are in the direction that the rows and declarations draw the
       wire. When two of them draw it in opposite directions, such as
@@ -342,10 +346,10 @@ class BuiltPartRef:
       On a cable it is a core, such as "[2]" or "BN". `part` is None when
       the row names a screw. It is also None when the row names a bare
       device that has no default part. A finding reports that.
-      For the part of a block fitted to M1, `device` is "M1" and `part` is
+      For the part of a block mounted on M1, `device` is "M1" and `part` is
       the name that rows use on M1, such as "aux[2]" (decisions #79).
     - `text` is the name that the row uses, such as `~OL1.trip`, or
-      `M1.aux[2]` for the part of a block that is fitted to M1.
+      `M1.aux[2]` for the part of a block that is mounted on M1.
     - `written` is the text in the source, such as `DC_24V` for
       `PWS1.pos("24vdc")`. It is None when the recorder can't read the
       source.
@@ -669,15 +673,16 @@ class BuiltDevice:
     """One declared device, its parts, and the point that each pin is on.
 
     `parts` lists the device's own parts under their type keys, then each
-    part of a block fitted to it under the name that rows use on the device,
+    part of a block mounted on it under the name that rows use on the device,
     such as "aux[2]". The
     block lists that part under its own name too. A pin of such a part has
     the name that it is shown with under the device's tag, such as "53".
 
     `points` maps each pin name to the id of its point, or to None for a pin
-    that no connection reaches. `hosts` are the tags of the devices that
-    hold this one, in the order of their declarations. A device whose
-    listings are in error has none. `host` is the tag of the only device
+    that no connection reaches. `hosts` are the tags of the devices whose
+    sockets take this one's plugs, in the order of its faces. In a stack,
+    that is the block below, not the device at the bottom. A device whose
+    mounting has a mistake has none. `host` is the tag of the only device
     that holds this one, or None.
 
     `part`, `maker` and `catalog` are the part number, the maker and the

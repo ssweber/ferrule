@@ -1,0 +1,667 @@
+"""`.mount()`: which faces pair, in either direction and across calls (decisions #216 to #219).
+
+The device types here exist only for the tests. Their labels come from no
+datasheet, so none of them belongs in the type catalog.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from test_build import build_all, build_text, caret_text, found
+from test_fitting import line_of, names_on
+
+import ferrule
+from ferrule import Attach, Contact, Device, Load
+from ferrule.built import BuiltProject
+from ferrule.parts import split_face
+
+HEAD = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.hardware.generic import *
+
+
+@dataclass(kw_only=True)
+class Operator(Device):
+    seat = Attach(kind="pb")
+
+
+@dataclass(kw_only=True)
+class OwnOperator(Operator):
+    block = Contact(no=("1", "2"))
+
+
+@dataclass(kw_only=True)
+class TwinOperator(Device):
+    left = Attach(kind="pb")
+    right = Attach(kind="pb")
+
+
+@dataclass(kw_only=True)
+class NOBlock(Device):
+    parts_on_host = True
+    block = Contact(no=("13", "14"))
+    plug = Attach(kind="pb", plug=True)
+    seat = Attach(kind="pb")
+
+
+@dataclass(kw_only=True)
+class NCBlock(NOBlock):
+    block = Contact(nc=("21", "22"))
+
+
+@dataclass(kw_only=True)
+class EndBlock(Device):
+    parts_on_host = True
+    block = Contact(no=("33", "34"))
+    plug = Attach(kind="pb", plug=True)
+
+
+@dataclass(kw_only=True)
+class Starter(Contactor):
+    def __post_init__(self):
+        super().__post_init__()
+        self.mount(Overload(self.tag + "OL").unused("95", "96", "97", "98"))
+
+
+@dataclass(kw_only=True)
+class Rack(Device):
+    a1, a2, b1, b2, c1, c2 = Pin("1"), Pin("2"), Pin("3"), Pin("4"), Pin("5"), Pin("6")
+    d1, d2, e1, e2 = Pin("7"), Pin("8"), Pin("9"), Pin("10")
+    s1 = Attach("1", "2", kind="relay")
+    s2 = Attach("3", "4", kind="relay")
+    s3 = Attach("5", "6", kind="relay")
+    s4 = Attach("7", "8", kind="relay")
+    s5 = Attach("9", "10", kind="relay")
+
+
+@dataclass(kw_only=True)
+class PlugRelay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    base = Attach("A1", "A2", kind="relay", plug=True)
+
+
+@dataclass(kw_only=True)
+class WideRelay(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    common = Pin("11")
+    base = Attach("A1", "A2", "11", kind="relay", plug=True)
+
+
+MAIN = Location("Main")
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+"""
+
+# A contactor, its overload and a motor. {devices} declares OL1 and C1.
+STARTER = (
+    HEAD
+    + "with MAIN:\n"
+    + '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
+    + "{devices}"
+    + '    C1.unused("A1", "A2")\n'
+    + 'with Sheet("S"):\n'
+    + "    with power(L1, L2, L3):\n"
+    + "        with wire(C1, OL1): load(MTR1)\n"
+)
+OL1 = '    OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+# C1 takes the overload's plug, so STARTER declares its unused pins after {devices}.
+C1 = '    C1 = Contactor("C1")\n'
+
+
+def mounting(calls: str) -> str:
+    """Return C1's declaration with *calls* after it, such as `.mount(OL1)`."""
+    return C1.replace(")\n", f"){calls}\n")
+
+
+def starter(devices: str) -> str:
+    return STARTER.replace("{devices}", devices)
+
+
+def outcome(built: BuiltProject) -> dict[str, object]:
+    """Return the findings, the hosts of each device, the points and the wire list."""
+    return {
+        "findings": [str(f) for f in built.findings],
+        "hosts": sorted((d.tag, d.host, d.hosts) for d in built.devices),
+        "points": sorted(sorted(map(str, p.pins)) for p in built.points),
+        "wires": sorted((str(w.start), str(w.end), w.number) for w in built.wires),
+    }
+
+
+# ── either direction, and calls that add up ─────────────────────────────
+
+DIRECTIONS = {
+    "the contactor mounts the overload": OL1 + mounting(".mount(OL1)"),
+    "the overload mounts the contactor": OL1 + C1 + "    OL1.mount(C1)\n",
+    "a keyword names the contactor's face": OL1 + mounting(".mount(load=OL1)"),
+    "a keyword names the overload's face": OL1 + C1 + "    OL1.mount(top=C1)\n",
+}
+
+
+@pytest.mark.parametrize("devices", list(DIRECTIONS.values()), ids=list(DIRECTIONS))
+def test_a_mount_pairs_the_same_faces_in_either_direction(tmp_path: Path, devices: str) -> None:
+    _, built = build_text(tmp_path, starter(devices), "panel.py")
+    _, first = build_text(tmp_path, starter(DIRECTIONS["the contactor mounts the overload"]))
+    assert built.findings == []
+    assert outcome(built) == outcome(first)
+    ol1 = next(d for d in built.devices if d.tag == "OL1")
+    assert (ol1.host, ol1.hosts) == ("C1", ("C1",))
+
+
+AUX = '    AUX1 = AuxBlock("AUX1").unused()\n'
+CALLS = {
+    "one call": OL1 + AUX + mounting(".mount(OL1, AUX1)"),
+    "two calls in a chain": OL1 + AUX + mounting(".mount(OL1).mount(AUX1)"),
+    "two statements": OL1 + AUX + C1 + "    C1.mount(AUX1)\n    OL1.mount(C1)\n",
+}
+
+
+@pytest.mark.parametrize("devices", list(CALLS.values()), ids=list(CALLS))
+def test_calls_add_up(tmp_path: Path, devices: str) -> None:
+    text = starter(devices)
+    _, built = build_text(tmp_path, text, "panel.py")
+    _, first = build_text(tmp_path, starter(CALLS["one call"]))
+    assert built.findings == []
+    assert outcome(built) == outcome(first)
+    assert names_on(tmp_path, text, "C1")["aux"] == ("AUX1", "aux")
+
+
+# The interlock's two plugs have no pins, so either one can take either contactor.
+INTERLOCKED = (
+    HEAD
+    + "with MAIN:\n"
+    + '    MI1 = MechInterlock("MI1")\n'
+    + '    C1 = Contactor("C1")\n'
+    + '    C2 = Contactor("C2")\n'
+    + "{calls}"
+    + '    C1.unused("A1", "A2", "poles")\n'
+    + '    C2.unused("A1", "A2", "poles")\n'
+)
+SWAPPED = {
+    "the contactors mount the interlock": ("    C1.mount(MI1)\n", "    C2.mount(MI1)\n"),
+    "the interlock mounts the contactors": ("    MI1.mount(C1)\n", "    MI1.mount(C2)\n"),
+}
+
+
+@pytest.mark.parametrize("calls", list(SWAPPED.values()), ids=list(SWAPPED))
+def test_the_order_of_the_calls_changes_no_pair(tmp_path: Path, calls: tuple[str, str]) -> None:
+    hosts = []
+    for order in (calls, calls[::-1]):
+        _, built = build_text(tmp_path, INTERLOCKED.replace("{calls}", "".join(order)))
+        assert built.findings == []
+        hosts.append(next(d.hosts for d in built.devices if d.tag == "MI1"))
+    assert hosts == [("C1", "C2"), ("C1", "C2")]
+
+
+# ── stacks ──────────────────────────────────────────────────────────────
+
+BLOCKS = '    B1, B2, B3 = NOBlock("B1"), NCBlock("B2"), EndBlock("B3")\n'
+STACKS = {
+    "a list under a keyword": '    PB1 = Operator("PB1").mount(seat=[B1, B2, B3])\n',
+    "a positional list": '    PB1 = Operator("PB1").mount([B1, B2, B3])\n',
+    "positional devices": '    PB1 = Operator("PB1").mount(B1, B2, B3)\n',
+    "one call for each block": (
+        '    PB1 = Operator("PB1").mount(B1)\n    B1.mount(seat=B2)\n    B2.mount(B3)\n'
+    ),
+}
+STACK_ROWS = (
+    'with Sheet("S"):\n'
+    "    with power(DC_24V):\n"
+    "        with wire(PB1.block[1], ~PB1.block[2], PB1.block[3]): load(R1)\n"
+)
+
+
+def stack(devices: str) -> str:
+    return (
+        HEAD
+        + "with MAIN:\n"
+        + '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n'
+        + BLOCKS
+        + devices
+        + STACK_ROWS
+    )
+
+
+@pytest.mark.parametrize("devices", list(STACKS.values()), ids=list(STACKS))
+def test_a_list_is_a_stack_from_front_to_back(tmp_path: Path, devices: str) -> None:
+    text = stack(devices)
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert built.findings == []
+    # Each block's host is the device in front of it. Rows name every block on PB1.
+    hosts = {d.tag: d.host for d in built.devices if d.host}
+    assert hosts == {"B1": "PB1", "B2": "B1", "B3": "B2"}
+    assert names_on(tmp_path, text, "PB1") == {
+        "block[1]": ("B1", "block"),
+        "block[2]": ("B2", "block"),
+        "block[3]": ("B3", "block"),
+    }
+    _, first = build_text(tmp_path, stack(STACKS["a list under a keyword"]))
+    assert outcome(built) == outcome(first)
+
+
+# ── identical faces with pins ───────────────────────────────────────────
+
+# A rack of five relay sockets with pins, and six relays that plug into it.
+RELAYS = '    X1 = Rack("X1")\n' + "".join(
+    f'    K{n} = PlugRelay("K{n}").unused()\n' for n in range(1, 7)
+)
+EVERY_FACE = "X1.mount(s1=K1), X1.mount(s2=K1), X1.mount(s3=K1), X1.mount(s4=K1) or X1.mount(s5=K1)"
+
+
+def racked(calls: str) -> str:
+    return HEAD + "with MAIN:\n" + RELAYS + calls + "    X1.unused()\n"
+
+
+def sockets(tmp_path: Path, text: str) -> dict[str, str]:
+    """Return the tag of the relay on each socket of X1 that the recorder paired."""
+    _, project = recorded(tmp_path, text)
+    x1 = project.device("X1")
+    return {face: partner.tag for face in x1.attach if (partner := x1.partner(face))}
+
+
+FILLED = {
+    "K1 then K2": ("    X1.mount(K1, K2)\n", {"s1": "K1", "s2": "K2"}),
+    "K2 then K1": ("    X1.mount(K2, K1)\n", {"s1": "K2", "s2": "K1"}),
+    "three relays": ("    X1.mount(K3, K1, K2)\n", {"s1": "K3", "s2": "K1", "s3": "K2"}),
+}
+
+
+@pytest.mark.parametrize(("calls", "held"), list(FILLED.values()), ids=list(FILLED))
+def test_one_call_fills_identical_faces_in_the_order_of_the_type(
+    tmp_path: Path, calls: str, held: dict[str, str]
+) -> None:
+    text = racked(calls)
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == held
+
+
+def test_one_device_on_a_choice_of_identical_faces_is_a_misfit(tmp_path: Path) -> None:
+    text = racked("    X1.mount(K1)\n")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
+    assert finding.message == "fits X1 in 5 ways"
+    assert caret_text(finding) == "K1"
+    assert finding.hint == "name the face: " + EVERY_FACE
+
+
+def test_a_device_mounted_from_the_single_side_names_the_faces(tmp_path: Path) -> None:
+    text = racked("    K1.mount(X1)\n")
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "K1.mount("))
+    assert finding.message == "fits K1 in 5 ways"
+    assert finding.hint == (
+        "name the face: K1.mount(s1=X1), K1.mount(s2=X1), K1.mount(s3=X1), K1.mount(s4=X1) or "
+        "K1.mount(s5=X1)"
+    )
+
+
+def test_a_keyword_picks_one_of_identical_faces(tmp_path: Path) -> None:
+    text = racked("    X1.mount(s2=K1)\n    K2.mount(s3=X1)\n")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == {"s2": "K1", "s3": "K2"}
+
+
+BY_PLACE = "because 2 calls fill the relay sockets of X1 by place, and each call starts at the first free one."
+REFILLED = {
+    "two calls": (
+        "    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n",
+        f"K1, K2, K3 and K4 are mounted on the s1 and s2 faces of X1, {BY_PLACE}",
+        "list every device in one call, X1.mount(K1, K2, K3, K4), or name the face of each, "
+        "such as X1.mount(s1=K1)",
+    ),
+    # The keyword holds s1 in any call, so both calls start at s2.
+    "two calls and a keyword": (
+        "    X1.mount(K1, K2)\n    X1.mount(K3, K4)\n    X1.mount(s1=K5)\n",
+        f"K1, K2, K3 and K4 are mounted on the s2 and s3 faces of X1, {BY_PLACE}",
+        "list every device in one call, X1.mount(K1, K2, K3, K4, s1=K5), or name the face of "
+        "each, such as X1.mount(s2=K1)",
+    ),
+    # One call with all six would not fit the five sockets either.
+    "more devices than faces": (
+        "    X1.mount(K1, K2, K3)\n    X1.mount(K4, K5, K6)\n",
+        f"K1, K2, K3, K4, K5 and K6 are mounted on the s1, s2 and s3 faces of X1, {BY_PLACE}",
+        "mount 1 of these 6 devices on another device, because X1 has 5 relay sockets",
+    ),
+}
+
+
+@pytest.mark.parametrize(("calls", "message", "hint"), list(REFILLED.values()), ids=list(REFILLED))
+def test_identical_faces_with_pins_never_pool_across_calls(
+    tmp_path: Path, calls: str, message: str, hint: str
+) -> None:
+    # Each call fills the free faces from the first, so the two calls collide there.
+    text = racked(calls)
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == ["mount-misfit"]
+    second = calls.splitlines()[1].strip()
+    finding = found(built.findings, "mount-misfit", path, line_of(text, second))
+    assert finding.message == message
+    assert finding.hint == hint
+
+
+KEYWORDED = {
+    "one call": "    X1.mount(K1, K2, s1=K3)\n",
+    "two calls": "    X1.mount(K1, K2)\n    X1.mount(s1=K3)\n",
+    "two calls, the keyword first": "    X1.mount(s1=K3)\n    X1.mount(K1, K2)\n",
+    "from the relay": "    X1.mount(K1, K2)\n    K3.mount(s1=X1)\n",
+}
+
+
+@pytest.mark.parametrize("calls", list(KEYWORDED.values()), ids=list(KEYWORDED))
+def test_a_keyword_holds_its_face_before_devices_fill_by_place(tmp_path: Path, calls: str) -> None:
+    text = racked(calls)
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert sockets(tmp_path, text) == {"s1": "K3", "s2": "K1", "s3": "K2"}
+
+
+def test_a_device_with_another_number_of_pins_does_not_fill_by_place(tmp_path: Path) -> None:
+    # W1's plug has three pins, so it pairs with no socket of X1. K1 is then alone.
+    text = racked('    W1 = WideRelay("W1").unused()\n    X1.mount(K1, W1)\n')
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "X1.mount("))
+    assert [caret_text(finding)] == ["K1"]
+    assert finding.message == "fits X1 in 5 ways"
+
+
+INTERLOCK_KEYWORDS = {
+    "one call": "    MI1.mount(C1, left=C2)\n",
+    "two calls": "    MI1.mount(C1)\n    MI1.mount(left=C2)\n",
+    "two calls, the keyword first": "    MI1.mount(left=C2)\n    MI1.mount(C1)\n",
+}
+
+
+@pytest.mark.parametrize("calls", list(INTERLOCK_KEYWORDS.values()), ids=list(INTERLOCK_KEYWORDS))
+def test_a_keyword_holds_an_interchangeable_face(tmp_path: Path, calls: str) -> None:
+    text = INTERLOCKED.replace("{calls}", calls)
+    _, built = build_text(tmp_path, text)
+    assert built.findings == []
+    _, project = recorded(tmp_path, text)
+    mi1 = project.device("MI1")
+    assert {face: partner.tag for face in mi1.attach if (partner := mi1.partner(face))} == {
+        "left": "C2",
+        "right": "C1",
+    }
+
+
+# The interlock has two plugs, and three contactors take it.
+CROWDED = INTERLOCKED.replace(
+    "{calls}", '    C3 = Contactor("C3")\n{calls}    C3.unused("A1", "A2", "poles")\n'
+)
+
+
+def test_a_block_on_more_devices_than_its_plugs_counts_every_plug(tmp_path: Path) -> None:
+    # A keyword puts MI1's left plug on C1. Its right plug is free, and two calls want it.
+    text = CROWDED.replace(
+        "{calls}", "    MI1.mount(left=C1)\n    C2.mount(MI1)\n    C3.mount(MI1)\n"
+    )
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-twice", path, line_of(text, "C3.mount("))
+    assert finding.message == "MI1 is mounted on C1, C2 and C3, and it has 2 mech-interlock plugs."
+    assert finding.hint == "mount MI1 on 2 devices only"
+
+
+# ── names follow the settled faces ──────────────────────────────────────
+
+
+def test_blocks_are_named_by_the_faces_that_hold_them(tmp_path: Path) -> None:
+    # A keyword puts B2 on the first seat of PB1, so B1 settles on the second.
+    text = (
+        HEAD
+        + "with MAIN:\n"
+        + '    B1, B2 = EndBlock("B1").unused(), EndBlock("B2").unused()\n'
+        + '    PB1 = TwinOperator("PB1").mount(B1)\n'
+        + "    PB1.mount(left=B2)\n"
+    )
+    assert names_on(tmp_path, text, "PB1") == {
+        "block[1]": ("B2", "block"),
+        "block[2]": ("B1", "block"),
+    }
+
+
+# ── a cycle ─────────────────────────────────────────────────────────────
+
+
+def test_devices_mounted_on_each_other_are_a_cycle(tmp_path: Path) -> None:
+    text = (
+        HEAD
+        + "with MAIN:\n"
+        + '    B1, B2 = NOBlock("B1"), NCBlock("B2")\n'
+        + "    B1.mount(plug=B2)\n"
+        + "    B2.mount(plug=B1)\n"
+        + "    B1.unused()\n"
+        + "    B2.unused()\n"
+    )
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == ["mount-cycle"]
+    finding = found(built.findings, "mount-cycle", path, line_of(text, "B2.mount("))
+    assert finding.message == "B1 and B2 are mounted on each other."
+    assert finding.hint == "remove one of these .mount() calls"
+
+
+# ── mistakes ────────────────────────────────────────────────────────────
+
+
+def test_two_blocks_that_fit_each_other_both_ways_are_a_misfit(tmp_path: Path) -> None:
+    # Each block has a plug and a seat, so either one could hold the other.
+    text = HEAD + 'with MAIN:\n    B1 = NOBlock("B1").mount(NCBlock("B2").unused()).unused()\n'
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "B1 = "))
+    assert finding.message == "fits B1 in 2 ways"
+    assert caret_text(finding) == 'NCBlock("B2").unused()'
+    assert finding.hint == "name the face: B1.mount(plug=B2) or B1.mount(seat=B2)"
+
+
+def test_a_keyword_that_names_no_face(tmp_path: Path) -> None:
+    text = starter(OL1 + mounting(".mount(back=OL1)"))
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "mount-face", path, line_of(text, "C1 = "))
+    assert finding.message == "C1 and OL1 have no face back"
+    assert caret_text(finding) == "back=OL1"
+    assert finding.hint == (
+        "write a face of C1 or OL1: line=, load=, coil_socket=, side=, front= or top="
+    )
+
+
+def test_a_face_prefix_must_name_a_face_of_the_type() -> None:
+    with pytest.raises(TypeError) as raised:
+
+        @dataclass(kw_only=True)
+        class Trip(Device):
+            trip = Contact(nc=("95", "96"), guards="back:coil")
+            top = Attach(kind="k", plug=True)
+
+    assert str(raised.value) == (
+        "Trip.trip: back:coil names the face back, and Trip has no face back. Its faces are top."
+    )
+
+
+def test_a_face_prefix_in_a_type_with_no_face() -> None:
+    with pytest.raises(TypeError, match=r"It declares no face with Attach\."):
+
+        @dataclass(kw_only=True)
+        class Bare(Device):
+            coil = Load("A1", "A2")
+            trip = Contact(nc=("95", "96"), guards="top:coil")
+
+
+def test_a_name_with_a_colon_that_names_no_face_is_read_on_the_type() -> None:
+    # back is no face of the type, so "back:coil" is the name of the type's own coil.
+    @dataclass(kw_only=True)
+    class Colon(Device):
+        coil = Load("back:coil", "A2")
+        trip = Contact(nc=("95", "96"), guards="back:coil")
+        top = Attach(kind="k", plug=True)
+
+    assert Colon.trip.guards == "back:coil"
+    assert split_face("back:coil", ["top"]) == (None, "back:coil")
+    assert split_face("top:coil", ["top"]) == ("top", "coil")
+
+
+def test_a_name_that_reads_both_ways_is_refused() -> None:
+    with pytest.raises(TypeError) as raised:
+
+        @dataclass(kw_only=True)
+        class Both(Device):
+            coil = Load("top:coil", "A2")
+            trip = Contact(nc=("95", "96"), guards="top:coil")
+            top = Attach(kind="k", plug=True)
+
+    assert str(raised.value) == (
+        "Both.trip: top:coil names a part or pin of the device on the face top, and a pin or "
+        "part of Both too. Rename the face top."
+    )
+
+
+# ── add to a device before you use it ───────────────────────────────────
+
+ROW = 'with Sheet("S"):\n    with power(DC_24V): load(M1)\n'
+M1 = '    M1 = Contactor("M1")\n'
+# Each case uses M1, and then a call puts AUX1's plug into M1's socket. The case names M1's
+# first use.
+LATE = {
+    "a row": (M1 + ROW + "with MAIN:\n    M1.mount(AUX1)\n", "load(M1)"),
+    ".pin()": ('    M1 = Contactor("M1").pin("A2", DC_0V)\n    M1.mount(AUX1)\n', "M1 = "),
+    ".unused()": ('    M1 = Contactor("M1").unused("A1")\n    M1.mount(AUX1)\n', "M1 = "),
+    "the other direction": ('    M1 = Contactor("M1").unused("A1")\n    AUX1.mount(M1)\n', "M1 = "),
+}
+
+
+def recorded(tmp_path: Path, text: str) -> tuple[Path, ferrule.RecordedProject]:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return path, ferrule.record(path)
+
+
+def late(project: ferrule.RecordedProject) -> list[str]:
+    return [f.message for f in project.findings if f.code == "mount-late"]
+
+
+@pytest.mark.parametrize(("devices", "use"), list(LATE.values()), ids=list(LATE))
+def test_a_mount_on_a_device_in_use_is_late(tmp_path: Path, devices: str, use: str) -> None:
+    text = HEAD + "with MAIN:\n" + AUX + devices
+    path, project = recorded(tmp_path, text)
+    first = line_of(text, use)
+    call = devices.splitlines()[-1].strip()
+    finding = found(project.findings, "mount-late", path, line_of(text, call))
+    assert late(project) == [f"M1 is already in use (line {first}); its assembly is settled"]
+    assert caret_text(finding) == call
+    assert finding.frames[1].where.line == first
+    assert finding.frames[1].label == "M1 is first used here"
+    assert finding.hint == (
+        "add to M1 before you use it, such as on the line that declares it: "
+        "Contactor(...).mount(...)"
+    )
+
+
+def test_a_mount_after_a_use_in_its_chain_says_to_mount_first(tmp_path: Path) -> None:
+    text = HEAD + "with MAIN:\n" + AUX + '    M1 = Contactor("M1").unused("A1").mount(AUX1)\n'
+    path, project = recorded(tmp_path, text)
+    finding = found(project.findings, "mount-late", path, line_of(text, "M1 = "))
+    assert finding.hint == (
+        "add to M1 before you use it, with .mount() first in the chain: "
+        "Contactor(...).mount(...).unused(...)"
+    )
+
+
+# The overload plugs into the contactor. Each case uses one of them, then mounts them in the
+# direction that the case names. Only a use of the contactor, which takes the plug, is late.
+USED_FIRST = {
+    "OL1": '    OL1 = Overload("OL1").unused("95", "96")\n    C1 = Contactor("C1")\n',
+    "C1": '    OL1 = Overload("OL1")\n    C1 = Contactor("C1").unused("A1")\n',
+}
+PREPARED = {
+    f"{used} used first, {call}": (
+        f"{devices}    {call}\n",
+        ["C1"] if used == "C1" else [],
+    )
+    for used, devices in USED_FIRST.items()
+    for call in ("C1.mount(OL1)", "OL1.mount(C1)")
+}
+
+
+@pytest.mark.parametrize(("devices", "tags"), list(PREPARED.values()), ids=list(PREPARED))
+def test_a_device_that_plugs_in_may_be_used_first(
+    tmp_path: Path, devices: str, tags: list[str]
+) -> None:
+    _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + devices)
+    assert [message.split()[0] for message in late(project)] == tags
+
+
+def test_an_interlock_mounted_on_a_contactor_after_its_rows_is_late(tmp_path: Path) -> None:
+    # The interlock gives C1 no part to name, but C1's socket takes its plug, so C1 gains it.
+    text = (
+        HEAD
+        + "with MAIN:\n"
+        + '    MI1 = MechInterlock("MI1")\n'
+        + '    C1 = Contactor("C1")\n'
+        + 'with Sheet("S"):\n'
+        + "    with power(DC_24V): load(C1)\n"
+        + "with MAIN:\n"
+        + "    MI1.mount(left=C1)\n"
+    )
+    path, project = recorded(tmp_path, text)
+    found(project.findings, "mount-late", path, line_of(text, "MI1.mount("))
+    first = line_of(text, "load(C1)")
+    assert late(project) == [f"C1 is already in use (line {first}); its assembly is settled"]
+
+
+NOT_LATE = {
+    "a chain that mounts first": '    M1 = Contactor("M1").mount(AUX1).unused("A1")\n',
+    "a row after the mount": '    M1 = Contactor("M1").mount(AUX1)\n' + ROW,
+    # AUX1 is declared unused before the mount, and it plugs into M1, which nothing has used.
+    "a block used first": M1 + "    M1.mount(AUX1)\n",
+}
+
+
+@pytest.mark.parametrize("devices", list(NOT_LATE.values()), ids=list(NOT_LATE))
+def test_a_mount_before_the_device_is_used_is_not_late(tmp_path: Path, devices: str) -> None:
+    _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + AUX + devices)
+    assert late(project) == []
+
+
+# ── a part class that mounts its own accessories ───────────────────────
+
+
+def test_a_part_class_mounts_on_init(tmp_path: Path) -> None:
+    # Starter, a type of this test only, mounts an overload on itself in __post_init__.
+    path = tmp_path / "panel.py"
+    path.write_text(HEAD + 'with MAIN:\n    C1 = Starter("C1").unused()\n', encoding="utf-8")
+    project = ferrule.record(path)
+    assert project.findings == []
+    c1, overload = project.device("C1"), project.device("C1OL")
+    assert overload.host is c1
+    assert c1.mounted == [overload]
+    assert c1.partner("load") is overload
+
+
+# ── a plug pin carries no wire ──────────────────────────────────────────
+
+LANDING = (
+    HEAD
+    + "with MAIN:\n"
+    + OL1
+    + '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
+    + '    C1 = Contactor("C1").mount(OL1).unused("coil", "1L1", "3L2", "5L3")\n'
+    + '    C2 = Contactor("C2").unused("coil")\n'
+    + 'with Sheet("S"):\n'
+    + "    with power(L1, L2, L3):\n"
+    + "        with wire(C2): feed(OL1.poles)\n"
+    + "    with power(OL1.poles): load(MTR1)\n"
+)
+
+
+def test_a_wire_to_a_mounted_plug_pin_lands_on_the_socket_pin(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, LANDING)
+    landed = {(str(w.start), str(w.end)) for w in built.wires}
+    assert {("C2:2T1", "C1:2T1"), ("C2:4T2", "C1:4T2"), ("C2:6T3", "C1:6T3")} <= landed
+    assert not [end for ends in landed for end in ends if end in ("OL1:1L1", "OL1:3L2", "OL1:5L3")]
+    # The drawing still draws each wire to the overload, as the row does.
+    drawn = {tuple(map(str, w.drawn)) for w in built.wires if w.drawn}
+    assert {("C2:2T1", "OL1:1L1"), ("C2:4T2", "OL1:3L2"), ("C2:6T3", "OL1:5L3")} <= drawn
+    assert {str(w.id) for w in built.wires} >= {"C2:2T1>OL1:1L1"}

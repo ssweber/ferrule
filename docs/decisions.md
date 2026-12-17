@@ -9,7 +9,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 - A drawing is a Python file of `with` blocks that reads like the drawing. [dsl]
 - Every pin is connected by a row or a declaration, and the build never guesses one. [engine]
 - Running the file only records, and the build resolves everything from the complete set. [engine]
-- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, where a finding points, and the comment that a channel's Name falls back to in the I/O list (#201, #211). The build sorts devices, strips and cables by tag and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and `duplicate-tag` reports them (#202). [engine]
+- The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports. It may change a choice among equal answers until the lock holds it, where a thing is drawn, where a finding points, the comment that a channel's Name falls back to in the I/O list, and whether a `.mount()` call is `mount-late`, because you add to a device before you use it (#201, #211, #219). The build sorts devices, strips and cables by tag and rails by name. So the place where one of them is declared changes no choice among equal answers. Two devices with one tag keep the order of their declarations, and `duplicate-tag` reports them (#202). [engine]
 - Every mistake is to be a finding with its `file:line` and a hint, and only a Python error is to stop a run (#163, not built). Today some mistakes stop the run before the build: an unknown part, pin, screw label, terminal or core, an option value that the type does not allow, a bank name that Python cannot use, a device or strip declared outside a Location block, and a `wire` outside a `power`. The run then prints one finding for the mistake and writes nothing. [engine]
 - No check names a maker's part. [engine]
 - Calculations return facts and Options, and an agent picks (not built). [engine]
@@ -17,7 +17,7 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 ## T2 DSL words and grammar
 
-- The language has thirteen words. A new word needs Sam's agreement and a rule in design §3. `.via()` (#169) is to be the fourteenth when it is built. [dsl]
+- The language has fourteen words. A new word needs Sam's agreement and a rule in design §3. The device verb `.mount()` is the fourteenth (#216). `.via()` (#169) is to be the fifteenth when it is built. [dsl]
 - A row is `with wire(...)`, listing the parts that current passes through, in order. [dsl]
 - `power()` starts a circuit and never starts mid-row. [dsl]
 - `as NAME` names a point that a later `power(NAME)` continues from. [dsl]
@@ -62,11 +62,19 @@ Tags: [engine] holds for every style. [style] is a drawing choice that is to bec
 
 ## T5 Fitting and mounting
 
-- Mounted devices are listed in the host's `fitted=`. [dsl]
+- `.mount()` mounts devices on each other, in either direction, and calls add up. A positional device goes on the receiver, a keyword names a face, and a list is a stack, front to back (#216). [dsl]
+- Two faces are interchangeable when neither has pins, both have one kind, and both are plugs or both are sockets. Several calls fill them in the order of the tags, so the order of the file picks no face (#218). [engine]
+- When you list several devices in one call from the side that holds identical faces with pins, they fill those faces in the order of the type: `relays.mount(R5, R6, R7, R8)` (#216). One device for a choice of such faces is `mount-misfit`, from either side. A keyword holds its face in any call, and devices that a call fills by place take the faces that no keyword holds. Two calls that fill the same faces by place are `mount-misfit` (#218). [dsl]
+- Inside a type, a face name such as `top:` names the part or pin of the device on that face. The text before a colon names a face only when the type has that face, and a name that could be read both ways raises `TypeError` (#217). [dsl]
+- A mounted plug pin carries no wire. A wire drawn to it lands on the socket's pin (#216). [engine]
+- A device's hosts are the devices that its plugs go into, so a block's host is the block below it (#218). [engine]
+- A part class may mount its own accessories with `self.mount(...)` in `__post_init__` (#216). [dsl]
+- Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]
 - Rows name a block's parts on its host, as `M1.aux[2]`. [dsl]
+- Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or an `.unused()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
 - A block's part is moved by what moves its family on the host, and draws as the host's part (#160). [engine]
 - A mount or a jumper ties pins but does not place them. [engine]
-- A fitted device connects its host's pin only when it leads past the host. It leads past the host when it has a Source pin on that pin, or when one of its poles leads to a pin outside the host that has a wire or needs one. A fitted load, such as an LED module or a suppressor across a coil, never connects the host's pin. A pole that leads past the host to a spare pin leaves the host's pin spare (#207). [engine]
+- A mounted device connects its host's pin only when it leads past the host. It leads past the host when it has a Source pin on that pin, or when one of its poles leads to a pin outside the host that has a wire or needs one. A fitted load, such as an LED module or a suppressor across a coil, never connects the host's pin. A pole that leads past the host to a spare pin leaves the host's pin spare (#207). [engine]
 - The build closes every tie before it judges any pin or `ret=`. The ties are mounting, a device's jumper and a `Joins`. Pins that ties connect, also through other pins, are judged as one pin. Two `Joins` that share a pin act as one `Joins` (#200). [engine]
 
 ## T6 Points, wires and numbering

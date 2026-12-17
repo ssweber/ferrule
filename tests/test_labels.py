@@ -90,7 +90,7 @@ class PrintedCoiled(Coiled):
 
 class TripBlock(Device):
     plug = Attach(kind="trip-block", plug=True)
-    trip = Contact(nc=("95", "96"), guards="host:IN")
+    trip = Contact(nc=("95", "96"), guards="plug:IN")
 """
 
 
@@ -175,7 +175,7 @@ def test_the_labels_rename_the_attachments_and_the_jumpers(tmp_path: Path) -> No
     assert list(ol1.pins) == ["L1", "T1", "L2", "T2", "L3", "T3", "95", "96", "97", "98"]
     assert ol1.attach["top"].pins == ("L1", "L2", "L3")
     # The end on the host names a pin of the host's type, so the overload's labels leave it.
-    assert ol1.jumpers["single_phase"].ends == ("T2", "host:5L3")
+    assert ol1.jumpers["single_phase"].ends == ("T2", "top:5L3")
     assert ol1.jumpers["single_phase"].when == "single_phase"
 
 
@@ -223,10 +223,10 @@ def test_the_labels_rename_a_guard_on_the_device(tmp_path: Path) -> None:
 
 
 def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) -> None:
-    # Overload's jumper names host:5L3, the pin of Contactor that PrintedContactor prints L3.
+    # Overload's jumper names top:5L3, the pin of Contactor that PrintedContactor prints L3.
     devices = (
         'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-        'C1 = PrintedContactor("C1", fitted=[OL1], single_phase=True).pin(Return, N).unused("A1")\n'
+        'C1 = PrintedContactor("C1", single_phase=True).mount(OL1).pin(Return, N).unused("A1")\n'
         'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
     )
     sheet = 'with power(P, N):\n    with wire(C1, OL1("1,2")): load(T1)'
@@ -238,7 +238,7 @@ def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) ->
     assert (str(jumper.start), str(jumper.end)) == ("OL1:4T2", "C1:L3")
 
 
-AUX = 'AUX1 = PrintedAux("AUX1")\nC1 = Contactor("C1", fitted=[AUX1]).pin({pin}, P)'
+AUX = 'AUX1 = PrintedAux("AUX1")\nC1 = Contactor("C1").mount(AUX1).pin({pin}, P)'
 
 
 def test_a_host_names_the_pins_of_its_block_by_their_new_labels(tmp_path: Path) -> None:
@@ -469,16 +469,14 @@ def test_a_face_that_names_a_new_label_says_which_name_to_write(tmp_path: Path) 
 def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
     tmp_path: Path, host: str, misfits: list[str]
 ) -> None:
-    # TripBlock guards host:IN, the label that Coiled prints on x1. PrintedCoiled prints 1 there.
-    devices = f'TB1 = TripBlock("TB1").unused()\nH1 = {host}("H1", fitted=[TB1]).unused()'
+    # TripBlock guards plug:IN, the label that Coiled prints on x1. PrintedCoiled prints 1 there.
+    devices = f'TB1 = TripBlock("TB1").unused()\nH1 = {host}("H1").mount(TB1).unused()'
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    found = [f for f in built.findings if f.code == "fitted-misfit"]
+    found = [f for f in built.findings if f.code == "mount-misfit"]
     assert [f.frames[0].label for f in found] == misfits
-    assert [f.hint for f in found] == [
-        "remove TB1 from fitted=, or fit it to a device with a pin IN" for _ in misfits
-    ]
+    assert [f.hint for f in found] == ["mount TB1 on a device with a pin IN" for _ in misfits]
 
 
 def test_a_label_with_a_colon_is_warned_at_its_key(tmp_path: Path) -> None:

@@ -26,7 +26,7 @@ with PANEL:
     DC_24V, DC_0V  = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
 
     PUMP_OVERLOAD  = Overload("OL1", "Pump overload")
-    PUMP_STARTER   = Contactor("M1", "Pump starter", aux="NO", fitted=[PUMP_OVERLOAD])
+    PUMP_STARTER   = Contactor("M1", "Pump starter", aux="NO").mount(PUMP_OVERLOAD)
     PUMP_RELAY     = ControlRelay("CR1", "Pump run")
 
     PLC            = (C0_10DD2E_D("PLC1")

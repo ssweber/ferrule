@@ -272,8 +272,10 @@ class ModelWire:
     """A connection that is a wire, and the point whose name it carries.
 
     On each wire of a chain (chain.py), `chain` is the full screw, and
-    `drawn` is the connection as the rows draw it, from that screw. Both are
-    None on every other wire.
+    `drawn` is the connection as the rows draw it, from that screw. A wire
+    that lands on a socket pin in place of the plug pin that the rows name
+    has `drawn` too, with the plug pin (decisions #216). Both are None on
+    every other wire.
     """
 
     connection: Connection
@@ -691,7 +693,9 @@ class _Resolver:
         wires_by_root, wire_list, wire_of = self._wires(drawn, run_pins, uf)
         bonded = {uf.find(n) for c in standing if is_bond(col, c) for n in (c.a, c.b)}
         points, point_of = self._points(uf, wires_by_root, bonded)
-        wires = [ModelWire(c, point_of[self._wire_node(c)]) for c in wire_list]
+        wires = [
+            ModelWire(c, point_of[self._wire_node(c)], drawn=drawn_as) for c, drawn_as in wire_list
+        ]
         bonds = self._bonds(standing, point_of)
         connected = {c.a for c in drawn} | {c.b for c in drawn} | col.ports
         connected = {n for n in connected if self.nodes[n].kind == "pin"}
@@ -1448,22 +1452,22 @@ class _Resolver:
 
         Mounting and a `Joins` tie pins into groups. A group reaches a circuit
         when a wire, a `.pin()` or a port is on one of its pins. It also
-        reaches one when a fitted device in it has a Source pin there, or
+        reaches one when a mounted device in it has a Source pin there, or
         when a pole of the device leads from the group past the device's
         hosts (`_leads_past_hosts`) to a pin that reaches a circuit or that
         gets a finding of its own. An overload or a cordset leads past its
-        host. A fitted load, such as an LED module across a coil, is a load
+        host. A mounted load, such as an LED module across a coil, is a load
         beside the host's part, so it never connects the host's pin
         (decisions #207). The build reports the host's pins, and not the
-        pins of the devices fitted to it.
+        pins of the devices mounted on it.
 
         The pins are spare when `.unused()` names one of them, when a device
         type declares one spare, or when one is on the unused side of a
-        changeover contact. Mounting and the `Joins` of a fitted device
+        changeover contact. Mounting and the `Joins` of a mounted device
         carry this to the other pins, even when that device is also a host.
-        The `Joins` of a device that is fitted nowhere does not. So a fitted
+        The `Joins` of a device that is mounted nowhere does not. So a mounted
         device changes no finding of a host whose `Joins` has no wire. The
-        pins are spare too when a fitted device's pole leads from them past
+        pins are spare too when a mounted device's pole leads from them past
         its hosts to a spare pin. So an overload whose outputs are unused
         leaves its host's load side open on purpose.
 
@@ -1476,12 +1480,13 @@ class _Resolver:
         inside = ("mount", "join")
         uf = self._united([c for c in standing if c.kind in inside])
         mounts = [c for c in standing if c.kind == "mount"]
-        fitted = {id(self.nodes[c.b].device) for c in mounts}
+        mounted_ids = {id(self.nodes[c.b].device) for c in mounts}
         mounted = self._united(
             [
                 c
                 for c in standing
-                if c.kind == "mount" or (c.kind == "join" and id(self.nodes[c.a].device) in fitted)
+                if c.kind == "mount"
+                or (c.kind == "join" and id(self.nodes[c.a].device) in mounted_ids)
             ]
         )
         wired = {uf.find(n) for c in standing if c.kind not in inside for n in (c.a, c.b)}
@@ -1525,12 +1530,12 @@ class _Resolver:
     def _leads_past_hosts(
         self, uf: _UnionFind, mounts: list[Connection]
     ) -> tuple[set[int], list[tuple[int, int]]]:
-        """Return where the fitted devices of *mounts* lead past their hosts.
+        """Return where the mounted devices of *mounts* lead past their hosts.
 
-        The first item holds the groups of *uf* where a fitted device has a
-        Source pin. The second lists each pole of a fitted device both ways
+        The first item holds the groups of *uf* where a mounted device has a
+        Source pin. The second lists each pole of a mounted device both ways
         round, as a pair of its pins. A pair is listed only when its second
-        pin is in no group of the pins of the device's hosts. A fitted load
+        pin is in no group of the pins of the device's hosts. A mounted load
         leads nowhere, because it is a load beside the host's part.
         """
         col, nodes = self.col, self.nodes
@@ -1787,31 +1792,46 @@ class _Resolver:
 
     def _wires(
         self, standing: list[Connection], run_pins: dict[int, tuple[str, ...]], uf: _UnionFind
-    ) -> tuple[dict[int, int], list[Connection], list[tuple[Connection, int]]]:
+    ) -> tuple[
+        dict[int, int], list[tuple[Connection, Connection | None]], list[tuple[Connection, int]]
+    ]:
         """Return each point root's first wire index, the wires in source order, and `wire_of`.
 
-        `wire_of` lists each connection that draws a wire, with the wire's
-        index. A connection that repeats a wire's ends draws that wire.
+        Each wire comes with the connection that the rows draw, or None when
+        that is the wire itself. They differ when an end of the connection is
+        a mounted plug pin. A plug pin carries no wire, so the wire lands on
+        the socket pin under it (decisions #216). `wire_of` lists each
+        connection that draws a wire, with the wire's index. A connection
+        that repeats a wire's ends draws that wire.
         """
-        mounted = {frozenset((c.a, c.b)) for c in standing if c.kind == "mount"}
+        # The socket pin under each mounted plug pin.
+        seat: dict[int, int] = {}
+        for c in standing:
+            if c.kind == "mount":
+                seat.setdefault(c.b, c.a)
         repeats = self._repeats(standing, run_pins, uf)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
         names: dict[tuple[int, str], int] = {}
         # Each connection that may draw a wire, with its key.
         keyed: list[tuple[Connection, tuple[bool, _Ends]]] = []
+        landed: dict[int, Connection] = {}
         for c in standing:
             if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
                 continue
-            if c.kind in ("row", "pin") and frozenset((c.a, c.b)) in mounted:
-                continue  # Mounting already makes this connection.
             if id(c) in repeats:
                 continue
+            wire = _seated(c, seat)
+            # Two terminals of one bank are one node, and a wire may run between them. Only a
+            # connection that landing moved onto one pin is made by mounting already.
+            if wire is not c and wire.a == wire.b:
+                continue
+            landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             # An end is also the terminal of a bank that the drawing names there.
             ends = frozenset(
                 (names.setdefault(self._end(n, uf), n), at)
-                for n, at in ((c.a, c.a_at), (c.b, c.b_at))
+                for n, at in ((wire.a, wire.a_at), (wire.b, wire.b_at))
             )
             key = (c.kind == "jumper", ends)
             if len(ends) == 1:
@@ -1826,7 +1846,7 @@ class _Resolver:
         for c, ends in found:
             nodes = frozenset(n for n, _ in ends)
             between.setdefault((c.kind == "jumper", nodes), []).append(ends)
-        wires: list[Connection] = []
+        wires: list[tuple[Connection, Connection | None]] = []
         first: dict[int, int] = {}
         by_key: dict[tuple[bool, _Ends], int] = {}
         by_nodes: dict[tuple[bool, frozenset[int]], int] = {}
@@ -1834,10 +1854,11 @@ class _Resolver:
             nodes = frozenset(n for n, _ in ends)
             if _names_less(ends, between[c.kind == "jumper", nodes]):
                 continue
-            first.setdefault(uf.find(self._wire_node(c)), len(wires))
+            wire = landed[id(c)]
+            first.setdefault(uf.find(self._wire_node(wire)), len(wires))
             by_key[c.kind == "jumper", ends] = len(wires)
             by_nodes.setdefault((c.kind == "jumper", nodes), len(wires))
-            wires.append(c)
+            wires.append((wire, None if wire is c else c))
         # A connection that names its ends less exactly than the wire does, such as a whole
         # bank against one terminal, draws the first wire between the same nodes.
         wire_of: list[tuple[Connection, int]] = []
@@ -2049,6 +2070,27 @@ class _Resolver:
 
 
 _Ends = frozenset[tuple[int, TerminalId | None]]
+
+
+def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
+    """Return *c* with each end that is a mounted plug pin moved to the socket pin under it.
+
+    *seat* maps each mounted plug pin to its socket pin. A socket pin that is
+    itself a plug pin of a device further down the stack moves on down.
+    Return *c* itself when no end moves.
+    """
+
+    def down(node: int) -> int:
+        seen = {node}
+        while node in seat and seat[node] not in seen:
+            node = seat[node]
+            seen.add(node)
+        return node
+
+    a, b = down(c.a), down(c.b)
+    if (a, b) == (c.a, c.b):
+        return c
+    return replace(c, a=a, b=b)
 
 
 def _names_less(ends: _Ends, others: list[_Ends]) -> bool:

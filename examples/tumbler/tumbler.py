@@ -55,8 +55,8 @@ with MAIN:
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", fitted=[OL1, AuxBlock("AUX1")], va=7.5)   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
-    C2   = Contactor("C2", "Blower", fitted=[OL2, AuxBlock("AUX2")], va=7.5)   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
+    C1   = Contactor("C1", "Rotate", va=7.5).mount(OL1, AuxBlock("AUX1"))   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
+    C2   = Contactor("C2", "Blower", va=7.5).mount(OL2, AuxBlock("AUX2"))   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
 
     PLC1 = (C0_10DD2E_D("PLC1", "PLC")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.

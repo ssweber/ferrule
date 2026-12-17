@@ -65,7 +65,7 @@ def test_tumbler_declarations(tumbler: ferrule.RecordedProject) -> None:
     c1 = tumbler.device("C1")
     assert c1.location_name == "MainPanel"
     assert c1.options == {"aux": None, "single_phase": False}
-    assert [d.tag for d in c1.fitted] == ["OL1", "AUX1"]
+    assert [d.tag for d in c1.mounted] == ["OL1", "AUX1"]
     assert tumbler.device("OL1").host is c1
     assert list(tumbler.device("CB1").pins) == ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
     # The CLICK wiring diagram puts X1-X4 on common C1 and X5-X8 on C2, and feeds
@@ -518,7 +518,7 @@ def test_a_rule_that_is_not_a_static_method_is_refused() -> None:
 
 def test_only_a_through_part_takes_guards() -> None:
     with pytest.raises(TypeError, match="guards"):
-        Load("A1", "A2", guards="host:coil")  # ty: ignore[unknown-argument]
+        Load("A1", "A2", guards="top:coil")  # ty: ignore[unknown-argument]
 
 
 def test_a_jumper_option_must_be_the_hosts(declaring: ferrule.RecordedProject) -> None:
@@ -526,7 +526,8 @@ def test_a_jumper_option_must_be_the_hosts(declaring: ferrule.RecordedProject) -
     class Bad(Device):
         bridged: bool = False
         coil = Load("A1", "A2")
-        link = ferrule.Jumper("A1", "host:A2", when="bridged")
+        top = ferrule.Attach(kind="k", plug=True)
+        link = ferrule.Jumper("A1", "top:A2", when="bridged")
 
     with pytest.raises(TypeError, match="names an option of Bad"):
         Bad("B1")
@@ -604,14 +605,16 @@ def test_a_jumper_end_is_one_pin(declaring: ferrule.RecordedProject) -> None:
     @dataclass(kw_only=True)
     class Good(Device):
         coil = Load("A1", ferrule.Pin("A2", label="K"))
-        link = ferrule.Jumper("K", "host:5L3")
+        top = ferrule.Attach(kind="k", plug=True)
+        link = ferrule.Jumper("K", "top:5L3")
 
     Good("G1")
 
     @dataclass(kw_only=True)
     class Bad(Device):
         coil = Load("A1", "A2")
-        link = ferrule.Jumper("coil", "host:5L3")
+        top = ferrule.Attach(kind="k", plug=True)
+        link = ferrule.Jumper("coil", "top:5L3")
 
     with pytest.raises(TypeError, match="coil names 2 pins. A jumper end is one pin."):
         Bad("B1")

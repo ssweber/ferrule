@@ -1,4 +1,4 @@
-"""A mechanical interlock: one device fitted to two contactors, and its rule.
+"""A mechanical interlock: one device mounted on two contactors, and its rule.
 
 The device types here exist only for the tests. Their labels come from no
 datasheet, so none of them belongs in the type catalog.
@@ -79,7 +79,7 @@ FIELD = Location("Field")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 """
 
-HOST = '    {tag} = SideContactor("{tag}", fitted=[{fitted}]).pin(Return, DC_0V).unused({unused})\n'
+HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).unused({unused})\n'
 
 
 def pair(
@@ -95,7 +95,7 @@ def pair(
 ) -> str:
     """Return a drawing of a reversing pair, C1 and C2, and an interlock MI1.
 
-    *fitted1* and *fitted2* are the `fitted=` lists of C1 and C2. *row1* and
+    *fitted1* and *fitted2* are what C1 and C2 mount. *row1* and
     *row2* are the headers of the rows that load their coils. *extra* holds
     declarations that come before C1.
     """
@@ -114,7 +114,7 @@ def pair(
 
 
 NO_NC = {"row1": "LS1", "row2": "LS2", "unused1": '"poles", "aux"', "unused2": '"poles", "aux"'}
-C3 = 'with MAIN:\n    C3 = SideContactor("C3", fitted=[MI1]).unused()\n'
+C3 = 'with MAIN:\n    C3 = SideContactor("C3").mount(MI1).unused()\n'
 AUX1 = '    AUX1 = SideAux("AUX1").unused()\n'
 
 CLEAN = pair()
@@ -123,7 +123,7 @@ ONE_MISSING = pair(row2="LS2", unused1='"poles", "aux"')
 ONE_HOST = pair(fitted2="")
 THREE_HOSTS = pair() + C3
 TAKEN = pair(fitted2="MI1, AUX1", extra=AUX1)
-TAKEN_FIRST = TAKEN.replace("fitted=[MI1, AUX1]", "fitted=[AUX1, MI1]")
+TAKEN_FIRST = TAKEN.replace(".mount(MI1, AUX1)", ".mount(AUX1, MI1)")
 TWO_PLACES = pair().replace(
     HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
     "with FIELD:\n" + HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
@@ -187,8 +187,8 @@ def test_the_generic_interlock_on_the_generic_contactor(tmp_path: Path) -> None:
         "with MAIN:\n"
         '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
         '    MI1 = MechInterlock("MI1")\n'
-        '    C1 = Contactor("C1", aux="NO", fitted=[MI1]).pin(Return, DC_0V).unused("poles", "aux")\n'
-        '    C2 = Contactor("C2", aux="NO", fitted=[MI1]).pin(Return, DC_0V).unused("poles", "aux")\n'
+        '    C1 = Contactor("C1", aux="NO").mount(MI1).pin(Return, DC_0V).unused("poles", "aux")\n'
+        '    C2 = Contactor("C2", aux="NO").mount(MI1).pin(Return, DC_0V).unused("poles", "aux")\n'
         'with Sheet("S"):\n'
         "    with power(DC_24V):\n"
         "        with wire(LS1): load(C1)\n"
@@ -235,7 +235,7 @@ def test_a_device_view_lists_both_hosts(tmp_path: Path) -> None:
     every = views(tmp_path, CLEAN)
     mi1, c1, c2 = every["MI1"], every["C1"], every["C2"]
     assert (mi1.hosts, mi1.host, mi1.pins) == ((c1, c2), None, ())
-    assert c1.fitted == (mi1,) and c2.fitted == (mi1,)
+    assert c1.mounted == (mi1,) and c2.mounted == (mi1,)
     assert c1.parts["aux"].nc == (("21", "22"),)
     # C1's coil has power, and none once C2's NC contact opens.
     assert c1.powered("coil")
@@ -249,19 +249,19 @@ def test_a_device_view_lists_both_hosts(tmp_path: Path) -> None:
 
 def test_an_interlock_listed_in_one_host(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, ONE_HOST, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-free-plug"]
-    finding = found(built.findings, "fitted-free-plug", path, line_of(ONE_HOST, "C1 = "))
-    assert finding.message == "MI1 has a plug that no host takes"
+    assert [f.code for f in built.findings] == ["mount-free-plug"]
+    finding = found(built.findings, "mount-free-plug", path, line_of(ONE_HOST, "C1 = "))
+    assert finding.message == "MI1 has a plug that no device takes"
     assert caret_text(finding) == "MI1"
-    assert finding.hint == "list MI1 in the fitted= of the other device that it clips to"
+    assert finding.hint == "mount MI1 on the device that its right face clips to"
 
 
 def test_an_interlock_listed_in_three_hosts(tmp_path: Path) -> None:
     path, built = build_all(tmp_path, THREE_HOSTS)
-    assert [f.code for f in built.findings] == ["fitted-twice"]
-    finding = found(built.findings, "fitted-twice", path, line_of(THREE_HOSTS, "C3 = "))
-    assert finding.message == "MI1 is fitted to C1, C2 and C3, and it has 2 plugs."
-    assert finding.hint == "list MI1 in the fitted= of 2 devices only"
+    assert [f.code for f in built.findings] == ["mount-twice"]
+    finding = found(built.findings, "mount-twice", path, line_of(THREE_HOSTS, "C3 = "))
+    assert finding.message == "MI1 is mounted on C1, C2 and C3, and it has 2 side plugs."
+    assert finding.hint == "mount MI1 on 2 devices only"
     assert [f.where.line for f in finding.frames] == [
         line_of(THREE_HOSTS, "C3 = "),
         line_of(THREE_HOSTS, "C1 = "),
@@ -280,8 +280,8 @@ def test_an_interlock_listed_twice_in_one_host(tmp_path: Path) -> None:
         HOST.format(tag="C2", fitted="MI1, MI1", unused='"poles"'),
     )
     path, built = build_all(tmp_path, text)
-    assert [f.code for f in built.findings] == ["fitted-twice"]
-    finding = found(built.findings, "fitted-twice", path, line_of(text, "C2 = "))
+    assert [f.code for f in built.findings] == ["mount-twice"]
+    finding = found(built.findings, "mount-twice", path, line_of(text, "C2 = "))
     assert finding.message == "MI1 is listed twice"
     assert finding.hint == "list MI1 once"
 
@@ -289,19 +289,19 @@ def test_an_interlock_listed_twice_in_one_host(tmp_path: Path) -> None:
 def test_two_hosts_that_take_the_same_plug(tmp_path: Path) -> None:
     # OddInterlock has one side plug and one top plug, and C1 and C2 each have a side socket.
     path, built = build_text(tmp_path, ONE_KIND_TWICE, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
-    finding = found(built.findings, "fitted-misfit", path, line_of(ONE_KIND_TWICE, "C1 = "))
-    assert finding.message == "MI1 has one side plug, and C1 and C2 each take one."
-    assert finding.hint == "list MI1 in the fitted= of one device for each of its plugs"
+    assert [f.code for f in built.findings] == ["mount-twice"]
+    finding = found(built.findings, "mount-twice", path, line_of(ONE_KIND_TWICE, "C2 = "))
+    assert finding.message == "MI1 is mounted on C1 and C2, and it has one side plug."
+    assert finding.hint == "mount MI1 on one device only"
     assert [caret_text(finding, i) for i in range(2)] == ["MI1", "MI1"]
 
 
-# A device whose listings are in error has no hosts, so its rule finds nothing to check.
+# A device whose mounting has a mistake has no hosts, so its rule finds nothing to check.
 IN_ERROR = {
-    "misfit": (pair(**NO_NC, fitted2="AUX1, MI1", extra=AUX1), "fitted-misfit"),
-    "one plug taken twice": (pair(**NO_NC, interlock="OddInterlock"), "fitted-misfit"),
-    "three hosts": (pair(**NO_NC) + C3, "fitted-twice"),
-    "one host": (pair(**NO_NC, fitted2=""), "fitted-free-plug"),
+    "misfit": (pair(**NO_NC, fitted2="AUX1, MI1", extra=AUX1), "mount-misfit"),
+    "one plug taken twice": (pair(**NO_NC, interlock="OddInterlock"), "mount-twice"),
+    "three hosts": (pair(**NO_NC) + C3, "mount-twice"),
+    "one host": (pair(**NO_NC, fitted2=""), "mount-free-plug"),
 }
 
 
@@ -313,7 +313,7 @@ def test_an_interlock_in_error_reports_only_its_listing(
     assert [f.code for f in built.findings] == [code]
     view = views(tmp_path, text)
     assert view["MI1"].hosts == ()
-    assert view["MI1"] not in view["C1"].fitted + view["C2"].fitted
+    assert view["MI1"] not in view["C1"].mounted + view["C2"].mounted
 
 
 NC1 = '    NC1 = FrontNC("NC1")\n'
@@ -323,10 +323,10 @@ def test_a_block_listed_in_two_hosts(tmp_path: Path) -> None:
     text = pair(fitted1="NC1", fitted2="NC1", extra=NC1, **NO_NC)
     text = text.replace('    MI1 = HelperInterlock("MI1")\n', "")
     path, built = build_all(tmp_path, text)
-    assert [f.code for f in built.findings] == ["fitted-twice"]
-    finding = found(built.findings, "fitted-twice", path, line_of(text, "    C2 = "))
-    assert finding.message == "C1 and C2 list NC1, and a block can have one host only."
-    assert finding.hint == "list NC1 in one fitted= only"
+    assert [f.code for f in built.findings] == ["mount-twice"]
+    finding = found(built.findings, "mount-twice", path, line_of(text, "    C2 = "))
+    assert finding.message == "NC1 is mounted on C1 and C2, and a block can have one host only."
+    assert finding.hint == "mount NC1 on one device only"
     assert [f.where.line for f in finding.frames] == [
         line_of(text, "    C2 = "),
         line_of(text, "    C1 = "),
@@ -385,7 +385,7 @@ def host(tag: str, fitted: str, unused: str = '"poles", "aux"', more: str = "") 
 ROWS = "        with wire(LS1): load(C1)\n        with wire(LS2): load(C2)\n"
 CROSS = "        with wire(LS1, ~C2.block): load(C1)\n        with wire(LS2, ~C1.block): load(C2)\n"
 TWO = {"C1": host("C1", "NC1"), "C2": host("C2", "NC1")}
-C3_LINE = '    C3 = SideContactor("C3", fitted=[MI1]).unused()\n'
+C3_LINE = '    C3 = SideContactor("C3").mount(MI1).unused()\n'
 PERMUTED = {
     "interlock in three hosts": (
         '    MI1 = HelperInterlock("MI1")\n',
@@ -400,12 +400,13 @@ PERMUTED = {
         ROWS,
     ),
     "rows that use the block on each host": ('    NC1 = FrontNC("NC1")\n', TWO, CROSS),
+    # B2 and B3 each have a plug and a seat, so seat= says that B3 goes on B2.
     "block in two stacks": (
         '    B3 = LowerNC("B3")\n'
-        '    B2 = StackNC("B2", fitted=[B3])\n' + host("C1", "") + host("C2", ""),
+        '    B2 = StackNC("B2").mount(seat=B3)\n' + host("C1", "") + host("C2", ""),
         {
-            "PB1": '    PB1 = Operator("PB1", fitted=[B2])\n',
-            "PB2": '    PB2 = Operator("PB2", fitted=[B3])\n',
+            "PB1": '    PB1 = Operator("PB1").mount(B2)\n',
+            "PB2": '    PB2 = Operator("PB2").mount(B3)\n',
         },
         "        with wire(LS1, ~PB1.block[1], ~PB1.block[2]): load(C1)\n"
         "        with wire(LS2, ~PB2.block): load(C2)\n",
@@ -451,7 +452,7 @@ def test_the_order_of_the_hosts_changes_nothing(
     findings, points = results[0]["findings"], results[0]["points"]
     assert isinstance(findings, list) and isinstance(points, list)
     # The listing finding is the only one.
-    assert [code for code, *_ in findings] == ["fitted-twice"]
+    assert [code for code, *_ in findings] == ["mount-twice"]
     # Rows and .pin() reach no pin of a block that the build dropped.
     assert not [pin for pins in points for pin in pins if pin.split(":")[0] in ("NC1", "B3")]
     assert all(result == results[0] for result in results[1:])
@@ -462,8 +463,8 @@ def test_the_order_of_the_hosts_changes_nothing(
 
 def test_a_side_block_after_the_interlock_finds_the_socket_taken(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TAKEN, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
-    finding = found(built.findings, "fitted-misfit", path, line_of(TAKEN, "C2 = "))
+    assert [f.code for f in built.findings] == ["mount-misfit"]
+    finding = found(built.findings, "mount-misfit", path, line_of(TAKEN, "C2 = "))
     assert finding.message == "MI1 already takes the side socket on C2"
     assert caret_text(finding) == "AUX1"
 
@@ -471,8 +472,8 @@ def test_a_side_block_after_the_interlock_finds_the_socket_taken(tmp_path: Path)
 def test_an_interlock_after_a_side_block_finds_the_socket_taken(tmp_path: Path) -> None:
     # MI1 does not fit C2, so the misfit is its only finding: no plug is reported free.
     path, built = build_text(tmp_path, TAKEN_FIRST, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
-    finding = found(built.findings, "fitted-misfit", path, line_of(TAKEN_FIRST, "C2 = "))
+    assert [f.code for f in built.findings] == ["mount-misfit"]
+    finding = found(built.findings, "mount-misfit", path, line_of(TAKEN_FIRST, "C2 = "))
     assert finding.message == "AUX1 already takes the side socket on C2"
     assert caret_text(finding) == "MI1"
 
@@ -482,13 +483,19 @@ def test_an_interlock_after_a_side_block_finds_the_socket_taken(tmp_path: Path) 
 
 def test_an_interlock_between_hosts_in_two_locations(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TWO_PLACES, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-location"]
-    finding = found(built.findings, "fitted-location", path, line_of(TWO_PLACES, "C1 = "))
+    assert [f.code for f in built.findings] == ["mount-location"]
+    finding = found(built.findings, "mount-location", path, line_of(TWO_PLACES, "C1 = "))
     assert finding.message == (
-        "MI1 is fitted to C1 in Main and C2 in Field, and it can be in one place only."
+        "MI1 is mounted on C1 in Main and C2 in Field, and it can be in one place only."
     )
     assert finding.hint == "declare C1 and C2 in the same Location block"
-    assert [caret_text(finding, i) for i in range(2)] == ['"C1"', '"C2"']
+    # A frame at each .mount() call, in the order of MI1's plugs.
+    assert [f.where.line for f in finding.frames] == [
+        line_of(TWO_PLACES, "C1 = "),
+        line_of(TWO_PLACES, "C2 = "),
+    ]
+    assert [caret_text(finding, i) for i in range(2)] == ["MI1", "MI1"]
+    assert [f.label for f in finding.frames] == ["C1 is in Main", "C2 is in Field"]
 
 
 def test_an_interlock_declared_away_from_both_hosts(tmp_path: Path) -> None:
@@ -496,7 +503,8 @@ def test_an_interlock_declared_away_from_both_hosts(tmp_path: Path) -> None:
         "with MAIN:\n", 'with FIELD:\n    MI1 = HelperInterlock("MI1")\nwith MAIN:\n', 1
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-location"]
-    finding = found(built.findings, "fitted-location", path, line_of(text, "MI1 = "))
-    assert finding.message == "fitted to C1 and C2, which are in Main"
+    assert [f.code for f in built.findings] == ["mount-location"]
+    # The caret is on the .mount() call of MI1's first plug.
+    finding = found(built.findings, "mount-location", path, line_of(text, "C1 = "))
+    assert finding.message == "mounted on C1 and C2, which are in Main"
     assert finding.hint == "declare MI1 in the same Location block as C1 and C2"

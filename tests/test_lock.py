@@ -59,8 +59,8 @@ OPERATORS = (
     + "with MAIN:\n"
     + RELAY.format(n=1)
     + RELAY.format(n=2)
-    + '    PB1 = Operator("PB1", fitted=[NOBlock("B1")])\n'
-    '    PB2 = Operator("PB2", fitted=[NOBlock("B2")])\n'
+    + '    PB1 = Operator("PB1").mount(NOBlock("B1"))\n'
+    '    PB2 = Operator("PB2").mount(NOBlock("B2"))\n'
 )
 # The terminal keys "TB PB1:14 R1:A1" and "TB PB2:14 R2:A1" end at a block's pin.
 THROUGH_A_STRIP = (

@@ -100,20 +100,20 @@ class BridgeBlock(Device):
     parts_on_host = True
     block = Contact(no=("23", "24"))
     plug = Attach(kind="pb-block", plug=True)
-    link = Jumper("23", "host:13")
+    link = Jumper("23", "plug:13")
 
 
 @dataclass(kw_only=True)
 class GuardBlock(Device):
     parts_on_host = True
-    aux = Contact(nc=("81", "82"), guards="host:coil")
+    aux = Contact(nc=("81", "82"), guards="plug:coil")
     plug = Attach(kind="aux-block", plug=True)
 
 
 @dataclass(kw_only=True)
 class GuardAuxBlock(Device):
     parts_on_host = True
-    aux = Contact(nc=("81", "82"), guards="host:aux")
+    aux = Contact(nc=("81", "82"), guards="plug:aux")
     plug = Attach(kind="aux-block", plug=True)
 
 
@@ -154,7 +154,7 @@ DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 
 RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).unused("13", "14")\n'
 
-MOTOR = '    M1 = AuxContactor("M1", fitted=[{fitted}]).pin(Return, DC_0V).unused("{unused}")\n'
+MOTOR = '    M1 = AuxContactor("M1").mount({fitted}).pin(Return, DC_0V).unused("{unused}")\n'
 
 
 def line_of(text: str, needle: str) -> int:
@@ -175,7 +175,7 @@ STACK = TYPES + (
     "with MAIN:\n"
     + "".join(RELAY.format(n=n) for n in (1, 2, 3))
     + '    B1, B2, B3 = NOBlock("B1"), NCBlock("B2"), EndBlock("B3")\n'
-    '    PB1 = Operator("PB1", fitted=[B1, B2, B3])\n'
+    '    PB1 = Operator("PB1").mount(B1, B2, B3)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(PB1.block[1]): load(R1)\n"
@@ -206,16 +206,16 @@ def bare(devices: str, row: str) -> str:
     return BARE.replace("{devices}", devices).replace("{row}", row)
 
 
-ONE_BLOCK = bare('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1")
+ONE_BLOCK = bare('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1")
 
 
 @pytest.mark.parametrize(
     ("devices", "row", "start"),
     [
-        ('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1", "PB1:13"),
-        ('PB1 = Operator("PB1", fitted=[NOBlock("B1")])', "PB1.block", "PB1:13"),
-        ('PB1 = Operator("PB1", fitted=[NCBlock("B1")])', "~PB1", "PB1:21"),
-        ('H1 = Selector("H1", fitted=[NOBlock("B1")]).unused("13", "14")', "H1", "H1:1"),
+        ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1", "PB1:13"),
+        ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1.block", "PB1:13"),
+        ('PB1 = Operator("PB1").mount(NCBlock("B1"))', "~PB1", "PB1:21"),
+        ('H1 = Selector("H1").mount(NOBlock("B1")).unused("13", "14")', "H1", "H1:1"),
     ],
     ids=["one block, bare", "one block, named", "one NC block, bare", "own part beside a block"],
 )
@@ -233,11 +233,11 @@ def test_a_bare_name_means_the_one_part_it_can(
     ("devices", "hint"),
     [
         (
-            'PB1 = Operator("PB1", fitted=[NOBlock("B1"), NCBlock("B2")])',
+            'PB1 = Operator("PB1").mount(NOBlock("B1"), NCBlock("B2"))',
             "name the part, such as PB1.block[1]; its parts are block[1], block[2]",
         ),
         (
-            'PB1 = Operator("PB1", fitted=[MarkedNOBlock("B1"), NCBlock("B2")])',
+            'PB1 = Operator("PB1").mount(MarkedNOBlock("B1"), NCBlock("B2"))',
             "name the part, such as PB1.block[1]; its parts are block[1], block[2]",
         ),
     ],
@@ -261,7 +261,8 @@ def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path
     ends = printed([(w.start, w.end) for w in built.wires])
     assert {("DC_24V", "PB1:13"), ("DC_24V", "PB1:21"), ("DC_24V", "PB1:33")} <= set(ends)
     assert ("PB1:14", "R1:A1") in ends
-    # Each block keeps its part, and PB1 gains a name for it.
+    # Each block keeps its part, and PB1 gains a name for it. Each block's host is the block
+    # below it.
     assert names_on(tmp_path, STACK, "PB1") == {
         "block[1]": ("B1", "block"),
         "block[2]": ("B2", "block"),
@@ -274,15 +275,15 @@ def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path
     ]
     assert blocks == [
         ("B1", "NOBlock", "PB1", "Main", [("block", ("13", "14"))]),
-        ("B2", "NCBlock", "PB1", "Main", [("block", ("21", "22"))]),
-        ("B3", "EndBlock", "PB1", "Main", [("block", ("33", "34"))]),
+        ("B2", "NCBlock", "B1", "Main", [("block", ("21", "22"))]),
+        ("B3", "EndBlock", "B2", "Main", [("block", ("33", "34"))]),
     ]
 
 
 NO_ROOM = TYPES + (
     "with MAIN:\n"
     '    B1, B2, B3, B4 = NOBlock("B1"), NCBlock("B2"), EndBlock("B3"), OtherNOBlock("B4")\n'
-    '    PB1 = Operator("PB1", fitted=[{fitted}]).unused()\n'
+    '    PB1 = Operator("PB1").mount({fitted}).unused()\n'
 )
 
 
@@ -297,39 +298,37 @@ NO_ROOM = TYPES + (
 def test_a_block_with_no_free_socket(tmp_path: Path, fitted: str, message: str) -> None:
     text = NO_ROOM.replace("{fitted}", fitted)
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, line_of(text, "PB1 = "))
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))
     assert finding.message == message
     assert caret_text(finding) == fitted.split(", ")[-1]
     assert finding.hint == (
-        f"remove {fitted.split(', ')[-1]} from fitted=, or fit it to a device with a free "
+        f"remove {fitted.split(', ')[-1]} from PB1.mount(), or mount it on a device with a free "
         "pb-block socket"
     )
 
 
 def test_a_block_that_fits_no_socket_of_its_host(tmp_path: Path) -> None:
     text = TYPES + (
-        "with MAIN:\n"
-        '    AUX1 = AuxBlock("AUX1")\n'
-        '    PB1 = Operator("PB1", fitted=[AUX1]).unused()\n'
+        'with MAIN:\n    AUX1 = AuxBlock("AUX1")\n    PB1 = Operator("PB1").mount(AUX1).unused()\n'
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, line_of(text, "PB1 = "))
-    assert finding.message == "fits no attachment point of PB1"
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))
+    assert finding.message == "fits no face of PB1"
     assert caret_text(finding) == "AUX1"
     assert finding.hint == (
-        "remove AUX1 from fitted=, or fit it to a device with a socket of kind aux-block"
+        "remove AUX1 from PB1.mount(), or mount it on a device with a face of kind aux-block"
     )
 
 
 def test_a_fitted_device_with_no_plug(tmp_path: Path) -> None:
     text = TYPES + (
-        'with MAIN:\n    PB2 = Operator("PB2")\n    PB1 = Operator("PB1", fitted=[PB2]).unused()\n'
+        'with MAIN:\n    PB2 = Operator("PB2")\n    PB1 = Operator("PB1").mount(PB2).unused()\n'
     )
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, line_of(text, "PB1 = "))
-    assert finding.message == "fits no attachment point of PB1"
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))
+    assert finding.message == "fits no face of PB1"
     assert finding.hint == (
-        "remove PB2 from fitted=, or declare the attachment point of Operator that goes onto "
+        "remove PB2 from PB1.mount(), or declare the face of Operator that goes onto "
         "PB1 with plug=True"
     )
 
@@ -449,13 +448,13 @@ def test_a_third_block_on_a_contactor_with_two_sockets(tmp_path: Path) -> None:
     text = AUX.replace(
         '    AUX1, AUX2 = AuxBlock("AUX1"), AuxBlock2("AUX2")\n',
         '    AUX1, AUX2 = AuxBlock("AUX1"), AuxBlock2("AUX2")\n    AUX3 = AuxBlock3("AUX3")\n',
-    ).replace("fitted=[AUX1, AUX2]", "fitted=[AUX1, AUX2, AUX3]")
+    ).replace(".mount(AUX1, AUX2)", ".mount(AUX1, AUX2, AUX3)")
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, line_of(text, "M1 = "))
+    finding = found(built.findings, "mount-misfit", path, line_of(text, "M1 = "))
     assert finding.message == "AUX1 and AUX2 already take the aux-block sockets on M1"
     assert caret_text(finding) == "AUX3"
     # AUX3 adds nothing to M1, and its own contact makes no finding.
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
+    assert [f.code for f in built.findings] == ["mount-misfit"]
     assert [name for name in names_on(tmp_path, text, "M1") if name.startswith("aux")] == [
         "aux[1]",
         "aux[2]",
@@ -467,7 +466,7 @@ def test_a_third_block_on_a_contactor_with_two_sockets(tmp_path: Path) -> None:
 def test_a_block_with_no_free_socket_adds_nothing_to_its_host(tmp_path: Path) -> None:
     text = NO_ROOM.replace("{fitted}", "B1, B2, B3, B4")
     _, built = build_text(tmp_path, text, "panel.py")
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
+    assert [f.code for f in built.findings] == ["mount-misfit"]
     assert list(names_on(tmp_path, text, "PB1")) == ["block[1]", "block[2]", "block[3]"]
 
 
@@ -492,19 +491,19 @@ def test_a_bare_family_name_lists_its_parts(tmp_path: Path) -> None:
             "AUX1, AUX2",
             "AUX2",
             "AUX1 and AUX2 both print 53 and 54",
-            "choose a part for AUX2 whose labels differ from AUX1's, or fit it to another host",
+            "choose a part for AUX2 whose labels differ from AUX1's, or mount it on another host",
         ),
         (
             "AUX3",
             "AUX3",
             "M1 and AUX3 both print 13 and 14",
-            "choose a part for AUX3 whose labels differ from M1's, or fit it to another host",
+            "choose a part for AUX3 whose labels differ from M1's, or mount it on another host",
         ),
         (
             "AUX4",
             "AUX4",
             "M1 and AUX4 both print 13 and 14",
-            "choose a part for AUX4 whose labels differ from M1's, or fit it to another host",
+            "choose a part for AUX4 whose labels differ from M1's, or mount it on another host",
         ),
     ],
     ids=["two blocks", "a block and its host", "pins named apart and printed alike"],
@@ -531,8 +530,8 @@ def test_two_fitted_parts_that_print_the_same_label(
 
 CHAIN = TYPES + (
     "with MAIN:\n" + "".join(RELAY.format(n=n) for n in (1, 2)) + '    B3 = EndBlock("B3")\n'
-    '    B2 = NCBlock("B2", fitted=[B3])\n'
-    '    PB1 = Operator("PB1", fitted=[B2])\n'
+    '    B2 = NCBlock("B2").mount(B3)\n'
+    '    PB1 = Operator("PB1").mount(B2)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(~PB1.block[1]): load(R1)\n"
@@ -573,8 +572,8 @@ UNROWED = CHAIN.replace(
 @pytest.mark.parametrize(
     "declared",
     [
-        ('    B2 = NCBlock("B2", fitted=[B3])\n', '.pin("21", DC_24V).unused("22")'),
-        ('    PB1 = Operator("PB1", fitted=[B2])\n', '.pin("21", DC_24V).unused("22")'),
+        ('    B2 = NCBlock("B2").mount(B3)\n', '.pin("21", DC_24V).unused("22")'),
+        ('    PB1 = Operator("PB1").mount(B2)\n', '.pin("21", DC_24V).unused("22")'),
     ],
     ids=["on the middle block", "on the host"],
 )
@@ -604,8 +603,8 @@ def test_a_row_names_a_block_inside_a_block_on_the_bottom_of_the_stack(tmp_path:
 CHAIN_EARLY = (
     CHAIN.replace("~PB1.block[1]", "~B2.block[1]")
     .replace("wire(PB1.block[2])", "wire(B2.block[2])")
-    .replace('    PB1 = Operator("PB1", fitted=[B2])\n', "")
-    + 'with MAIN:\n    PB1 = Operator("PB1", fitted=[B2])\n'
+    .replace('    PB1 = Operator("PB1").mount(B2)\n', "")
+    + 'with MAIN:\n    PB1 = Operator("PB1").mount(B2)\n'
 )
 
 
@@ -631,7 +630,7 @@ def host_after_rows(text: str, hosts: tuple[str, ...]) -> str:
     return text + "with MAIN:\n" + "".join(hosts)
 
 
-PB1 = '    PB1 = Operator("PB1", fitted=[B2])\n'
+PB1 = '    PB1 = Operator("PB1").mount(B2)\n'
 THROUGH_B2 = CHAIN.replace("~PB1.block[1]", "~B2.block[1]").replace(
     "wire(PB1.block[2])", "wire(B2.block[2])"
 )
@@ -639,8 +638,8 @@ AUX_HOST = MOTOR.format(
     fitted="AUX1, AUX2", unused='aux[1]", "aux[3]", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3'
 )
 TWO_HOSTS = (
-    '    PB1 = Operator("PB1", fitted=[B1]).unused()\n',
-    '    PB2 = Operator("PB2", fitted=[B1]).unused()\n',
+    '    PB1 = Operator("PB1").mount(B1).unused()\n',
+    '    PB2 = Operator("PB2").mount(B1).unused()\n',
 )
 M1_A1 = (
     'connect it in a row, or declare M1.pin("A1", point), or M1.unused("A1") if it stays unwired'
@@ -772,9 +771,9 @@ NAMED_THROUGH = {
         TWO_HOSTS,
         [
             (
-                "fitted-twice",
-                "PB1 and PB2 list B1, and a block can have one host only.",
-                "list B1 in one fitted= only",
+                "mount-twice",
+                "B1 is mounted on PB1 and PB2, and a block can have one host only.",
+                "mount B1 on one device only",
             )
         ],
     ),
@@ -796,8 +795,8 @@ def test_a_row_through_a_fitted_block_has_the_same_findings_wherever_its_host_is
 
 BRIDGED = TYPES + (
     "with MAIN:\n" + RELAY.format(n=1) + '    B2 = BridgeBlock("B2").unused("24")\n'
-    '    B1 = NOBlock("B1", fitted=[B2])\n'
-    '    PB1 = Operator("PB1", fitted=[B1])\n'
+    '    B1 = NOBlock("B1").mount(B2)\n'
+    '    PB1 = Operator("PB1").mount(B1)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(PB1.block[1]): load(R1)\n"
@@ -805,7 +804,7 @@ BRIDGED = TYPES + (
 
 
 def test_a_jumper_on_a_block_reaches_the_device_it_is_fitted_to(tmp_path: Path) -> None:
-    # host: in BridgeBlock's jumper means B1, the device that B2 is fitted to.
+    # plug: in BridgeBlock's jumper means B1, the device that B2 is mounted on.
     _, built = build_text(tmp_path, BRIDGED, "panel.py")
     assert built.findings == []
     assert {"PB1:13", "PB1:23"} <= points_of(built)["PB1:23"][1]
@@ -860,7 +859,7 @@ def test_a_guard_names_the_hosts_part_as_rows_do(tmp_path: Path) -> None:
 # K1's coil is in a row. Its only contact is on AUX1. Each case adds rows.
 COIL_ONLY = TYPES + (
     "with MAIN:\n" + RELAY.format(n=1) + '    AUX1 = AuxBlock("AUX1")\n'
-    '    K1 = CoilOnly("K1", fitted=[AUX1]).pin(Return, DC_0V)\n'
+    '    K1 = CoilOnly("K1").mount(AUX1).pin(Return, DC_0V)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        load(K1)\n"
@@ -871,7 +870,7 @@ BLOCK_UNREAD = COIL_ONLY + "        load(R1)\n"
 ALL_UNREAD = TYPES + (
     "with MAIN:\n"
     '    AUX1 = AuxBlock("AUX1")\n'
-    '    M1 = AuxContactor("M1", fitted=[AUX1]).pin(Return, DC_0V)\n'
+    '    M1 = AuxContactor("M1").mount(AUX1).pin(Return, DC_0V)\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V): load(M1)\n"
 )
@@ -930,7 +929,7 @@ def test_a_blocks_check_reads_the_block(tmp_path: Path) -> None:
 SUPPRESSED = TYPES + (
     "with MAIN:\n"
     '    SUP1 = Suppressor("SUP1")\n'
-    '    C1 = Contactor("C1", fitted=[SUP1]).pin(Return, DC_0V).unused("poles")\n'
+    '    C1 = Contactor("C1").mount(SUP1).pin(Return, DC_0V).unused("poles")\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V): load(C1)\n"
 )
@@ -961,7 +960,7 @@ NO_COIL_WIRE = (
     )
     + "with MAIN:\n"
     '    SUP1 = Suppressor("SUP1")\n'
-    '    K1 = SocketRelay("K1", fitted=[SUP1])\n' + RELAY.format(n=1) + 'with Sheet("S"):\n'
+    '    K1 = SocketRelay("K1").mount(SUP1)\n' + RELAY.format(n=1) + 'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(K1.contact): load(R1)\n"
 )
@@ -979,7 +978,7 @@ def test_a_fitted_suppressor_does_not_hide_a_coil_with_no_wire(tmp_path: Path) -
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("fitted=[SUP1])", 'fitted=[SUP1]).unused("A1", "A2")'),
+        (".mount(SUP1)", '.mount(SUP1).unused("A1", "A2")'),
         ('Suppressor("SUP1")', 'Suppressor("SUP1").unused("1", "2")'),
     ],
     ids=["host", "suppressor"],
@@ -1036,37 +1035,37 @@ FIT_TYPES = TYPES.replace(
 
 # An overload on a contactor, and a motor. The overload's trip contact guards the coil.
 OVERLOADED = (
-    '    OL1 = Overload("OL1")\n    C1 = Contactor("C1", fitted=[OL1])\n    MTR1 = Pump("MTR1")\n'
+    '    OL1 = Overload("OL1")\n    C1 = Contactor("C1").mount(OL1)\n    MTR1 = Pump("MTR1")\n'
 )
 TRIP = "    with power(DC_24V, ret=DC_0V):\n        with wire(~OL1.trip): load(C1)\n"
 
 # Drawings with no mistake: a fitted part carries the current, or a pin is spare.
 GOOD_FITS = {
     "cordset": (
-        '    CS1 = Cordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        '    CS1 = Cordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1").mount(CS1)\n',
         "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
     ),
     "cordset with a joined pin": (
-        '    CS1 = JoinedCordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        '    CS1 = JoinedCordset("CS1").pin("BU", DC_0V)\n    Y1 = Valve("Y1").mount(CS1)\n',
         "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
     ),
     "coil driver": (
         '    D1 = Driver("D1")\n'
-        '    C1 = Contactor("C1", fitted=[D1]).unused("poles")\n' + RELAY.format(n=1),
+        '    C1 = Contactor("C1").mount(D1).unused("poles")\n' + RELAY.format(n=1),
         "    with power(DC_24V): load(R1)\n",
     ),
     "socket, NO side": (
-        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1", fitted=[X1])\n' + RELAY.format(n=1),
+        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1").mount(X1)\n' + RELAY.format(n=1),
         "    with power(DC_24V, ret=DC_0V): load(K1)\n"
         "    with power(DC_24V):\n        with wire(K1.contact): load(R1)\n",
     ),
     "socket, NC side": (
-        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1", fitted=[X1])\n' + RELAY.format(n=1),
+        '    X1 = Socket("X1")\n    K1 = SocketRelay("K1").mount(X1)\n' + RELAY.format(n=1),
         "    with power(DC_24V, ret=DC_0V): load(K1)\n"
         "    with power(DC_24V):\n        with wire(~K1.contact): load(R1)\n",
     ),
     "LED module on a coil whose return is wired": (
-        '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1", fitted=[LED1]).unused("poles")\n',
+        '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).unused("poles")\n',
         "    with power(DC_24V, ret=DC_0V): load(C1)\n",
     ),
     "overload, motor wired": (
@@ -1102,7 +1101,7 @@ def fit_text(devices: str, rows: str) -> str:
 
 # An LED module across C1's coil. A row reaches A1, and nothing else reaches A2.
 LED_ON_COIL = (
-    '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1", fitted=[LED1]).unused("poles")\n',
+    '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).unused("poles")\n',
     "    with power(DC_24V): load(C1)\n",
 )
 
@@ -1115,7 +1114,7 @@ def test_an_accessory_across_a_coil_does_not_connect_its_return(tmp_path: Path) 
         ("unconnected-pin", line_of(text, "C1 = "), "C1:A2 (Return) is unconnected")
     ]
     devices, rows = LED_ON_COIL
-    bare = devices.replace('    LED1 = LedModule("LED1")\n', "").replace("fitted=[LED1]", "")
+    bare = devices.replace('    LED1 = LedModule("LED1")\n', "").replace(".mount(LED1)", "")
     _, without = build_text(tmp_path, fit_text(bare, rows), "panel.py")
     assert [(f.code, f.message) for f in without.findings] == [
         (f.code, f.message) for f in built.findings
@@ -1152,7 +1151,7 @@ def test_an_overload_with_nothing_wired_past_it(
 # A cordset on Y1 whose BU lead has no wire. A row reaches Y1's coil through the core.
 OPEN_LEAD = {
     kind: (
-        f'    CS1 = {kind}("CS1")\n    Y1 = Valve("Y1", fitted=[CS1])\n',
+        f'    CS1 = {kind}("CS1")\n    Y1 = Valve("Y1").mount(CS1)\n',
         "    with power(DC_24V):\n        with wire(CS1.core): load(Y1)\n",
     )
     for kind in ("Cordset", "JoinedCordset")
@@ -1242,7 +1241,7 @@ MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
     OL1 = Overload("OL1").unused("95", "96", "97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1", fitted=[OL1]).unused("A1", "A2")
+    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1) as (A, B, C): ...
@@ -1286,15 +1285,15 @@ def test_a_pin_on_an_overloads_line_side_in_a_row(tmp_path: Path) -> None:
 
 
 TWO_WAYS = TYPES + (
-    'with MAIN:\n    SUP1 = Suppressor("SUP1")\n    K1 = Latching("K1", fitted=[SUP1]).unused()\n'
+    'with MAIN:\n    SUP1 = Suppressor("SUP1")\n    K1 = Latching("K1").mount(SUP1).unused()\n'
 )
 
 
 def test_a_plug_that_fits_two_sockets_with_pins(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TWO_WAYS, "panel.py")
-    finding = found(built.findings, "fitted-misfit", path, line_of(TWO_WAYS, "K1 = "))
+    finding = found(built.findings, "mount-misfit", path, line_of(TWO_WAYS, "K1 = "))
     assert finding.message == "fits K1 in 2 ways"
     assert caret_text(finding) == "SUP1"
-    assert finding.hint == "fit SUP1 to a host with one free coil socket"
+    assert finding.hint == "name the face: K1.mount(set_face=SUP1) or K1.mount(reset_face=SUP1)"
     # SUP1 joins none of its pins, and they make no finding of their own.
-    assert [f.code for f in built.findings] == ["fitted-misfit"]
+    assert [f.code for f in built.findings] == ["mount-misfit"]

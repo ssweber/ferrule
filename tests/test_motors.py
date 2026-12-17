@@ -57,7 +57,7 @@ def starter(motor: str, overload: str = "", contactor: str = "", kind: str = "Co
     """Return OL1 fitted to C1, and MTR1, with the keywords that each one writes."""
     return (
         f'OL1 = Overload("OL1"{", " + overload if overload else ""})\n'
-        f'C1 = {kind}("C1", fitted=[OL1]{", " + contactor if contactor else ""})\n'
+        f'C1 = {kind}("C1"{", " + contactor if contactor else ""}).mount(OL1)\n'
         f'MTR1 = Motor("MTR1"{", " + motor if motor else ""}).pin(Earth, PE)\n'
         'C1.unused("A1", "A2")\n'
         'OL1.unused("95", "96", "97", "98")'

@@ -209,7 +209,7 @@ def built_project(model: Model) -> BuiltProject:
             BuiltPart(name, part.role, part.pin_names, _listed(part.symbol), part.address)
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
-        # A device whose listings are in error has no hosts.
+        # A device whose mounting has a mistake has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
         devices.append(
             BuiltDevice(
@@ -402,7 +402,7 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
-    """Return the parts that the blocks fitted to *rec* add, under the names that rows use on *rec*.
+    """Return the parts that the blocks mounted on *rec* add, under the names that rows use on *rec*.
 
     Each pin has the name that it is shown with under the tag of *rec*. A
     block whose labels clash is shown under its own tag, so its pins are

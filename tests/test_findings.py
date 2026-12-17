@@ -109,7 +109,7 @@ TUMBLER_EDITS = [
     ),
     ("cable-ends", 105, 105, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
     ("show-item", 123, 123, "show=[TB1, TB2, TB3]", "show=[TB1, OL1]", "drawn as blocks"),
-    ("fitted-item", 58, 58, "fitted=[OL1,", 'fitted=["OL1",', "fitted=[OL1]"),
+    ("mount-item", 58, 58, ".mount(OL1,", '.mount("OL1",', "mount declared devices only"),
     ("bus-host", 66, 66, ", cpu=PLC1", "", "write cpu="),
     ("bus-host", 66, 66, "cpu=PLC1", 'cpu="PLC1"', "name the device that AI2 plugs into in cpu="),
     ("bus-host", 66, 66, "cpu=PLC1", "cpu=C2", "name the device that AI2 plugs into in cpu="),
@@ -158,13 +158,13 @@ def test_tumbler_edit(code: str, at: int, line: int, old: str, new: str, hint: s
     assert f"\n --> tumbler.py:{at}:" in str(finding)
 
 
-def test_tumbler_overload_listed_in_two_contactors() -> None:
+def test_tumbler_overload_mounted_on_two_contactors() -> None:
     # The build counts the hosts of OL1, so the finding comes from the build.
-    project = ferrule.record(TUMBLER, source=edit(59, "fitted=[OL2,", "fitted=[OL1,"))
-    finding = found(ferrule.build(project).findings, "fitted-twice", TUMBLER, 59)
+    project = ferrule.record(TUMBLER, source=edit(59, ".mount(OL2,", ".mount(OL1,"))
+    finding = found(ferrule.build(project).findings, "mount-twice", TUMBLER, 59)
     assert finding.level == "error"
-    assert finding.message == "OL1 is fitted to C1 and C2, and it has one plug."
-    assert finding.hint == "list OL1 in one fitted= only"
+    assert finding.message == "OL1 is mounted on C1 and C2, and it has one plug."
+    assert finding.hint == "mount OL1 once, on one device"
     assert [frame.where.line for frame in finding.frames] == [59, 58]
 
 

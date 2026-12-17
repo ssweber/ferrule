@@ -719,7 +719,7 @@ SUPPLY_TYPE = (
         # A bare name means the default part, the Source out.
         ('PS = Supply("PS")', 'PS("R1:A2")'),
         # The block's parts and pins are named on the host that it fits, so its + is PS:+.
-        ('BLK = SupplyBlock("BLK")\nPS = Base("PS", fitted=[BLK])', 'PS.out("R1:A2")'),
+        ('BLK = SupplyBlock("BLK")\nPS = Base("PS").mount(BLK)', 'PS.out("R1:A2")'),
     ],
     ids=["default part", "block part"],
 )

@@ -13,12 +13,12 @@ from ferrule.view import DeviceView
 def check_interlock(view: DeviceView) -> list[Finding]:
     """Return a warning for each coil of a host of *view* that no NC contact of another host breaks.
 
-    *view* is a device fitted to two hosts or more, such as a mechanical
+    *view* is a device mounted on two hosts or more, such as a mechanical
     interlock that clips between two contactors. It stops the hosts from
     closing together. The drawing must stop that electrically as well, so
     the coil circuit of each host needs an NC contact of every other host in
     series. The coil is the host's default Load part, the part that
-    `load(C1)` means. An NC contact on a block fitted to a host counts as
+    `load(C1)` means. An NC contact on a block mounted on a host counts as
     the host's own. The rule skips a coil that has no power at all, and a
     device with fewer than two hosts.
     """
@@ -65,9 +65,9 @@ def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
 
 
 def _stack(device: DeviceView) -> list[DeviceView]:
-    """Return *device* and the blocks fitted to it, and to those blocks, in `fitted=` order."""
+    """Return *device* and the blocks mounted on it, and on those blocks, in the order of faces."""
     out = [device]
-    for fitted in device.fitted:
-        if fitted.parts_on_host:
-            out += _stack(fitted)
+    for mounted in device.mounted:
+        if mounted.parts_on_host:
+            out += _stack(mounted)
     return out

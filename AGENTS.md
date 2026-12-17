@@ -11,7 +11,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 ## Principles
 
 - **Reads like the drawing.** A sheet file passes the glance test. Detail lives one level down (declarations, lock), never missing.
-- **Thirteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .unused()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
+- **Fourteen words.** `Sheet power wire as load sense feed`, pin verbs `.pin() .unused()`, the device verb `.mount()`, and from pyrung `~ Or And comment`. Adding a word needs the rule in design.md §3 and an entry in decisions.md.
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
@@ -28,6 +28,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
   - Where a thing is drawn: the number of a sheet without `number=` (#131), the sheet of a block that no `show=` lists (#130, #134), the page that a row lands on (#156), the page of the figure of a block's group that no `show=` lists, the place of each figure on its page, the row that a terminal's zone cites (#158), which row draws a wire into a shared pin of a block device, which wire owns a line that several runs share (the shortest, #189), and the rows that join a span (#190). So the `sheet-number` finding, and the findings that `package()` reports on a page, can change with the order too.
   - Where a finding points: its line (#75), and the order of the names that its message lists.
   - The comment that a channel's Name falls back to in the I/O list: the first `comment()` among the rows that name the channel (#211).
+  - Whether a `.mount()` call is `mount-late`: add to a device before a row, `.pin()` or `.unused()` uses it (#219).
 - **Pages come from the grid.** Every ladder sheet that ferrule writes is drawn from a grid of cells, in `src/ferrule/grid/` (decisions-history #189). `docs/grid.md` says how. The cells say what joins, and `grid.nets.check` compares them with the build's wires.
 - **Drawing rules.** A page goes through these steps in order: compose, cut, layers, place, draw (`docs/grid.md`, "The steps"). Compose reads the build and knows nothing of pages. The cut decides where pages end. Layers, place and draw turn cells into text and geometry and add no meaning.
   - A step never decides what only a later step knows. Compose never guesses where a page ends.

@@ -146,10 +146,9 @@ class DeviceView:
     `uses` lists the rows that use its parts, in the order of the files.
     `jumpers` lists the jumpers that the build adds with an end on it.
     `parts_on_host` is True for a block, a device whose type sets
-    `parts_on_host`. `hosts` are the devices that hold this one, and
-    `fitted` the devices that this one holds. A host holds a fitted device
-    when the device fits every host that lists it, and the build reports
-    no mistake in those listings.
+    `parts_on_host`. `hosts` are the devices whose sockets take this one's
+    plugs, and `mounted` the devices whose plugs this one's sockets take
+    (`.mount()`). A device whose mounting has a mistake is in neither.
 
     `part`, `maker` and `catalog` are the part number, the maker and the
     part's short description that the device's class states, or None where
@@ -178,7 +177,7 @@ class DeviceView:
     ratings: tuple[Value, ...] = ()
     _index: int = field(default=0, repr=False)
     _hosts: tuple[int, ...] = field(default=(), repr=False)
-    _fitted: tuple[int, ...] = field(default=(), repr=False)
+    _mounted: tuple[int, ...] = field(default=(), repr=False)
     _on: Mapping[str, int | None] = field(default_factory=dict, repr=False)
     _all: tuple[DeviceView, ...] = field(default=(), repr=False)
     _circuit: Circuit = field(default=Circuit((), frozenset()), repr=False)
@@ -190,7 +189,7 @@ class DeviceView:
 
     @property
     def hosts(self) -> tuple[DeviceView, ...]:
-        """The devices that hold this one, in the order of their declarations."""
+        """The devices that hold this one, in the order of its faces."""
         return tuple(self._all[i] for i in self._hosts)
 
     @property
@@ -199,9 +198,9 @@ class DeviceView:
         return self._all[self._hosts[0]] if len(self._hosts) == 1 else None
 
     @property
-    def fitted(self) -> tuple[DeviceView, ...]:
-        """The devices that this one holds, in the order `fitted=` lists them."""
-        return tuple(self._all[i] for i in self._fitted)
+    def mounted(self) -> tuple[DeviceView, ...]:
+        """The devices that this one holds, in the order of its faces."""
+        return tuple(self._all[i] for i in self._mounted)
 
     def powered(self, part: str, opened: Iterable[tuple[DeviceView, str]] = ()) -> bool:
         """Say whether a source reaches every pin of *part* while the NC sides in *opened* are open.
@@ -285,7 +284,7 @@ def device_views(model: Model) -> list[DeviceView]:
                 _hosts=tuple(indexes[id(host)] for host in rec.hosts)
                 if id(rec) in col.fits
                 else (),
-                _fitted=tuple(indexes[id(f)] for f in rec.fitted if id(f) in col.fits),
+                _mounted=tuple(indexes[id(m)] for m in rec.mounted if id(m) in col.fits),
                 _on=MappingProxyType(at),
                 _circuit=circuit,
             )

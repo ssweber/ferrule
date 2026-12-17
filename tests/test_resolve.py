@@ -429,7 +429,7 @@ ORDERS = {
     "trip contact bypassed": BYPASS,
     "trip contact on the return side": RETURN_SIDE,
     "single phase without an overload": SINGLE.format(option=", single_phase=True")
-    .replace("fitted=[OL1], ", "")
+    .replace(".mount(OL1)", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
         (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
@@ -1194,7 +1194,7 @@ def test_a_device_view_is_read_only(tmp_path: Path) -> None:
     model = resolve(project, collect(project), read_lock(None))
     views = {view.tag: view for view in device_views(model)}
     c1 = views["C1"]
-    assert c1.fitted == (views["OL1"], views["AUX1"])
+    assert c1.mounted == (views["OL1"], views["AUX1"])
     assert views["OL1"].host is c1
     assert [(use.part, use.written) for use in views["OL1"].uses] == [
         ("poles", 'OL1("L4,L5,L6")'),

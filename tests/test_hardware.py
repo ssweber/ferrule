@@ -363,7 +363,7 @@ def test_a_starter_with_its_single_phase_jumper_may_be_declared_unused(tmp_path:
         "from ferrule.hardware.generic import Contactor, Overload\n"
         'with Location("Main"):\n'
         '    OL1 = Overload("OL1").unused()\n'
-        '    C1 = Contactor("C1", fitted=[OL1], single_phase=True).unused()\n'
+        '    C1 = Contactor("C1", single_phase=True).mount(OL1).unused()\n'
     )
     built = built_text(tmp_path, text)
     assert built.findings == []

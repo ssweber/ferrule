@@ -35,8 +35,8 @@ from ferrule.checks.pins import (
     chained,
     contact_twice,
     device_unused,
-    fitted_location,
     link_left_out,
+    mount_location,
     not_started,
     paths_meet,
     rows_joined,
@@ -80,7 +80,7 @@ Check = Callable[[Model], list[Finding]]
 CHECKS: tuple[Check, ...] = (
     data_file,
     sheet_clash,
-    fitted_location,
+    mount_location,
     device_rules,
     contact_twice,
     branch_twice,

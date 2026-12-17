@@ -577,17 +577,6 @@ def comment(text: str) -> None:
     project._comment = _Comment(text, at, parent)
 
 
-def _in_two_stacks(rec: DeviceRec) -> bool:
-    """Say whether block *rec* is in the stack of more than one device.
-
-    It is when more than one device lists it, or when it is fitted to a
-    block that is.
-    """
-    if not rec.parts_on_host or not rec.hosts:
-        return False
-    return len(rec.hosts) > 1 or _in_two_stacks(rec.hosts[0])
-
-
 def finish(project: RecordedProject) -> None:
     """Report what can only be decided once the whole file has run."""
     if project._comment is not None:
@@ -600,12 +589,8 @@ def finish(project: RecordedProject) -> None:
                 site(block.where, "called without `with`, so it records nothing"),
                 hint=f"write it as a block: with {block.kind}(...): ...",
             )
-    for rec in project.devices:
-        if _in_two_stacks(rec):
-            # No single device shows the block's parts, so findings use the block's own tag.
-            rec.named_on = None
-            rec.named_as = {}
-            rec.shown_on = None
+    project.findings += project._clashes
+    project._clashes = []
     project.report_colon_pins()
     report_labels(project)
     _report_families(project)

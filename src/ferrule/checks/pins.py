@@ -20,8 +20,8 @@ def device_unused(model: Model) -> list[Finding]:
         finding(
             "device-unused",
             site(rec.where, "no row, .pin() or cable uses it"),
-            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is fitted "
-            "and not wired",
+            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is "
+            "installed and not wired",
         )
         for rec in model.project.devices
         if not _checked(model, rec)
@@ -595,12 +595,12 @@ def _side(el: Element) -> tuple[int, str | None, bool]:
     return id(el.device), el.part, el.nc
 
 
-def fitted_location(model: Model) -> list[Finding]:
-    """Report each fitted device declared in another location than its hosts.
+def mount_location(model: Model) -> list[Finding]:
+    """Report each mounted device declared in another location than its hosts.
 
-    A device fitted to hosts in two locations is reported once, with a frame
-    at each host. A device whose listings are in error has its own finding,
-    so this check skips it.
+    A device mounted on hosts in two locations is reported once, with a frame
+    at each `.mount()` call that mounts it on a host. A device whose
+    mounting is in error has its own finding, so this check skips it.
     """
     found = []
     held = model.collected.fits
@@ -608,12 +608,17 @@ def fitted_location(model: Model) -> list[Finding]:
         hosts = rec.hosts if id(rec) in held else []
         places = list(dict.fromkeys(host.location_name for host in hosts))
         tags = joined([host.tag for host in hosts])
+        # The pair of each plug of the device, in the order of its faces, as `hosts` is.
+        plugs = [rec.faces[f] for f in rec.attach if f in rec.faces and rec.faces[f].plug is rec]
         if len(places) > 1:
             found.append(
                 finding(
-                    "fitted-location",
-                    *(site(host.where, token=f'"{host.tag}"') for host in hosts),
-                    problem=f"{rec.tag} is fitted to "
+                    "mount-location",
+                    *(
+                        p.request.site(f"{p.socket.tag} is in {p.socket.location_name}")
+                        for p in plugs
+                    ),
+                    problem=f"{rec.tag} is mounted on "
                     + joined([f"{host.tag} in {host.location_name}" for host in hosts])
                     + ", and it can be in one place only.",
                     hint=f"declare {tags} in the same Location block",
@@ -623,8 +628,8 @@ def fitted_location(model: Model) -> list[Finding]:
             which = "which is" if len(hosts) == 1 else "which are"
             found.append(
                 finding(
-                    "fitted-location",
-                    site(rec.where, f"fitted to {tags}, {which} in {places[0]}"),
+                    "mount-location",
+                    plugs[0].request.site(f"mounted on {tags}, {which} in {places[0]}"),
                     hint=f"declare {rec.tag} in the same Location block as {tags}",
                 )
             )
