@@ -1297,7 +1297,7 @@ def _part_list(device: Device, as_key: bool) -> str:
     With *as_key*, write each family as `.pin()` and `.unused()` read it:
     `coil[1..4]` when its indexes count up by one. Otherwise write each
     family as a row writes it after the device's name, such as `coil[1],
-    coil[2]` or `coil[1] to coil[8]` (`_run_or_list()`).
+    coil[2]` or `coil[1] to coil[4]` (`_run_or_list()`).
     """
     names: dict[str, None] = {}
     for key in device._parts:
@@ -1328,7 +1328,7 @@ def _key_range(device: Device, family: str) -> str:
 
 
 def _family_range(device: Device, family: str) -> str:
-    """Return the parts of *family* without the device's name: `coil[1] to coil[8]`.
+    """Return the parts of *family* without the device's name: `coil[1] to coil[4]`.
 
     `_run_or_list()` decides when to write the first and the last part only.
     Otherwise the parts are joined with "or".
@@ -1339,13 +1339,13 @@ def _family_range(device: Device, family: str) -> str:
 def _run_or_list(
     written: Sequence[str], counted_up: bool, join: Callable[[Sequence[str]], str]
 ) -> str:
-    """Return *written* as `coil[1] to coil[8]`, or joined with *join*.
+    """Return *written* as `coil[1] to coil[4]`, or joined with *join*.
 
-    More than four parts whose indexes count up by one show only the first
-    and the last. `family_text()` and the hints of `unknown-part` share
-    this rule.
+    Three or more parts whose indexes count up by one show only the first
+    and the last. Two parts are listed. `family_text()` and the hints of
+    `unknown-part` share this rule.
     """
-    if counted_up and len(written) > 4:
+    if counted_up and len(written) >= 3:
         return f"{written[0]} to {written[-1]}"
     return join(written)
 
@@ -3401,10 +3401,10 @@ def _member(family: str, key: str) -> str:
 
 
 def family_text(device: Device, family: str) -> str:
-    """Return the parts of *family* as a hint names them: `M1.aux[1], M1.aux[2] or M1.aux[3]`.
+    """Return the parts of *family* as a hint names them: `M1.aux[1] or M1.aux[2]`.
 
-    More than four parts whose numbers count up by one show only the first
-    and the last: `R5.coil[1] to R5.coil[8]`.
+    Three or more parts whose numbers count up by one show only the first
+    and the last: `R5.coil[1] to R5.coil[4]` (`_run_or_list()`).
     """
     written, counted_up = _written_members(device, family)
     members = [f"{py_name(device._rec.tag)}.{part}" for part in written]

@@ -480,7 +480,7 @@ def test_a_bare_family_name_lists_its_parts(tmp_path: Path) -> None:
     finding = found(project.findings, "bare-family", path, line_of(text, "wire(M1.aux"))
     assert finding.message == "M1.aux names 3 parts"
     assert caret_text(finding) == 'M1.aux("7")'
-    assert finding.hint == "name one of them: M1.aux[1], M1.aux[2] or M1.aux[3]"
+    assert finding.hint == "name one of them: M1.aux[1] to M1.aux[3]"
     # The family's pins are left to the finding.
     assert [f.code for f in ferrule.build(project).findings] == ["bare-family"]
 

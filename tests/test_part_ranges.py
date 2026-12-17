@@ -107,8 +107,6 @@ def test_an_unknown_part_lists_the_parts_as_a_row_writes_them(tmp_path: Path) ->
     path.write_text(panel(CARD + 'K = RS4N_DE("K")\nK.foo', "pass"), encoding="utf-8")
     with pytest.raises(UnknownName) as caught:
         ferrule.record(path)
-    # A family of four parts lists each one, as `family_text()` does.
     assert caught.value.finding.hint == (
-        "use one of its parts: suppressor[1], suppressor[2], suppressor[3], suppressor[4], "
-        "coil[1], coil[2], coil[3], coil[4], ch[1], ch[2], ch[3], ch[4]"
+        "use one of its parts: suppressor[1] to suppressor[4], coil[1] to coil[4], ch[1] to ch[4]"
     )
