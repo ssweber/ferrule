@@ -1329,8 +1329,9 @@ def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> lis
     The bridge of a normally open button stands `bridge_rise` above the
     posts. The bridge of a normally closed one runs under the posts and
     touches them. The rod ends at the same height in both forms. *head* puts
-    a mushroom head on the rod: a dome whose top is the top of the rod, as
-    the table draws it.
+    a mushroom head on the rod. The table draws it as a shallow arc whose
+    top is the end of the rod, so the arc hangs down to each side of the
+    rod and the rod never shows above it.
     """
     k = style.sizes
     c, reach = w / 2, k.post + k.post_radius
@@ -1338,8 +1339,14 @@ def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> lis
     top = y - k.bridge_rise - k.push_rod
     shapes = _posts(y, w, k) + [Line(c - reach, bridge, c + reach, bridge), Line(c, bridge, c, top)]
     if head:
-        shapes.append(Arc(c, top + k.dome_radius, k.dome_radius, 180, 360))
+        r = k.head_radius
+        shapes.append(Arc(c, top + r, r, 270 - _HEAD_SWEEP, 270 + _HEAD_SWEEP))
     return shapes
+
+
+# Half the angle of the ANSI mushroom head's arc, in degrees. Measured on Table 1 of Square
+# D's Wiring Diagram Book: the arc spans about 100 degrees.
+_HEAD_SWEEP = 50
 
 
 def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:

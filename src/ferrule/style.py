@@ -148,9 +148,12 @@ class SymbolSizes:
     # A pushbutton, from Table 1 of Square D's Wiring Diagram Book: a bridge across the two
     # posts of a switch. The bridge stands `bridge_rise` above the line when normally open,
     # and under the posts when normally closed. A push rod rises from the middle of the
-    # bridge to `push_rod` above an open bridge. A mushroom head is a dome on top of the rod.
+    # bridge to `push_rod` above an open bridge. A mushroom head is a shallow arc of radius
+    # `head_radius` whose top is the top of the rod. An IEC mushroom head is a half circle of
+    # radius `dome_radius` on the actuator.
     bridge_rise: float = _units(4)
     push_rod: float = _units(5)
+    head_radius: float = _units(6)
     dome_radius: float = _units(3)
     # An IEC pushbutton: a dashed link from the middle of the blade up to the actuator. The
     # actuator is a bar `push_half` to each side, `push_gap` above the highest point of the
@@ -423,6 +426,7 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "zigzag_step": (1 / 4, "M"),
     "bridge_rise": (3 / 4, "M"),
     "push_rod": (1, "M"),
+    "head_radius": (1, "M"),
     "dome_radius": (1 / 2, "M"),
     "push_gap": (1 / 2, "M"),
     "push_half": (1 / 2, "M"),

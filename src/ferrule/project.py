@@ -312,6 +312,22 @@ class DeviceRec:
         """Say whether pin *name* is in a `Port`. A plug fills a port, so it holds no loose wire."""
         return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
 
+    def written(self, name: str) -> str:
+        """Return the name that `.pin()` and `.unused()` take for pin *name*, on the tag of this device.
+
+        A block with no tag of its own is named on its host. There a pin
+        has the name that the host prints for it, such as 23 for pin 3 of
+        the second contact block. A block whose pins stand apart, under the
+        `TAG:` prefix, keeps that prefix. Any other device takes the pin's
+        own name. A hint that tells you to write a pin name calls this, so
+        the code in the hint runs (decisions #226).
+        """
+        # A pin in a socket prints as the screw under it, and the hints name it by its own name.
+        if self.tagged or self.named_on is None or name in self.seats:
+            return name
+        printed = self.printed.get(name, name)
+        return printed if self.shown_on is not None else f"{self.tag}:{printed}"
+
     def pin_id(self, name: str) -> PinId:
         """Return the id of pin *name*, under the tag that the build prints: M1:53 for a block on M1.
 

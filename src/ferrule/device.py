@@ -382,12 +382,12 @@ class Each:
     Write it as a class attribute, `x = Each()`, so that an editor knows
     `PLC1.x[1]` is a reference.
 
-    `symbol=` names the symbol that a block's part draws when it joins the
-    family on a device of the type, such as `contact = Each(symbol="estop")`
-    on an e-stop. The operator decides how its contact blocks draw, so one
-    `ContactBlock` draws a pushbutton on a pushbutton and a mushroom on an
-    e-stop (decisions #226). The parts that `define()` builds state their
-    own symbol.
+    `symbol=` names the symbol that each part of the family draws on a
+    device of the type, such as `contact = Each(symbol="estop")` on an
+    e-stop. It covers the parts that `define()` builds and the parts of
+    the blocks that join the family. So one `ContactBlock` draws a
+    pushbutton on a pushbutton and a mushroom on an e-stop (decisions
+    #226).
     """
 
     def __init__(self, symbol: str | None = None) -> None:
@@ -765,6 +765,9 @@ class Device:
         _check_moved_parts(cls, parts)
         self._parts = parts
         self._pins = pins
+        # Each naming pass starts again from these, because a mounted block can replace a
+        # part that `until_mounted` marks (`_replace_until_mounted`).
+        self._defined = (dict(parts), dict(pins))
         # The device that owns each pin in `_pins`, and its name there. A
         # block's pins are in `_pins` of the device that names its parts.
         self._owners: dict[str, tuple[DeviceRec, str]] = {}
@@ -3471,6 +3474,9 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         rec.seats, rec.mates, rec.lender, rec.printed = {}, [], None, {}
         if not rec.tagged:
             rec.tag = device.tag = _untagged(type(device))
+        defined_parts, defined_pins = device._defined
+        if any(part.until_mounted for part in defined_parts.values()):
+            rec.parts, rec.pins = dict(defined_parts), dict(defined_pins)
         rec.moves = {
             mover: tuple(part for part in moved if part in rec.parts)
             for mover, moved in type(device).moves.items()
@@ -3495,6 +3501,8 @@ def _name_mounted(project: RecordedProject) -> Mounting:
             stacks.setdefault(id(found.socket), []).append(found)
         elif found.socket.lender is found.plug:
             stacks.setdefault(id(found.plug), []).append(found)
+    for device in devices:
+        _replace_until_mounted(device, stacks)
     project._clashes = []
     order = sorted(devices, key=lambda d: -_height(d._rec, mounting.called, set()))
     for device in order:
@@ -3505,6 +3513,38 @@ def _name_mounted(project: RecordedProject) -> Mounting:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on, block.printed = None, {}, None, {}
     return mounting
+
+
+def _replace_until_mounted(device: Device, stacks: _Stacks) -> None:
+    """Drop each part of *device* that `until_mounted` marks, when a block joins its family.
+
+    A block joins the family when it sets `parts_on_host` and has a part of
+    that family. The pins of a dropped part go too, unless another part has
+    them. So `EStop("ES1").mount(ECX1030())` has only the block's contact,
+    and the block takes position 1 (decisions #226).
+    """
+    rec = device._rec
+    families = {
+        _family(key)
+        for _, block in _blocks(rec, stacks)
+        if block.parts_on_host
+        for key in block.parts
+    }
+    dropped = {
+        key for key, part in rec.parts.items() if part.until_mounted and _family(key) in families
+    }
+    if not dropped:
+        return
+    kept = {name for key, part in rec.parts.items() if key not in dropped for name in part.pin_names}
+    gone = {name for key in dropped for name in rec.parts[key].pin_names} - kept
+    rec.parts = {key: part for key, part in rec.parts.items() if key not in dropped}
+    rec.pins = {name: pin for name, pin in rec.pins.items() if name not in gone}
+    rec.moves = {
+        mover: tuple(part for part in moved if part in rec.parts)
+        for mover, moved in rec.moves.items()
+        if mover in rec.parts
+    }
+    device._parts, device._pins = rec.parts, rec.pins
 
 
 def _declared_at(project: RecordedProject, rec: DeviceRec, at: Where) -> None:

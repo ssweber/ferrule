@@ -25,7 +25,7 @@ from ferrule.hardware.automationdirect import ECX1030, ECX1040
 HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule.hardware.automationdirect import ECX1030, ECX1040
+from ferrule.hardware.automationdirect import ECX1030, ECX1040, GCX3226_24
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 """
@@ -147,15 +147,74 @@ def test_a_lone_block_is_the_bare_name_of_its_operator(tmp_path: Path) -> None:
     assert ("L1", "PB1:13", "L1") in wires(built)
 
 
-def test_a_block_on_an_estop_draws_the_mushroom(tmp_path: Path) -> None:
+def test_a_block_on_an_estop_replaces_its_default_contact_and_draws_the_mushroom(
+    tmp_path: Path,
+) -> None:
     text = drawing(
         '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    ES1 = EStop("ES1", contacts=None).mount(ECX1030())\n',
+        '    ES1 = EStop("ES1").mount(ECX1030())\n',
         "        with wire(~ES1): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
     assert parts(built, "ES1") == {"contact": (("11", "12"), "estop")}
+
+
+def test_contacts_that_the_declaration_writes_count_and_the_blocks_number_on(
+    tmp_path: Path,
+) -> None:
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    PB1 = Pushbutton("PB1", contacts="NO").mount(ECX1030())\n',
+        "        with wire(PB1.contact[1], ~PB1.contact[2]): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert parts(built, "PB1") == {
+        "contact[1]": (("13", "14"), "pushbutton"),
+        "contact[2]": (("21", "22"), "pushbutton"),
+    }
+
+
+def test_a_part_class_that_fixes_contacts_keeps_them_and_an_extra_block_numbers_on(
+    tmp_path: Path,
+) -> None:
+    # GCX3226-24 ships with "one N.C. contact block" (tPIL-10), and the drawing adds an ECX1040.
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    R2 = ControlRelay("R2").unused("contact")\n'
+        '    ES1 = GCX3226_24("ES1").mount(ECX1040()).unused("lamp")\n',
+        "        with wire(~ES1.contact[1]): load(R1)\n"
+        "        with wire(ES1.contact[2]): load(R2)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert parts(built, "ES1") == {
+        "contact[1]": (("11", "12"), "estop"),
+        "lamp": (("X1", "X2"), "lamp"),
+        "contact[2]": (("23", "24"), "estop"),
+    }
+    lines = [(part, kind, tags) for part, kind, _, _, _, tags in bom(built)]
+    assert ("GCX3226-24", "EStop", "ES1") in lines
+    assert ("ECX1040", "ContactBlock", "ES1") in lines
+
+
+def test_a_subclass_that_restates_the_family_draws_its_contacts_and_blocks_alike(
+    tmp_path: Path,
+) -> None:
+    text = HEAD + (
+        "class MyStop(EStop):\n"
+        "    contact = Each()\n"
+        "with MAIN:\n"
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    ES1 = MyStop("ES1", contacts="NC").mount(ECX1030())\n'
+        'with Sheet("S"):\n'
+        "    with power(L1, ret=N):\n"
+        "        with wire(~ES1.contact[1], ~ES1.contact[2]): load(R1)\n"
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert {symbol for _, symbol in parts(built, "ES1").values()} == {"contact"}
 
 
 def test_an_illuminated_button_has_a_lamp_on_x1_x2_that_a_row_loads(tmp_path: Path) -> None:
@@ -178,33 +237,67 @@ def test_a_button_without_lamp_has_no_lamp_part(tmp_path: Path) -> None:
 # ── Findings ──────────────────────────────────────────────────────────
 
 
-def test_contacts_and_blocks_on_one_button_warn_and_the_blocks_follow(tmp_path: Path) -> None:
-    text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    PB1 = Pushbutton("PB1", contacts="NO").mount(ECX1030())\n',
-        "        with wire(PB1.contact[1], ~PB1.contact[2]): load(R1)\n",
-    )
-    _, built = build_all(tmp_path, text)
-    assert problems(built) == [
-        (
-            "contacts-and-blocks",
-            "warning",
-            "PB1 has contacts= and contact blocks, so its blocks follow its own contacts",
-        )
-    ]
-    (found,) = built.findings
-    assert caret_text(found) == 'contacts="NO"'
-    assert found.hint == "remove contacts= from PB1, or mount no contact block on it"
-    assert parts(built, "PB1")["contact[2]"] == (("21", "22"), "pushbutton")
-
-
 def test_a_button_with_no_contacts_and_no_blocks_warns(tmp_path: Path) -> None:
     text = drawing('    PB1 = Pushbutton("PB1").unused()\n')
     _, built = build_all(tmp_path, text)
     assert problems(built) == [("no-contacts", "warning", "PB1 has no contacts")]
     (found,) = built.findings
     assert caret_text(found) == '"PB1"'
-    assert found.hint == 'write contacts="NO" on PB1, or mount a contact block on it'
+    assert found.hint == "write contacts= on PB1, or mount a contact block on it"
+
+
+# A stack whose second block, an NC contact on 21-22, no row uses.
+SPARE = drawing(
+    '    R1 = ControlRelay("R1").unused("contact")\n'
+    '    PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()]){tail}\n',
+    "        with wire(PB1.contact[1]): load(R1)\n",
+)
+
+
+def hints(built: BuiltProject, code: str) -> list[str]:
+    return sorted(f.hint for f in built.findings if f.code == code)
+
+
+def test_the_hint_for_a_spare_block_pin_names_it_as_the_host_prints_it(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail=""))
+    assert hints(built, "unconnected-pin") == [
+        'connect it in a row, or declare PB1.pin("21", point), '
+        'or PB1.unused("21") if it stays unwired',
+        'connect it in a row, or declare PB1.pin("22", point), '
+        'or PB1.unused("22") if it stays unwired',
+    ]
+
+
+def test_following_the_unused_hint_for_a_spare_block_pin_clears_it(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
+    assert problems(built) == []
+
+
+def test_following_the_pin_hint_for_a_spare_block_pin_clears_it(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail='.pin("21", L1).unused("22")'))
+    assert problems(built) == []
+
+
+def test_the_unused_connected_hint_names_a_block_pin_as_the_host_prints_it(
+    tmp_path: Path,
+) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail='.unused("13", "21", "22")'))
+    assert hints(built, "unused-connected") == [
+        "remove 13 from .unused(), or remove its connection"
+    ]
+    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
+    assert hints(built, "unused-connected") == []
+
+
+def test_the_pin_two_points_hint_names_a_block_pin_as_the_host_prints_it(
+    tmp_path: Path,
+) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail='.pin("13", N).unused("21", "22")'))
+    assert hints(built, "pin-two-points") == [
+        "remove 13 from the .pin(), or change the connection to L1"
+    ]
+    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
+    assert hints(built, "pin-two-points") == []
 
 
 def record_error(tmp_path: Path, text: str) -> Finding:

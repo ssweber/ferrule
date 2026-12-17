@@ -55,7 +55,8 @@ def unused_connected(model: Model) -> list[Finding]:
                     finding(
                         "unused-connected",
                         site(at, f"{rec.pin_text(name)} is connected", token),
-                        hint=f"remove {name} from .unused(), or remove its connection",
+                        hint=f"remove {rec.written(name)} from .unused(), "
+                        "or remove its connection",
                     )
                 )
     return found
@@ -98,15 +99,16 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
     if port is not None:
         hint = (
             f'connect it with a cable, Cable("name", ends=({device}.{port}, ...)), '
-            f'or declare {device}.unused("{name}") if nothing plugs into it'
+            f'or declare {device}.unused("{rec.written(name)}") if nothing plugs into it'
         )
     elif pin.function == "Earth":
         hint = f"connect it with {device}.pin(Earth, PE); an earth pin can't be left unused"
     else:
-        key = pin.function or f'"{name}"'
+        written = rec.written(name)
+        key = pin.function or f'"{written}"'
         hint = (
             f"connect it in a row, or declare {device}.pin({key}, point), "
-            f'or {device}.unused("{name}") if it stays unwired'
+            f'or {device}.unused("{written}") if it stays unwired'
         )
     return finding(
         "unconnected-pin",

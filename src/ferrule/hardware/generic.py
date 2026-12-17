@@ -898,9 +898,13 @@ _PushContacts = Literal["NO", "NC", "NO NC", "NC NO", "NO NO", "NC NC"]
 class _Operator(Device):
     """What a pushbutton and an e-stop share: the colour, the lamp, the contacts and the blocks.
 
-    Each subclass declares `contacts` with its own default, and the family
-    `contact` with its own symbol.
+    Each subclass declares `contacts`, and the family `contact` with its own
+    symbol. `unmounted_contacts` is the contacts that a device of the type
+    has when its declaration and its class line write none and no contact
+    block is mounted on it.
     """
+
+    unmounted_contacts: ClassVar[str | None] = None
 
     color: str | None = None
     lamp: PartOption[bool] = PartOption(False)
@@ -910,44 +914,32 @@ class _Operator(Device):
 
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
-        """Warn about a button with both its own contacts and contact blocks, or with neither."""
-        blocks = [m for m in view.mounted if m.parts_on_host]
-        if view.options.get("contacts") is None:
-            if blocks:
-                return []
-            return [
-                finding(
-                    "no-contacts",
-                    site(view.where, f"{view.tag} has no contacts", f'"{view.tag}"'),
-                    hint=f'write contacts="NO" on {view.tag}, or mount a contact block on it',
-                    level="warning",
-                )
-            ]
-        if not blocks:
+        """Warn about a button with no contacts of its own and no contact block."""
+        own = any(name.split("[")[0] == "contact" for name in view.parts)
+        if own or any(block.parts_on_host for block in view.mounted):
             return []
         return [
             finding(
-                "contacts-and-blocks",
-                site(
-                    view.where,
-                    f"{view.tag} has contacts= and contact blocks, so its blocks follow "
-                    "its own contacts",
-                    "contacts=",
-                ),
-                hint=f"remove contacts= from {view.tag}, or mount no contact block on it",
+                "no-contacts",
+                site(view.where, f"{view.tag} has no contacts", f'"{view.tag}"'),
+                hint=f"write contacts= on {view.tag}, or mount a contact block on it",
                 level="warning",
             )
         ]
 
     def define(self) -> dict[str, Decl]:
         parts = super().define()
-        symbol = type(self).contact.symbol or "pushbutton"
-        words = str(self.option("contacts") or "").split()
+        written = self.option("contacts")
+        # The type's own contacts stand only until a block is mounted, and the contacts that a
+        # declaration or a class line writes always count.
+        words = str(written or type(self).unmounted_contacts or "").split()
         for k, word in enumerate(words, 1):
             function, other = _PUSH_POLES[word]
             pole = (f"{k}{function}", f"{k}{other}")
             no, nc = (pole, ()) if word == "NO" else ((), pole)
-            parts[f"contact[{k}]"] = Contact(no=no, nc=nc, symbol=symbol, default=k == 1)
+            parts[f"contact[{k}]"] = Contact(
+                no=no, nc=nc, default=k == 1, until_mounted=written is None
+            )
         if self.option("lamp"):
             # The "Typical Wiring" of tPIL-26 marks the indicator x1-x2 in small letters. Sam
             # ruled on 2026-12-17 for "a lamp part X1-X2", as the generic transformer's
@@ -967,16 +959,14 @@ class Pushbutton(_Operator):
     position and its function, as EN 50013 marks it: NO on k3-k4 and NC on
     k1-k2. So `contacts="NO NC"` has 13-14 and 21-22.
 
-    Without `contacts`, the button takes its contacts from the
-    `ContactBlock`s that you mount on it, front to back:
+    The `ContactBlock`s that you mount on it add contacts, front to back:
     `PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()])`. Each block
-    joins the family `contact` in the order of the stack, and prints its
-    position in front of its pins, so this stack has 13-14 and 21-22. Each
-    block takes the operator's tag and has a line of its own on the BOM.
-    With both, the blocks follow the operator's own contacts, and the
-    build warns (`contacts-and-blocks`). A button with neither has no
-    contact to draw, and the build warns (`no-contacts`). The operator has
-    one column of blocks.
+    joins the family `contact` after the button's own contacts, in the
+    order of the stack, and prints its position in front of its pins. So
+    this stack has 13-14 and 21-22. Each block takes the operator's tag
+    and has a line of its own on the BOM. A button with no contacts and no
+    block has nothing to draw, and the build warns (`no-contacts`). The
+    operator has one column of blocks.
 
     `color` is the colour of the button, as text. `lamp=True` makes it an
     illuminated button: the part `lamp` is a lamp on X1-X2, which a row
@@ -991,13 +981,16 @@ class Pushbutton(_Operator):
 class EStop(_Operator):
     """An emergency stop: a mushroom head that stays pressed until it is pulled or turned (ES1).
 
-    It has what a `Pushbutton` has, with one NC contact by default, on
-    11-12, and it draws the mushroom. A row writes `~ES1` for its first
-    contact, and `ES1.contact[2]` for the second. Contact blocks mounted on
-    it draw the mushroom too.
+    It has what a `Pushbutton` has, and it draws the mushroom. When neither
+    the declaration nor a class line writes `contacts`, it has one NC
+    contact on 11-12 until a contact block is mounted on it. So
+    `EStop("ES1").mount(ECX1030())` has only the block's contact, on 11-12.
+    A row writes `~ES1` for its first contact, and `ES1.contact[2]` for the
+    second. Contact blocks mounted on it draw the mushroom too.
     """
 
-    contacts: _PushContacts | None = "NC"
+    unmounted_contacts: ClassVar[str | None] = "NC"
+    contacts: _PushContacts | None = None
 
     contact = Each(symbol="estop")
 

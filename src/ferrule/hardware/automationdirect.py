@@ -47,6 +47,7 @@ from ferrule import (
 from ferrule.hardware.generic import (
     ContactBlock,
     ControlRelay,
+    EStop,
     PlcModule,
     PowerSupply,
     RelayModule,
@@ -66,6 +67,10 @@ __all__ = [
     "C0_10DD2E_D",
     "ECX1030",
     "ECX1040",
+    "GCX3221_24",
+    "GCX3221_120",
+    "GCX3226_24",
+    "GCX3226_120",
     "PH50MLI",
     "PSR_24_120_3",
     "RB105_DE",
@@ -490,3 +495,54 @@ class ECX1040(ContactBlock, contacts="NO"):
     part = "ECX1040"
     maker = "AutomationDirect"
     catalog = "Replacement contact block for 22mm pushbuttons and selector switches."
+
+
+# "Mushroom-Style Illuminated Pushbuttons" on page tPIL-10 (PDF page 1), read 2026-12-17. "All
+# pushbuttons include operator, support base, indicating bulb (if applicable) and contact
+# block." The Description cell of each part ends "one N.C. contact block", so each class
+# fixes contacts="NC" on its class line, and the build marks that contact 11-12. A block that
+# you mount on one adds a second contact, 21-22 or 23-24. The lamp is X1-X2, from "Typical
+# Wiring" on page tPIL-3 of the selection guide. Each part draws the mushroom head.
+# https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
+class GCX3221_24(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3221-24: a momentary illuminated 40 mm red mushroom, 24 V."""
+
+    part = "GCX3221-24"
+    maker = "AutomationDirect"
+    catalog = (
+        "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
+        "actuator, 24 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3221_120(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3221-120: a momentary illuminated 40 mm red mushroom, 120 V."""
+
+    part = "GCX3221-120"
+    maker = "AutomationDirect"
+    catalog = (
+        "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
+        "actuator, 120 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3226_24(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3226-24: an illuminated 40 mm red twist-to-release mushroom, 24 V."""
+
+    part = "GCX3226-24"
+    maker = "AutomationDirect"
+    catalog = (
+        "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
+        "actuator, 24 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3226_120(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3226-120: an illuminated 40 mm red twist-to-release mushroom, 120 V."""
+
+    part = "GCX3226-120"
+    maker = "AutomationDirect"
+    catalog = (
+        "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
+        "actuator, 120 VDC/VAC, one N.C. contact block"
+    )

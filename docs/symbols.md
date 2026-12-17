@@ -143,7 +143,7 @@ These rules hold for what the grid of `ferrule.grid` reads from a symbol.
 
 ## The ANSI pushbutton
 
-The ANSI `pushbutton` and `estop` follow Table 1, "Push buttons – momentary contact", of Square D's Wiring Diagram Book (decisions #226). The table draws a bridge across the two posts. The bridge of a normally open button stands over the posts, and the bridge of a normally closed one runs under them. A push rod rises from the middle of the bridge. The rod ends at the same height in both forms. The e-stop is the table's "Mushroom Head": a dome on the top of the rod.
+The ANSI `pushbutton` and `estop` follow Table 1, "Push buttons – momentary contact", of Square D's Wiring Diagram Book (decisions #226). The table draws a bridge across the two posts. The bridge of a normally open button stands over the posts, and the bridge of a normally closed one runs under them. A push rod rises from the middle of the bridge. The rod ends at the same height in both forms. The e-stop is the table's "Mushroom Head": a shallow arc whose top is the end of the rod, so the arc hangs down to each side of the rod.
 
 The table also draws an illuminated button. ferrule has no symbol for it. An illuminated button is a device with a `lamp` part, and the row that loads the lamp draws the `lamp` symbol (decisions #226).
 
