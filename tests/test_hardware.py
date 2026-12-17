@@ -15,7 +15,7 @@ import ferrule.hardware
 from ferrule import Device
 from ferrule.built import BuiltDevice
 from ferrule.hardware.generic import Contactor
-from ferrule.quantities import Tolerance, tolerance_of
+from ferrule.quantities import Tolerance, Voltage, tolerance_of
 
 FOLDER = Path(ferrule.hardware.__file__).parent
 TUMBLER = FOLDER.parents[2] / "examples" / "tumbler" / "tumbler.py"
@@ -331,6 +331,46 @@ def test_the_links_of_a_tap_are_jumpers_that_the_shop_fits(tmp_path: Path) -> No
     ]
 
 
+@pytest.mark.parametrize(
+    ("primary", "jumpers"),
+    [
+        ("480vac", [("T1:H2", "T1:H3")]),
+        ("240vac", [("T1:H1", "T1:H3"), ("T1:H2", "T1:H4")]),
+    ],
+)
+def test_a_transformer_with_tap_jumpers_may_be_declared_unused(
+    tmp_path: Path, primary: str, jumpers: list[tuple[str, str]]
+) -> None:
+    # The type adds the jumpers, so the drawing can't remove them, and `.unused()` is clean.
+    # The jumpers are still numbered and listed, because the shop fits them anyway.
+    head = DUAL_PRIMARY.split("\n\nL1, L2")[0]
+    text = (
+        f"{head}\n\n"
+        'with Location("Main"):\n'
+        f'    T1 = DualPrimary("T1", primary="{primary}", secondary="24vac").unused()\n'
+    )
+    built = built_text(tmp_path, text)
+    assert built.findings == []
+    listed = sorted(
+        (str(w.start), str(w.end)) for w in built.wires if w.kind == "jumper" and w.number
+    )
+    assert listed == jumpers
+
+
+def test_a_starter_with_its_single_phase_jumper_may_be_declared_unused(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import Contactor, Overload\n"
+        'with Location("Main"):\n'
+        '    OL1 = Overload("OL1").unused()\n'
+        '    C1 = Contactor("C1", fitted=[OL1], single_phase=True).unused()\n'
+    )
+    built = built_text(tmp_path, text)
+    assert built.findings == []
+    listed = [(str(w.start), str(w.end)) for w in built.wires if w.kind == "jumper" and w.number]
+    assert listed == [("OL1:4T2", "C1:5L3")]
+
+
 def test_a_pin_of_a_tap_keeps_its_flags_when_the_tap_is_spare(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\n"
@@ -417,6 +457,8 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
     assert built.findings == []
     on = {str(pin): str(point.id) for point in built.points for pin in point.pins}
     assert [on[f"PS1:{p}"] for p in ("L1", "L2", "L3")] == ["L1", "L2", "L3"]
+    out = next(point for point in built.points if "PS1:+" in map(str, point.pins))
+    assert (out.supplies, out.volts) == (("PS1",), Voltage(24, 24, ac=False, dc=True))
 
 
 # A part class whose sheet prints L1 and L2/N on its input.

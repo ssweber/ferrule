@@ -812,7 +812,7 @@ class Device:
         allowed = " or ".join(f'"{volts:g}vac"' for volts in taps)
         raise OptionError("option-value", where(), read, f"give {name} {allowed}", token=f"{name}=")
 
-    def option_ac(self, name: str) -> float:
+    def _option_ac(self, name: str) -> float:
         """Return option *name* read as one AC voltage, such as the primary of a transformer.
 
         A value that is not a voltage, or that is a DC voltage, a range or an

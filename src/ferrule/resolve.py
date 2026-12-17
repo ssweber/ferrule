@@ -351,6 +351,12 @@ class Model:
     that a standing connection other than a join reaches, or a cable. Both
     leave out a host's pin that mounting reaches and that still needs a wire.
     `wired` also leaves out such pins when they are spare (`_mounted_alone`).
+    `drawn_to` holds the pins of `wired` that a connection other than a
+    join or a type's jumper reaches, or a cable. A type adds its jumpers,
+    such as the link of a transformer's tap, so the drawing can't remove
+    one. `drawn_to` also leaves out the pins that mounting leaves spare when
+    those jumpers are set aside, such as the poles of an overload whose
+    single-phase jumper is their only wire.
     `unresolved` holds pin nodes that a finding already covers. `printed`
     maps the id of each pin to its node (`printed_pins`). `lock_nodes`
     maps the pin of each entry of the lock's `[numbers]` to its node, or
@@ -398,6 +404,7 @@ class Model:
     links: list[ModelLink]
     connected: set[int]
     wired: set[int]
+    drawn_to: set[int]
     unresolved: set[int]
     printed: dict[PinId, int]
     lock_nodes: dict[PinId, int | None]
@@ -698,6 +705,11 @@ class _Resolver:
         hosts, spare = self._mounted_alone(standing, unused)
         connected -= hosts
         wired -= hosts | spare
+        # Without the jumpers that types add, mounting can leave more pins alone, such as
+        # the pins under an overload whose single-phase jumper is its only wire.
+        _, spare_alone = self._mounted_alone([c for c in standing if c.kind != "jumper"], unused)
+        reached = {n for c in drawn if c.kind not in ("join", "jumper") for n in (c.a, c.b)}
+        drawn_to = wired & (reached | col.ports) - spare_alone
         model = Model(
             project=self.project,
             collected=col,
@@ -711,6 +723,7 @@ class _Resolver:
             links=self._links(standing),
             connected=connected,
             wired=wired,
+            drawn_to=drawn_to,
             unresolved=self.unresolved,
             printed=self.printed,
             lock_nodes=self.lock_nodes,

@@ -135,9 +135,9 @@ class PowerSupply(Device):
     `phases` is the number of phases of its input. With `phases=1`, the
     default, the input is on L and N, and N is a Return pin. Sam confirmed
     L and N for the shop on 2026-12-16. No source in the repo shows them
-    yet, so they are marked unconfirmed. With `phases=3`, the input is on L1, L2 and L3,
-    the labels that the Tumbler PDF prints on PWS1. A 24 VDC supply that
-    takes three phases is written
+    yet, so they are marked unconfirmed. With `phases=3`, the input is on
+    L1, L2 and L3, the labels that the Tumbler PDF prints on PWS1. A 24 VDC
+    supply that takes three phases is written
     `PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3)`.
 
     A part class whose sheet prints other input labels restates `input`,
@@ -285,7 +285,7 @@ class Transformer(Device):
         if taps:
             return self.option_tap(name, taps)
         # The generic winding takes any one AC voltage, and the run stops on any other value.
-        self.option_ac(name)
+        self._option_ac(name)
         return _PRIMARY if name == "primary" else _SECONDARY
 
 
