@@ -16,7 +16,7 @@ and a text setting. `make test-hypothesis` runs the rest.
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from itertools import combinations, pairwise
 from typing import Any, cast, get_args
@@ -932,14 +932,17 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
 
 
 def _without(slot_name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make `symbols.symbol()` return each symbol with no slots named *slot_name*."""
-    drawn = symbols.symbol
+    """Make `ferrule.symbols` return each symbol with no slots named *slot_name*."""
 
-    def bare(*args: Any, **kw: Any) -> symbols.Symbol:
-        sym = drawn(*args, **kw)
-        return replace(sym, slots=tuple(s for s in sym.slots if s.name != slot_name))
+    def bare(draw: Callable[..., symbols.Symbol]) -> Callable[..., symbols.Symbol]:
+        def drawn(*args: Any, **kw: Any) -> symbols.Symbol:
+            sym = draw(*args, **kw)
+            return replace(sym, slots=tuple(s for s in sym.slots if s.name != slot_name))
 
-    monkeypatch.setattr(symbols, "symbol", bare)
+        return drawn
+
+    monkeypatch.setattr(symbols, "symbol", bare(symbols.symbol))
+    monkeypatch.setattr(symbols, "spread", bare(symbols.spread))
 
 
 def test_a_symbol_with_no_slot_for_a_tag_prints_none(tumbler, monkeypatch) -> None:
