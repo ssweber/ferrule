@@ -643,7 +643,9 @@ def test_a_core_of_a_cable_is_drawn_as_a_core(tmp_path: Path) -> None:
     built = build_text(tmp_path, GOOD["motor"], "panel.py")[1]
     scene = ladder_sheet(built, built.sheets[0].number)
     cores = by_ref(scene, "core")
-    assert set(cores) == {"CBL2:1", "CBL2:2", "CBL2:3", "CBL2:GNYE"}
+    # The capsule over the three cores of the motor's row is one group, which names each core,
+    # as the group of a span names each part (decisions #190, #229).
+    assert set(cores) == {"CBL2:1 CBL2:2 CBL2:3", "CBL2:GNYE"}
     assert {g.classes for g in cores.values()} == {("core",)}
     assert {dict(g.data)["cable"] for g in cores.values()} == {"CBL2"}
     assert "terminal" not in {key for g in groups(scene) for key, _ in g.data}
