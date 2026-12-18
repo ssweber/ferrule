@@ -464,11 +464,11 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `iec` prints the zones alone, and a reference names a zone: `(6-B-3)`.
   - A border setting that leaves a reader nothing to follow a reference by is a `border-*` warning. An example is references to lines on a border that prints no line numbers. The pages still draw.
 - `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
-- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
+- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting but `leads`, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
-  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print the colour, the default that Sam kept on 2026-12-17 (Sam, #224). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
+  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print both, the default since Sam ruled on 2026-12-18 that each lead of a cordset prints its pin and its colour (Sam, #224, #235). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
 - The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;

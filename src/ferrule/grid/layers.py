@@ -274,12 +274,9 @@ def _lead(name: str | None, device: BuiltDevice | None, style: Style) -> str | N
     """Return how pin *name* of *device* prints, as `Texts.leads` says for a pin on a connector.
 
     The name of a lead at the end of an extension is its number, and
-    "both" prints it once. A lead that meets a molded plug at the device
-    (`BuiltDevice.plugs`) prints its number and its colour with every
-    setting, beside its chevron. Sam ruled this on 2026-12-18 (decisions
-    #235).
+    "both" prints it once.
     """
-    setting = "both" if device is not None and name in device.plugs else style.texts.leads
+    setting = style.texts.leads
     number = None if name is None or device is None else device.numbers.get(name)
     if number is None or setting == "colour":
         return name
