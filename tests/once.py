@@ -37,6 +37,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    drawing_sheets,
     drawn_cords,
     row_pins,
 )
@@ -216,8 +217,7 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
 def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
 
-    The wires of a sheet are those that its rows draw (`BuiltWire.sheets`), and those that
-    only a free pin of a ZIPLink cable on it draws (`BuiltFreePin.alone`). The pages draw a
+    The wires of a sheet are those that it draws (`drawing_sheets`). The pages draw a
     wire when a reader can follow it from a port of one end to a port of
     the other. The reader follows lines, the names and the stubs of a
     point to the other names and stubs of that point on the page, and the
@@ -302,15 +302,9 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
         return False
 
     out = []
-    alone = {
-        wire
-        for cable in built.free_pins
-        if cable.sheet == sheet.number
-        for pin in cable.pins
-        for wire in pin.alone
-    }
+    drawing = drawing_sheets(built)
     for wire in sorted(built.wires, key=lambda w: w.id):
-        if sheet.number not in wire.sheets and wire.id not in alone:
+        if sheet.number not in drawing[wire.id]:
             continue
         start, end = wire.drawn or (wire.start, wire.end)
         if not reaches(ends(wire, start), ends(wire, end)):

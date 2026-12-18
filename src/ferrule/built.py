@@ -770,9 +770,9 @@ class BuiltFreePin:
     point that the core is on, or None when the build left it on no point.
 
     `wires` holds the wires that a page draws to the terminal. A page names their
-    point beside the terminal. `alone` holds those of them that no row
-    draws, such as the one that `PLC1.pin("C1", N1)` asks for. Only the
-    free pin draws these. A row draws each of the others on a sheet of
+    point beside the terminal. `alone` holds those of them whose end there
+    no row draws, such as the one that `PLC1.pin("C1", N1)` asks for. Only
+    the free pin draws these. A row draws each of the others on a sheet of
     `BuiltWire.sheets`.
     """
 
@@ -1413,6 +1413,23 @@ def first_sheets(built: BuiltProject) -> dict[str, int]:
             if ref.device is not None:
                 first[ref.device] = min(first.get(ref.device, sheet.number), sheet.number)
     return first
+
+
+def drawing_sheets(built: BuiltProject) -> dict[WireId, frozenset[int]]:
+    """Return the numbers of the sheets that must draw each wire of *built* whole, by the wire's id.
+
+    The sheet that draws a free pin of a ZIPLink cable draws the wires
+    that only the free pin draws (`BuiltFreePin.alone`), and no other
+    sheet does. Such a wire can have a sheet of its own in
+    `BuiltWire.sheets`, when its far end comes from an `as` name there.
+    The sheets whose rows draw it are the ones that draw any other wire.
+    """
+    alone: dict[WireId, set[int]] = {}
+    for cable in built.free_pins:
+        for pin in cable.pins:
+            for wire in pin.alone:
+                alone.setdefault(wire, set()).add(cable.sheet)
+    return {wire.id: frozenset(alone.get(wire.id, wire.sheets)) for wire in built.wires}
 
 
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:

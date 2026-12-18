@@ -45,7 +45,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from heapq import heappop, heappush
 
-from ferrule.built import BuiltProject, BuiltWire
+from ferrule.built import BuiltProject, BuiltWire, drawing_sheets
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
@@ -131,14 +131,15 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     listed = _listed(found, built)
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
+    drawing = drawing_sheets(built)
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         # A bar of a bank runs along the line that the page draws between its two terminals.
         # Where none is drawn, the names of its point join them (decisions #198). A wire of
         # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P,
         # and is not asked for here: a wire is of the sheets that the build lists for it
-        # (`BuiltWire.sheets`), and the one whose free pin alone draws it (decisions #235).
-        mine = number is None or number in wire.sheets or wire.id in free_wires(built, number)[1]
+        # (`drawing_sheets`).
+        mine = number is None or number in drawing[wire.id]
         if wire.id not in legged and wire.id not in alone and wire.kind != "bar" and mine:
             if {start, end} <= on:
                 out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
@@ -237,15 +238,15 @@ def _alone(found: Grid, built: BuiltProject) -> set[WireId]:
     return out
 
 
-def free_wires(built: BuiltProject, number: int) -> tuple[set[WireId], set[WireId]]:
-    """Return the wires at the terminals of the free pins that sheet *number* draws, and those that no row draws.
+def free_wires(built: BuiltProject, number: int) -> set[WireId]:
+    """Return the wires at the terminals of the free pins that sheet *number* draws.
 
     The free pins of a ZIPLink cable stand on one sheet
     (`BuiltProject.free_pins`, decisions #235). At each terminal where a
     wire ends, the sheet draws a line to the name of the wire's point.
     """
     pins = [pin for cable in built.free_pins if cable.sheet == number for pin in cable.pins]
-    return {w for pin in pins for w in pin.wires}, {w for pin in pins for w in pin.alone}
+    return {wire for pin in pins for wire in pin.wires}
 
 
 def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
@@ -287,7 +288,7 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
             for wire in link.wires
         }
         drawn |= _alone(found, built)
-        at_free = free_wires(built, number)[0]
+        at_free = free_wires(built, number)
         for wire in built.wires:
             banked = any(end in screws.bank_of for end in wire.drawn or (wire.start, wire.end))
             if wire.id in drawn - at_free and number not in wire.sheets and not banked:

@@ -530,7 +530,7 @@ def rulings(
         """Say whether the author's rows from *first* up to *stop* of *whole* fit on one page."""
         here, end = (t - sum(f < t for f in tied) for t in (first, stop))
         pages = [t for t in (here, end) if 0 < t < len(author.tracks)]
-        return end <= here or not any(
+        return bool(tied) and not any(
             any(over(page))
             for page in splice(author, built, pages, found.columns)
             if page.piece[0] == (here > 0)
@@ -2081,47 +2081,47 @@ def test_a_drawing_of_several_sheets_cuts_clean(name: str) -> None:
             cut_clean(built, sheet, style)
 
 
-def _warned(rows: str) -> tuple[Cut, list[str]]:
-    """Return the pages of the one sheet of *rows* in the iec preset, and the text of each split warning."""
-    built, sheet = _text(shapes.drawing(rows))
-    found = cut_clean(built, sheet, PRESETS["iec"])
-    return found, [f"{f.problem} {f.hint}" for f in found.findings if f.code == SPLIT[0]]
-
-
 _INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
 _REST = '    PLC1.pin("C1", N1)\n' + shapes.unused("PLC1", shapes.PLC1_PINS, "C1 X1")
+_THIRTY = "thirty rows after the free pins"
+# The rows around a ZIPLink input. Its 19 free pins stand under its row.
+FREE_PINS = {
+    "a row after the free pins": _INPUT + "        with wire(LS2): load(R1)\n",
+    "a row on each side of the free pins": (
+        "        with wire(LS2): load(R1)\n" + _INPUT + "        with wire(LS3): load(R2)\n"
+    ),
+    _THIRTY: _INPUT
+    + "".join(f"        with wire(LS{n % 7 + 2}): load(R{n % 8 + 1})\n" for n in range(30)),
+}
 
 
 @pytest.mark.parametrize(
-    "rows",
-    [
-        _INPUT + "        with wire(LS2): load(R1)\n",
-        "        with wire(LS2): load(R1)\n" + _INPUT + "        with wire(LS3): load(R2)\n",
-    ],
-    ids=["two rows", "a row after the free pins"],
+    ("rows", "tall"), cross(FREE_PINS, {str(tall): tall for tall in range(7, 24)})
 )
-def test_a_block_that_only_free_pins_make_too_tall_gets_no_warning(rows: str) -> None:
-    """The author's rows fit on one page, so there is nothing to split (decisions #235)."""
-    found, warnings = _warned(_RET + rows + _REST)
-    assert len(found.pages) == 2
-    assert warnings == []
+def test_a_split_among_free_pins_warns_only_of_the_rows_that_the_author_wrote(
+    rows: str, tall: int
+) -> None:
+    """`rulings()` checks each warning. A block whose own rows fit on a page gets none (#235)."""
+    built, sheet = _text(shapes.drawing(_RET + rows + _REST))
+    found = cut_clean(built, sheet, over=counted(tall, 999))
+    warnings = [f for f in found.findings if f.code == SPLIT[0]]
+    assert len(found.pages) > 1 or tall > 20
+    assert bool(warnings) == (rows == FREE_PINS[_THIRTY])
 
 
-def test_a_block_whose_own_rows_are_too_tall_names_only_those_rows() -> None:
-    """A page ends among the free pins, and the hint names the author's next row (decisions #235)."""
-    loads = "".join(f"        with wire(LS{n % 7 + 2}): load(R{n % 8 + 1})\n" for n in range(40))
-    found, (warning,) = _warned(_RET + _INPUT + loads + _REST)
-    built, sheet = _text(shapes.drawing(_RET + _INPUT + loads + _REST))
-    whole = composed(built, sheet, PRESETS["iec"])
-    free = {
-        track
-        for (track, _), cell in whole.cells.items()
-        for port in cell.ports
-        if port.pin in tied_pins(built)
-    }
-    assert set(found.tracks) & free
+def test_a_split_among_free_pins_names_the_next_row_that_the_author_wrote() -> None:
+    built, sheet = _text(shapes.drawing(_RET + FREE_PINS[_THIRTY] + _REST))
+    whole = composed(built, sheet, STYLE)
+    free = {at[0] for at, c in whole.cells.items() for p in c.ports if p.pin in tied_pins(built)}
+    found = cut_clean(built, sheet, over=counted(9, 999))
+    assert len(set(found.tracks) & free) > 1
+    (warning,) = [f for f in found.findings if f.code == SPLIT[0]]
     line = min(r.line for r in whole.ranges if r.track == max(free) + 1)
-    assert re.search(rf"\b{line}\b", warning), warning
+    assert re.search(rf"\blines {line}\b", warning.hint), warning.hint
+    # The free pins fill a page of their own, so the author's next row is two pages on.
+    last = sum(t <= max(free) + 1 for t in found.tracks)
+    assert last > 1
+    assert f"from sheet 2 to sheet 2.{last}" in warning.problem
 
 
 def _breakers(count: int) -> str:

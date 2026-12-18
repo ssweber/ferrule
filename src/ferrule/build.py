@@ -409,23 +409,25 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
         tied.setdefault(a, []).append(b)
         tied.setdefault(b, []).append(a)
     on = {pin: point.id for point in built.points for pin in point.pins}
-    ending: dict[NodeId, list[BuiltWire]] = {}
+    # The wires that end at each place, and whether a row draws that end.
+    ending: dict[NodeId, dict[WireId, bool]] = {}
     for wire in built.wires:
-        for end in set(wire.drawn or (wire.start, wire.end)):
-            ending.setdefault(end, []).append(wire)
+        for end, places in zip(wire.drawn or (wire.start, wire.end), wire.places, strict=True):
+            rowed = any(place.sheet is not None for place in places)
+            ending.setdefault(end, {})[wire.id] = rowed
 
     def free(core: PinId) -> BuiltFreePin:
         ends = tied.get(core, [])
         terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
         card = next((end for end in ends if isinstance(end, PinId) and end.tag != core.tag), None)
-        wires = ending.get(terminal, []) if terminal is not None else []
+        wires = ending.get(terminal, {}) if terminal is not None else {}
         return BuiltFreePin(
             core=core,
             terminal=terminal,
             card=card,
             point=on.get(core),
-            wires=tuple(sorted(wire.id for wire in wires)),
-            alone=tuple(sorted(wire.id for wire in wires if not wire.sheets)),
+            wires=tuple(sorted(wires)),
+            alone=tuple(sorted(wire for wire, rowed in wires.items() if not rowed)),
         )
 
     found: list[BuiltFreePins] = []

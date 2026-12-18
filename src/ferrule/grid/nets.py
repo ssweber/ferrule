@@ -58,7 +58,7 @@ A sheet asks its pages for each of these:
 - A cell for each free pin of such a cable, and for the module terminal
   and the card's pin that it is tied to, on the sheet that draws free
   pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a name
-  of its point too.
+  of its point on its net too.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so
@@ -84,9 +84,9 @@ A sheet asks its pages for each of these:
   `Port.wires`), a net of the port that holds both ends of the wire
   (decisions #198). A port of a stub counts too.
 - A net that holds both ends of each wire that the build draws on the
-  sheet: the rows of the sheet draw it (`BuiltWire.sheets`), or only a
-  free pin that the sheet draws does (`BuiltFreePin.alone`, decisions
-  #235). The jumper bars of a bank are such wires
+  sheet (`drawing_sheets`). The rows of the sheet draw it
+  (`BuiltWire.sheets`), or only a free pin that the sheet draws does
+  (`BuiltFreePin.alone`, decisions #235). The jumper bars of a bank are such wires
   too, so the line between two terminals of a bank is asked for by its
   bar (decisions #198).
 - A cell or a stub for each earth pin and each Return pin of a device on
@@ -169,6 +169,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    drawing_sheets,
     drawn_cords,
     odd_returns,
 )
@@ -503,7 +504,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
     found += [Fault("undrawn", str(pin)) for pin in sorted(asked.named - cells)]
-    found += _cores_undrawn(pages, every, built, sheet, asked.named)
+    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
     found += [
         Fault("undrawn", str(pin)) for pin in sorted(asked.started - asked.named - cells - given)
     ]
@@ -585,17 +586,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if landed.get(name, 0) < count:
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
     holding = _Holding(whole, here)
-    # The wires that only a free pin of a ZIPLink cable draws, on this sheet.
-    alone = {
-        wire
-        for cable in built.free_pins
-        if cable.sheet == sheet.number
-        for each in cable.pins
-        for wire in each.alone
-    }
+    drawing = drawing_sheets(built)
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        asks = sheet.number in wire.sheets or wire.id in alone
+        asks = sheet.number in drawing[wire.id]
         if asks and not holding.of(wire, start) & holding.of(wire, end):
             found.append(Fault("undrawn", str(wire.id)))
     found += [Fault("undrawn", str(pin)) for pin in _unstubbed(pages, built)]
@@ -774,6 +768,7 @@ class _Asked:
 def _cores_undrawn(
     pages: Sequence[Grid],
     every: Sequence[tuple[int, tuple[int, int], Cell]],
+    whole: Sequence[Joined],
     built: BuiltProject,
     sheet: BuiltSheet,
     named: set[NodeId],
@@ -783,9 +778,10 @@ def _cores_undrawn(
     A pin that the sheet names (*named*) has a core of each pre-made cable
     under it (`drawn_cords`). Each pin of such a cable that no row of the
     drawing draws stands with what it is tied to, on the sheet that
-    `BuiltProject.free_pins` gives, and with a name of its point when a wire ends at its
-    terminal. The line through a core is a tie of mounting and no wire, so
-    no other rule asks for it.
+    `BuiltProject.free_pins` gives. When a wire ends at its terminal, its
+    net holds a name of its point that no page cut put there. The line
+    through a core is a tie of mounting and no wire, so no other rule asks
+    for it.
     """
     drawn: set[tuple[str | None, str, NodeId | None]] = set()
     for k, _, cell in every:
@@ -804,7 +800,18 @@ def _cores_undrawn(
             if (cord.tag, cord.type, cord.pin) not in drawn
         ]
     ported = {p.pin for _, _, cell in every for p in cell.ports}
-    given = {p.point for _, _, cell in every for p in cell.ports if p.pin is None}
+    # Each pin whose net holds a name or an arrow of the build, with the point of the name.
+    given = {
+        (port.pin, cell.w.point)
+        for net in whole
+        for k, (track, column, _) in net.nodes
+        if track >= 0
+        and (cell := pages[k].cells[track, column]).token in ("name", "arrow")
+        and cell.w is not None
+        and not _cut(pages[k], cell)
+        for port in net.ports
+        if port.pin is not None
+    }
     for cable in built.free_pins:
         if cable.sheet != sheet.number:
             continue
@@ -817,7 +824,7 @@ def _cores_undrawn(
                 for end in (each.terminal, each.card)
                 if end is not None and end not in ported
             ]
-            if each.wires and each.point not in given:
+            if each.wires and (each.core, each.point) not in given:
                 found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
     return found
 
