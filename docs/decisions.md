@@ -323,6 +323,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A row names a terminal after a dot, `ZL1.X1`, or by its number, `ZL1[12]`. A number in brackets always names the place printed on the module, even where it is another terminal's label. `ZL1["X1"]` is replaced (Sam, #101, #227).
   - The build never picks a module terminal for a bare `ZL1`, because each one carries a pin of the card. `strip-too-small` then names the tied terminal on the row's own point, such as `ZL1.X2`, or suggests a terminal strip of its own when none is on it (#227).
   - The cable takes the module's tag. The BOM lists the module and the cable each on a line (Sam, #227).
+  - The same module and cable serve the C0-16ND3 and the C0-16TD2, as AutomationDirect's CLICK ZIPLink selector pairs them (#233).
   - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink. `ZL1.unused(14)` marks the card's pin under terminal 14 as a spare too (#227).
   - A pre-made cable that a `.mount()` call joins at one end only, such as a ZIPLink cable on its module with no card, is the error `cable-open` at the mount: "ZL1's ZL_C0_CBL20 has nothing mounted on its card end". The pins of its open end are not `unconnected-pin` too, because a row can't name them. An extension whose far end waits for a cordset is `cordset-missing` alone. (#227) [engine]
 - A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
@@ -470,7 +471,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A terminal takes its wire count from its strip part's rating. Going over is a warning, not `terminal-full` (#168).
 - A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
 - The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
-- A ZIPLink for a CLICK card other than the C0-10DD2E-D, and the 11-position cable (#29, #227).
+- The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. Sam ruled that the page may draw what the build knows: a line that a tie of mounting backs, and an oval on each wire that runs through a cordset. This work is queued, with the chevron at a bulkhead (#227, #229).
 - The build warns for each extra page, naming the row to split at (#172).
 - NFPA 79 conductor colours (#48). [style: colours]
