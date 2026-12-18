@@ -2040,6 +2040,7 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - Pre-made cables on a page (#235), questions for Sam. The builder chose each of these, and Sam has not ruled on them:
   - The card's pins of a ZIPLink cable's free pins join the card's box when it ends on the track above them, so the box lists every pin of the card. A pin of the cable that the card leaves free, such as P1-11, keeps a line of the box with no pin.
   - A pin of the card that rows of two sheets name, such as the shared common V1, has its core on both sheets, because the wire to it runs on both. Every other pin of the cable stands once in the package.
+  - A `show=` can place the figure of a card that no row names. The page then draws the card alone, its ZIPLink cable and module stand on no page, and no finding says so. Is the figure enough?
   - The note of a cordset's spare leads, such as "WH spare", stands under the sensor's description. The page prints no tag of a cordset, and its tag and its part are in the parts list and the wire list. Should the page print the tag, such as beside the chevrons?
   - A device's parts stand right of the deepest cores of any of its pins, so the parts of a block device on rows that follow each other stand in one column (#190). A row with no cores then has a longer line in front of the part.
 - Shared minus (#97), limits:

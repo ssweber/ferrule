@@ -609,7 +609,7 @@ class _Composer:
         cores of a run that starts one line gap under the line above it,
         such as on the second line of a row of several lines, are lone
         cores too, because no tag has room over them.
-        The first sheet whose wires reach a core of the cable draws its
+        The first sheet whose rows draw a core of the cable draws its
         spares, on tracks of their own (`_spared`). A ZIPLink cable has no
         spares: the first sheet whose rows draw a pin of it draws each of its
         free pins joined (`_connected`, decisions #235). A shielded cable's

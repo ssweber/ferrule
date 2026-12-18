@@ -367,7 +367,7 @@ A tag ends the first line of each entry in T1 to T16:
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
   - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
-  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose rows draw a core of the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
@@ -375,9 +375,9 @@ A tag ends the first line of each entry in T1 to T16:
 - A cordset, an extension and a receptacle draw no oval and no core. Each lead prints its connector pin and its colour at the device's pin, such as "4 BK", the Return lead too. A spare lead, one that no pin of the sensor is on, prints in a note under the sensor, such as "WH spare". The page prints no tag of a cordset. A pigtail is not drawn yet (Sam, #235). [engine]
 - A page draws a ZIPLink cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
   - A core of the cable stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
-  - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet of the drawing file whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
+  - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet, by number, whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
   - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1".
-  - The cut can end a page between two such rows, with no warning.
+  - The cut can end a page between two such rows. A block whose own rows fit on a page gets no `block-split-between-rows` warning.
   - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
   - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a pin whose wire lands elsewhere, such as the card's X1, names no wire. Neither does the port of the terminal after the core, where the wire leaves it.
   - The cores of one ZIPLink cable join capsules as a field cable's do. The capsule prints the cable's description or part.
@@ -440,7 +440,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - A taller block breaks only at a boundary of the block tree: before or after a nested `power()`, or between children that draw different `Group`s of a type. Each child is compared with the nearest earlier child that draws a group.
   - The largest boundaries come first, and a piece that is still too tall breaks at its own.
   - No page ends after a heading alone, or after a block's heading and its first row alone.
-  - A block with no boundary breaks between rows. The innermost block or row that holds the break gets one `block-split-between-rows` warning, which lists the pages and names each line to split at.
+  - A block with no boundary breaks between rows. The innermost block or row that holds the break gets one `block-split-between-rows` warning, which lists the pages and names each line to split at. It speaks only of the rows that the author wrote, not of a ZIPLink cable's free pins (#235).
 - A block device's figure comes from the side lists of its type (#158). [engine]
 - Each page whose rows draw a terminal of a block device draws that terminal's piece: its `Group`, or the device's terminals that are in no group. So a device can have figures on several pages (#206). [engine]
   - A reference to a terminal of a figure, under a box, after a rail's name or in a `rest:` note, lists every figure that draws it, in page order.
