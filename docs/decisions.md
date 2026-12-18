@@ -275,7 +275,7 @@ A tag ends the first line of each entry in T1 to T16:
   3. the descriptions of the devices.
 - The BOM has these columns and lines (#204, #209). [engine]
   - The Maker and Description columns come from the part class, and the Type column names the generic type.
-  - The terminals of a strip item with a part class are counted on the line of their part number, and the bars of each bank of them on the line of each bar's part number (#232).
+  - The terminals of a part class are counted on the line of their part number, and the bars of each bank of them on the line of each bar's part number (#232).
   - It has a line with an empty part for the terminals of each strip that have no part, for the bars of each bank whose terminals have no part or list no bars, and for each cable with no part.
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
 - The terminal list names a terminal's jumper bars in a Jumper column on its first row, such as "to TB4:3" (#204, #205). The bars cover the whole bank, spares too (#198). The Wire column holds only wire numbers. [engine]
@@ -312,25 +312,42 @@ A tag ends the first line of each entry in T1 to T16:
 ## T10 Strips and terminals
 
 - A terminal is in a circuit only if a row names it (#85). [dsl]
-- A terminal accepts the number of wires in its item's `wires=`, else the `wires` that its part states, else two. More is the warning `terminal-full`, whose hint says that one wire per clamp is shop practice (#95, #105, #168, #232). [engine]
+- A terminal accepts the number of wires in its group's `wires=`, else the `wires` that its part states, else two. More is the warning `terminal-full`, whose hint says that one wire per clamp is shop practice (#95, #105, #168, #232). [engine]
 - Different circuits on one terminal are `rows-joined` (#88). [engine]
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
-- `TB.spare()` marks a terminal that has one side empty on purpose (#110). [dsl]
-- A strip item takes no `part=` keyword (#209). [dsl]
-- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). A bank of them is `Bank("P", KN_T12(10))`, which Sam chose on 2026-12-18. The item inside gives the count and the part, and `wires=` goes on the Bank. `Bank("P", Terminals(4))`, with no part, is `strip-item`. [dsl]
+- `TB.spare()` marks a terminal that has one side empty on purpose (#110). It takes a marking, or the named terminal of a group that holds one: `TB5.spare(TB5.V24)` (#238). [dsl]
+- A strip names each group of terminals: by keyword in a call, or by attribute in a class body (Sam, #238). A group is a `Bank`, a `Terminals` or a `Comb`. There is no list and no name string. A row names a bank by its group's name, `TB2.P`, and a separate terminal by its number. When a `Terminals` group holds one terminal, its name names that terminal too: `TB5.V24` is `TB5[1]` (Sam, #238). [dsl]
+
+  ```python
+  TB2 = Strip("TB2", part=KN_T12, P=Bank(10), J=Comb(), N=Bank(4), T=Terminals(8))
+
+  class Sensors(Strip):
+      part = KN_TL14
+      P = Bank(16, level=1)
+      N = Bank(16, level=2)
+      S = Terminals(16, level=3)
+  ```
+
+  - `part` on the strip is the part of each group that names none. A group names its own with `Bank(KN_T12(10))` or `Terminals(KN_T12(8))`. `T=KN_T12(8)` is `strip-item`, because it does not say whether the terminals are joined (#238).
+  - `level=` puts a group on a level of a multi-level block. Level 1 is the bottom, nearest the DIN rail, and the default. Each level counts its positions from 1, and a row writes `X1["5.3"]` for position 5 on level 3. The strip has as many blocks as its longest level, and a shorter level leaves its last positions free (Sam, #238).
+  - A bare `TB5` picks from the `Terminals` groups on level 1, left to right (#238). [engine]
+  - A strip that is declared more than once is a class. A subclass or a call may add a group, or replace one by its name. Its groups replace all those of the class only when the class is a part that you buy whole. A `part` that it states is for the groups that name none. A strip class has one strip class as its parent, and two are `strip-item`. More than one level of subclassing is the warning `strip-depth` (#238).
+  - A color is the second argument of a part class, `KN_T12(4, "red")`, or `color` beside `part` on the strip. With none written, the block is gray. The color changes the order number in the BOM and nothing in the wiring (Sam, #238).
+  - Two banks side by side are two points. A `Comb()` between them, a wire or a jumper joins them (#87, #238).
+  - A strip has an end stop at each end, and `stop_after=True` on a group adds one. The build records them, and no output shows them yet (#238). [engine]
+- A part class of terminals is a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). [dsl]
 
   ```python
   class KN_T12(Terminals):
       part = "KN-T12"
       wires = 2
       jumpers = {2: "KN-2J12", 3: "KN-3J12", 4: "KN-4J12", 10: "KN-10J12"}
-
-  TB2 = Strip("TB2", [Bank("P", KN_T12(10)), KN_T12(8)])
+      colors = {"blue": "KN-T12BLU-100", "red": "KN-T12RED-100"}
   ```
 
-  - The ratings are `wires`, `levels`, `kind` ("plain", "fuse", "disconnect" or "ground"), `jumpers` and `amps`, each optional. The class statement raises `TypeError` for one that does not parse, and for one on a class that states no part number or keeps its parent's (#210, #232).
-  - An item's `wires=` that differs from its part's is the warning `rating-differs`, and the build reads the item's value (#232). [engine]
-  - No check reads `levels`, `kind` or `amps` yet. A fuse or disconnect part is drawn as a plain terminal, with the warning `strip-kind` (#232). [engine]
+  - The ratings are `wires`, `levels`, `kind` ("plain", "fuse", "disconnect" or "ground"), `jumpers`, `amps` and `colors`, each optional. The class statement raises `TypeError` for one that does not parse, and for one on a class that states no part number or keeps its parent's (#210, #232).
+  - A group's `wires=` that differs from its part's is the warning `rating-differs`, and the build reads the group's value (#232). [engine]
+  - No check reads `kind` or `amps` yet. A fuse or disconnect part is drawn as a plain terminal, with the warning `strip-kind` (#232). [engine]
 - A ZIPLink module is a strip, and a ZIPLink cable mounts between it and the PLC card (Sam, #227). [dsl]
 
   ```python
@@ -340,7 +357,7 @@ A tag ends the first line of each entry in T1 to T16:
   ```
 
   - A wire to a pin of the card lands on the module terminal under it. The header may name the terminal too, like any terminal. There is no `.via()` (Sam, #227).
-  - A module's terminals take the labels of the card that the cable joins them to, as the label sheet prints them: C1 on 11, X1 on 12. The names come from the card's part class. A module with no card keeps 1 to 20, and a list in the declaration wins (Sam, #227).
+  - A module's terminals take the labels of the card that the cable joins them to, as the label sheet prints them: C1 on 11, X1 on 12. The names come from the card's part class. A module with no card keeps 1 to 20, and the groups of the declaration win (Sam, #227).
   - Whichever `.mount()` call completes the chain from the module to the card applies the labels, even after a row has used the module. A label changes what a terminal prints and its name after a dot. It never moves a wire, because a number in brackets names the place: a wire to `ZL1[14]` stays on terminal 14, which then prints X3. A row that names `ZL1.X3` before the chain is complete gets `unknown-part`, whose hint says to mount the cable and its card first or to name the place in brackets. (#227)
   - A row names a terminal after a dot, `ZL1.X1`, or by its number, `ZL1[12]`. A number in brackets always names the place printed on the module, even where it is another terminal's label. `ZL1["X1"]` is replaced (Sam, #101, #227).
   - The build never picks a module terminal for a bare `ZL1`, because each one carries a pin of the card. `strip-too-small` then names the tied terminal on the row's own point, such as `ZL1.X2`, or suggests a terminal strip of its own when none is on it (#227).
@@ -348,8 +365,8 @@ A tag ends the first line of each entry in T1 to T16:
   - The same module and cable serve the C0-16ND3 and the C0-16TD2 (#233). AutomationDirect's CLICK ZIPLink selector pairs them.
   - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink. `ZL1.spare(14)` marks the card's pin under terminal 14 as a spare too (#227).
   - A pre-made cable that a `.mount()` call joins at one end only, such as a ZIPLink cable on its module with no card, is the error `cable-open` at the mount: "ZL1's ZL_C0_CBL20 has nothing mounted on its card end". The pins of its open end are not `unconnected-pin` too, because a row can't name them. An extension whose far end waits for a cordset is `cordset-missing` alone. (#227) [engine]
-- A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
-  - A declaration's own list only says how you group the part's terminals. A list that puts a terminal of the face in a bank is `strip-item` (#227).
+- A strip part class states `part`, `maker`, `catalog` and its terminals as groups, such as `T = Terminals(20)`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
+  - The groups of a declaration or of a subclass replace those of the class. They only say how you group the part's terminals, so they hold as many terminals as the part. A subclass of it that states a `part` of its own is a new part, with the terminals that its groups hold (#238). A group that puts a terminal of the face in a bank is `strip-item` (#227).
   - On a strip part, a number in brackets or in `.spare()` names a place, whatever the terminal's marking, and a bank's terminals too. A hint that writes a terminal by its number writes its place. A number that is no place is `unknown-part`, "TB has no place 10" (#227, #233).
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
@@ -418,7 +435,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#25, #113, #210). [process]
 - A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs` (#210). [engine]
 - `part-twice` is a warning in two cases (#210). [engine]
-  - two part classes have one part number. The classes may be of devices, strips, strip items or cables (#232). When they are of two kinds, the hint asks for a part number for each;
+  - two part classes have one part number. The classes may be of devices, strips, terminals or cables (#232). When they are of two kinds, the hint asks for a part number for each;
   - a subclass that keeps the part number writes a rating on one of its parts.
 - Every voltage is text, such as `"24vac"` (#115). [dsl]
 - A part's tolerance must hold the supply's swing (#118). [engine]

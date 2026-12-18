@@ -36,7 +36,7 @@ DECLARATIONS = {
     "LR": 'Latch("{tag}")',
     "MTR": 'Motor("{tag}").pin(Earth, PE)',
 }
-STRIP = 'TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])'
+STRIP = 'TB = Strip("TB", T=Terminals(40, wires=4), N=Bank(8))'
 
 
 def drawing(rows: str) -> str:

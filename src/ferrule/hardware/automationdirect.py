@@ -82,6 +82,7 @@ __all__ = [
     "GCX3226_24",
     "GCX3226_120",
     "KN_T12",
+    "KN_TL14",
     "PH50MLI",
     "PSR_24_120_3",
     "RB105_DE",
@@ -743,14 +744,14 @@ class ZL_RTB20(Strip):
     page numbers them. When a ZIPLink cable joins it to a card, each
     terminal takes the name of the card pin that reaches it, as the label
     sheet prints it, such as X1 on 12. A row names it after a dot,
-    `ZL1.X1`, or by its number, `ZL1[12]`. A list in the declaration
-    marks the terminals instead: `ZL_RTB20("ZL1", [Terminals([...])])`.
+    `ZL1.X1`, or by its number, `ZL1[12]`. A group in the declaration
+    marks the terminals instead: `ZL_RTB20("ZL1", T=Terminals([...]))`.
     """
 
     part = "ZL-RTB20"
     maker = "AutomationDirect"
     catalog = "ZIPLink feedthrough connector module, 20-pole"
-    items = (Terminals(20),)
+    T = Terminals(20)
     cable = Attach(kind="ziplink-20")
 
 
@@ -814,15 +815,15 @@ class ZL_C0_CBL20_2(ZL_C0_CBL20):
 # The catalog text is composed from the heading and the "Technical Specifications" table of
 # page tTBL-3 of AutomationDirect's single-level terminal block sheet, read on 2026-12-17:
 # https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf
-# The sheet's order numbers add a colour and a pack size, such as KN-T12GRY-100, and it sells
-# the jumper bars in packs, such as KN-10J12 at 5 a pack. The part number here is the model,
-# and the BOM counts blocks and bars, not packs. Sam has not ruled on either (decisions #232).
+# The part number here is the model, which the BOM lists for a block with no color written. The
+# BOM counts blocks and bars, not packs (decisions #238). The sheet sells each color in packs of
+# 100 and of 25, and the bars in packs too, such as KN-10J12 at 5 a pack.
 class KN_T12(Terminals):
     """An AutomationDirect KN-T12: a single-level screw terminal block for 26-12 AWG wire.
 
-    `KN_T12(10)` is ten separate terminals, and `Bank("P", KN_T12(10))` is
-    a bank of ten. The BOM orders the bars of a bank in the sizes that
-    `jumpers` lists (decisions #232).
+    `T=Terminals(KN_T12(10))` is ten separate terminals, and
+    `P=Bank(KN_T12(10, "red"))` is a bank of ten red ones. The BOM orders
+    the bars of a bank in the sizes that `jumpers` lists (decisions #232).
     """
 
     part = "KN-T12"
@@ -844,3 +845,51 @@ class KN_T12(Terminals):
     # with KN-T12xx. The 2-pole comb-type KN-2JCC12 is left out, because it lands under the
     # conductor clamp, as a Comb() does.
     jumpers = {2: "KN-2J12", 3: "KN-3J12", 4: "KN-4J12", 10: "KN-10J12"}
+    # Page tTBL-3, the "Selection Chart": the pack of 100 in each color. Gray is the model above.
+    colors = {
+        "blue": "KN-T12BLU-100",
+        "brown": "KN-T12BRN-100",
+        "black": "KN-T12BLK-100",
+        "green": "KN-T12GRN-100",
+        "orange": "KN-T12ORG-100",
+        "red": "KN-T12RED-100",
+        "yellow": "KN-T12YEL-100",
+        "white": "KN-T12WHT-100",
+    }
+
+
+# The catalog text is composed from the heading and the "Technical Specifications" table of
+# page tTBL-11 of AutomationDirect's triple-level terminal block sheet, read on 2026-12-18:
+# https://cdn.automationdirect.com/static/specs/konnecttriple.pdf
+class KN_TL14(Terminals):
+    """An AutomationDirect KN-TL14: a triple-level screw terminal block for 24-12 AWG wire.
+
+    Each level is a terminal of its own. So a strip for 3-wire sensors puts
+    the supply, the return and the signals on one level each (decisions
+    #238):
+
+        class Sensors16(Strip):
+            part = KN_TL14
+            P = Bank(16, level=1)
+            N = Bank(16, level=2)
+            S = Terminals(16, level=3)
+
+    The sheet sells it in gray only.
+    """
+
+    part = "KN-TL14"
+    maker = "AutomationDirect"
+    catalog = "Triple-level screw connection terminal block, 24-12 AWG, 6 mm wide"
+    # Page tTBL-11 says "One conductor in terminal only", under the UL listing. The sheet's
+    # table on page tTBL-24 lists a line-side and a load-side conductor range for the
+    # KN-TL14. So each level accepts one wire on each side.
+    wires = 2
+    # Page tTBL-11: "Triple-Level Terminal Blocks".
+    levels = 3
+    # Page tTBL-11: "Screw connection terminal". It has no fuse and no disconnect.
+    kind = "plain"
+    # Page tTBL-11, the UL/CSA row: 300 V, 24 A, 24-12 AWG.
+    amps = 24
+    # Page tTBL-11, the "Jumpers" rows of the KN-TL14 column. The "Multi-Pole Jumper Bars
+    # Selection Chart" on page tTBL-73 says that each works with the KN-TL14.
+    jumpers = {2: "KN-2JTL12", 3: "KN-3JTL12", 4: "KN-4JTL12", 10: "KN-10JTL12"}

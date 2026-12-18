@@ -23,7 +23,7 @@ from ferrule.resolve import resolve
 
 R4 = R1.replace("R1", "R4")
 LS2 = LS1.replace("LS1", "LS2")
-TB = 'TB = Strip("TB", [Terminals(6, wires=4)])'
+TB = 'TB = Strip("TB", T=Terminals(6, wires=4))'
 CONTACTORS = (
     'X1, X2, X3, PE = Rail("X1"), Rail("X2"), Rail("X3"), Rail("PE", earth=True)\n'
     'I1 = MechInterlock("I1")\n'
@@ -33,7 +33,7 @@ CONTACTORS = (
     'MTR1 = Motor("MTR1").pin(Earth, PE)'
 )
 COILS = "with power(P, ret=N1):\n    load(C1.coil)\n    load(C2.coil)\n"
-BANK = 'TB = Strip("TB", [Bank("P", 1), Bank("N", 8)])'
+BANK = 'TB = Strip("TB", P=Bank(1), N=Bank(8))'
 # The bare RelayModule has only screws. An RS4N_DE has a relay in each socket, so a row can
 # name R5.coil[1] and R5.ch[2].
 CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
@@ -952,14 +952,14 @@ FULL = (
 @pytest.mark.parametrize(
     ("part", "at", "code"),
     [
-        ("Terminals(4)", "TB[1]", "terminal-full"),
-        ('Bank("P", 1)', "TB.P", "strip-too-small"),
+        ("T=Terminals(4)", "TB[1]", "terminal-full"),
+        ("P=Bank(1)", "TB.P", "strip-too-small"),
     ],
 )
 def test_a_chain_of_screws_leaves_room_on_the_terminal(
     tmp_path: Path, part: str, at: str, code: str
 ) -> None:
-    devices = f'TB = Strip("TB", [{part}])\n{R1}\n{R2}\n{R3}'
+    devices = f'TB = Strip("TB", {part})\n{R1}\n{R2}\n{R3}'
     _, full = build_any(tmp_path, panel(devices, FULL.format(at=at, r1=at, r2=at)))
     assert [f.code for f in full.findings] == [code]
     chain = FULL.format(at=at, r1='R1["A1"]', r2='R2["A1"]')

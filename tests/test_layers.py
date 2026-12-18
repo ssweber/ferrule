@@ -27,12 +27,14 @@ RECORDER = {
     "device",
     "findings",
     "grammar",
+    "markings",
     "mount",
     "names",
     "parts",
     "project",
     "quantities",
     "record",
+    "strips",
 }
 
 # Each layered module, and the ferrule modules it may import. "__init__" is the package root,

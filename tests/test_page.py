@@ -745,7 +745,7 @@ def _mistakes() -> dict[str, str]:
     found = {f"cables, {name}": text for name, text in cables.MISTAKE_DRAWINGS.items()}
     found |= {f"strips, {name}": text for name, text in strips.MISTAKE_TEXTS.items()}
     found |= {f"feed, {name}": case[0] for name, case in feed.FEED_MISTAKES.items()}
-    two = "with PANEL: T1, T2 = (Strip(t, [Terminals(1)]) for t in ('T1', 'T2'))\n"
+    two = "with PANEL: T1, T2 = (Strip(t, T=Terminals(1)) for t in ('T1', 'T2'))\n"
     for item in ("()", "(T1[1],)", "(T1[1], T2[1], T1[1])"):
         sheet = f"with power(L1, L2, L3):\n    with wire({item}): load(MTR1)"
         found[f"line count, wire({item})"] = cables.drawing(cables.MOTOR1, sheet, two)

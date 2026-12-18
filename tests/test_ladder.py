@@ -61,7 +61,7 @@ with MAIN:
     TS1 = TempSwitch("TS1")
     CR1 = ControlRelay("CR1")
     AS1 = Horn("AS1")
-    TB1 = Strip("TB1", [Terminals(2)])
+    TB1 = Strip("TB1", T=Terminals(2))
 
 with Sheet("Control"):
     with power(L1, ret=N):
@@ -661,7 +661,7 @@ def test_each_terminal_that_a_row_names_on_several_lines_has_a_group_of_its_own(
         'L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")\n'
         'PE = Rail("PE", earth=True)\n'
         "with MAIN:\n"
-        '    TB = Strip("TB", [Terminals(3)])\n'
+        '    TB = Strip("TB", T=Terminals(3))\n'
         '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
         'with Sheet("Motor"):\n'
         "    with power(L1, L2, L3):\n"

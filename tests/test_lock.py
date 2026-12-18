@@ -64,7 +64,7 @@ OPERATORS = (
 )
 # The terminal keys "TB PB1:14 R1:A1" and "TB PB2:14 R2:A1" end at a block's pin.
 THROUGH_A_STRIP = (
-    OPERATORS + '    TB = Strip("TB", [Terminals(4)])\n'
+    OPERATORS + '    TB = Strip("TB", T=Terminals(4))\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
     "        with wire(PB1, TB): load(R1)\n"
@@ -72,7 +72,7 @@ THROUGH_A_STRIP = (
 )
 # The terminal keys "TB:P PB1:13" and "TB:P PB2:13" end at a block's pin.
 FROM_A_BANK = (
-    OPERATORS + '    TB = Strip("TB", [Bank("P", 3)])\n'
+    OPERATORS + '    TB = Strip("TB", P=Bank(3))\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V): feed(TB.P)\n"
     "    with power(TB.P):\n"

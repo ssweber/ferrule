@@ -357,7 +357,7 @@ def test_a_chain_with_no_flying_leads_is_a_warning(tmp_path: Path) -> None:
 
 def test_two_sensor_outputs_that_meet_are_an_error(tmp_path: Path) -> None:
     text = drawing(
-        'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")\n    TB1 = Strip("TB1", [Terminals(4)])',
+        'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")\n    TB1 = Strip("TB1", T=Terminals(4))',
         "    with power(P, ret=N):\n"
         "        with wire(LS1): feed(TB1[1])\n"
         "        with wire(LS2): feed(TB1[1])\n"
@@ -371,7 +371,7 @@ def test_two_sensor_outputs_that_meet_are_an_error(tmp_path: Path) -> None:
 def test_a_sensor_output_that_meets_a_contact_is_a_warning(tmp_path: Path) -> None:
     # Only two transistor outputs that meet are the error. A contact beside one stays allowed.
     text = drawing(
-        'LS1 = Sensor("LS1")\n    PB1 = LimitSwitch("PB1")\n    TB1 = Strip("TB1", [Terminals(4)])',
+        'LS1 = Sensor("LS1")\n    PB1 = LimitSwitch("PB1")\n    TB1 = Strip("TB1", T=Terminals(4))',
         "    with power(P, ret=N):\n"
         "        with wire(LS1): feed(TB1[1])\n"
         "        with wire(PB1): feed(TB1[1])\n"

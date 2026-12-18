@@ -239,7 +239,7 @@ class BuiltTerminal:
     """A terminal that the build picked for a bare strip, or for one wire on a bank.
 
     `strip` is the strip's tag. `number` is the terminal's number, or the marking
-    that the strip's list gives it. `key` is the pick's key in the lock. `origin`
+    that the strip gives it. `key` is the pick's key in the lock. `origin`
     is `"lock"` when the lock has the pick, and `"derived"` when it is new. A
     bank terminal with two wires is listed twice, and terminals of one bank may
     have the same `number`.
@@ -675,14 +675,15 @@ class BuiltCable:
 
 @dataclass(frozen=True)
 class BuiltTerminalPart:
-    """What the part class of a strip item states about its terminals (decisions #232).
+    """What the part class of a strip's terminals states about them (decisions #232).
 
     `part`, `maker` and `catalog` are the part's facts (#209). `generic` is
     the generic type, such as "Terminals". `part_class` is the class's
     module and qualified name. `wires`, `levels`, `kind` and `amps` are the
     ratings that the class states, or None. `jumpers` lists each jumper bar
     that fits the terminal as its number of poles and its part number, from
-    the shortest. No check reads `levels`, `kind` or `amps` yet.
+    the shortest. `colors` lists each color that the class states with its
+    order number (#238). No check reads `kind` or `amps` yet.
     """
 
     part: str
@@ -695,20 +696,26 @@ class BuiltTerminalPart:
     kind: Literal["plain", "fuse", "disconnect", "ground"] | None
     amps: float | None
     jumpers: tuple[tuple[int, str], ...]
+    colors: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class BuiltStripTerminal:
     """One terminal of a strip.
 
-    `marking` is the text on the terminal, such as "9" or "GND". `part` is
+    `marking` is the text on the terminal, such as "9", "GND" or "5.3". `part` is
     how a row's `BuiltPartRef` names the terminal: "[9]" or "GND" for a
     separate terminal, or the bank's name for a terminal of a bank. `bank`
     is that bank's name, or None for a separate terminal. `point` is the id
     of the point that the terminal is on. For a separate terminal that the
     build picked for a bare strip, it is the point of that wire. It is None
     when nothing connects the terminal. `terminal_part` is what the part
-    class of its strip item states, or None when the item has no part.
+    class of its group states, or None when the group has no part.
+    `position` is the number of its block on the strip, from 1 at the left.
+    `level` is its level on the block, from 1 at the bottom (decisions #238).
+    `color` is the color that the drawing writes for the block, or None.
+    `order` is the order number of the block in that color, or None when the
+    group has no part.
     """
 
     marking: str
@@ -716,6 +723,10 @@ class BuiltStripTerminal:
     bank: str | None
     point: NodeId | None
     terminal_part: BuiltTerminalPart | None = None
+    position: int = 1
+    level: int = 1
+    color: str | None = None
+    order: str | None = None
 
 
 @dataclass(frozen=True)
@@ -739,12 +750,16 @@ class BuiltStrip:
 
     `location` is the name of the location that the strip is mounted in.
     `terminals` lists every terminal, separate or in a bank, in the order
-    of the strip's list. A strip declared with no list has none. `combs`
+    of the strip's groups. A strip declared with no groups has none. `combs`
     lists each pair of banks that a comb joins, by their names. `part`,
     `maker` and `catalog` are the part facts that the strip's class states,
     such as a ZIPLink module's, or None (decisions #227). `bars` lists the
     jumper bars of each bank whose terminals' part lists bars. They cover
     the whole bank, in the sizes that the part lists (`ferrule.bars`).
+    `stops` is the place of each end stop, as the number of blocks to its
+    left: one at each end, and one after each group that states
+    `stop_after=True` (#238). It is empty for a strip with no groups, and
+    for a part that you buy whole.
     """
 
     tag: str
@@ -757,6 +772,7 @@ class BuiltStrip:
     maker: str | None = None
     catalog: str | None = None
     bars: tuple[BuiltBar, ...] = ()
+    stops: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

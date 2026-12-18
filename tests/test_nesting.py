@@ -14,8 +14,7 @@ from ferrule.built import BuiltProject
 from ferrule.findings import Finding
 
 STRIPS = (
-    'TB = Strip("TB", [Bank("P", 4), Comb(), Bank("Q", 4)])\n'
-    'TC = Strip("TC", [Bank("P", 4), Terminals(2)])'
+    'TB = Strip("TB", P=Bank(4), J=Comb(), Q=Bank(4))\nTC = Strip("TC", P=Bank(4), T=Terminals(2))'
 )
 PWS1 = (
     'PE = Rail("PE", earth=True)\n'

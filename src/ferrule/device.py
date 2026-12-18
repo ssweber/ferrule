@@ -118,8 +118,8 @@ from ferrule.quantities import (
 from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
-    from ferrule.declare import Places
     from ferrule.ids import TerminalId
+    from ferrule.markings import Places
     from ferrule.view import DeviceView
 
 ROLES: dict[Verb, tuple[str, ...]] = {
@@ -190,8 +190,8 @@ def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None 
     that a finding reports, a device or a place hides all of its pins.
     `RecordedProject.left_out` says what the build then hides.
     """
-    from ferrule.declare import Places
     from ferrule.grammar import And, Or
+    from ferrule.markings import Places
     from ferrule.project import Lines, Point
 
     pins: list[tuple[DeviceRec, str]] = []
@@ -1810,9 +1810,10 @@ def _written(item: Any) -> str:
 
 
 def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
-    from ferrule.declare import Cable, Rail, strip_method
+    from ferrule.declare import Cable, Rail
     from ferrule.grammar import And, point_texts, switched
     from ferrule.project import Point
+    from ferrule.strips import strip_method
 
     if isinstance(target, Rail | Point):
         return target
@@ -2341,14 +2342,15 @@ def _check_part_facts(cls: type[Device]) -> None:
     check_fact_texts(cls)
 
 
-def check_fact_texts(cls: type) -> None:
+def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
     """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
 
     A device's part class and a cable's part class both state these facts
-    (decisions #209, #227).
+    (decisions #209, #227). *facts* names the ones to check. A strip class
+    leaves out `part` when it states a part class there (#238).
     """
     annotated = inspect.get_annotations(cls)
-    for name in _PART_FACTS:
+    for name in facts:
         if name in annotated:
             raise TypeError(
                 f"{cls.__name__}.{name}: write it as a plain class attribute, such as "

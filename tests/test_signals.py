@@ -329,7 +329,7 @@ def test_each_output_on_one_input_is_checked(tmp_path: Path) -> None:
 
 
 def test_the_check_follows_the_build_through_a_terminal(tmp_path: Path) -> None:
-    devices = 'PT1 = LoopTransmitter("PT1", signal="0..10vdc")\nTB = Strip("TB", [Terminals(2)])'
+    devices = 'PT1 = LoopTransmitter("PT1", signal="0..10vdc")\nTB = Strip("TB", T=Terminals(2))'
     rows = "with power(P):\n    with wire(PT1, TB[1]):  sense(AI1.ch[1])"
     built = build(tmp_path, drawing(devices, rows))
     assert [m[:2] for m in mismatches(built)] == [

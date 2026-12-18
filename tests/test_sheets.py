@@ -521,7 +521,7 @@ def test_or_and_and_lines_keep_their_shape(tmp_path: Path) -> None:
         PANEL
         + """\
     LS3 = LimitSwitch("LS3")
-    TB1 = Strip("TB1", [Terminals(3)])
+    TB1 = Strip("TB1", T=Terminals(3))
 with Sheet("S"):
     with power(L1, ret=N):
         comment("Run")
@@ -1171,7 +1171,7 @@ def test_a_strip_lists_its_banks_combs_and_picked_terminals(tmp_path: Path) -> N
         PANEL
         + """\
     R1 = ControlRelay("R1").spare("contact")
-    TB = Strip("TB", [Bank("P", 2), Comb(), Bank("Q", 2), Terminals(2)])
+    TB = Strip("TB", P=Bank(2), J=Comb(), Q=Bank(2), T=Terminals(2))
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(TB.P, LS1, TB): load(R1)
@@ -1206,7 +1206,7 @@ with MAIN:
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     LS1 = LimitSwitch("LS1")
-    TB1 = Strip("TB1", [Terminals(2), Bank("P", 3)])
+    TB1 = Strip("TB1", T=Terminals(2), P=Bank(3))
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(TB1.P, LS1): load(R1)
@@ -1258,7 +1258,7 @@ with MAIN:
     LS3 = LimitSwitch("LS3")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    TB1 = Strip("TB1", [Terminals(2), Bank("P", 4), Comb(), Bank("Q", 4), Bank("S", 4), Comb(), Bank("T", 4), Bank("U", 4)])
+    TB1 = Strip("TB1", A=Terminals(2), P=Bank(4), J=Comb(), Q=Bank(4), S=Bank(4), J2=Comb(), T=Bank(4), U=Bank(4))
     K1 = RelayModule("K1").spare("1..16")
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
@@ -1386,7 +1386,7 @@ with MAIN:
     R3 = ControlRelay("R3").spare("contact")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
-    TB1 = Strip("TB1", [Terminals(2), Bank("P", SIZE)])
+    TB1 = Strip("TB1", T=Terminals(2), P=Bank(SIZE))
 with Sheet("S"):
     with power(L1, ret=N):
 """
@@ -1599,7 +1599,7 @@ P, N = Rail("P"), Rail("N")
 CBL1 = Cable({cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
     R1 = ControlRelay({device}).spare("contact")
-    TB1 = Strip({strip}, [Terminals(2)])
+    TB1 = Strip({strip}, T=Terminals(2))
 with FIELD:
     LS1 = LimitSwitch("LS1", leads={{{lead}: "RED"}})
 with Sheet("S"):
@@ -1708,7 +1708,7 @@ with Location("Main"):
     CB2 = Breaker("CB2", poles=3)
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
-    TB = Strip("TB", [Terminals(4, wires=4)])
+    TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
 """
 
@@ -1830,7 +1830,7 @@ with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     CB3 = Breaker("CB3", poles=3)
     R1 = ControlRelay("R1").spare("contact")
-    TB = Strip("TB", [Terminals(6, wires=4)])
+    TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1, Or(LS2, And(CB3, Or(TB[1, 2, 3], TB[4, 5, 6])))): load(R1)

@@ -25,7 +25,7 @@ from importlib.metadata import version
 
 from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
-from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, Terminals
+from ferrule.declare import Cable, Location, Project, Rail
 from ferrule.device import REQUIRED as REQUIRED
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
@@ -63,6 +63,7 @@ from ferrule.project import RecordedProject as RecordedProject
 from ferrule.quantities import HP, VA, Amps, Watts, tolerance_of
 from ferrule.record import record as record
 from ferrule.rules import check_interlock as check_interlock
+from ferrule.strips import Bank, Comb, Strip, Terminals
 from ferrule.view import DeviceView as DeviceView
 from ferrule.view import PartView as PartView
 

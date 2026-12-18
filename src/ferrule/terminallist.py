@@ -17,8 +17,8 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     """Return a row for each wire on each terminal of *built*.
 
     The strips come in the order of their tags, and the terminals of a
-    strip in the order of the strip's list. The wires on one terminal come
-    in the order of their far ends. A row holds the strip's tag, its
+    strip in the strip's order. The wires on one terminal come in the order
+    of their far ends. A row holds the strip's tag, its
     location, the terminal's marking, the wire's number, the wire's other
     end, and the jumper bars on the terminal, such as "to TB4:3". The first
     row of a terminal names its bars, and its other rows leave them out.
@@ -68,7 +68,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
         at = ends.wires_at(node)
         # The bars of a bank cover all of its terminals, spares too, as the BOM orders them.
         # A bar wire counts only when it runs into a full bank's own end, such as TB:A, which
-        # the strip's list does not hold.
+        # the strip does not hold.
         barred = {other_end(w, node) for w in at if w.kind == "bar"}
         through = {far for far in barred if node not in listed or far not in listed}
         bars = sorted(banked.get(node, set()) | through, key=end_order)

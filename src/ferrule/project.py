@@ -29,10 +29,11 @@ from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
 
 if TYPE_CHECKING:
-    from ferrule.declare import Cable, Location, Rail, Strip
+    from ferrule.declare import Cable, Location, Rail
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
     from ferrule.quantities import Unusable, Value
+    from ferrule.strips import Strip
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
 Numbering = Literal["sequential", "sheet-line"]

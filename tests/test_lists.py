@@ -99,7 +99,7 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 
 
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('Bank("A", 4)', 5))[1]
+    built = build_any(tmp_path, loads("A=Bank(4)", 5))[1]
     assert built.findings == []
     # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
     # bars cover the whole bank (design §6), so the spare TB:4 is under one too.
@@ -115,7 +115,7 @@ def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: P
 
 
 def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('Bank("A", ["U", "V", "U"]), Terminals(1)', 2))[1]
+    built = build_any(tmp_path, loads('A=Bank(["U", "V", "U"]), T=Terminals(1)', 2))[1]
     assert built.findings == []
     # Each U is barred to V. The separate terminal after the bank has no bar.
     assert {(row[2], row[5]) for row in terminal_list(built) if row[5] or row[4] == "spare"} == {
@@ -126,7 +126,7 @@ def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path)
 
 
 def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('Bank("A", 2)', 7))[1]
+    built = build_any(tmp_path, loads("A=Bank(2)", 7))[1]
     assert [f.code for f in built.findings] == ["strip-too-small"]
     rows = [row[2:] for row in terminal_list(built)]
     assert rows[-4:] == [
@@ -138,7 +138,7 @@ def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: P
 
 
 def test_a_marking_that_repeats_in_a_bank_lists_every_wire_once(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('Bank("A", [3] * 4)', 7))[1]
+    built = build_any(tmp_path, loads("A=Bank([3] * 4)", 7))[1]
     assert built.findings == []
     rows = terminal_list(built)
     # The build does not say which of the four terminals marked 3 a wire is on.
@@ -164,9 +164,9 @@ with PANEL:
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
             .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
     R1 = ControlRelay("R1", "Run").spare("contact")
-    TB9 = Strip("TB9", [Terminals(2)])
-    TB = Strip("TB", [Terminals(3), Bank("A", 2)])
-    TB7 = Strip("TB7", [Terminals(2)])
+    TB9 = Strip("TB9", T=Terminals(2))
+    TB = Strip("TB", T=Terminals(3), A=Bank(2))
+    TB7 = Strip("TB7", T=Terminals(2))
 with FIELD:
     LS1 = LimitSwitch("LS1", "Door")
     PRS1 = Sensor("PRS1", "Part present").pin(Return, CBL3.BU)
@@ -371,7 +371,7 @@ with FIELD:
     Q, N = Rail("TB"), Rail("N")
     LS1 = LimitSwitch("LS1", "Door")
 with MAIN:
-    T = Strip("TB", [Terminals(4)])
+    T = Strip("TB", T=Terminals(4))
     R1 = ControlRelay("R1", "Run").spare("contact")
 with Sheet("S"):
     with power(Q, ret=N):

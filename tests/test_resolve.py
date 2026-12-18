@@ -712,8 +712,8 @@ _SS1 = '    SS1 = LimitSwitch("SS1")'
 _FIELD = 'FIELD = Location("Field")\nwith FIELD:\n' + _lines(_SS1)
 _ACROSS = ORDERS["chain, rows that name the screw"].replace(_lines(_SS1), "")
 _ACROSS = _ACROSS.replace("with Sheet(", _FIELD + "with Sheet(", 1)
-_STRIPS = 'TA, TB, TC = [Strip(t, [Terminals(2), Bank("P", 2)]) for t in ("TA", "TB", "TC")]'
-_STRIP = '{0} = Strip("{0}", [Terminals(2), Bank("P", 2)])'
+_STRIPS = 'TA, TB, TC = [Strip(t, T=Terminals(2), P=Bank(2)) for t in ("TA", "TB", "TC")]'
+_STRIP = '{0} = Strip("{0}", T=Terminals(2), P=Bank(2))'
 
 # Each drawing, and the text that declares its devices, rails or strips in another order,
 # written as (old, new) pairs. The first four broke decisions #201 while the build sorted pins
