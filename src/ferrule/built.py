@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ferrule.findings import Finding, count
-from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
     from ferrule.project import Numbering, Side
@@ -1404,13 +1404,16 @@ def first_sheets(built: BuiltProject) -> dict[str, int]:
 
     That sheet draws what a page draws once for the whole device or cable:
     the spare cores of a field cable, and the note of a cordset's spare
-    leads (decisions #229, #235).
+    leads (decisions #229, #235). A core that a block starts from is left
+    out, because the page draws it as the block's heading and not as a
+    core that spares can stand under.
     """
     switched = odd_returns(built)
     first: dict[str, int] = {}
     for sheet in built.sheets:
-        for ref, _ in row_refs(sheet, switched):
-            if ref.device is not None:
+        for ref, starts in row_refs(sheet, switched):
+            core = any(isinstance(at.pin, CoreId) for line in ref.pins for at in line)
+            if ref.device is not None and not (starts and core):
                 first[ref.device] = min(first.get(ref.device, sheet.number), sheet.number)
     return first
 

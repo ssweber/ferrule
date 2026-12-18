@@ -799,6 +799,22 @@ SHEETS = {
         + '    PLC1.pin("X2", A)\n'
         + _TWO_INPUTS
     ),
+    # The first sheet reaches the cable and draws no core of it that spares can stand under.
+    "a load's return on a field cable, a sheet before the cable's rows": (
+        "    with power(P):\n"
+        "        with wire(LS1): load(R1)\n"
+        "    R1.pin(Return, W1.BK)\n"
+        + _NEXT
+        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+    ),
+    "a block from a core of a field cable, a sheet before the cable's rows": (
+        "    with power(W1.BK, ret=N1):\n"
+        "        with wire(LS1): load(R1)\n"
+        + _NEXT
+        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+    ),
     "a cordset to a ZIPLink's terminal, a sheet after the free pins": (
         _FIRST + _NEXT + "        with wire(PX3, ZL1.X2): load(R1)\n" + _TWO_INPUTS
     ),

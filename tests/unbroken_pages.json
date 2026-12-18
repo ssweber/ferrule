@@ -1,5 +1,14 @@
 {
  "iec": {
+  "a ZIPLink with rows on three sheets": [
+   "ee05aa8511c60cc4",
+   "0c580de2052c7724",
+   "cf3ef49319e0a7ce"
+  ],
+  "a block from a core of a field cable, a sheet before the cable's rows": [
+   "9361d6c71292e0d1",
+   "79fe366a19b7871c"
+  ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "9dd66720f58846da"
   ],
@@ -312,8 +321,32 @@
   "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
    "6ed9c1ea897cc30e"
   ],
+  "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
+   "bfa0d3fa14725627",
+   "3171596fa5e76b83"
+  ],
+  "a cordset to a pinned input, a sheet after the free pins": [
+   "83773ecc37b58145",
+   "f6605bda385bc3a3"
+  ],
+  "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
+   "4f47f1b513025169",
+   "b5fdd4fbd1e410d6"
+  ],
+  "a field cable to a pinned input, a sheet after the free pins": [
+   "8762c0f9de2c1736",
+   "6881eac0b942d166"
+  ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
    "3bd44ad39533d39d"
+  ],
+  "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
+   "4f47f1b513025169",
+   "473709ac8ff28535"
+  ],
+  "a load's return on a field cable, a sheet before the cable's rows": [
+   "86d36327c373dfbb",
+   "40cf7ffdd10d6eef"
   ],
   "a name of several points as a nested source": [
    "5c55c1f6be6401e3"
@@ -2225,6 +2258,15 @@
   ]
  },
  "us": {
+  "a ZIPLink with rows on three sheets": [
+   "2a5296302e20308f",
+   "d0b9546dee49b55f",
+   "eb9c47b2ec5db4f9"
+  ],
+  "a block from a core of a field cable, a sheet before the cable's rows": [
+   "cb4adc0d55e66ff9",
+   "dcccf6cb36598d8c"
+  ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "21606bf39ee537f6"
   ],
@@ -2549,8 +2591,32 @@
   "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
    "be854be165e3a499"
   ],
+  "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
+   "16f2a66fce7c594c",
+   "d2cd6fefe51d38d6"
+  ],
+  "a cordset to a pinned input, a sheet after the free pins": [
+   "d752a3094137e89b",
+   "9a461f452dc486d2"
+  ],
+  "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
+   "d04e73e9b1a67b32",
+   "cb28389ca9ddc00c"
+  ],
+  "a field cable to a pinned input, a sheet after the free pins": [
+   "58ec4870d104d147",
+   "1b318f18475dc8a7"
+  ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
    "63c21d6fc63440f3"
+  ],
+  "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
+   "d04e73e9b1a67b32",
+   "028fbe5e47b050d8"
+  ],
+  "a load's return on a field cable, a sheet before the cable's rows": [
+   "326db41a8c596de9",
+   "8bc2074d66fd0700"
   ],
   "a name of several points as a nested source": [
    "a7c4ca0623ce8ef1"
@@ -2881,6 +2947,9 @@
   ],
   "a rail's name under a pin name of the row above its block, from Hypothesis": [
    "c7506ba0e4d1180a"
+  ],
+  "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
+   "464176ddc52f677d"
   ],
   "a row of an or with a named branch inside a block with ret=": [
    "d95c5b33bb7efd65"
