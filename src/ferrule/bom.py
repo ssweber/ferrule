@@ -27,13 +27,14 @@ def bom(built: BuiltProject) -> list[Row]:
     use it and their tags. A device with no part number has a line of its
     own with an empty part, so that the list shows what still needs one.
 
-    A terminal of a strip item with a part class, such as `KN_T12(10)`, is
-    counted on the line of its part number, with the tags of its strips.
+    A terminal block of a part class, such as each of `KN_T12(10)`, is
+    counted on the line of the order number of its color, with the tags of
+    its strips. A block counts once, whatever its number of levels (#238).
     The bars of a bank of such terminals are counted on the line of each
     bar's part number, with the tags of their banks, such as TB2:P. They
     cover the whole bank, in the sizes that the part lists (decisions #232).
-    A strip with terminals that have no part has a line with an empty part,
-    which counts those terminals. It is empty in that column when the strip
+    A strip with blocks that have no part has a line with an empty part,
+    which counts those blocks. It is empty in that column when the strip
     lists no terminals. The bars of a bank whose terminals have no part, or
     whose part lists no bars, have a line with an empty part too, so that
     none of them drops off the list. Each cable has a line of its own too,
@@ -58,13 +59,16 @@ def bom(built: BuiltProject) -> list[Row]:
             facts = (strip.part, "Strip", strip.maker or "", strip.catalog or "", "1")
             rows.append((strip.tag, (*facts, strip.tag)))
             continue
-        bare = [t for t in strip.terminals if t.terminal_part is None]
+        # The terminals at one position are levels of one block, which is one piece.
+        blocks = {t.position: t for t in reversed(strip.terminals)}
+        pieces = [t for t in strip.terminals if t is blocks[t.position]]
+        bare = [t for t in pieces if t.terminal_part is None]
         if bare or not strip.terminals:
             count = str(len(bare)) if bare else ""
             rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
-        for t in strip.terminals:
-            if t.terminal_part is not None:
-                terminals.setdefault(t.terminal_part.part, []).append((strip.tag, t.terminal_part))
+        for t in pieces:
+            if t.terminal_part is not None and t.order is not None:
+                terminals.setdefault(t.order, []).append((strip.tag, t.terminal_part))
         banks = [t.bank for t in strip.terminals if t.bank is not None]
         for bank in dict.fromkeys(b for b in banks if banks.count(b) > 1):
             tag = f"{strip.tag}:{bank}"

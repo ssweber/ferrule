@@ -10,11 +10,12 @@ from typing import Literal
 
 from ferrule.checks._common import amps_text, joined
 from ferrule.data import with_tolerances
-from ferrule.declare import Cable, Strip
+from ferrule.declare import Cable
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.project import DeviceRec, name_order
 from ferrule.quantities import HP, VA, Amps, Quantity, TableTolerance, Value, Watts
 from ferrule.resolve import Model
+from ferrule.strips import Strip
 from ferrule.volts import Across, current, voltages
 
 
@@ -183,7 +184,7 @@ def part_twice(model: Model) -> list[Finding]:
     reported. The finding has a site at the `part = "..."` line of each
     class, in the order of the class names. When the line can't be found,
     the site is the first declaration of the class. When the classes are
-    of two kinds, such as a device and a strip item, the hint asks for a
+    of two kinds, such as a device and a terminal, the hint asks for a
     part number for each, because one can't be a subclass of the other.
 
     A subclass that keeps the part number and writes a rating on a part
@@ -207,7 +208,8 @@ def part_twice(model: Model) -> list[Finding]:
                 f"{joined(shown)}, or make the others subclasses of it that leave out part"
             )
         else:
-            # A strip item can't be a subclass of a device's class, so one class can't serve both.
+            # A part class of terminals can't be a subclass of a device's class. One class can't
+            # serve both.
             hint = f"give each of {joined(shown)} its own part number, from the part's sheet"
         found.append(finding("part-twice", *sites, hint=hint, level="warning"))
     return found + _kept(model, names)

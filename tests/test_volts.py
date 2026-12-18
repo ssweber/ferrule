@@ -928,7 +928,7 @@ def test_a_load_beyond_a_contact_and_a_terminal_gets_the_voltage_of_its_source(
     devices = (
         f"{DC}\n"
         'LS1 = LimitSwitch("LS1")\n'
-        'TB = Strip("TB", [Terminals(2)])\n'
+        'TB = Strip("TB", T=Terminals(2))\n'
         'SV1 = GasValve("SV1", watts=6, volts="24vdc")'
     )
     sheet = 'with power(DC_24V, ret=DC_0V):\n    with wire(LS1("1"), TB[1]): load(SV1)'

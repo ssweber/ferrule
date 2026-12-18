@@ -23,34 +23,34 @@ HEAD = "with power(P):\n"
 
 
 def strip(items: str, rows: str, after: str = "") -> str:
-    return panel(f'TB = Strip("TB", [{items}])\n{DEVICES}', rows, after)
+    return panel(f'TB = Strip("TB", {items})\n{DEVICES}', rows, after)
 
 
 def two(first: str, second: str, size: int = 4) -> str:
     """Return a drawing with two rows on separate terminals."""
-    return strip(f"Terminals({size})", f"{HEAD}    {first}\n    {second}\n    load(R3)")
+    return strip(f"T=Terminals({size})", f"{HEAD}    {first}\n    {second}\n    load(R3)")
 
 
 ONE = "with wire(LS1, TB): load(R1)"
 TWO = "with wire(LS2, TB): load(R2)"
 # R1 to R3 land on the bank P, and their returns on the bank N.
 BANK = panel(
-    'TB = Strip("TB", [Bank("P", 2), Bank("N", 2)])\n' + "\n".join([R1, R2, R3]),
+    'TB = Strip("TB", P=Bank(2), N=Bank(2))\n' + "\n".join([R1, R2, R3]),
     "with power(P): feed(TB.P)\nwith power(N1): feed(TB.N)\n"
     "with power(TB.P, ret=TB.N):\n    load(R1)\n    load(R2)\n    load(R3)",
 )
-# Two banks on one point. The second list item says how they are joined.
+# Two banks on one point. The second group says how they are joined.
 SPILL = (
     "with power(P): feed(TB.A)\n{join}"
     "with power(TB.A):\n    load(R1)\n    load(R2)\n    with wire(LS1): load(R3)\n"
     "    with wire(LS2): load(R3)"
 )
-COMBED = strip('Bank("A", 2), Comb(), Bank("B", 2)', SPILL.format(join=""))
-WIRED = strip('Bank("A", 2), Bank("B", 2)', SPILL.format(join="with power(TB.A): feed(TB.B)\n"))
-SEPARATE = strip('Bank("A", 2), Bank("B", 2)', SPILL.format(join=""))
+COMBED = strip("A=Bank(2), J=Comb(), B=Bank(2)", SPILL.format(join=""))
+WIRED = strip("A=Bank(2), B=Bank(2)", SPILL.format(join="with power(TB.A): feed(TB.B)\n"))
+SEPARATE = strip("A=Bank(2), B=Bank(2)", SPILL.format(join=""))
 # The row goes through three strips, and then through a bank.
 THROUGH = panel(
-    f'TA, TB, TC = [Strip(t, [Terminals(2), Bank("P", 2)]) for t in ("TA", "TB", "TC")]\n{LS1}\n{R1N}',
+    f'TA, TB, TC = [Strip(t, T=Terminals(2), P=Bank(2)) for t in ("TA", "TB", "TC")]\n{LS1}\n{R1N}',
     "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1, TA, TB, TC): load(R1)",
 )
 GOOD = {
@@ -113,7 +113,7 @@ def test_the_build_picks_left_to_right(tmp_path: Path) -> None:
 
 def test_a_pick_is_never_a_bank_or_a_terminal_that_a_row_names(tmp_path: Path) -> None:
     text = strip(
-        'Bank("P", 2), Terminals(1), Bank("N", 1), Terminals(2)',
+        "P=Bank(2), T=Terminals(1), N=Bank(1), T2=Terminals(2)",
         f"{HEAD}    {ONE}\n    with wire(LS2, TB[3]): load(R2)\n    load(R3)",
     )
     _, built = build_text(tmp_path, text, "panel.py")
@@ -156,7 +156,7 @@ def pump(*rows: str, sensors: str = "LS1 LS2 LS3 LS4 FS1", power: str = "power(D
         'MAIN = Location("Main")\n'
         'DC_P, DC_N = Rail("24 VDC"), Rail("0 VDC")\n'
         "with MAIN:\n"
-        '    TB4 = Strip("TB4", [Terminals(8)])\n'
+        '    TB4 = Strip("TB4", T=Terminals(8))\n'
         f"{names}"
         '    X = [ControlRelay(f"X{n}").pin(Return, DC_N).spare("contact") for n in range(1, 7)]\n'
         'with Sheet("S"):\n'
@@ -273,7 +273,7 @@ LIKE_A_PIN = (
     "from ferrule.hardware.generic import *\n"
     'P, N1, X = Rail("P"), Rail("N1"), Rail("LS1:14")\n'
     'with Location("Main"):\n'
-    '    TB = Strip("TB", [Terminals(4)])\n'
+    '    TB = Strip("TB", T=Terminals(4))\n'
     '    LS1 = LimitSwitch("LS1")\n'
     '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).spare("contact") for n in (1, 4, 5)}\n'
     'with Sheet("S"):\n'
@@ -320,7 +320,7 @@ INSIDE = (
     "from ferrule.hardware.generic import *\n"
     'P, N1 = Rail("P"), Rail("N1")\n'
     'with Location("Main"):\n'
-    '    TB = Strip("TB", [Terminals(4)])\n'
+    '    TB = Strip("TB", T=Terminals(4))\n'
     '    LSA = LimitSwitch("Tank LS1")\n'
     '    LS1 = LimitSwitch("LS1")\n'
     '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).spare("contact") for n in (1, 2)}\n'
@@ -344,8 +344,8 @@ def test_a_pin_inside_a_longer_end_of_a_key_is_not_named(tmp_path: Path) -> None
 
 # Each of these names has a space. The strip "TB" begins as "TB 1" does.
 SPACES = panel(
-    'TB = Strip("TB", [Terminals(3), Bank("P", 2)])\n'
-    'TB1 = Strip("TB 1", [Terminals(3), Bank("P", 2)])\n'
+    'TB = Strip("TB", T=Terminals(3), P=Bank(2))\n'
+    'TB1 = Strip("TB 1", T=Terminals(3), P=Bank(2))\n'
     'L = Rail("24 VAC")\n'
     'SOL1 = ControlRelay("SOL 1").pin(Return, N1).spare("contact")\n'
     f'LS1 = LimitSwitch("LS 1")\n{R1N}\n{R2N}\n{R3N}',

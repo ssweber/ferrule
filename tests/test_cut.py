@@ -1828,8 +1828,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 P, N1 = Rail("P"), Rail("N1")
 with MAIN:
-    TB = Strip("TB", [Bank("P", 1), Bank("N", 1)])
-    TC = Strip("TC", [Bank("P", 1)])
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+    TC = Strip("TC", P=Bank(1))
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     R3 = ControlRelay("R3").spare("contact")

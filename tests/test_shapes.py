@@ -79,7 +79,7 @@ DEVICES = {
     "FU1": 'Fuse("FU1")',
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
     "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
-    "TB": 'Strip("TB", [Terminals(12, wires=4)])',
+    "TB": 'Strip("TB", T=Terminals(12, wires=4))',
     "W1": 'Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
     "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
@@ -1139,9 +1139,9 @@ def test_every_composed_drawing_draws_as_a_package_that_checks_clean(shard: int,
 @pytest.mark.parametrize(
     ("items", "n"),
     [
-        ("Bank('A', [1, 2]), Bank('B', [1, 2])", 2),
-        ("Bank('A', [1, 2, 3]), Bank('B', [2, 3])", 4),
-        ("Bank('A', 2), Bank('B', [1, 2, 3])", 2),
+        ("A=Bank([1, 2]), B=Bank([1, 2])", 2),
+        ("A=Bank([1, 2, 3]), B=Bank([2, 3])", 4),
+        ("A=Bank(2), B=Bank([1, 2, 3])", 2),
     ],
 )
 def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: int) -> None:

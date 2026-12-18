@@ -27,7 +27,7 @@ R1, R2, R3, R4 = (RELAY.format(n=n) for n in (1, 2, 3, 4))
 SS1 = 'SS1 = LimitSwitch("SS1")'
 LS = "\n".join(f'LS{n} = LimitSwitch("LS{n}")' for n in (1, 2, 3))
 FU1 = 'FU1 = Fuse("FU1")'
-TB1 = 'TB1 = Strip("TB1", [Terminals(4)])'
+TB1 = 'TB1 = Strip("TB1", T=Terminals(4))'
 
 
 def typed(classes: str, devices: str, sheet: str) -> str:

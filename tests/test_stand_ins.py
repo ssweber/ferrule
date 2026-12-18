@@ -109,18 +109,18 @@ CASES = {
         'declare it inside one: with MAIN: LS9 = LimitSwitch("LS9", ...)',
     ),
     "a strip outside a Location block": (
-        "TB3 = Strip('TB3', [Terminals(4)])  # here\n"
+        "TB3 = Strip('TB3', T=Terminals(4))  # here\n"
         + ROWS
         + "    with power(DC_24V, ret=DC_0V):\n        with wire(TB3[1]):\n            load(R1)\n",
         "outside-location",
-        "Strip('TB3', [Terminals(4)])",
+        "Strip('TB3', T=Terminals(4))",
         'declare it inside one: with MAIN: TB3 = Strip("TB3")',
     ),
-    "a bank name that Python cannot use": (
-        "with MAIN:\n    TB2 = Strip('TB2', [Bank('2x', 3)])  # here\n" + ROWS,
+    "a group name that Python cannot use": (
+        "with MAIN:\n    TB2 = Strip('TB2', **{'2x': Bank(3)})  # here\n" + ROWS,
         "strip-item",
-        "Strip('TB2', [Bank('2x', 3)])",
-        'use a short Python name for the bank, such as Bank("P", 6)',
+        "Strip('TB2', **{'2x': Bank(3)})",
+        "give the group a short Python name, such as P=Bank(6) or V24=Terminals(1)",
     ),
 }
 
@@ -223,7 +223,7 @@ def test_the_command_reports_a_stand_in_and_goes_on(tmp_path: Path, capsys) -> N
 POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3) as P: pass\n"
 LS3 = 'LS3 = LimitSwitch("LS3")'
 R5 = 'R5 = ControlRelay("R5").spare("13", "14")'
-TB1 = 'TB1 = Strip("TB1", [Terminals(2)])'
+TB1 = 'TB1 = Strip("TB1", T=Terminals(2))'
 FED = "    with power(DC_24V): feed(TB1[1])\n"
 BESIDE = {
     "a part in an Or": (
@@ -323,7 +323,7 @@ def test_a_left_out_statement_hides_what_it_names_from_the_checks(
 
 def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
     body = (
-        "    TB2 = Strip('TB2', [Bank('2x', 3), Terminals(2)])\n"
+        "    TB2 = Strip('TB2', **{'2x': Bank(3)}, T=Terminals(2))\n"
         + ROWS
         + ("    with power(DC_24V): feed(TB2.Q)  # here\n")
     )

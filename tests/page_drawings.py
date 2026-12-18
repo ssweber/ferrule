@@ -172,7 +172,7 @@ def cables(cables: str, rows: str) -> str:
     return (
         CABLE_HEAD
         + cables
-        + f'with PANEL:\n    TB1 = Strip("TB1", [Terminals({count})])\n'
+        + f'with PANEL:\n    TB1 = Strip("TB1", T=Terminals({count}))\n'
         + "with FIELD:\n"
         + "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in relays)
         + 'with Sheet("One"):\n    with power(P, ret=N1):\n'

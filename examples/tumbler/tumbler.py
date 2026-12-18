@@ -72,7 +72,7 @@ with MAIN:
     TB1  = Strip("TB1")                              # Sheet 3's numbers for these three strips have
     TB2  = Strip("TB2")                              # gaps or do not start at 1, so no row names
     TB3  = Strip("TB3")                              # their terminals yet. See README.md.
-    TB4  = Strip("TB4", [Terminals(4, wires=4)])     # 15, 24, 25 and 26, on a barrier strip
+    TB4  = Strip("TB4", T=Terminals(4, wires=4))     # 15, 24, 25 and 26, on a barrier strip
 
 with MACH:
     MTR1 = TumblerMotor("MTR1", "RotateMotor").pin(Earth, PE)
@@ -96,7 +96,7 @@ with MACH:
 with HMIP:
     HMI1 = TumblerHMI("HMI1").pin(Earth, PE)
     AS1  = Horn("AS1")
-    TB5  = Strip("TB5", [Terminals(1), Bank("N", 2), Terminals(1)])   # 24vdc, 0vdc (jumpered), 16
+    TB5  = Strip("TB5", V24=Terminals(1), N=Bank(2), T16=Terminals(1))   # 24vdc, 0vdc (jumpered), 16
 
 # Cables span locations, so they sit outside the blocks.
 # Core assignments (cbl1: +24V, 24vac-B, 1, 2, 26, -, -, -, PE; cbl2: +24V, 0V, 16, PE)
@@ -152,9 +152,9 @@ with Sheet("Control"):
 
 with Sheet("HMI"):
     with power(DC_24V, ret=DC_0V):
-        with wire(TB5[1]):                  load(HMI1)
+        with wire(TB5.V24):                 load(HMI1)
     with power(HORN, ret=DC_0V):
-        with wire(TB5[4]):                  load(AS1)
+        with wire(TB5.T16):                 load(AS1)
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=AC_24V_B):

@@ -24,7 +24,7 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 P, N1 = Rail("P"), Rail("N1")
 with MAIN:
-    TB = Strip("TB", [Terminals(4, wires=4)])
+    TB = Strip("TB", T=Terminals(4, wires=4))
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     R1 = ControlRelay("R1").pin(Return, N1).spare("contact")
@@ -53,7 +53,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
-    TB = Strip("TB", [Terminals(4, wires=4)])
+    TB = Strip("TB", T=Terminals(4, wires=4))
     R1 = ControlRelay("R1").pin(Return, TB[2]).spare("contact")
     R2 = ControlRelay("R2").pin(Return, R1["A2"]).spare("contact")
 with Sheet("S"):
@@ -75,7 +75,7 @@ SOURCES["return on a terminal"] = RETURN_ON_A_TERMINAL
 # the text that each must print. A strip or a cable always gives its screw in a rail's name.
 _RELAY = 'R{n} = ControlRelay("R{n}").spare("contact")'
 _R1, _R2 = _RELAY.format(n=1), _RELAY.format(n=2)
-_BANK = 'TB = Strip("TB", [Bank("P", 3), Bank("N", 8)])'
+_BANK = 'TB = Strip("TB", P=Bank(3), N=Bank(8))'
 _SWITCHES = 'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")'
 _SUPPLY = (
     "class Supply(Device):\n"
@@ -95,7 +95,7 @@ _ODD = (
     '    contact = Contact(nc=("21", "22"), default=True)\n'
     'P, N = Rail("P"), Rail("N")\n'
     'with Location("Main"):\n'
-    '    TB = Strip("TB", [Bank("N", 4)])\n'
+    '    TB = Strip("TB", N=Bank(4))\n'
     '    LS1 = LimitSwitch("LS1")\n    K1 = Relay("K1")\n    LT1 = Lamp("LT1")\n'
     '    LT1.pin("X2", And(~K1, TB.N))\n'
     'with Sheet("S"):\n'
@@ -187,8 +187,8 @@ EVERY_KIND = "screws, a block from a bank with a child of each kind"
 SHOWN[EVERY_KIND] = (
     "from ferrule.hardware.automationdirect import *\n"
     + panel(
-        'TB = Strip("TB", [Bank("P", 10), Bank("N", 4)])\n'
-        'TB2 = Strip("TB2", [Terminals(2)])\n'
+        'TB = Strip("TB", P=Bank(10), N=Bank(4))\n'
+        'TB2 = Strip("TB2", T=Terminals(2))\n'
         'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, 6))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, 4)),
@@ -213,7 +213,7 @@ SHOWN[EVERY_KIND] = (
 ACROSS_PAGES = "screws, a block from a bank across three pages"
 SHOWN[ACROSS_PAGES] = (
     panel(
-        'TB = Strip("TB", [Bank("P", 30), Bank("N", 6)])\n'
+        'TB = Strip("TB", P=Bank(30), N=Bank(6))\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, 21)),
         "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n"
         + "".join(f"    load(R{n})\n" for n in range(1, 21)),
@@ -300,8 +300,8 @@ def bank(children: str) -> str:
     relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", children)), default=0)
     switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", children)), default=0)
     devices = (
-        'TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n'
-        'TB2 = Strip("TB2", [Terminals(8)])\n'
+        'TB = Strip("TB", P=Bank(80), N=Bank(4))\n'
+        'TB2 = Strip("TB2", T=Terminals(8))\n'
         'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
@@ -438,8 +438,8 @@ def bank_sheet(blocks: str, fed: bool = True, size: int = 80, later: str = "") -
     relays = max((int(n) for n in re.findall(r"\bR(\d+)\b", both)), default=0)
     switches = max((int(n) for n in re.findall(r"\bLS(\d+)\b", both)), default=0)
     devices = (
-        f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
-        + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in both else "")
+        f'TB = Strip("TB", P=Bank({size}), N=Bank({size}))\n'
+        + (f'TC = Strip("TC", P=Bank({size}))\n' if "TC.P" in both else "")
         + 'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))

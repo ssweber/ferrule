@@ -20,7 +20,7 @@ import ferrule
 LS2, LS3 = LS1.replace("LS1", "LS2"), LS1.replace("LS1", "LS3")
 R3 = R1.replace("R1", "R3")
 FU1 = 'FU1 = Fuse("FU1")'
-TB = 'TB = Strip("TB", [Terminals(4)])'
+TB = 'TB = Strip("TB", T=Terminals(4))'
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
 VALVE = 'V1 = Valve("V1")'
 CLICK = (
@@ -221,7 +221,7 @@ WARNED = {
     ),
     "bank": (
         panel(
-            f'{FU1}\nTB = Strip("TB", [Bank("F", 3)])\n{R1}',
+            f'{FU1}\nTB = Strip("TB", F=Bank(3))\n{R1}',
             "with power(P):\n    with wire(FU1): feed(TB.F)\nwith power(TB.F, ret=P): load(R1)",
         ),
         BOTH,
