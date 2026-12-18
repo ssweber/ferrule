@@ -51,12 +51,12 @@ from ferrule import (
     site,
 )
 from ferrule.hardware.generic import (
+    BreakoutCable,
     ContactBlock,
     ControlRelay,
     EStop,
     PlcModule,
     PowerSupply,
-    PremadeCable,
     Pushbutton,
     RelayModule,
     RelaySocket,
@@ -161,9 +161,10 @@ class C0_10DD2E_D(PlcModule):
         parts["logic"] = Load("24vdc", Return("0V"), symbol="plc_power", draw=Amps(0.12))
         parts["grd"] = Earth("GRD")
         parts["ethernet"] = Port("ETH", confirmed=False)
-        # The 20-position I/O connector takes a ZIPLink cable (ZL_C0_CBL20). Its positions
-        # are from the cable's label sheet, page 1: C1 X1-X4 C2 X5-X8, an empty 11, then
-        # V1 Y1-Y4 V2 Y5 Y6 C0. The face is a plug, so a wire to X1 lands on the module.
+        # The 20-position I/O connector takes a ZIPLink cable (ZL_C0_CBL20). The order of
+        # its pins is the order of the CPU's front view on the spec sheet, page tCLP-97. The
+        # position of each pin, with 11 empty, is from the P1 column of the cable's drawing,
+        # page 1 (see _CBL20_TERMINALS). The face is a plug, so a wire to X1 lands on the module.
         parts["io"] = Attach(*_CPU_IO, kind="click-20", plug=True, numbers=_CPU_POSITIONS)
         return parts
 
@@ -644,12 +645,13 @@ class ZL_RTB20(Strip):
 _CBL20_TERMINALS = (11, 12, 13, 14, 15, 1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 6, 7, 8, 9, 10)
 
 
-# The catalog text is quoted from the cable's row on page tZIP-53 of the ZIPLink cables
-# section, with the length in metres only. Read on 2026-12-17:
+# The catalog text is composed from the cable's row on page tZIP-53 of the ZIPLink cables
+# section, "Cable for module with 20 terminals to 24-pin connector, 24 AWG, 1.6ft. (0.5m)".
+# It adds "ZIPLink" and gives the length in metres only. Read on 2026-12-17:
 # https://cdn.automationdirect.com/static/specs/fzipcables.pdf
 # The CLICK selector on page tCLP-167 pairs the C0-10DD2E-D with this cable and the ZL-RTB20:
 # https://cdn.automationdirect.com/static/specs/clickziplinks.pdf
-class ZL_C0_CBL20(PremadeCable):
+class ZL_C0_CBL20(BreakoutCable):
     """A ZIPLink cable from a CLICK 20-position I/O connector to a ZIPLink module, 0.5 m.
 
     Mount it between the CPU and the module. It takes the module's tag:

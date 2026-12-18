@@ -310,7 +310,10 @@ def test_the_ziplink_cable_takes_the_module_tag_and_has_bom_lines(tmp_path: Path
         "1",
         "ZL1",
     ) in lines
-    assert [line[0] for line in lines if line[5] == "ZL1"] == ["ZL-RTB20", "ZL-C0-CBL20"]
+    assert [line[:2] for line in lines if line[5] == "ZL1"] == [
+        ("ZL-RTB20", "Strip"),
+        ("ZL-C0-CBL20", "BreakoutCable"),
+    ]
     strip = next(s for s in built.strips if s.tag == "ZL1")
     assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
 

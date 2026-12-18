@@ -79,6 +79,7 @@ __all__ = [
     "M12_4",
     "AuxBlock",
     "Breaker",
+    "BreakoutCable",
     "ContactBlock",
     "Contactor",
     "ControlRelay",
@@ -811,6 +812,18 @@ class Extension(PremadeCable):
         parts["sensor"] = Attach(*numbers, kind="connector", numbers=numbers)
         parts["cord"] = Attach(*numbers, kind="connector", plug=True, numbers=numbers)
         return parts
+
+
+@dataclass(kw_only=True)
+class BreakoutCable(PremadeCable):
+    """A pre-made cable from a PLC card's connector to a feed-through module, such as a ZIPLink cable.
+
+    A part class states its pins and two faces: one that takes the card's
+    connector, and a plug that goes into the module's face. You mount it
+    between the module and the card, and it takes the module's tag. A
+    wire to a pin of the card then lands on the module terminal under it
+    (decisions #227).
+    """
 
 
 @dataclass(kw_only=True)
