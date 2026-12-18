@@ -356,15 +356,6 @@ SHAPES = {
     "prox on a cordset with a tag": (
         "    with power(P, ret=N1):\n        with wire(PX6): load(R1)\n"
     ),
-    "prox on a cordset with a tag into two loads and a second sheet": (
-        "    with power(P, ret=N1):\n"
-        "        with wire(LS1, PX6) as A:\n"
-        "            load(R1)\n"
-        "            load(R2)\n"
-        'with Sheet("T"):\n'
-        "    with power(A, ret=N1):\n"
-        "        with wire(LS2): load(R3)\n"
-    ),
     "proxes on tagged extensions, one with a tagged cordset": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX7): load(R1)\n"
@@ -905,6 +896,15 @@ SHEETS = {
         + "        with wire(PLC1.y[1]): load(R1)\n"
         + "        with wire(PLC1.y[2]): load(R2)\n"
         + spare("PLC1", PLC1_PINS, "C1 X1 X2 V1 Y1 Y2")
+    ),
+    "prox on a cordset with a tag into two loads and a second sheet": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1, PX6) as A:\n"
+        "            load(R1)\n"
+        "            load(R2)\n"
+        'with Sheet("T"):\n'
+        "    with power(A, ret=N1):\n"
+        "        with wire(LS2): load(R3)\n"
     ),
 }
 
