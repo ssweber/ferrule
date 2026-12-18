@@ -914,7 +914,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 found.switched[last.pin] = found.switched.get(last.pin, 0) + 1
         return contacts
 
-    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+    def walk(item: BuiltPower | BuiltRow | BuiltEnd, around: frozenset[NodeId]) -> None:
+        # *around* holds the banks that the blocks around *item* start from.
+        banks = around
         match item:
             case BuiltEnd():
                 heads: tuple[BuiltItem, ...] = (item.item,)
@@ -931,8 +933,10 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's
-                # rail stands for a one-pin start on it, and a bank is a cell only
-                # where a wire that this sheet draws ends at it (decisions #197, #239).
+                # rail stands for a one-pin start on it, and a bank that no wire ends at is
+                # never a cell (decisions #197). A block inside another block from its bank goes
+                # on from that block's line. So the bank's own pin is a cell there only where a
+                # wire that this sheet draws ends at it (decisions #239).
                 # A bank's line leaves the first terminal that the block or a block of the bank
                 # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
                 for ref in (ref for source in item.sources for ref in _parts(source)):
@@ -941,10 +945,13 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         starts = [(1, pin) for pin in screws.leaves(ref, item)]
                     for long, leaves in starts:
                         bare = isinstance(ref, BuiltBankRef) and (
-                            screws.bank(leaves.pin) and leaves.pin not in found.screws
+                            screws.bare(leaves.pin)
+                            or (leaves.pin in around and leaves.pin not in found.screws)
                         )
                         if (long > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
+                        if (bank := screws.bank_of.get(leaves.pin)) is not None:
+                            banks |= {bank}
         for ref in (ref for head in heads for ref in _parts(head)):
             key = (ref.device, ref.part)
             found.parts[key] = found.parts.get(key, 0) + 1
@@ -956,7 +963,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
             for each in item.body:
-                walk(each)
+                walk(each, banks)
 
     # Each end of a wire at a terminal or a core that a place of the sheet puts there.
     for wire in built.wires:
@@ -967,7 +974,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             if tag_of(end) in strips and any(p.sheet == sheet.number for p in places)
         )
     for block in sheet.blocks:
-        walk(block)
+        walk(block, frozenset())
     return found
 
 

@@ -928,7 +928,7 @@ def test_ret_on_groups_of_joined_pins_that_share_a_pin(tmp_path: Path, text: str
 # A nested power() of two lines does not inherit ret=. A nested one-line power() does.
 NESTED_LINES = typed(
     f'K2 = Coil2("K2")\n{R1}',
-    "with power(P, ret=N1):\n    with power(P, N2): load(K2.coil)\n    with power(N2): load(R1)",
+    "with power(P, ret=N1):\n    with power(P, N1): load(K2.coil)\n    with power(P): load(R1)",
 )
 
 

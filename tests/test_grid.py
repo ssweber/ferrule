@@ -1882,6 +1882,49 @@ def test_the_check_asks_for_the_terminal_that_a_bank_s_line_leaves() -> None:
     assert {"not-fed", "strip-too-small"} <= {f.code for f in built.findings}
 
 
+def test_a_block_that_goes_on_from_its_bank_s_line_asks_for_no_cell_of_the_bank() -> None:
+    # The middle block picks no terminal, and its line goes on from the outer block's. Only a
+    # wire of S2 ends at TB:P, so S2's page draws it and S's does not (decisions #239).
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    with power(TB.P):\n"
+        "        with power(TC.P):\n"
+        "            load(R1)\n"
+        "    load(R2)\n"
+        "    load(R3)\n",
+        fed=False,
+        size=1,
+        later="with power(TB.P, ret=N1):\n    load(R4)\n",
+    )
+    built = _bank_clean(text)
+    first, second = ladders(built)
+    assert _bank_pins(grid(built, first)) == []
+    page = grid(built, second)
+    (at,) = [at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}]
+    bare = replace(page, cells={k: cell for k, cell in page.cells.items() if k != at})
+    assert "undrawn TB:P" in {f"{f.kind} {f.text}" for f in check(bare, built, second)}
+
+
+def test_the_check_reports_a_bank_s_wire_that_a_block_in_a_block_leaves_out() -> None:
+    # The wires of the block inside end at TB:P, because the bank is full. A page without the
+    # cell of TB:P is wrong, though the block around it starts from the same bank.
+    text = probes.bank_sheet(
+        "with power(TB.P, ret=N1):\n"
+        "    load(R1)\n"
+        "    load(R2)\n"
+        "    with power(TB.P):\n"
+        "        load(R3)\n",
+        fed=False,
+        size=1,
+    )
+    built = _bank_clean(text)
+    (sheet,) = ladders(built)
+    page = grid(built, sheet)
+    (at,) = [at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}]
+    bare = replace(page, cells={k: cell for k, cell in page.cells.items() if k != at})
+    assert "undrawn TB:P" in {f"{f.kind} {f.text}" for f in check(bare, built, sheet)}
+
+
 def test_the_rail_of_a_bank_comes_from_the_bar_into_the_first_terminal_that_it_picks() -> None:
     # On S2 the output's row brings in TB-2, the far end of S's wire into V1, but the block picks
     # only TB-4. The rail comes from the bar into TB-4, `TB-3 / P`, and not from the bar into
