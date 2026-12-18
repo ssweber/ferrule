@@ -15,8 +15,10 @@ from collections.abc import Iterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
+from ferrule.bars import bars as bars_for
 from ferrule.built import (
     BuiltBankRef,
+    BuiltBar,
     BuiltBranches,
     BuiltCable,
     BuiltEnd,
@@ -35,9 +37,10 @@ from ferrule.built import (
     BuiltSheet,
     BuiltStrip,
     BuiltStripTerminal,
+    BuiltTerminalPart,
     place_order,
 )
-from ferrule.declare import Location, Rail
+from ferrule.declare import Location, Rail, TerminalPart
 from ferrule.grammar import And, Or
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
@@ -475,17 +478,26 @@ class Drawing:
         col = self.model.collected
         banks = {bank.name: bank for bank in strip._banks}
         terminals: list[BuiltStripTerminal] = []
+        bars: list[BuiltBar] = []
         for name, part in rec.parts.items():
             point = self.point_id(col.pin(rec, name))
             if not (isinstance(part, Terminal) and part.bank):
                 marking = part.pins[0].label or name
                 if point is None:
                     point = picked.get((id(rec), marking))
-                terminals.append(BuiltStripTerminal(marking, name, None, point))
+                rated = _built_part(strip._terminal_parts.get(name))
+                terminals.append(BuiltStripTerminal(marking, name, None, point, rated))
             elif name in banks:
+                bank = banks[name]
+                rated = _built_part(bank.part)
                 terminals += [
-                    BuiltStripTerminal(str(mark), name, name, point) for mark in banks[name].marks
+                    BuiltStripTerminal(str(mark), name, name, point, rated) for mark in bank.marks
                 ]
+                if bank.part is not None:
+                    bars += [
+                        BuiltBar(name, bar.part, bar.poles, bar.joins)
+                        for bar in bars_for(len(bank.marks), bank.part.jumpers)
+                    ]
         return BuiltStrip(
             tag=rec.tag,
             location=strip.location.name,
@@ -496,7 +508,26 @@ class Drawing:
             part=rec.part,
             maker=rec.maker,
             catalog=rec.catalog,
+            bars=tuple(bars),
         )
+
+
+def _built_part(rated: TerminalPart | None) -> BuiltTerminalPart | None:
+    """Return what a strip item's part class states as plain data, or None for no part."""
+    if rated is None:
+        return None
+    return BuiltTerminalPart(
+        part=rated.part,
+        maker=rated.maker,
+        catalog=rated.catalog,
+        generic=rated.generic,
+        part_class=rated.part_class,
+        wires=rated.wires,
+        levels=rated.levels,
+        kind=rated.kind,
+        amps=rated.amps,
+        jumpers=rated.jumpers,
+    )
 
 
 def askers(model: Model) -> list[Connection]:

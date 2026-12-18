@@ -64,6 +64,7 @@ from ferrule.checks.references import reference_supply
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
 from ferrule.checks.signals import signal_mismatch
 from ferrule.checks.strips import (
+    bar_cut,
     screw_not_fed,
     spare_wired,
     strip_tag,
@@ -103,6 +104,7 @@ CHECKS: tuple[Check, ...] = (
     chained,
     strips_alike,
     strip_too_small,
+    bar_cut,
     lock_terminals,
     lock_chains,
     conflicting_pins,

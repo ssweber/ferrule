@@ -6,22 +6,26 @@ project records.
 
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import math
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from keyword import iskeyword
 from types import MethodType
-from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
+from typing import Any, ClassVar, Literal, NoReturn, Self, TypeGuard, get_args, overload
 
-from ferrule.context import current, where
+from ferrule.carets import assigned_value, line_of
+from ferrule.context import current, user_frame, where
 from ferrule.device import (
     Device,
     Ref,
     _arg_places,
     check_fact_texts,
+    class_key,
     mount_on,
     spoiled,
     stands_in,
@@ -29,6 +33,7 @@ from ferrule.device import (
 )
 from ferrule.findings import UnknownName, Where, site
 from ferrule.ids import TerminalId
+from ferrule.names import call_node, node_where
 from ferrule.parts import Attach, Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
@@ -42,7 +47,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
-from ferrule.quantities import Voltage, accepted, shown, supply_voltage
+from ferrule.quantities import Voltage, Wrong, accepted, number, shown, supply_voltage
 
 # The example in the hint of a `text-value` finding on each title-block keyword of `Project`.
 _TITLE_EXAMPLES = {
@@ -372,7 +377,68 @@ def _rail_call(earth: object, neutral: object, volts: object) -> list[tuple[str,
 
 
 WIRES = 2
-"""How many wires a terminal accepts when the drawing does not say (decisions #87, #95)."""
+"""How many wires a terminal accepts when neither the drawing nor its part says (#87, #95, #168)."""
+
+TerminalKind = Literal["plain", "fuse", "disconnect", "ground"]
+"""What a terminal part is: a plain feed-through, a fuse, a disconnect or a ground terminal."""
+
+# The ratings that a part class of `Terminals` may state in its body (decisions #232).
+_TERMINAL_RATINGS = ("wires", "levels", "kind", "jumpers", "amps")
+
+
+@dataclass(frozen=True)
+class TerminalPart:
+    """What the part class of a strip item states about its part (decisions #232).
+
+    `part`, `maker` and `catalog` are the facts of #209. `generic` is the
+    first class up the MRO that states no part number, such as "Terminals".
+    `part_class` is the class's module and qualified name. `wires` is how
+    many wires the terminal accepts, `levels` how many levels it has, `kind`
+    what it is, and `amps` the current that it carries. `jumpers` lists each
+    jumper bar that fits it as its number of poles and its part number,
+    from the shortest. Each rating is None, or empty, when the class doesn't
+    state it. `part_at` and `wires_at` are where the class states `part`
+    and `wires`, for a finding.
+    """
+
+    part: str
+    maker: str | None
+    catalog: str | None
+    generic: str
+    part_class: str
+    wires: int | None = None
+    levels: int | None = None
+    kind: TerminalKind | None = None
+    amps: float | None = None
+    jumpers: tuple[tuple[int, str], ...] = ()
+    part_at: Where | None = None
+    wires_at: Where | None = None
+
+
+@dataclass(frozen=True)
+class PartLine:
+    """The part number that a part class of a strip or a cable states, and where (decisions #210).
+
+    `part_class` is the key of the class that states it (`device.class_key`).
+    `part_at` is the `part = "..."` line, or None when it can't be found.
+    The check `part-twice` reads it.
+    """
+
+    part: str
+    part_class: str
+    part_at: Where | None
+
+
+def _note_part(cls: type[Strip | Cable]) -> None:
+    """Set `_part_line` of *cls* when its body states `part`. A subclass that keeps it inherits it.
+
+    The class's module is loaded while its body runs, so its file can be read here.
+    """
+    if "part" in vars(cls):
+        part = vars(cls)["part"]
+        cls._part_line = (
+            None if part is None else PartLine(part, class_key(cls), line_of(cls, "part"))
+        )
 
 
 @dataclass(frozen=True)
@@ -381,13 +447,16 @@ class Bank:
 
     The name is an attribute of the strip, such as `TB2.P`. A number is how
     many terminals there are. A list holds the marking of each one, and may
-    repeat a marking: `Bank("N", [3] * 9)`. Each terminal accepts two wires.
-    `Bank("P", 6, wires=4)` sets another number.
+    repeat a marking: `Bank("N", [3] * 9)`. A strip item in place of the
+    size gives the bank its terminals and their part: `Bank("P", KN_T12(10))`
+    (decisions #232). Each terminal accepts the `wires` of its part, or two
+    when it has no part or the part states none. `Bank("P", 6, wires=4)`
+    sets another number.
     """
 
     name: str
-    size: int | Sequence[int | str]
-    wires: int = field(default=WIRES, kw_only=True)
+    size: int | Sequence[int | str] | Terminals
+    wires: int | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -395,11 +464,159 @@ class Terminals:
     """Separate terminals of a strip: `Terminals(10)`, or `Terminals([12, 30, "GND"])`.
 
     A number is how many there are. A list holds the marking of each one.
-    Each accepts two wires. `Terminals(4, wires=4)` sets another number.
+    Each accepts the `wires` of its part, or two when the part states none.
+    `Terminals(4, wires=4)` sets another number.
+
+    A part class of a terminal is a subclass that states `part`, `maker` and
+    `catalog` as a device's part class does (#209), and its ratings as plain
+    class attributes (#232):
+
+    - `wires`, how many wires each terminal accepts;
+    - `levels`, how many levels the block has;
+    - `kind`, one of "plain", "fuse", "disconnect" and "ground";
+    - `jumpers`, the part number of each jumper bar that fits it, by its
+      number of poles, such as `{2: "KN-2J12", 10: "KN-10J12"}`;
+    - `amps`, the current that it carries.
+
+    `KN_T12(10)` is ten separate terminals of that part, and
+    `Bank("P", KN_T12(10))` is a bank of them. The class statement raises
+    TypeError for a rating that does not parse.
     """
 
     size: int | Sequence[int | str]
-    wires: int = field(default=WIRES, kw_only=True)
+    wires: int | None = field(default=None, kw_only=True)
+
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
+    levels: ClassVar[int | None] = None
+    kind: ClassVar[TerminalKind | None] = None
+    jumpers: ClassVar[Mapping[int, str] | None] = None
+    amps: ClassVar[float | None] = None
+    # What the part class states, parsed at the class statement. None for a class with no part.
+    _rated: ClassVar[TerminalPart | None] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        check_fact_texts(cls)
+        cls._rated = _terminal_part(cls)
+
+
+def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
+    """Return what *cls* states about its part, or raise TypeError for a rating that is wrong.
+
+    A class that sets its own `part` is another part, and it inherits none of
+    the ratings of the class above it (#210). A class that keeps the part
+    number of the class above it states no rating of its own.
+    """
+    own = vars(cls)
+    stated = [name for name in _TERMINAL_RATINGS if name in own]
+    annotated = inspect.get_annotations(cls)
+    for name in _TERMINAL_RATINGS:
+        if name in annotated:
+            raise TypeError(
+                f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
+                f"{name} = ..., with no annotation."
+            )
+    if "part" not in own:
+        if stated and cls.part is None:
+            raise TypeError(
+                f"{cls.__name__}.{stated[0]}: the class states no part number. A rating "
+                'describes one part, so write part = "..." in the class too.'
+            )
+        if stated:
+            raise TypeError(
+                f"{cls.__name__}.{stated[0]}: the class keeps the part number {cls.part}, so "
+                "it keeps that part's ratings too. Write the rating in the class that states "
+                "the part number, or give this class a part number of its own."
+            )
+        return cls._rated
+    part = own["part"]
+    if part is None:
+        return None
+    generic = next(c for c in cls.__mro__ if getattr(c, "part", None) is None)
+    rated = TerminalPart(
+        part=part,
+        maker=cls.maker,
+        catalog=own.get("catalog"),
+        generic=generic.__name__,
+        part_class=class_key(cls),
+        wires=_count_rating(cls, "wires", own.get("wires")),
+        levels=_count_rating(cls, "levels", own.get("levels")),
+        kind=_kind_rating(cls, own.get("kind")),
+        amps=_amps_rating(cls, own.get("amps")),
+        jumpers=_jumpers_rating(cls, own.get("jumpers")),
+        part_at=line_of(cls, "part"),
+        wires_at=line_of(cls, "wires") if "wires" in own else None,
+    )
+    # A variant with its own part number states its own catalog text, or has none (#209).
+    if "catalog" not in own:
+        cls.catalog = None
+    return rated
+
+
+def _count_rating(cls: type, name: str, value: object) -> int | None:
+    """Return *value* as a count above 0, or raise TypeError that names `cls.name`."""
+    if value is None:
+        return None
+    if type(value) is not int or value < 1:
+        raise TypeError(f"{cls.__name__}.{name}: {shown(value)} is not a whole number above 0.")
+    return value
+
+
+def _kind_rating(cls: type, value: object) -> TerminalKind | None:
+    """Return *value* as a kind of terminal, or raise TypeError that lists the kinds."""
+    if value is None:
+        return None
+    kinds = get_args(TerminalKind)
+    for kind in kinds:
+        if value == kind:
+            return kind
+    raise TypeError(
+        f"{cls.__name__}.kind: {shown(value)} is not a kind of terminal. Write one of "
+        + ", ".join(f'"{k}"' for k in kinds)
+        + "."
+    )
+
+
+def _amps_rating(cls: type, value: object) -> float | None:
+    """Return *value* as amps above 0, or raise TypeError that says why it isn't."""
+    if value is None:
+        return None
+    read = number("amps", value)
+    if isinstance(read, Wrong):
+        raise TypeError(f"{cls.__name__}.amps: {shown(value)} is not a number of amps above 0.")
+    return read
+
+
+def _jumpers_rating(cls: type, value: object) -> tuple[tuple[int, str], ...]:
+    """Return each jumper bar of *value* as its poles and its part number, from the shortest.
+
+    Raise TypeError when *value* is not a dict from a number of poles, 2 or
+    more, to a part number.
+    """
+    if value is None:
+        return ()
+    example = 'such as jumpers = {2: "KN-2J12", 10: "KN-10J12"}'
+    if not isinstance(value, Mapping) or not value:
+        raise TypeError(
+            f"{cls.__name__}.jumpers: write a dict from the number of poles of each bar to its "
+            f"part number, {example}."
+        )
+    bars: list[tuple[int, str]] = []
+    for poles, part in value.items():
+        if type(poles) is not int or poles < 2:
+            raise TypeError(
+                f"{cls.__name__}.jumpers: {shown(poles)} is not a number of poles. A bar joins "
+                f"2 terminals or more, {example}."
+            )
+        if not isinstance(part, str) or not part.strip():
+            raise TypeError(
+                f"{cls.__name__}.jumpers: the {poles}-pole bar needs its part number as text, "
+                f"{example}."
+            )
+        bars.append((poles, part))
+    return tuple(sorted(bars))
 
 
 @dataclass(frozen=True)
@@ -408,11 +625,13 @@ class BankRec:
 
     `marks` holds the marking of each terminal, in order. `wires` is how many
     wires each terminal accepts. It is infinite after a mistake in `wires=`.
+    `part` is what the part class of its terminals states, or None.
     """
 
     name: str
     marks: tuple[int | str, ...]
     wires: float
+    part: TerminalPart | None = None
 
 
 @dataclass(frozen=True)
@@ -688,6 +907,128 @@ def _reads(owner: object, name: str) -> bool:
         return False
 
 
+def _listed(items: object) -> Sequence[object]:
+    """Return the items of a strip's list, or nothing when *items* is not a list or tuple."""
+    return items if isinstance(items, list | tuple) else ()
+
+
+def _holds_stand_in(item: object) -> bool:
+    """Say whether a strip item holds a stand-in, such as `Bank("P", KN_T12(TB.nope))`.
+
+    A finding reports the stand-in already, so the strip reports nothing more
+    (decisions #230).
+    """
+    if isinstance(item, Bank | Terminals):
+        fields = [item.size, item.wires, *([item.name] if isinstance(item, Bank) else [])]
+        return spoiled(fields) or (isinstance(item.size, Terminals) and _holds_stand_in(item.size))
+    return False
+
+
+@dataclass(frozen=True)
+class ItemPlace:
+    """Where a strip's call writes one item of its list, and each part of it that a finding marks.
+
+    A finding about the item puts its caret on one of these spans, taken
+    from the source's syntax tree, and never searches the line for text.
+    `item` is the whole item. `name` is the class name that the item's call
+    writes, and `wires` its `wires=` keyword. `inner`, `inner_name` and
+    `inner_wires` are the same for the item inside a Bank, such as
+    `KN_T12(10)` in `Bank("P", KN_T12(10))`. Each is None when the source
+    doesn't write it there, as for an item that a variable holds.
+
+    When the build can't find the list in the source, every span is the
+    whole strip, and `lead` names the item in the label instead, such as
+    "item 2 (TB:5-8): ". Two items with one mistake then keep two findings.
+    """
+
+    item: Where
+    name: Where | None = None
+    wires: Where | None = None
+    inner: Where | None = None
+    inner_name: Where | None = None
+    inner_wires: Where | None = None
+    lead: str = ""
+
+    @property
+    def the_inner(self) -> Where:
+        """Return the span of the item inside the Bank, else of the whole item."""
+        return self.inner or self.item
+
+
+def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
+    """Return where the running call to *name* writes each item of its list.
+
+    The list is the second argument, or the keyword `items=`. Return no
+    places when the call can't be found, or for a list that `_places_of`
+    can't read.
+    """
+    frame = user_frame()
+    found = call_node(project, frame, name) if frame is not None else None
+    if frame is None or found is None:
+        return []
+    source, call = found
+    file = frame.f_code.co_filename
+    given = call.args[1] if len(call.args) > 1 else None
+    given = next((k.value for k in call.keywords if k.arg == "items"), given)
+    return _places_of(given, lambda node: node_where(source, file, node))
+
+
+def _class_item_places(cls: type[Strip]) -> list[ItemPlace]:
+    """Return where the body of a strip part class writes each item of its `items` list."""
+    owner = next((c for c in cls.__mro__ if "items" in vars(c)), Strip)
+    found = None if owner is Strip else assigned_value(owner, "items")
+    return [] if found is None else _places_of(*found)
+
+
+def _places_of(
+    given: ast.expr | None, at: Callable[[ast.expr | ast.keyword], Where]
+) -> list[ItemPlace]:
+    """Return the place of each item that the list *given* writes, with *at* placing a node.
+
+    Return no places when *given* is not a list or a tuple written in place,
+    or when it unpacks another list with `*`, because then its elements
+    don't line up with the items.
+    """
+    if not isinstance(given, ast.List | ast.Tuple):
+        return []
+    if any(isinstance(node, ast.Starred) for node in given.elts):
+        return []
+
+    def maybe(node: ast.expr | ast.keyword | None) -> Where | None:
+        return None if node is None else at(node)
+
+    places = []
+    for node in given.elts:
+        inner = _argument(node, 1, "size")
+        places.append(
+            ItemPlace(
+                item=at(node),
+                name=maybe(node.func if isinstance(node, ast.Call) else None),
+                wires=maybe(_keyword(node, "wires")),
+                inner=maybe(inner),
+                inner_name=maybe(inner.func if isinstance(inner, ast.Call) else None),
+                inner_wires=maybe(_keyword(inner, "wires")),
+            )
+        )
+    return places
+
+
+def _argument(node: ast.expr | None, index: int, keyword: str) -> ast.expr | None:
+    """Return the argument of the call *node* at *index*, or the one named *keyword*."""
+    if not isinstance(node, ast.Call):
+        return None
+    given = node.args[index] if len(node.args) > index else None
+    kw = _keyword(node, keyword)
+    return kw.value if kw is not None else given
+
+
+def _keyword(node: ast.expr | None, name: str) -> ast.keyword | None:
+    """Return the keyword *name* of the call *node*, or None."""
+    if not isinstance(node, ast.Call):
+        return None
+    return next((k for k in node.keywords if k.arg == name), None)
+
+
 class Strip(Places):
     """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
 
@@ -723,15 +1064,17 @@ class Strip(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     items: ClassVar[Sequence[Bank | Terminals | Comb]] = ()
+    _part_line: ClassVar[PartLine | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
+        _note_part(cls)
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
         project = current()
-        if spoiled([tag, items]):
+        if spoiled([tag, items]) or any(_holds_stand_in(item) for item in _listed(items)):
             # A finding reports the value, and the strip is left out with no finding of its own.
             self._dead = True
             return
@@ -769,6 +1112,11 @@ class Strip(Places):
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labelled = False
         stated = type(self).items
+        # Where the call writes each item of its list, so that a finding about one item points
+        # at it. A list that the class states has its places in the class body.
+        self._item_places = (
+            _item_places(project, type(self).__name__) if items else _class_item_places(type(self))
+        )
         parts = self._read(project, items or stated)
         if items and stated and _count(items) != _count(stated):
             project.report(
@@ -805,6 +1153,8 @@ class Strip(Places):
         self._combs: list[tuple[str, str]] = []
         # The wire limit of each separate terminal.
         self._wires: dict[str, int] = {}
+        # What the part class states, for each separate terminal of an item that has one.
+        self._terminal_parts: dict[str, TerminalPart] = {}
         # Whether each separate terminal has the number of its place.
         self._by_place = True
         self._keys = {}
@@ -954,6 +1304,8 @@ class Strip(Places):
             "bank, and counted terminals are numbered by place on the strip"
         )
         listed = list(items) if isinstance(items, list | tuple) else [items]
+        found = self._item_places
+        places = found if len(found) == len(listed) else []
         parts: dict[str, Terminal] = {}
         # A marking that repeats has one warning for its colon.
         colons: set[str] = set()
@@ -974,7 +1326,31 @@ class Strip(Places):
                     f'Strip("{self.tag}", [Terminals(10)])',
                 )
                 continue
-            size = item.size
+            # A bank of terminals of a part, such as Bank("P", KN_T12(10)), takes its size and
+            # its part from the item inside. Its wires= goes on the Bank (decisions #232).
+            inner = (
+                item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
+            )
+            size = inner.size if inner is not None else item.size
+            # A finding about the item points at the item. When the source can't be read, it
+            # points at the strip, and its label names the item.
+            place = (
+                places[i]
+                if places
+                else ItemPlace(self.where, lead=self._lead(i, item, size, number))
+            )
+            if isinstance(item, Bank) and inner is not None:
+                self._check_inner(project, item, inner, place)
+            source = inner if inner is not None else item if isinstance(item, Terminals) else None
+            rated = type(source)._rated if source is not None else None
+            declared = item.wires
+            wires = self._wires_of(project, declared, rated, source, place)
+            if rated is not None and source is not None:
+                if inner is not None:
+                    kind_at = place.inner_name or place.the_inner
+                else:
+                    kind_at = place.name or place.item
+                self._check_kind(project, rated, type(source).__name__, kind_at, place.lead)
             example, listing = "Terminals(10)", 'Terminals([12, "GND"])'
             if isinstance(item, Bank):
                 example, listing = 'Bank("P", 6)', 'Bank("P", [3, 3, 3])'
@@ -1001,10 +1377,10 @@ class Strip(Places):
                 if isinstance(mark, str) and mark not in colons:
                     colons.add(mark)
                     self._colon_mark(project, mark)
-            counted = type(item.wires) is int and item.wires > 0
+            counted = wires is not None
             if not counted:
                 wrong(
-                    f"{item.wires!r} is not a number of wires",
+                    f"{declared!r} is not a number of wires",
                     "write how many wires each terminal accepts, such as wires=4",
                 )
             spots = range(number, number + len(marks))
@@ -1021,8 +1397,10 @@ class Strip(Places):
                         continue
                     parts[key] = Terminal(Pin(key, label=str(mark)))
                     self._places[spots[at]] = key
-                    if counted:
-                        self._wires[key] = item.wires
+                    if wires is not None:
+                        self._wires[key] = wires
+                    if rated is not None:
+                        self._terminal_parts[key] = rated
             elif any(part.bank and name == item.name for name, part in parts.items()):
                 wrong(f"two banks called {item.name}", "give each bank its own name")
             elif self._add(item.name, item.name, wrong, clash):
@@ -1046,12 +1424,116 @@ class Strip(Places):
                         first.setdefault(str(mark), mark)
                 # A terminal with a wrong marking still counts, so that its bank is not too small.
                 own = tuple(first.get(str(mark), str(mark)) for mark in marks)
-                self._banks.append(BankRec(item.name, own, item.wires if counted else math.inf))
+                self._banks.append(
+                    BankRec(item.name, own, wires if wires is not None else math.inf, rated)
+                )
         self._check_banks({name for name, part in parts.items() if part.bank}, wrong, clash)
         # A bank that has a mistake of its own is not in the list, and its comb joins nothing.
         banks = {bank.name for bank in self._banks}
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
         return parts
+
+    def _lead(self, i: int, item: Bank | Terminals, size: object, number: int) -> str:
+        """Return how a label names item *i* of the list, when its caret can only mark the strip.
+
+        A bank is named by its name, such as "item 2 (TB.P): ". A counted item
+        is named by its terminals, which start at *number*: "item 3 (TB:5-8): ".
+        """
+        if isinstance(item, Bank):
+            return f"item {i + 1} ({self.tag}.{item.name}): "
+        if type(size) is int and size > 1:
+            return f"item {i + 1} ({self.tag}:{number}-{number + size - 1}): "
+        if type(size) is int and size == 1:
+            return f"item {i + 1} ({self.tag}:{number}): "
+        return f"item {i + 1}: "
+
+    def _wires_of(
+        self,
+        project: RecordedProject,
+        declared: object,
+        rated: TerminalPart | None,
+        source: Terminals | None,
+        place: ItemPlace,
+    ) -> int | None:
+        """Return how many wires each terminal of an item accepts, or None for a wrong `wires=`.
+
+        *declared* is what the item writes in `wires=`, or None. The item's
+        value replaces the rating of the part, and the build warns
+        `rating-differs` when the two differ, as it does for a device
+        (#210). With neither, a terminal accepts two (#168, #232). *place* is
+        where the strip's list writes the item, for the caret.
+        """
+        if declared is None:
+            return rated.wires if rated is not None and rated.wires is not None else WIRES
+        if type(declared) is not int or declared < 1:
+            return None
+        if rated is not None and rated.wires is not None and declared != rated.wires:
+            name = type(source).__name__
+            label = f"{place.lead}wires={declared}, but {name} states {rated.wires}"
+            frames = [site(place.wires or place.item, label)]
+            if rated.wires_at is not None:
+                frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
+            project.report(
+                "rating-differs",
+                *frames,
+                hint=f"the build reads the drawing's value; remove wires= to use the value of "
+                f"{name}, or correct {name} if the part's sheet gives the drawing's value",
+                level="warning",
+            )
+        return declared
+
+    def _check_inner(
+        self, project: RecordedProject, bank: Bank, inner: Terminals, place: ItemPlace
+    ) -> None:
+        """Report what the item inside a Bank may not say: its own `wires=`, or no part (#232).
+
+        A bank holds a strip item only to give its terminals a part, so
+        `Bank("P", Terminals(4))` is `Bank("P", 4)` written another way. The
+        wires of a bank are written on the Bank, so each value has one place.
+        *place* is where the strip's list writes the Bank.
+        """
+        name = type(inner).__name__
+        if inner.wires is not None:
+            written = f"wires={inner.wires!r}"
+            project.report(
+                "strip-item",
+                site(
+                    place.inner_wires or place.the_inner,
+                    f"{place.lead}{written} on the item inside the Bank",
+                ),
+                hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
+            )
+        if type(inner)._rated is None:
+            project.report(
+                "strip-item",
+                site(
+                    place.inner_name or place.the_inner,
+                    f"{place.lead}{name}(...) inside a Bank states no part",
+                ),
+                hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
+                "terminals inside the Bank",
+            )
+
+    def _check_kind(
+        self, project: RecordedProject, rated: TerminalPart, name: str, at: Where, lead: str
+    ) -> None:
+        """Warn when the part of an item is a fuse or a disconnect, which the build draws as plain.
+
+        A plain terminal is one point. A fuse or a disconnect sits between its
+        two sides, and the build does not model that yet (decisions #232). *at*
+        is where the strip's list writes the item. *lead* starts the label,
+        as `ItemPlace.lead` says.
+        """
+        if rated.kind not in ("fuse", "disconnect"):
+            return
+        label = f"{lead}{name} is a {rated.kind} terminal, and the build treats it as a plain one"
+        project.report(
+            "strip-kind",
+            site(at, label),
+            hint=f"{rated.kind} terminals are not built yet: draw the {rated.kind} as a device, "
+            "such as Fuse(...), and land its wires on plain terminals",
+            level="warning",
+        )
 
     def _check_banks(self, named: set[str], wrong: Callable[[str, str], None], clash: str) -> None:
         """Report each marking of a bank that something else on the strip uses too.
@@ -1331,6 +1813,8 @@ def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
     """Return how many terminals *items* hold. An item with a mistake in its size counts none."""
     listed = list(items) if isinstance(items, list | tuple) else [items]
     sizes = [item.size for item in listed if isinstance(item, Bank | Terminals)]
+    # A bank of a part holds the strip item whose size counts: Bank("P", KN_T12(4)).
+    sizes = [size.size if isinstance(size, Terminals) else size for size in sizes]
     return sum(
         len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
         for size in sizes
@@ -1433,10 +1917,12 @@ class Cable(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     cores: ClassVar[int | Sequence[int | str] | None] = None
+    _part_line: ClassVar[PartLine | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
+        _note_part(cls)
         stated = vars(cls).get("cores")
         if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
             raise TypeError(

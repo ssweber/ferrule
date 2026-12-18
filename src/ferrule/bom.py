@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 
-from ferrule.built import BuiltDevice, BuiltProject
+from ferrule.built import BuiltBar, BuiltDevice, BuiltProject, BuiltTerminalPart
 from ferrule.project import name_order
 from ferrule.tables import csv_text
 
@@ -27,15 +27,20 @@ def bom(built: BuiltProject) -> list[Row]:
     use it and their tags. A device with no part number has a line of its
     own with an empty part, so that the list shows what still needs one.
 
-    A strip and the jumper bars of each bank have no part number in the
-    drawing. Each has a line with an empty part, so that none of them drops
-    off the list. Each cable has a line of its own too, with the part facts
-    that its class states, or empty cells (decisions #227). A strip's line
-    counts the terminals that its declaration lists, and is empty in that
-    column when it lists none. A bank's line is for one set of bars across
-    the whole bank, such as TB2:P. A strip whose class states a part, such
-    as a ZIPLink module, is one part, with its facts and a quantity of 1.
-    The lines come in the order of their first tag.
+    A terminal of a strip item with a part class, such as `KN_T12(10)`, is
+    counted on the line of its part number, with the tags of its strips.
+    The bars of a bank of such terminals are counted on the line of each
+    bar's part number, with the tags of their banks, such as TB2:P. They
+    cover the whole bank, in the sizes that the part lists (decisions #232).
+    A strip with terminals that have no part has a line with an empty part,
+    which counts those terminals. It is empty in that column when the strip
+    lists no terminals. The bars of a bank whose terminals have no part, or
+    whose part lists no bars, have a line with an empty part too, so that
+    none of them drops off the list. Each cable has a line of its own too,
+    with the part facts that its class states, or empty cells (#227). A
+    strip whose class states a part, such as a ZIPLink module, is one part,
+    with its facts and a quantity of 1. The lines come in the order of their
+    first tag.
 
     A device that ships with another, because the other's part class mounts
     it, is not ordered on its own (decisions #220). Its line comes after the
@@ -44,18 +49,44 @@ def bom(built: BuiltProject) -> list[Row]:
     A device that has a tag of its own is named by it instead of counted.
     """
     rows: list[tuple[str, Row]] = []
-    for strip in built.strips:
-        count = str(len(strip.terminals)) if strip.terminals else ""
+    # The terminals and the bars of each part number, with the tag of each strip or bank.
+    terminals: dict[str, list[tuple[str, BuiltTerminalPart]]] = {}
+    bars: dict[str, list[tuple[str, BuiltTerminalPart, BuiltBar]]] = {}
+    for strip in sorted(built.strips, key=lambda s: name_order(s.tag)):
         if strip.part is not None:
             # A module bought whole is one part, such as a ZIPLink module (decisions #227).
             facts = (strip.part, "Strip", strip.maker or "", strip.catalog or "", "1")
             rows.append((strip.tag, (*facts, strip.tag)))
             continue
-        rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
+        bare = [t for t in strip.terminals if t.terminal_part is None]
+        if bare or not strip.terminals:
+            count = str(len(bare)) if bare else ""
+            rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
+        for t in strip.terminals:
+            if t.terminal_part is not None:
+                terminals.setdefault(t.terminal_part.part, []).append((strip.tag, t.terminal_part))
         banks = [t.bank for t in strip.terminals if t.bank is not None]
         for bank in dict.fromkeys(b for b in banks if banks.count(b) > 1):
             tag = f"{strip.tag}:{bank}"
-            rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
+            own = [bar for bar in strip.bars if bar.bank == bank]
+            rated = next(t.terminal_part for t in strip.terminals if t.bank == bank)
+            if not own or rated is None:
+                rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
+                continue
+            for bar in own:
+                bars.setdefault(bar.part, []).append((tag, rated, bar))
+    for part, uses in terminals.items():
+        rated = uses[0][1]
+        tags = list(dict.fromkeys(tag for tag, _ in uses))
+        facts = (part, rated.generic, rated.maker or "", rated.catalog or "", str(len(uses)))
+        rows.append((tags[0], (*facts, ", ".join(tags))))
+    for part, uses in bars.items():
+        rated, bar = uses[0][1], uses[0][2]
+        tags = list(dict.fromkeys(tag for tag, _, _ in uses))
+        # The part class gives only the number of poles, so the line says no more than that.
+        what = f"{bar.poles}-pole jumper bar"
+        facts = (part, "Jumper bar", rated.maker or "", what, str(len(uses)))
+        rows.append((tags[0], (*facts, ", ".join(tags))))
     for cable in built.cables:
         part, maker, catalog = cable.part or "", cable.maker or "", cable.catalog or ""
         rows.append((cable.tag, (part, "Cable", maker, catalog, "1", cable.tag)))

@@ -270,7 +270,8 @@ A tag ends the first line of each entry in T1 to T16:
   3. the descriptions of the devices.
 - The BOM has these columns and lines (#204, #209). [engine]
   - The Maker and Description columns come from the part class, and the Type column names the generic type.
-  - It has a line with an empty part for each strip, for the bars of each bank and for each cable.
+  - The terminals of a strip item with a part class are counted on the line of their part number, and the bars of each bank of them on the line of each bar's part number (#232).
+  - It has a line with an empty part for the terminals of each strip that have no part, for the bars of each bank whose terminals have no part or list no bars, and for each cable with no part.
 - In the field connection list, a rail is in the location of its block (#205). A wire to a rail with no location and no Source pin, such as an incoming line declared outside every block, is listed under its other end, with an empty Far location (#204). [engine]
 - The terminal list names a terminal's jumper bars in a Jumper column on its first row, such as "to TB4:3" (#204, #205). The bars cover the whole bank, spares too (#198). The Wire column holds only wire numbers. [engine]
 
@@ -306,11 +307,25 @@ A tag ends the first line of each entry in T1 to T16:
 ## T10 Strips and terminals
 
 - A terminal is in a circuit only if a row names it (#85). [dsl]
-- A terminal takes the number of wires that `wires=` allows, two by default. More is the error `terminal-full` (#95, #105). [engine]
+- A terminal accepts the number of wires in its item's `wires=`, else the `wires` that its part states, else two. More is the warning `terminal-full`, whose hint says that one wire per clamp is shop practice (#95, #105, #168, #232). [engine]
 - Different circuits on one terminal are `rows-joined` (#88). [engine]
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
+- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). A bank of them is `Bank("P", KN_T12(10))`, which Sam chose on 2026-12-18. The item inside gives the count and the part, and `wires=` goes on the Bank. `Bank("P", Terminals(4))`, with no part, is `strip-item`. [dsl]
+
+  ```python
+  class KN_T12(Terminals):
+      part = "KN-T12"
+      wires = 2
+      jumpers = {2: "KN-2J12", 3: "KN-3J12", 4: "KN-4J12", 10: "KN-10J12"}
+
+  TB2 = Strip("TB2", [Bank("P", KN_T12(10)), KN_T12(8)])
+  ```
+
+  - The ratings are `wires`, `levels`, `kind` ("plain", "fuse", "disconnect" or "ground"), `jumpers` and `amps`, each optional. The class statement raises `TypeError` for one that does not parse, and for one on a class that states no part number or keeps its parent's (#210, #232).
+  - An item's `wires=` that differs from its part's is the warning `rating-differs`, and the build reads the item's value (#232). [engine]
+  - No check reads `levels`, `kind` or `amps` yet. A fuse or disconnect part is drawn as a plain terminal, with the warning `strip-kind` (#232). [engine]
 - A ZIPLink module is a strip, and a ZIPLink cable mounts between it and the PLC card (Sam, #227). [dsl]
 
   ```python
@@ -337,6 +352,9 @@ A tag ends the first line of each entry in T1 to T16:
   - A wire on a full bank's own pin, such as `TB:P`, takes a bar from the last terminal.
   - Bars have no number and no lock entry, and the wire list leaves them out.
   - A wire that a row draws between two terminals is not a bar. The bar runs beside it, with an id that ends in `#bar`.
+- The BOM orders the bars of each bank whose part lists `jumpers`, from the whole bank (#87, #198, #232). [engine]
+  - A bank that one bar fits takes the bar of its size. Otherwise it takes the next larger bar, cut to fit, with the warning `bar-cut`.
+  - A bank longer than the longest bar takes longest bars first, and each bar after the first starts on the last terminal of the bar before it. Sam has not ruled on this overlap.
 
 ## T11 Cables and ports
 
@@ -382,7 +400,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#25, #113, #210). [process]
 - A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs` (#210). [engine]
 - `part-twice` is a warning in two cases (#210). [engine]
-  - two part classes have one part number;
+  - two part classes have one part number. The classes may be of devices, strips, strip items or cables (#232). When they are of two kinds, the hint asks for a part number for each;
   - a subclass that keeps the part number writes a rating on one of its parts.
 - Every voltage is text, such as `"24vac"` (#115). [dsl]
 - A part's tolerance must hold the supply's swing (#118). [engine]
@@ -470,9 +488,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 
 - Calculations return facts and Options, and an agent picks (#24).
 - `ferrule init` asks a few questions, previews each style in the terminal and writes the preset (#173). Its questions and its preview are not decided (#234).
-- A terminal takes its wire count from its strip part's rating. Going over is a warning, not `terminal-full` (#168).
-- A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
-- The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
+- A check of a terminal's current against the amps of its part, and fuse and disconnect terminals with two sides (#232).
+- A project setting that limits jumper bars to the sizes that a shop stocks, and "never cut a bar" (#87, #232).
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. Sam ruled that the page may draw what the build knows: a line that a tie of mounting backs, and an oval on each wire that runs through a cordset. This work is queued, with the chevron at a bulkhead (#227, #229).
 - NFPA 79 conductor colours (#48). [style: colours]

@@ -639,6 +639,30 @@ class BuiltCable:
 
 
 @dataclass(frozen=True)
+class BuiltTerminalPart:
+    """What the part class of a strip item states about its terminals (decisions #232).
+
+    `part`, `maker` and `catalog` are the part's facts (#209). `generic` is
+    the generic type, such as "Terminals". `part_class` is the class's
+    module and qualified name. `wires`, `levels`, `kind` and `amps` are the
+    ratings that the class states, or None. `jumpers` lists each jumper bar
+    that fits the terminal as its number of poles and its part number, from
+    the shortest. No check reads `levels`, `kind` or `amps` yet.
+    """
+
+    part: str
+    maker: str | None
+    catalog: str | None
+    generic: str
+    part_class: str
+    wires: int | None
+    levels: int | None
+    kind: Literal["plain", "fuse", "disconnect", "ground"] | None
+    amps: float | None
+    jumpers: tuple[tuple[int, str], ...]
+
+
+@dataclass(frozen=True)
 class BuiltStripTerminal:
     """One terminal of a strip.
 
@@ -648,13 +672,30 @@ class BuiltStripTerminal:
     is that bank's name, or None for a separate terminal. `point` is the id
     of the point that the terminal is on. For a separate terminal that the
     build picked for a bare strip, it is the point of that wire. It is None
-    when nothing connects the terminal.
+    when nothing connects the terminal. `terminal_part` is what the part
+    class of its strip item states, or None when the item has no part.
     """
 
     marking: str
     part: str
     bank: str | None
     point: NodeId | None
+    terminal_part: BuiltTerminalPart | None = None
+
+
+@dataclass(frozen=True)
+class BuiltBar:
+    """A jumper bar that the BOM orders for a bank (decisions #87, #198, #232).
+
+    `bank` is the bank's name. `part` is the bar's part number, and `poles`
+    its number of poles. `joins` is the number of terminals that it joins,
+    which is less than `poles` when the bar is cut to fit.
+    """
+
+    bank: str
+    part: str
+    poles: int
+    joins: int
 
 
 @dataclass(frozen=True)
@@ -666,7 +707,9 @@ class BuiltStrip:
     of the strip's list. A strip declared with no list has none. `combs`
     lists each pair of banks that a comb joins, by their names. `part`,
     `maker` and `catalog` are the part facts that the strip's class states,
-    such as a ZIPLink module's, or None (decisions #227).
+    such as a ZIPLink module's, or None (decisions #227). `bars` lists the
+    jumper bars of each bank whose terminals' part lists bars. They cover
+    the whole bank, in the sizes that the part lists (`ferrule.bars`).
     """
 
     tag: str
@@ -678,6 +721,7 @@ class BuiltStrip:
     part: str | None = None
     maker: str | None = None
     catalog: str | None = None
+    bars: tuple[BuiltBar, ...] = ()
 
 
 @dataclass(frozen=True)
