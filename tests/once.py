@@ -46,11 +46,12 @@ from ferrule.grid.cells import (
     Grid,
     Port,
     cells_of,
+    fixed_tracks,
     groups,
     parts_of,
 )
 from ferrule.grid.nets import Node, edges
-from ferrule.ids import NodeId, WireId
+from ferrule.ids import CoreId, NodeId, WireId
 
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
@@ -424,36 +425,68 @@ def unspanned(
     return out
 
 
+def _spare_cores(built: BuiltProject) -> dict[str, tuple[str, ...]]:
+    """Return the spare cores of each cable of *built*, by its tag: the cores that no wire ends at."""
+    used: defaultdict[str, set[str]] = defaultdict(set)
+    for wire in built.wires:
+        for end in (wire.start, wire.end):
+            if isinstance(end, CoreId):
+                used[end.tag].add(end.core)
+    return {c.tag: tuple(core for core in c.cores if core not in used[c.tag]) for c in built.cables}
+
+
 def uncabled(found: Grid, built: BuiltProject) -> list[str]:
     """Return each run of cores that decisions #229 makes a capsule and *found* does not, as a sentence.
 
     A run is the cores of one cable, of one kind of glyph, each alone on
     its line, in one column, on tracks that follow each other. Each run
-    must be one capsule, and each capsule such a run. A run of one core
-    may stand alone, a lone core with no capsule, when it is the only
-    core of its cable that *found* draws. Each core of a capsule is a
-    core of the cable that the capsule names.
+    must be one capsule, and each capsule such a run, with the spare
+    cores that it draws under the run. A run of one core may stand alone,
+    a lone core with no capsule, when it is the only core of its cable
+    that *found* draws and *found* draws none of the cable's spares. A run
+    that starts one line gap under the line above it is lone cores, since
+    no tag has room over it (`fixed_tracks`). Each
+    core of a capsule is a core of the cable that the capsule names.
+    Each spare is a core of the cable that no wire ends at, on one of the
+    capsule's last lines. A capsule that holds spares only stands under
+    the rows of its cable, so it names no run.
     """
     cables = {cable.tag: cable for cable in built.cables}
+    spare = _spare_cores(built)
     lines: defaultdict[tuple[str, str, int], list[tuple[int, str]]] = defaultdict(list)
     capsules: set[tuple[str, int, int, tuple[str, ...]]] = set()
     lone: set[tuple[str, int, int, tuple[str, ...]]] = set()
+    spared: set[str] = set()
+    fixed = fixed_tracks(found)
     out: list[str] = []
     for glyph in found.glyphs:
         if glyph.kind not in CABLE_KINDS or glyph.device not in cables:
             continue
         if not glyph.parts and glyph.lines != 1:
             continue
-        for line, part in parts_of(glyph):
-            lines[glyph.device, glyph.kind, glyph.column].append((glyph.track + line, part or ""))
-        at = (glyph.device, glyph.column, glyph.track, glyph.parts or (glyph.part or "",))
-        (capsules if glyph.parts else lone).add(at)
+        cores = tuple(part or "" for _, part in parts_of(glyph))
+        for line, part in enumerate(cores):
+            lines[glyph.device, glyph.kind, glyph.column].append((glyph.track + line, part))
+        if glyph.spares:
+            spared.add(glyph.device)
+        if cores:
+            at = (glyph.device, glyph.column, glyph.track, cores)
+            (capsules if glyph.parts else lone).add(at)
+            if glyph.parts and fixed[glyph.track]:
+                out.append(f"the capsule of {glyph.device} at track {glyph.track} has no room for its tag")
         if glyph.symbol not in (CAPSULES if glyph.parts else {"core"}):
             out.append(f"{glyph.text} at track {glyph.track} draws the symbol {glyph.symbol}")
-        cores = set(cables[glyph.device].cores)
         drawn = {pin for line in glyph.pins for pin in line if pin}
-        if not drawn <= cores or not set(glyph.spares) <= cores:
-            out.append(f"the capsule of {glyph.device} draws {drawn} {glyph.spares}")
+        if not drawn <= set(cables[glyph.device].cores):
+            out.append(f"the capsule of {glyph.device} draws the cores {drawn}")
+        if glyph.parts[len(cores) :] != glyph.spares or not set(glyph.spares) <= set(
+            spare[glyph.device]
+        ):
+            out.append(
+                f"the capsule of {glyph.device} at track {glyph.track} of page {found.label}"
+                f" draws the spares {glyph.spares} on the lines {glyph.parts[len(cores) :]},"
+                f" and the spare cores of the cable are {spare[glyph.device]}"
+            )
     runs: set[tuple[str, int, int, tuple[str, ...]]] = set()
     count: Counter[str] = Counter()
     for (tag, _, column), cores in lines.items():
@@ -466,7 +499,15 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
                 run = []
             run.append((track, core))
         runs.add((tag, column, run[0][0], tuple(c for _, c in run)))
-    alone = {run for run in lone if count[run[0]] == 1}
+    alone = {run for run in lone if count[run[0]] == 1 and run[0] not in spared}
+    for tag, column, track, parts in runs:
+        if fixed[track]:
+            alone.add((tag, column, track, parts))
+            out += [
+                f"the core {part} of {tag} at track {track + k} of page {found.label} is no lone core"
+                for k, part in enumerate(parts)
+                if (tag, column, track + k, (part,)) not in lone
+            ]
     out += [
         f"the cores {', '.join(parts)} of {tag} from track {track} of page {found.label}"
         " are not one capsule"
@@ -477,6 +518,66 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
         " is no run of decisions #229"
         for tag, _, track, parts in sorted(capsules - runs)
     ]
+    return out
+
+
+def spare_faults(found: Grid) -> list[str]:
+    """Return each spare core of a cable that stands where a line is, as a sentence (decisions #229).
+
+    A spare stands on a track that the composer adds for it, with a cell
+    of its own in the capsule's column. That cell joins nothing. No cell
+    on the track joins a level line, so neither the spare's stub nor its
+    "NC" stands on a line of another row. The capsule's ink reaches over
+    its own cells only, which `span_faults` asks.
+    """
+    out: list[str] = []
+    for index, glyph in enumerate(found.glyphs):
+        if not glyph.spares:
+            continue
+        first = glyph.lines - len(glyph.spares)
+        for line, marking in enumerate(glyph.spares, start=first):
+            track, column = cells_of(glyph)[line]
+            name = f"the spare {marking} of {glyph.device} at track {track} of page {found.label}"
+            cell = found.cells.get((track, column))
+            if cell != Cell("screw", "", glyph=index, line=line):
+                out.append(f"{name} has the cell {cell}")
+            level = sorted(c for (t, c), each in found.cells.items() if t == track and set(each.sides) & {"E", "W"})
+            if level:
+                out.append(f"{name} shares its track with the lines of the columns {level}")
+    return out
+
+
+def spares_once(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each spare core of a cable that *pages* do not draw once, as a sentence (decisions #229).
+
+    When the pages draw a core of a cable, they draw each of its spare
+    cores once, on the first sheet whose wires reach the cable.
+    """
+    drawn: Counter[tuple[str, str]] = Counter()
+    shown: set[str] = set()
+    sheets: defaultdict[str, set[str]] = defaultdict(set)
+    for page in pages:
+        for glyph in page.glyphs:
+            if glyph.kind in CABLE_KINDS and glyph.device is not None:
+                if parts_of(glyph) and (glyph.parts or glyph.symbol == "core"):
+                    shown.add(glyph.device)
+                for marking in glyph.spares:
+                    drawn[glyph.device, marking] += 1
+                    sheets[glyph.device].add(page.label.split(".")[0])
+    first: dict[str, int] = {}
+    for wire in built.wires:
+        for end in (wire.start, wire.end):
+            if isinstance(end, CoreId) and wire.sheets:
+                first[end.tag] = min(first.get(end.tag, wire.sheets[0]), wire.sheets[0])
+    out: list[str] = []
+    for tag, cores in sorted(_spare_cores(built).items()):
+        if tag not in shown:
+            continue
+        for core in cores:
+            if drawn[tag, core] != 1:
+                out.append(f"the pages draw the spare {core} of {tag} {drawn[tag, core]} times")
+        if cores and sheets[tag] != {str(first[tag])}:
+            out.append(f"the spares of {tag} stand on the sheets {sorted(sheets[tag])}, not on {first[tag]}")
     return out
 
 

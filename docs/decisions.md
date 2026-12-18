@@ -344,11 +344,12 @@ A tag ends the first line of each entry in T1 to T16:
 - A page draws the cores of a cable on rows that follow each other in one capsule, in one lane (Sam, #229). [engine]
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
-  - A cable that a sheet draws once, with no spare, is a lone core: a slash and one text, such as W5-BK.
-  - A spare core is a stub in the capsule that ends in "NC". The first sheet whose wires reach the cable draws its spares.
+  - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
+  - A spare core is a stub in the capsule that ends in "NC", on a track of its own under the capsule. The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
+  - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
-- A pin has a chevron for each molded plug that it meets on the way to its wire: one at a sensor on a cordset, two through an extension and a receptacle. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229). [engine]
+- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. Each further plug has its chevron where it meets its receptacle, such as at a bulkhead. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229). [engine]
 
 ## T12 Findings and checks
 
@@ -401,7 +402,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `block-too-tall`: a block whose sources and first load are taller than a page;
   - `earth-not-drawn`;
   - `look-principle`;
-  - the warnings `page-crowded`, `block-split-between-rows` and `border-*`.
+  - the warnings `page-crowded`, `block-split-between-rows`, `cable-spares-split` and `border-*`.
 - The cut decides a sheet's pages from its grid. It cuts between two tracks, and between two columns when a page is too wide (#189). [engine]
 - Pages fill in source order, with no balancing (#195). [engine]
   - A top-level block that fits on a page is never split.
@@ -470,7 +471,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
 - The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
 - A ZIPLink for a CLICK card other than the C0-10DD2E-D, and the 11-position cable (#29, #227).
-- The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. A ZIPLink cable's line to the card stands for a tie of mounting. A tie is no wire of the build, so that line waits for a ruling on what the grid may draw for a tie (#227, #229).
+- The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. Sam ruled that the page may draw what the build knows: a line that a tie of mounting backs, and an oval on each wire that runs through a cordset. This work is queued, with the chevron at a bulkhead (#227, #229).
 - The build warns for each extra page, naming the row to split at (#172).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

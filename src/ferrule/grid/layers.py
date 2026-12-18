@@ -235,11 +235,12 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
     found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
     if glyph.description:
         found.append(Entry("labels", AtSlot(index, "description"), glyph.description))
-    cores = [w or e for w, e in glyph.pins]
-    for line, core in enumerate((*cores, *glyph.spares)):
-        if core:
-            found.append(Entry("pins", AtSlot(index, "pin", None, line), core))
-    for line in range(glyph.lines, glyph.lines + len(glyph.spares)):
+    cores = glyph.lines - len(glyph.spares)
+    markings = [w or e for w, e in glyph.pins[:cores]]
+    for line, marking in enumerate((*markings, *glyph.spares)):
+        if marking:
+            found.append(Entry("pins", AtSlot(index, "pin", None, line), marking))
+    for line in range(cores, glyph.lines):
         found.append(Entry("pins", AtSlot(index, "pin", "spare", line), "NC"))
     return found
 

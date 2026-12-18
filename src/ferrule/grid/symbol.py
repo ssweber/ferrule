@@ -43,10 +43,10 @@ def spread(
 ) -> symbols.Symbol:
     """Return the box of the span *glyph* in *style*, with its lines at *ys* (`symbols.spread`).
 
-    A cable's capsule draws the spare cores of `Glyph.spares` under its last line.
+    A cable's capsule draws the spare cores of `Glyph.spares` on its last lines.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, len(glyph.spares))
+    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, glyph.spares)
 
 
 def spreads(name: str, style: Style) -> bool:

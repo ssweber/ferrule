@@ -21,11 +21,13 @@ import page_checks
 import page_drawings as pages
 import pytest
 from test_build import build_text
+from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
 
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import Glyph, Grid, cells_of
+from ferrule.fonts import text_box
+from ferrule.grid.cells import Cell, Glyph, Grid, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.symbol import symbol
@@ -36,6 +38,37 @@ W1 = 'W1 = Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"], ends=(PANEL,
 W2 = 'W2 = Cable("W2", "2C SHLD 18 AWG", cores=["WH", "BK"], ends=(PANEL, FIELD), shield=PANEL)\n'
 W3 = 'W3 = Cable("W3", cores=["BK", "WH", "RD"], ends=(PANEL, FIELD))\n'
 W5 = 'W5 = Cable("W5", cores=["BK"], ends=(PANEL, FIELD))\n'
+W6 = 'W6 = Cable("W6", cores=["BK", "GN/YE"], ends=(PANEL, FIELD))\n'
+W7 = 'W7 = Cable("W7", cores=80, ends=(PANEL, FIELD))\n'
+
+# A span of the outputs of a card beside a breaker of three poles, which the capsules of a sheet
+# with no cable must leave as they are: each pole on a line of its own.
+SPAN_AND_POLES = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    drawn_as = "block"
+    a = Through("V", "A")
+    b = Through("V", "B")
+    outs = Group("a", "b", common="V")
+
+P, N1 = Rail("P"), Rail("N1")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+PE = Rail("PE", earth=True)
+with Location("Main"):
+    K1 = Card("K1").pin("V", P)
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("One"):
+    with power(L1, L2, L3):
+        with wire(CB1): load(MTR1)
+    with power(P, ret=N1):
+        with wire(K1.a): load(R1)
+        with wire(K1.b): load(R2)
+"""
 
 # Each drawing names its cases in the module docstring's words.
 DRAWINGS = {
@@ -52,6 +85,9 @@ DRAWINGS = {
     "two of four cores, and two spares": pages.cables(W1, pages.cable_rows("W1", ["BK", "WH"])),
     "a cable of one core": pages.cables(W5, pages.cable_rows("W5", ["BK"])),
     "a cable of 32 cores on 30 rows": pages.long_cable(30),
+    "a spare core with a long marking": pages.cables(W6, pages.cable_rows("W6", ["BK"])),
+    "more spare cores than a sheet holds": pages.cables(W7, pages.cable_rows("W7", ["1"])),
+    "a span beside a breaker of three poles": SPAN_AND_POLES,
 }
 
 # A sensor on a cordset, a sensor on an extension and a receptacle, and a switch wired to the
@@ -110,6 +146,17 @@ def of(found: Grid, tag: str) -> list[Glyph]:
         (g for g in found.glyphs if g.device == tag and g.kind in ("core", "derived", "end")),
         key=lambda g: g.track,
     )
+
+
+def texts_of(item: Scene | Group) -> list[Text]:
+    """Return each text that *item* draws, in the groups inside it too."""
+    found: list[Text] = []
+    for each in item.items:
+        if isinstance(each, Text):
+            found.append(each)
+        elif isinstance(each, Group):
+            found += texts_of(each)
+    return found
 
 
 def drawn(item: Scene | Group) -> list[str]:
@@ -222,8 +269,17 @@ def test_a_drain_that_a_row_states_is_drawn_as_a_core(tmp_path: Path) -> None:
 
 def test_a_spare_core_is_a_stub_that_ends_nc(tmp_path: Path) -> None:
     built = built_of(tmp_path, "two of four cores, and two spares")
-    (capsule,) = of(sheet_grid(built), "W1")
-    assert (capsule.lines, capsule.spares) == (2, ("RD", "GN"))
+    found = sheet_grid(built)
+    (capsule,) = of(found, "W1")
+    # The two cores and the two spares are the four lines of one capsule. Each spare has a
+    # track of its own under the cores, so no spare stands where another row's line is.
+    assert (capsule.lines, capsule.parts[2:], capsule.spares) == (4, ("RD", "GN"), ("RD", "GN"))
+    index = found.glyphs.index(capsule)
+    for line in (2, 3):
+        track = capsule.track + line
+        assert found.cells[track, capsule.column] == Cell("screw", "", glyph=index, line=line)
+        row = [c for (t, _), c in found.cells.items() if t == track]
+        assert all(not (set(c.sides) & {"E", "W"}) for c in row)
     texts = printed(package(built))
     assert texts.count("NC") == 2
     for text in ("BK", "WH", "RD", "GN"):
@@ -233,6 +289,58 @@ def test_a_spare_core_is_a_stub_that_ends_nc(tmp_path: Path) -> None:
     sym = page.placed.glyphs[page.placed.grid.glyphs.index(capsule)]
     spares = [p for p in sym.pins if p.name == "spare"]
     assert [p.line for p in spares] == [2, 3]
+
+
+def test_nc_stands_past_the_longest_spare_marking(tmp_path: Path) -> None:
+    built = built_of(tmp_path, "a spare core with a long marking")
+    (capsule,) = of(sheet_grid(built), "W6")
+    assert capsule.spares == ("GN/YE",)
+    for preset in ("us", "iec"):
+        style = PRESETS[preset]
+        found = package(built, style)
+        (page,) = found.pages
+        texts = {t.text: t for t in texts_of(draw(built, page, style)) if t.text in ("GN/YE", "NC")}
+        marking, nc = (texts[k] for k in ("GN/YE", "NC"))
+        right = text_box(marking.x, marking.y, marking.text, marking.role, marking.anchor, style)
+        left = text_box(nc.x, nc.y, nc.text, nc.role, nc.anchor, style)
+        assert left.x >= right.x + right.w, preset
+
+
+def test_spares_that_a_sheet_cannot_hold_go_on_to_the_next_sheet_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    built = built_of(tmp_path, "more spare cores than a sheet holds")
+    found = package(built)
+    assert len(found.pages) > 1
+    spares = [s for page in found.pages for g in of(page.placed.grid, "W7") for s in g.spares]
+    assert spares == [str(n) for n in range(2, 81)]
+    (warning,) = [f for f in found.findings if f.code == "cable-spares-split"]
+    assert warning.level == "warning"
+    assert "start the rows of W7 nearer the top of a sheet" in warning.hint
+    assert [f.code for f in found.findings] == ["cable-spares-split"]
+
+
+def test_the_capsules_leave_the_lines_of_a_part_of_several_poles_as_they_are(
+    tmp_path: Path,
+) -> None:
+    """A part of several poles keeps one line for each pole when a span stands on the sheet too."""
+    built = built_of(tmp_path, "a span beside a breaker of three poles")
+    found = sheet_grid(built)
+    for tag in ("CB1", "MTR1"):
+        (index,) = [i for i, g in enumerate(found.glyphs) if g.device == tag]
+        lines = sorted(c.line for c in found.cells.values() if c.glyph == index)
+        assert lines == [0, 1, 2], tag
+
+
+def test_no_text_of_a_cable_drawing_stands_on_another(tmp_path: Path) -> None:
+    """The only crowding on the drawings of cables is a part on the second line of a row.
+
+    So no spare core, and no text of a capsule, stands on another text or symbol.
+    """
+    for name, text in {**DRAWINGS, **GOOD}.items():
+        built = build_text(tmp_path, text, "panel.py")[1]
+        crowded = [f.problem for f in package(built).findings if f.code == "page-crowded"]
+        assert all("one line gap under another line" in each for each in crowded), name
 
 
 def test_a_cable_drawn_once_with_no_spare_is_a_lone_core(tmp_path: Path) -> None:
@@ -287,14 +395,15 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
     return added
 
 
-def test_a_pin_has_a_chevron_for_each_molded_plug_it_goes_through(tmp_path: Path) -> None:
+def test_a_pin_has_a_chevron_where_it_meets_a_molded_plug(tmp_path: Path) -> None:
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     assert [f.code for f in built.findings if f.level == "error"] == []
     assert problems(built, removals=False) == []
     # The cordset meets the sensor at one plug, and so does each lead, the return too.
     assert plugs_of(built, "PX1") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
-    # The extension and the receptacle are two plugs on the way to the sensor.
-    assert plugs_of(built, "PX2") == (("in", 0, 2), ("out", 0, 2), ("return", 0, 2))
+    # The extension meets the sensor at one plug. The plug of the cordset meets the
+    # extension at the bulkhead, so its chevron is not at the sensor (decisions #229).
+    assert plugs_of(built, "PX2") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
     # The switch has no plug, and the card meets the ZIPLink cable at a terminal block.
     assert plugs_of(built, "LS1") == ()
     assert plugs_of(built, "PLC1") == ()
@@ -302,6 +411,6 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_it_goes_through(tmp_path: Path
         style = PRESETS[preset]
         found = package(built, style)
         assert page_checks.package_faults(built, found, style) == []
-        # A chevron at each of the three pins of PX1, and two at each pin of PX2.
-        assert (chevrons(found, "PX1", style), chevrons(found, "PX2", style)) == (3, 6)
+        # A chevron at each of the three pins of PX1, and of PX2.
+        assert (chevrons(found, "PX1", style), chevrons(found, "PX2", style)) == (3, 3)
         assert (chevrons(found, "LS1", style), chevrons(found, "PLC1", style)) == (0, 0)

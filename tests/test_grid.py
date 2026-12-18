@@ -33,7 +33,15 @@ from crossed import HYPOTHESIS, covering
 from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from once import drawn_twice, shared_faults, span_faults, uncabled, undrawn, unspanned
+from once import (
+    drawn_twice,
+    shared_faults,
+    spare_faults,
+    span_faults,
+    uncabled,
+    undrawn,
+    unspanned,
+)
 from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
@@ -70,6 +78,7 @@ from ferrule.grid.cells import (
     Link,
     Port,
     cells_of,
+    parts_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtSlot, layers
@@ -180,7 +189,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       span, which draws each of them on a line of its own (decisions
       #190, `span_faults`, `unspanned`).
     - The cores of a cable on rows that follow each other are one
-      capsule (decisions #229, `uncabled`).
+      capsule, and its spare cores stand on tracks of their own, where
+      no line runs (decisions #229, `uncabled`, `spare_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -237,6 +247,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
     out += uncabled(found, built)
+    out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
@@ -308,10 +319,13 @@ def joined(found: Grid) -> set[frozenset[NodeId]]:
 
 
 def _drawn(found: Grid, glyph: Glyph) -> list[tuple[str | None, list[Cell]]]:
-    """Return each part that *glyph* draws, with its cells: one line of a span, or every line."""
+    """Return each part that *glyph* draws, with its cells: one line of a span, or every line.
+
+    A spare core of a cable's capsule is no part that a row names (`parts_of`).
+    """
     cells = [found.cells[at] for at in cells_of(glyph)]
     if glyph.parts:
-        return [(part, [cells[line]]) for line, part in enumerate(glyph.parts)]
+        return [(part, [cells[line]]) for line, part in parts_of(glyph)]
     return [(glyph.part, cells)]
 
 

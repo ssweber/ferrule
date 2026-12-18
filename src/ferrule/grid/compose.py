@@ -108,6 +108,7 @@ from ferrule.built import (
     odd_returns,
 )
 from ferrule.grid.cells import (
+    CAPSULES,
     NAME_KINDS,
     Cell,
     Glyph,
@@ -120,6 +121,7 @@ from ferrule.grid.cells import (
     Track,
     TrackKind,
     cells_of,
+    fixed_tracks,
 )
 from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, StripEnd, pins
@@ -560,12 +562,16 @@ class _Composer:
         so it never crosses a row whose line is not a core of its cable.
         A cable split over rows that do not follow each other has a capsule
         for each run, and each prints the tag. A run of one core is a
-        capsule too. A cable that the sheet draws once, with no spare, is
-        a lone core: a slash and its marking, such as "W1-BK", with no
-        capsule. The first run of a cable on the first sheet that draws one
-        of its cores draws its spares. A shielded cable's capsule is
-        dashed. The capsule prints the cable's description, or its part
-        when the cable has none.
+        capsule too. A core is a lone core, a slash and its marking such as
+        "W1-BK" with no capsule, when it is the only core of its cable that
+        the sheet draws and the sheet draws none of the cable's spares. The
+        cores of a run that starts one line gap under the line above it,
+        such as on the second line of a row of several lines, are lone
+        cores too, because no tag has room over them.
+        The first sheet whose wires reach a core of the cable draws its
+        spares, on tracks of their own (`_spared`). A shielded cable's
+        capsule is dashed. The capsule prints the cable's description, or
+        its part when the cable has none.
         """
         cables = {cable.tag: cable for cable in self.built.cables}
         found_runs: dict[tuple[str, GlyphKind, int], list[int]] = {}
@@ -593,17 +599,12 @@ class _Composer:
             tag = found.glyphs[run[0]].device
             assert tag is not None
             drawn[tag] = drawn.get(tag, 0) + len(run)
-        given: set[str] = set()
+        fixed = fixed_tracks(found)
         capsules: list[list[int]] = []
-        extra: dict[int, tuple[str, ...]] = {}
         for run in runs:
             tag = found.glyphs[run[0]].device
             assert tag is not None
-            left = spares.get(tag, ())
-            if left and tag not in given:
-                given.add(tag)
-                extra[run[0]] = left
-            elif drawn[tag] == 1 and not left:
+            if drawn[tag] == 1 and not spares.get(tag) or fixed[found.glyphs[run[0]].track]:
                 continue
             capsules.append(run)
 
@@ -616,10 +617,13 @@ class _Composer:
                 symbol="cable" if cable.shield is None else "shielded_cable",
                 parts=tuple(found.glyphs[i].part or "" for i in run),
                 description=cable.description or cable.part,
-                spares=extra.get(run[0], ()),
             )
 
-        return self._merged(found, capsules, capsule)
+        found = self._merged(found, capsules, capsule)
+        for tag in sorted(drawn):
+            if spares.get(tag):
+                found = _spared(found, cables[tag], spares[tag])
+        return found
 
     def _spares(self, cables: dict[str, BuiltCable]) -> dict[str, tuple[str, ...]]:
         """Return the spare cores of each cable that this sheet draws them for, by the cable's tag.
@@ -1804,6 +1808,167 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
+
+
+# ── Spare cores ────────────────────────────────────────────────────────
+
+
+def _spared(found: Grid, cable: BuiltCable, spares: tuple[str, ...]) -> Grid:
+    """Return *found* with the spare cores *spares* of *cable*, each on a track that it adds (decisions #229).
+
+    The spares stand under the first capsule of the cable, from the top
+    down, whose last track the composer can add tracks under. No glyph
+    may have lines both on that track and on the track below, and no line
+    may go down from the capsule's cell. The spares then join the capsule
+    as its last lines. When no capsule has such a track, the spares stand
+    in a capsule of their own in the column of the topmost capsule or
+    lone core of the cable, under the first such track below it that ends
+    every row around it. That capsule prints the tag too. So a capsule
+    crosses no line, and no spare stands on a line.
+    """
+    tag = cable.tag
+    held = sorted(
+        (g.track, g.column, index)
+        for index, g in enumerate(found.glyphs)
+        if g.device == tag and g.symbol in CAPSULES
+    )
+    for track, column, index in held:
+        last = track + found.glyphs[index].lines - 1
+        if _room(found, last, column):
+            return _added(found, last, column, spares, index)
+    held += sorted(
+        (g.track, g.column, index)
+        for index, g in enumerate(found.glyphs)
+        if g.device == tag and g.symbol == "core"
+    )
+    if not held:
+        return found
+    track, column, index = min(held)
+    first = track + found.glyphs[index].lines - 1
+    after = next(
+        t
+        for t in range(first, len(found.tracks))
+        if _room(found, t, column) and _ends_rows(found, t)
+    )
+    like = replace(
+        found.glyphs[index],
+        symbol="cable" if cable.shield is None else "shielded_cable",
+        description=cable.description or cable.part,
+    )
+    return _added(found, after, column, spares, None, like)
+
+
+def _room(found: Grid, track: int, column: int) -> bool:
+    """Say whether tracks can be added under *track*, with nothing in *column* on them.
+
+    No glyph may have lines on *track* and on the track below, and no line
+    may go down from the cell of *track* in *column*.
+    """
+    if any(not g.across and g.track <= track < g.track + g.lines - 1 for g in found.glyphs):
+        return False
+    cell = found.cells.get((track, column))
+    return cell is None or cell.south is None
+
+
+def _ends_rows(found: Grid, track: int) -> bool:
+    """Say whether every row and end that holds *track* ends on it."""
+    return all(
+        r.stop == track + 1 for r in found.ranges if r.kind != "block" and r.track <= track < r.stop
+    )
+
+
+def _added(
+    found: Grid,
+    after: int,
+    column: int,
+    spares: tuple[str, ...],
+    index: int | None,
+    like: Glyph | None = None,
+) -> Grid:
+    """Return *found* with a track for each of *spares* under track *after*, in *column*.
+
+    Each line that goes down from a cell of *after* goes on through the
+    tracks, as an upright wire. With *index*, the spares join that
+    capsule as its last lines. Without it, they are a capsule of their
+    own, of the cable of *like*.
+
+    When every row and end that holds *after* ends on it, each spare is a
+    row of its own beside them, so that a page cut can end between two
+    spares (`ferrule.grid.cut`), and each piece prints the tag. Otherwise
+    the spares are part of the row that holds *after*, and so is each
+    block that holds it.
+    """
+    n = len(spares)
+
+    def at(track: int) -> int:
+        return track if track <= after else track + n
+
+    cells = {(at(t), c): cell for (t, c), cell in found.cells.items()}
+    runs = dict(found.runs)
+    for (t, c), cell in found.cells.items():
+        if t == after and cell.south is not None:
+            for k in range(1, n + 1):
+                cells[after + k, c] = Cell("wire", "NS", south=cell.south)
+            for wire in cell.south.wires:
+                runs[wire] = runs.get(wire, 0) + n
+    glyphs = [replace(g, track=at(g.track)) for g in found.glyphs]
+    if index is None:
+        assert like is not None
+        index = len(glyphs)
+        glyphs.append(
+            replace(
+                like,
+                kind="core",
+                track=after + 1,
+                lines=0,
+                pins=(),
+                part=None,
+                parts=(),
+                stubs=frozenset(),
+                plugs=(),
+            )
+        )
+    capsule = glyphs[index]
+    for k in range(n):
+        cells[after + 1 + k, column] = Cell("screw", "", glyph=index, line=capsule.lines + k)
+    glyphs[index] = replace(
+        capsule,
+        lines=capsule.lines + n,
+        pins=capsule.pins + ((None, None),) * n,
+        parts=capsule.parts + spares,
+        spares=spares,
+    )
+    apart = _ends_rows(found, after)
+    holds = [r for r in found.ranges if r.track <= after < r.stop]
+    ranges: list[Range] = []
+    for r in found.ranges:
+        if r.track > after:
+            ranges.append(replace(r, track=r.track + n, stop=r.stop + n))
+        elif r in holds and (r.kind == "block" or not apart):
+            ranges.append(replace(r, stop=r.stop + n))
+        else:
+            ranges.append(r)
+    if apart and holds:
+        rows = [r for r in holds if r.kind != "block"]
+        outer = min(rows or holds, key=lambda r: r.depth)
+        depth = outer.depth + (0 if rows else 1)
+        ranges += [
+            Range("row", after + 1 + k, after + 2 + k, depth, outer.file, outer.line)
+            for k in range(n)
+        ]
+    # The spares of a capsule of their own start a row, so the tag over them has room.
+    added = (Track("row" if like is not None else "line"), *(Track("line"),) * (n - 1))
+    tracks = (*found.tracks[: after + 1], *added, *found.tracks[after + 1 :])
+    problems = tuple(replace(p, track=at(p.track)) for p in found.problems)
+    return replace(
+        found,
+        tracks=tracks,
+        cells=cells,
+        glyphs=tuple(glyphs),
+        ranges=tuple(sorted(ranges, key=lambda r: (r.track, r.depth))),
+        problems=problems,
+        runs=runs,
+    )
 
 
 def _first(found: Box) -> BuiltRef | None:

@@ -13,7 +13,9 @@ sides say what the cell joins:
 - "part": a part with a pin on each side, such as a contact or a coil. The
   W side and the E side are two nets.
 - "screw": a terminal, a core or one screw of a device. The line runs
-  through it, so its sides are one net.
+  through it, so its sides are one net. A spare core of a cable is a
+  screw with no open side and no port, which joins nothing
+  (`Glyph.spares`).
 - "name": the place where a line starts or ends at the name of a rail or
   of a point. Every name cell and every arrow cell of one point on a page
   is one net.
@@ -249,12 +251,14 @@ class Glyph:
 
     A span whose symbol is in `CAPSULES` is the capsule of a cable over a
     run of its cores, in one column on tracks that follow each other
-    (decisions #229). Its kind is "core", "derived" or "end". Its `parts`
-    holds the core of each line, and it may have one line. `spares` holds
-    the markings of the spare cores that it draws under its last line,
-    each a stub that ends "NC". The cable's first run on the first sheet
-    that draws one of its cores draws them, and when a page cut splits
-    that run, its last piece does. `spares` is empty on every other glyph.
+    (decisions #229). Its kind is "core", "derived" or "end", and it may
+    have one line. Its last lines can be spare cores, cores that no wire
+    of the build ends at. `spares` holds the marking of each, in the order
+    of the lines, and each draws a stub that ends "NC". A spare's cell is a
+    "screw" with no open side and no port, on a track that the composer
+    adds for it. `parts` holds the core of each line that a row wires,
+    then the marking of each spare. A capsule can hold spares only, under
+    the rows that it stands beside. `spares` is empty on every other glyph.
 
     `plugs` holds a count for each pin of a part that goes through molded
     plugs, as (pin, line, count): "in" or "out" of a line, or the pin
@@ -440,11 +444,12 @@ def groups(cell: Cell) -> tuple[str, ...]:
 def parts_of(glyph: Glyph) -> tuple[tuple[int, str | None], ...]:
     """Return the first line of each part that *glyph* draws, with the part.
 
-    A span draws a part on each line. Any other glyph draws `Glyph.part`
-    on its first line.
+    A span draws a part on each line. A spare core of a cable's capsule is
+    no part that a row names, so its line is left out. Any other glyph
+    draws `Glyph.part` on its first line.
     """
     if glyph.parts:
-        return tuple(enumerate(glyph.parts))
+        return tuple(enumerate(glyph.parts[: glyph.lines - len(glyph.spares)]))
     return ((0, glyph.part),)
 
 
@@ -453,3 +458,19 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
     if glyph.across:
         return tuple((glyph.track, glyph.column + i) for i in range(glyph.lines))
     return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
+
+
+def fixed_tracks(grid: Grid) -> list[bool]:
+    """Say of each track whether its line stands `Style.line_gap` under the line of the track before.
+
+    That holds for a track of kind "line", and for each line of a glyph
+    after its first. The lines of a span are rows, each as tall as its row
+    needs, so they hold only where the track's kind says.
+    """
+    found = [track.kind == "line" and t > 0 for t, track in enumerate(grid.tracks)]
+    for glyph in grid.glyphs:
+        if glyph.parts or glyph.across:
+            continue
+        for t in range(glyph.track + 1, glyph.track + glyph.lines):
+            found[t] = True
+    return found

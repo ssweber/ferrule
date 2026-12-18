@@ -503,29 +503,25 @@ def _seated(rec: DeviceRec) -> dict[str, str]:
 
 
 def _plugs(rec: DeviceRec) -> dict[str, int]:
-    """Return how many molded plugs each pin of *rec* goes through, under the name that the page prints.
+    """Return the pins of *rec* that meet a molded plug at the device, under the name that the page prints.
 
-    The walk follows the pin from socket to socket (`DeviceRec.seats`).
-    Each step out of a plug of kind "connector", the kind of a `Connector`'s
-    pin table, is one plug. So a sensor's lead on a cordset counts 1, and
-    on an extension and then a cordset 2. A plug of any other kind, such as
-    a CLICK card's connector in a ZIPLink cable, counts nothing. A pin with
-    no such plug is left out (decisions #229).
+    A pin counts 1 when its first seat (`DeviceRec.seats`) is out of a plug
+    of kind "connector", the kind of a `Connector`'s pin table. So a
+    sensor's lead on a cordset counts 1, and on an extension and then a
+    cordset 1 too. The chevron of each further plug goes where that plug
+    meets its receptacle, such as at a bulkhead, which the page does not
+    draw yet. A plug of any other kind, such as a CLICK card's connector in
+    a ZIPLink cable, counts nothing. A pin with no such plug is left out
+    (decisions #229).
     """
     found: dict[str, int] = {}
     for name in rec.pins:
-        count, at, pin, seen = 0, rec, name, {id(rec)}
-        while (seat := at.seats.get(pin)) is not None and id(seat[0]) not in seen:
-            socket = seat[0]
-            if any(
-                face.kind == "connector" and face.plug and at.partner(key) is socket
-                for key, face in at.attach.items()
-            ):
-                count += 1
-            at, pin = seat
-            seen.add(id(at))
-        if count:
-            found[rec.pin_id(name).pin] = count
+        seat = rec.seats.get(name)
+        if seat is not None and any(
+            face.kind == "connector" and face.plug and rec.partner(key) is seat[0]
+            for key, face in rec.attach.items()
+        ):
+            found[rec.pin_id(name).pin] = 1
     return found
 
 

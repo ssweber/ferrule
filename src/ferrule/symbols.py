@@ -418,11 +418,11 @@ class Symbol:
 Draw = Callable[[int, bool, Style], Symbol]
 """A function that returns a level symbol, from its number of lines, whether it is normally closed, and the style."""
 
-Spread = Callable[[Sequence[float], Style, int], Symbol]
+Spread = Callable[[Sequence[float], Style, Sequence[str]], Symbol]
 """A function that returns a level symbol over lines at the given ys, which may stand any distance apart.
 
-Its third argument is the count of spare cores that a cable draws under
-its last line. Every other symbol takes 0.
+Its third argument holds the marking of each spare core of a cable, which
+stands on one of the last lines, in order. Every other symbol takes none.
 """
 
 
@@ -485,16 +485,16 @@ def spread(
     style: Style = STYLE,
     upright: bool = False,
     texts: Texts = STYLE.texts,
-    spares: int = 0,
+    spares: tuple[str, ...] = (),
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
     That is the box of a span, whose lines are rows of their own heights
     (decisions #190), or the capsule of a cable over its cores (#229).
     *ys* holds how far each line stands below the first, or right of it on
-    an upright path. A cable draws *spares* spare cores under its last
-    line. Raise `LookupError` when the entry of *name* in the set has no
-    `Entry.spread`.
+    an upright path. A cable draws a spare core with each marking of
+    *spares* on its last lines, one on each. Raise `LookupError` when the
+    entry of *name* in the set has no `Entry.spread`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)
@@ -1302,7 +1302,7 @@ def _evenly(spread: Spread) -> Draw:
     """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
-        return spread(_ys(lines, style), style, 0)
+        return spread(_ys(lines, style), style, ())
 
     return draw
 
@@ -1310,11 +1310,11 @@ def _evenly(spread: Spread) -> Draw:
 def _spread(body: Span, names: Names = "outside") -> Spread:
     """Return a symbol whose *body* spans lines at any ys, with a pin at each end of each line.
 
-    It draws no spare core, so it takes only 0 spares.
+    It draws no spare core, so it takes none.
     """
 
-    def spread(ys: Sequence[float], style: Style, spares: int) -> Symbol:
-        assert spares == 0, "only a cable draws spare cores"
+    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Symbol:
+        assert not spares, "only a cable draws spare cores"
         w = _snap(style.sizes.width, style)
         shapes = body(list(ys), w, style)
         return _finish(shapes, w, _pins(len(ys), w, style, ys=ys), style, names)
@@ -1504,6 +1504,12 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
     return w, w / 2, w / 2 + k.slash_offset
 
 
+def _marking_x(style: Style) -> float:
+    """Return where the marking of a core starts along a level row: just past the core's slash."""
+    _, _, sx = _capsule_x(style)
+    return sx + style.sizes.core_slash_half + style.pin_gap
+
+
 def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
     """Return the slash of a core, with its middle at (x, y)."""
     half, rise = k.core_slash_half, k.core_slash_rise
@@ -1536,26 +1542,31 @@ def _cable(dashed: bool) -> Spread:
     """Return the capsule of a cable over its cores at any ys, dashed for a shielded cable.
 
     Each core runs straight through, with a pin at each end, and has a
-    slash. Each spare core is a stub of its own under the last core, one
-    line gap below the line before it. It starts a capsule's width before
-    the capsule and ends `spare_tail` past its slash, at pin "spare". The
-    capsule reaches over every core and every spare (decisions #229).
+    slash. The last lines are the spare cores, one for each marking of
+    the spares. A spare is a stub with a slash. It starts a capsule's
+    width before the capsule and ends at pin "spare", `spare_tail` past
+    its slash or past the widest marking of the spares, whichever is
+    further. So the marking over the stub ends before the stub does, and
+    "NC" stands past the end of the stub. The capsule reaches over every
+    line (decisions #229).
     """
 
-    def spread(ys: Sequence[float], style: Style, spares: int) -> Symbol:
+    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Symbol:
         k = style.sizes
         w, cx, sx = _capsule_x(style)
+        cores = len(ys) - len(spares)
         shapes: list[Shape] = []
-        for y in ys:
+        for y in ys[:cores]:
             shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
-        pins = _pins(len(ys), w, style, ys=ys)
-        start, end = cx - 2 * k.capsule_half, _snap(sx + k.spare_tail, style)
-        for i in range(spares):
-            y = ys[-1] + (i + 1) * style.line_gap
+        pins = _pins(cores, w, style, ys=ys[:cores])
+        wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)
+        start = cx - 2 * k.capsule_half
+        end = _snap(max(sx + k.spare_tail, _marking_x(style) + wide + style.pin_gap), style)
+        for line in range(cores, len(ys)):
+            y = ys[line]
             shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]
-            pins.append(Pin("spare", len(ys) + i, end, y, "right"))
-        last = ys[-1] + spares * style.line_gap
-        shapes += _capsule(cx, ys[0], last, dashed, k)
+            pins.append(Pin("spare", line, end, y, "right"))
+        shapes += _capsule(cx, ys[0], ys[-1], dashed, k)
         return _finish(shapes, w, pins, style, "cable")
 
     return spread
@@ -1607,7 +1618,7 @@ def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> 
         Slot("tag", cx, over, "middle", grow="up", after="description"),
         Slot("refs", cx, refs, "middle"),
     ]
-    past = sx + k.core_slash_half + style.pin_gap
+    past = _marking_x(style)
     slots += [Slot("pin", past, y - style.pin_gap, "start", None, line) for line, y in lines]
     slots += [
         Slot("pin", p.x + style.pin_gap, p.y + pin_size / 3, "start", "spare", p.line)

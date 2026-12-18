@@ -93,7 +93,7 @@ from typing import assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
-from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of
+from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of, fixed_tracks
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.grid.symbol import name_mark, spread, symbol
 from ferrule.scene import Anchor as TextAnchor
@@ -243,7 +243,7 @@ class Placed:
             case AtCell():
                 return self.middle(anchor.track, anchor.column)
             case AtRoom():
-                fixed = _fixed(self.grid)
+                fixed = fixed_tracks(self.grid)
                 last = anchor.track
                 while last + 1 < len(fixed) and fixed[last + 1]:
                     last += 1
@@ -339,7 +339,7 @@ def overlaps(placed: Placed) -> list[Overlap]:
     """
     st = placed.style
     grid = placed.grid
-    fixed = _fixed(grid)
+    fixed = fixed_tracks(grid)
 
     def lines(index: int) -> tuple[int | None, frozenset[int], bool]:
         """Return the glyph of entry *index*, the tracks of the lines that it stands at, and whether it names one line."""
@@ -350,9 +350,8 @@ def overlaps(placed: Placed) -> list[Overlap]:
         if isinstance(at, AtLead):
             one = True
         else:
-            one = isinstance(at, AtSlot) and at.name == "pin" and at.pin in ("in", "out", None)
-        # A spare core of a cable's capsule stands under the glyph's last line, on no track.
-        if one and not glyph.across and at.line < glyph.lines:
+            one = isinstance(at, AtSlot) and at.name == "pin" and at.pin in ("in", "out", "spare", None)
+        if one and not glyph.across:
             return at.glyph, frozenset({glyph.track + at.line}), True
         return at.glyph, frozenset(_tracks_of(glyph)), False
 
@@ -526,22 +525,6 @@ def _tracks_of(glyph: Glyph) -> range:
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
 
 
-def _fixed(grid: Grid) -> list[bool]:
-    """Say of each track whether its line stands `Style.line_gap` under the line of the track before.
-
-    That holds for a track of kind "line", and for each line of a glyph
-    after its first. The lines of a span are rows, each as tall as its row
-    needs, so they hold only where the track's kind says.
-    """
-    fixed = [track.kind == "line" and t > 0 for t, track in enumerate(grid.tracks)]
-    for glyph in grid.glyphs:
-        if glyph.parts:
-            continue
-        for t in _tracks_of(glyph)[1:]:
-            fixed[t] = True
-    return fixed
-
-
 def _slot(
     grid: Grid, sym: symbols.Symbol, stub: symbols.StubName | None, at: AtSlot
 ) -> symbols.Slot:
@@ -629,7 +612,7 @@ class _Placer:
             elif cell.glyph is not None or set(cell.sides) & set("NS"):
                 self.before[column] = max(self.before[column], half)
                 self.after[column] = max(self.after[column], half)
-        self.fixed = _fixed(grid)
+        self.fixed = fixed_tracks(grid)
         self.above = [st.row_clear] * tracks
         self.below = [st.row_clear] * tracks
         for t, fixed in enumerate(self.fixed):
@@ -920,8 +903,10 @@ class _Placer:
         middle = -self._shared(index, line) / 2
         across = line * st.line_gap
         if glyph.parts:
-            # The lines of a span are rows, as far apart as the rows are.
-            pin = self.syms[index].pin("in", line)
+            # The lines of a span are rows, as far apart as the rows are. A spare core of a
+            # cable has pin "spare" on its line and no pin "in".
+            sym = self.syms[index]
+            pin = sym.pin("in", line) or sym.pin("spare", line)
             assert pin is not None
             across = pin.x if self.upright else pin.y
         if glyph.across:

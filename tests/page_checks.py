@@ -22,6 +22,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   (decisions #156).
 - `earth_faults()` checks the name beside each earth mark (decisions #150).
 - `silent_faults()` reports a text of a slot that prints nothing.
+- `spare_faults()` reports a line that runs into the stub of a spare core
+  of a cable (decisions #229).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
+from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId
@@ -695,4 +698,36 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *cut_faults(pages, style),
         *earth_faults(built, pages),
         *silent_faults(pages),
+        *spare_faults(pages),
     ]
+
+
+def spare_faults(pages: Package) -> list[str]:
+    """Return each line of a page that runs into the stub of a spare core of a cable, as a sentence.
+
+    A spare core of a cable is a stub from the capsule to its pin "spare"
+    (decisions #229). No line of a cell may meet it, so the stub reads as
+    a core that joins nothing. Whether its "NC" stands on a line,
+    `ferrule.grid.place.overlaps()` reports.
+    """
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        lines = wires(put)
+        for index, glyph in enumerate(put.grid.glyphs):
+            if not glyph.spares:
+                continue
+            sym = put.glyphs[index]
+            for pin in sym.pins:
+                if pin.name != "spare":
+                    continue
+                left = sym.box.x
+                for box, _, at in lines:
+                    if box.x <= pin.x + EPS and left - EPS <= box.x + box.w and (
+                        box.y - EPS <= pin.y <= box.y + box.h + EPS
+                    ):
+                        out.append(
+                            f"the line of cell {at} on page {page.label} runs into the stub of"
+                            f" a spare core of {glyph.device}, on line {pin.line}"
+                        )
+    return out
