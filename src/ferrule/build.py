@@ -28,6 +28,8 @@ from ferrule.built import (
     BOX,
     BuiltBond,
     BuiltChain,
+    BuiltCord,
+    BuiltCords,
     BuiltDevice,
     BuiltGroup,
     BuiltLimit,
@@ -200,6 +202,8 @@ def built_project(model: Model) -> BuiltProject:
             model.wires, drawing.wire_ids, drawing.askers, model.places, strict=True
         )
     ]
+    # The places where wires end, for the spare cores of a pre-made cable (`_cords`).
+    landed = {end for wire in wires for end in (wire.start, wire.end)}
     # A device with no tag that takes the tag of another is listed on that device.
     fitted: dict[int, list[DeviceRec]] = {}
     for rec in sorted(project.devices, key=DeviceRec.order):
@@ -248,6 +252,7 @@ def built_project(model: Model) -> BuiltProject:
             numbers=_numbers(rec),
             seated=_seated(rec),
             plugs=_plugs(rec),
+            cords=_cords(rec, model, landed),
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -524,6 +529,88 @@ def _plugs(rec: DeviceRec) -> dict[str, int]:
         ):
             found[rec.pin_id(name).pin] = 1
     return found
+
+
+def _molded(rec: DeviceRec, socket: DeviceRec) -> bool:
+    """Say whether a molded plug of *rec* goes into *socket*: a plug face of the kind "connector"."""
+    return any(
+        face.kind == "connector" and face.plug and rec.partner(key) is socket
+        for key, face in rec.attach.items()
+    )
+
+
+def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, BuiltCords]:
+    """Return the pre-made cables that the wire of each pin of *rec* runs through, by the name that the page prints.
+
+    The cables are the sockets under the pin that are pre-made cables, from
+    the pin outward, as `DeviceRec.seats` chains them. The wire lands where
+    the chain ends: on the first socket that is no pre-made cable, such as
+    a ZIPLink module's terminal, or on the last cable's pin. *landed* holds
+    every end of a wire of the build, so a cable's pin is spare when the
+    place where its chain ends is not in it. A pin with no such cable is
+    left out (decisions #235).
+    """
+    found: dict[str, BuiltCords] = {}
+    for name in rec.pins:
+        cords: list[tuple[DeviceRec, str]] = []
+        lands = _chain(rec, name, cords)
+        if not cords:
+            continue
+        built: list[BuiltCord] = []
+        for k, (cord, pin) in enumerate(cords):
+            outer = cords[k + 1][0] if k + 1 < len(cords) else cord.seats.get(pin, (None, ""))[0]
+            pins = tuple(cord.pins)
+            spares = tuple(
+                each for each in pins if _land(model, *_end(cord, each)) not in landed
+            )
+            built.append(
+                BuiltCord(
+                    tag=(cord.shown_on or cord).tag,
+                    type=cord.type,
+                    description=cord.description or cord.part,
+                    core=_core(model, cord, pin),
+                    pin=_land(model, cord, pin),
+                    cores=tuple(_core(model, cord, each) for each in pins),
+                    spares=tuple(_core(model, cord, each) for each in spares),
+                    plug=outer is not None and _molded(cord, outer),
+                )
+            )
+        found[rec.pin_id(name).pin] = BuiltCords(tuple(built), _land(model, *lands))
+    return found
+
+
+def _chain(rec: DeviceRec, name: str, cords: list[tuple[DeviceRec, str]]) -> tuple[DeviceRec, str]:
+    """Add to *cords* each pre-made cable under pin *name* of *rec*, and return where the chain ends.
+
+    Each entry is the cable and its pin that the chain passes. The chain
+    ends at the first socket that is no pre-made cable, or at the last
+    cable's pin when no socket holds it.
+    """
+    at, pin, seen = rec, name, {id(rec)}
+    while (seat := at.seats.get(pin)) is not None and id(seat[0]) not in seen:
+        socket, under = seat
+        if not socket.premade:
+            return socket, under
+        cords.append(seat)
+        at, pin = seat
+        seen.add(id(socket))
+    return at, pin
+
+
+def _end(cord: DeviceRec, pin: str) -> tuple[DeviceRec, str]:
+    """Return the socket and its pin where the chain from pin *pin* of the pre-made cable *cord* ends."""
+    return _chain(cord, pin, [])
+
+
+def _land(model: Model, rec: DeviceRec, pin: str) -> NodeId:
+    """Return the id of pin *pin* of *rec*, as the wire list prints it."""
+    return model.id(model.collected.pin(rec, pin))
+
+
+def _core(model: Model, cord: DeviceRec, pin: str) -> str:
+    """Return the name that the page prints for pin *pin* of the pre-made cable *cord*, such as BK."""
+    found = _land(model, cord, pin)
+    return found.pin if isinstance(found, PinId) else pin
 
 
 def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:

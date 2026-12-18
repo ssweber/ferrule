@@ -725,6 +725,48 @@ class BuiltStrip:
 
 
 @dataclass(frozen=True)
+class BuiltCord:
+    """One pre-made cable that the wire of a pin runs through, such as a cordset (decisions #235).
+
+    `tag` is the tag that the cable prints under: LS1 for a cordset on
+    the sensor LS1, and ZL1 for a ZIPLink cable on the module ZL1. `type`
+    is the cable's class, such as "M12Cord". `description` is the
+    description that the declaration gives, or else the cable's part
+    number, or None. `core` is the name of the cable's pin that the wire
+    runs through, such as "BK" for a cordset's lead or "P1-2" for a
+    ZIPLink cable's pin, and `pin` is that pin's id. `cores` lists the
+    name of each pin of the cable, in the order of its class, and
+    `spares` lists the pins that lead to a place where no wire of the
+    build ends. `plug` is True when the cable's own molded plug meets the
+    next piece outward, such as an extension's plug in the receptacle of
+    a bulkhead.
+    """
+
+    tag: str
+    type: str
+    description: str | None
+    core: str
+    pin: NodeId
+    cores: tuple[str, ...]
+    spares: tuple[str, ...]
+    plug: bool
+
+
+@dataclass(frozen=True)
+class BuiltCords:
+    """The pre-made cables between a pin of a device and the place where a wire to the pin lands (decisions #235).
+
+    `cords` lists the cables from the pin outward. `lands` is the id of
+    the place where a wire to the pin ends: a terminal of a ZIPLink
+    module, or the lead of the last cordset. A cordset's lead has the id
+    that the device's pin prints, such as LS1:BK.
+    """
+
+    cords: tuple[BuiltCord, ...]
+    lands: NodeId
+
+
+@dataclass(frozen=True)
 class BuiltDevice:
     """One declared device, its parts, and the point that each pin is on.
 
@@ -791,6 +833,12 @@ class BuiltDevice:
     ZIPLink cable counts none. The page draws a chevron at the pin
     (decisions #229).
 
+    `cords` maps each pin whose wire runs through a pre-made cable, such
+    as a cordset or a ZIPLink cable, to those cables and to the place
+    where the wire lands, under the name that the page prints. A pin with
+    no such cable is left out. The page draws a core of each cable on the
+    line of the pin (decisions #235).
+
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
     lists only the parts that the device has. A part that a block adds to a
@@ -843,6 +891,7 @@ class BuiltDevice:
     numbers: dict[str, str] = field(default_factory=dict)
     seated: dict[str, str] = field(default_factory=dict)
     plugs: dict[str, int] = field(default_factory=dict)
+    cords: dict[str, BuiltCords] = field(default_factory=dict)
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()
