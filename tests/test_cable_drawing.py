@@ -6,7 +6,7 @@ the cable's tag over it, with the description under the tag. A cable split
 over rows that do not follow each other has a capsule for each run. A
 cable that a sheet draws once, with no spare, is a lone core. A shielded
 cable's capsule is dashed, and the page draws no drain that no row states.
-A spare core is a stub that ends "NC". A pin that a molded plug meets has
+A spare core is a stub that ends "spare". A pin that a molded plug meets has
 a chevron for each plug. A cordset, an extension and a receptacle draw no
 core: their molded plugs draw chevrons at the device's pin. A ZIPLink
 cable draws as a field cable does, between a pin and the module terminal
@@ -75,8 +75,8 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 with Location("Main"):
     K1 = Card("K1").pin("V", P)
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("One"):
@@ -127,8 +127,8 @@ MAIN, MACH = Location("Main"), Location("Machine")
 P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
 SPARE = ("X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
 with MAIN:
-    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("ETH", "24vdc", "0V", *SPARE)
-    PLC1.unused("Y5", "Y6", "C0", "C2", "X4")
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare("ETH", "24vdc", "0V", *SPARE)
+    PLC1.spare("Y5", "Y6", "C0", "C2", "X4")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
     RCPT = M12Receptacle()
 with MACH:
@@ -284,7 +284,7 @@ def test_a_drain_that_a_row_states_is_drawn_as_a_core(tmp_path: Path) -> None:
     assert (first.symbol, drain.symbol, drain.kind) == ("shielded_cable", "shielded_cable", "end")
 
 
-def test_a_spare_core_is_a_stub_that_ends_nc(tmp_path: Path) -> None:
+def test_a_spare_core_is_a_stub_that_ends_in_spare(tmp_path: Path) -> None:
     built = built_of(tmp_path, "two of four cores, and two spares")
     found = sheet_grid(built)
     (capsule,) = of(found, "W1")
@@ -298,7 +298,7 @@ def test_a_spare_core_is_a_stub_that_ends_nc(tmp_path: Path) -> None:
         row = [c for (t, _), c in found.cells.items() if t == track]
         assert all(not (set(c.sides) & {"E", "W"}) for c in row)
     texts = printed(package(built))
-    assert texts.count("NC") == 2
+    assert texts.count("spare") == 2
     for text in ("BK", "WH", "RD", "GN"):
         assert texts.count(text) == 1, text
     # Each spare is a line of the symbol, with a pin at its end that no cell joins.
@@ -308,7 +308,7 @@ def test_a_spare_core_is_a_stub_that_ends_nc(tmp_path: Path) -> None:
     assert [p.line for p in spares] == [2, 3]
 
 
-def test_nc_stands_past_the_longest_spare_marking(tmp_path: Path) -> None:
+def test_spare_stands_past_the_longest_spare_marking(tmp_path: Path) -> None:
     built = built_of(tmp_path, "a spare core with a long marking")
     (capsule,) = of(sheet_grid(built), "W6")
     assert capsule.spares == ("GN/YE",)
@@ -316,10 +316,11 @@ def test_nc_stands_past_the_longest_spare_marking(tmp_path: Path) -> None:
         style = PRESETS[preset]
         found = package(built, style)
         (page,) = found.pages
-        texts = {t.text: t for t in texts_of(draw(built, page, style)) if t.text in ("GN/YE", "NC")}
-        marking, nc = (texts[k] for k in ("GN/YE", "NC"))
+        words = ("GN/YE", "spare")
+        texts = {t.text: t for t in texts_of(draw(built, page, style)) if t.text in words}
+        marking, word = (texts[k] for k in words)
         right = text_box(marking.x, marking.y, marking.text, marking.role, marking.anchor, style)
-        left = text_box(nc.x, nc.y, nc.text, nc.role, nc.anchor, style)
+        left = text_box(word.x, word.y, word.text, word.role, word.anchor, style)
         assert left.x >= right.x + right.w, preset
 
 
@@ -442,8 +443,8 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: 
     # The switch has no plug, and the card meets the ZIPLink cable at a terminal block.
     assert plugs_of(built, "LS1") == ()
     assert plugs_of(built, "PLC1") == ()
-    notes = {g.device: g.note for g in found.glyphs if g.note}
-    assert notes == {"PX1": "WH spare", "PX2": "WH spare"}
+    notes = {g.device: g.notes for g in found.glyphs if g.notes}
+    assert notes == {"PX1": ("WH spare",), "PX2": ("WH spare",)}
     for preset in ("us", "iec"):
         style = PRESETS[preset]
         drawn_pages = package(built, style)
@@ -463,7 +464,7 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
     2026-12-18 that a ZIPLink cable is plugged in at both ends. So each pin
     of the cable that no row draws stands on a row of its own, under the
     capsule, joined to its module terminal and to the card's pin, with no
-    "NC" stub. The card's pins join the box of the card above them. The
+    "spare" stub. The card's pins join the box of the card above them. The
     common C1 has a `.pin()` to the rail N, so its terminal has the rail's
     name.
     """
@@ -525,8 +526,8 @@ with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 """
 S = 'with Sheet("S"):\n    with power(P, ret=N1):\n'
 T = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
@@ -844,7 +845,7 @@ def test_what_stands_once_is_on_one_page_of_several_sheets(name: str) -> None:
         assert premade_rules(pages, built) == [], preset
         assert spares_once(pages, built) == [], preset
         spares = [spare for page in pages for g in page.glyphs for spare in g.spares]
-        notes = [g.note for page in pages for g in page.glyphs if g.note]
+        notes = [note for page in pages for g in page.glyphs for note in g.notes]
         assert spares == (["RD", "GN"] if "field cable" in name else []), preset
         assert notes == (["WH spare"] if "cordset" in name else []), preset
 
@@ -866,7 +867,7 @@ def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
     assert (pins["X3"].wires, pins["X3"].alone) == ((), ())
 
 
-@pytest.mark.parametrize(("preset", "above"), [("us", 4), ("iec", 2)])
+@pytest.mark.parametrize(("preset", "above"), [("us", 5), ("iec", 2)])
 def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     tmp_path: Path, preset: str, above: int
 ) -> None:
@@ -877,7 +878,7 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     """
     names = range(11, 11 + above)
     switches = "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in names)
-    relays = "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in names)
+    relays = "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in names)
     rows = "".join(f"        with wire(LS{n}): load(R{n})\n" for n in names)
     top = "    with power(P, ret=N):\n"
     text = PLUGS.replace("with MACH:\n", "with MACH:\n" + switches + relays)
@@ -928,7 +929,7 @@ def test_a_lead_of_a_pin_that_nothing_wires_is_no_spare() -> None:
         built = ferrule.build(_record(text))
         assert "unconnected-pin" in {f.code for f in built.findings}
         found = grids_of(built)
-        assert [g.note for each in found for g in each.glyphs if g.note] == notes
+        assert [note for each in found for g in each.glyphs for note in g.notes] == notes
         assert premade_rules(found, built) == []
 
 
@@ -989,8 +990,8 @@ def test_each_rule_of_pre_made_cables_fires_on_a_broken_page(tmp_path: Path) -> 
     says(changed(found, sensor, plugs=(("in", 0, 2),)), "has the plugs")
     says(changed(found, sensor, plugs=()), "has the plugs")
     # A note that lists a wired lead, and no note.
-    says(changed(found, sensor, note="BK, WH spare"), "the notes of PX1")
-    says(changed(found, sensor, note=None), "the notes of PX1")
+    says(changed(found, sensor, notes=("BK, WH spare",)), "the notes of PX1")
+    says(changed(found, sensor, notes=()), "the notes of PX1")
 
 
 def test_a_lead_or_a_note_that_does_not_print_is_reported(tmp_path: Path) -> None:

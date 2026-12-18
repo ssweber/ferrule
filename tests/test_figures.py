@@ -198,7 +198,7 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     assert beside(plc, "V1") == ["24vdc", "(4-G-2)"]
     # `.pin()` wires C1, and no row draws it.
     assert beside(plc, "C1") == ["0vdc"]
-    # `.unused()` leaves X7 open.
+    # `.spare()` leaves X7 open.
     assert beside(plc, "X7") == ["spare"]
     # A cable lands on ETH, so it has no point and no stub. GRD ends at an earth mark.
     assert beside(plc, "ETH") == [] and terminal_of(plc, "ETH").point is None
@@ -336,7 +336,7 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 with Location("Panel"):
 {supplies}
-    K1 = ControlRelay("K1").unused("contact")
+    K1 = ControlRelay("K1").spare("contact")
 with Sheet("Power"):
     with power(L1, L2, L3):
         load(PS1)
@@ -350,7 +350,7 @@ PS1 = """\
     DC_24V, DC_0V = PS1.pos("24vdc"), PS1.neg("0vdc")
 """
 PS2 = '    PS2 = PowerSupply("PS2", volts_in="480vac", volts_out="24vdc", phases=3)\n'
-PS2_PINS = '    PS2.pin(Earth, PE).pin("-", DC_0V).unused("+")\n'
+PS2_PINS = '    PS2.pin(Earth, PE).pin("-", DC_0V).spare("+")\n'
 
 
 @pytest.mark.parametrize("supplies", [PS1 + PS2, PS2 + PS1], ids=["PS1 first", "PS2 first"])
@@ -539,8 +539,8 @@ class Card(Device):
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     K1 = Card("K1").pin("V", P)
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("One", show=[K1.outs]):
     with power(P, ret=N1):
         with wire(K1.a): load(R1)
@@ -581,7 +581,7 @@ class Meter(Device):
 P, N1 = Rail("P"), Rail("N1")
 PE = Rail("PE", earth=True)
 with Location("Main"):
-    M1 = Meter("M1").pin(Earth, PE).unused("S1", "S2", "S3")
+    M1 = Meter("M1").pin(Earth, PE).spare("S1", "S2", "S3")
 with Sheet("One"{show}):
     {rows}
 """
@@ -644,7 +644,7 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
 
 @pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
 def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, upright: bool) -> None:
-    built = build_text(tmp_path, card(14), "panel.py")[1]
+    built = build_text(tmp_path, card(18), "panel.py")[1]
     found = package(built, ZONES, upright)
     check(built, found)
     # Sheet 2 runs onto page 2.1, and the rows of both pages draw the group outs.
@@ -679,8 +679,8 @@ def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path)
 
 
 def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:
-    # `.unused()` with no argument leaves every pin of the device open on purpose.
-    declared = FOUR.replace('.pin(Earth, PE).unused("S1", "S2", "S3")', ".unused()")
+    # `.spare()` with no argument leaves every pin of the device open on purpose.
+    declared = FOUR.replace('.pin(Earth, PE).spare("S1", "S2", "S3")', ".spare()")
     rows = "..."
     built = build_text(tmp_path, declared.format(show="", rows=rows), "panel.py")[1]
     found = package(built, ZONES)

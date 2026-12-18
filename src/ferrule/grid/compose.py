@@ -97,6 +97,7 @@ from ferrule.built import (
     BuiltFreePin,
     BuiltItem,
     BuiltLines,
+    BuiltNote,
     BuiltPartRef,
     BuiltPinAt,
     BuiltPoint,
@@ -185,6 +186,7 @@ def grid(
     sheet: BuiltSheet,
     carries: Carries | None = None,
     spreads: Spreads | None = None,
+    draw_spares: bool = True,
 ) -> Grid:
     """Return the grid of *sheet*.
 
@@ -207,6 +209,10 @@ def grid(
     every part of a block device can join one. The grid knows no pages.
     The cut splits a span that a page ends in.
 
+    *draw_spares* says whether the sheet draws the spare conductors that
+    have no note: the spare cores of a field cable, and the line that lists
+    the spare leads of a cordset. A note prints either way (decisions #236).
+
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
     sheet puts each cell where it meets it, so the walk does not know a
@@ -226,7 +232,7 @@ def grid(
     names: frozenset[NodeId] = frozenset()
     walks = 0
     while True:
-        composer = _Composer(built, sheet, known, names, carries, spreads)
+        composer = _Composer(built, sheet, known, names, carries, spreads, draw_spares)
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
         if not moved:
@@ -330,6 +336,8 @@ class _Composer:
     carries: Carries | None = None
     # Which symbols can stand as one box over the rows of a span, or None when every symbol can.
     spreads: Spreads | None = None
+    # Whether the sheet draws the spare conductors that have no note (`Style.draw_spares`).
+    draw_spares: bool = True
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -605,12 +613,14 @@ class _Composer:
         for each run, and each prints the tag. A run of one core is a
         capsule too. A core is a lone core, a slash and its marking such as
         "W1-BK" with no capsule, when it is the only core of its cable that
-        the sheet draws and the sheet draws none of the cable's spares. The
+        the sheet draws and the sheet draws none of the cable's spares and
+        prints none of its notes. The
         cores of a run that starts one line gap under the line above it,
         such as on the second line of a row of several lines, are lone
         cores too, because no tag has room over them.
         The first sheet whose rows draw a core of the cable draws its
-        spares, on tracks of their own (`_spared`). A ZIPLink cable has no
+        spares, on tracks of their own (`_spared`), and prints its notes
+        over the cable's first capsule (`_capsule_notes`). A ZIPLink cable has no
         spares: the first sheet whose rows draw a pin of it draws each of its
         free pins joined (`_connected`, decisions #235). A shielded cable's
         capsule is dashed. The capsule prints the cable's description, or
@@ -655,7 +665,7 @@ class _Composer:
                 run = [index]
             runs.append(run)
         runs.sort(key=lambda run: (found.glyphs[run[0]].track, found.glyphs[run[0]].column))
-        spares = self._spares(cables)
+        spares, noted = self._spares(cables)
         positions = self._positions()
 
         def cable_of(index: int) -> _Cable:
@@ -670,7 +680,7 @@ class _Composer:
         capsules: list[list[int]] = []
         for run in runs:
             key = cable_of(run[0])
-            lone = drawn[key] == 1 and not spares.get(key) and not positions.get(key)
+            lone = drawn[key] == 1 and not (spares.get(key) or noted.get(key) or positions.get(key))
             if lone or fixed[found.glyphs[run[0]].track]:
                 continue
             capsules.append(run)
@@ -690,24 +700,36 @@ class _Composer:
                 found = _spared(found, key, looks[key], spares[key])
             if positions.get(key):
                 found = self._connected(found, key, looks[key], positions[key])
+            if noted.get(key):
+                found = _capsule_notes(found, key, looks[key], noted[key])
         return found
 
-    def _spares(self, cables: dict[str, BuiltCable]) -> dict[_Cable, tuple[str, ...]]:
-        """Return the spare cores of each cable that this sheet draws them for, by the cable's tag.
+    def _spares(
+        self, cables: dict[str, BuiltCable]
+    ) -> tuple[dict[_Cable, tuple[str, ...]], dict[_Cable, tuple[BuiltNote, ...]]]:
+        """Return the spare cores that this sheet draws of each cable, and the notes that it prints.
 
         A spare core is a core that no wire of the build ends at. The
-        first sheet whose rows draw a core of the cable draws the spares.
+        first sheet whose rows draw a core of the cable draws the spares
+        and prints the notes. A core with a note is in the second value
+        only, so it draws no stub (decisions #236).
         """
         used: dict[str, set[str]] = {}
         for wire in self.built.wires:
             for end in (wire.start, wire.end):
                 if isinstance(end, CoreId) and end.tag in cables:
                     used.setdefault(end.tag, set()).add(end.core)
-        return {
-            (tag, None): tuple(core for core in cable.cores if core not in used.get(tag, set()))
-            for tag, cable in cables.items()
-            if self.first.get(tag) == self.sheet.number
-        }
+        spares: dict[_Cable, tuple[str, ...]] = {}
+        noted: dict[_Cable, tuple[BuiltNote, ...]] = {}
+        for tag, cable in cables.items():
+            if self.first.get(tag) != self.sheet.number:
+                continue
+            taken = used.get(tag, set())
+            noted[tag, None] = tuple(note for note in self.built.notes if note.tag == tag)
+            taken = taken | {core for note in noted[tag, None] for core in note.cores}
+            if self.draw_spares:
+                spares[tag, None] = tuple(core for core in cable.cores if core not in taken)
+        return spares, noted
 
     def _positions(self) -> dict[_Cable, tuple[BuiltFreePin, ...]]:
         """Return the free pins of each pre-made cable that this sheet draws them for (`BuiltFreePins`)."""
@@ -1013,34 +1035,50 @@ class _Composer:
         return replace(found, glyphs=glyphs)
 
     def _noted(self, found: Grid) -> Grid:
-        """Return *found* with the spare leads of the cordsets of each device in a note (`Glyph.note`).
+        """Return *found* with a line for the spare leads of each device (`Glyph.notes`).
 
         A cordset draws no core (`drawn_cords`), so its spare leads print
-        as a note such as "WH spare". A lead is spare when no wire of the
+        as a line such as "WH spare". A lead is spare when no wire of the
         build ends at it (`BuiltCord.spares`) and the device has no pin on
-        it. A lead that a pin of the device is on is not spare: the build
-        reports the pin when nothing wires it (`unconnected-pin`). The note
-        stands on the first glyph of the device, on the first sheet whose
-        rows draw the device (decisions #235).
+        it, or a pin that is spare too. The build reports any other pin
+        that has no wire, so its lead is not listed. A lead with a `note=`
+        prints in the line of its note instead, such as "WH cut", and so
+        does the lead of a pigtail (decisions #236). The lines stand on the
+        first glyph of the device, on the first sheet whose rows draw the
+        device (decisions #235).
         """
         drawn = self.cords
+        open_pins = set(self.built.spares)
         spares: dict[str, list[str]] = {}
+        marked = {(note.tag, core) for note in self.built.notes for core in note.cores}
         for d in self.built.devices:
-            taken = {(c.type, c.core) for cords in d.cords.values() for c in cords.cords}
+            taken = {
+                (c.type, c.core)
+                for name, cords in d.cords.items()
+                if PinId(d.tag, name) not in open_pins
+                for c in cords.cords
+            }
             for name, cords in d.cords.items():
                 if PinId(d.tag, name) in drawn:
                     continue
                 for cord in cords.cords:
+                    free = [each for each in cord.spares if (cord.type, each) not in taken]
                     listed = spares.setdefault(cord.tag, [])
                     listed += [
-                        each
-                        for each in cord.spares
-                        if each not in listed and (cord.type, each) not in taken
+                        each for each in free if each not in listed and (d.tag, each) not in marked
                     ]
+        notes: dict[str, list[str]] = {}
+        for tag, listed in spares.items():
+            if listed and self.draw_spares:
+                notes[tag] = [f"{', '.join(listed)} spare"]
+        cables = {cable.tag for cable in self.built.cables}  # a capsule prints their notes
+        for note in self.built.notes:
+            if note.tag not in cables:
+                notes.setdefault(note.tag, []).append(note.printed)
         noted = {
-            tag: f"{', '.join(listed)} spare"
-            for tag, listed in spares.items()
-            if listed and self.first.get(tag) == self.sheet.number
+            tag: tuple(lines)
+            for tag, lines in notes.items()
+            if self.first.get(tag) == self.sheet.number
         }
         held = sorted(
             (glyph.track, glyph.column, index)
@@ -1051,7 +1089,7 @@ class _Composer:
         for _, _, index in held:
             tag = glyphs[index].device
             if tag in noted:
-                glyphs[index] = replace(glyphs[index], note=noted.pop(tag))
+                glyphs[index] = replace(glyphs[index], notes=noted.pop(tag))
         return replace(found, glyphs=tuple(glyphs))
 
     @staticmethod
@@ -2413,6 +2451,35 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
 
 
 # ── Spare cores ────────────────────────────────────────────────────────
+
+
+def _capsule_notes(
+    found: Grid, cable: _Cable, look: tuple[str, str | None], notes: tuple[BuiltNote, ...]
+) -> Grid:
+    """Return *found* with *notes* over the first capsule of *cable*, from the top down (decisions #236).
+
+    When no core of the cable has room for a capsule, as on the second line
+    of a row, the cores with a note stand as spares in a capsule of their
+    own (`_spared`), and the notes stand over it.
+    """
+
+    def first() -> int | None:
+        held = [
+            (g.track, g.column, index)
+            for index, g in enumerate(found.glyphs)
+            if (g.device, g.cable) == cable and g.symbol in CAPSULES
+        ]
+        return min(held)[2] if held else None
+
+    at = first()
+    if at is None:
+        found = _spared(found, cable, look, tuple(core for note in notes for core in note.cores))
+        at = first()
+    if at is None:
+        return found
+    glyphs = list(found.glyphs)
+    glyphs[at] = replace(glyphs[at], notes=tuple(note.printed for note in notes))
+    return replace(found, glyphs=tuple(glyphs))
 
 
 def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid | None:

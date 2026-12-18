@@ -35,7 +35,7 @@ BOTH_ON = "the other side of the supply that PLC1:V1 and PLC1:V2 are on"
 def click(pins: str, spares: str = SPARES) -> str:
     """Return the declaration of a CLICK with the `.pin()` entries *pins* and the spares *spares*."""
     entries = ", ".join(e for e in ('("C1", "C2", "0V"): DC_0V, "24vdc": DC_24V', pins) if e)
-    return f'PLC1 = C0_10DD2E_D("PLC1").pin({{{entries}, Earth: PE}}).unused({spares})'
+    return f'PLC1 = C0_10DD2E_D("PLC1").pin({{{entries}, Earth: PE}}).spare({spares})'
 
 
 def found(built: BuiltProject) -> list[str]:
@@ -151,12 +151,12 @@ def test_the_finding_points_at_c0_and_says_what_to_do(tmp_path: Path) -> None:
     )
 
 
-def test_c0_marked_unused_is_reported_when_v1_is_powered(tmp_path: Path) -> None:
+def test_c0_marked_spare_is_reported_when_v1_is_powered(tmp_path: Path) -> None:
     built = build(tmp_path, SV1 + "\n" + click('"V1": DC_24V', SPARES + ', "V2", "C0"'), ROW)
     (first,) = [f for f in built.findings if f.code == "reference-supply"]
     assert first.message == f"PLC1:C0 is not on {V1_ON}"
     assert first.hint == (
-        'remove "C0" from .unused(), and connect PLC1:C0 to the other side of PWS1, '
+        'remove "C0" from .spare(), and connect PLC1:C0 to the other side of PWS1, '
         "the supply that PLC1:V1 is on"
     )
 
@@ -168,7 +168,7 @@ def test_c0_left_unconnected_is_an_unconnected_pin(tmp_path: Path) -> None:
         (
             "unconnected-pin",
             "PLC1:C0 is unconnected",
-            'connect it in a row, or declare PLC1.pin("C0", point), or PLC1.unused("C0") '
+            'connect it in a row, or declare PLC1.pin("C0", point), or PLC1.spare("C0") '
             "if it stays unwired",
         )
     ]

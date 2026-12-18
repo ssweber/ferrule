@@ -186,7 +186,7 @@ def span(project: RecordedProject, frame: FrameType) -> tuple[int, int, int] | N
     func = call.func if call is not None else None
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call):
         if func.end_lineno is not None and func.end_col_offset is not None:
-            # Python 3.11 gives every call in a chain such as `R1.pin(...).unused(...)`
+            # Python 3.11 gives every call in a chain such as `R1.pin(...).spare(...)`
             # a span from the start of the chain, so two calls would share one start.
             # A call whose receiver is a call starts at its method's name instead.
             line, col = func.end_lineno, func.end_col_offset - len(func.attr.encode("utf-8"))

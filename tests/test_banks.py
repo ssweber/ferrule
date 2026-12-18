@@ -23,7 +23,7 @@ from ferrule.wirelist import wire_list
 
 def relays(n: int) -> str:
     return "\n".join(R1.replace("R1", f"R{i}") for i in range(1, n + 1)).replace(
-        ".unused", ".pin(Return, N1).unused"
+        ".spare", ".pin(Return, N1).spare"
     )
 
 

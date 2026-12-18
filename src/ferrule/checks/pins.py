@@ -1,4 +1,4 @@
-"""Checks on pins and devices: unconnected pins, unused declarations, and supplied links."""
+"""Checks on pins and devices: unconnected pins, `.spare()` calls, and supplied links."""
 
 from __future__ import annotations
 
@@ -9,23 +9,25 @@ from dataclasses import dataclass
 from ferrule.checks._common import connection_at, joined, what_at
 from ferrule.checks.connectors import open_faces
 from ferrule.connect import Connection, groups, side_text
+from ferrule.declare import NOTE_HINT
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, Element, name_order, py_name
+from ferrule.project import DeviceRec, Element, name_order, part_name, py_name
 from ferrule.resolve import Meet, Model, OtherStart
+from ferrule.spares import lead_notes, lead_of
 
 
 def device_unused(model: Model) -> list[Finding]:
-    """Report each device that nothing uses and no `.unused()` names.
+    """Report each device that nothing uses and no `.spare()` names.
 
     A device that borrows its tag gets no finding of its own when its lender
-    gets one, because the hint's `.unused()` on the lender clears both.
+    gets one, because the hint's `.spare()` on the lender clears both.
     """
     return [
         finding(
             "device-unused",
             site(rec.where, "no row, .pin() or cable uses it"),
-            hint=f"use it in a row, or declare {py_name(rec.tag)}.unused() if it is "
+            hint=f"use it in a row, or declare {py_name(rec.tag)}.spare() if it is "
             "installed and not wired",
         )
         for rec in model.project.devices
@@ -33,14 +35,14 @@ def device_unused(model: Model) -> list[Finding]:
     ]
 
 
-def unused_connected(model: Model) -> list[Finding]:
-    """Report each pin that `.unused()` names and a wire or a cable of the drawing reaches.
+def spare_connected(model: Model) -> list[Finding]:
+    """Report each pin that `.spare()` names and a wire or a cable of the drawing reaches.
 
     A join inside the device puts a pin on a point with no wire to it. That
-    pin is a spare, so `.unused()` may name it. A jumper that a device type
+    pin is a spare, so `.spare()` may name it. A jumper that a device type
     adds, such as the link of a transformer's tap or an overload's
     single-phase jumper, is a wire, and the build numbers it and lists it.
-    The drawing can't remove it, so `.unused()` may name a pin that only
+    The drawing can't remove it, so `.spare()` may name a pin that only
     such jumpers reach.
     """
     found = []
@@ -49,21 +51,72 @@ def unused_connected(model: Model) -> list[Finding]:
             continue
         for name in rec.pins:
             node = model.collected.pin(rec, name)
-            decl = model.unused.get(node)
+            decl = model.spared.get(node)
             if decl is not None and node in model.drawn_to:
                 at, token = decl.places.get(name, (decl.where, f'"{name}"'))
                 found.append(
                     finding(
-                        "unused-connected",
+                        "spare-connected",
                         site(at, f"{rec.pin_text(name)} is connected", token),
-                        hint=f"remove {rec.written(name)} from .unused(), or remove its connection",
+                        hint=f"remove {rec.written(name)} from .spare(), or remove its connection",
+                    )
+                )
+    landed = {n for wire in model.wires for n in (wire.connection.a, wire.connection.b)}
+    for cable in model.project.cables:
+        for spare in cable._spares.values():
+            if model.collected.pins.get((id(cable._rec), spare.part)) in landed:
+                name = part_name(cable.tag, spare.part)
+                found.append(
+                    finding(
+                        "spare-connected",
+                        site(spare.where, f"{name} is connected", spare.token),
+                        hint=f"remove {spare.token} from .spare(), or remove the core from its row",
+                    )
+                )
+    return found
+
+
+def spare_notes(model: Model) -> list[Finding]:
+    """Report each `note=` on a pin that is no conductor, and each second note of a lead (decisions #236).
+
+    A `.spare()` on a device can give a note to a flying lead of a cordset,
+    by the lead or by the sensor's pin that the lead goes to
+    (`ferrule.spares`). `Cable.spare()` and `Strip.spare()` report their own
+    mistakes as the project records.
+    """
+    found = []
+    first = lead_notes(model.project)
+    for decl in model.project.spare_decls:
+        if decl.note is None:
+            continue
+        leads = {pin: lead_of(decl.device, pin) for pin in decl.pins}
+        wrong = [decl.device.pin_text(pin) for pin, lead in leads.items() if lead is None]
+        if wrong:
+            label = f"{joined(wrong)} {'takes' if len(wrong) == 1 else 'take'} no note"
+            found.append(finding("spare-note", site(decl.where, label, "note="), hint=NOTE_HINT))
+        for pin, lead in leads.items():
+            if lead is None:
+                continue
+            note, before = first[id(lead[0]), lead[1]]
+            if note != decl.note:
+                found.append(
+                    finding(
+                        "spare-note",
+                        site(decl.where, f'the note "{decl.note}"', "note="),
+                        site(before.where, f'the note "{note}"', "note="),
+                        problem=f"{decl.device.pin_text(pin)} has two notes, and the pages print "
+                        "the first one.",
+                        hint="give the lead one note",
                     )
                 )
     return found
 
 
 def unconnected_pins(model: Model) -> list[Finding]:
-    """Report each pin that nothing connects and nothing declares spare or unused.
+    """Report each pin that nothing connects and nothing makes a spare.
+
+    A contact set that no row uses is spare without a `.spare()`
+    (`Model.spares`, decisions #236).
 
     The load side of a part that a row feeds and no `power()` starts from has
     a `not-started` finding, which covers the parts mounted on it too. The
@@ -83,7 +136,7 @@ def unconnected_pins(model: Model) -> list[Finding]:
                 name in open_pins
                 or node in model.connected
                 or node in model.unresolved
-                or node in model.unused
+                or node in model.spared
                 or node in not_started
                 or model.id(node) in spares
             ):
@@ -103,16 +156,16 @@ def _unconnected(rec: DeviceRec, name: str) -> Finding:
     if port is not None:
         hint = (
             f'connect it with a cable, Cable("name", ends=({device}.{port}, ...)), '
-            f'or declare {device}.unused("{rec.written(name)}") if nothing plugs into it'
+            f'or declare {device}.spare("{rec.written(name)}") if nothing plugs into it'
         )
     elif pin.function == "Earth":
-        hint = f"connect it with {device}.pin(Earth, PE); an earth pin can't be left unused"
+        hint = f"connect it with {device}.pin(Earth, PE); an earth pin can't be a spare"
     else:
         written = rec.written(name)
         key = pin.function or f'"{written}"'
         hint = (
             f"connect it in a row, or declare {device}.pin({key}, point), "
-            f'or {device}.unused("{written}") if it stays unwired'
+            f'or {device}.spare("{written}") if it stays unwired'
         )
     return finding(
         "unconnected-pin",
@@ -310,7 +363,7 @@ def not_started(model: Model) -> list[Finding]:
             hint = f"start a row from it with power({text})"
             if load.through:
                 hint += f", and pass through {joined(load.through)} in a wire() header"
-            unused = _unused_text(model, load)
+            unused = _spare_text(model, load)
             if unused:
                 hint += f", or declare {unused} if its load side is left open"
         found.append(finding("not-started", el.where, problem=problem, hint=hint))
@@ -320,7 +373,7 @@ def not_started(model: Model) -> list[Finding]:
 def _not_started(model: Model) -> list[tuple[Element, _LoadSide]]:
     """Return the first feed of each side that is never started, and what its load side leads to.
 
-    It leaves out a side that `.unused()` leaves open, or that a `.pin()`
+    It leaves out a side that `.spare()` leaves open, or that a `.pin()`
     connects. It also leaves out a side that another finding covers: its load
     pins lose a connection, a `wire()` header names it, or a `power()` on the
     device, or on a device mounted on it, can't start.
@@ -350,7 +403,7 @@ class _LoadSide:
 
     `pins` are the pins from the load side to the ends, through the poles of
     the parts mounted there. `through` names those parts. `open` are the ends
-    that no `.unused()`, `.pin()` or other finding accounts for.
+    that no `.spare()`, `.pin()` or other finding accounts for.
     """
 
     pins: frozenset[int]
@@ -386,7 +439,7 @@ def _load_side(model: Model, el: Element) -> _LoadSide:
             # The `.pin()` connects this pole. Pins past it have findings of their own.
             continue
         if not on:
-            # A `.unused()` must name every pin of the device that the end ties together.
+            # A `.spare()` must name every pin of the device that the end ties together.
             rec = col.nodes[node].device
             ends += sorted(n for n in same if col.nodes[n].device is rec)
         for a, b in on:
@@ -396,7 +449,7 @@ def _load_side(model: Model, el: Element) -> _LoadSide:
             text = _pole_text(col.nodes[a].device, {col.nodes[a].pin, col.nodes[b].pin})
             if col.nodes[a].device is not el.device and text not in through:
                 through.append(text)
-    covered = model.unused.keys() | model.unresolved
+    covered = model.spared.keys() | model.unresolved
     if set(load) <= covered:
         ends = []
     return _LoadSide(frozenset(pins), through, [n for n in dict.fromkeys(ends) if n not in covered])
@@ -412,8 +465,8 @@ def _pole_text(rec: DeviceRec | None, pole: set[str | None]) -> str:
     )
 
 
-def _unused_text(model: Model, load: _LoadSide) -> str:
-    """Return the `.unused()` that leaves *load* open, or nothing when a wire reaches an end."""
+def _spare_text(model: Model, load: _LoadSide) -> str:
+    """Return the `.spare()` that leaves *load* open, or nothing when a wire reaches an end."""
     if any(n in model.wired for n in load.open):
         return ""
     names: dict[str, list[str]] = {}
@@ -421,7 +474,7 @@ def _unused_text(model: Model, load: _LoadSide) -> str:
         node = model.collected.nodes[n]
         assert node.device is not None
         names.setdefault(py_name(node.device.tag), []).append(f'"{node.pin}"')
-    return joined([f"{device}.unused({', '.join(pins)})" for device, pins in names.items()])
+    return joined([f"{device}.spare({', '.join(pins)})" for device, pins in names.items()])
 
 
 def rows_joined(model: Model) -> list[Finding]:
@@ -657,7 +710,7 @@ def mount_location(model: Model) -> list[Finding]:
 
 
 def _checked(model: Model, rec: DeviceRec) -> bool:
-    """Say whether something uses *rec*, or an `.unused()` names it, so its pins are checked."""
+    """Say whether something uses *rec*, or a `.spare()` names it, so its pins are checked."""
     return id(rec) in model.collected.used or any(
-        d.device is rec for d in model.project.unused_decls
+        d.device is rec for d in model.project.spare_decls
     )

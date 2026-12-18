@@ -150,7 +150,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
     "a labelled supply output": (
         panel(
             'PE = Rail("PE", earth=True)\n'
-            f'PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).unused("-")\n{R1N}\n{R2N}\n{R3N}',
+            f'PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).spare("-")\n{R1N}\n{R2N}\n{R3N}',
             'with power(PWS1.pos("24vdc")):\n    load(R1)\n    load(R2)\n    load(R3)\n'
             "with power(P, N1, N2): load(PWS1)",
         ),
@@ -284,7 +284,7 @@ def test_the_number_survives_the_merge_of_a_pin(tmp_path: Path, body: str) -> No
     name = "a" if "a = " in body else "contact"
     text = typed(
         body.format(pin='Pin("2", wires=3, confirmed=False)'),
-        f'D1 = Own("D1").unused("3")\n{R1N}\n{R2N}\n{R3N}\n{R4N}'
+        f'D1 = Own("D1").spare("3")\n{R1N}\n{R2N}\n{R3N}\n{R4N}'
         if name == "a"
         else f'D1 = Own("D1")\n{R1N}\n{R2N}\n{R3N}\n{R4N}',
         sheet.format(name=name) + "    load(R1)\n    load(R2)\n    load(R3)\n    load(R4)",
@@ -302,7 +302,7 @@ def test_a_subclass_sets_the_number_of_a_shipped_type(tmp_path: Path) -> None:
         "    load(R1)\n    load(R2)",
         "",
     ).replace("class Own(Device)", "class Own(ControlRelay)")
-    text = text.replace('Own("D1")', 'Own("D1").unused("contact")')
+    text = text.replace('Own("D1")', 'Own("D1").spare("contact")')
     _, built = build_any(tmp_path, text)
     assert built.findings == []
 
@@ -357,8 +357,8 @@ def subclassed(kind: str, args: str, pin: str) -> str:
         f"class Big({kind}):\n"
         f'    extra = Pin("{pin}", wires=3)\n'
         'with Location("Main"):\n'
-        f'    A = {kind}("A", {args}).unused()\n'
-        f'    B = Big("B", {args}).unused()\n'
+        f'    A = {kind}("A", {args}).spare()\n'
+        f'    B = Big("B", {args}).spare()\n'
     )
 
 

@@ -17,7 +17,7 @@ from ferrule.built import BuiltProject
 from ferrule.cli import main
 from ferrule.wirelist import wire_list
 
-R3N = R3.replace(".unused", ".pin(Return, N1).unused")
+R3N = R3.replace(".spare", ".pin(Return, N1).spare")
 DEVICES = f"{LS1}\n{LS2}\n{R1N}\n{R2N}\n{R3N}"
 HEAD = "with power(P):\n"
 
@@ -158,7 +158,7 @@ def pump(*rows: str, sensors: str = "LS1 LS2 LS3 LS4 FS1", power: str = "power(D
         "with MAIN:\n"
         '    TB4 = Strip("TB4", [Terminals(8)])\n'
         f"{names}"
-        '    X = [ControlRelay(f"X{n}").pin(Return, DC_N).unused("contact") for n in range(1, 7)]\n'
+        '    X = [ControlRelay(f"X{n}").pin(Return, DC_N).spare("contact") for n in range(1, 7)]\n'
         'with Sheet("S"):\n'
         f"    with {power}:\n"
         + "".join(f"        {row}\n" for row in rows)
@@ -275,7 +275,7 @@ LIKE_A_PIN = (
     'with Location("Main"):\n'
     '    TB = Strip("TB", [Terminals(4)])\n'
     '    LS1 = LimitSwitch("LS1")\n'
-    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).unused("contact") for n in (1, 4, 5)}\n'
+    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).spare("contact") for n in (1, 4, 5)}\n'
     'with Sheet("S"):\n'
     "    with power(X):\n"
     "        with wire(TB): load(R[4])\n"
@@ -323,7 +323,7 @@ INSIDE = (
     '    TB = Strip("TB", [Terminals(4)])\n'
     '    LSA = LimitSwitch("Tank LS1")\n'
     '    LS1 = LimitSwitch("LS1")\n'
-    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).unused("contact") for n in (1, 2)}\n'
+    '    R = {n: ControlRelay(f"R{n}").pin(Return, N1).spare("contact") for n in (1, 2)}\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
     "        with wire(LSA): load(R[1])\n"
@@ -347,7 +347,7 @@ SPACES = panel(
     'TB = Strip("TB", [Terminals(3), Bank("P", 2)])\n'
     'TB1 = Strip("TB 1", [Terminals(3), Bank("P", 2)])\n'
     'L = Rail("24 VAC")\n'
-    'SOL1 = ControlRelay("SOL 1").pin(Return, N1).unused("contact")\n'
+    'SOL1 = ControlRelay("SOL 1").pin(Return, N1).spare("contact")\n'
     f'LS1 = LimitSwitch("LS 1")\n{R1N}\n{R2N}\n{R3N}',
     "with power(L): feed(TB1.P)\nwith power(TB1.P):\n    with wire(TB): load(SOL1)\n"
     "    with wire(LS1, TB1): load(R1)\nwith power(L):\n    with wire(TB1): load(R2)\n"

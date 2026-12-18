@@ -17,7 +17,7 @@ import ferrule
 
 TB1 = 'TB1 = Strip("TB1", [Terminals(8, wires=6), Bank("A", 4), Comb(), Bank("B", 4)])'
 MOTOR = (
-    'M1 = Contactor("M1", aux="NO").unused("poles")\n'
+    'M1 = Contactor("M1", aux="NO").spare("poles")\n'
     'START, STOP = LimitSwitch("START"), TempSwitch("STOP")'
 )
 LOAD = "with power(TB1[4], ret=N1): load(M1)\n"
@@ -27,7 +27,7 @@ def switch(tag: str) -> str:
     return f'{tag} = LimitSwitch("{tag}")'
 
 
-R1 = 'R1 = ControlRelay("R1").pin(Return, N1).unused("contact")'
+R1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")'
 LS1, LS2, LS3 = switch("LS1"), switch("LS2"), switch("LS3")
 
 
@@ -93,7 +93,7 @@ def lamp_test(branch: str) -> str:
     Both rows start from S2 on TB1[2], so that no screw gets three wires.
     """
     return panel(
-        f'{TB1}\nM1 = Contactor("M1").unused("poles")\nSTOP = TempSwitch("STOP")\n'
+        f'{TB1}\nM1 = Contactor("M1").spare("poles")\nSTOP = TempSwitch("STOP")\n'
         'START, START2, TEST = LimitSwitch("START"), LimitSwitch("START2"), LimitSwitch("TEST")\n'
         'H1 = Horn("H1")',
         "with power(P, ret=N1):\n    with wire(TB1[1], ~STOP, TB1[2]) as S2:\n"
@@ -238,7 +238,7 @@ MEET |= {
         [TO_R1],
     ),
     "a coil pinned to the place": (
-        two(load=R1.replace(".unused", '.pin("A1", TB1[4]).unused')),
+        two(load=R1.replace(".spare", '.pin("A1", TB1[4]).spare')),
         [TO_R1],
     ),
     # A row of its own meets the branches of an Or, so the warning stays.
@@ -323,7 +323,7 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
 
 
 PLC = (
-    'PLC1 = C0_10DD2E_D("PLC1").unused('
+    'PLC1 = C0_10DD2E_D("PLC1").spare('
     + ", ".join(f'"{p}"' for p in ("C1", "C2", "0V", "V2", "C0", "24vdc", "ETH"))
     + ")"
 )

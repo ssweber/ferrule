@@ -965,7 +965,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
 
     A pin on a connector prints as its colour, its pin number, or both,
     such as "4 BK" (`Texts.leads`). A stub prints the pins that it draws
-    side by side. A glyph with a note of spare leads (`Glyph.note`) prints
+    side by side. A glyph with lines about spare leads (`Glyph.notes`) prints
     the note.
     """
     numbers = {d.tag: d.numbers for d in built.devices if d.numbers}
@@ -990,7 +990,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
                 if stub.glyph == index:
                     leads = [lead(port.pin) for port in stub.pins]
                     want.append(", ".join(filter(None, leads)) if all(leads) else None)
-            want += [glyph.note] if glyph.note else []
+            want += glyph.notes
             found = Counter(
                 entry.text
                 for i, entry in enumerate(put.entries)
@@ -1010,7 +1010,7 @@ def spare_faults(pages: Package) -> list[str]:
 
     A spare core of a cable is a stub from the capsule to its pin "spare"
     (decisions #229). No line of a cell may meet it, so the stub reads as
-    a core that joins nothing. Whether its "NC" stands on a line,
+    a core that joins nothing. Whether its "spare" stands on a line,
     `ferrule.grid.place.overlaps()` reports.
     """
     out: list[str] = []

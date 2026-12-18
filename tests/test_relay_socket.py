@@ -34,7 +34,7 @@ with MAIN:
 """
 # A 24 VDC supply whose outputs give the rows DC_24V and DC_0V.
 DC = (
-    '    PWS1 = PowerSupply("PWS1", volts_out="24vdc").unused("input").pin(Earth, PE)\n'
+    '    PWS1 = PowerSupply("PWS1", volts_out="24vdc").spare("input").pin(Earth, PE)\n'
     '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
 )
 
@@ -45,7 +45,7 @@ ICE_CUBE = (
     + DC
     + '    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), AD_BSMD_250())\n'
     + '    CR2 = ADC_782_2C_24D("CR2").mount(ADC_782_2C_SKT(), AD_BSMM_24())'
-    + '.unused("contact[1]", "contact[2]")\n'
+    + '.spare("contact[1]", "contact[2]")\n'
     + '    H1 = Horn("H1", volts="24vdc")\n'
     + 'with Sheet("S"):\n'
     + "    with power(DC_24V, ret=DC_0V): load(CR1)\n"
@@ -139,7 +139,7 @@ def test_the_socket_and_the_module_are_drawn_with_the_relay(tmp_path: Path) -> N
 
 def test_a_socket_is_optional(tmp_path: Path) -> None:
     text = generic(
-        '    CR1 = ControlRelay("CR1").unused("contact")\n',
+        '    CR1 = ControlRelay("CR1").spare("contact")\n',
         "    with power(P, ret=N): load(CR1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -169,9 +169,9 @@ def test_a_generic_socket_takes_the_tag_and_the_pins_of_its_relay(tmp_path: Path
 
 def test_a_socket_with_a_tag_of_its_own_builds_clean(tmp_path: Path) -> None:
     # The rows name the relay, and its wires land on the socket's screws. So the socket is in
-    # use, and the relay's .unused("contact") covers the socket's 13 and 14.
+    # use, and the relay's .spare("contact") covers the socket's 13 and 14.
     text = generic(
-        '    CR1 = ControlRelay("CR1").mount(RelaySocket("S1")).unused("contact")\n',
+        '    CR1 = ControlRelay("CR1").mount(RelaySocket("S1")).spare("contact")\n',
         "    with power(P, ret=N): load(CR1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -182,12 +182,12 @@ def test_a_socket_with_a_tag_of_its_own_builds_clean(tmp_path: Path) -> None:
 def test_the_socket_takes_the_tag_in_either_order_of_the_calls(tmp_path: Path) -> None:
     rows = "    with power(P, ret=N): load(CR1)\n"
     one = generic(
-        '    CR1 = ControlRelay("CR1").mount(RelaySocket(), Suppressor()).unused("contact")\n',
+        '    CR1 = ControlRelay("CR1").mount(RelaySocket(), Suppressor()).spare("contact")\n',
         rows,
     )
     two = generic(
         "    SKT = RelaySocket().mount(Suppressor())\n"
-        '    CR1 = ControlRelay("CR1").mount(SKT).unused("contact")\n',
+        '    CR1 = ControlRelay("CR1").mount(SKT).spare("contact")\n',
         rows,
     )
     _, first = build_all(tmp_path, one)
@@ -199,7 +199,7 @@ def test_the_socket_takes_the_tag_in_either_order_of_the_calls(tmp_path: Path) -
 
 def test_a_suppressor_fits_the_coil_socket_of_a_contactor(tmp_path: Path) -> None:
     text = generic(
-        '    C1 = Contactor("C1").mount(Suppressor("SUP1")).unused("poles")\n',
+        '    C1 = Contactor("C1").mount(Suppressor("SUP1")).spare("poles")\n',
         "    with power(P, ret=N): load(C1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -213,7 +213,7 @@ def test_a_suppressor_fits_the_coil_socket_of_a_contactor(tmp_path: Path) -> Non
 def test_a_slim_relay_is_one_device_with_no_socket(tmp_path: Path) -> None:
     # A slim interface relay is one part number: a plain part class of ControlRelay.
     text = generic(
-        '    K1 = Slim("K1").unused("contact")\n', "    with power(P, ret=N): load(K1)\n"
+        '    K1 = Slim("K1").spare("contact")\n', "    with power(P, ret=N): load(K1)\n"
     ).replace(
         "MAIN = ",
         'class Slim(ControlRelay):\n    part = "SLIM-24"\n    volts = "24vdc"\nMAIN = ',
@@ -229,7 +229,7 @@ def test_a_slim_relay_is_one_device_with_no_socket(tmp_path: Path) -> None:
 def test_a_module_of_another_family_fits_no_face(tmp_path: Path) -> None:
     text = generic(
         DC + '    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), Suppressor())'
-        '.unused("contact[1]", "contact[2]")\n',
+        '.spare("contact[1]", "contact[2]")\n',
         "    with power(DC_24V, ret=DC_0V): load(CR1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -251,7 +251,7 @@ def relay_with(module: str, volts: str, rail: str) -> str:
     ) + (
         supply
         + f'    CR1 = Relay("CR1").mount(ADC_782_2C_SKT(), {module}())'
-        + '.unused("contact[1]", "contact[2]")\n'
+        + '.spare("contact[1]", "contact[2]")\n'
         + 'with Sheet("S"):\n'
         + f"    with power({rail}): load(CR1)\n"
     )
@@ -321,7 +321,7 @@ def test_a_relay_and_its_diode_wired_the_wrong_way_round_get_one_finding(
 def test_a_rail_with_no_supply_output_has_no_side(tmp_path: Path) -> None:
     text = generic(
         '    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), AD_BSMD_250())'
-        '.unused("contact[1]", "contact[2]")\n',
+        '.spare("contact[1]", "contact[2]")\n',
         "    with power(N, ret=P): load(CR1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -330,7 +330,7 @@ def test_a_rail_with_no_supply_output_has_no_side(tmp_path: Path) -> None:
 
 # A transformer whose X1 and X2 give the rows the AC rails X1 and X2.
 AC_SUPPLY = (
-    '    T1 = Transformer("T1", primary="480vac", secondary="24vac", va=50).unused("primary")\n'
+    '    T1 = Transformer("T1", primary="480vac", secondary="24vac", va=50).spare("primary")\n'
     '    X1, X2 = T1.x1("24vac-A"), T1.x2("24vac-B")\n'
 )
 
@@ -353,7 +353,7 @@ def rails_drawing(rails: str, rows: str) -> str:
     return (
         HEAD.replace("MAIN = ", rails + "\nMAIN = ")
         + '    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), AD_BSMD_250())'
-        + '.unused("contact[1]", "contact[2]")\n'
+        + '.spare("contact[1]", "contact[2]")\n'
         + 'with Sheet("S"):\n'
         + f"    with power({rows}): load(CR1)\n"
     )
@@ -413,7 +413,7 @@ def test_a_finding_names_the_pins_of_each_part(tmp_path: Path) -> None:
         HEAD
         + DC
         + "".join(
-            f'    CR{n} = ADC_782_2C_24D("CR{n}").unused("contact[1]", "contact[2]")\n'
+            f'    CR{n} = ADC_782_2C_24D("CR{n}").spare("contact[1]", "contact[2]")\n'
             for n in (1, 2)
         )
         + 'with Sheet("S"):\n'
@@ -442,15 +442,13 @@ def test_a_finding_on_a_shipped_module_points_at_the_declaration_of_its_part(
     text = (
         HEAD.replace("MAIN = ", kit + "MAIN = ")
         + DC
-        + '    CR1 = Kit("CR1").unused("contact[1]", "contact[2]")\n'
+        + '    CR1 = Kit("CR1").spare("contact[1]", "contact[2]")\n'
         + 'with Sheet("S"):\n'
         + "    with power(DC_0V, ret=DC_24V): load(CR1)\n"
     )
     _, built = build_all(tmp_path, text)
     (found,) = [f for f in built.findings if f.code == "polarity"]
-    declared = (
-        text.splitlines().index('    CR1 = Kit("CR1").unused("contact[1]", "contact[2]")') + 1
-    )
+    declared = text.splitlines().index('    CR1 = Kit("CR1").spare("contact[1]", "contact[2]")') + 1
     assert [frame.where.line for frame in found.frames] == [declared]
     # The socket and the module ship with the part, so the BOM orders neither.
     lines = bom(built)
@@ -524,7 +522,7 @@ def test_a_label_clash_names_each_block_by_the_tag_it_borrows(tmp_path: Path) ->
 
 def test_a_socket_in_another_location_is_named_on_its_relay(tmp_path: Path) -> None:
     text = generic(
-        '    CR1 = ControlRelay("CR1").mount(SKT).unused("contact")\n',
+        '    CR1 = ControlRelay("CR1").mount(SKT).spare("contact")\n',
         "    with power(P, ret=N): load(CR1)\n",
     ).replace("with MAIN:\n", 'with Location("Other"):\n    SKT = RelaySocket()\nwith MAIN:\n')
     assert messages(tmp_path, text, "mount-location") == [
@@ -538,7 +536,7 @@ def test_a_socket_in_another_location_is_named_on_its_relay(tmp_path: Path) -> N
 def test_a_second_module_names_the_first_by_the_tag_it_borrows(tmp_path: Path) -> None:
     text = generic(
         '    CR1 = ControlRelay("CR1").mount(RelaySocket(), Suppressor(), Suppressor())'
-        '.unused("contact")\n',
+        '.spare("contact")\n',
         "    with power(P, ret=N): load(CR1)\n",
     )
     assert messages(tmp_path, text, "mount-misfit") == [
@@ -552,7 +550,7 @@ def test_a_second_module_names_the_first_by_the_tag_it_borrows(tmp_path: Path) -
 
 def test_a_module_that_fits_no_face_is_counted_under_no_tag(tmp_path: Path) -> None:
     text = generic(
-        '    C2 = Contactor("C2").mount(AD_BSMD_250()).unused("poles")\n',
+        '    C2 = Contactor("C2").mount(AD_BSMD_250()).spare("poles")\n',
         "    with power(P, ret=N): load(C2)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -567,12 +565,12 @@ def test_a_module_that_fits_no_face_is_counted_under_no_tag(tmp_path: Path) -> N
 
 
 def test_a_device_that_borrows_its_tag_adds_no_second_unused_finding(tmp_path: Path) -> None:
-    # PB1.unused() clears the block too, so one finding with that hint is enough.
+    # PB1.spare() clears the block too, so one finding with that hint is enough.
     text = MOUNT_HEAD + "with MAIN:\n" + '    PB1 = Operator("PB1").mount(NOBlock())\n'
     assert messages(tmp_path, text, "device-unused") == [
         (
             "no row, .pin() or cable uses it",
-            "use it in a row, or declare PB1.unused() if it is installed and not wired",
+            "use it in a row, or declare PB1.spare() if it is installed and not wired",
         )
     ]
 
@@ -581,7 +579,7 @@ def test_a_same_supply_finding_names_the_part_of_a_relay_on_its_base(tmp_path: P
     # The relay borrows K1, so "K1" alone would name the base.
     unused = '"ch[1]", "ch[2]", "ch[3]", "ch[4]", "coil[2]", "coil[3]", "coil[4]"'
     text = generic(
-        DC + f'    K1 = RS4N_DE("K1").unused({unused})\n',
+        DC + f'    K1 = RS4N_DE("K1").spare({unused})\n',
         "    with power(DC_24V, ret=DC_24V): load(K1.coil[1])\n",
     )
     # The base's suppressor across the same screws joins the coil's finding.

@@ -399,7 +399,9 @@ def _figure(
     st = style
     points = {point.id: point for point in built.points}
     earths = {rail.name for rail in built.rails if rail.earth}
-    spares = set(built.spares)
+    # The pages print nothing at the pins of a contact set that no row uses (decisions #236).
+    contacts = {pin for part in device.parts if part.contact for pin in part.pins}
+    spares = set(built.spares) - {PinId(device.tag, pin) for pin in contacts}
     drawn = set(pins)
     sides: dict[Side, list[str]] = {
         side: [pin for pin in listed if pin in drawn] for side, listed in device.sides.items()

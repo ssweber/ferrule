@@ -585,6 +585,11 @@ class Style:
     # The grid unit and the gaps of a page, each a whole number of units (decisions #176).
     pitch: Pitch = field(default_factory=Pitch)
 
+    # Whether the pages draw the spare conductors that have no note: a stub for each spare
+    # core of a field cable, and a line such as "WH spare" under a sensor with a cordset.
+    # `draw_spares` in ferrule.toml sets it (decisions #236).
+    draw_spares: bool = True
+
     # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
     # the sizes that its symbols are built from.
     symbol_set: SymbolSet = "ansi"

@@ -29,7 +29,7 @@ CONTACTORS = (
     'I1 = MechInterlock("I1")\n'
     'C1 = Contactor("C1").mount(I1)\n'
     'C2 = Contactor("C2").mount(I1)\n'
-    'OL1 = Overload("OL1").unused("trip")\n'
+    'OL1 = Overload("OL1").spare("trip")\n'
     'MTR1 = Motor("MTR1").pin(Earth, PE)'
 )
 COILS = "with power(P, ret=N1):\n    load(C1.coil)\n    load(C2.coil)\n"
@@ -39,11 +39,11 @@ BANK = 'TB = Strip("TB", [Bank("P", 1), Bank("N", 8)])'
 CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
 COMMONS = (
     CARD + 'R5 = RS4N_DE("R5")\n'
-    'R5.unused("5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")'
+    'R5.spare("5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")'
 )
 LOW_5 = COMMONS.replace('"5", "6"', '"6"')
 HIGH_5 = (
-    CARD + 'R5 = RS4N_DE("R5")\nR5.unused("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
+    CARD + 'R5 = RS4N_DE("R5")\nR5.spare("1", "2", "3", "4", "5", "6", "7", "8", "10", "11", "12")'
 )
 LOW_6, HIGH_6 = LOW_5.replace("R5", "R6"), HIGH_5.replace("R5", "R6")
 HIGH_TWO = HIGH_5.replace('"10", ', "")
@@ -71,7 +71,7 @@ MOUNTED = (
     '    a = Pin("a")\n    b = Pin("b")\n    c = Pin("c")\n'
     '    top = Attach("a", "b", "c", kind="iec-3p-load", plug=True)\n'
     'B1 = Blk("B1")\n'
-    'C1 = Contactor("C1").mount(B1).unused("coil")\n'
+    'C1 = Contactor("C1").mount(B1).spare("coil")\n'
     'MTR1 = Motor("MTR1").pin(Earth, PE)'
 )
 A2_1 = 'R1["A2"]'
@@ -96,7 +96,7 @@ JOINED = (
 
 def returns(relay: str, screw: str) -> str:
     """Return the declaration *relay* with its Return pinned to *screw*."""
-    return relay.replace(".unused", f".pin(Return, {screw}).unused")
+    return relay.replace(".spare", f".pin(Return, {screw}).spare")
 
 
 # Each case: the devices, the rows, what to replace to draw the same circuit
@@ -231,7 +231,7 @@ CASES: dict[str, Case] = {
         {("R1:A1", "R1:13")},
     ),
     ".pin() of two pins on one screw": (
-        f'{R1}\n{COMMONS}\nR5.pin(("1", "2"), {A2_1}).unused("3", "4")',
+        f'{R1}\n{COMMONS}\nR5.pin(("1", "2"), {A2_1}).spare("3", "4")',
         "with power(P, ret=N1): load(R1)",
         {A2_1: "N1"},
         {("R1:A2", "R5:1"), ("R1:A2", "R5:2")},
@@ -249,7 +249,7 @@ CASES: dict[str, Case] = {
         {("N1", "R2:A2"), ("R2:A2", "R1:A2")},
     ),
     "pins that a device joins": (
-        f'{JOINED}D1 = Two("D1").unused("4")\n{R1}',
+        f'{JOINED}D1 = Two("D1").spare("4")\n{R1}',
         'with power(P, ret=N1): load(D1.a)\nwith power(P, ret=D1["3"]): load(R1)',
         {'D1["3"]': "N1"},
         {("D1:3", "R1:A2")},
@@ -455,31 +455,31 @@ CASES: dict[str, Case] = {
     ),
     # ── screws that a device joins ──────────────────────────────────────
     "a .pin() to the second of two joined screws": (
-        f'{JOINED}D1 = Two("D1").unused("4")\n{returns(R2, D1_3)}',
+        f'{JOINED}D1 = Two("D1").spare("4")\n{returns(R2, D1_3)}',
         "with power(P, ret=N1):\n    load(D1.a)\n    load(R2)",
         {D1_3: "N1"},
         {("N1", "D1:2"), ("D1:3", "R2:A2")},
     ),
     "a terminal fed from the second of two joined screws": (
-        f'{TB}\n{JOINED}D1 = Two("D1").unused("4")\n{returns(R2, "TB[1]")}',
+        f'{TB}\n{JOINED}D1 = Two("D1").spare("4")\n{returns(R2, "TB[1]")}',
         f"with power(P, ret=N1):\n    load(D1.a)\n    load(R2)\nwith power({D1_3}): feed(TB[1])",
         {D1_3: "N1"},
         {("D1:3", "TB:1"), ("TB:1", "R2:A2")},
     ),
     "two ret=, one on a joined screw": (
-        f'{JOINED}D1 = Two("D1").unused("4")\n{R2}',
+        f'{JOINED}D1 = Two("D1").spare("4")\n{R2}',
         f"with power(P, ret=N1):\n    load(D1.a)\n    load(R2)\nwith power(P, ret={D1_3}): load(R2)",
         {D1_3: "N1"},
         {("N1", "D1:2")},
     ),
     "two joined screws pinned to each other": (
-        f'{JOINED}D1 = Two("D1").unused("4")\nD1.pin("3", D1["2"])',
+        f'{JOINED}D1 = Two("D1").spare("4")\nD1.pin("3", D1["2"])',
         "with power(P, ret=N1): load(D1.a)",
         {'D1["2"]': "N1"},
         {("N1", "D1:2")},
     ),
     "a ring of joined screws, and each has its own ret=": (
-        f'{JOINED}D1 = Two("D1").unused("4")\nD2 = Two("D2").unused("4")\n'
+        f'{JOINED}D1 = Two("D1").spare("4")\nD2 = Two("D2").spare("4")\n'
         'D1.pin("3", D2["3"])\nD2.pin("2", D1["3"])',
         "with power(P, ret=N1):\n    load(D1.a)\n    load(D2.a)",
         {'D2["3"]': "N1", 'D1["3"]': "N1"},
@@ -530,7 +530,7 @@ CASES: dict[str, Case] = {
         {("K1:14", "R1:A1"), ("K1:12", "R2:A1")},
     ),
     "the load sides of a three-pole contactor": (
-        CONTACTORS.replace('OL1 = Overload("OL1").unused("trip")\n', ""),
+        CONTACTORS.replace('OL1 = Overload("OL1").spare("trip")\n', ""),
         f"{COILS}with power(X1, X2, X3): feed(C1.poles)\n"
         f"with power(C1[{LOAD_SIDES}]): feed(C2.poles)\n"
         f"with power(C2[{LOAD_SIDES}]): load(MTR1)",
@@ -761,7 +761,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
     ),
     "fed contactors in a ring, one from the block mounted on it": (
         panel(
-            f'{MOUNTED}\nC2 = Contactor("C2").unused("coil")',
+            f'{MOUNTED}\nC2 = Contactor("C2").spare("coil")',
             'with power(B1["a", "b", "c"]):\n    feed(C2.poles)\n    load(MTR1)\n'
             f"with power(C2[{LOAD_SIDES}]): feed(C1.poles)",
         ),

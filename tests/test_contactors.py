@@ -13,7 +13,7 @@ from test_ret import panel
 import ferrule
 from ferrule.built import BuiltProject
 
-OL = 'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
+OL = 'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)\n'
 LS = "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in (1, 2, 3))
 AUX = ', aux="NC"'
@@ -42,8 +42,8 @@ def drawing(
         + MTR
         + LS
     )
-    unused = "".join(f"LS{n}.unused()\n" for n in (1, 2, 3) if f"LS{n}" not in rows)
-    return three_lines(panel(devices, rows, unused))
+    spare = "".join(f"LS{n}.spare()\n" for n in (1, 2, 3) if f"LS{n}" not in rows)
+    return three_lines(panel(devices, rows, spare))
 
 
 def build(tmp_path: Path, text: str) -> BuiltProject:
@@ -125,11 +125,11 @@ FU = 'FU1 = Fuse("FU1")\nCB1 = Breaker("CB1", poles=3)\n'
 CASES = {
     "a breaker beside a contactor": (
         (POWER + RUN).replace("wire(C2)", "wire(CB1)"),
-        "C2.unused()",
+        "C2.spare()",
     ),
     "a rail beside a contactor": (
         FORWARD + "with power(L3, L2, L1): feed(OL1.poles)\n" + RUN,
-        "C2.unused()\nCB1.unused()",
+        "C2.spare()\nCB1.spare()",
     ),
     "a part between a contactor and the overload": (
         (POWER + RUN).replace("wire(C2)", "wire(C2, CB1)"),
@@ -140,20 +140,20 @@ CASES = {
             "with wire(C1): feed(OL1.poles)\n",
             "with wire(C1):\n        feed(OL1.poles)\n        feed(OL1.poles)\n",
         ),
-        "CB1.unused()",
+        "CB1.spare()",
     ),
     "a load on the load side of a contactor": (
         (POWER + RUN).replace(
             "with wire(C1): feed(OL1.poles)\n",
             "with wire(C1):\n        feed(OL1.poles)\n        load(MTR2)\n",
         ),
-        "CB1.unused()",
+        "CB1.spare()",
     ),
     "a contactor that another one feeds": (
         FORWARD.replace(" feed(OL1.poles)\n", "\n        feed(OL1.poles)\n        feed(C2.poles)\n")
         + "with power(C2.poles): feed(OL1.poles)\n"
         + RUN,
-        "CB1.unused()",
+        "CB1.spare()",
     ),
     "a third row that passes through": (
         POWER + "with power(L1, L2, L3):\n    with wire(CB1, OL1.poles): load(MTR1)\n" + RUN,
@@ -162,12 +162,12 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize(("rows", "unused"), list(CASES.values()), ids=list(CASES))
-def test_other_shapes_stay_an_error(tmp_path: Path, rows: str, unused: str) -> None:
+@pytest.mark.parametrize(("rows", "spare"), list(CASES.values()), ids=list(CASES))
+def test_other_shapes_stay_an_error(tmp_path: Path, rows: str, spare: str) -> None:
     mtr2 = MTR.replace("MTR1", "MTR2")
     if "MTR2" not in rows:
         mtr2 = ""
-    text = drawing(rows + COILS, more=FU + mtr2) + f"FU1.unused()\n{unused}\n"
+    text = drawing(rows + COILS, more=FU + mtr2) + f"FU1.spare()\n{spare}\n"
     built = build(tmp_path, text)
     assert {"contact-twice", "rows-joined"} & {f.code for f in built.errors}
     # None of the rows lands, so the contactors and the overload are not joined.
@@ -217,9 +217,9 @@ def test_a_contact_beside_the_coil_circuit_does_not_count(tmp_path: Path) -> Non
 
 
 def test_a_coil_with_no_power_still_warns(tmp_path: Path) -> None:
-    # C2's coil is unused, so only C1's circuit exists.
+    # C2's coil is spare, so only C1's circuit exists.
     rows = POWER + RUN + "with power(P, ret=N1):\n    with wire(LS1, ~C2.aux): load(C1)\n"
-    text = drawing(rows, options=AUX) + 'C1.unused("aux")\nC2.unused("coil")\n'
+    text = drawing(rows, options=AUX) + 'C1.spare("aux")\nC2.spare("coil")\n'
     built = build(tmp_path, text)
     assert built.errors == []
     assert warned(built) == [PAIR]
@@ -234,7 +234,7 @@ ERRORS = {
 
 @pytest.mark.parametrize("name", list(ERRORS))
 def test_an_error_does_not_hold_the_warning_back(tmp_path: Path, name: str) -> None:
-    more = 'R1 = ControlRelay("R1").pin(Return, N1).unused("contact")\n'
+    more = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     text = drawing(POWER + RUN + COILS + (ERRORS[name] or "with power(P): load(R1)\n"), more=more)
     if not ERRORS[name]:
         text += 'OL1.pin("1L1", N2)\n'
@@ -270,12 +270,12 @@ def test_a_mechanical_interlock_with_contacts_is_clean(tmp_path: Path) -> None:
 def test_a_mechanical_interlock_between_coils_with_no_power_still_warns(tmp_path: Path) -> None:
     # The interlock's own rule skips a coil that has no power.
     text = drawing(POWER + RUN, c1=MOUNT, c2=MOUNT, more=MI)
-    built = build(tmp_path, text + 'C1.unused("coil")\nC2.unused("coil")\n')
+    built = build(tmp_path, text + 'C1.spare("coil")\nC2.spare("coil")\n')
     assert codes(built) == ["contactors-both-on"]
 
 
 def test_an_interlock_on_another_pair_covers_nothing(tmp_path: Path) -> None:
-    c3 = MI + 'C3 = Contactor("C3").mount(MI1).unused()\n'
+    c3 = MI + 'C3 = Contactor("C3").mount(MI1).spare()\n'
     built = build(tmp_path, drawing(POWER + RUN + COILS, c1=MOUNT, more=c3))
     assert warned(built) == [PAIR]
 

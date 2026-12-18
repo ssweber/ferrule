@@ -108,8 +108,8 @@ Project("Power")
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3, amps=15)
-    OL1 = Overload("OL1", amps=(2.5, 4)).unused("95", "96", "97", "98")
-    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
+    OL1 = Overload("OL1", amps=(2.5, 4)).spare("95", "96", "97", "98")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
     MTR1 = Motor("MTR1")
 
 with Sheet("Power"):
@@ -368,8 +368,8 @@ P, Q, N1 = Rail("P"), Rail("Q"), Rail("N1")
 with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     LS3, LS4 = LimitSwitch("LS3"), LimitSwitch("LS4")
-    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
-    R2 = ControlRelay("R2").pin(Return, N1).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")
+    R2 = ControlRelay("R2").pin(Return, N1).spare("contact")
 with Sheet("S"):
 """
 # Each branch of an `Or` can end at a part, a point, a rail, another `Or` or an `And`.
@@ -604,8 +604,8 @@ class Odd(Device):
 
 L1 = Rail("L1")
 with Location("Main"):
-    S1 = Odd("S1").unused("1", "2")
-    S2 = Odd("S2").unused("1", "2")
+    S1 = Odd("S1").spare("1", "2")
+    S2 = Odd("S2").spare("1", "2")
 """
 
 
@@ -629,7 +629,7 @@ class Heater(Device):
 P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
 with Location("Main"):
     H1 = Heater("H1").pin("3", N2)
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         load(H1)
@@ -714,7 +714,7 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
-    R1, R2, R3, R4 = (ControlRelay(f"R{n}").unused("contact") for n in (1, 2, 3, 4))
+    R1, R2, R3, R4 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3, 4))
     CB1 = Breaker("CB1", poles=3)
     MTR1, MTR2 = Motor("MTR1").pin(Earth, PE), Motor("MTR2").pin(Earth, PE)
 with Sheet("S"):
@@ -826,7 +826,7 @@ def columns() -> dict[str, str]:
     fuses = "".join(f'\nFU{n} = Fuse("FU{n}")' for n in (1, 2, 3))
     two_poles = '\nCB2 = Breaker("CB2", poles=2)'
     relays = tc.R1N + "\n" + tc.R1N.replace("R1", "R2")
-    second = '\nMTR2 = Motor("MTR2").pin(Earth, PE)\nOL2 = Overload("OL2").unused("trip")'
+    second = '\nMTR2 = Motor("MTR2").pin(Earth, PE)\nOL2 = Overload("OL2").spare("trip")'
     two_rows = "    with wire(OL1.poles): load(MTR1)\n    with wire(OL2.poles): load(MTR2)\n"
     # A terminal fed straight from a rail is drawn as a rail with the terminal's name. So the
     # terminals that start these blocks are fed through a fuse or a breaker.

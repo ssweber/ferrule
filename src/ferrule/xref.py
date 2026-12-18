@@ -34,9 +34,9 @@ reference names the line instead. These are the references:
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
 part that is wired but that no row draws, such as a contact that `.pin()`
-wires, reads "(not drawn)". A part whose every pin is left unconnected on
-purpose, such as a contact that `.unused()` marks, reads "spare" under the
-part that moves it.
+wires, reads "(not drawn)". A part whose every pin is spare, such as a
+contact that no row uses, has no line under the part that moves it
+(decisions #236).
 
 This module places nothing. `ferrule.grid.page` tells it where each part
 and each arrow is drawn. Before `ferrule.grid.page` places a page, it asks
@@ -196,9 +196,9 @@ class Moves:
         self.moved: dict[Key, tuple[str, ...]] = {}
         # The part that moves each part that one moves, by the moved part.
         self.operator: dict[Key, str] = {}
-        # Each moved part whose every pin is left unconnected on purpose (`BuiltProject.spares`).
+        # Each moved part whose every pin is spare (`BuiltProject.spares`).
         self.spare: set[Key] = set()
-        unused = set(built.spares)
+        spares = set(built.spares)
         for device in built.devices:
             for mover, moved in device.moves.items():
                 self.moved[device.tag, mover] = moved
@@ -206,7 +206,7 @@ class Moves:
                     self.operator[device.tag, part] = mover
             for part in device.parts:
                 if (device.tag, part.name) in self.operator and all(
-                    PinId(device.tag, pin) in unused for pin in part.pins
+                    PinId(device.tag, pin) in spares for pin in part.pins
                 ):
                     self.spare.add((device.tag, part.name))
 
@@ -217,7 +217,10 @@ class Moves:
         it is NC. The sheets draw a part at most at those places.
         """
         if key in self.moved:
-            return sum(max(1, len(named.get((key[0], part), ()))) for part in self.moved[key])
+            return sum(
+                max(0 if (key[0], part) in self.spare else 1, len(named.get((key[0], part), ())))
+                for part in self.moved[key]
+            )
         operator = self.operator.get(key)
         if operator is not None:
             return max(1, len(named.get((key[0], operator), ())))
@@ -238,9 +241,8 @@ class Moves:
         part that moves others, each part that it moves gets a line for
         each place that *named* lists, or one line when no row names it. A
         place that no sheet draws reads "(not drawn)". A part whose every
-        pin is left unconnected on purpose reads "spare". A part that is
-        wired, by `.pin()` for one, and that no row names reads "(not
-        drawn)" too.
+        pin is spare has no line (decisions #236). A part that is wired, by
+        `.pin()` for one, and that no row names reads "(not drawn)" too.
         """
         device = key[0]
         if key in self.moved:
@@ -250,8 +252,8 @@ class Moves:
                 rows = named.get((device, part), ())
                 if not places and not rows:
                     # No row says whether the part is NO or NC, so the line has no contact.
-                    spare = (device, part) in self.spare
-                    out.append(XRef(SPARE if spare else NOT_DRAWN))
+                    if (device, part) not in self.spare:
+                        out.append(XRef(NOT_DRAWN))
                     continue
                 out += [XRef(cite(spot, style, seen), _contact(nc)) for spot, nc in places]
                 missing = Counter(rows) - Counter(nc for _, nc in places)

@@ -61,7 +61,7 @@ def drawing(devices: str, sheet: str = "pass", supply: str = 'volts_out="24vdc"'
         'MAIN = Location("Main")\n'
         'PE = Rail("PE", earth=True)\n'
         "with MAIN:\n"
-        f'    PWS1 = PowerSupply("PWS1", phases=3, {supply}).pin(Earth, PE).unused("L1", "L2", "L3")\n'
+        f'    PWS1 = PowerSupply("PWS1", phases=3, {supply}).pin(Earth, PE).spare("L1", "L2", "L3")\n'
         '    P, N = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -83,7 +83,7 @@ def draws(built: BuiltProject, tag: str) -> list[tuple[str, Quantity | None]]:
     return [(x.part, x.draw) for x in built.loads if x.device == tag]
 
 
-RELAY = 'K1 = RB105_DE("K1"{}).unused("ch")'
+RELAY = 'K1 = RB105_DE("K1"{}).spare("ch")'
 RELAY_ROWS = "with power(P, ret=N): load(K1)"
 
 

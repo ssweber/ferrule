@@ -285,6 +285,9 @@ class BuiltPart:
     `address` is the PLC address that the device type states for the part
     with `address=`, as the type writes it, or None. A CLICK CPU states
     "X001" for its `x[1]`.
+
+    `contact` is True for a contact set, such as a relay's. It is False for
+    an output that switches with no contact, such as a sensor's or a PLC's.
     """
 
     name: str
@@ -292,6 +295,7 @@ class BuiltPart:
     pins: tuple[str, ...]
     symbol: str
     address: str | None = None
+    contact: bool = False
 
 
 @dataclass(frozen=True)
@@ -613,6 +617,30 @@ class BuiltPin:
     jumpered: bool
     file: str
     line: int
+
+
+@dataclass(frozen=True)
+class BuiltNote:
+    """The `note=` of a `.spare()` and the spare conductors that have it (decisions #236).
+
+    `text` is the note, such as "cut". `tag` is the tag of the thing that
+    prints it: the cable W4 for a core, or the sensor PX1 for a lead of its
+    cordset or its pigtail. A cordset on no device has its own tag here.
+    `cores` lists the markings of the conductors, in the order of their
+    cable. No wire of the build ends at any of them. `file` and `line` are
+    the place of the first `.spare()` call that gives the note.
+    """
+
+    tag: str
+    text: str
+    cores: tuple[str, ...]
+    file: str
+    line: int
+
+    @property
+    def printed(self) -> str:
+        """The line that the page prints, such as "RD, WH cut"."""
+        return f"{', '.join(self.cores)} {self.text}"
 
 
 @dataclass(frozen=True)
@@ -1228,6 +1256,9 @@ class BuiltProject:
     tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
     ZL1:P1-2 and PLC1:X1 (decisions #227).
 
+    `notes` lists the notes of the spare conductors, with one entry for
+    each text on each tag (decisions #236).
+
     `title_block` maps each title-block keyword that `Project(...)` states,
     such as "job", to its text, in the order of the fields of
     `ferrule.project.TitleBlock` (decisions #234).
@@ -1249,6 +1280,7 @@ class BuiltProject:
     protections: list[BuiltProtection] = field(default_factory=list)
     motors: list[BuiltMotor] = field(default_factory=list)
     spares: list[NodeId] = field(default_factory=list)
+    notes: list[BuiltNote] = field(default_factory=list)
     terminals: list[BuiltTerminal] = field(default_factory=list)
     chains: list[BuiltChain] = field(default_factory=list)
     sheets: list[BuiltSheet] = field(default_factory=list)

@@ -308,8 +308,8 @@ from ferrule.hardware.generic import *
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 """
 
 
@@ -464,7 +464,7 @@ def test_reordering_declarations_gives_the_same_result(tmp_path: Path, built: Bu
     project = ferrule.record(path)
     assert project.findings == []
     project.pin_decls.reverse()
-    project.unused_decls.reverse()
+    project.spare_decls.reverse()
     project.cables.reverse()
     mixed = ferrule.build(project, lock=TUMBLER.parent / "ferrule.lock")
     assert [d.tag for d in mixed.devices][-3:] != [d.tag for d in built.devices][-3:]
@@ -479,8 +479,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3")
+    OL1 = Overload("OL1").spare("97", "98", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1").mount(OL1).spare("1L1", "3L2", "5L3")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 """
@@ -558,7 +558,7 @@ MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("A"{a}):
     with power(L1, ret=N):
         with wire(LS1): load(R1)
@@ -750,7 +750,7 @@ CBL1 = Cable("CBL1", "Prox", cores=["BN", "BU", "BK"], ends=(MAIN, FIELD), shiel
 with FIELD:
     PRS1 = Sensor("PRS1")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N):
         with wire(CBL1.BN, PRS1, CBL1.BK): load(R1)
@@ -887,7 +887,7 @@ with Location("Main"):
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
     K1 = LatchingRelay("K1").pin(Return, N)
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P):
         with wire(LS1("1")) as SET: ...
@@ -947,7 +947,7 @@ def test_a_block_that_no_row_names_has_no_sheet(tmp_path: Path) -> None:
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+", "-")
+    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+", "-")
 PE = Rail("PE", earth=True)
 PWS1.pin(Earth, PE)
 with Sheet("S"):
@@ -972,8 +972,8 @@ def test_show_places_a_block_that_only_pin_reaches(tmp_path: Path) -> None:
         tmp_path,
         PANEL
         + """\
-    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "-")
-    R1 = ControlRelay("R1").unused("contact")
+    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "-")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("A"):
     with power(L1, ret=N):
         with wire(LS1): load(C1)
@@ -991,11 +991,11 @@ PWS1.pin("+", OUT)
     assert "block-sheet" not in {f.code for f in built.findings}
 
 
-def test_a_block_with_some_pins_unused_and_no_sheet_is_reported(tmp_path: Path) -> None:
+def test_a_block_with_some_pins_spare_and_no_sheet_is_reported(tmp_path: Path) -> None:
     _, built = build_text(
         tmp_path,
         PANEL
-        + """    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+", "-")
+        + """    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+", "-")
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
@@ -1170,7 +1170,7 @@ def test_a_strip_lists_its_banks_combs_and_picked_terminals(tmp_path: Path) -> N
         tmp_path,
         PANEL
         + """\
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
     TB = Strip("TB", [Bank("P", 2), Comb(), Bank("Q", 2), Terminals(2)])
 with Sheet("S"):
     with power(L1, ret=N):
@@ -1203,8 +1203,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     LS1 = LimitSwitch("LS1")
     TB1 = Strip("TB1", [Terminals(2), Bank("P", 3)])
 with Sheet("S"):
@@ -1251,15 +1251,15 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
     TB1 = Strip("TB1", [Terminals(2), Bank("P", 4), Comb(), Bank("Q", 4), Bank("S", 4), Comb(), Bank("T", 4), Bank("U", 4)])
-    K1 = RelayModule("K1").unused("1..16")
+    K1 = RelayModule("K1").spare("1..16")
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
     with power(L1, ret=N):
@@ -1381,9 +1381,9 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     TB1 = Strip("TB1", [Terminals(2), Bank("P", SIZE)])
@@ -1441,8 +1441,8 @@ def test_a_bank_lists_the_wires_that_leave_through_its_rows_as_point(tmp_path: P
 PIN_TARGET = (
     PANEL
     + """\
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(L1, ret=N):
         with wire(LS1, LS2): load(C1)
@@ -1479,7 +1479,7 @@ MAIN, FIELD = Location("Main"), Location("Field")
 P, N = Rail("P"), Rail("N")
 CBL1 = Cable("CBL1", {cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
-    R1 = ControlRelay("R1", {device}).unused("contact")
+    R1 = ControlRelay("R1", {device}).spare("contact")
 with FIELD:
     LS1 = LimitSwitch("LS1", leads={{"in": {lead}}})
 with Sheet({title}):
@@ -1598,7 +1598,7 @@ MAIN, FIELD = Location({location}), Location("Field")
 P, N = Rail("P"), Rail("N")
 CBL1 = Cable({cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
-    R1 = ControlRelay({device}).unused("contact")
+    R1 = ControlRelay({device}).spare("contact")
     TB1 = Strip({strip}, [Terminals(2)])
 with FIELD:
     LS1 = LimitSwitch("LS1", leads={{{lead}: "RED"}})
@@ -1706,8 +1706,8 @@ P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
     CB2 = Breaker("CB2", poles=3)
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     TB = Strip("TB", [Terminals(4, wires=4)])
 with Sheet("S"):
 """
@@ -1829,7 +1829,7 @@ P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     CB3 = Breaker("CB3", poles=3)
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
     TB = Strip("TB", [Terminals(6, wires=4)])
 with Sheet("S"):
     with power(P, ret=N1):

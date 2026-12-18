@@ -108,14 +108,14 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     LS2 = LimitSwitch("LS2")
-    R3 = ControlRelay("R3").unused("contact")
+    R3 = ControlRelay("R3").spare("contact")
     CB1 = Breaker("CB1", poles=3)
     LS3 = LimitSwitch("LS3")
-    R4 = ControlRelay("R4").unused("contact")
-    R5 = ControlRelay("R5").unused("contact")
+    R4 = ControlRelay("R4").spare("contact")
+    R5 = ControlRelay("R5").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -135,8 +135,8 @@ from ferrule.hardware.generic import *
 
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     R2.pin(Return, N1)
 with Sheet("S"):
     with power(P, ret=N1): load(R1)
@@ -179,20 +179,20 @@ PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R4 = ControlRelay("R4").unused("contact")
+    R4 = ControlRelay("R4").spare("contact")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    R5 = ControlRelay("R5").unused("contact")
+    R5 = ControlRelay("R5").spare("contact")
     LS6 = LimitSwitch("LS6")
-    R6 = ControlRelay("R6").unused("contact")
+    R6 = ControlRelay("R6").spare("contact")
     LS7 = LimitSwitch("LS7")
     LS8 = LimitSwitch("LS8")
     LS9 = LimitSwitch("LS9")
-    R7 = ControlRelay("R7").unused("contact")
+    R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -217,8 +217,8 @@ from ferrule.hardware.generic import *
 
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
 with Sheet("S"):
     with power(P):
@@ -236,11 +236,11 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
-    R5 = ControlRelay("R5").unused("contact")
-    R8 = ControlRelay("R8").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+    R5 = ControlRelay("R5").spare("contact")
+    R8 = ControlRelay("R8").spare("contact")
     TB = Strip("TB", [Terminals(40, wires=4), Bank("N", 8)])
 with Sheet("S"):
     with power(P, ret=N1):
@@ -274,20 +274,20 @@ PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R4 = ControlRelay("R4").unused("contact")
+    R4 = ControlRelay("R4").spare("contact")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    R5 = ControlRelay("R5").unused("contact")
+    R5 = ControlRelay("R5").spare("contact")
     LS6 = LimitSwitch("LS6")
-    R6 = ControlRelay("R6").unused("contact")
+    R6 = ControlRelay("R6").spare("contact")
     LS7 = LimitSwitch("LS7")
     LS8 = LimitSwitch("LS8")
     LS9 = LimitSwitch("LS9")
-    R7 = ControlRelay("R7").unused("contact")
+    R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -316,20 +316,20 @@ PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R4 = ControlRelay("R4").unused("contact")
+    R4 = ControlRelay("R4").spare("contact")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    R5 = ControlRelay("R5").unused("contact")
+    R5 = ControlRelay("R5").spare("contact")
     LS6 = LimitSwitch("LS6")
-    R6 = ControlRelay("R6").unused("contact")
+    R6 = ControlRelay("R6").spare("contact")
     LS7 = LimitSwitch("LS7")
     LS8 = LimitSwitch("LS8")
     LS9 = LimitSwitch("LS9")
-    R7 = ControlRelay("R7").unused("contact")
+    R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -358,20 +358,20 @@ PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R4 = ControlRelay("R4").unused("contact")
+    R4 = ControlRelay("R4").spare("contact")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    R5 = ControlRelay("R5").unused("contact")
+    R5 = ControlRelay("R5").spare("contact")
     LS6 = LimitSwitch("LS6")
-    R6 = ControlRelay("R6").unused("contact")
+    R6 = ControlRelay("R6").spare("contact")
     LS7 = LimitSwitch("LS7")
     LS8 = LimitSwitch("LS8")
     LS9 = LimitSwitch("LS9")
-    R7 = ControlRelay("R7").unused("contact")
+    R7 = ControlRelay("R7").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -407,9 +407,9 @@ _MODULE = (
 with MAIN:
     F1 = Fuse("F1")
     R5 = RS4N_DE("R5")
-    R5.unused("1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R5.spare("1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     R5.pin("13..16", R1["A1"], jumpered=True)
 with Sheet("S"):
     with power(P): feed(F1)
@@ -423,8 +423,8 @@ _STRIP = (
 with MAIN:
     TB = Strip("TB", [Terminals(4)])
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
 """
 )
@@ -450,9 +450,9 @@ with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
 with Sheet("S"):
 """
 )
@@ -503,13 +503,13 @@ longer way than the shortest. The number is the seed of the review's rewrite."""
 ORACLE = {
     # The second sheet draws V1 of PLC1, which several rows share, for the wire from TB2-1
     # only. A check that let any shared pin pass another wire missed a stamp taken away here.
-    "a pin of a PLC that two sheets share, with a terminal into it": 'from ferrule import *\nfrom ferrule.hardware.generic import *\nfrom ferrule.hardware.automationdirect import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nPE = Rail("PE", earth=True)\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 8), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").pin(Earth, PE)\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[1]): load(R1)\nwith Sheet("T"):\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[2]): load(R2)\n        with wire(TB2[1], PLC1.y[3]): load(R3)\n',
+    "a pin of a PLC that two sheets share, with a terminal into it": 'from ferrule import *\nfrom ferrule.hardware.generic import *\nfrom ferrule.hardware.automationdirect import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nPE = Rail("PE", earth=True)\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 8), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").pin(Earth, PE)\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[1]): load(R1)\nwith Sheet("T"):\n    with power(TB.P, ret=N1):\n        with wire(PLC1.y[2]): load(R2)\n        with wire(TB2[1], PLC1.y[3]): load(R3)\n',
     # Page 2.1 draws TB-11 and V2 of PLC1, and the wire between them runs from TB-11 to the
     # arrow of the cut: V2 takes it on page 2.2. The page draws V2 for another wire.
-    "a wire from a terminal to a shared pin of a PLC on the next page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\n    R4 = ControlRelay("R4").unused("contact")\n    R5 = ControlRelay("R5").unused("contact")\n    R6 = ControlRelay("R6").unused("contact")\n    R7 = ControlRelay("R7").unused("contact")\n    R8 = ControlRelay("R8").unused("contact")\n    R9 = ControlRelay("R9").unused("contact")\n    R10 = ControlRelay("R10").unused("contact")\n    R11 = ControlRelay("R11").unused("contact")\n    R12 = ControlRelay("R12").unused("contact")\n    R13 = ControlRelay("R13").unused("contact")\n    R14 = ControlRelay("R14").unused("contact")\n    R15 = ControlRelay("R15").unused("contact")\n    R16 = ControlRelay("R16").unused("contact")\n    R17 = ControlRelay("R17").unused("contact")\n    R18 = ControlRelay("R18").unused("contact")\n    R19 = ControlRelay("R19").unused("contact")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n    LS4 = LimitSwitch("LS4")\n    LS5 = LimitSwitch("LS5")\n    LS6 = LimitSwitch("LS6")\n    LS7 = LimitSwitch("LS7")\n    LS8 = LimitSwitch("LS8")\n    LS9 = LimitSwitch("LS9")\n    LS10 = LimitSwitch("LS10")\n    LS11 = LimitSwitch("LS11")\n    LS12 = LimitSwitch("LS12")\n    LS13 = LimitSwitch("LS13")\n    LS14 = LimitSwitch("LS14")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(TB2[1], PLC1.y[1]): load(R1)\n        with wire(TB2[2], PLC1.y[2]): load(R2)\n        load(R3)\n        with wire(PLC1.y[3]): load(R4)\n        sense(PLC1.x[1])\n        with wire(LS1): load(R5)\n        with power(TB.P):\n            with wire(LS2): load(R6)\n        with wire(LS3): load(R7)\n        with wire(Or(And(LS4, LS5), LS6, And(LS7, LS8))): load(R8)\n        with wire(LS9): load(R9)\n        with power(TB.P, ret=N2):\n            with wire(Or(LS10, LS11, LS12)): load(R10)\n            feed(TB2[3])\n        with power(TB.P):\n            with wire(TB2[4], PLC1.y[4]): load(R11)\n            with power(TB.P):\n                with wire(LS13): load(R12)\n                load(R13)\n            with wire(TB2[5], PLC1.y[5]): load(R14)\n        with power(TB.P, ret=N2):\n            with wire(PLC1.y[6]): load(R15)\n            with power(TB.P):\n                with wire(LS14): load(R16)\n                load(R17)\n        load(R18)\n        load(R19)\n',
+    "a wire from a terminal to a shared pin of a PLC on the next page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\n    R4 = ControlRelay("R4").spare("contact")\n    R5 = ControlRelay("R5").spare("contact")\n    R6 = ControlRelay("R6").spare("contact")\n    R7 = ControlRelay("R7").spare("contact")\n    R8 = ControlRelay("R8").spare("contact")\n    R9 = ControlRelay("R9").spare("contact")\n    R10 = ControlRelay("R10").spare("contact")\n    R11 = ControlRelay("R11").spare("contact")\n    R12 = ControlRelay("R12").spare("contact")\n    R13 = ControlRelay("R13").spare("contact")\n    R14 = ControlRelay("R14").spare("contact")\n    R15 = ControlRelay("R15").spare("contact")\n    R16 = ControlRelay("R16").spare("contact")\n    R17 = ControlRelay("R17").spare("contact")\n    R18 = ControlRelay("R18").spare("contact")\n    R19 = ControlRelay("R19").spare("contact")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n    LS4 = LimitSwitch("LS4")\n    LS5 = LimitSwitch("LS5")\n    LS6 = LimitSwitch("LS6")\n    LS7 = LimitSwitch("LS7")\n    LS8 = LimitSwitch("LS8")\n    LS9 = LimitSwitch("LS9")\n    LS10 = LimitSwitch("LS10")\n    LS11 = LimitSwitch("LS11")\n    LS12 = LimitSwitch("LS12")\n    LS13 = LimitSwitch("LS13")\n    LS14 = LimitSwitch("LS14")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        with wire(TB2[1], PLC1.y[1]): load(R1)\n        with wire(TB2[2], PLC1.y[2]): load(R2)\n        load(R3)\n        with wire(PLC1.y[3]): load(R4)\n        sense(PLC1.x[1])\n        with wire(LS1): load(R5)\n        with power(TB.P):\n            with wire(LS2): load(R6)\n        with wire(LS3): load(R7)\n        with wire(Or(And(LS4, LS5), LS6, And(LS7, LS8))): load(R8)\n        with wire(LS9): load(R9)\n        with power(TB.P, ret=N2):\n            with wire(Or(LS10, LS11, LS12)): load(R10)\n            feed(TB2[3])\n        with power(TB.P):\n            with wire(TB2[4], PLC1.y[4]): load(R11)\n            with power(TB.P):\n                with wire(LS13): load(R12)\n                load(R13)\n            with wire(TB2[5], PLC1.y[5]): load(R14)\n        with power(TB.P, ret=N2):\n            with wire(PLC1.y[6]): load(R15)\n            with power(TB.P):\n                with wire(LS14): load(R16)\n                load(R17)\n        load(R18)\n        load(R19)\n',
     # Page 2.1 starts each return to N1 at a name that the cut added. Taking one of those
     # wires off the page's links leaves a run that still checks on the page alone; only the
     # count of its links over both pages finds it (`count_faults`).
-    "twenty-one loads from a bank, cut onto a second page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n    R1 = ControlRelay("R1").unused("contact")\n    R2 = ControlRelay("R2").unused("contact")\n    R3 = ControlRelay("R3").unused("contact")\n    R4 = ControlRelay("R4").unused("contact")\n    R5 = ControlRelay("R5").unused("contact")\n    R6 = ControlRelay("R6").unused("contact")\n    R7 = ControlRelay("R7").unused("contact")\n    R8 = ControlRelay("R8").unused("contact")\n    R9 = ControlRelay("R9").unused("contact")\n    R10 = ControlRelay("R10").unused("contact")\n    R11 = ControlRelay("R11").unused("contact")\n    R12 = ControlRelay("R12").unused("contact")\n    R13 = ControlRelay("R13").unused("contact")\n    R14 = ControlRelay("R14").unused("contact")\n    R15 = ControlRelay("R15").unused("contact")\n    R16 = ControlRelay("R16").unused("contact")\n    R17 = ControlRelay("R17").unused("contact")\n    R18 = ControlRelay("R18").unused("contact")\n    R19 = ControlRelay("R19").unused("contact")\n    R20 = ControlRelay("R20").unused("contact")\n    R21 = ControlRelay("R21").unused("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n        load(R5)\n        load(R6)\n        load(R7)\n        load(R8)\n        load(R9)\n        load(R10)\n        load(R11)\n        load(R12)\n        load(R13)\n        load(R14)\n        load(R15)\n        load(R16)\n        load(R17)\n        load(R18)\n        load(R19)\n        load(R20)\n        load(R21)\n',
+    "twenty-one loads from a bank, cut onto a second page": 'from ferrule.hardware.automationdirect import *\nfrom ferrule import *\nfrom ferrule.hardware.generic import *\nMAIN = Location("Main")\nP, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\nwith MAIN:\n    TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n    TB2 = Strip("TB2", [Terminals(8)])\n    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n    R1 = ControlRelay("R1").spare("contact")\n    R2 = ControlRelay("R2").spare("contact")\n    R3 = ControlRelay("R3").spare("contact")\n    R4 = ControlRelay("R4").spare("contact")\n    R5 = ControlRelay("R5").spare("contact")\n    R6 = ControlRelay("R6").spare("contact")\n    R7 = ControlRelay("R7").spare("contact")\n    R8 = ControlRelay("R8").spare("contact")\n    R9 = ControlRelay("R9").spare("contact")\n    R10 = ControlRelay("R10").spare("contact")\n    R11 = ControlRelay("R11").spare("contact")\n    R12 = ControlRelay("R12").spare("contact")\n    R13 = ControlRelay("R13").spare("contact")\n    R14 = ControlRelay("R14").spare("contact")\n    R15 = ControlRelay("R15").spare("contact")\n    R16 = ControlRelay("R16").spare("contact")\n    R17 = ControlRelay("R17").spare("contact")\n    R18 = ControlRelay("R18").spare("contact")\n    R19 = ControlRelay("R19").spare("contact")\n    R20 = ControlRelay("R20").spare("contact")\n    R21 = ControlRelay("R21").spare("contact")\nwith Sheet("S"):\n    with power(P): feed(TB.P)\n    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n        load(R5)\n        load(R6)\n        load(R7)\n        load(R8)\n        load(R9)\n        load(R10)\n        load(R11)\n        load(R12)\n        load(R13)\n        load(R14)\n        load(R15)\n        load(R16)\n        load(R17)\n        load(R18)\n        load(R19)\n        load(R20)\n        load(R21)\n',
 }
 """Drawings that the checks of the stamps (`tests/stamps.py`) got wrong, found by review."""

@@ -145,19 +145,19 @@ from ferrule.hardware.generic import (
 )
 PE = Rail("PE", earth=True)
 with Location("Main"):
-    CB1 = Breaker("CB1", poles=3).unused()
-    FU1 = Fuse("FU1").unused()
-    R1 = ControlRelay("R1").unused()
-    LS1 = LimitSwitch("LS1").unused()
-    TS1 = TempSwitch("TS1").unused()
-    TH1 = Thermocouple("TH1").unused()
-    HMI1 = HMI("HMI1").unused()
-    MTR1 = Motor("MTR1").unused("windings").pin(Earth, PE)
-    PS1 = PowerSupply("PS1").unused("input", "pos", "neg").pin(Earth, PE)
-    PS3 = PowerSupply("PS3", volts_in="480vac", volts_out="24vdc", phases=3).unused(
+    CB1 = Breaker("CB1", poles=3).spare()
+    FU1 = Fuse("FU1").spare()
+    R1 = ControlRelay("R1").spare()
+    LS1 = LimitSwitch("LS1").spare()
+    TS1 = TempSwitch("TS1").spare()
+    TH1 = Thermocouple("TH1").spare()
+    HMI1 = HMI("HMI1").spare()
+    MTR1 = Motor("MTR1").spare("windings").pin(Earth, PE)
+    PS1 = PowerSupply("PS1").spare("input", "pos", "neg").pin(Earth, PE)
+    PS3 = PowerSupply("PS3", volts_in="480vac", volts_out="24vdc", phases=3).spare(
         "input", "pos", "neg"
     ).pin(Earth, PE)
-    T1 = Transformer("T1", primary="480vac", secondary="24vac").unused()
+    T1 = Transformer("T1", primary="480vac", secondary="24vac").spare()
 """
 # The labels that the Tumbler PDF prints for the devices of its stand-in classes, and the
 # tag in GENERICS of the generic type that each stand-in relabels.
@@ -285,7 +285,7 @@ def test_a_part_class_with_taps_lands_each_voltage_on_its_tap(
         "from ferrule import *\n"
         "from ferrule.hardware.automationdirect import PH50MLI\n"
         'with Location("Main"):\n'
-        f'    T1 = PH50MLI("T1", primary="{primary}", secondary="{secondary}").unused()\n'
+        f'    T1 = PH50MLI("T1", primary="{primary}", secondary="{secondary}").spare()\n'
     )
     (device,) = built_text(tmp_path, text).devices
     used = {pin for pins in printed.values() for pin in pins}
@@ -309,8 +309,8 @@ L1, L2 = Rail("L1"), Rail("L2")
 with Location("Main"):
     T1 = DualPrimary("T1", primary="240vac", secondary="24vac")
     T2 = DualPrimary("T2", primary="480vac", secondary="24vac")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(L1, L2):
         load(T1)
@@ -348,16 +348,16 @@ def test_the_links_of_a_tap_are_jumpers_that_the_shop_fits(tmp_path: Path) -> No
         ("240vac", [("T1:H1", "T1:H3"), ("T1:H2", "T1:H4")]),
     ],
 )
-def test_a_transformer_with_tap_jumpers_may_be_declared_unused(
+def test_a_transformer_with_tap_jumpers_may_be_a_spare(
     tmp_path: Path, primary: str, jumpers: list[tuple[str, str]]
 ) -> None:
-    # The type adds the jumpers, so the drawing can't remove them, and `.unused()` is clean.
+    # The type adds the jumpers, so the drawing can't remove them, and `.spare()` is clean.
     # The jumpers are still numbered and listed, because the shop fits them anyway.
     head = DUAL_PRIMARY.split("\n\nL1, L2")[0]
     text = (
         f"{head}\n\n"
         'with Location("Main"):\n'
-        f'    T1 = DualPrimary("T1", primary="{primary}", secondary="24vac").unused()\n'
+        f'    T1 = DualPrimary("T1", primary="{primary}", secondary="24vac").spare()\n'
     )
     built = built_text(tmp_path, text)
     assert built.findings == []
@@ -367,13 +367,13 @@ def test_a_transformer_with_tap_jumpers_may_be_declared_unused(
     assert listed == jumpers
 
 
-def test_a_starter_with_its_single_phase_jumper_may_be_declared_unused(tmp_path: Path) -> None:
+def test_a_starter_with_its_single_phase_jumper_may_be_a_spare(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import Contactor, Overload\n"
         'with Location("Main"):\n'
-        '    OL1 = Overload("OL1").unused()\n'
-        '    C1 = Contactor("C1", single_phase=True).mount(OL1).unused()\n'
+        '    OL1 = Overload("OL1").spare()\n'
+        '    C1 = Contactor("C1", single_phase=True).mount(OL1).spare()\n'
     )
     built = built_text(tmp_path, text)
     assert built.findings == []
@@ -388,8 +388,8 @@ def test_a_pin_of_a_tap_keeps_its_flags_when_the_tap_is_spare(tmp_path: Path) ->
         "class Taps(Transformer):\n"
         '    primaries = {240: Tap("H1", Pin("H3", confirmed=False)), 480: Tap("H1", "H2")}\n'
         'with Location("Main"):\n'
-        '    T1 = Taps("T1", primary="480vac", secondary="24vac").unused()\n'
-        '    T2 = Taps("T2", primary="240vac", secondary="24vac").unused()\n'
+        '    T1 = Taps("T1", primary="480vac", secondary="24vac").spare()\n'
+        '    T2 = Taps("T2", primary="240vac", secondary="24vac").spare()\n'
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
@@ -455,7 +455,7 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
         '    PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(\n'
         "        Earth, PE\n"
         "    )\n"
-        '    R1 = ControlRelay("R1", volts="24vdc").unused("contact")\n'
+        '    R1 = ControlRelay("R1", volts="24vdc").spare("contact")\n'
         'with Sheet("S"):\n'
         "    with power(L1, L2, L3):\n"
         "        load(PS1)\n"
@@ -482,7 +482,7 @@ class WideInput(PowerSupply):
 
 
 with Location("Main"):
-    PS1 = WideInput("PS1").unused("input", "pos", "neg").pin(Earth, Rail("PE", earth=True))
+    PS1 = WideInput("PS1").spare("input", "pos", "neg").pin(Earth, Rail("PE", earth=True))
 """
 
 
@@ -524,7 +524,7 @@ def test_a_part_class_restates_the_coil_tolerance_from_its_own_sheet(
 ) -> None:
     # The row is one maker's figure, and the generic Contactor uses it for every contactor.
     assert Contactor.coil.stated == {"tolerance": tolerance_of("contactor-coil")}
-    devices = f'C1 = {kind}("C1", volts="240vac").unused("poles")'
+    devices = f'C1 = {kind}("C1", volts="240vac").spare("poles")'
     rails = WIDE_COIL + three_phase("208vac")
     built = volts_build(tmp_path, panel(devices, "with power(L1, ret=L2): load(C1)", rails))
     (device,) = built.devices

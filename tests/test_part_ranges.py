@@ -1,4 +1,4 @@
-"""A range of indexed parts, such as `.unused("ch[1..4]")`, in `.pin()` and `.unused()` (#222)."""
+"""A range of indexed parts, such as `.spare("ch[1..4]")`, in `.pin()` and `.spare()` (#222)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import ferrule
 from ferrule import Finding
 from ferrule.built import BuiltProject
 
-LISTED = '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
+LISTED = '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
 # The parts of an RS4N-DE as the hint of `unknown-pin` lists them.
 PARTS = "suppressor[1..4], coil[1..4], ch[1..4]"
 
@@ -30,25 +30,25 @@ def findings(built: BuiltProject) -> list[tuple[str, int, str]]:
 
 
 def refusal(tmp_path: Path, key: str) -> Finding:
-    """Return the finding that `.unused(key)` on an RS4N-DE gives."""
+    """Return the finding that `.spare(key)` on an RS4N-DE gives."""
     path = tmp_path / "panel.py"
-    path.write_text(panel(CARD + f'K = RS4N_DE("K").unused({key})', "pass"), encoding="utf-8")
+    path.write_text(panel(CARD + f'K = RS4N_DE("K").spare({key})', "pass"), encoding="utf-8")
     return refused(ferrule.record(path))
 
 
-def test_unused_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
+def test_spare_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
     assert LISTED in JUMPERED
     _, listed = build_text(tmp_path, JUMPERED, "listed.py")
-    path, ranged = build_text(tmp_path, JUMPERED.replace(LISTED, '.unused("ch[1..4]")'), "range.py")
-    decls = [(d.device.tag, d.pins) for d in ferrule.record(path).unused_decls if d.pins]
+    path, ranged = build_text(tmp_path, JUMPERED.replace(LISTED, '.spare("ch[1..4]")'), "range.py")
+    decls = [(d.device.tag, d.pins) for d in ferrule.record(path).spare_decls if d.pins]
     assert decls == [("K", ("13", "9", "14", "10", "15", "11", "16", "12"))]
     assert wires(ranged) == wires(listed)
     assert findings(ranged) == findings(listed)
 
 
 def test_pin_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
-    ranged_text = JUMPERED.replace(LISTED, '.pin("ch[1..2]", N1).unused("ch[3..4]")')
-    listed_text = JUMPERED.replace(LISTED, '.pin(("ch[1]", "ch[2]"), N1).unused("ch[3]", "ch[4]")')
+    ranged_text = JUMPERED.replace(LISTED, '.pin("ch[1..2]", N1).spare("ch[3..4]")')
+    listed_text = JUMPERED.replace(LISTED, '.pin(("ch[1]", "ch[2]"), N1).spare("ch[3]", "ch[4]")')
     path, ranged = build_text(tmp_path, ranged_text, "range.py")
     _, listed = build_text(tmp_path, listed_text, "listed.py")
     decls = [(d.device.tag, d.pins) for d in ferrule.record(path).pin_decls if d.what != '"1..4"']
@@ -94,7 +94,7 @@ def test_the_parts_that_a_refusal_lists_are_accepted(tmp_path: Path) -> None:
     parts = found[1].split(", ")
     assert parts == PARTS.split(", ")
     keys = ", ".join(f'"{part}"' for part in parts)
-    _, built = build_text(tmp_path, panel(CARD + f'K = RS4N_DE("K").unused({keys})', "pass"))
+    _, built = build_text(tmp_path, panel(CARD + f'K = RS4N_DE("K").spare({keys})', "pass"))
     assert not [f for f in built.findings if f.code.startswith("unknown")]
 
 

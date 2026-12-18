@@ -94,7 +94,7 @@ Names = Literal["outside", "inside", "marking", "cable"]
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
 - "cable": the symbol is the capsule of a cable. It prints the marking of
-  each core, such as its colour, by the core's slash, and "NC" at the end
+  each core, such as its colour, by the core's slash, and "spare" at the end
   of a spare.
 """
 
@@ -1551,7 +1551,7 @@ def _cable(dashed: bool) -> Spread:
     width before the capsule and ends at pin "spare", `spare_tail` past
     its slash or past the widest marking of the spares, whichever is
     further. So the marking over the stub ends before the stub does, and
-    "NC" stands past the end of the stub. The capsule reaches over every
+    "spare" stands past the end of the stub. The capsule reaches over every
     line (decisions #229).
     """
 
@@ -1582,11 +1582,11 @@ def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> 
     On a level path, the tag stands over the capsule and the description
     between the tag and the capsule. The references stand under it. The
     colour of each core, and of each spare, stands over its line, just past
-    its slash. "NC" stands past the end of each spare. On an upright path,
+    its slash. "spare" stands past the end of each spare. On an upright path,
     the tag, the description and the references stand in one stack left of
     the ink, from its top down. The colour stands beside its line, by its
     slash, on the side that `Style.texts.upright_pins` names, and the stack
-    stays clear of it. "NC" stands under the end of each spare.
+    stays clear of it. "spare" stands under the end of each spare.
     """
     k = style.sizes
     pin_size = style.types["pin"].size

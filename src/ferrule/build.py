@@ -38,6 +38,7 @@ from ferrule.built import (
     BuiltLink,
     BuiltLoad,
     BuiltMotor,
+    BuiltNote,
     BuiltPart,
     BuiltPlace,
     BuiltPoint,
@@ -57,11 +58,12 @@ from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
 from ferrule.data import with_tolerances
+from ferrule.findings import Where
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
-from ferrule.parts import Part, lone_returns
+from ferrule.parts import Part, is_contact_set, lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
     Protection,
@@ -74,6 +76,7 @@ from ferrule.protection import (
 from ferrule.quantities import Unusable
 from ferrule.resolve import Model, ModelWire, resolve
 from ferrule.sheets import Drawing, built_cables
+from ferrule.spares import lead_notes
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
@@ -237,6 +240,7 @@ def built_project(model: Model) -> BuiltProject:
                 _shown(rec, part.pin_names, shown),
                 _part_symbol(rec, name, part),
                 part.address,
+                is_contact_set(part),
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
@@ -355,6 +359,7 @@ def built_project(model: Model) -> BuiltProject:
             for m in motors(model)
         ],
         spares=model.spares,
+        notes=_notes(model, landed),
         terminals=terminals,
         chains=[
             BuiltChain(
@@ -553,7 +558,8 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
             continue
         part = owner.parts[key]
         pins = _shown(owner, part.pin_names, rec.tag)
-        out.append(BuiltPart(name, part.role, pins, _part_symbol(rec, name, part), part.address))
+        symbol = _part_symbol(rec, name, part)
+        out.append(BuiltPart(name, part.role, pins, symbol, part.address, is_contact_set(part)))
     return out
 
 
@@ -663,6 +669,43 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
             )
         found[rec.pin_id(name).pin] = BuiltCords(tuple(built), _land(model, *lands))
     return found
+
+
+def _notes(model: Model, landed: set[NodeId]) -> list[BuiltNote]:
+    """Return the notes of the spare conductors, one for each text on each tag (decisions #236).
+
+    *landed* holds every end of a wire of the build. A conductor with a
+    wire has no note here, and `spare-connected` reports it. A lead of a
+    cordset prints by the device whose pins go through the cordset.
+    """
+    project = model.project
+    stated: list[tuple[str, str, str, Where]] = []
+    for cable in project.cables:
+        for key, pin in cable._rec.pins.items():
+            spare = cable._spares.get(key)
+            if spare is None or spare.note is None or _land(model, cable._rec, key) in landed:
+                continue
+            stated.append((cable.tag, spare.note, pin.text, spare.where))
+    by_lead = lead_notes(project)
+    users: dict[int, DeviceRec] = {}
+    for rec in project.devices:
+        for name in () if rec.premade else rec.pins:
+            cords: list[tuple[DeviceRec, str]] = []
+            _chain(rec, name, cords)
+            for cord, _ in cords:
+                users.setdefault(id(cord), rec)
+    for rec in project.devices:
+        tag = users.get(id(rec), rec).tag
+        for name in rec.pins:
+            if (id(rec), name) not in by_lead or _land(model, *_end(rec, name)) in landed:
+                continue
+            text, decl = by_lead[id(rec), name]
+            stated.append((tag, text, _core(model, rec, name), decl.where))
+    found: dict[tuple[str, str], BuiltNote] = {}
+    for tag, text, core, at in stated:
+        note = found.setdefault((tag, text), BuiltNote(tag, text, (), at.file, at.line))
+        found[tag, text] = replace(note, cores=(*note.cores, core))
+    return list(found.values())
 
 
 def _chain(rec: DeviceRec, name: str, cords: list[tuple[DeviceRec, str]]) -> tuple[DeviceRec, str]:

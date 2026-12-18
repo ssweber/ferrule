@@ -31,8 +31,8 @@ with MAIN:
 # screws 6 and 2, and the contact on 14 and 10 (tREL-13).
 SECOND = (
     HEAD
-    + '    K = RS4N_DE("K").unused("coil[1]", "coil[3]", "coil[4]", "ch[1]", "ch[3]", "ch[4]")\n'
-    + '    R1 = ControlRelay("R1").unused("contact")\n'
+    + '    K = RS4N_DE("K").spare("coil[1]", "coil[3]", "coil[4]", "ch[1]", "ch[3]", "ch[4]")\n'
+    + '    R1 = ControlRelay("R1").spare("contact")\n'
     + 'with Sheet("S"):\n'
     + "    with power(P, ret=N): load(K.coil[2])\n"
     + "    with power(P): feed(K.ch[2])\n"
@@ -91,8 +91,8 @@ def test_a_relay_that_the_drawing_mounts_is_ordered(tmp_path: Path) -> None:
     text = (
         HEAD
         + '    K = RelayModule("K").mount(socket2=RB105_DE())'
-        + '.unused("1", "3", "4", "5", "7", "8", "9", "11", "12", "13", "15", "16")\n'
-        + '    K.unused("ch")\n'
+        + '.spare("1", "3", "4", "5", "7", "8", "9", "11", "12", "13", "15", "16")\n'
+        + '    K.spare("ch")\n'
         + 'with Sheet("S"):\n'
         + "    with power(P, ret=N): load(K.coil)\n"
     )
@@ -105,7 +105,7 @@ def test_a_relay_that_the_drawing_mounts_is_ordered(tmp_path: Path) -> None:
 def test_a_relay_with_no_base_keeps_its_own_pins(tmp_path: Path) -> None:
     text = (
         HEAD
-        + '    K1 = RB105_DE("K1").unused("ch")\n'
+        + '    K1 = RB105_DE("K1").spare("ch")\n'
         + 'with Sheet("S"):\n'
         + "    with power(P, ret=N): load(K1)\n"
     )
@@ -119,7 +119,7 @@ def test_a_relay_with_no_base_keeps_its_own_pins(tmp_path: Path) -> None:
 def test_a_return_pinned_on_the_base_reaches_the_coil_of_each_relay(tmp_path: Path) -> None:
     text = (
         HEAD
-        + '    K = RS4N_DE("K").pin(Return, N).unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")\n'
+        + '    K = RS4N_DE("K").pin(Return, N).spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")\n'
         + 'with Sheet("S"):\n'
         + "    with power(P):\n"
         + "".join(f"        load(K.coil[{n}])\n" for n in (1, 2, 3, 4))
@@ -138,7 +138,7 @@ def rs4n_across(rows: str) -> str:
         HEAD.replace(
             "MAIN = ", 'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\nMAIN = '
         )
-        + '    K = RS4N_DE("K").unused("coil[1]", "coil[3]", "coil[4]", "ch[1..4]")\n'
+        + '    K = RS4N_DE("K").spare("coil[1]", "coil[3]", "coil[4]", "ch[1..4]")\n'
         + 'with Sheet("S"):\n'
         + f"    with power({rows}): load(K.coil[2])\n"
     )
@@ -167,7 +167,7 @@ def test_a_coil_of_an_rs4n_de_wired_the_right_way_round_is_not_reported(tmp_path
 
 UNTAGGED = {
     "mounted with no device": (
-        HEAD + "    RB105_DE().unused()\n",
+        HEAD + "    RB105_DE().spare()\n",
         [
             (
                 "RB105_DE",
@@ -177,7 +177,7 @@ UNTAGGED = {
         ],
     ),
     "mounted with a device that has no tag": (
-        HEAD + "    RelayModule().mount(socket1=RB105_DE()).unused()\n",
+        HEAD + "    RelayModule().mount(socket1=RB105_DE()).spare()\n",
         [
             (
                 "RelayModule",
@@ -243,8 +243,8 @@ def test_reversing_every_order_changes_no_screw_that_a_relay_lands_on(tmp_path: 
     # build reads them in the order of their sockets, so each point keeps its name.
     text = (
         HEAD.replace('Rail("N")', 'Rail("N"), Rail("M")').replace("P, N =", "P, N, M =")
-        + '    K = RS4N_DE("K").unused("1", "2", "3", "4", "5", "6", "7", "8", "11", "12")\n'
-        + "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in (1, 2, 3))
+        + '    K = RS4N_DE("K").spare("1", "2", "3", "4", "5", "6", "7", "8", "11", "12")\n'
+        + "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in (1, 2, 3))
         + '    K.pin("13..16", R1["A1"], jumpered=True)\n'
         + '    R1.pin("A1", K["16"])\n'
         + 'with Sheet("S"):\n'

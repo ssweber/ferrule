@@ -824,6 +824,7 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     piece of two lines or more is a span, and a piece of one line is the
     part of that line. A piece of a cable's capsule is a capsule, even on
     one line, and it draws the spare cores on its lines (decisions #229).
+    The first piece prints the notes of the glyph (decisions #236).
     Each piece prints the tag, and the page that holds it prints its
     references. A split returns pieces of *glyph* only. It changes no
     other glyph, no cell and no line.
@@ -856,6 +857,7 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
                         part=glyph.parts[first] if first < cores else None,
                         parts=glyph.parts[first:last] if cable or last - first > 1 else (),
                         spares=glyph.spares[max(first - cores, 0) : max(last - cores, 0)],
+                        notes=glyph.notes if first == 0 else (),
                     )
                 )
             return tuple(pieces)

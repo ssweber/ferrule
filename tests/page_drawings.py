@@ -33,7 +33,7 @@ def panel(one: str, two: str = "") -> str:
     for n in sorted({int(n) for n in re.findall(r"\bLS(\d+)\b", rows)}):
         text += f'    LS{n} = LimitSwitch("LS{n}")\n'
     for n in sorted({int(n) for n in re.findall(r"\bR(\d+)\b", rows)}):
-        spare = "" if f"R{n}.contact" in two else '.unused("contact")'
+        spare = "" if f"R{n}.contact" in two else '.spare("contact")'
         text += f'    R{n} = ControlRelay("R{n}"){spare}\n'
     if "FU1" in rows:
         text += '    FU1 = Fuse("FU1")\n'
@@ -106,9 +106,9 @@ class Card(Device):
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     K1 = Card("K1").pin(("V", "W"), P)
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
 with Sheet("One"):
     with power(P, ret=N1):
         with wire(K1.a): load(R1)
@@ -141,7 +141,7 @@ def card(count: int) -> str:
     text += '    K1 = Card("K1").pin(("V", "W"), P)\n'
     names = [*outs, *more]
     text += "".join(
-        f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in range(1, len(names) + 1)
+        f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in range(1, len(names) + 1)
     )
     rows = [f"        with wire(K1.{name}): load(R{n})\n" for n, name in enumerate(names, 1)]
     text += 'with Sheet("One"):\n    with power(P, ret=N1):\n' + "".join(rows[: count + 1])
@@ -174,7 +174,7 @@ def cables(cables: str, rows: str) -> str:
         + cables
         + f'with PANEL:\n    TB1 = Strip("TB1", [Terminals({count})])\n'
         + "with FIELD:\n"
-        + "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in relays)
+        + "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in relays)
         + 'with Sheet("One"):\n    with power(P, ret=N1):\n'
         + rows
     )
@@ -209,7 +209,7 @@ def tumbler_guards(count: int) -> str:
     )
     declared += "with MAIN:\n" + "".join(
         f'    CR{k} = ControlRelay("CR{k}", "Guard {k} OK")'
-        + ("" if k in (10, 11) else '.unused("contact")')
+        + ("" if k in (10, 11) else '.spare("contact")')
         + "\n"
         for k in tags
     )

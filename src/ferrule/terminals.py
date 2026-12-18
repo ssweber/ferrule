@@ -19,7 +19,7 @@ New picks go left to right, in source order. The lock keeps each pick:
 The build never picks a terminal that an entry names, even when the entry
 matches nothing in the drawing. A finding reports such an entry.
 
-The build never picks a terminal that `.unused()` marks, and a lock entry
+The build never picks a terminal that `.spare()` marks, and a lock entry
 that names one is wrong. Its empty side is for a wire that the drawing
 does not show.
 
@@ -324,7 +324,7 @@ def _banks(
     That wire never moves to another terminal or bank. An old lock entry for
     it fills no terminal.
 
-    *spares* holds the terminals that `.unused()` marks, by their ids.
+    *spares* holds the terminals that `.spare()` marks, by their ids.
     Only the rows that name such a terminal put wires on it.
     """
     col, picks, lock = model.collected, model.picks, model.lock

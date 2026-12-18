@@ -17,7 +17,7 @@ from texts import printed
 import ferrule
 from ferrule.built import BuiltProject
 
-R1 = 'R1 = ControlRelay("R1").pin(Return, N1).unused("contact")'
+R1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")'
 R2 = R1.replace("R1", "R2")
 FU1 = 'FU1 = Fuse("FU1")'
 FU2 = 'FU2 = Fuse("FU2")'
@@ -86,7 +86,7 @@ NC_ONLY = form_c(
     "with power(P):\n    feed(~CR1.contact)\n    load(R1)", "with power(~CR1.contact): load(R2)"
 )
 RET = panel(
-    f'{FU1}\nR1 = ControlRelay("R1").unused("contact")',
+    f'{FU1}\nR1 = ControlRelay("R1").spare("contact")',
     "with power(P): feed(FU1)\nwith power(FU1, ret=N1): load(R1)",
 )
 NAMED = panel(
@@ -186,18 +186,18 @@ NOT_STARTED = {
     "fuse": (
         panel(FU1, "with power(P): feed(FU1)"),
         "No power() starts from FU1.",
-        'start a row from it with power(FU1), or declare FU1.unused("2") if its load side is '
+        'start a row from it with power(FU1), or declare FU1.spare("2") if its load side is '
         "left open",
     ),
     "poles": (
         three_lines(
             panel(
-                'C1 = Contactor("C1").unused("A1", "A2")',
+                'C1 = Contactor("C1").spare("A1", "A2")',
                 "with power(L1, L2, L3): feed(C1.poles)",
             )
         ),
         "No power() starts from C1.poles.",
-        'start a row from it with power(C1.poles), or declare C1.unused("2T1", "4T2", "6T3") if '
+        'start a row from it with power(C1.poles), or declare C1.spare("2T1", "4T2", "6T3") if '
         "its load side is left open",
     ),
     # A header uses the NC side, and nothing starts from the NO side that the feed names.
@@ -207,7 +207,7 @@ NOT_STARTED = {
             "    with wire(~CR1.contact): load(R2)"
         ),
         "No power() starts from CR1.contact.",
-        'start a row from it with power(CR1.contact), or declare CR1.unused("14") if its load '
+        'start a row from it with power(CR1.contact), or declare CR1.spare("14") if its load '
         "side is left open",
     ),
     "other side only": (
@@ -229,12 +229,12 @@ NOT_STARTED = {
 }
 # Nothing starts from the part, and a declaration or a shared side says that this is fine.
 STARTED_OR_OPEN = {
-    "load side unused": panel(
-        FU1.replace('Fuse("FU1")', 'Fuse("FU1").unused("2")'), "with power(P): feed(FU1)"
+    "load side spare": panel(
+        FU1.replace('Fuse("FU1")', 'Fuse("FU1").spare("2")'), "with power(P): feed(FU1)"
     ),
-    # Y1 and Y2 share V1, and Y2's load side is unused.
-    "output unused": panel(
-        f'PLC1 = C0_10DD2E_D("PLC1").unused("Y2")\n{R1}',
+    # Y1 and Y2 share V1, and Y2's load side is spare.
+    "output spare": panel(
+        f'PLC1 = C0_10DD2E_D("PLC1").spare("Y2")\n{R1}',
         "with power(P):\n    feed(PLC1.y[1])\n    feed(PLC1.y[2])\nwith power(PLC1.y[1]): load(R1)",
     ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1),
     "load side pinned": panel(
@@ -399,8 +399,8 @@ MAIN = Location("Main")
 P, N1 = Rail("P"), Rail("N1")
 with MAIN:
     B1 = Both("B1")
-    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
-    R2 = ControlRelay("R2").pin(Return, N1).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")
+    R2 = ControlRelay("R2").pin(Return, N1).spare("contact")
 with Sheet("S"):
     with power(P):
         with wire(B1): load(R1)
@@ -420,7 +420,7 @@ def test_a_source_and_a_through_part_may_both_be_marked(tmp_path: Path) -> None:
 SPARE_K1 = '"1", "2", "3", "4", "5", "6", "7", "8", "10", "14", "11", "15", "12", "16"'
 SYMMETRIC = panel(
     "from ferrule.hardware.automationdirect import RS4N_DE\n"
-    f'K1 = RS4N_DE("K1").unused({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
+    f'K1 = RS4N_DE("K1").spare({SPARE_K1}).pin("{{pin}}", P)\n{R1}',
     "with power(P): feed(K1.ch[1])\nwith power(K1.ch[1]): load(R1)",
 )
 SHARED = form_c(
@@ -458,8 +458,8 @@ def test_a_lock_keeps_the_numbers_of_both_sides(tmp_path: Path) -> None:
 # The feed lands on a contactor that has an overload mounted on it.
 MOUNTED = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-        'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+        'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+        'C1 = Contactor("C1").mount(OL1).spare("A1", "A2")\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
         "with power(L1, L2, L3): feed(C1.poles)\n"
         "with power(C1.poles):\n    with wire(OL1): load(MTR1)",
@@ -544,7 +544,7 @@ def test_feed_belongs_in_a_row(tmp_path: Path, text: str, code: str, line: int) 
 @pytest.mark.parametrize("source", ['PWS1.pos("24vdc")', "PWS1.pos"])
 def test_a_supply_output_feeds_a_part(tmp_path: Path, source: str) -> None:
     text = panel(
-        f'PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "-").pin(Earth, PE)\n{FU1}\n{R1}',
+        f'PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "-").pin(Earth, PE)\n{FU1}\n{R1}',
         f"with power({source}): feed(FU1)\nwith power(FU1): load(R1)",
     )
     _, built = build_text(tmp_path, three_lines(text), "panel.py")
@@ -569,9 +569,9 @@ def codes_of(built: BuiltProject) -> list[str]:
 # The feed brings two lines to a contactor that three poles of an overload are mounted on.
 SINGLE_PHASE = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-        'C1 = Contactor("C1", single_phase=True).mount(OL1).unused("A1", "A2")\n'
-        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")',
+        'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+        'C1 = Contactor("C1", single_phase=True).mount(OL1).spare("A1", "A2")\n'
+        'T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")',
         "with power(L1, L2): feed(C1.poles)\nwith power(C1.poles):\n    with wire(OL1): load(T1)",
     )
 )
@@ -700,22 +700,22 @@ def pair(device: str, first: str, second: str, *rows: str, one: bool = False) ->
     return types(panel(devices, "\n".join([*sheet, *rows])))
 
 
-CR = 'CR1 = FormC("CR1").pin(Return, N1).unused("A1")'
+CR = 'CR1 = FormC("CR1").pin(Return, N1).spare("A1")'
 SH = 'D1 = Shared("D1")'
 TI = 'D1 = Tied("D1")'
 JO = 'D1 = Joined("D1")'
 CH = 'D1 = Chain("D1")'
 K8 = (
-    'K1 = RelayModule("K1").unused("1", "2", "3", "4", "5", "6", "7", "8")'
-    '.unused("10", "14", "11", "15", "12", "16")'
+    'K1 = RelayModule("K1").spare("1", "2", "3", "4", "5", "6", "7", "8")'
+    '.spare("10", "14", "11", "15", "12", "16")'
 )
 SIDES = ("with power(CR1): load(R1)", "with power(~CR1): load(R2)")
 AB = ("with power(D1.a): load(R1)", "with power(D1.b): load(R2)")
 # A row that feeds OL1, which is mounted on C1, when another row passes through C1.
 MOUNT_TWO = three_lines(
     panel(
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-        'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n'
+        'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+        'C1 = Contactor("C1").mount(OL1).spare("A1", "A2")\n'
         'CB1 = Breaker("CB1", poles=3)\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
         "with power(L1, L2, L3):\n"
@@ -782,7 +782,7 @@ JOINED = {
     # No wire reaches pin 2, so the Joins alone would put LS2's circuit on LS1's point.
     "through a part and a Joins": (
         pair(
-            'D1 = OutToIn("D1").unused("2")',
+            'D1 = OutToIn("D1").spare("2")',
             "feed(D1.b)",
             "feed(D1.a)",
             "with power(D1.b):\n    load(R1)\n    load(R2)",
@@ -894,7 +894,7 @@ OTHER_JOINS = {
 # The two poles and the jumper lead from D1:1 back to D1:1. LS1 is the only circuit there.
 RING = types(
     panel(
-        f'D1 = Ring("D1").unused("3")\n{LS1}\n{R1}',
+        f'D1 = Ring("D1").spare("3")\n{LS1}\n{R1}',
         "with power(P):\n    with wire(LS1): feed(D1.c)\nwith power(D1.c): load(R1)",
     )
 )
@@ -1149,20 +1149,20 @@ def starter(sheet: str, option: str = "", lines: str = "L1, L2, L3") -> str:
     """Return a file where a feed lands on C1, which has OL1 mounted on it, and then *sheet*."""
     return three_lines(
         panel(
-            'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-            f'C1 = Contactor("C1"{option}).mount(OL1).unused("A1", "A2")\n{MTR}\n{XFMR}',
+            'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+            f'C1 = Contactor("C1"{option}).mount(OL1).spare("A1", "A2")\n{MTR}\n{XFMR}',
             f"with power({lines}): feed(C1.poles)\n{sheet}",
         )
     )
 
 
 MTR = 'MTR1 = Motor("MTR1").pin(Earth, PE)'
-XFMR = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
+XFMR = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")'
 STRAY = "with power(L1, L2, L3): load(MTR1)"
 STRAY2 = "with power(L1, L2): load(T1)"
 C1_HINT = (
     "start a row from it with power(C1.poles), and pass through OL1.poles in a wire() header, or "
-    "declare OL1.unused({pins}) if its load side is left open"
+    "declare OL1.spare({pins}) if its load side is left open"
 )
 # Each text, the hints of its not-started findings, and the rows that follow the power() hint.
 # Nothing else is wrong in a text.
@@ -1188,7 +1188,7 @@ STARTS = {
     "shared load pin, none started": (
         load_types('D1 = SharedLoad("D1")', "with power(P):"),
         [
-            f'start a row from it with power(D1.{part}), or declare D1.unused("3") if its load '
+            f'start a row from it with power(D1.{part}), or declare D1.spare("3") if its load '
             "side is left open"
             for part in ("a", "b")
         ],
@@ -1207,15 +1207,15 @@ STARTS = {
         "    with power(D1.a): load(R3)\n    with power(D1.b): load(R3)\n",
         R1.replace("R1", "R3"),
     ),
-    "poles partly unused": (
+    "poles partly spare": (
         three_lines(
             panel(
-                'C1 = Contactor("C1").unused("A1", "A2", "2T1")',
+                'C1 = Contactor("C1").spare("A1", "A2", "2T1")',
                 "with power(L1, L2, L3): feed(C1.poles)",
             )
         ),
         [
-            'start a row from it with power(C1.poles), or declare C1.unused("4T2", "6T3") if its '
+            'start a row from it with power(C1.poles), or declare C1.spare("4T2", "6T3") if its '
             "load side is left open"
         ],
         None,
@@ -1450,8 +1450,8 @@ class Fan(Device):
 
 MOTORS = f"{MTR}\n{MTR.replace('MTR1', 'MTR2')}"
 TWO_MOTORS = (
-    'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-    f'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n{MOTORS}'
+    'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+    f'C1 = Contactor("C1").mount(OL1).spare("A1", "A2")\n{MOTORS}'
 )
 
 
@@ -1501,12 +1501,12 @@ def pinned(device: str, pins: tuple[str, ...], more: str = "") -> str:
         for i, x in enumerate(points.values(), start=1)
     ]
     coils = "\n".join(
-        f'T{i} = ControlRelay("T{i}").pin(Return, L1).unused("contact")' for i in (1, 2, 3)
+        f'T{i} = ControlRelay("T{i}").pin(Return, L1).spare("contact")' for i in (1, 2, 3)
     )
     text = three_lines(
         panel(
-            'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-            'C1 = Contactor("C1").mount(OL1).unused("A1", "A2")\n' + f"{switches}\n{coils}",
+            'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+            'C1 = Contactor("C1").mount(OL1).spare("A1", "A2")\n' + f"{switches}\n{coils}",
             "\n".join([*rows, "with power(L1, L2, L3): feed(C1.poles)"]),
         )
     )
@@ -1524,6 +1524,6 @@ def test_pin_on_the_load_side_or_on_the_part_mounted_there(tmp_path: Path, devic
     # A pin past the .pin() on C1 is open by itself, whatever the hint says.
     past = [f.frames[0].label for f in one.findings if f.code == "unconnected-pin"]
     assert past == (["OL1:2T1 is unconnected"] if device == "C1" else [])
-    unused = 'OL1.unused("4T2", "6T3")\n'
+    unused = 'OL1.spare("4T2", "6T3")\n'
     _, opened = build_text(tmp_path, pinned(device, ("2T1",), unused), "open.py")
     assert [f.code for f in opened.findings] == ["unconnected-pin"] * len(past)

@@ -286,7 +286,7 @@ def test_each_connection_of_a_core_is_a_wire(tmp_path: Path, name: str) -> None:
 
 def test_an_input_row_and_a_starter_row(tmp_path: Path) -> None:
     devices = (
-        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         'CB1, M1, OL1 = Breaker("CB1", poles=3), Contactor("M1").mount(OL := Overload("OL1")), OL\n'
         f"{PRS1}.pin(Return, CBL3.BU)\n{MTR1}.pin(Earth, CBL2.GNYE)"
     )
@@ -1100,15 +1100,11 @@ GROUPS = {
 def group_devices(sheet: str) -> str:
     """Return the devices that the group in *sheet* is drawn with. Line 16 holds its first row."""
     relay = (
-        R1
-        if "ret=" in sheet
-        else R1N
-        if "load(R1)" in sheet
-        else "R1 = ControlRelay('R1').unused()"
+        R1 if "ret=" in sheet else R1N if "load(R1)" in sheet else "R1 = ControlRelay('R1').spare()"
     )
-    breakers = "" if "CB1" in sheet else ".unused()"
+    breakers = "" if "CB1" in sheet else ".spare()"
     return (
-        f"{TB}{MOTOR1}\n{relay}\nLS1 = LimitSwitch('LS1').unused()\n"
+        f"{TB}{MOTOR1}\n{relay}\nLS1 = LimitSwitch('LS1').spare()\n"
         f"CB1, CB2 = (Breaker(t, poles=3){breakers} for t in ('CB1', 'CB2'))"
     )
 
@@ -1185,7 +1181,7 @@ def test_a_bare_link_between_ports(
     tmp_path: Path, device: str, row: str, code: str, line: int, hint: str
 ) -> None:
     cables = (
-        "with PANEL: A, B = HMI('A').unused(), HMI('B').unused()\n"
+        "with PANEL: A, B = HMI('A').spare(), HMI('B').spare()\n"
         'E1 = Cable("E1", cores=4, ends=(A.ethernet, B.ethernet))\n'
     )
     path, built = build_any(tmp_path, drawing(device, row, cables))
@@ -1580,7 +1576,7 @@ def test_a_pin_hint_names_a_point_as_the_file_writes_it(
 
 
 def test_a_pin_hint_names_only_points(tmp_path: Path) -> None:
-    devices = f"{TB}LS1 = LimitSwitch('LS1').unused()\n{R1}.pin(Return, (LS1, TB[2], TB[3]))"
+    devices = f"{TB}LS1 = LimitSwitch('LS1').spare()\n{R1}.pin(Return, (LS1, TB[2], TB[3]))"
     sheet = "with power(P): load(R1)\nwith power(N1): feed(TB[2])"
     _, built = build_any(tmp_path, drawing(devices, sheet, CABLES))
     finding = next(f for f in built.findings if f.code == "pin-target")
@@ -1600,7 +1596,20 @@ def test_copying_a_cable_does_not_look_for_a_core(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "marking",
-    ["1A", "_A", "+24V", "for", "None", "tag", "cores", "ends", "shield", "where", "description"],
+    [
+        "1A",
+        "_A",
+        "+24V",
+        "for",
+        "None",
+        "tag",
+        "cores",
+        "ends",
+        "shield",
+        "where",
+        "spare",
+        "description",
+    ],
 )
 def test_a_marking_with_no_dot_name_has_brackets(tmp_path: Path, marking: str) -> None:
     cable = f'C = Cable("C", cores=["{marking}", "BN"], ends=(PANEL, FIELD))\n'
@@ -1612,7 +1621,7 @@ def test_a_marking_with_no_dot_name_has_brackets(tmp_path: Path, marking: str) -
 
 @pytest.mark.parametrize(
     "other",
-    ['CBL1 = LimitSwitch("CBL1").unused()', 'T = Strip("CBL1", [Terminals(2)])'],
+    ['CBL1 = LimitSwitch("CBL1").spare()', 'T = Strip("CBL1", [Terminals(2)])'],
     ids=["device", "strip"],
 )
 def test_a_tag_is_one_thing_when_rows_name_the_cores(tmp_path: Path, other: str) -> None:

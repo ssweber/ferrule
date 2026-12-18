@@ -110,7 +110,7 @@ MAIN, MACH = Location("Main"), Location("Machine")
 P, N = Rail("P"), Rail("N")
 CBL3 = Prox3("CBL3", "Prox", ends=(MAIN, MACH){cores})
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, N).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, N).spare("contact")
 with MACH:
     PRS1 = Sensor("PRS1").pin(Return, CBL3.BU)
 with Sheet("S"):
@@ -177,7 +177,7 @@ class M12Receptacle(Cordset, connector=M12_4):
 MAIN, MACH = Location("Main"), Location("Machine")
 P, N = Rail("P"), Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 {main}
 with MACH:
 {mach}
@@ -209,7 +209,7 @@ def test_a_cordset_on_a_machine_sensor_is_in_the_cable_column(tmp_path: Path) ->
 def test_a_cordset_lead_takes_one_wire_and_the_build_chains_the_next(tmp_path: Path) -> None:
     # A flying lead lands once. The second load's wire leaves the first load instead.
     text = span(
-        'R2 = ControlRelay("R2").unused("contact")',
+        'R2 = ControlRelay("R2").spare("contact")',
         'LS1 = CylSwitch("LS1").mount(M8Cord())',
         "with wire(LS1):\n    load(R1)\n    load(R2)",
     )
@@ -248,8 +248,8 @@ MAIN, MACH = Location("Main"), Location("Machine")
 P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
 SPARE = ("X3", "X4", "C2", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
 with MAIN:
-    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("ETH", "24vdc", "0V", *SPARE)
-    PLC1.unused("Y5", "Y6", "C0")
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare("ETH", "24vdc", "0V", *SPARE)
+    PLC1.spare("Y5", "Y6", "C0")
     ZL1 = {module}.mount([ZL_C0_CBL20(), PLC1])
 with MACH:
     LS1 = LimitSwitch("LS1")
@@ -454,7 +454,7 @@ def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path, marking: str
     # A spare on either side of the cable is one spare. Terminal 14 is marked X3.
     text = zip_text().replace('SPARE = ("X3", ', "SPARE = (")
     mounted = ".mount([ZL_C0_CBL20(), PLC1])"
-    text = text.replace(mounted, f"{mounted}.unused({marking})")
+    text = text.replace(mounted, f"{mounted}.spare({marking})")
     _, built = build_all(tmp_path, text)
     assert built.findings == []
     rows = {r[1]: r for r in io_list(built)}
@@ -471,9 +471,9 @@ from ferrule.hardware.automationdirect import *
 MAIN = Location("Main")
 P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
 with MAIN:
-    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("C1..C2", "X1..X8", "Y1..Y6", "V1", "V2")
-    PLC1.unused("C0", "ETH", "24vdc", "0V")
-    D1 = {card}("D1", cpu=PLC1).unused({spares})
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare("C1..C2", "X1..X8", "Y1..Y6", "V1", "V2")
+    PLC1.spare("C0", "ETH", "24vdc", "0V")
+    D1 = {card}("D1", cpu=PLC1).spare({spares})
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])
     {field}
 with Sheet("S", show=[PLC1]):
@@ -486,7 +486,7 @@ with Sheet("S", show=[PLC1]):
 # row, then the lower row.
 # https://cdn.automationdirect.com/static/manuals/ziplinks/labelsheets/ZL-C0-CBL20.pdf
 # The C0-16TD2's spares name output pins, such as "2", not parts. Each part y[n] includes V1,
-# so `.unused("y[2]")` would mark V1 as a spare too.
+# so `.spare("y[2]")` would mark V1 as a spare too.
 CARDS = {
     "C0_16ND3": (
         "C2 5 6 7 8 C4 13 14 15 16 C1 1 2 3 4 C3 9 10 11 12",
@@ -536,10 +536,10 @@ def test_a_16_point_card_has_its_bom_line_and_the_ziplink_lines(tmp_path: Path, 
 
 
 def nd3_spare(spare: str) -> str:
-    """Return the C0-16ND3 drawing with input 3 left out of the card's spares, and `ZL1.unused(spare)`."""
+    """Return the C0-16ND3 drawing with input 3 left out of the card's spares, and `ZL1.spare(spare)`."""
     text = card_text("C0_16ND3").replace('"x[2..16]"', '"x[2]", "x[4..16]"')
     mounted = ".mount([ZL_C0_CBL20(), D1])\n"
-    return text.replace(mounted, f"{mounted}    ZL1.unused({spare})\n")
+    return text.replace(mounted, f"{mounted}    ZL1.spare({spare})\n")
 
 
 @pytest.mark.parametrize(
@@ -556,12 +556,12 @@ def test_a_spare_hint_on_a_numbered_card_gives_the_place_that_the_label_is_on(
     _, built = build_all(tmp_path, text)
     hints = [f.hint for f in built.findings if f.code == code]
     assert hints == ["write 14"]
-    _, built = build_all(tmp_path, text.replace(f".unused({spare})", ".unused(14)"))
+    _, built = build_all(tmp_path, text.replace(f".spare({spare})", ".spare(14)"))
     assert built.findings == []
 
 
 def test_the_spares_that_a_hint_lists_on_a_numbered_card_are_places(tmp_path: Path) -> None:
-    # Each label of the card, as .unused() reads it: the text for C1 to C4, and the place for
+    # Each label of the card, as .spare() reads it: the text for C1 to C4, and the place for
     # each number. So input 3 is listed as 14.
     _, built = build_all(tmp_path, nd3_spare('"Z9"'))
     hints = [f.hint for f in built.findings if f.code == "unknown-part"]
@@ -584,19 +584,19 @@ class BankPart(Strip):
 MAIN = Location("Main")
 with MAIN:
     TB = {strip}
-    TB.unused({spare})
+    TB.spare({spare})
 """
 BANK_PART = 'BankPart("TB")'
 OWN_LIST = 'ZL_RTB20("TB", [Terminals(range(101, 121))])'
 
 
-def unused_findings(tmp_path: Path, strip: str, spare: str) -> list[tuple[str, str, str]]:
-    """Return the code, message and hint of each finding on the line of `TB.unused(spare)`."""
+def spare_findings(tmp_path: Path, strip: str, spare: str) -> list[tuple[str, str, str]]:
+    """Return the code, message and hint of each finding on the line of `TB.spare(spare)`."""
     _, built = build_all(tmp_path, PLACES.format(strip=strip, spare=spare))
     return [(f.code, f.message, f.hint) for f in built.findings if f.where.line == 12]
 
 
-def test_a_number_in_unused_names_the_place_of_a_bank_terminal_on_a_strip_part(
+def test_a_number_in_spare_names_the_place_of_a_bank_terminal_on_a_strip_part(
     tmp_path: Path,
 ) -> None:
     # Place 4 is the bank terminal marked 10, the terminal that TB[4] names. A wire through
@@ -608,7 +608,7 @@ def test_a_number_in_unused_names_the_place_of_a_bank_terminal_on_a_strip_part(
     )
     _, built = build_all(tmp_path, text)
     assert [(f.code, f.problem) for f in built.findings if f.where.line == 12] == [
-        ("unused-connected", "The rows wire TB[4] on both sides, so its .unused() mark is wrong.")
+        ("spare-connected", "The rows wire TB[4] on both sides, so its .spare() mark is wrong.")
     ]
 
 
@@ -629,12 +629,12 @@ def test_a_number_in_unused_names_the_place_of_a_bank_terminal_on_a_strip_part(
 def test_every_spare_hint_on_a_strip_part_builds_clean_when_followed(
     tmp_path: Path, strip: str, spare: str, code: str, hint: str, follow: str
 ) -> None:
-    # A number names a place on a strip part, in brackets and in .unused() alike. So each hint
+    # A number names a place on a strip part, in brackets and in .spare() alike. So each hint
     # writes the place. Following each hint in turn, from *follow*, ends in a clean build.
-    found = unused_findings(tmp_path, strip, spare)
+    found = spare_findings(tmp_path, strip, spare)
     assert (found[0][0], found[0][2]) == (code, hint)
     for _ in range(2):
-        found = unused_findings(tmp_path, strip, follow)
+        found = spare_findings(tmp_path, strip, follow)
         if found:
             follow = found[0][2].removeprefix("write ")
     assert found == []
@@ -642,7 +642,7 @@ def test_every_spare_hint_on_a_strip_part_builds_clean_when_followed(
 
 def test_a_missing_place_on_a_strip_part_is_named_as_a_place(tmp_path: Path) -> None:
     # Place 5 is marked 105, so "no terminal marked 105" would be false.
-    assert unused_findings(tmp_path, OWN_LIST, "105") == [
+    assert spare_findings(tmp_path, OWN_LIST, "105") == [
         ("unknown-part", "TB has no place 105", "write 5")
     ]
 
@@ -841,7 +841,7 @@ P, N = Rail("P"), Rail("N")
 class M12Ext(Extension, connector=M12_4): pass
 with MAIN:
     PX1 = Sensor("PX1", connector=M12_4).mount(M12Ext())
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N):
         with wire(PX1): load(R1)

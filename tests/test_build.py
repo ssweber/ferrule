@@ -194,7 +194,7 @@ CHECKS = [
         ],
         "connect PLC1:C0 to the other side of PWS1, the supply that PLC1:V1 and PLC1:V2 are on",
     ),
-    ("unused-connected", 65, [(65, '.unused("X7",', '.unused("X1", "X7",')], "remove X1"),
+    ("spare-connected", 65, [(65, '.spare("X7",', '.spare("X1", "X7",')], "remove X1"),
     # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
     ("unconnected-pin", 89, [(89, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
     # README: PLC1's GRD is unconnected on the PDF.
@@ -218,7 +218,7 @@ CHECKS = [
         "contacts-unused",
         70,
         [(131, 'with wire(R4.contact("3")):', "if False:")],
-        'R4.unused("contact")',
+        'R4.spare("contact")',
     ),
 ]
 
@@ -244,9 +244,9 @@ P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -275,8 +275,8 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
     MTR1 = Motor("MTR1").pin(Earth, PE)
     TB = Strip("TB", [Terminals(12, wires=4)])
 with Sheet("S"):
@@ -329,7 +329,7 @@ DC_24V = Rail("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
-    R1 = ControlRelay("R1").pin(Return, DC_24V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_24V).spare("13", "14")
 with Sheet("S"):
     with power(DC_24V):
         with wire(LS1("1")): load(R1)
@@ -350,7 +350,7 @@ def test_device_unused(tmp_path: Path) -> None:
     finding = found(built.findings, "device-unused", path, 70)
     assert finding.message == "no row, .pin() or cable uses it"
     assert caret_text(finding) == "ControlRelay('R9')"
-    assert "R9.unused()" in finding.hint
+    assert "R9.spare()" in finding.hint
     # The per-pin findings give way to the one for the device.
     assert not [f for f in built.findings if f.message.startswith("R9:")]
 
@@ -363,10 +363,10 @@ from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with FIELD:
-    OL1 = Overload("OL1").unused("95", "96", "97", "98")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with MAIN:
-    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1, OL1): load(MTR1)
@@ -388,9 +388,9 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1").unused("95", "96", "97", "98")
-    C1 = Contactor("C1"{option}).mount(OL1).pin(Return, N).unused("A1")
-    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    C1 = Contactor("C1"{option}).mount(OL1).pin(Return, N).spare("A1")
+    T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)
@@ -454,7 +454,7 @@ def test_parallel_contacts_share_one_number(tmp_path: Path) -> None:
     text = rows(1, 2, 3).replace("wire(LS1): load(R1)", 'wire(Or(LS1, LS2("7"))): load(R1)')
     text = text.replace("wire(LS2): load(R2)", "wire(R1.contact): load(R2)")
     text = text.replace(
-        'R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")',
+        'R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")',
         'R1 = ControlRelay("R1").pin(Return, DC_0V)',
     )
     _, built = build_text(tmp_path, text, "panel.py")
@@ -477,9 +477,9 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
-    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("13", "14")
-    R3 = ControlRelay("R3").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
+    R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14")
+    R3 = ControlRelay("R3").pin(Return, DC_0V).spare("13", "14")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
@@ -586,7 +586,7 @@ def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     text = rows(1, 2, 3).replace(".pin(Return, DC_0V)", "", 1)
     text = text.replace(
         "    LS3 =",
-        '    R4 = ControlRelay("R4").unused("13", "14")\n    LS4 = LimitSwitch("LS4")\n    LS3 =',
+        '    R4 = ControlRelay("R4").spare("13", "14")\n    LS4 = LimitSwitch("LS4")\n    LS3 =',
     )
     text += "        with wire(LS4): load(R4)\n"
     path.write_text(text, encoding="utf-8")
@@ -666,7 +666,7 @@ def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
         'MAIN = Location("Main")\n'
         'DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")\n'
         "with MAIN:\n"
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")\n',
         encoding="utf-8",
     )
     path = tmp_path / "panel.py"
@@ -727,14 +727,12 @@ def test_check_reports_a_name_that_the_recorder_cant_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(
-        rows(1, 2, 3).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8"
-    )
+    path.write_text(rows(1, 2, 3).replace('.spare("13", "14")', '.spare("9")', 1), encoding="utf-8")
     styled(tmp_path)
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"
-    assert out[1].endswith(":6:55")
+    assert out[1].endswith(":6:54")
     assert "9" in out[4]
     assert out[-1] == "1 error, 0 warnings."
     assert main(["check", "--json", str(path)]) == 1
@@ -1019,8 +1017,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
-    OL1 = Overload("OL1").unused("95", "96", "97", "98")
-    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3):
@@ -1063,7 +1061,7 @@ MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
-    C1 = Contactor("C1").mount(LS1).pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1").mount(LS1).pin(Return, DC_0V).spare("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
 with Sheet("S"):
     with power(DC_24V):
         with wire(LS1): load(C1)
@@ -1122,7 +1120,7 @@ def test_attachment_points_with_different_pin_counts(tmp_path: Path) -> None:
     text = TYPES + (
         "with MAIN:\n"
         '    OL1 = TwoPole("OL1")\n'
-        '    C1 = Contactor("C1").mount(OL1).unused("A1", "A2", "2T1", "4T2", "6T3")\n'
+        '    C1 = Contactor("C1").mount(OL1).spare("A1", "A2", "2T1", "4T2", "6T3")\n'
         '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
         'with Sheet("S"):\n'
         "    with power(L1, L2, L3):\n"
@@ -1226,7 +1224,7 @@ class DCContactor(Device):
 L1, L2, L3, N = Rail("L1"), Rail("L2"), Rail("L3"), Rail("N")
 PE = Rail("PE", earth=True)
 with Location("Main"):
-    OL1 = Overload("OL1").unused("97", "98")
+    OL1 = Overload("OL1").spare("97", "98")
     C1 = DCContactor("C1").mount(OL1).pin(Return, N)
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
@@ -1250,8 +1248,8 @@ AUX = (
     + """\
 with MAIN:
     AUX1 = AuxBlock("AUX1")
-    C1 = AuxHost("C1").mount(AUX1).unused("A1", "A2", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    C1 = AuxHost("C1").mount(AUX1).spare("A1", "A2", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
 with Sheet("S"):
     with power(DC_24V):
         with wire(AUX1.contact): load(R1)
@@ -1274,7 +1272,7 @@ SERIES = (
     + """\
 with MAIN:
     CB1 = SeriesBreaker("CB1")
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
 with Sheet("S"):
     with power({lines}):
         with wire(CB1): load(R1)
@@ -1322,13 +1320,13 @@ MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
     CB1 = {device}
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
 with Sheet("S"):
     with power(DC_24V):
         with wire(CB1) as OUT: ...
     with power(OUT): load(R1)
 """
-INPUT_LINKED = LINKED.format(device='InputLinked("CB1").unused("4")')
+INPUT_LINKED = LINKED.format(device='InputLinked("CB1").spare("4")')
 PARALLEL = LINKED.format(device='Parallel("CB1")')
 
 
@@ -1362,7 +1360,7 @@ MAIN = Location("Main")
 P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
 with MAIN:
     TS1 = TempSwitch("TS1")
-    R1 = ControlRelay("R1").pin(Return, P).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, P).spare("contact")
     K = {device}
 with Sheet("S"):
     with power(P): load(K)
@@ -1372,7 +1370,7 @@ with Sheet("S"):
 {after}"""
 
 
-def jumpered_return(after: str, device: str = 'Jmp("K").unused("4")', through: str = "") -> str:
+def jumpered_return(after: str, device: str = 'Jmp("K").spare("4")', through: str = "") -> str:
     return JUMPERED_RETURN.format(device=device, through=through, after=after)
 
 
@@ -1458,7 +1456,7 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
     path, built = build_text(
         tmp_path,
         tumbler(
-            (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
+            (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").spare("95", "96")'),
             (146, ', ~OL1.trip("17")', ""),
         ),
     )
@@ -1485,8 +1483,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1").unused("97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1").mount(OL1).unused("1L1", "3L2", "5L3"){ret}
+    OL1 = Overload("OL1").spare("97", "98", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1").mount(OL1).spare("1L1", "3L2", "5L3"){ret}
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 """
@@ -1572,7 +1570,7 @@ DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     CR3 = FormC("CR3").pin(Return, DC_0V){decl}
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
     with power(DC_24V):
@@ -1606,9 +1604,9 @@ READ = {
         'with Sheet("T"):\n    with power(DC_24V):\n        with wire(LS2, CR3.contact): load(R1)\n',
     ),
     ".pin()": ('.pin("11", DC_24V)', R1_ROW),
-    ".unused() on the part": ('.unused("contact")', R1_ROW),
-    ".unused() on one pin": ('.unused("12")', R1_ROW),
-    ".unused() on the device": (".unused()", R1_ROW),
+    ".spare() on the part": ('.spare("contact")', R1_ROW),
+    ".spare() on one pin": ('.spare("12")', R1_ROW),
+    ".spare() on the device": (".spare()", R1_ROW),
 }
 
 
@@ -1619,10 +1617,10 @@ def test_a_coil_whose_contacts_are_never_used(tmp_path: Path) -> None:
     assert finding.message == "CR3.coil is in a row, and CR3.contact is in none"
     assert caret_text(finding) == 'FormC("CR3")'
     assert finding.hint == (
-        'use CR3.contact in a row, or declare CR3.unused("contact") if it stays unwired'
+        'use CR3.contact in a row, or declare CR3.spare("contact") if it stays unwired'
     )
-    # Each pin of the contact is still an error of its own.
-    assert codes(built) == [("contacts-unused", CR3_LINE)] + [("unconnected-pin", CR3_LINE)] * 3
+    # The pins of the contact have no finding of their own (decisions #236).
+    assert codes(built) == [("contacts-unused", CR3_LINE)]
 
 
 def test_a_device_with_several_parts_never_used_gets_one_warning(tmp_path: Path) -> None:
@@ -1632,12 +1630,12 @@ def test_a_device_with_several_parts_never_used_gets_one_warning(tmp_path: Path)
     assert finding.message == "M1.coil is in a row, and M1.poles and M1.aux are in none"
     assert caret_text(finding) == 'Contactor("M1", aux="NO")'
     assert finding.hint == (
-        'use one of them in a row, or declare M1.unused("poles", "aux") if they stay unwired'
+        'use one of them in a row, or declare M1.spare("poles", "aux") if they stay unwired'
     )
 
 
 @pytest.mark.parametrize(("decl", "rows"), list(READ.values()), ids=list(READ))
-def test_a_contact_used_or_declared_unused_gets_no_warning(
+def test_a_contact_used_or_marked_spare_gets_no_warning(
     tmp_path: Path, decl: str, rows: str
 ) -> None:
     _, built = build_text(tmp_path, UNREAD.format(decl=decl, rows=rows), "panel.py")
@@ -1668,13 +1666,13 @@ def test_a_device_whose_coil_is_in_no_row_is_not_reported(tmp_path: Path) -> Non
     assert "contacts-unused" not in [f.code for f in built.findings]
 
 
-AI2 = '.unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
+AI2 = '.spare("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
 
 
-@pytest.mark.parametrize("unused", ['"Common-2", ', ""], ids=["unused", "not unused"])
-def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, unused: str) -> None:
-    # A joined pin with no wire is a spare. Naming it in .unused() is allowed and not required.
-    new = f'.pin("Common-1", DC_0V).unused({unused}"tc[2]", "tc[3]", "tc[4]")'
+@pytest.mark.parametrize("spare", ['"Common-2", ', ""], ids=["spare", "not marked"])
+def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, spare: str) -> None:
+    # A joined pin with no wire is a spare. Naming it in .spare() is allowed and not required.
+    new = f'.pin("Common-1", DC_0V).spare({spare}"tc[2]", "tc[3]", "tc[4]")'
     _, built = build_text(tmp_path, tumbler((66, AI2, new)))
     assert [f.code for f in built.errors] == []
     pins = printed(built.point("0vdc").pins)
@@ -1687,10 +1685,10 @@ def test_joined_pins_share_the_point_of_the_one_that_is_wired(tmp_path: Path, un
     assert "AI2:Common-1" not in printed(built.spares)
 
 
-def test_a_wire_on_an_unused_joined_pin_is_reported(tmp_path: Path) -> None:
-    new = '.pin(("Common-1", "Common-2"), DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")'
+def test_a_wire_on_a_spare_joined_pin_is_reported(tmp_path: Path) -> None:
+    new = '.pin(("Common-1", "Common-2"), DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")'
     path, built = build_text(tmp_path, tumbler((66, AI2, new)))
-    finding = found(built.findings, "unused-connected", path, 66)
+    finding = found(built.findings, "spare-connected", path, 66)
     assert finding.message == "AI2:Common-2 is connected"
 
 
@@ -1706,7 +1704,7 @@ from ferrule.parts import Joins, Load, Pin
 class Block(Device):
     bridged: bool = False
     coil = Load("A1", Return("A2"), default=True)
-    spare = Pin("B2")
+    extra = Pin("B2")
 
     def define(self):
         parts = super().define()
@@ -1762,7 +1760,7 @@ def test_joined_cable_ports_are_on_no_point(tmp_path: Path) -> None:
 
 
 def test_joined_pins_on_two_points(tmp_path: Path) -> None:
-    new = '.pin("Common-1", DC_0V).pin("Common-3", DC_24V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")'
+    new = '.pin("Common-1", DC_0V).pin("Common-3", DC_24V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")'
     path, built = build_text(tmp_path, tumbler((66, AI2, new)))
     assert [f.code for f in built.errors] == ["linked-apart"]
     finding = found(built.findings, "linked-apart", path, 66)
@@ -1821,7 +1819,7 @@ with MAIN:
     DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")
     PWS2 = PowerSupply("PWS2", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE).pin("-", DC_0V)
     DC_24B = PWS2.pos("24vdc-B")
-    R1, R2 = (ControlRelay(tag).unused("contact") for tag in ("R1", "R2"))
+    R1, R2 = (ControlRelay(tag).spare("contact") for tag in ("R1", "R2"))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1): load(PWS1)
@@ -1888,7 +1886,7 @@ L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
     PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).pin("-", PE)
     DC_24V, DC_0V = PWS1.pos("DC_24V"), PWS1.neg("DC_0V")
-    HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).unused("ETH")
+    HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: PE}).spare("ETH")
 with Sheet("S"):
     with power(L1, L2, L3): load(PWS1)
     with power(DC_24V): load(HMI1)
@@ -1920,7 +1918,7 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
 def test_a_supply_output_whose_only_connection_is_a_bond_is_connected(tmp_path: Path) -> None:
     # Without HMI1 and the supply names, PWS1:- reaches nothing but the bond to PE.
     text = "\n".join(BOND.splitlines()[:6] + BOND.splitlines()[8:10]) + "\n"
-    _, built = build_text(tmp_path, text.replace('.pin("-", PE)', '.pin("-", PE).unused("+")'))
+    _, built = build_text(tmp_path, text.replace('.pin("-", PE)', '.pin("-", PE).spare("+")'))
     assert [(f.code, f.level) for f in built.findings] == [("earth-bond", "info")]
 
 
@@ -1928,7 +1926,7 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
     # Only a source's own pin is bonded to earth. R1:A1 is a coil pin, so this is a short.
     text = BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     text += "    with power(PE): load(R1)\n    with power(DC_0V): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
@@ -1961,8 +1959,8 @@ def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Pa
 def test_a_label_that_takes_a_functions_only_pin_connects_it_to_neither(tmp_path: Path) -> None:
     # HMI1's only earth pin is FG. The two .pin()s disagree, so neither stands.
     text = BOND.replace(
-        '.pin({Return: DC_0V, Earth: PE}).unused("ETH")',
-        '.pin({Return: DC_0V, Earth: PE}) \\\n        .pin("FG", DC_0V).unused("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}).spare("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}) \\\n        .pin("FG", DC_0V).spare("ETH")',
     )
     path, built = build_text(tmp_path, text, "panel.py")
     messages = sorted(
@@ -2003,9 +2001,9 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V, PE = Rail("DC_24V"), Rail("DC_0V"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
-    HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: DC_0V}).unused("ETH")
+    PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
+    HMI1 = HMI("HMI1").pin({Return: DC_0V, Earth: DC_0V}).spare("ETH")
 with Sheet("S", show=[PWS1]):
     with power(DC_24V): load(R1)
     with power(DC_24V): load(HMI1)
@@ -2036,7 +2034,7 @@ def test_an_earth_pin_on_a_0v_rail_is_an_error(tmp_path: Path, text: str) -> Non
 def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     text = BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     text += "    with power(PE): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
@@ -2124,24 +2122,20 @@ def test_two_bonds_to_earth_keep_every_name_apart(tmp_path: Path) -> None:
 # ── a token written twice on one line (review 1, blocking 1) ────────────
 
 
-def test_unused_connected_points_at_the_unused_copy(tmp_path: Path) -> None:
-    line = '    R1 = ControlRelay("R1").pin("13", DC_24V).pin(Return, DC_0V).unused("13", "14")'
-    text = rows(2).replace(
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line
-    )
+def test_spare_connected_points_at_the_spare_copy(tmp_path: Path) -> None:
+    line = '    R1 = ControlRelay("R1").pin("13", DC_24V).pin(Return, DC_0V).spare("13", "14")'
+    text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")', line)
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "unused-connected", path, 6)
-    assert finding.where.col == line.index('.unused("13"') + len(".unused(") + 1
+    finding = found(built.findings, "spare-connected", path, 6)
+    assert finding.where.col == line.index('.spare("13"') + len(".spare(") + 1
     assert caret_text(finding) == '"13"'
 
 
-def test_unused_connected_by_a_function_points_at_its_key(tmp_path: Path) -> None:
-    line = '    R1 = ControlRelay("R1").pin("A2", DC_0V).unused("13", "14", Return)'
-    text = rows(2).replace(
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")', line
-    )
+def test_spare_connected_by_a_function_points_at_its_key(tmp_path: Path) -> None:
+    line = '    R1 = ControlRelay("R1").pin("A2", DC_0V).spare("13", "14", Return)'
+    text = rows(2).replace('    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")', line)
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "unused-connected", path, 6)
+    finding = found(built.findings, "spare-connected", path, 6)
     assert caret_text(finding) == "Return"
     assert finding.where.col == line.index("Return") + 1
 
@@ -2156,8 +2150,8 @@ def test_a_rail_in_a_header_points_at_the_header_copy(tmp_path: Path) -> None:
 
 
 def test_two_tags_on_one_line_keep_two_carets(tmp_path: Path) -> None:
-    old = '    R3 = ControlRelay("R3").pin(Return, DC_0V).unused("13", "14")'
-    line = '    R3 = ControlRelay("R3").unused("13", "14", "A1", "A2"); R4 = ControlRelay("R3")'
+    old = '    R3 = ControlRelay("R3").pin(Return, DC_0V).spare("13", "14")'
+    line = '    R3 = ControlRelay("R3").spare("13", "14", "A1", "A2"); R4 = ControlRelay("R3")'
     path = tmp_path / "panel.py"
     project = ferrule.record(path, source=rows(1).replace(old, line))
     finding = found(project.findings, "duplicate-tag", path, 8)
@@ -2169,7 +2163,7 @@ def test_two_tags_on_one_line_keep_two_carets(tmp_path: Path) -> None:
 
 
 def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path) -> None:
-    old = '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")'
+    old = '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")'
     line = (
         '    R1 = ControlRelay("R1").pin(Return, DC_0V, jumpered=True)'
         '.pin(("13", "14"), DC_0V, jumpered=True)'
@@ -2199,7 +2193,7 @@ def test_a_call_that_runs_onto_the_next_line_ends_before_its_comment() -> None:
 
 def test_check_prints_a_line_whose_characters_the_pipe_can_not_encode(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    text = rows(1).replace('.unused("13", "14")', '.unused("9")  # 10 Ω coil → PLC', 1)
+    text = rows(1).replace('.spare("13", "14")', '.spare("9")  # 10 Ω coil → PLC', 1)
     path.write_text(text, encoding="utf-8")
     env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
     run = subprocess.run(
@@ -2216,8 +2210,8 @@ def test_check_prints_a_line_whose_characters_the_pipe_can_not_encode(tmp_path: 
 def test_two_pins_on_one_line_without_columns_keep_both_points(tmp_path: Path) -> None:
     # Without columns, the two .pin()s on line 8 share one place, file:8.
     text = BOND.replace(
-        '.pin({Return: DC_0V, Earth: PE}).unused("ETH")',
-        '.pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).unused("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}).spare("ETH")',
+        '.pin({Return: DC_0V, Earth: PE}).pin("FG", DC_0V).spare("ETH")',
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")

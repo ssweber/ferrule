@@ -20,7 +20,7 @@ from ferrule.built import BuiltProject
 LS2 = LS1.replace("LS1", "LS2")
 FU1 = 'FU1 = Fuse("FU1")'
 FU2 = FU1.replace("FU1", "FU2")
-R1N = R1.replace(".unused", ".pin(Return, N1).unused")
+R1N = R1.replace(".spare", ".pin(Return, N1).spare")
 R2N = R1N.replace("R1", "R2")
 TB = 'TB = Strip("TB", [Terminals(4)])'
 BANKS = 'TB = Strip("TB", [Bank("P", 6), Bank("N", 4), Terminals(3)])'
@@ -42,7 +42,7 @@ def wires(built: BuiltProject) -> set[tuple[str, str, str | None]]:
 # The wires on a bank have the name of the supply output that feeds it.
 SUPPLY = panel(
     f'T1 = Transformer("T1", primary="480vac", secondary="115vac")\n{BANKS}\n{LS1}\n{LS2}\n'
-    f"{R1.replace('.unused', '.pin(Return, TB.N).unused')}\n{R2}\nHOT = TB.P",
+    f"{R1.replace('.spare', '.pin(Return, TB.N).spare')}\n{R2}\nHOT = TB.P",
     "with power(P, N1): load(T1)\n"
     'with power(T1.x1("hot")): feed(HOT)\n'
     'with power(T1.x2("neutral")): feed(TB.N)\n'
@@ -88,7 +88,7 @@ OR_POINTS = panel(
 # A row goes through TB[1] and LS1 to an Or, and then to M1's coil. The branches use a start
 # switch and M1's own contact, which are wired through terminals.
 START = LS1.replace("LS1", "START")
-M1 = R1.replace("R1", "M1").replace('.unused("contact")', ".pin(Return, N1)")
+M1 = R1.replace("R1", "M1").replace('.spare("contact")', ".pin(Return, N1)")
 LS3 = LS1.replace("LS1", "LS3")
 
 
@@ -605,7 +605,7 @@ MISTAKES = {
         "feed(TB[3])",
     ),
     "bank not fed": (
-        f"{BANKS}\n{R1.replace('.unused', '.pin(Return, TB.N).unused')}",
+        f"{BANKS}\n{R1.replace('.spare', '.pin(Return, TB.N).spare')}",
         "with power(P): load(R1)",
         "not-fed",
         7,

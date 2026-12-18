@@ -27,8 +27,8 @@ with MAIN:
     TB = Strip("TB", [Terminals(4, wires=4)])
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
-    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
-    R2 = ControlRelay("R2").pin(Return, N1).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")
+    R2 = ControlRelay("R2").pin(Return, N1).spare("contact")
 with Sheet("S"):
     with power(P):
         with wire(LS1, TB[1], TB[2]) as X:
@@ -43,7 +43,7 @@ with Sheet("S"):
 TWO_BRANCHES_FROM_A_ROW_WITH_TERMINALS = BRANCH_FROM_A_ROW_WITH_TERMINALS.replace(
     '    LS2 = LimitSwitch("LS2")\n',
     '    LS2 = LimitSwitch("LS2")\n    LS3 = LimitSwitch("LS3")\n'
-    '    R3 = ControlRelay("R3").pin(Return, N1).unused("contact")\n',
+    '    R3 = ControlRelay("R3").pin(Return, N1).spare("contact")\n',
 ) + ("    with power(P):\n        with wire(Or(X, LS3)):\n            load(R3)\n")
 
 # A clean drawing of the review: R1 returns to a plain terminal, and R2 returns to R1. The name
@@ -54,8 +54,8 @@ from ferrule.hardware.generic import *
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     TB = Strip("TB", [Terminals(4, wires=4)])
-    R1 = ControlRelay("R1").pin(Return, TB[2]).unused("contact")
-    R2 = ControlRelay("R2").pin(Return, R1["A2"]).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, TB[2]).spare("contact")
+    R2 = ControlRelay("R2").pin(Return, R1["A2"]).spare("contact")
 with Sheet("S"):
     with power(N1): feed(TB[2])
     with power(P):
@@ -73,7 +73,7 @@ SOURCES["return on a terminal"] = RETURN_ON_A_TERMINAL
 
 # Drawings where a line starts or ends at one screw of several on a point (decisions #179), and
 # the text that each must print. A strip or a cable always gives its screw in a rail's name.
-_RELAY = 'R{n} = ControlRelay("R{n}").unused("contact")'
+_RELAY = 'R{n} = ControlRelay("R{n}").spare("contact")'
 _R1, _R2 = _RELAY.format(n=1), _RELAY.format(n=2)
 _BANK = 'TB = Strip("TB", [Bank("P", 3), Bank("N", 8)])'
 _SWITCHES = 'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")'
@@ -86,7 +86,7 @@ _SUPPLY = (
     '    jn = Joins("-", "-2")\n'
     'PS1 = Supply("PS1")'
 )
-_TO_R1 = _R2.replace(".unused", '.pin(Return, R1["A2"]).unused')
+_TO_R1 = _R2.replace(".spare", '.pin(Return, R1["A2"]).spare')
 _BANK_RET = "with power(N1): feed(TB.N)\nwith power(P, ret=TB.N):\n    load(R1)\n    load(R2)"
 _ODD = (
     "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
@@ -189,7 +189,7 @@ SHOWN[EVERY_KIND] = (
     + panel(
         'TB = Strip("TB", [Bank("P", 10), Bank("N", 4)])\n'
         'TB2 = Strip("TB2", [Terminals(2)])\n'
-        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, 6))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, 4)),
         "with power(P): feed(TB.P)\n"
@@ -302,7 +302,7 @@ def bank(children: str) -> str:
     devices = (
         'TB = Strip("TB", [Bank("P", 80), Bank("N", 4)])\n'
         'TB2 = Strip("TB2", [Terminals(8)])\n'
-        'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
+        'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )
@@ -440,7 +440,7 @@ def bank_sheet(blocks: str, fed: bool = True, size: int = 80, later: str = "") -
     devices = (
         f'TB = Strip("TB", [Bank("P", {size}), Bank("N", {size})])\n'
         + (f'TC = Strip("TC", [Bank("P", {size})])\n' if "TC.P" in both else "")
-        + 'PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()\n'
+        + 'PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n'
         + "".join(f"{_RELAY.format(n=n)}\n" for n in range(1, relays + 1))
         + "".join(f'LS{n} = LimitSwitch("LS{n}")\n' for n in range(1, switches + 1))
     )

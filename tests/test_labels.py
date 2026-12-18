@@ -127,7 +127,7 @@ def stopped(tmp_path: Path, devices: str, sheet: str = "") -> Finding:
 
 
 def test_a_stand_in_renames_the_pins_that_it_lists(tmp_path: Path) -> None:
-    project = record(tmp_path, 'CB1 = PrintedBreaker("CB1", poles=2).unused("L1", "T1", "T2")')
+    project = record(tmp_path, 'CB1 = PrintedBreaker("CB1", poles=2).spare("L1", "T1", "T2")')
     cb1 = project.device("CB1")
     assert list(cb1.pins) == ["L1", "T1", "L2", "T2"]
     poles = cb1.parts["poles"]
@@ -140,7 +140,7 @@ def test_a_stand_in_renames_the_pins_that_it_lists(tmp_path: Path) -> None:
 
 
 def test_a_row_names_a_screw_by_its_new_label(tmp_path: Path) -> None:
-    devices = 'FU1 = PrintedFuse("FU1")\nR1 = ControlRelay("R1").unused("13", "14")'
+    devices = 'FU1 = PrintedFuse("FU1")\nR1 = ControlRelay("R1").spare("13", "14")'
     sheet = 'with power(P): feed(FU1)\nwith power(FU1["LOAD"], ret=N): load(R1)'
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices, sheet), encoding="utf-8")
@@ -152,7 +152,7 @@ def test_a_row_names_a_screw_by_its_new_label(tmp_path: Path) -> None:
 def test_a_pin_that_keeps_its_name_keeps_its_flag(tmp_path: Path) -> None:
     devices = (
         'class Printed(HMI):\n    labels = {"+": "1", "-": "2", "FG": "3"}\n'
-        'HMI1 = Printed("HMI1").unused()'
+        'HMI1 = Printed("HMI1").spare()'
     )
     pins = record(tmp_path, devices).device("HMI1").pins
     assert {name: pin.confirmed for name, pin in pins.items()} == {
@@ -164,13 +164,13 @@ def test_a_pin_that_keeps_its_name_keeps_its_flag(tmp_path: Path) -> None:
 
 
 def test_two_keys_may_swap_two_labels(tmp_path: Path) -> None:
-    project = record(tmp_path, 'LS1 = SwapSwitch("LS1").unused()')
+    project = record(tmp_path, 'LS1 = SwapSwitch("LS1").spare()')
     assert list(project.device("LS1").pins) == ["14", "13"]
     assert project.findings == []
 
 
 def test_the_labels_rename_the_attachments_and_the_jumpers(tmp_path: Path) -> None:
-    ol1 = record(tmp_path, 'OL1 = PrintedOverload("OL1").unused()').device("OL1")
+    ol1 = record(tmp_path, 'OL1 = PrintedOverload("OL1").spare()').device("OL1")
     assert list(ol1.pins) == ["L1", "T1", "L2", "T2", "L3", "T3", "95", "96", "97", "98"]
     assert ol1.attach["top"].pins == ("L1", "L2", "L3")
     # The end on the host names a pin of the host's type, so the overload's labels leave it.
@@ -179,13 +179,13 @@ def test_the_labels_rename_the_attachments_and_the_jumpers(tmp_path: Path) -> No
 
 
 def test_a_jumper_end_written_as_a_printed_label_names_the_new_label(tmp_path: Path) -> None:
-    jb1 = record(tmp_path, 'JB1 = PrintedBridge("JB1").unused()').device("JB1")
+    jb1 = record(tmp_path, 'JB1 = PrintedBridge("JB1").spare()').device("JB1")
     assert list(jb1.pins) == ["1", "2"]
     assert jb1.jumpers["link"].ends == ("1", "2")
 
 
 def test_the_labels_rename_the_faces_and_the_links(tmp_path: Path) -> None:
-    k1 = record(tmp_path, 'K1 = PrintedCard("K1").unused()').device("K1")
+    k1 = record(tmp_path, 'K1 = PrintedCard("K1").spare()').device("K1")
     assert k1.sides["west"] == ("C1", "C2", "C3", "C4", "A1", "A2", "A3", "A4")
     assert k1.sides["east"] == ("9", "13", "10", "14", "11", "15", "12", "16")
     assert k1.links == (("C1", "C2", "C3", "C4"), ("13", "14", "15", "16"))
@@ -194,14 +194,14 @@ def test_the_labels_rename_the_faces_and_the_links(tmp_path: Path) -> None:
 
 
 def test_the_labels_rename_the_nc_poles(tmp_path: Path) -> None:
-    contact = record(tmp_path, 'TS1 = PrintedTemp("TS1").unused()').device("TS1").parts["contact"]
+    contact = record(tmp_path, 'TS1 = PrintedTemp("TS1").spare()').device("TS1").parts["contact"]
     assert isinstance(contact, Through)
     assert [(a.name, b.name) for a, b in contact.nc] == [("1", "2")]
     assert contact.poles == ()
 
 
 def test_the_labels_rename_the_commons_of_the_groups(tmp_path: Path) -> None:
-    plc1 = record(tmp_path, 'PLC1 = PrintedCpu("PLC1").unused()').device("PLC1")
+    plc1 = record(tmp_path, 'PLC1 = PrintedCpu("PLC1").spare()').device("PLC1")
     assert plc1.groups["inputs"].common == ("c1",)
     assert plc1.groups["inputs2"].common == ("C2",)
     assert plc1.groups["outputs"].common == ("v1", "v2")
@@ -209,12 +209,12 @@ def test_the_labels_rename_the_commons_of_the_groups(tmp_path: Path) -> None:
 
 
 def test_the_labels_rename_the_pins_that_the_type_joins(tmp_path: Path) -> None:
-    devices = 'PLC1 = C0_10DD2E_D("PLC1").unused()\nAI1 = PrintedThm("AI1", cpu=PLC1).unused()'
+    devices = 'PLC1 = C0_10DD2E_D("PLC1").spare()\nAI1 = PrintedThm("AI1", cpu=PLC1).spare()'
     assert record(tmp_path, devices).device("AI1").joins == (("COM1", "COM2", "COM3"),)
 
 
 def test_the_labels_rename_a_guard_on_the_device(tmp_path: Path) -> None:
-    g1 = record(tmp_path, 'G1 = PrintedGuarded("G1").unused()').device("G1")
+    g1 = record(tmp_path, 'G1 = PrintedGuarded("G1").spare()').device("G1")
     assert g1.parts["trip"].guards == "X1"
     assert list(g1.pins) == ["X1", "A2", "1", "96"]
 
@@ -225,9 +225,9 @@ def test_the_labels_rename_a_guard_on_the_device(tmp_path: Path) -> None:
 def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) -> None:
     # Overload's jumper names top:5L3, the pin of Contactor that PrintedContactor prints L3.
     devices = (
-        'OL1 = Overload("OL1").unused("95", "96", "97", "98")\n'
-        'C1 = PrintedContactor("C1", single_phase=True).mount(OL1).pin(Return, N).unused("A1")\n'
-        'T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")'
+        'OL1 = Overload("OL1").spare("95", "96", "97", "98")\n'
+        'C1 = PrintedContactor("C1", single_phase=True).mount(OL1).pin(Return, N).spare("A1")\n'
+        'T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")'
     )
     sheet = 'with power(P, N):\n    with wire(C1, OL1("1,2")): load(T1)'
     path = tmp_path / "panel.py"
@@ -274,22 +274,22 @@ def test_a_host_reports_a_pin_of_its_block_that_labels_renamed(
     ("line", "label", "hint"),
     [
         (
-            'K1 = PrintedCard("K1").pin("1..4", P).unused()',
+            'K1 = PrintedCard("K1").pin("1..4", P).spare()',
             "PrintedCard.labels renames 1, 2, 3 and 4 to C1, C2, C3 and C4",
             'write "C1..C4", the labels that K1 prints',
         ),
         (
-            'K1 = PrintedCard("K1").pin("8..10", P).unused()',
+            'K1 = PrintedCard("K1").pin("8..10", P).spare()',
             "PrintedCard.labels renames 8 to A4",
             'write ("A4", "9", "10"), the labels that K1 prints',
         ),
         (
-            'K1 = PaddedCard("K1").pin("1..2", P).unused()',
+            'K1 = PaddedCard("K1").pin("1..2", P).spare()',
             "PaddedCard.labels renames 1 and 2 to X01 and X02",
             'write ("X01", "X02"), the labels that K1 prints',
         ),
         (
-            'K1 = PrintedCard("K1").unused("3")',
+            'K1 = PrintedCard("K1").spare("3")',
             "PrintedCard.labels renames 3 to C3",
             'write "C3", the label that K1 prints',
         ),
@@ -326,7 +326,7 @@ def test_a_subclass_of_a_stand_in_names_the_class_that_writes_labels(tmp_path: P
 
 
 def test_a_key_that_no_device_has_points_at_the_key(tmp_path: Path) -> None:
-    devices = 'LS1 = TypoSwitch("LS1").unused()\nLS2 = TypoSwitch("LS2").unused()'
+    devices = 'LS1 = TypoSwitch("LS1").spare()\nLS2 = TypoSwitch("LS2").spare()'
     (found,) = coded(record(tmp_path, devices), "labels-pin")
     assert found.level == "error"
     assert found.frames[0].label == "no pin 41"
@@ -336,15 +336,14 @@ def test_a_key_that_no_device_has_points_at_the_key(tmp_path: Path) -> None:
 
 
 def test_the_keys_of_a_stand_in_of_a_stand_in_name_the_pins_of_the_type(tmp_path: Path) -> None:
-    devices = 'class Again(PrintedFuse):\n    labels = {"LINE": "X"}\nFU1 = Again("FU1").unused()'
+    devices = 'class Again(PrintedFuse):\n    labels = {"LINE": "X"}\nFU1 = Again("FU1").spare()'
     (found,) = coded(record(tmp_path, devices), "labels-pin")
     assert found.hint == "name a pin by its name in Fuse: 1 2"
 
 
 def test_a_key_that_only_some_devices_have_is_no_mistake(tmp_path: Path) -> None:
     devices = (
-        'CB1 = PrintedBreaker("CB1", poles=1).unused()\n'
-        'CB2 = PrintedBreaker("CB2", poles=3).unused()'
+        'CB1 = PrintedBreaker("CB1", poles=1).spare()\nCB2 = PrintedBreaker("CB2", poles=3).spare()'
     )
     project = record(tmp_path, devices)
     assert project.findings == []
@@ -352,7 +351,7 @@ def test_a_key_that_only_some_devices_have_is_no_mistake(tmp_path: Path) -> None
 
 
 def test_a_label_that_two_keys_give_points_at_the_second(tmp_path: Path) -> None:
-    project = record(tmp_path, 'R1 = TwiceRelay("R1").unused()\nR2 = TwiceRelay("R2").unused()')
+    project = record(tmp_path, 'R1 = TwiceRelay("R1").spare()\nR2 = TwiceRelay("R2").spare()')
     # Two devices of the class make one finding.
     (found,) = coded(project, "labels-twice")
     assert found.frames[0].label == "1 again"
@@ -366,7 +365,7 @@ def test_a_label_that_two_keys_give_points_at_the_second(tmp_path: Path) -> None
 
 
 def test_a_label_that_a_pin_keeps_as_its_name_points_at_the_key(tmp_path: Path) -> None:
-    project = record(tmp_path, 'LS1 = ClashSwitch("LS1").unused()')
+    project = record(tmp_path, 'LS1 = ClashSwitch("LS1").spare()')
     (found,) = coded(project, "labels-twice")
     assert found.frames[0].label == "14 is another pin"
     assert caret_text(found) == '"13"'
@@ -392,7 +391,7 @@ def test_an_unknown_pin_brings_only_the_missing_key_whose_label_it_names(
 ) -> None:
     # CB1 has pins 3 to 6, so keys 3 to 6 are no mistake. Key 3 gives L2, the unknown name.
     devices = (
-        'CB1 = PrintedBreaker("CB1", poles=3).unused()\n'
+        'CB1 = PrintedBreaker("CB1", poles=3).spare()\n'
         'CB2 = PrintedBreaker("CB2", poles=1).pin("L2", P)'
     )
     project = record(tmp_path, devices)
@@ -412,7 +411,7 @@ def test_a_name_that_no_missing_key_gives_brings_no_second_labels_pin(tmp_path: 
 
 
 def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:
-    project = record(tmp_path, 'LS1 = RepeatSwitch("LS1").unused()')
+    project = record(tmp_path, 'LS1 = RepeatSwitch("LS1").spare()')
     (found,) = coded(project, "labels-twice")
     assert found.frames[0].label == "13 again"
     line = found.frames[0].lines[0]
@@ -425,7 +424,7 @@ def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:
 
 
 def test_a_label_that_a_kept_pin_prints_is_another_pin(tmp_path: Path) -> None:
-    devices = 'PLC1 = C0_10DD2E_D("PLC1").unused()\nAI1 = SharedThm("AI1", cpu=PLC1).unused()'
+    devices = 'PLC1 = C0_10DD2E_D("PLC1").spare()\nAI1 = SharedThm("AI1", cpu=PLC1).spare()'
     project = record(tmp_path, devices)
     (found,) = coded(project, "labels-twice")
     assert found.frames[0].label == "Common is another pin"
@@ -443,14 +442,14 @@ def test_a_label_that_a_kept_pin_prints_is_another_pin(tmp_path: Path) -> None:
     ids=["text before", "key"],
 )
 def test_a_caret_on_a_key_counts_characters(tmp_path: Path, labels: str, key: str) -> None:
-    devices = f'class Wide(LimitSwitch):\n    labels = {labels}\nLS1 = Wide("LS1").unused()'
+    devices = f'class Wide(LimitSwitch):\n    labels = {labels}\nLS1 = Wide("LS1").spare()'
     (found,) = coded(record(tmp_path, devices), "labels-pin")
     assert caret_text(found) == key
 
 
 def test_a_caret_on_the_labels_line_counts_characters(tmp_path: Path) -> None:
     # A dict that is not written in place has no keys to point at, so the caret is on `labels`.
-    devices = 'class Ünit(LimitSwitch): labels = dict(Z9="1")\nLS1 = Ünit("LS1").unused()'
+    devices = 'class Ünit(LimitSwitch): labels = dict(Z9="1")\nLS1 = Ünit("LS1").spare()'
     (found,) = coded(record(tmp_path, devices), "labels-pin")
     assert caret_text(found) == "labels"
 
@@ -460,7 +459,7 @@ def test_a_face_that_names_a_new_label_says_which_name_to_write(tmp_path: Path) 
         "class FacedCard(RelayModule):\n"
         '    labels = {"1": "C1", "2": "C2"}\n'
         '    west = "C1 C2 3 4 5 6 7 8"\n'
-        'K1 = FacedCard("K1").unused()'
+        'K1 = FacedCard("K1").spare()'
     )
     with pytest.raises(
         TypeError,
@@ -477,7 +476,7 @@ def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
     tmp_path: Path, host: str, misfits: list[str]
 ) -> None:
     # TripBlock guards plug:IN, the label that Coiled prints on x1. PrintedCoiled prints 1 there.
-    devices = f'TB1 = TripBlock("TB1").unused()\nH1 = {host}("H1").mount(TB1).unused()'
+    devices = f'TB1 = TripBlock("TB1").spare()\nH1 = {host}("H1").mount(TB1).spare()'
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
@@ -487,7 +486,7 @@ def test_a_host_guard_written_as_a_label_that_the_host_renamed_is_a_misfit(
 
 
 def test_a_label_with_a_colon_is_warned_at_its_key(tmp_path: Path) -> None:
-    devices = 'class Colon(LimitSwitch):\n    labels = {"14": "2:3"}\nLS1 = Colon("LS1").unused()'
+    devices = 'class Colon(LimitSwitch):\n    labels = {"14": "2:3"}\nLS1 = Colon("LS1").spare()'
     (warned,) = coded(record(tmp_path, devices), "name-colon")
     assert warned.level == "warning"
     assert warned.frames[0].lines == ('labels = {"14": "2:3"}',)

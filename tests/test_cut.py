@@ -917,8 +917,8 @@ with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(CB1):
@@ -1650,11 +1650,15 @@ PAGE_CASES = {
     "ten rows": pages.panel(pages.block(1, 10)),
     "eleven rows": pages.panel(pages.block(1, 11)),
     "twelve rows": pages.panel(pages.block(1, 12)),
+    "seventeen rows": pages.panel(pages.block(1, 17)),
+    "eighteen rows": pages.panel(pages.block(1, 18)),
     "thirty rows": pages.panel(pages.block(1, 30)),
     "blocks of 6 and 8 rows": pages.panel(pages.block(1, 6) + pages.block(7, 8)),
     "blocks of 8 and 8 rows": pages.panel(pages.block(1, 8) + pages.block(9, 8)),
     "blocks of 2 and 15 rows": pages.panel(pages.block(1, 2) + pages.block(3, 15)),
     "blocks of 3 and 10 rows": pages.panel(pages.block(1, 3) + pages.block(4, 10)),
+    "blocks of 3 and 14 rows": pages.panel(pages.block(1, 3) + pages.block(4, 14)),
+    "blocks of 8 and 10 rows": pages.panel(pages.block(1, 8) + pages.block(9, 10)),
     "blocks of 20 and 20 rows": pages.panel(pages.block(1, 20) + pages.block(21, 20)),
     "return rows, 29 named and 10 wired": pages.ret_rows(range(1, 30), range(30, 40)),
     "return rows, 34 named and 5 wired": pages.ret_rows(range(6, 40), range(1, 6)),
@@ -1829,13 +1833,13 @@ P, N1 = Rail("P"), Rail("N1")
 with MAIN:
     TB = Strip("TB", [Bank("P", 1), Bank("N", 1)])
     TC = Strip("TC", [Bank("P", 1)])
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
-    R3 = ControlRelay("R3").unused("contact")
-    R4 = ControlRelay("R4").unused("contact")
-    R5 = ControlRelay("R5").unused("contact")
-    R6 = ControlRelay("R6").unused("contact")
-    R7 = ControlRelay("R7").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+    R4 = ControlRelay("R4").spare("contact")
+    R5 = ControlRelay("R5").spare("contact")
+    R6 = ControlRelay("R6").spare("contact")
+    R7 = ControlRelay("R7").spare("contact")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     LS3 = LimitSwitch("LS3")
@@ -1860,7 +1864,7 @@ with Sheet("S"):
 """
 # FOOT with one more block after the wide one. The page that ends before the block of R8 has
 # the arrow of rail N1 at its foot too.
-_R7 = '    R7 = ControlRelay("R7").unused("contact")\n'
+_R7 = '    R7 = ControlRelay("R7").spare("contact")\n'
 TAIL = (
     FOOT.replace(_R7, _R7 + _R7.replace("R7", "R8"))
     + "    with power(TC.P, ret=N1):\n        load(R8)\n"
@@ -2082,7 +2086,7 @@ def test_a_drawing_of_several_sheets_cuts_clean(name: str) -> None:
 
 
 _INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
-_REST = '    PLC1.pin("C1", N1)\n' + shapes.unused("PLC1", shapes.PLC1_PINS, "C1 X1")
+_REST = '    PLC1.pin("C1", N1)\n' + shapes.spare("PLC1", shapes.PLC1_PINS, "C1 X1")
 _THIRTY = "thirty rows after the free pins"
 # The rows around a ZIPLink input. Its 19 free pins stand under its row.
 FREE_PINS = {

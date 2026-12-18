@@ -130,7 +130,7 @@ def lock_terminals(model: Model) -> list[Finding]:
     hints = {key: strip_fix for key in model.picks.wrong}
     hints |= {key: bank_fix for key in model.picks.wrong_banks}
     hints |= {
-        key: f".unused() marks {terminal}, so delete the entry to let the build pick"
+        key: f".spare() marks {terminal}, so delete the entry to let the build pick"
         for key, terminal in model.picks.marked.items()
     }
     found = [

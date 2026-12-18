@@ -53,10 +53,10 @@ def parts(built: BuiltProject, tag: str) -> dict[str, tuple[tuple[str, ...], str
 
 
 SEAL_IN = drawing(
-    '    C1 = Contactor("C1", aux="NO").unused("poles")\n'
+    '    C1 = Contactor("C1", aux="NO").spare("poles")\n'
     '    PB1 = Pushbutton("PB1", "Start", contacts="NO")\n'
     '    PB2 = Pushbutton("PB2", "Stop", contacts="NC", color="red")\n'
-    '    ES1 = EStop("ES1", "E-stop", contacts="NC NC").unused("contact[2]")\n',
+    '    ES1 = EStop("ES1", "E-stop", contacts="NC NC").spare("contact[2]")\n',
     "        with wire(~ES1, ~PB2, Or(PB1, C1.aux)): load(C1)\n",
 )
 
@@ -83,7 +83,7 @@ def test_a_start_stop_seal_in_row_wires_the_generic_buttons(tmp_path: Path) -> N
 
 def test_an_estop_has_one_nc_contact_by_default_and_draws_the_mushroom(tmp_path: Path) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n    ES1 = EStop("ES1")\n',
+        '    R1 = ControlRelay("R1").spare("contact")\n    ES1 = EStop("ES1")\n',
         "        with wire(~ES1): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -93,8 +93,8 @@ def test_an_estop_has_one_nc_contact_by_default_and_draws_the_mushroom(tmp_path:
 
 
 STACK = drawing(
-    '    R1 = ControlRelay("R1").unused("contact")\n'
-    '    R2 = ControlRelay("R2").unused("contact")\n'
+    '    R1 = ControlRelay("R1").spare("contact")\n'
+    '    R2 = ControlRelay("R2").spare("contact")\n'
     '    PB1 = Pushbutton("PB1", "Start").mount([ECX1040(), ECX1030()])\n',
     "        with wire(PB1.contact[1]): load(R1)\n        with wire(~PB1.contact[2]): load(R2)\n",
 )
@@ -127,8 +127,8 @@ def test_each_block_of_a_stack_takes_the_operators_tag_and_has_its_own_bom_line(
 
 def test_two_identical_blocks_print_their_positions_and_do_not_clash(tmp_path: Path) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1040()]).unused("23", "24")\n',
+        '    R1 = ControlRelay("R1").spare("contact")\n'
+        '    PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1040()]).spare("23", "24")\n',
         "        with wire(PB1.contact[1]): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -141,7 +141,7 @@ def test_two_identical_blocks_print_their_positions_and_do_not_clash(tmp_path: P
 
 def test_a_lone_block_is_the_bare_name_of_its_operator(tmp_path: Path) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    R1 = ControlRelay("R1").spare("contact")\n'
         '    PB1 = Pushbutton("PB1").mount(ECX1040())\n',
         "        with wire(PB1): load(R1)\n",
     )
@@ -154,7 +154,7 @@ def test_a_block_on_an_estop_replaces_its_default_contact_and_draws_the_mushroom
     tmp_path: Path,
 ) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n    ES1 = EStop("ES1").mount(ECX1030())\n',
+        '    R1 = ControlRelay("R1").spare("contact")\n    ES1 = EStop("ES1").mount(ECX1030())\n',
         "        with wire(~ES1): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -177,7 +177,7 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
     tmp_path: Path, declared: str
 ) -> None:
     text = drawing(
-        f'    R1 = ControlRelay("R1").unused("contact")\n    ES1 = {declared}\n',
+        f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',
         "        with wire(~ES1.contact[1]): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -190,7 +190,7 @@ def test_a_bare_family_of_one_contact_names_the_one_part(tmp_path: Path, declare
     # The family is always indexed (decisions #226). So the bare name is a finding even with
     # one member, and its hint writes the one name.
     text = drawing(
-        f'    R1 = ControlRelay("R1").unused("contact")\n    ES1 = {declared}\n',
+        f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',
         "        with wire(~ES1.contact): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -203,8 +203,7 @@ def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: 
     # GCX3221: "22mm plastic momentary pushbutton with ... mushroom actuator" (tPIL-10). It does
     # not latch, so it is no e-stop.
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    PB1 = GCX3221_24("PB1").unused("lamp")\n',
+        '    R1 = ControlRelay("R1").spare("contact")\n    PB1 = GCX3221_24("PB1").spare("lamp")\n',
         "        with wire(~PB1): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -221,7 +220,7 @@ def test_contacts_that_the_declaration_writes_count_and_the_blocks_number_on(
     tmp_path: Path,
 ) -> None:
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    R1 = ControlRelay("R1").spare("contact")\n'
         '    PB1 = Pushbutton("PB1", contacts="NO").mount(ECX1030())\n',
         "        with wire(PB1.contact[1], ~PB1.contact[2]): load(R1)\n",
     )
@@ -238,9 +237,9 @@ def test_a_part_class_that_fixes_contacts_keeps_them_and_an_extra_block_numbers_
 ) -> None:
     # GCX3226-24 ships with "one N.C. contact block" (tPIL-10), and the drawing adds an ECX1040.
     text = drawing(
-        '    R1 = ControlRelay("R1").unused("contact")\n'
-        '    R2 = ControlRelay("R2").unused("contact")\n'
-        '    ES1 = GCX3226_24("ES1").mount(ECX1040()).unused("lamp")\n',
+        '    R1 = ControlRelay("R1").spare("contact")\n'
+        '    R2 = ControlRelay("R2").spare("contact")\n'
+        '    ES1 = GCX3226_24("ES1").mount(ECX1040()).spare("lamp")\n',
         "        with wire(~ES1.contact[1]): load(R1)\n"
         "        with wire(ES1.contact[2]): load(R2)\n",
     )
@@ -263,7 +262,7 @@ def test_a_subclass_that_restates_the_family_draws_its_contacts_and_blocks_alike
         "class MyStop(EStop):\n"
         "    contact = Each()\n"
         "with MAIN:\n"
-        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    R1 = ControlRelay("R1").spare("contact")\n'
         '    ES1 = MyStop("ES1", contacts="NC").mount(ECX1030())\n'
         'with Sheet("S"):\n'
         "    with power(L1, ret=N):\n"
@@ -295,7 +294,7 @@ def test_a_button_without_lamp_has_no_lamp_part(tmp_path: Path) -> None:
 
 
 def test_a_button_with_no_contacts_and_no_blocks_warns(tmp_path: Path) -> None:
-    text = drawing('    PB1 = Pushbutton("PB1").unused()\n')
+    text = drawing('    PB1 = Pushbutton("PB1").spare()\n')
     _, built = build_all(tmp_path, text)
     assert problems(built) == [("no-contacts", "warning", "PB1 has no contacts")]
     (found,) = built.findings
@@ -305,7 +304,7 @@ def test_a_button_with_no_contacts_and_no_blocks_warns(tmp_path: Path) -> None:
 
 # A stack whose second block, an NC contact on 21-22, no row uses.
 SPARE = drawing(
-    '    R1 = ControlRelay("R1").unused("contact")\n'
+    '    R1 = ControlRelay("R1").spare("contact")\n'
     '    PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()]){tail}\n',
     "        with wire(PB1.contact[1]): load(R1)\n",
 )
@@ -316,44 +315,43 @@ def hints(built: BuiltProject, code: str) -> list[str]:
 
 
 def test_the_hint_for_a_spare_block_pin_names_it_as_the_host_prints_it(tmp_path: Path) -> None:
+    # With no pin wired, the contact is spare and the drawing says nothing of it.
     _, built = build_all(tmp_path, SPARE.format(tail=""))
+    assert problems(built) == []
+    _, built = build_all(tmp_path, SPARE.format(tail='.pin("21", L1)'))
     assert hints(built, "unconnected-pin") == [
-        'connect it in a row, or declare PB1.pin("21", point), '
-        'or PB1.unused("21") if it stays unwired',
         'connect it in a row, or declare PB1.pin("22", point), '
-        'or PB1.unused("22") if it stays unwired',
+        'or PB1.spare("22") if it stays unwired',
     ]
 
 
-def test_following_the_unused_hint_for_a_spare_block_pin_clears_it(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
+def test_following_the_spare_hint_for_a_spare_block_pin_clears_it(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, SPARE.format(tail='.spare("21", "22")'))
     assert problems(built) == []
 
 
 def test_following_the_pin_hint_for_a_spare_block_pin_clears_it(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, SPARE.format(tail='.pin("21", L1).unused("22")'))
+    _, built = build_all(tmp_path, SPARE.format(tail='.pin("21", L1).spare("22")'))
     assert problems(built) == []
 
 
-def test_the_unused_connected_hint_names_a_block_pin_as_the_host_prints_it(
+def test_the_spare_connected_hint_names_a_block_pin_as_the_host_prints_it(
     tmp_path: Path,
 ) -> None:
-    _, built = build_all(tmp_path, SPARE.format(tail='.unused("13", "21", "22")'))
-    assert hints(built, "unused-connected") == [
-        "remove 13 from .unused(), or remove its connection"
-    ]
-    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
-    assert hints(built, "unused-connected") == []
+    _, built = build_all(tmp_path, SPARE.format(tail='.spare("13", "21", "22")'))
+    assert hints(built, "spare-connected") == ["remove 13 from .spare(), or remove its connection"]
+    _, built = build_all(tmp_path, SPARE.format(tail='.spare("21", "22")'))
+    assert hints(built, "spare-connected") == []
 
 
 def test_the_pin_two_points_hint_names_a_block_pin_as_the_host_prints_it(
     tmp_path: Path,
 ) -> None:
-    _, built = build_all(tmp_path, SPARE.format(tail='.pin("13", N).unused("21", "22")'))
+    _, built = build_all(tmp_path, SPARE.format(tail='.pin("13", N).spare("21", "22")'))
     assert hints(built, "pin-two-points") == [
         "remove 13 from the .pin(), or change the connection to L1"
     ]
-    _, built = build_all(tmp_path, SPARE.format(tail='.unused("21", "22")'))
+    _, built = build_all(tmp_path, SPARE.format(tail='.spare("21", "22")'))
     assert hints(built, "pin-two-points") == []
 
 
@@ -415,8 +413,8 @@ def gcx(blocks: str) -> str:
     """Return a GCX3226-24 with *blocks* mounted, and each of its contacts used."""
     count = 1 + blocks.count("(")
     return drawing(
-        "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in range(count))
-        + f'    ES1 = GCX3226_24("ES1").mount([{blocks}]).unused("lamp")\n',
+        "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in range(count))
+        + f'    ES1 = GCX3226_24("ES1").mount([{blocks}]).spare("lamp")\n',
         "".join(f"        with wire(ES1.contact[{n + 1}]): load(R{n})\n" for n in range(count)),
     )
 

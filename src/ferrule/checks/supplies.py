@@ -212,8 +212,8 @@ def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:
         node = model.collected.pin(rec, pin.name)
         # A relay's pin is left open when the drawing leaves the screw under it unused.
         screw = model.collected.pin(*rec.screw(pin.name))
-        unused = node in model.unused or screw in model.unused
-        left_open = node not in model.point_of and (pin.spare or unused)
+        marked = node in model.spared or screw in model.spared
+        left_open = node not in model.point_of and (pin.spare or marked)
         if pin.function not in ("Earth", "Shield") and not left_open:
             pins.append(node)
     return pins
@@ -267,7 +267,7 @@ def _unsure(model: Model) -> set[int]:
             unsure |= {c.a, c.b}
     spares = set(model.spares)
     pins = {n.index for n in col.nodes if n.kind == "pin"}
-    open_pins = pins - model.connected - set(model.unused)
+    open_pins = pins - model.connected - set(model.spared)
     return unsure | {node for node in open_pins if model.id(node) not in spares}
 
 

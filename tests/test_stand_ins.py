@@ -68,8 +68,8 @@ CASES = {
         '"Z9"',
         "name one of its pins by its label: A1, A2, 13, 14",
     ),
-    "an unknown pin in .unused()": (
-        ROWS + 'R2.unused("Z9")  # here\n',
+    "an unknown pin in .spare()": (
+        ROWS + 'R2.spare("Z9")  # here\n',
         "unknown-pin",
         '"Z9"',
         "use a pin (A1, A2, 13, 14) or a part (coil, contact)",
@@ -222,12 +222,12 @@ def test_the_command_reports_a_stand_in_and_goes_on(tmp_path: Path, capsys) -> N
 # statement must hide.
 POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3) as P: pass\n"
 LS3 = 'LS3 = LimitSwitch("LS3")'
-R5 = 'R5 = ControlRelay("R5").unused("13", "14")'
+R5 = 'R5 = ControlRelay("R5").spare("13", "14")'
 TB1 = 'TB1 = Strip("TB1", [Terminals(2)])'
 FED = "    with power(DC_24V): feed(TB1[1])\n"
 BESIDE = {
     "a part in an Or": (
-        ['R3 = ControlRelay("R3").unused("A1", "A2")', R5],
+        ['R3 = ControlRelay("R3").spare("A1", "A2")', R5],
         "    with power(DC_24V, ret=DC_0V):\n"
         "        with wire(Or(R3.contact, R1.nope)): load(R5)  # here\n",
         {"unconnected-pin"},
@@ -293,7 +293,7 @@ BESIDE = {
             'C1 = Contactor("C1")',
             'AX2 = AuxBlock("AX2")',
             "C1.mount([AuxBlock('AX3', leads=R1.nope), AX2])  # here",
-            "C1.unused()",
+            "C1.spare()",
         ],
         "",
         {"device-unused"},

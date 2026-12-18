@@ -59,8 +59,8 @@ def starter(motor: str, overload: str = "", contactor: str = "", kind: str = "Co
         f'OL1 = Overload("OL1"{", " + overload if overload else ""})\n'
         f'C1 = {kind}("C1"{", " + contactor if contactor else ""}).mount(OL1)\n'
         f'MTR1 = Motor("MTR1"{", " + motor if motor else ""}).pin(Earth, PE)\n'
-        'C1.unused("A1", "A2")\n'
-        'OL1.unused("95", "96", "97", "98")'
+        'C1.spare("A1", "A2")\n'
+        'OL1.spare("95", "96", "97", "98")'
     )
 
 
@@ -226,7 +226,7 @@ def test_a_motor_that_states_no_voltage_reads_the_voltage_across_it(tmp_path: Pa
 
 
 def test_a_motor_whose_voltage_the_build_cant_tell_has_no_phases(tmp_path: Path) -> None:
-    devices = 'MTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE).unused("T1", "T2", "T3")'
+    devices = 'MTR1 = Motor("MTR1", hp=5, volts="460vac").pin(Earth, PE).spare("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
     assert found_motor.phases is None
     assert found_motor.flc == Unusable(
@@ -235,7 +235,7 @@ def test_a_motor_whose_voltage_the_build_cant_tell_has_no_phases(tmp_path: Path)
 
 
 def test_a_motor_with_no_voltage_anywhere_gets_the_reason(tmp_path: Path) -> None:
-    devices = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE).unused("T1", "T2", "T3")'
+    devices = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE).spare("T1", "T2", "T3")'
     found_motor = motor(build(tmp_path, devices, ""))
     assert (found_motor.volts, found_motor.phases) == (None, None)
     assert found_motor.flc == Unusable(
@@ -288,7 +288,7 @@ def test_a_contactor_carries_the_horsepower_of_every_motor_that_it_switches(
     tmp_path: Path,
 ) -> None:
     devices = (
-        'C1 = Contactor("C1", hp=7.5).unused("A1", "A2")\n'
+        'C1 = Contactor("C1", hp=7.5).spare("A1", "A2")\n'
         'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE)\n'
         'MTR2 = Motor("MTR2", hp=3).pin(Earth, PE)'
     )
@@ -362,7 +362,7 @@ def test_the_motors_of_a_contactor_do_not_follow_the_order_of_the_declarations(
     first = 'MTR1 = Motor("MTR1", hp=5).pin(Earth, PE)'
     second = 'MTR2 = Motor("MTR2", hp=3).pin(Earth, PE)'
     sheet = "with power(L1, L2, L3):\n    with wire(C1):\n        load(MTR2)\n        load(MTR1)"
-    contactor = 'C1 = Contactor("C1", hp=2).unused("A1", "A2")'
+    contactor = 'C1 = Contactor("C1", hp=2).spare("A1", "A2")'
 
     def report(project: ferrule.RecordedProject) -> list[tuple[str, tuple[str, ...]]]:
         built = ferrule.build(project)
@@ -516,7 +516,7 @@ def test_a_wrong_range_is_a_rating_value_error(
 
 
 def test_a_range_on_a_breaker_is_a_rating_value_error(tmp_path: Path) -> None:
-    built = build(tmp_path, 'CB1 = Breaker("CB1", poles=3, amps=(2, 4)).unused()', "")
+    built = build(tmp_path, 'CB1 = Breaker("CB1", poles=3, amps=(2, 4)).spare()', "")
     assert [(f.code, f.message) for f in built.findings] == [
         ("rating-value", "amps=(2, 4) is not a number")
     ]

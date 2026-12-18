@@ -122,7 +122,7 @@ def test_the_built_project_writes_a_group_rating_that_gives_no_amps_as_none() ->
 
 
 def test_a_rating_in_the_type_rates_the_group(tmp_path: Path) -> None:
-    built = build(tmp_path, 'CD1 = Card("CD1").unused("a", "b", "c", "V")', "pass")
+    built = build(tmp_path, 'CD1 = Card("CD1").spare("a", "b", "c", "V")', "pass")
     outs = group(built, "CD1", "outs")
     line = drawing("", "").splitlines().index(TYPES.splitlines()[-1]) + 1
     path = str(tmp_path / "panel.py")
@@ -180,7 +180,7 @@ def test_a_rating_on_an_input_group_is_a_rating_value_finding(tmp_path: Path) ->
         '    i = Input("I")\n'
         '    ins = Group("i", common="C", per_point=Amps(0.1), per_common=Amps(0.4))\n'
         '    c = Load("C", Return("D"))\n'
-        'BAD = Bad("BAD").unused("i", "C", "D")'
+        'BAD = Bad("BAD").spare("i", "C", "D")'
     )
     built = build(tmp_path, devices, "pass")
     found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "rating-value"]
@@ -197,7 +197,7 @@ def test_one_rating_rates_its_own_bound_only(tmp_path: Path) -> None:
         "class One(Device):\n"
         '    a = Through("V", "A")\n'
         '    outs = Group("a", common="V", per_common=Amps(2))\n'
-        'ONE = One("ONE").unused("a", "V")'
+        'ONE = One("ONE").spare("a", "V")'
     )
     outs = group(build(tmp_path, devices, "pass"), "ONE", "outs")
     assert outs.per_point is None
@@ -415,7 +415,7 @@ def test_another_output_in_parallel_adds_no_load_from_its_common(
     tmp_path: Path, feeder: str
 ) -> None:
     # CD1.a also feeds SV1. Its common sits on SV2's point, after FD1.
-    devices = f'{FED_ELSEWHERE}\n{feeder}\nCD1 = Card("CD1").unused("b", "c")'
+    devices = f'{FED_ELSEWHERE}\n{feeder}\nCD1 = Card("CD1").spare("b", "c")'
     sheet = (
         "with power(DC_24V, ret=DC_0V):\n"
         "    with wire(FD1) as F1: load(SV2)\n"
@@ -530,7 +530,7 @@ def test_a_load_with_no_current_is_listed_as_not_counted(tmp_path: Path) -> None
 def test_the_order_of_rows_and_declarations_changes_no_current(tmp_path: Path) -> None:
     devices = [
         PLC,
-        'CD1 = Card("CD1").pin("V", DC_24V).unused("C")',
+        'CD1 = Card("CD1").pin("V", DC_24V).spare("C")',
         'LS1 = LimitSwitch("LS1")',
         'SV1 = GasValve("SV1", ma=90)',
         'SV2 = GasValve("SV2", ma=300)',
@@ -633,7 +633,7 @@ NO_PIN_TYPES = {
         '    takes = {"ma": ("draw", "co")}\n'
         '    co = Contact(no=("C", "NO"), nc=("C", "NC"))\n'
         '    ret = Return("R")\n'
-        'SW1 = Part("SW1", ma=20).pin("R", DC_0V).unused("NC")',
+        'SW1 = Part("SW1", ma=20).pin("R", DC_0V).spare("NC")',
         "SW1.co",
     ),
 }
@@ -689,9 +689,9 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 with MAIN:
-    OL1 = Overload("OL1").unused("95", "96", "97", "98")
-    C1 = Contactor("C1", single_phase=True).mount(OL1).pin(Return, N).unused("A1")
-    T1 = Transformer("T1", primary="240vac", secondary="24vac").unused("X1", "X2")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    C1 = Contactor("C1", single_phase=True).mount(OL1).pin(Return, N).spare("A1")
+    T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")
 with Sheet("S"):
     with power(L1, N):
         with wire(C1, OL1("1,2")): load(T1)

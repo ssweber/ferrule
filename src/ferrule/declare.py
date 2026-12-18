@@ -641,14 +641,14 @@ class Comb:
 
 @dataclass(frozen=True)
 class Spare:
-    """A terminal that `.unused()` marks, because one of its sides is empty on purpose.
+    """A terminal that `.spare()` marks, because one of its sides is empty on purpose.
 
     `part` is the part of a separate terminal, such as "[6]". For a terminal
     of a bank, it is the bank's name. `terminal` is the id of a terminal of a
     bank, such as TB:6.3. It is None for a separate terminal.
     A row element names the terminal when its part and its terminal are these
     two. `text` is how a row names the terminal, such as `TB[6]`. `where` is
-    the place of the marking in the `.unused()` call. `token` is how the call
+    the place of the marking in the `.spare()` call. `token` is how the call
     writes it.
     """
 
@@ -696,6 +696,25 @@ class BankTerminalRef(TerminalRef):
     @property
     def terminal(self) -> TerminalId | None:
         return TerminalId(self.device._rec.tag, self.mark)
+
+
+NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
+"""The hint for a `note=` on something that is no conductor (`spare-note`, decisions #236)."""
+
+
+@dataclass(frozen=True)
+class CoreSpare:
+    """A core that `Cable.spare()` marks, and its note, or None when the call gives none.
+
+    `part` is how a row names the core, such as "RD" or "[6]". `where` and
+    `token` are for a caret: the place of the marking in the call, and how
+    the call writes it.
+    """
+
+    part: str
+    note: str | None
+    where: Where
+    token: str
 
 
 class CoreRef(TerminalRef):
@@ -1105,7 +1124,7 @@ class Strip(Places):
                 )
                 break
         self._clear()
-        # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
+        # The terminals that `.spare()` marks, by their part and terminal (see `Spare`).
         self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
         # Whether the declaration gives a list of its own, which a card's labels never replace.
         self._own_list = bool(items)
@@ -1408,10 +1427,8 @@ class Strip(Places):
                     # `TB2.P` could not name the bank. The bank stays, so that a row that
                     # names one of its terminals by number adds no second finding.
                     hint = 'use a short Python name for the bank, such as Bank("P", 6)'
-                    if item.name == "unused":
-                        hint = (
-                            "give the bank another name, because .unused() already uses that name"
-                        )
+                    if item.name == "spare":
+                        hint = "give the bank another name, because .spare() already uses that name"
                     wrong(f"a bank can't be called {item.name!r}", hint)
                 parts[item.name] = Terminal(item.name, bank=True)
                 if not marks:
@@ -1611,7 +1628,7 @@ class Strip(Places):
     def _place_of(self, key: str) -> int | None:
         """Return the place that a number names as the terminal *key* on a strip part, or None.
 
-        A number names a place on a strip part, in brackets and in `.unused()`
+        A number names a place on a strip part, in brackets and in `.spare()`
         alike. Anywhere else, or for a bank as a whole, this returns None.
         """
         if not type(self).items:
@@ -1654,19 +1671,26 @@ class Strip(Places):
         mount_on(self, devices, faces)
         return self
 
-    def unused(self, *markings: int | str) -> Self:
-        """Mark terminals that have one side empty on purpose: `TB.unused(6, "6.3")`.
+    def spare(self, *markings: int | str, note: object = None) -> Self:
+        """Mark terminals that have one side empty on purpose: `TB.spare(6, "6.3")`.
 
         Each marking names a separate terminal or one terminal of a bank, as
         the strip's list writes it. A row may start from a marked terminal
         that no row feeds, and end on one that no row starts from. The build
         never picks a marked terminal for a row. A mistake in a marking is a
-        finding, and the call goes on to the next marking.
+        finding, and the call goes on to the next marking. A terminal is no
+        conductor, so a *note* is a `spare-note` finding (decisions #236).
         """
         if spoiled(self):
             return self
         project = current()
         at = where()
+        if project.note(note, at) is not None:
+            project.report(
+                "spare-note",
+                site(at, "a terminal takes no note", "note="),
+                hint=NOTE_HINT,
+            )
         if not markings:
             listed = self._spare_marks()
             example = _token(self._as_written(listed[0])) if listed else "6"
@@ -1674,9 +1698,9 @@ class Strip(Places):
                 "pin-what",
                 site(at, "names no terminal"),
                 hint="write the marking of each terminal that has one side empty, such as "
-                f"{py_name(self.tag)}.unused({example})",
+                f"{py_name(self.tag)}.spare({example})",
             )
-        places = _arg_places(project, "unused", len(markings))
+        places = _arg_places(project, "spare", len(markings))
         for marking, place in zip(markings, places, strict=True):
             spare = self._spare(project, marking, place or at)
             if spare is not None:
@@ -1684,13 +1708,13 @@ class Strip(Places):
         return self
 
     def _spare(self, project: RecordedProject, marking: object, at: Where) -> Spare | None:
-        """Return the terminal that `.unused()` names with *marking*, or None after a finding."""
+        """Return the terminal that `.spare()` names with *marking*, or None after a finding."""
         token = marking.text if isinstance(marking, TerminalRef) else _token(marking)
 
         def wrong(code: str, label: str, hint: str) -> None:
             project.report(code, site(at, label, token), hint=hint)
 
-        # `TB.unused(TB[2])` names the terminal itself, and the fix is its marking.
+        # `TB.spare(TB[2])` names the terminal itself, and the fix is its marking.
         if isinstance(marking, TerminalRef) and marking.device is self:
             if isinstance(marking, BankTerminalRef):
                 listed = [m for m in self._spare_marks() if str(m) == marking.mark]
@@ -1738,7 +1762,7 @@ class Strip(Places):
                 hint = f"mark one terminal of the bank: {_runs(list(map(self._as_written, own)))}"
             wrong(
                 "pin-what",
-                f"{part_name(self.tag, key)} is a bank, and .unused() marks one terminal",
+                f"{part_name(self.tag, key)} is a bank, and .spare() marks one terminal",
                 hint,
             )
             return None
@@ -1756,7 +1780,7 @@ class Strip(Places):
         return None
 
     def _as_written(self, marking: int | str) -> int | str:
-        """Return what `.unused()` reads as the terminal marked *marking*.
+        """Return what `.spare()` reads as the terminal marked *marking*.
 
         On a strip part, a number names a place, not a marking. So when a
         card's labels mark terminal 14 as 3, a hint writes 14 for it, and
@@ -1768,7 +1792,7 @@ class Strip(Places):
         return marking if place is None else place
 
     def _spare_marks(self) -> list[int | str]:
-        """Return the markings that `.unused()` accepts: the separate terminals, then the banks.
+        """Return the markings that `.spare()` accepts: the separate terminals, then the banks.
 
         A marking that several terminals of a bank share is not one of them.
         """
@@ -1778,8 +1802,8 @@ class Strip(Places):
         return found
 
     def _method_hint(self) -> str:
-        """Return the hint for `TB.unused`, the method, where a terminal goes."""
-        key = self._key_of("unused")
+        """Return the hint for `TB.spare`, the method, where a terminal goes."""
+        key = self._key_of("spare")
         if self._find(key) is not None:
             return f"write {self._written(key)}"
         return self._use()
@@ -1838,7 +1862,7 @@ def _faces(cls: type) -> dict[str, Attach]:
 
 
 def strip_method(item: object) -> tuple[str, str] | None:
-    """Return the label and the hint for a method of a strip, such as `TB.unused`, in place of a terminal.
+    """Return the label and the hint for a method of a strip, such as `TB.spare`, in place of a terminal.
 
     It is None when *item* is not such a method.
     """
@@ -1977,6 +2001,8 @@ class Cable(Places):
                 )
                 break
         project.cables.append(self)
+        # The cores that `.spare()` marks, by how a row names them.
+        self._spares: dict[str, CoreSpare] = {}
         self._keys: dict[int | str, str] = {}
         pins = self._read(project)
         self._rec = DeviceRec(
@@ -1993,6 +2019,85 @@ class Cable(Places):
             drawn_as=None,
             where=self.where,
         )
+
+    def spare(self, *markings: int | str, note: object = None) -> Self:
+        """Mark cores that no wire lands on: `W4.spare("RD", "WH", note="cut")`.
+
+        Each marking names one core, as `cores=` writes it. *note* says what
+        to do with the cores. The pages print it by the cable's capsule, and
+        nothing reads a meaning into it. A core with no wire is a spare
+        without this call, so a call with no *note* only states it. A
+        mistake in a marking is a finding, and the call goes on to the next
+        marking (decisions #236).
+        """
+        if spoiled(self):
+            return self
+        project = current()
+        at = where()
+        text = project.note(note, at)
+        if not markings:
+            example = next((_token(mark) for mark in self._keys), '"RD"')
+            project.report(
+                "pin-what",
+                site(at, "names no core"),
+                hint="write the marking of each spare core, such as "
+                f"{py_name(self.tag)}.spare({example})",
+            )
+        places = _arg_places(project, "spare", len(markings))
+        for marking, place in zip(markings, places, strict=True):
+            core = self._spare_core(project, marking, place or at)
+            if core is None:
+                continue
+            spare = CoreSpare(core, text, place or at, _token(marking))
+            before = self._spares.setdefault(core, spare)
+            if before.note is None:
+                self._spares[core] = spare
+            elif text is not None and before.note != text:
+                name = part_name(self.tag, core)
+                project.report(
+                    "spare-note",
+                    site(spare.where, f'the note "{text}"', spare.token),
+                    site(before.where, f'the note "{before.note}"', before.token),
+                    problem=f"{name} has two notes, and the pages print the first one.",
+                    hint="give the core one note",
+                )
+        return self
+
+    def _spare_core(self, project: RecordedProject, marking: object, at: Where) -> str | None:
+        """Return how a row names the core that `.spare()` marks with *marking*, or None after a finding."""
+        if spoiled(marking):
+            return None
+        if isinstance(marking, CoreRef) and marking.device is self:
+            named = [mark for mark, key in self._keys.items() if key == marking.part]
+            if named:
+                project.report(
+                    "pin-what",
+                    site(at, "a core, not its marking", marking.text),
+                    hint=f"write {_token(named[0])}",
+                )
+                return None
+        if not isinstance(marking, int | str) or isinstance(marking, bool):
+            project.report(
+                "pin-what",
+                site(at, "can't name a core", shown(marking)),
+                hint='write the marking as a number or a string, such as 6 or "RD"',
+            )
+            return None
+        if marking in self._keys:
+            return self._keys[marking]
+        # A marking may be written in the wrong way, such as "6" for 6.
+        alike = [mark for mark in self._keys if str(mark) == str(marking)]
+        if alike:
+            hint = f"write {_token(alike[0])}"
+        elif self._keys:
+            hint = f"mark one of its cores: {_runs(list(self._keys))}"
+        else:
+            hint = self._use()
+        token = _token(marking)
+        project.report(
+            "unknown-part", site(at, f"{self.tag} has no core marked {token}", token), hint=hint
+        )
+        return None
 
     def _shield(self, project: RecordedProject, shield: object) -> Location | None:
         """Return the Location that `shield=` names, or None when it names none or a wrong one.

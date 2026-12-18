@@ -707,9 +707,9 @@ from ferrule.hardware.automationdirect import *
 
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
-    PLC1 = C0_10DD2E_D("PLC1", "PLC").unused()
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("Relays"):
     with power(P, ret=N1): load(R1)
 with Sheet("PLC"):

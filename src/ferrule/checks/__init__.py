@@ -42,8 +42,9 @@ from ferrule.checks.pins import (
     paths_meet,
     rows_joined,
     screw_full,
+    spare_connected,
+    spare_notes,
     unconnected_pins,
-    unused_connected,
 )
 from ferrule.checks.points import (
     bypassed,
@@ -143,7 +144,8 @@ CHECKS: tuple[Check, ...] = (
     device_unused,
     block_sheet,
     symbol_unknown,
-    unused_connected,
+    spare_connected,
+    spare_notes,
     contacts_unused,
     unconnected_pins,
     link_left_out,
