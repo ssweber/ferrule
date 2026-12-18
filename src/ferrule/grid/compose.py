@@ -2167,9 +2167,14 @@ def _spared(
     *look* is the symbol and the description of the cable's capsule.
 
     The spares stand under the first capsule of the cable, from the top
-    down, whose last track the composer can add tracks under. No glyph
-    may have lines both on that track and on the track below, and no line
-    may go down from the capsule's cell. The spares then join the capsule
+    down, that has room under its last track. The spares of another
+    cable may stand on the tracks under it already, and then the spares
+    of this cable stand beside them, on those tracks, with nothing on
+    them in the capsule's column (`_spare_room`). The composer adds a
+    track for each spare that these tracks leave over, under the last of
+    them. No glyph may have lines both on that track and on the track
+    below, and no line may go down from its cell in the capsule's
+    column. The spares then join the capsule
     as its last lines. When no capsule has such a track, the spares stand
     in a capsule of their own in the column of the topmost capsule or
     lone core of the cable, under the first such track below it that ends
@@ -2183,8 +2188,12 @@ def _spared(
     )
     for track, column, index in held:
         last = track + found.glyphs[index].lines - 1
-        if _room(found, last, column):
-            return _added(found, last, column, spares, index)
+        free = _spare_room(found, last, column, len(spares))
+        if free == len(spares) or _room(found, last + free, column):
+            found = _beside(found, last, column, spares[:free], index)
+            if free == len(spares):
+                return found
+            return _added(found, last + free, column, spares[free:], index)
     held += sorted(
         (g.track, g.column, index)
         for index, g in enumerate(found.glyphs)
@@ -2205,6 +2214,60 @@ def _spared(
         description=look[1],
     )
     return _added(found, after, column, spares, None, like)
+
+
+def _spare_room(found: Grid, track: int, column: int, most: int) -> int:
+    """Return how many tracks under *track* hold spares only and nothing in *column*, up to *most*.
+
+    The spares of another cable stand on such a track, so the spares of
+    this cable can stand beside them under their own capsule.
+    """
+    free = 0
+    while free < most:
+        under = track + free + 1
+        held = [cell for (t, _), cell in found.cells.items() if t == under]
+        if (
+            under >= len(found.tracks)
+            or (under, column) in found.cells
+            or not any(_spare_cell(found, cell) for cell in held)
+            or not all(_spare_cell(found, cell) or (cell.token, cell.sides) == ("wire", "NS") for cell in held)
+        ):
+            break
+        free += 1
+    return free
+
+
+def _spare_cell(found: Grid, cell: Cell) -> bool:
+    """Say whether *cell* is the cell of a spare core of a capsule."""
+    if cell.glyph is None:
+        return False
+    glyph = found.glyphs[cell.glyph]
+    return (cell.line or 0) >= glyph.lines - len(glyph.spares)
+
+
+def _beside(
+    found: Grid, last: int, column: int, spares: tuple[str, ...], index: int
+) -> Grid:
+    """Return *found* with *spares* under track *last* in *column*, as the last lines of capsule *index*.
+
+    The tracks under *last* hold spares of other cables already
+    (`_spare_room`), so no track is added.
+    """
+    if not spares:
+        return found
+    capsule = found.glyphs[index]
+    cells = dict(found.cells)
+    for k in range(len(spares)):
+        cells[last + 1 + k, column] = Cell("screw", "", glyph=index, line=capsule.lines + k)
+    glyphs = list(found.glyphs)
+    glyphs[index] = replace(
+        capsule,
+        lines=capsule.lines + len(spares),
+        pins=capsule.pins + ((None, None),) * len(spares),
+        parts=capsule.parts + spares,
+        spares=capsule.spares + spares,
+    )
+    return replace(found, cells=cells, glyphs=tuple(glyphs))
 
 
 def _room(found: Grid, track: int, column: int) -> bool:
@@ -2285,7 +2348,7 @@ def _added(
         lines=capsule.lines + n,
         pins=capsule.pins + ((None, None),) * n,
         parts=capsule.parts + spares,
-        spares=spares,
+        spares=capsule.spares + spares,
     )
     apart = _ends_rows(found, after)
     holds = [r for r in found.ranges if r.track <= after < r.stop]

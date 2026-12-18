@@ -530,19 +530,33 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
 
 
 def spare_faults(found: Grid) -> list[str]:
-    """Return each spare core of a cable that stands where a line is, as a sentence (decisions #229).
+    """Return each spare core of a cable that stands apart or where a line is, as a sentence (#229).
 
-    A spare stands on a track that the composer adds for it, with a cell
-    of its own in the capsule's column. That cell joins nothing. No cell
-    on the track joins a level line, so neither the spare's stub nor its
-    "NC" stands on a line of another row. The capsule's ink reaches over
-    its own cells only, which `span_faults` asks.
+    A spare stands on a track that holds only spares, with a cell of its
+    own in the capsule's column. That cell joins nothing. No cell on the
+    track joins a level line, so neither the spare's stub nor its "NC"
+    stands on a line of another row. The capsule's ink reaches over its
+    own cells only, which `span_faults` asks. When *found* draws a
+    capsule of the cable's cores, the spares stand in such a capsule, and
+    never in a capsule of their own (#235). A lone core with no room for
+    a tag over it takes no spares, so they stand in a capsule of their
+    own under its rows (`uncabled`).
     """
     out: list[str] = []
+    used = {
+        (glyph.device, glyph.cable)
+        for glyph in found.glyphs
+        if glyph.kind in CABLE_KINDS and glyph.symbol in CAPSULES and parts_of(glyph)
+    }
     for index, glyph in enumerate(found.glyphs):
         if not glyph.spares:
             continue
         first = glyph.lines - len(glyph.spares)
+        if first == 0 and (glyph.device, glyph.cable) in used:
+            out.append(
+                f"the spares {', '.join(glyph.spares)} of {glyph.device} at track {glyph.track}"
+                f" of page {found.label} stand apart from the capsule of their cable"
+            )
         for line, marking in enumerate(glyph.spares, start=first):
             track, column = cells_of(glyph)[line]
             name = f"the spare {marking} of {glyph.device} at track {track} of page {found.label}"
