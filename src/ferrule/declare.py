@@ -432,7 +432,8 @@ class Terminals:
     """Separate terminals of a strip: `Terminals(10)`, or `Terminals([12, 30, "GND"])`.
 
     A number is how many there are. A list holds the marking of each one.
-    Each accepts two wires. `Terminals(4, wires=4)` sets another number.
+    Each accepts two wires, or the `wires` of its part. `Terminals(4, wires=4)`
+    sets another number.
 
     A part class of a terminal is a subclass that states `part`, `maker` and
     `catalog` as a device's part class does (#209), and its ratings as plain
@@ -873,6 +874,23 @@ def _reads(owner: object, name: str) -> bool:
         return False
 
 
+def _listed(items: object) -> Sequence[object]:
+    """Return the items of a strip's list, or nothing when *items* is not a list or tuple."""
+    return items if isinstance(items, list | tuple) else ()
+
+
+def _holds_stand_in(item: object) -> bool:
+    """Say whether a strip item holds a stand-in, such as `Bank("P", KN_T12(TB.nope))`.
+
+    A finding reports the stand-in already, so the strip reports nothing more
+    (decisions #230).
+    """
+    if isinstance(item, Bank | Terminals):
+        fields = [item.size, item.wires]
+        return spoiled(fields) or (isinstance(item.size, Terminals) and _holds_stand_in(item.size))
+    return False
+
+
 class Strip(Places):
     """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
 
@@ -916,7 +934,7 @@ class Strip(Places):
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
         project = current()
-        if spoiled([tag, items]):
+        if spoiled([tag, items]) or any(_holds_stand_in(item) for item in _listed(items)):
             # A finding reports the value, and the strip is left out with no finding of its own.
             self._dead = True
             return

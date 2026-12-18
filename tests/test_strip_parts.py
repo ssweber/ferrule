@@ -207,6 +207,16 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
     assert built.errors == []
 
 
+@pytest.mark.parametrize(
+    "items", ['Bank("P", KN_T12(X.nope))', 'Bank("P", X.nope)', "KN_T12(4, wires=X.nope)"]
+)
+def test_a_stand_in_in_a_strip_item_gives_one_finding(tmp_path: Path, items: str) -> None:
+    # The unknown name is the one finding, and the strip is left out with nothing more (#230).
+    other = 'OTHER = Location("Other")\nwith OTHER:\n    X = Strip("X", [Terminals(2)])\n\n\n'
+    _, built = build(tmp_path, drawing(items, 1, other))
+    assert [f.code for f in built.findings if f.level != "info"] == ["unknown-part"]
+
+
 def test_a_variant_with_its_own_part_number_states_its_own_ratings() -> None:
     class KN_T12X(KN_T12):
         part = "KN-T12X"
