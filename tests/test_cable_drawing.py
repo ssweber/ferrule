@@ -10,7 +10,7 @@ A spare core is a stub that ends "NC". A pin that a molded plug meets has
 a chevron for each plug. A cordset, an extension and a receptacle draw no
 core: their molded plugs draw chevrons at the device's pin. A ZIPLink
 cable draws as a field cable does, between a pin and the module terminal
-where its wire lands, and each of its pins that carries no wire stands
+where its wire lands, and each of its pins that no row draws stands
 joined to its terminal and to the card's pin (decisions #235). The rules
 that hold on every composed drawing, that each run is one capsule, that
 the cut splits a capsule only where a page ends, that the cores of a
@@ -21,23 +21,29 @@ cables, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import page_checks
 import page_drawings as pages
 import pytest
+from once import premade_rules
 from test_build import build_text
 from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
+from test_shapes import SHAPES, _record, drawing
 
+import ferrule
 from ferrule.built import BuiltProject
 from ferrule.fonts import text_box
-from ferrule.grid.cells import Cell, Glyph, Grid, Link, cells_of
+from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.page import Package, draw, package
+from ferrule.grid.place import overlaps, wires
 from ferrule.grid.symbol import symbol
+from ferrule.ids import PinId, TerminalId
 from ferrule.scene import Group, Line, Polyline, Scene, Text
 from ferrule.style import PRESETS, Style
 
@@ -445,14 +451,16 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
     A card's pin in a ZIPLink cable draws the cable's core, and then the
     module's terminal that the wire lands on, with no chevron. Sam ruled on
     2026-12-18 that a ZIPLink cable is plugged in at both ends. So each pin
-    of the cable that carries no wire stands on a track of its own, under
-    the capsule, joined to its module terminal and to the card's pin, with
-    no "NC" stub. The card's pins join the box of the card above them.
+    of the cable that no row draws stands on a row of its own, under the
+    capsule, joined to its module terminal and to the card's pin, with no
+    "NC" stub. The card's pins join the box of the card above them. The
+    common C1 has a `.pin()` to the rail N, so its terminal has the rail's
+    name.
     """
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     found = sheet_grid(built)
     (capsule,) = [g for g in found.glyphs if g.cable == "ZL_C0_CBL20"]
-    pins = tuple(f"P1-{n}" for n in range(2, 21))
+    pins = tuple(f"P1-{n}" for n in (2, 3, 4, 1, *range(5, 21)))
     assert (capsule.device, capsule.symbol, capsule.parts, capsule.spares) == (
         "ZL1",
         "cable",
@@ -463,22 +471,287 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
     terminals = [
         (g.track, g.column) for g in found.glyphs if g.device == "ZL1" and g.symbol == "terminal"
     ]
-    assert terminals == [(track, capsule.column - 2) for track in range(1, 20)]
+    assert terminals == [(track, capsule.column - 2) for track in range(1, 21)]
     (card,) = [g for g in found.glyphs if g.device == "PLC1"]
     # P1-11 leads to the module's terminal 16, and the card leaves it free.
     assert [w for w, _ in card.pins] == [
-        "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8", None,
+        "X1", "X2", "X3", "C1", "X4", "C2", "X5", "X6", "X7", "X8", None,
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
     ]  # fmt: skip
     assert (card.track, card.column) == (1, capsule.column + 2)
+    # A row of its own gives each text its room, and lets the cut end a page between two pins.
+    assert {found.tracks[track].kind for track in range(4, 21)} == {"row"}
+    assert {r.track for r in found.ranges if r.kind == "row"} >= set(range(4, 21))
     # A free pin's line is a tie of mounting, and no wire runs on it. It is on the point
     # of the card's pin, or of the module's terminal where the card leaves the pin free.
     on = {pin: point.id for point in built.points for pin in point.pins}
-    for track in range(4, 20):
-        stop = capsule.column if track == 10 else capsule.column + 2
+    for track in range(4, 21):
+        stop = capsule.column if track == 11 else capsule.column + 2
         port = found.cells[track, capsule.column].w
         assert port is not None and port.pin is not None, track
         point = on[port.pin]
         assert point is not None, track
         links = [found.cells[track, c].east for c in range(capsule.column - 2, stop)]
         assert links == [Link(point)] * len(links), track
+    names = [
+        (g.kind, g.text, g.track, g.column)
+        for g in found.glyphs
+        if g.kind == "rail" and g.track in range(4, 21)
+    ]
+    assert names == [("rail", "N", 4, capsule.column - 3)]
+
+
+# ── Every pin of a drawn ZIPLink ──────────────────────────────────────
+
+PANEL = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    PLC1 = C0_10DD2E_D("PLC1")
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    R1 = ControlRelay("R1").unused("contact")
+    R2 = ControlRelay("R2").unused("contact")
+"""
+S = 'with Sheet("S"):\n    with power(P, ret=N1):\n'
+T = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
+INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
+
+# Each drawing wires some positions of a ZIPLink another way than by a row that names the card.
+WIRED = {
+    "a common on a .pin()": S + INPUT + '    PLC1.pin("C1", N1)\n',
+    "the last position on a .pin()": S + INPUT + '    PLC1.pin("C0", N1)\n',
+    "positions on both commons of the outputs": (
+        S + INPUT + '    PLC1.pin("C1", N1).pin("V1", P).pin("V2", P)\n'
+    ),
+    "a pinned common under an output": (
+        S + "        with wire(PLC1.y[1]): load(R1)\n" + '    PLC1.pin("C1", N1)\n'
+    ),
+    "a pin on the point of a row": (
+        S + "        with wire(LS1) as A: sense(PLC1.x[1])\n" + '    PLC1.pin("X2", A)\n'
+    ),
+    "a row from a terminal of the module only": (
+        S + INPUT + "        with wire(ZL1.Y1): load(R1)\n" + '    PLC1.pin("V1", P)\n'
+    ),
+    "a sheet with a terminal only, then a sheet with cores": (
+        S
+        + "        with wire(ZL1.V1): load(R1)\n"
+        + T
+        + INPUT
+        + "        with wire(PLC1.y[1]): load(R2)\n"
+    ),
+    "a common that rows of two sheets share": (
+        S
+        + "        with wire(PLC1.y[1]): load(R1)\n"
+        + T
+        + "        with wire(PLC1.y[2]): load(R2)\n"
+    ),
+    "a sheet with a terminal only, then a sheet that leaves it free": (
+        S + "        with wire(ZL1.V1): load(R1)\n" + T + INPUT
+    ),
+}
+
+
+def grids_of(built: BuiltProject) -> list[Grid]:
+    return [grid(built, sheet) for sheet in ladders(built)]
+
+
+def cores_on(found: Grid) -> list[str]:
+    """Return the name of each pin of a ZIPLink cable that *found* draws, from the top."""
+    return [
+        cell.w.pin.pin
+        for _, cell in sorted(found.cells.items())
+        if cell.glyph is not None
+        and found.glyphs[cell.glyph].cable is not None
+        and cell.w is not None
+        and isinstance(cell.w.pin, PinId)
+    ]
+
+
+@pytest.mark.parametrize("name", WIRED)
+def test_every_pin_of_a_drawn_ziplink_is_on_a_page(tmp_path: Path, name: str) -> None:
+    """Each pin of the cable is drawn, whichever way the drawing wires its position (decisions #235)."""
+    built = build_text(tmp_path, PANEL + WIRED[name], "panel.py")[1]
+    assert problems(built, removals=False) == []
+    every = {core for found in grids_of(built) for core in cores_on(found)}
+    assert every == {f"P1-{n}" for n in range(1, 21)}
+    for preset in ("us", "iec"):
+        style = PRESETS[preset]
+        found = package(built, style)
+        assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], preset
+        assert page_checks.package_faults(built, found, style) == [], preset
+        assert premade_rules([page.placed.grid for page in found.pages], built) == [], preset
+
+
+def test_a_row_with_a_mistake_draws_its_pin_once() -> None:
+    """The load is no load, so no wire ends at Y1, and the row still draws its pin of the cable."""
+    rows = "        with wire(PLC1.y[1]): load(R1.contact)\n"
+    built = ferrule.build(_record(PANEL + S + rows))
+    assert "wrong-verb" in {f.code for f in built.findings}
+    (found,) = grids_of(built)
+    assert sorted(cores_on(found)) == sorted(f"P1-{n}" for n in range(1, 21))
+    assert premade_rules([found], built) == []
+
+
+def test_the_first_sheet_that_draws_a_core_draws_the_free_pins(tmp_path: Path) -> None:
+    """A sheet that draws only a terminal of the module draws no pin of the cable.
+
+    A pin that the rows of two sheets draw, such as the common V1, stands
+    on both, because the wire to it runs on both.
+    """
+    text = PANEL + WIRED["a sheet with a terminal only, then a sheet with cores"]
+    first, second = grids_of(build_text(tmp_path, text, "panel.py")[1])
+    assert (cores_on(first), len(cores_on(second))) == ([], 20)
+    text = PANEL + WIRED["a common that rows of two sheets share"]
+    first, second = grids_of(build_text(tmp_path, text, "two.py")[1])
+    assert len(cores_on(first)) == 19
+    assert cores_on(second) == ["P1-12", "P1-14"]
+
+
+def test_a_pinned_position_prints_the_point_that_it_is_wired_to(tmp_path: Path) -> None:
+    """The name stands at the module's field side, as for a line that ends at another place."""
+
+    def names(name: str) -> dict[str, str]:
+        built = build_text(tmp_path, PANEL + WIRED[name], f"{len(name)}.py")[1]
+        (found,) = grids_of(built)
+        return {
+            port.pin.marking: found.glyphs[side.glyph].text
+            for (track, column), cell in found.cells.items()
+            for port in cell.ports
+            if isinstance(port.pin, TerminalId)
+            for side in [found.cells.get((track, column - 1))]
+            if side is not None and side.glyph is not None and side.token == "name"
+        }
+
+    assert names("a common on a .pin()") == {"C1": "N1"}
+    assert names("positions on both commons of the outputs") == {"C1": "N1", "V1": "P", "V2": "P"}
+    assert names("a pin on the point of a row") == {"X2": "LS1 14 / 1"}
+
+
+def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
+    """The pins of a ZIPLink stand on rows, so no text is crowded, and none is let off as `tight`."""
+    texts = {f"shape {name}": drawing(SHAPES[name]) for name in SHAPES if "ZIPLink" in name}
+    assert len(texts) >= 4
+    texts |= {name: PANEL + rows for name, rows in WIRED.items()}
+    for index, (name, text) in enumerate(texts.items()):
+        built = build_text(tmp_path, text, f"panel{index}.py")[1]
+        for preset in ("us", "iec"):
+            found = package(built, PRESETS[preset])
+            assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], name
+            assert [each for page in found.pages for each in overlaps(page.placed)] == [], name
+
+
+def test_the_line_of_a_pin_that_the_card_leaves_free_ends_past_its_marking(tmp_path: Path) -> None:
+    built = build_text(tmp_path, PANEL + WIRED["a common on a .pin()"], "panel.py")[1]
+    for preset in ("us", "iec"):
+        style = PRESETS[preset]
+        (page, *_) = package(built, style).pages
+        (marking,) = [
+            text for put in page.placed.puts for text in put.texts if text.text == "P1-11"
+        ]
+        box = text_box(marking.x, marking.y, "P1-11", "pin", style=style)
+        (track,) = [
+            at[0]
+            for at, cell in page.placed.grid.cells.items()
+            for port in cell.ports
+            if port.pin == PinId("ZL1", "P1-11")
+        ]
+        ends = [line.x + line.w for line, _, at in wires(page.placed) if at[0] == track]
+        assert max(ends) > box.x + box.w, preset
+
+
+def test_a_lead_of_a_pin_that_nothing_wires_is_no_spare() -> None:
+    """The build reports the pin, and the note lists only the leads that no pin of the sensor is on."""
+    rows = "    with power(P, ret=N1):\n        with wire(PX4.contact[1]): load(R1)\n"
+    for text, notes in (
+        (drawing(rows), []),
+        (
+            drawing(SHAPES["prox on a cordset into a contact, its output lead with no wire"]),
+            ["WH spare"],
+        ),
+    ):
+        built = ferrule.build(_record(text))
+        assert "unconnected-pin" in {f.code for f in built.findings}
+        found = grids_of(built)
+        assert [g.note for each in found for g in each.glyphs if g.note] == notes
+        assert premade_rules(found, built) == []
+
+
+# ── The rules fire ────────────────────────────────────────────────────
+
+
+def changed(found: Grid, index: int, **fields: object) -> Grid:
+    """Return *found* with *fields* of glyph *index* changed."""
+    glyphs = list(found.glyphs)
+    glyphs[index] = replace(glyphs[index], **fields)  # type: ignore[arg-type]
+    return replace(found, glyphs=tuple(glyphs))
+
+
+def test_each_rule_of_pre_made_cables_fires_on_a_broken_page(tmp_path: Path) -> None:
+    """A page that breaks one part of the ruling gives a sentence (`premade_rules`)."""
+    built = build_text(tmp_path, PLUGS, "panel.py")[1]
+    found = sheet_grid(built)
+    assert premade_rules([found], built) == []
+
+    def index_of(test: Callable[[Glyph], bool]) -> int:
+        return next(i for i, g in enumerate(found.glyphs) if test(g))
+
+    def says(broken: Grid, words: str) -> None:
+        faults = premade_rules([broken], built)
+        assert any(words in fault for fault in faults), (words, faults)
+
+    def without_cell(pin: PinId | TerminalId) -> Grid:
+        at = next(a for a, c in found.cells.items() if any(p.pin == pin for p in c.ports))
+        cell = replace(found.cells[at], w=Port(None, None), e=None)
+        return replace(found, cells={**found.cells, at: cell})
+
+    capsule = index_of(lambda g: g.cable == "ZL_C0_CBL20")
+    sensor = index_of(lambda g: g.device == "PX1")
+    name = index_of(lambda g: g.kind == "rail" and g.text == "N" and g.track == 4)
+    # A pin that no page draws: one that nothing wires, one with a `.pin()`, and one of a row.
+    says(without_cell(PinId("ZL1", "P1-7")), "draw the free pin ZL1:P1-7 0 times")
+    says(without_cell(PinId("ZL1", "P1-1")), "draw the free pin ZL1:P1-1 0 times")
+    says(without_cell(PinId("ZL1", "P1-2")), "draw the pin ZL1:P1-2")
+    # No pin of the cable on any page, though the pages draw the card.
+    bare = changed(found, capsule, cable=None)
+    says(bare, "draw the free pin ZL1:P1-11 0 times")
+    # A pin that two pages draw.
+    faults = premade_rules([found, replace(found, label="3")], built)
+    assert any("draw the free pin ZL1:P1-7 2 times" in fault for fault in faults), faults
+    # A pin whose line misses the module's terminal.
+    says(without_cell(TerminalId("ZL1", "X5")), "the free pin ZL1:P1-7 at track")
+    # A pinned terminal with another name, and one with no name.
+    says(changed(found, name, text="P"), "the terminal ZL1:C1")
+    at = next(a for a, c in found.cells.items() if c.glyph == name)
+    cut = {**found.cells, at: replace(found.cells[at], sides="")}
+    beside = (at[0], at[1] + 1)
+    cut[beside] = replace(cut[beside], sides="E")
+    says(replace(found, cells=cut), "the terminal ZL1:C1")
+    # A spare of a ZIPLink cable, and a core of a cordset.
+    says(changed(found, capsule, spares=("P1-20",)), "has the spares")
+    says(changed(found, capsule, cable="M12Cord"), "stands for a cable whose wire ends at its lead")
+    # A chevron too many, and none.
+    says(changed(found, sensor, plugs=(("in", 0, 2),)), "has the plugs")
+    says(changed(found, sensor, plugs=()), "has the plugs")
+    # A note that lists a wired lead, and no note.
+    says(changed(found, sensor, note="BK, WH spare"), "the notes of PX1")
+    says(changed(found, sensor, note=None), "the notes of PX1")
+
+
+def test_a_lead_or_a_note_that_does_not_print_is_reported(tmp_path: Path) -> None:
+    built = build_text(tmp_path, PLUGS, "panel.py")[1]
+    found = package(built)
+    assert page_checks.lead_faults(built, found) == []
+    for text in ("1 BN", "3 BU", "WH spare"):
+        (page, *rest) = found.pages
+        entries = tuple(
+            replace(entry, text="?") if entry.text == text else entry
+            for entry in page.placed.entries
+        )
+        broken = replace(page, placed=replace(page.placed, entries=entries))
+        faults = page_checks.lead_faults(built, replace(found, pages=(broken, *rest)))
+        assert any(text in fault for fault in faults), (text, faults)
+

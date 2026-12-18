@@ -88,8 +88,10 @@ class BuiltPlace:
     `kind` is `"row"` for a `power()` call, a `wire()` header or an end,
     `"ret"` for a block's `ret=`, `"pin"` for a `.pin()`, and `"as"` for the
     `wire()` block whose `as` names the point that the end comes from.
-    `sheet` is the number of the sheet that holds the place, or None for a
-    `.pin()`, which is on no sheet. `file` and `line` point at the place.
+    `sheet` is the number of the sheet that holds the place. A `.pin()` is
+    on no sheet, so it is None there. Where a sheet draws a wire at a pin
+    of a ZIPLink cable that no row draws (`free_pins`), a place of the kind
+    `"pin"` has the number of that sheet. `file` and `line` point at the place.
     """
 
     kind: Literal["row", "ret", "pin", "as"]
@@ -165,6 +167,8 @@ class BuiltWire:
     sheets that draw the wire. An earth pin, a Return pin that no part
     holds and a pin of a block that only its figure draws are on no row,
     so a wire that only a `.pin()` asks for to such a pin is on no sheet.
+    A wire to a pin of a ZIPLink card that no row names is on the sheet
+    that draws the cable's free pins (`free_pins`, decisions #235).
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:

@@ -38,6 +38,7 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     drawn_cords,
+    row_pins,
 )
 from ferrule.grid.cells import (
     CAPSULES,
@@ -53,7 +54,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.nets import Node, edges
-from ferrule.ids import CoreId, NodeId, PinId, WireId
+from ferrule.ids import CoreId, NodeId, PinId, TerminalId, WireId
 
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
@@ -450,24 +451,49 @@ def _spare_cores(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     return {c.tag: tuple(core for core in c.cores if core not in used[c.tag]) for c in built.cables}
 
 
-def tied_pins(built: BuiltProject) -> frozenset[NodeId]:
-    """Return each pin of a pre-made cable that carries no wire, and the pins tied to it (decisions #235).
-
-    A page draws such a pin of a ZIPLink cable joined to its module
-    terminal and to the card's pin, as the build ties them
-    (`BuiltProject.ties`). No row names any of them.
-    """
+def _ties(built: BuiltProject) -> dict[NodeId, frozenset[NodeId]]:
+    """Return the pins that each pin of *built* is tied to by mounting (`BuiltProject.ties`)."""
     tied: defaultdict[NodeId, set[NodeId]] = defaultdict(set)
     for a, b in built.ties:
         tied[a].add(b)
         tied[b].add(a)
-    found: set[NodeId] = set()
-    for cords in drawn_cords(built).values():
-        for cord in cords.cords:
-            for marking in cord.spares:
-                core = PinId(cord.tag, marking)
-                found |= {core, *tied[core]}
-    return frozenset(found)
+    return {pin: frozenset(others) for pin, others in tied.items()}
+
+
+def _cores(built: BuiltProject) -> dict[tuple[str, str], tuple[PinId, ...]]:
+    """Return every pin of each ZIPLink cable of *built*, as its class lists them, by the cable's tag and class."""
+    return {
+        (cord.tag, cord.type): tuple(PinId(cord.tag, each) for each in cord.cores)
+        for cords in drawn_cords(built).values()
+        for cord in cords.cords
+    }
+
+
+def _rowed(built: BuiltProject) -> dict[PinId, int]:
+    """Return how many sheets have a row that draws each pin of a ZIPLink cable, by the pin.
+
+    A row draws it when the row names the pin of the card that it is tied to.
+    """
+    tied, cards = _ties(built), drawn_cords(built).keys()
+    named = [row_pins(built, sheet) & cards for sheet in built.sheets]
+    return {
+        core: count
+        for cores in _cores(built).values()
+        for core in cores
+        if (count := sum(not tied.get(core, frozenset()).isdisjoint(pins) for pins in named))
+    }
+
+
+def tied_pins(built: BuiltProject) -> frozenset[NodeId]:
+    """Return each pin of a ZIPLink cable that no row draws, and the pins tied to it (decisions #235).
+
+    A page draws such a pin joined to its module terminal and to the
+    card's pin, as the build ties them (`BuiltProject.ties`). No row names
+    the card's pin.
+    """
+    tied, rowed = _ties(built), _rowed(built)
+    free = [core for cores in _cores(built).values() for core in cores if core not in rowed]
+    return frozenset(pin for core in free for pin in (core, *tied.get(core, ())))
 
 
 def tied_lines(found: Grid, glyph: Glyph, tied: frozenset[NodeId]) -> int:
@@ -485,27 +511,15 @@ def tied_lines(found: Grid, glyph: Glyph, tied: frozenset[NodeId]) -> int:
     return n
 
 
-def _positions(built: BuiltProject) -> dict[PinId, tuple[NodeId, ...]]:
-    """Return what each pin of a pre-made cable that carries no wire is tied to, by the pin (#235)."""
-    tied: defaultdict[NodeId, set[NodeId]] = defaultdict(set)
-    for a, b in built.ties:
-        tied[a].add(b)
-        tied[b].add(a)
-    return {
-        core: tuple(sorted(tied[core], key=str))
-        for cords in drawn_cords(built).values()
-        for cord in cords.cords
-        for marking in cord.spares
-        for core in (PinId(cord.tag, marking),)
-    }
-
-
-def _reach(pages: dict[str, Grid], label: str, track: int, column: int, way: int) -> set[NodeId]:
-    """Return the pins of the first glyph that the level line from cell (*track*, *column*) meets going *way*.
+def _meets(
+    pages: dict[str, Grid], label: str, track: int, column: int, way: int
+) -> tuple[Grid, Cell] | None:
+    """Return the first glyph that the level line from cell (*track*, *column*) meets going *way*, as its page and its cell.
 
     The line starts on the page *label* of *pages*. Where it meets the
     arrow of a cut, it goes on from the arrow of the other page that is on
-    the same track and names this page.
+    the same track and names this page. The value is None when no line
+    leaves the cell that way.
     """
     found = pages[label]
     side = "E" if way > 0 else "W"
@@ -514,12 +528,12 @@ def _reach(pages: dict[str, Grid], label: str, track: int, column: int, way: int
         at += way
         cell = found.cells.get((track, at))
         if cell is None:
-            return set()
+            return None
         if cell.glyph is None:
             continue
         glyph = found.glyphs[cell.glyph]
         if glyph.kind not in CUT_KINDS or glyph.page not in pages:
-            return {p.pin for p in cell.ports if p.pin is not None}
+            return found, cell
         other = pages[glyph.page]
         match = [
             g.column
@@ -527,9 +541,9 @@ def _reach(pages: dict[str, Grid], label: str, track: int, column: int, way: int
             if g.kind in CUT_KINDS and g.page == label and g.track == track
         ]
         if len(match) != 1:
-            return set()
-        return _reach(pages, glyph.page, track, match[0], way)
-    return set()
+            return None
+        return _meets(pages, glyph.page, track, match[0], way)
+    return None
 
 
 def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
@@ -538,61 +552,163 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     *pages* are the pages of every sheet of *built*. Sam ruled on 2026-12-18:
 
     - No core and no capsule stands for a cordset, an extension or a
-      receptacle. Its molded connector draws chevrons at the device's pin.
+      receptacle. Its molded connector draws chevrons at the device's pin
+      (`_plug_rules`), and its spare leads print as a note (`_note_rules`).
     - No spare core with an "NC" stub belongs to a pre-made cable.
-    - A ZIPLink cable is plugged in at both ends. On the first sheet
-      whose wires land past the cable, when its pages draw a core of the
-      cable, each pin of the cable that carries no wire stands once. Its
-      line runs to the module terminal and to the card's pin that the
-      build ties it to, and to nothing else.
+    - A ZIPLink cable is plugged in at both ends. When the pages draw a
+      pin of the cable, or a pin of the card that is in it, they draw each
+      pin that the cable's class lists. A pin that no row draws stands once
+      on all the pages. A pin that rows draw stands on each sheet with such
+      a row.
+    - The line of a pin that no row draws runs to the module terminal and
+      to the card's pin that the build ties it to. When a wire of the build
+      ends at the terminal, the line goes on from it to a name of the
+      wire's point. Otherwise it ends at the terminal.
     """
-    drawn = {(c.tag, c.type) for each in drawn_cords(built).values() for c in each.cords}
+    cables, tied, rowed = _cores(built), _ties(built), _rowed(built)
+    cable_of = {core: key for key, cores in cables.items() for core in cores}
+    names = {point.id: point.name for point in built.points}
+    wired = {
+        end: wire.point
+        for wire in built.wires
+        for end in (wire.start, wire.end)
+        if wire.point is not None
+    }
     out: list[str] = []
-    shown: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
     seen: Counter[PinId] = Counter()
-    positions = _positions(built)
+    sheets: defaultdict[PinId, set[str]] = defaultdict(set)
+    shown: set[tuple[str, str]] = set()
     labels = {page.label: page for page in pages}
     for page in pages:
-        sheet = int(page.label.split(".")[0])
         for index, glyph in enumerate(page.glyphs):
-            if glyph.cable is None or glyph.device is None:
+            if glyph.device is None:
+                continue
+            if glyph.cable is None:
+                for at in cells_of(glyph):
+                    for port in page.cells[at].ports:
+                        if port.pin in drawn_cords(built):
+                            others = tied.get(port.pin, frozenset())
+                            shown |= {cable_of[p] for p in others if p in cable_of}
                 continue
             where = f"{glyph.device}'s {glyph.cable} at track {glyph.track} of page {page.label}"
-            if (glyph.device, glyph.cable) not in drawn:
+            if (glyph.device, glyph.cable) not in cables:
                 out.append(f"a core of {where} stands for a cable whose wire ends at its lead")
             if glyph.spares:
                 out.append(f"{where} has the spares {glyph.spares}")
-            shown[glyph.device, glyph.cable].add(sheet)
             for track, column in cells_of(glyph):
                 cell = page.cells[track, column]
                 core = cell.w.pin if cell.w is not None else None
-                if cell.glyph != index or not isinstance(core, PinId) or core not in positions:
+                if cell.glyph != index or not isinstance(core, PinId) or core not in cable_of:
                     continue
+                shown.add(cable_of[core])
                 seen[core] += 1
-                ends = _reach(labels, page.label, track, column, -1) | _reach(
-                    labels, page.label, track, column, 1
-                )
-                if ends != set(positions[core]):
+                sheets[core].add(page.label.split(".")[0])
+                if core in rowed:
+                    continue
+                ends: set[NodeId] = set()
+                for way in (-1, 1):
+                    met = _meets(labels, page.label, track, column, way)
+                    if met is None:
+                        continue
+                    held = {p.pin for p in met[1].ports if p.pin is not None}
+                    ends |= held
+                    for end in held:
+                        if not isinstance(end, TerminalId):
+                            continue
+                        on, at = met
+                        there = next(a for a, c in on.cells.items() if c is at)
+                        past = _meets(labels, on.label, *there, way)
+                        name = None if past is None else past[0].glyphs[past[1].glyph or 0].text
+                        want = names.get(wired[end]) if end in wired else None
+                        if (end in wired) != (past is not None) or not (name or "").endswith(
+                            want or ""
+                        ):
+                            out.append(
+                                f"the terminal {end} on page {on.label} has the name {name},"
+                                f" and the point of its wire is {want}"
+                            )
+                if ends != tied.get(core, frozenset()):
                     out.append(
                         f"the free pin {core} at track {track} of page {page.label} reaches"
                         f" {sorted(map(str, ends))}, and the build ties it to"
-                        f" {sorted(map(str, positions[core]))}"
+                        f" {sorted(map(str, tied.get(core, ())))}"
                     )
-    first: dict[NodeId, int] = {}
-    for wire in built.wires:
-        for end in (wire.start, wire.end) if wire.sheets else ():
-            first[end] = min(first.get(end, wire.sheets[0]), wire.sheets[0])
-    sheets: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
-    for each in drawn_cords(built).values():
-        for c in each.cords:
-            if each.lands in first:
-                sheets[c.tag, c.type].add(first[each.lands])
-    for core in sorted(positions, key=str):
-        key = next((k for k in drawn if k[0] == core.tag), None)
-        if key is None or not sheets[key] or min(sheets[key]) not in shown[key]:
+    for key, cores in sorted(cables.items()):
+        for core in cores if key in shown else ():
+            if core not in rowed and seen[core] != 1:
+                out.append(f"the pages draw the free pin {core} {seen[core]} times")
+            elif core in rowed and len(sheets[core]) != rowed[core]:
+                out.append(
+                    f"the pages of {len(sheets[core])} sheets draw the pin {core}, and the rows"
+                    f" of {rowed[core]} sheets draw it"
+                )
+    return out + _plug_rules(pages, built) + _note_rules(pages, built)
+
+
+def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each glyph of *pages* with another number of molded plugs at a pin than the cables of the pin have.
+
+    A lead on a cordset goes through the plug of the device, and through
+    the own plug of each cable under it that has one (`BuiltCord.plug`).
+    """
+    cored = drawn_cords(built)
+    want = {
+        pin: 1 + sum(cord.plug for cord in cords.cords)
+        for d in built.devices
+        for name, cords in d.cords.items()
+        if (pin := PinId(d.tag, name)) not in cored
+    }
+    out: list[str] = []
+    for page in pages:
+        for index, glyph in enumerate(page.glyphs):
+            if glyph.parts or glyph.cable is not None or glyph.kind in NAME_KINDS:
+                continue
+            asked: set[tuple[str, int, int]] = set()
+            for line, at in enumerate(cells_of(glyph)):
+                cell = page.cells[at]
+                for side, port in (("in", cell.w), ("out", cell.e)):
+                    if port is not None and port.pin in want:
+                        asked.add((side, line, want[port.pin]))
+            for stub in page.stubs:
+                if stub.glyph == index:
+                    counts = [want[p.pin] for p in stub.pins if p.pin in want]
+                    asked |= {(stub.name, 0, max(counts))} if counts else set()
+            if set(glyph.plugs) != asked:
+                out.append(
+                    f"{glyph.text} at track {glyph.track} of page {page.label} has the plugs"
+                    f" {sorted(glyph.plugs)}, and its cables have {sorted(asked)}"
+                )
+    return out
+
+
+def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each device on *pages* whose note does not list the spare leads of its cordsets, as a sentence.
+
+    A lead is spare when the device has no pin on it and no wire ends at
+    it. The pages print the note once, when a sheet draws a wire to the
+    cordset.
+    """
+    cored = drawn_cords(built)
+    ends = {end for wire in built.wires for end in (wire.start, wire.end)}
+    out: list[str] = []
+    for d in built.devices:
+        corded = {
+            name: cords for name, cords in d.cords.items() if PinId(d.tag, name) not in cored
+        }
+        if not corded:
             continue
-        if seen[core] != 1:
-            out.append(f"the pages draw the free pin {core} {seen[core]} times")
+        under = [cord for cords in corded.values() for cord in cords.cords]
+        taken = {cord.core for cord in under}
+        leads = {lead for cord in under for lead in cord.cores} - taken
+        spare = {lead for lead in leads if PinId(d.tag, lead) not in ends}
+        wired = any(
+            wire.sheets and {wire.start, wire.end} & {cords.lands for cords in corded.values()}
+            for wire in built.wires
+        )
+        notes = [g.note for page in pages for g in page.glyphs if g.device == d.tag and g.note]
+        listed = {lead for note in notes for lead in note.removesuffix(" spare").split(", ")}
+        if len(notes) != (1 if spare and wired else 0) or (notes and listed != spare):
+            out.append(f"the notes of {d.tag} are {notes}, and its spare leads are {sorted(spare)}")
     return out
 
 
@@ -764,13 +880,14 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
       the pin beside a line and the sheet has a wire that lands there.
     """
     cords = drawn_cords(built)
-    # The pin of a device that each core is a core of, by the core. A pin of a cable that
-    # carries no wire stands on a track of its own, which `premade_rules` checks.
+    tied = tied_pins(built)
+    # The pin of a device that each core is a core of, by the core. A pin of a cable that no
+    # row draws stands on a track of its own, which `premade_rules` checks.
     owner = {
         (c.tag, c.type, c.pin): pin
         for pin, each in cords.items()
         for c in each.cords
-        if not isinstance(c.pin, PinId) or c.pin.pin not in c.spares
+        if c.pin not in tied
     }
     sheet = int(found.label.split(".")[0])
     ends = Counter(
@@ -787,7 +904,6 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         if pin is not None:
             tracks[pin].add(track)
     out: list[str] = []
-    tied = tied_pins(built)
     beside_a_line: set[NodeId] = set()
     for (track, column), cell in sorted(found.cells.items()):
         if cell.glyph is None:

@@ -809,10 +809,14 @@ class _Composer:
         )
         cards: list[int] = []
         card = next((p.card.tag for p in positions if p.card is not None), None)
+        # The wires that a line of the sheet carries already.
+        carried = {w for cell in cells.values() for link in (cell.east, cell.south) if link for w in link.wires}
+        runs = dict(found.runs)
         way = 1 if left else -1
         terminal_at, card_at = column + way * self.group, column - way * self.group
         for k, (track, p) in enumerate(zip(rows, positions, strict=True)):
             ends = [column]
+            port, wires = None, ()
             cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, p.point))
             if p.terminal is not None:
                 text, port, wires = self._pinned(p) if p.wired else ("", None, ())
@@ -839,9 +843,9 @@ class _Composer:
                     glyphs.append(Glyph("return" if left else "rail", None, track, at, 1, text))
                     ends.append(at)
             if p.card is not None:
-                port = Port(p.card, p.point)
-                cell = Cell("part", "", len(glyphs), 0, None, port) if left else None
-                cells[track, card_at] = cell or Cell("screw", "", len(glyphs), 0, port)
+                pin = Port(p.card, p.point)
+                cell = Cell("part", "", len(glyphs), 0, None, pin) if left else None
+                cells[track, card_at] = cell or Cell("screw", "", len(glyphs), 0, pin)
                 part = next(
                     (
                         q.name
@@ -888,8 +892,14 @@ class _Composer:
                 cell = cells.get((track, c)) or Cell("wire", "")
                 sides = ("E" if c < hi else "") + ("W" if c > lo else "")
                 cells[track, c] = replace(cell, sides=sides, east=Link(p.point) if c < hi else None)
+            if p.terminal is not None and port is not None:
+                # The line between the terminal and the name draws each wire that no row draws.
+                mine = tuple(wire for wire in wires if wire not in carried)
+                at = min(terminal_at, terminal_at + way)
+                cells[track, at] = replace(cells[track, at], east=Link(p.point, mine))
+                runs |= dict.fromkeys(mine, 1)
         columns = max(found.columns, *(c + 1 for _, c in cells))
-        found = replace(found, cells=cells, glyphs=tuple(glyphs), columns=columns)
+        found = replace(found, cells=cells, glyphs=tuple(glyphs), columns=columns, runs=runs)
         return self._carded(found, rows[0] - 1, card_at, cards, left)
 
     def _pinned(self, p: FreePin) -> tuple[str, Port, tuple[WireId, ...]]:

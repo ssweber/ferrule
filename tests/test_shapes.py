@@ -35,6 +35,7 @@ from once import (
     drawn_twice,
     pieces,
     premade_faults,
+    premade_rules,
     shared_faults,
     span_faults,
     spare_faults,
@@ -311,8 +312,8 @@ SHAPES = {
     ),
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
-    # A load of a contact leaves the output lead BK with no wire, so no core stands on its
-    # line, and BK stands as a spare of the cordset (decisions #235).
+    # A load of a contact leaves the output lead BK with no wire. BK is the lead of a pin of
+    # the sensor, so the note of the cordset's spare leads leaves it out (decisions #235).
     "prox on a cordset into a contact, its output lead with no wire": (
         "    with power(P, ret=N1):\n        with wire(PX3): load(R1.contact)\n"
     ),
@@ -325,8 +326,7 @@ SHAPES = {
         "        with wire(TB[3], W1.RD): load(R3)\n"
         "        with wire(TB[4], W1.GN): load(R4)\n"
     ),
-    # A pin that several lines share draws the cores of its pre-made cable once, on the line
-    # that draws the wire into the pin (decisions #235).
+    # The sensor has a pin on each lead of the cordset, so it prints no note (decisions #235).
     "prox with two outputs on a cordset": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX4.contact[1]): load(R1)\n"
@@ -934,7 +934,8 @@ def check_grid(text: str) -> None:
     are one capsule, and each spare core of a cable stands once, on a
     track where no line runs (`uncabled`, `spare_faults`, `spares_once`,
     decisions #229). The cores of the pre-made cables of a pin stand next
-    to it on its line (`premade_faults`, decisions #235). A span splits
+    to it on its line, and the pages hold what Sam ruled on pre-made
+    cables (`premade_faults`, `premade_rules`, decisions #235). A span splits
     only where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
@@ -976,7 +977,9 @@ def check_grid(text: str) -> None:
             assert uncabled(whole, built) == []
             assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
-    assert spares_once([page.placed.grid for page in found.pages], built) == []
+    every = [page.placed.grid for page in found.pages]
+    assert spares_once(every, built) == []
+    assert premade_rules(every, built) == []
     for page in found.pages:
         # Where a reference stands on a drawing that the build rejects needs no rule.
         if not rejected:

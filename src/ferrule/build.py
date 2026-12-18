@@ -46,6 +46,7 @@ from ferrule.built import (
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
+    free_pins,
     place_order,
 )
 from ferrule.capacity import group_currents
@@ -369,7 +370,31 @@ def built_project(model: Model) -> BuiltProject:
             if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
         ],
     )
+    built = replace(built, wires=_tied_places(built))
     return replace(built, wires=[*built.wires, *_bars(built)])
+
+
+def _tied_places(built: BuiltProject) -> list[BuiltWire]:
+    """Return the wires of *built*, each with the sheets that draw it at a free pin of a ZIPLink cable (#235).
+
+    A sheet draws the pins of the cable that no row draws (`free_pins`),
+    and at each module terminal it draws a line to the name of the wire
+    that ends there. So both ends of the wire are on that sheet, at the
+    place that asks for the wire.
+    """
+    at: dict[NodeId, int] = {
+        pin.terminal: sheet
+        for sheet, pins in free_pins(built).values()
+        for pin in pins
+        if pin.terminal is not None
+    }
+    out: list[BuiltWire] = []
+    for wire in built.wires:
+        add = {at[end] for end in (wire.start, wire.end) if end in at} - set(wire.sheets)
+        more = [BuiltPlace("pin", sheet, wire.file, wire.line) for sheet in add]
+        a, b = (tuple(sorted({*end, *more}, key=place_order)) for end in wire.places)
+        out.append(replace(wire, places=(a, b)) if more else wire)
+    return out
 
 
 def _bars(built: BuiltProject) -> list[BuiltWire]:

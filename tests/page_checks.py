@@ -30,6 +30,7 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
@@ -38,7 +39,7 @@ from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltProject
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
-from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.layers import AtPort, AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
@@ -703,6 +704,7 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *silent_faults(pages),
         *spare_faults(pages),
         *chevron_faults(pages),
+        *lead_faults(built, pages, style),
     ]
 
 
@@ -783,6 +785,51 @@ def chevron_faults(pages: Package) -> list[str]:
                         out.append(
                             f"a chevron of {glyph.text} on page {page.label} stands on {text!r}"
                         )
+    return out
+
+
+def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence (#224, #235).
+
+    A pin on a connector prints as its colour, its pin number, or both,
+    such as "4 BK" (`Texts.leads`). A stub prints the pins that it draws
+    side by side. A glyph with a note of spare leads (`Glyph.note`) prints
+    the note.
+    """
+    numbers = {d.tag: d.numbers for d in built.devices if d.numbers}
+
+    def lead(pin: NodeId | None) -> str | None:
+        number = numbers.get(pin.tag, {}).get(pin.pin) if isinstance(pin, PinId) else None
+        if number is None or not isinstance(pin, PinId):
+            return None
+        both = number if number == pin.pin else f"{number} {pin.pin}"
+        return {"colour": pin.pin, "pin": number, "both": both}[style.texts.leads]
+
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        prints = {each.entry for each in put.puts if each.texts}
+        for index, glyph in enumerate(put.grid.glyphs):
+            if glyph.device not in numbers or glyph.kind in NAME_KINDS or glyph.cable is not None:
+                continue
+            ports = [port for at in cells_of(glyph) for port in put.grid.cells[at].ports]
+            want = [lead(port.pin) for port in ports]
+            for stub in put.grid.stubs:
+                if stub.glyph == index:
+                    leads = [lead(port.pin) for port in stub.pins]
+                    want.append(", ".join(filter(None, leads)) if all(leads) else None)
+            want += [glyph.note] if glyph.note else []
+            found = Counter(
+                entry.text
+                for i, entry in enumerate(put.entries)
+                if isinstance(entry.at, AtSlot | AtPort) and entry.at.glyph == index and i in prints
+            )
+            missing = Counter(text for text in want if text) - found
+            if missing:
+                out.append(
+                    f"{glyph.text} on page {page.label} does not print {sorted(missing)}:"
+                    f" it prints {sorted(found)}"
+                )
     return out
 
 

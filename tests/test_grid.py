@@ -282,6 +282,20 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for line in filter(None, ref.pins)
         if len(line) > 1 and isinstance(landing := lands.get(line[-1].pin), TerminalId)
     ]
+    # The line of a pin of a ZIPLink cable that no row draws holds its module terminal, even
+    # where a row names that terminal too (decisions #235).
+    cores = {
+        cell.w.pin
+        for cell in found.cells.values()
+        if cell.glyph is not None and found.glyphs[cell.glyph].cable is not None and cell.w
+    }
+    free = cores & tied_pins(built)
+    asked += [
+        end
+        for tie in built.ties
+        for core, end in (tie, tie[::-1])
+        if core in free and isinstance(end, TerminalId)
+    ]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
