@@ -201,7 +201,9 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
     path, built = build(tmp_path, drawing("ONE(4)", 1, fuse))
     finding = found(built.findings, "strip-item", path, 12)
     assert finding.level == "warning"
-    assert finding.frames[0].label == "ONE is a fuse terminal, and the build treats it as a plain one"
+    assert (
+        finding.frames[0].label == "ONE is a fuse terminal, and the build treats it as a plain one"
+    )
     assert built.errors == []
 
 

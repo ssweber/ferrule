@@ -72,6 +72,7 @@ def bom(built: BuiltProject) -> list[Row]:
             rated = next(t.terminal_part for t in strip.terminals if t.bank == bank)
             if not own or rated is None:
                 rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
+                continue
             for bar in own:
                 bars.setdefault(bar.part, []).append((tag, rated, bar))
     for part, uses in terminals.items():

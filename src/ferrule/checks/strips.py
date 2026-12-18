@@ -229,7 +229,9 @@ def terminal_full(model: Model) -> list[Finding]:
             elif rated is not None:
                 fix = f"use a part whose terminals accept {len(wires)}"
             else:
-                fix = f"write wires={len(wires)} in its Terminals(...) if the part accepts that many"
+                fix = (
+                    f"write wires={len(wires)} in its Terminals(...) if the part accepts that many"
+                )
             found.append(
                 finding(
                     "terminal-full",

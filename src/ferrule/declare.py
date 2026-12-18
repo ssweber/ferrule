@@ -1163,7 +1163,9 @@ class Strip(Places):
                 continue
             # A bank of terminals of a part, such as Bank("P", KN_T12(10)), takes its size, its
             # part and its wires from the item inside (decisions #232).
-            inner = item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
+            inner = (
+                item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
+            )
             source = inner if inner is not None else item if isinstance(item, Terminals) else None
             rated = type(source)._rated if source is not None else None
             size = inner.size if inner is not None else item.size
@@ -1273,7 +1275,9 @@ class Strip(Places):
             return None
         if rated is not None and rated.wires is not None and declared != rated.wires:
             name = type(source).__name__
-            frames = [site(self.where, f"wires={declared}, but {name} states {rated.wires}", "wires=")]
+            frames = [
+                site(self.where, f"wires={declared}, but {name} states {rated.wires}", "wires=")
+            ]
             if rated.wires_at is not None:
                 frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
             project.report(
