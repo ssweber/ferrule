@@ -143,3 +143,60 @@ def test_check_prints_the_note_and_an_unknown_preset_fails_it(
     (drawing.parent / "ferrule.toml").write_text('style = "ansi"\n', encoding="utf-8")
     assert main(["check", "--concise", str(drawing)]) == 1
     assert "error[style-unknown]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("root", [".git", ".hg"])
+def test_the_search_stops_at_the_root_of_the_repository(tmp_path: Path, root: str) -> None:
+    folder = tmp_path / "repo" / "drawings"
+    folder.mkdir(parents=True)
+    (tmp_path / "repo" / root).mkdir()
+    path = folder / "panel.py"
+    path.write_text(PANEL, encoding="utf-8")
+    (tmp_path / "ferrule.toml").write_text('style = "iec"\n', encoding="utf-8")
+    assert codes(path) == [("style-default", "info")]
+    assert preset(path).name == "us"
+    (tmp_path / "repo" / "pyproject.toml").write_text(
+        '[tool.ferrule]\nstyle = "iec"\n', encoding="utf-8"
+    )
+    assert (preset(path).name, codes(path)) == ("iec", [])
+
+
+def test_a_broken_pyproject_toml_above_the_repository_is_not_read(tmp_path: Path) -> None:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    (folder / ".git").mkdir()
+    path = folder / "panel.py"
+    path.write_text(PANEL, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[project\n", encoding="utf-8")
+    assert codes(path) == [("style-default", "info")]
+
+
+def test_a_tool_ferrule_header_in_ferrule_toml_says_to_write_style_at_the_top(
+    drawing: Path,
+) -> None:
+    file = drawing.parent / "ferrule.toml"
+    file.write_text('# copied\n[tool.ferrule]\nstyle = "iec"\n', encoding="utf-8")
+    found = preset(drawing)
+    assert found.name == "us"
+    warning, note = found.findings
+    assert (warning.code, warning.level, warning.where.line) == ("config-key", "warning", 2)
+    assert warning.hint == (
+        'write `style = "us"` or `style = "iec"` at the top of ferrule.toml,'
+        " without the `[tool.ferrule]` header"
+    )
+    shown = warning.frames[0]
+    assert shown.caret is not None
+    line, col, length = shown.caret
+    assert shown.lines[line][col : col + length] == "[tool.ferrule]"
+    assert note.code == "style-default"
+
+
+def test_a_key_in_an_inline_table_is_found_on_its_line(drawing: Path) -> None:
+    (drawing.parent / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[tool]\nferrule = {style = "nope", x = 1}\n', encoding="utf-8"
+    )
+    found = preset(drawing)
+    assert [(f.code, f.where.line) for f in found.findings] == [
+        ("config-key", 4),
+        ("style-unknown", 4),
+    ]

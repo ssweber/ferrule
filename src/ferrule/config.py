@@ -17,7 +17,10 @@ above it, and reads the first file that it finds:
   without one is passed over, as ruff passes over one without
   `[tool.ruff]`.
 
-In one folder, ferrule.toml counts before pyproject.toml. The file's
+In one folder, ferrule.toml counts before pyproject.toml. The search
+stops at the first folder that holds `.git` or `.hg`, after it looks
+there. Without one, it stops at the home folder. So a file above the
+project's repository is never read. The file's
 `style` names a preset of `ferrule.style.PRESETS`. Each mistake is a
 finding, and the pages still draw, in `us` when the file names no preset
 that ferrule has:
@@ -65,12 +68,32 @@ class Preset:
 
 def preset(drawing: Path) -> Preset:
     """Return the style preset of the project whose drawing file is *drawing*."""
-    for folder in [drawing.resolve().parent, *drawing.resolve().parents]:
+    for folder in _folders(drawing):
         for name, table in (("ferrule.toml", None), ("pyproject.toml", "tool.ferrule")):
             file = folder / name
             if file.is_file() and (found := _read(file, drawing, table)) is not None:
                 return found
     return _default(drawing, None)
+
+
+def _folders(drawing: Path) -> list[Path]:
+    """Return the folders that `preset()` looks in, the drawing file's own first.
+
+    The list ends at the first folder that holds `.git` or `.hg`, the root
+    of the project's repository. A file above that root belongs to another
+    project. Without a repository, the list ends at the home folder, or
+    at the root of the drive when the drawing is not under the home folder.
+    """
+    try:
+        home: Path | None = Path.home().resolve()
+    except RuntimeError:  # no home folder can be found
+        home = None
+    found: list[Path] = []
+    for folder in [drawing.resolve().parent, *drawing.resolve().parents]:
+        found.append(folder)
+        if (folder / ".git").exists() or (folder / ".hg").exists() or folder == home:
+            break
+    return found
 
 
 def _read(file: Path, drawing: Path, table: str | None) -> Preset | None:
@@ -94,8 +117,23 @@ def _read(file: Path, drawing: Path, table: str | None) -> Preset | None:
             where = Where(str(file), _line_of(text, None, "tool.ferrule") or 0)
             return _broken(file, where, "`tool.ferrule` is not a table", text)
     found: list[Finding] = []
-    for key in data:
-        if key not in KEYS:
+    for key, value in data.items():
+        if table is None and key == "tool" and isinstance(value, dict) and "ferrule" in value:
+            # A `[tool.ferrule]` header copied from a pyproject.toml into ferrule.toml.
+            line = _line_of(text, None, "tool.ferrule") or 0
+            header = text.splitlines()[line - 1].strip() if line else ""
+            found.append(
+                finding(
+                    "config-key",
+                    site(Where(str(file), line), "ferrule.toml has no tables", header),
+                    hint=(
+                        'write `style = "us"` or `style = "iec"` at the top of ferrule.toml,'
+                        " without the `[tool.ferrule]` header"
+                    ),
+                    level="warning",
+                )
+            )
+        elif key not in KEYS:
             where = Where(str(file), _line_of(text, table, key) or 0)
             found.append(
                 finding(
@@ -166,11 +204,14 @@ def _line_of(text: str, table: str | None, key: str) -> int | None:
 
     *table* is the dotted name of a table, such as "tool.ferrule", or None
     for the keys before the first table header. A line that sets
-    `table.key` before the first header counts too.
+    `table.key` before the first header counts too. When no line does, as
+    when an inline table such as `tool = {ferrule = {style = "us"}}` sets
+    the key, the first line that writes `key =` anywhere counts.
     """
     current: str | None = None
     dotted = f"{table}.{key}" if table else key
-    for number, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, start=1):
         stripped = line.strip()
         if header := re.fullmatch(r"\[\s*([^\[\]]+?)\s*\]\s*(#.*)?", stripped):
             current = header[1].replace(" ", "")
@@ -182,4 +223,5 @@ def _line_of(text: str, table: str | None, key: str) -> int | None:
         name = assigned[1].replace(" ", "").replace('"', "")
         if (current == table and name == key) or (current is None and name == dotted):
             return number
-    return None
+    written = re.compile(rf"(^|[{{,\s]){re.escape(key)}\s*=")
+    return next((n for n, line in enumerate(lines, start=1) if written.search(line)), None)

@@ -56,7 +56,7 @@ A tag ends the first line of each entry in T1 to T16:
 - `show=` places a block device. A block device that no `show=` lists goes on the first sheet that uses it (#130, #134). [dsl]
 - The numbering format is set in `Project(...)` (#67, #73). [dsl]
 - The title-block data is set in `Project(...)` as text: `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by` (#73, #234). The title band prints a cell for each keyword that the project states, between the sheet's title and the sheet number. A text wider than its cell is a `title-crowded` warning. [dsl]
-- The style preset is set by `style = "us"` in a ferrule.toml, or under `[tool.ferrule]` in a pyproject.toml. ferrule takes the nearest folder at or above the drawing file that has either. With no preset, the pages draw in `us`, and the info `style-default` says so (#173, #234). [engine]
+- The style preset is set by `style = "us"` in a ferrule.toml, or under `[tool.ferrule]` in a pyproject.toml. ferrule reads the nearest ferrule.toml, or pyproject.toml with a `[tool.ferrule]` table, in the drawing file's folder or a folder above it. The search stops at the root of the repository, the first folder with `.git` or `.hg`, or else at the home folder. With no preset, the pages draw in `us`, and the info `style-default` says so (#173, #234). [engine]
 - The lock holds no setting (#73). [engine]
 - Every device and strip is declared inside a Location block, and a cable outside one (#40). [dsl]
 - A rail declared inside a Location block has that location. A rail outside every block has none, and that is not a finding (#205). [dsl]
