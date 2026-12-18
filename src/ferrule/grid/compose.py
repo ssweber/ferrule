@@ -564,7 +564,7 @@ class _Composer:
         found_runs: dict[tuple[str, GlyphKind, int], list[int]] = {}
         for index, glyph in enumerate(found.glyphs):
             tag = glyph.device
-            if glyph.kind in ("core", "derived") and tag in cables and glyph.lines == 1:
+            if glyph.kind in ("core", "derived", "end") and tag in cables and glyph.lines == 1:
                 found_runs.setdefault((tag, glyph.kind, glyph.column), []).append(index)
         if not found_runs:
             return found

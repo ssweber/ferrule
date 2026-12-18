@@ -149,6 +149,55 @@ def card(count: int) -> str:
     return text
 
 
+CABLE_HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+Project("Cables")
+PANEL, FIELD = Location("Panel"), Location("Field")
+P, N1 = Rail("P"), Rail("N1")
+PE = Rail("PE", earth=True)
+"""
+
+
+def cables(cables: str, rows: str) -> str:
+    """Return a drawing of the cables *cables* and the rows *rows* of a block from P to N1 on sheet "One".
+
+    A row names a screw TBn of the panel and a core, and loads the relay Rn
+    in the field. The drawing declares each screw and each relay that the
+    rows name.
+    """
+    count = max(int(n) for n in re.findall(r"\bTB1\[(\d+)\]", rows))
+    relays = sorted({int(n) for n in re.findall(r"\bR(\d+)\b", rows)})
+    return (
+        CABLE_HEAD
+        + cables
+        + f'with PANEL:\n    TB1 = Strip("TB1", [Terminals({count})])\n'
+        + "with FIELD:\n"
+        + "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in relays)
+        + 'with Sheet("One"):\n    with power(P, ret=N1):\n'
+        + rows
+    )
+
+
+def cable_rows(cable: str, cores: list[str], first: int = 1) -> str:
+    """Return a row for each of *cores* of *cable*, from the screw TB1[n] to the relay Rn, from n = *first*."""
+    return "".join(
+        f"        with wire(TB1[{n}], {cable}.{core}): load(R{n})\n"
+        if core.isidentifier()
+        else f"        with wire(TB1[{n}], {cable}[{core}]): load(R{n})\n"
+        for n, core in enumerate(cores, first)
+    )
+
+
+def long_cable(count: int) -> str:
+    """Return a drawing of a cable W1 of *count* cores, each on a row of its own, and two spares."""
+    return cables(
+        f'W1 = Cable("W1", "{count + 2}C 18 AWG", cores={count + 2}, ends=(PANEL, FIELD))\n',
+        cable_rows("W1", [str(n) for n in range(1, count + 1)]),
+    )
+
+
 def tumbler_guards(count: int) -> str:
     """Return Tumbler with a block of *count* more guard rows on sheet 4, so that it breaks."""
     text = (Path(__file__).parent.parent / "examples/tumbler/tumbler.py").read_text(

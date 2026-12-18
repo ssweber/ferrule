@@ -46,7 +46,10 @@ from ferrule.ids import NodeId, WireId
 PARTS = ("part", "terminal", "core", "end")
 
 # The kinds of glyph that draw a core of a cable, alone or in its capsule (decisions #229).
-CABLE_KINDS = ("core", "derived")
+CABLE_KINDS = ("core", "derived", "end")
+
+# The symbols of a cable's capsule (decisions #229).
+CAPSULES = ("cable", "shielded_cable")
 
 
 @dataclass(frozen=True)
@@ -311,7 +314,7 @@ def span_faults(found: Grid) -> list[str]:
         if not glyph.parts:
             continue
         name = f"the span {glyph.text} at track {glyph.track} of page {found.label}"
-        least = 1 if glyph.kind in CABLE_KINDS else 2
+        least = 1 if glyph.symbol in CAPSULES else 2
         if glyph.lines != len(glyph.parts) or glyph.lines < least:
             out.append(f"{name} has {glyph.lines} lines and the parts {glyph.parts}")
         if len(set(glyph.parts)) != len(glyph.parts):
@@ -399,7 +402,7 @@ def unspanned(
     spans = {
         (g.device, g.column, g.track, g.parts)
         for g in found.glyphs
-        if g.parts and g.device and g.kind not in CABLE_KINDS
+        if g.parts and g.device and g.symbol not in CAPSULES
     }
     out = [
         f"{device}.{parts[0]} to {device}.{parts[-1]} from track {track} of page {found.label}"
