@@ -351,7 +351,8 @@ def overlaps(placed: Placed) -> list[Overlap]:
             one = True
         else:
             one = isinstance(at, AtSlot) and at.name == "pin" and at.pin in ("in", "out", None)
-        if one and not glyph.across:
+        # A spare core of a cable's capsule stands under the glyph's last line, on no track.
+        if one and not glyph.across and at.line < glyph.lines:
             return at.glyph, frozenset({glyph.track + at.line}), True
         return at.glyph, frozenset(_tracks_of(glyph)), False
 
