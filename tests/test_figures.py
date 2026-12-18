@@ -776,6 +776,8 @@ with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1")
     AI2 = C0_04THM("AI2", cpu=PLC1)
     AI1 = C0_04AD_1("AI1", cpu=PLC1)
+    DI1 = C0_16ND3("DI1", cpu=PLC1)
+    DO1 = C0_16TD2("DO1", cpu=PLC1)
 """
 
 
@@ -804,6 +806,8 @@ def test_every_terminal_of_a_shipped_block_is_in_one_side_list_or_the_type_has_n
         "PLC1": ["east", "south", "west"],
         "AI2": [],
         "AI1": [],
+        "DI1": [],
+        "DO1": [],
     }
     # The faces of the C0-10DD2E-D, as the spec sheet's order and Sam's choice give them.
     (plc,) = [rec for rec in project.devices if rec.tag == "PLC1"]

@@ -269,6 +269,21 @@ def _click20(pins: tuple[str, ...]) -> Attach:
     return Attach(*pins, kind="click-20", plug=True, numbers=[str(n) for n in range(1, 21)])
 
 
+# The terminals of the C0-16ND3 in order, from its wiring diagram on page tCLP-142, top to
+# bottom: four groups of four inputs, each after its common.
+_ND3_IO = (
+    "C1", "1", "2", "3", "4", "C2", "5", "6", "7", "8",
+    "C3", "9", "10", "11", "12", "C4", "13", "14", "15", "16",
+)  # fmt: skip
+
+# The terminals of the C0-16TD2 in order, from its wiring diagram on page tCLP-149, top to
+# bottom.
+_TD2_IO = (
+    "V1", "1", "2", "3", "4", "C1", "5", "6", "7", "8",
+    "V2", "9", "10", "11", "12", "C2", "13", "14", "15", "16",
+)  # fmt: skip
+
+
 # The catalog text is quoted from the heading of the spec sheet, page tCLP-142, read on
 # 2026-12-17: https://cdn.automationdirect.com/static/specs/c016nd3.pdf
 class C0_16ND3(PlcModule):
@@ -282,12 +297,7 @@ class C0_16ND3(PlcModule):
     part = "C0-16ND3"
     maker = "AutomationDirect"
     catalog = "16-Point Sink/Source DC Input Module"
-    # Order from the wiring diagram on page tCLP-142, top to bottom: four groups of four
-    # inputs, each after its common.
-    terminals = (
-        "C1", "1", "2", "3", "4", "C2", "5", "6", "7", "8",
-        "C3", "9", "10", "11", "12", "C4", "13", "14", "15", "16",
-    )  # fmt: skip
+    terminals = _ND3_IO
 
     x = Each()
 
@@ -306,8 +316,9 @@ class C0_16ND3(PlcModule):
             group = (f"x[{n}]" for n in range(4 * c - 3, 4 * c + 1))
             parts[f"inputs{c}"] = Group(*group, common=f"C{c}")
         # The connector takes a ZIPLink cable. Page tCLP-142 names ZL-C0-CBL20 and ZL-RTB20,
-        # and the cable's label sheet prints these terminals for the C0-16ND3 (see ZL_RTB20).
-        parts["io"] = _click20(type(self).terminals)
+        # and the label sheet of that cable prints these marks for the C0-16ND3. The comment
+        # above _CBL20_TERMINALS names the sheet.
+        parts["io"] = _click20(_ND3_IO)
         return parts
 
 
@@ -324,11 +335,7 @@ class C0_16TD2(PlcModule):
     part = "C0-16TD2"
     maker = "AutomationDirect"
     catalog = "16-Point Sourcing DC Output Module"
-    # Order from the wiring diagram on page tCLP-149, top to bottom.
-    terminals = (
-        "V1", "1", "2", "3", "4", "C1", "5", "6", "7", "8",
-        "V2", "9", "10", "11", "12", "C2", "13", "14", "15", "16",
-    )  # fmt: skip
+    terminals = _TD2_IO
 
     y = Each()
 
@@ -341,9 +348,9 @@ class C0_16TD2(PlcModule):
             "logic": Bus("cpu", "logic", draw=Amps(0.08)),
         }
         # The wiring diagram puts the + of a 12-24 VDC supply on V1 and its - on C1, with the
-        # loads of 1-8 on that -. V2 and C2 do the same for 9-16. The same table lists
-        # 2 isolated commons with 8 points each, and rates each output at 0.1 A and each common
-        # at 0.8 A.
+        # loads of 1-8 on that -. V2 and C2 do the same for 9-16. The Output Specifications
+        # table lists 2 isolated commons with 8 points each. It rates each output at 0.1 A and
+        # each common at 0.8 A.
         for c in (1, 2):
             v, numbers = f"V{c}", range(8 * c - 7, 8 * c + 1)
             for n in numbers:
@@ -356,8 +363,9 @@ class C0_16TD2(PlcModule):
             )
             parts[f"outputs_v{c}"] = Reference(v, f"C{c}")
         # The connector takes a ZIPLink cable. Page tCLP-149 names ZL-C0-CBL20 and ZL-RTB20,
-        # and the cable's label sheet prints these terminals for the C0-16TD2 (see ZL_RTB20).
-        parts["io"] = _click20(type(self).terminals)
+        # and the label sheet of that cable prints these marks for the C0-16TD2. The comment
+        # above _CBL20_TERMINALS names the sheet.
+        parts["io"] = _click20(_TD2_IO)
         return parts
 
 
