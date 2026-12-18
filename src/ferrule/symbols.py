@@ -486,6 +486,7 @@ def spread(
     upright: bool = False,
     texts: Texts = STYLE.texts,
     spares: tuple[str, ...] = (),
+    plugs: Plugs = (),
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
@@ -493,8 +494,10 @@ def spread(
     (decisions #190), or the capsule of a cable over its cores (#229).
     *ys* holds how far each line stands below the first, or right of it on
     an upright path. A cable draws a spare core with each marking of
-    *spares* on its last lines, one on each. Raise `LookupError` when the
-    entry of *name* in the set has no `Entry.spread`.
+    *spares* on its last lines, one on each. *plugs* puts a chevron at a
+    pin for each molded plug that it goes through (`plugged()`), such as
+    where an extension's plug meets a bulkhead's receptacle (#235). Raise
+    `LookupError` when the entry of *name* in the set has no `Entry.spread`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)
@@ -502,7 +505,8 @@ def spread(
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
     level = draw(ys, style, spares)
-    return _upright(level, style) if upright else level
+    drawn = _upright(level, style) if upright else level
+    return plugged(drawn, plugs, style) if plugs else drawn
 
 
 def entry(name: str, symbol_set: SymbolSet = "ansi") -> Entry:
