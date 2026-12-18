@@ -126,7 +126,6 @@ def _carried(model: Model, block: PowerBlock) -> set[int] | None:
     blocks: list[PowerBlock | WireBlock] = [block]
     named: list[object] = [] if block.ret is None else [block.ret]
 
-
     def rows(body: Sequence[PowerBlock | WireBlock | Endpoint]) -> None:
         for item in body:
             if isinstance(item, WireBlock):
@@ -181,7 +180,9 @@ def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[str])
     verb = "starts" if len(apart) == 1 else "start"
     return finding(
         "not-tapped",
-        site(block.where, f"{joined(apart)} {verb} a circuit that the block around it doesn't feed"),
+        site(
+            block.where, f"{joined(apart)} {verb} a circuit that the block around it doesn't feed"
+        ),
         hint=f"give it a block of its own at the sheet's level{note}: with power({call}): ...",
         level="warning",
     )

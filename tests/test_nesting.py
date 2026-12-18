@@ -142,8 +142,7 @@ APART = {
         ": with power(CB1, N2): ...",
     ),
     "one of two places in parentheses": (
-        "with power(TB.P):\n    with wire(LS1): load(R1)\n"
-        "    with power((TB.Q, TC.P)): load(T1)",
+        "with power(TB.P):\n    with wire(LS1): load(R1)\n    with power((TB.Q, TC.P)): load(T1)",
         "TC.P starts a circuit that the block around it doesn't feed",
         ": with power((TB.Q, TC.P)): ...",
     ),
