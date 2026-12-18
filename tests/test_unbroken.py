@@ -35,15 +35,16 @@ import pytest
 import test_shapes as shapes
 
 import ferrule
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.page import draw, package
 from ferrule.style import PRESETS, Style
 from ferrule.svg import svg
 
-WAYS: dict[str, tuple[Style, bool]] = {
-    **{name: (style, False) for name, style in PRESETS.items()},
-    "iec-upright": (PRESETS["iec"], True),
+WAYS: dict[str, tuple[Style, Flow]] = {
+    **{name: (style, LEVEL) for name, style in PRESETS.items()},
+    "iec-upright": (PRESETS["iec"], UPRIGHT),
 }
-"""The style of each list of the file, and whether its pages are upright."""
+"""The style of each list of the file, and which way the lines of its pages run."""
 
 PINNED = Path(__file__).with_name("unbroken_pages.json")
 
@@ -62,11 +63,11 @@ def texts() -> dict[str, str]:
 
 def hashes(text: str, folder: Path, way: str) -> tuple[list[str], bool]:
     """Return the hash of each page of *text* drawn the way *way*, and whether each sheet fits on one page."""
-    style, upright = WAYS[way]
+    style, flow = WAYS[way]
     path = folder / "panel.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    found = package(built, style, upright)
+    found = package(built, style, flow)
     pages = [
         hashlib.sha256(svg(draw(built, page, style)).encode()).hexdigest()[:16]
         for page in found.pages
@@ -99,11 +100,11 @@ if __name__ == "__main__":
 
     out: dict[str, dict[str, list[str]]] = {}
     with tempfile.TemporaryDirectory() as folder:
-        for way, (_, upright) in WAYS.items():
+        for way, (_, flow) in WAYS.items():
             out[way] = {}
             for name, text in texts_by_id.items():
                 found, plain = hashes(text, Path(folder), way)
-                if plain or upright:
+                if plain or flow == UPRIGHT:
                     out[way][name] = found
     with PINNED.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, indent=1, sort_keys=True)

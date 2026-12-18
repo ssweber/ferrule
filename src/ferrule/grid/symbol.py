@@ -7,6 +7,10 @@ puts the texts where its own style says. `tests/test_layers.py` checks that
 no other module of the grid calls `symbols.symbol()`, `symbols.spread()`,
 `symbols.stubs()` or `symbols.name_mark()`.
 
+`symbols.symbol()` and `symbols.spread()` draw a symbol level or upright by
+a flag. `symbol()` and `spread()` here take the flow of the page, and
+`_upright()` is the one place that turns it into the flag.
+
 A name has no symbol in a set. `NAME_MARKS` says what each kind of name
 draws and where its references stand, and `name_mark()` draws it.
 """
@@ -18,36 +22,41 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ferrule import symbols
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import Glyph, GlyphKind
 from ferrule.style import Style
 
 
-def symbol(glyph: Glyph, style: Style, upright: bool = False) -> symbols.Symbol:
+def _upright(flow: Flow) -> bool:
+    return flow == UPRIGHT
+
+
+def symbol(glyph: Glyph, style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
     """Return the symbol of *glyph* in *style*, with its slots where `style.texts` says.
 
-    With *upright*, the symbol stands on an upright path. The glyph must
-    name a symbol: a name, an arrow or a join has none. A span's symbol
-    is its box over lines one line gap apart (`spread()`). Every symbol
-    has a chevron at a pin for each plug of `Glyph.plugs`.
+    Its lines run the way of *flow*. The glyph must name a symbol: a name,
+    an arrow or a join has none. A span's symbol is its box over lines one
+    line gap apart (`spread()`). Every symbol has a chevron at a pin for
+    each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
     if glyph.parts:
-        return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style, upright)
+        return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style, flow)
     return symbols.symbol(
-        glyph.symbol, glyph.lines, glyph.nc, style, upright, style.texts, glyph.plugs
+        glyph.symbol, glyph.lines, glyph.nc, style, _upright(flow), style.texts, glyph.plugs
     )
 
 
-def spread(
-    glyph: Glyph, ys: tuple[float, ...], style: Style, upright: bool = False
-) -> symbols.Symbol:
-    """Return the box of the span *glyph* in *style*, with its lines at *ys* (`symbols.spread`).
+def spread(glyph: Glyph, ys: tuple[float, ...], style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
+    """Return the box of the span *glyph* in *style*, with its lines at *ys* across the lines (`symbols.spread`).
 
     A cable's capsule draws the spare cores of `Glyph.spares` on its last
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, glyph.spares, glyph.plugs)
+    return symbols.spread(
+        glyph.symbol, ys, style, _upright(flow), style.texts, glyph.spares, glyph.plugs
+    )
 
 
 def spreads(name: str, style: Style) -> bool:

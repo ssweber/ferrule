@@ -30,10 +30,10 @@ print(dump(page.placed.grid))
 | --- | --- | --- |
 | compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
 | check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire not drawn, a loose side or a false line |
-| pitch | `grid.place.pitched(grid, entries, upright, style)` | the same `Grid`, with the pitch of the free pins of each ZIPLink cable (`Track.pitch`). `package()` runs the layers and the placer on the whole sheet for it, once, before the cut |
+| pitch | `grid.place.pitched(grid, entries, flow, style)` | the same `Grid`, with the pitch of the free pins of each ZIPLink cable (`Track.pitch`). `package()` runs the layers and the placer on the whole sheet for it, once, before the cut |
 | cut | `grid.cut.cut(grid, built, over)` | the pages that fit, each a `Grid` |
 | layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
-| place | `grid.place.place(grid, entries, upright)` | a `Placed`: a place for each column, track and layer entry |
+| place | `grid.place.place(grid, entries, flow)` | a `Placed`: a place for each column, track and layer entry |
 | draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
 | page | `grid.page.package(built, style)`, `grid.page.draw(built, page, style)` | the pages, with the border, the figures and the references |
 
@@ -171,11 +171,38 @@ A page is the grid plus layers. A layer item is some content and an anchor that 
 | references | the reference of a contact, the list under a coil | the `refs` slot of the symbol |
 | stubs | an earth mark, a return stub | the stub of the glyph |
 
-Every symbol comes through `grid.symbol.symbol(glyph, style, upright)`. No other module of the grid calls `ferrule.symbols` for a symbol, and a test checks that.
+Every symbol comes through `grid.symbol.symbol(glyph, style, flow)`. No other module of the grid calls `ferrule.symbols` for a symbol, and a test checks that.
+
+## Which way the page runs
+
+On a level page the lines run to the right and the tracks stand one under the other. On an upright page the lines run down and the tracks stand side by side, from left to right. `package(built, style, flow)` takes `LEVEL`, the default, or `UPRIGHT`, both from `ferrule.flow`. `ferrule build` draws level pages only.
+
+Compose, cut and layers know tracks and columns, and the way of the page changes nothing in them. Place and draw count each place along the lines and across them. The `Flow` is the one thing that turns those counts into x and y:
+
+| Ask the flow | It returns |
+| --- | --- |
+| `flow.xy(along, across)` | the x and the y of a place |
+| `flow.along(x, y)`, `flow.across(x, y)` | how far a place is along the lines, or across them. For a width and a height, the length that way |
+| `flow.spans(box)` | where a box starts and ends along the lines, and then across them |
+| `flow.side_by_side`, `flow.stacked` | `"columns"` or `"tracks"`: the bands that stand side by side, and the bands that stand one under the other |
+| `flow.faces` | the side of the page that each side of a cell faces |
+| `flow.angle` | the angle of a line |
+
+A text reads from left to right on both pages, so a label of an upright page is no turned copy of a label of a level one. `LABELS` in `ferrule.labels` has a set of rules for each flow: where a wire number stands, the room that a symbol needs for the labels before its line, and where a text past the end of a line starts. The rules for the tag, the pin names and the other texts of a symbol are still in `ferrule.symbols`, which takes a flag. `grid.symbol` turns the flow into that flag.
+
+**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`.
+
+- A box such as a PLC's: take its size from the tracks and the columns that it covers, and its corner from `flow.xy()`.
+- A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it.
+- A label that stands in another place on an upright page: add a rule to `Labels`, with one function for each flow.
+
+One question about the way of the page is left, in `grid.page`. A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. So on a level page it names the line that a part stands on, and on an upright page the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines, and this question goes.
+
+The figures of block devices, the border and the title band stand in x and y on both pages.
 
 ## Place
 
-`place.place(grid, entries, upright)` gives each column, track and layer entry a place. It sizes the bands that text runs along first. Each text then wraps to the room of its glyph, and the other bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
+`place.place(grid, entries, flow)` gives each column, track and layer entry a place. It sizes the bands that stand side by side first, because a line of text gets its width from them. Each text then wraps to the room of its glyph, and the stacked bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
 
 ## Draw
 

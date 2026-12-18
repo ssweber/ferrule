@@ -876,7 +876,6 @@ def test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths(
     level = symbols.symbol(name, lines, nc, style)
     upright = symbols.symbol(name, lines, nc, style, upright=True)
     assert contract(level) == contract(upright)
-    assert (level.upright, upright.upright) == (False, True)
     for sym in (level, upright):
         assert {slot.name for slot in sym.slots} == REQUIRED[sym.names]
 

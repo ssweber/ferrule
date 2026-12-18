@@ -31,6 +31,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
   - Whether a `.mount()` call is `mount-late`: add to a device before a row, `.pin()` or `.spare()` uses it (#219).
 - **Pages come from the grid.** Every ladder sheet that ferrule writes is drawn from a grid of cells, in `src/ferrule/grid/` (decisions-history #189). `docs/grid.md` says how. The cells say what joins, and `grid.nets.check` compares them with the build's wires.
 - **Drawing rules.** A page goes through these steps in order: compose, cut, layers, place, draw (`docs/grid.md`, "The steps"). Compose reads the build and knows nothing of pages. The cut decides where pages end. Layers, place and draw turn cells into text and geometry and add no meaning.
+  - Only `ferrule.flow` knows which way the lines of a page run (#240). The code of the layout counts along the lines and across them, and the `Flow` returns x and y. Never compare the flow with `LEVEL` or `UPRIGHT` there. A rule about text that differs between the two pages goes in the table `ferrule.labels.LABELS`.
   - A step never decides what only a later step knows. Compose never guesses where a page ends.
   - After the cut, a step may close or split what the cut crosses, through `split()` in `grid/cut.py`, and add arrows and references. It never adds or removes a line.
   - Never infer from geometry what the build knows. Which wire a line carries, or which row feeds a pin, comes from the build's wires.

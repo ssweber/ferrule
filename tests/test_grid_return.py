@@ -35,6 +35,7 @@ from test_place import pages, same_in_any_order, sound
 import ferrule
 from ferrule import symbols
 from ferrule.built import BOX, BuiltProject, BuiltSheet
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import Glyph, Grid
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import layers
@@ -66,9 +67,9 @@ def holds(built: BuiltProject, removals: bool = True, sample: int | None = None)
         cut_clean(built, sheet, over=COUNTED)
         # The small page cuts most of these drawings, between tracks and between columns.
         cut_clean(built, sheet, SMALL)
-        cut_clean(built, sheet, SMALL, upright=True)
-    for upright in (False, True):
-        for found in pages(built, upright):
+        cut_clean(built, sheet, SMALL, flow=UPRIGHT)
+    for flow in (LEVEL, UPRIGHT):
+        for found in pages(built, flow):
             sound(found)
 
 
@@ -100,12 +101,12 @@ def test_the_check_reports_every_mutation_of_the_drawing(name: str) -> None:
     _mutations_are_reported(build(RETURNS[name]))
 
 
-@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 @pytest.mark.parametrize("name", sorted(RETURNS))
 def test_a_page_of_the_drawing_is_the_same_in_any_order_of_its_glyphs(
-    name: str, upright: bool
+    name: str, flow: Flow
 ) -> None:
-    same_in_any_order(build(RETURNS[name]), upright)
+    same_in_any_order(build(RETURNS[name]), flow)
 
 
 def _turned(text: str) -> str | None:
@@ -354,7 +355,7 @@ def test_a_grid_made_by_hand_with_a_symbol_that_the_set_does_not_list_is_refused
     )
     odd = replace(found, glyphs=glyphs)
     with pytest.raises(LookupError, match="S1: the symbol set has no symbol 'lmit_switch'"):
-        place(odd, layers(odd, built, STYLE), False, STYLE)
+        place(odd, layers(odd, built, STYLE), LEVEL, STYLE)
 
 
 # ── Composed drawings ─────────────────────────────────────────────────

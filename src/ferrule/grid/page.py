@@ -73,6 +73,7 @@ from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
+from ferrule.flow import LEVEL, Flow
 from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
@@ -134,9 +135,10 @@ class Package:
         raise KeyError(label)
 
 
-def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) -> Package:
+def package(built: BuiltProject, style: Style = STYLE, flow: Flow = LEVEL) -> Package:
     """Return every page of *built*, with its rows, its figures and its references.
 
+    *flow* says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends (decisions #190). The sheets are cut again while a figure needs
@@ -148,14 +150,14 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     for sheet in built.sheets:
         whole = composed(built, sheet, style)
         # The free pins of a cable keep the pitch of the whole sheet on each page (decisions #237).
-        grids[sheet.number] = pitched(whole, layers(whole, built, style), upright, style)
+        grids[sheet.number] = pitched(whole, layers(whole, built, style), flow, style)
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
     figured: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
-        over = measure(built, upright, style, held, taken)
+        over = measure(built, flow, style, held, taken)
         cuts = {
             sheet.number: cut(grids[sheet.number], built, over)
             if sheet.blocks
@@ -183,7 +185,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
         labels |= longer
         figured |= more
     placed = [
-        (number, place(grid, entries(grid, built, held, style)[0], upright, style))
+        (number, place(grid, entries(grid, built, held, style)[0], flow, style))
         for number, found in cuts.items()
         for grid in found.pages
     ]
@@ -323,12 +325,17 @@ def _refer(
                     # its box need not be on a line. A part of a span is at its own line.
                     mx, my = put.middle(glyph.track + line, glyph.column)
                     at = (mx, my) if glyph.parts else (cx, cy)
-                    spot = xref.Spot(label, *at, None if put.upright else my)
+                    # A reference by line names the line that the part stands on. Only a level
+                    # page has such a line, so this is the one question about the direction here.
+                    spot = xref.Spot(label, *at, my if put.flow == LEVEL else None)
                     parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):
+                    # The middle of the box along the lines, at the line of the pin.
                     mx, my = put.middle(track, column)
-                    spot = xref.Spot(label, mx, cy) if put.upright else xref.Spot(label, cx, my)
+                    spot = xref.Spot(
+                        label, *put.flow.xy(put.flow.along(cx, cy), put.flow.across(mx, my))
+                    )
                     for port in grid.cells[track, column].ports:
                         if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
                             rows.setdefault(key, []).append(spot)

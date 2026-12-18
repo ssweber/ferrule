@@ -66,6 +66,9 @@ RECORDER = {
 # a symbol through it. The layers and the placement import both too, and the sheet module imports
 # the style. The drawing imports neither, and it reads the placement. The owners module reads only
 # the cells, whose links name the wires of each line.
+# The flow module says which way the lines of a page run. It reads only the box and the sides of
+# the scene. The labels module says where a label stands beside its line in each flow. It measures
+# a turned text with the fonts. Both stand outside the package, so that the symbols can read them.
 # `GRID` lists every ferrule module that each module of the package imports. It shows that none of
 # the first eight imports the layers, the placement, the drawing or the sheet module. The cut
 # imports findings for the finding of a row that is taller or wider than a page. It asks its
@@ -81,6 +84,8 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "bom": {"built", "project", "tables"},
     "data": {"quantities"},
     "scene": set(),
+    "flow": {"scene"},
+    "labels": {"flow", "fonts", "scene", "style"},
     "style": {"scene"},
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
@@ -103,17 +108,18 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.nets": {"built", "grid"},
     "grid.cut": {"built", "findings", "grid"},
     "grid.text": {"grid"},
-    "grid.symbol": {"grid", "style", "symbols"},
+    "grid.symbol": {"flow", "grid", "style", "symbols"},
     "grid.layers": {"built", "grid", "style", "symbols", "under"},
-    "grid.place": {"fonts", "frame", "grid", "scene", "style", "symbols"},
+    "grid.place": {"flow", "fonts", "frame", "grid", "labels", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
     "grid.owners": {"grid"},
     "grid.refs": {"built", "fonts", "grid", "style", "xref"},
-    "grid.sheet": {"built", "frame", "grid", "scene", "style"},
+    "grid.sheet": {"built", "flow", "frame", "grid", "scene", "style"},
     "grid.page": {
         "built",
         "figures",
         "findings",
+        "flow",
         "fonts",
         "frame",
         "grid",
@@ -261,7 +267,7 @@ GRID = {
     },
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
-    "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
+    "grid.symbol": {"ferrule.flow", "ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
     "grid.layers": {
         "ferrule.built",
         "ferrule.grid.cells",
@@ -273,11 +279,13 @@ GRID = {
         "ferrule.under",
     },
     "grid.place": {
+        "ferrule.flow",
         "ferrule.fonts",
         "ferrule.frame",
         "ferrule.grid.cells",
         "ferrule.grid.layers",
         "ferrule.grid.symbol",
+        "ferrule.labels",
         "ferrule.scene",
         "ferrule.style",
         "ferrule.symbols",
@@ -303,6 +311,7 @@ GRID = {
     },
     "grid.sheet": {
         "ferrule.built",
+        "ferrule.flow",
         "ferrule.frame",
         "ferrule.grid.cells",
         "ferrule.grid.compose",
@@ -319,6 +328,7 @@ GRID = {
         "ferrule.built",
         "ferrule.figures",
         "ferrule.findings",
+        "ferrule.flow",
         "ferrule.fonts",
         "ferrule.frame",
         "ferrule.grid.cells",

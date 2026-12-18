@@ -26,6 +26,7 @@ import ferrule
 import ferrule.grid.page
 from ferrule import figures, fonts, frame, symbols, xref
 from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtEnd, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
@@ -223,12 +224,12 @@ def test_every_sheet_of_tumbler_is_a_page_with_its_figures(
     assert not tumbler_pages.findings
 
 
-@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_every_page_of_tumbler_and_the_pump_draws_whole(
-    tumbler: BuiltProject, pump: BuiltProject, upright: bool
+    tumbler: BuiltProject, pump: BuiltProject, flow: Flow
 ) -> None:
     for built in (tumbler, pump):
-        found = package(built, upright=upright)
+        found = package(built, flow=flow)
         assert [page.number for page in found.pages if not page.continued] == [
             sheet.number for sheet in built.sheets
         ]
@@ -264,15 +265,15 @@ TEXTS = {
 
 
 @pytest.mark.parametrize("name", TEXTS)
-@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_every_page_draws_with_each_preset_and_each_text_setting(
-    tumbler: BuiltProject, pump: BuiltProject, upright: bool, name: str
+    tumbler: BuiltProject, pump: BuiltProject, flow: Flow, name: str
 ) -> None:
     """Each page draws, and the placement reports each text that stands on another thing."""
     style = TEXTS[name]
     turned = 0
     for built in (tumbler, pump):
-        found = package(built, style, upright)
+        found = package(built, style, flow)
         assert [page.number for page in found.pages if not page.continued] == [
             sheet.number for sheet in built.sheets
         ]
@@ -286,15 +287,15 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             said = [f for f in crowded if f.problem.startswith(f"on page {page.label}, ")]
             assert len(said) == len(put.problems)
             assert {f.level for f in crowded} <= {"warning"}
-            if not upright:
+            if flow == LEVEL:
                 assert not put.problems
             numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
-            turns = upright and style.texts.upright_numbers == "turned"
+            turns = flow == UPRIGHT and style.texts.upright_numbers == "turned"
             assert {t.angle for t in numbers} <= ({-90} if turns else {0})
             drawn = svg(draw(built, page, style))
             assert drawn.count("rotate(-90") >= len(numbers) * turns
             turned += len(numbers) * turns
-    assert (turned > 0) == (upright and style.texts.upright_numbers == "turned")
+    assert (turned > 0) == (flow == UPRIGHT and style.texts.upright_numbers == "turned")
 
 
 def test_the_border_of_a_page_is_the_border_of_the_frame(
@@ -466,7 +467,7 @@ def test_an_arrow_of_a_cut_names_the_arrow_of_its_own_line() -> None:
 @pytest.mark.parametrize("name", sweep(DRAWINGS, {CROSSING, *set(DRAWINGS) - set(SHAPES)}))
 @WAYS
 def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, upright: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, flow: Flow
 ) -> None:
     """The cut measures a page with a stand-in for each reference, so no reference may print wider.
 
@@ -491,7 +492,7 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
         built = ferrule.build(shapes._record(SHAPES[name]))
     else:
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
-    found = package(built, STYLE, upright)
+    found = package(built, STYLE, flow)
     edges = frame.Frame(STYLE)
     inner, foot = edges.inner, edges.title.y
     errors = [f for f in found.findings if f.level == "error"]
@@ -522,7 +523,7 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
 
 @WAYS
 def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tumbler: BuiltProject, upright: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tumbler: BuiltProject, flow: Flow
 ) -> None:
     """`package()` gives the same pages when each grid lists its glyphs, cells and stubs in another order."""
 
@@ -537,10 +538,10 @@ def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
     crossing = ferrule.build(shapes._record(SHAPES[CROSSING]))
     thirty = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]
     for built in (tumbler, crossing, thirty):
-        usual = package(built, STYLE, upright)
+        usual = package(built, STYLE, flow)
         with monkeypatch.context() as patch:
             patch.setattr(ferrule.grid.page, "composed", shuffled)
-            other = package(built, STYLE, upright)
+            other = package(built, STYLE, flow)
         assert shown(other) == shown(usual)
         assert sorted(map(repr, other.findings)) == sorted(map(repr, usual.findings))
 
@@ -665,7 +666,7 @@ def test_every_shape_is_a_package() -> None:
 
 def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltProject) -> None:
     # Upright, the two names of the pins of the thermocouple on sheet 5 stand one line gap apart.
-    (found,) = [f for f in package(tumbler, STYLE, True).findings if f.code == "page-crowded"]
+    (found,) = [f for f in package(tumbler, STYLE, UPRIGHT).findings if f.code == "page-crowded"]
     assert found.level == "warning"
     assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 142)
     assert found.problem.startswith("on page 5, ")
@@ -674,13 +675,13 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltPro
 @pytest.mark.parametrize("preset", sorted(PRESETS))
 @WAYS
 def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
-    tumbler: BuiltProject, preset: str, upright: bool
+    tumbler: BuiltProject, preset: str, flow: Flow
 ) -> None:
     """Sheet 2 holds the motors' power and, under it, the transformer's control row.
 
     Both fit on one page, so the sheet is one page.
     """
-    found = package(tumbler, PRESETS[preset], upright)
+    found = package(tumbler, PRESETS[preset], flow)
     assert [page.label for page in found.pages] == [str(sheet.number) for sheet in tumbler.sheets]
 
 

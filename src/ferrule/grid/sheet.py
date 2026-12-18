@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.flow import LEVEL, Flow
 from ferrule.frame import Frame
 from ferrule.grid.cells import Grid
 from ferrule.grid.compose import grid
@@ -57,16 +58,16 @@ def composed(
 
 
 def placed(
-    built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
+    built: BuiltProject, sheet: BuiltSheet, flow: Flow = LEVEL, style: Style = STYLE
 ) -> Placed:
     """Return the placed grid of *sheet* as one page, with its labels, pins, numbers and stubs."""
     found = composed(built, sheet, style)
-    return place(found, layers(found, built, style), upright, style)
+    return place(found, layers(found, built, style), flow, style)
 
 
 def measure(
     built: BuiltProject,
-    upright: bool = False,
+    flow: Flow = LEVEL,
     style: Style = STYLE,
     room: Room | None = None,
     taken: Mapping[str, float] | None = None,
@@ -95,16 +96,17 @@ def measure(
     def over(page: Grid, quick: bool = False) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
         wide = rows.x + rows.w + edge - (taken or {}).get(page.label, 0.0) + _SLACK
-        width, height = size(page, found, upright, style, (wide, tall) if quick else None)
-        if upright:
-            return Over(along=height > tall, across=width > wide)
-        return Over(along=width > wide, across=height > tall)
+        width, height = size(page, found, flow, style, (wide, tall) if quick else None)
+        return Over(
+            along=flow.along(width, height) > flow.along(wide, tall),
+            across=flow.across(width, height) > flow.across(wide, tall),
+        )
 
     return over
 
 
 def scene(
-    built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
+    built: BuiltProject, sheet: BuiltSheet, flow: Flow = LEVEL, style: Style = STYLE
 ) -> Scene:
     """Return the scene of *sheet*, drawn from its grid."""
-    return draw(placed(built, sheet, upright, style), built)
+    return draw(placed(built, sheet, flow, style), built)

@@ -45,6 +45,7 @@ from oracle import EPS, DrawnPin, Place, drawn_figures
 
 from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltProject
+from ferrule.flow import LEVEL
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtLead, AtPort, AtSlot, Entry
@@ -276,14 +277,10 @@ def _first_rows(
                 continue
             box = put.glyphs[index].box
             for track, column in cells_of(glyph):
-                # A box that spans several cells names each pin at its own line: its track
-                # on a level page, its column on an upright one.
-                mx, my = put.middle(track, column)
-                spot = (
-                    xref.Spot(page.label, mx, box.y + box.h / 2)
-                    if put.upright
-                    else xref.Spot(page.label, box.x + box.w / 2, my)
-                )
+                # A box that spans several cells names each pin at its own line.
+                flow, at = put.flow, put.middle(track, column)
+                along = flow.along(box.x + box.w / 2, box.y + box.h / 2)
+                spot = xref.Spot(page.label, *flow.xy(along, flow.across(*at)))
                 for port in put.grid.cells[track, column].ports:
                     if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
                         on = first.setdefault(key, {})
@@ -826,7 +823,7 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
     for page in pages.pages:
         put = page.placed
         st, grid = put.style, put.grid
-        if put.upright:
+        if put.flow != LEVEL:
             continue
         texts: dict[int, list[Box]] = {}
         for each in put.puts:
