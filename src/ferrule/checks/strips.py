@@ -47,6 +47,21 @@ def strip_tag(model: Model) -> list[Finding]:
     return found
 
 
+def unfed_terminals(model: Model) -> set[int]:
+    """Return each terminal or bank that something starts from and that no circuit reaches.
+
+    `terminal_not_fed` reports them, and says when a terminal counts as fed.
+    """
+    col = model.collected
+    links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
+    place = groups([(c.a, c.b) for c in links])
+    fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
+    fed |= {place(n) for n in col.unresolved & col.terminals}
+    marked = _marked(model)
+    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
+    return {node for _, node in col.taps if place(node) not in fed}
+
+
 def terminal_not_fed(model: Model) -> list[Finding]:
     """Report each terminal or bank that something starts from and that no circuit reaches.
 
@@ -60,15 +75,12 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
     place = groups([(c.a, c.b) for c in links])
     comb = groups([(c.a, c.b) for c in links if c.kind == "comb"])
-    fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
-    fed |= {place(n) for n in col.unresolved & col.terminals}
-    marked = _marked(model)
-    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
+    unfed = unfed_terminals(model)
     landed = {comb(node) for _, node, _ in col.lands}
     found: dict[int, Finding] = {}
     taps = sorted(col.taps, key=lambda tap: (comb(tap[1]) in landed, _spot(tap[0].where)))
     for el, node in taps:
-        if place(node) in found or place(node) in fed:
+        if place(node) in found or node not in unfed:
             continue
         found[place(node)] = finding(
             "not-fed",

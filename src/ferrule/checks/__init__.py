@@ -32,6 +32,7 @@ from ferrule.checks.names import (
     numbering,
     two_names,
 )
+from ferrule.checks.nesting import not_tapped
 from ferrule.checks.pins import (
     chained,
     contact_twice,
@@ -99,6 +100,7 @@ CHECKS: tuple[Check, ...] = (
     terminal_not_fed,
     screw_not_fed,
     terminal_not_started,
+    not_tapped,
     spare_wired,
     terminal_full,
     screw_full,

@@ -931,8 +931,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's
-                # rail stands for a one-pin start on it, and a bank that no wire ends at is
-                # never a cell (decisions #197).
+                # rail stands for a one-pin start on it, and a bank is a cell only
+                # where a wire that this sheet draws ends at it (decisions #197, #239).
                 # A bank's line leaves the first terminal that the block or a block of the bank
                 # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
                 for ref in (ref for source in item.sources for ref in _parts(source)):
@@ -940,7 +940,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     if isinstance(ref, BuiltBankRef) and all(ref.pins):
                         starts = [(1, pin) for pin in screws.leaves(ref, item)]
                     for long, leaves in starts:
-                        bare = isinstance(ref, BuiltBankRef) and screws.bare(leaves.pin)
+                        bare = isinstance(ref, BuiltBankRef) and (
+                            screws.bank(leaves.pin) and leaves.pin not in found.screws
+                        )
                         if (long > 1 or leaves.point not in supplied) and not bare:
                             found.started.add(leaves.pin)
         for ref in (ref for head in heads for ref in _parts(head)):
@@ -956,8 +958,6 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             for each in item.body:
                 walk(each)
 
-    for block in sheet.blocks:
-        walk(block)
     # Each end of a wire at a terminal or a core that a place of the sheet puts there.
     for wire in built.wires:
         ends = wire.drawn or (wire.start, wire.end)
@@ -966,6 +966,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             for end, places in zip(ends, wire.places, strict=True)
             if tag_of(end) in strips and any(p.sheet == sheet.number for p in places)
         )
+    for block in sheet.blocks:
+        walk(block)
     return found
 
 

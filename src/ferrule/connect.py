@@ -317,7 +317,9 @@ class Collected:
     """Everything the first pass collected.
 
     `pins` maps a device and pin name to its node. `bound` lists each name
-    that `as` gave a line, with the node of that line. `uses` lists the
+    that `as` gave a line, with the node of that line. `begins` maps the id of
+    each `power()` block to the node that each of its lines starts from, or
+    None for a line that the pass could not resolve. `uses` lists the
     Through parts that a `wire()` header or a `feed()` names, in source order.
     `feeds` lists those that a `feed()` names. `starts` lists the fed parts
     that a `power()` starts from. `failed_starts` lists the parts that a
@@ -396,6 +398,7 @@ class Collected:
     labels: list[Label] = field(default_factory=list)
     runs: list[Run] = field(default_factory=list)
     bound: list[tuple[Point, int]] = field(default_factory=list)
+    begins: dict[int, list[int | None]] = field(default_factory=dict)
     uses: list[Element] = field(default_factory=list)
     feeds: list[Element] = field(default_factory=list)
     starts: list[Element] = field(default_factory=list)
@@ -580,10 +583,8 @@ class _Collector:
         # `seated` pairs each plug with the socket that its pins sit in.
         self.seated: list[tuple[DeviceRec, DeviceRec]] = []
         # `above` maps each endpoint to the power blocks around it, innermost
-        # first. `line_counts` holds how many lines each power block starts.
-        # `loads` lists the rows that end on a load(), with their sheets.
+        # first. `loads` lists the rows that end on a load(), with their sheets.
         self.above: dict[int, tuple[PowerBlock, ...]] = {}
-        self.line_counts: dict[int, int] = {}
         self.loads: list[tuple[Endpoint, Element, Part, SheetBlock | None]] = []
         # `passes` lists each part in a `wire()` header whose device has Return pins that
         # no part holds, such as BU of a 3-wire sensor, with the block and the sheet. Those
@@ -1023,7 +1024,7 @@ class _Collector:
             starts: list[_Line] = []
             for source in item.sources:
                 starts += self._source(source)
-            self.line_counts[id(item)] = len(starts)
+            self.out.begins[id(item)] = starts
             if item.ret_at is not None and len(starts) > 1:
                 self._report(
                     "ret-lines",
@@ -1835,7 +1836,7 @@ class _Collector:
         for block in self.above.get(id(item), ()):
             if block.ret_at is not None:
                 return block
-            if self.line_counts[id(block)] != 1:
+            if len(self.out.begins[id(block)]) != 1:
                 return None
         return None
 
@@ -1899,7 +1900,7 @@ class _Collector:
         The line is None after a finding says why the block has no such point.
         """
         out = self.out
-        if block.ret is None or self.line_counts[id(block)] != 1:
+        if block.ret is None or len(self.out.begins[id(block)]) != 1:
             return None, None
         before = len(out.connections)
         lines = self._source(block.ret)
