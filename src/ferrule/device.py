@@ -2101,7 +2101,7 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
 
 
 def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
-    """Raise `option-value` when an option annotated `Connector` has a wrong value.
+    """Raise OptionError when an option annotated `Connector` has a wrong value.
 
     An annotation of `Connector | None` lets None stand for no connector,
     and `Connector` alone does not. A required one has the default
