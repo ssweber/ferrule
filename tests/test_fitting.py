@@ -625,6 +625,9 @@ MIXED = TYPES + (
     "\n\n@dataclass(kw_only=True)\n"
     "class TaggedB(TaggedA):\n"
     '    aux = Contact(no=(Pin("x1", label="y1"), Pin("x2", label="y2")))\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class LabelsX(TaggedA):\n"
+    '    aux = Contact(no=(Pin("r1", label="x1"), Pin("r2", label="x2")))\n'
     "\n\nwith MAIN:\n"
     '    M1 = AuxContactor("M1").mount(BLOCKS)\n'
 )
@@ -647,23 +650,56 @@ def test_a_block_whose_ids_clash_with_a_label_clashed_block_is_still_a_pin_clash
     ]
 
 
-@pytest.mark.parametrize(
-    ("blocks", "expected"),
+TAGGED_ORDERS = pytest.mark.parametrize(
+    "blocks",
     [
-        (
-            'TaggedA("AUXA"), TaggedB()',
-            [("pin-clash", "AUXA and M1's TaggedB both print the ids M1:x1 and M1:x2")],
-        ),
-        ('TaggedB(), TaggedA("AUXA")', []),
+        'TaggedA("AUXA"), TAGGEDB',
+        'TAGGEDB, TaggedA("AUXA")',
+        'TaggedA("AUXA")).mount(TAGGEDB',
+        'TAGGEDB).mount(TaggedA("AUXA")',
     ],
-    ids=["tagged first", "untagged first"],
+    ids=["tagged first", "untagged first", "tagged mounted first", "untagged mounted first"],
 )
-def test_a_tagged_and_an_untagged_block_with_one_set_of_pin_names(
-    tmp_path: Path, blocks: str, expected: list[tuple[str, str]]
+
+
+@TAGGED_ORDERS
+def test_a_tagged_block_stands_apart_from_an_untagged_block_with_its_pin_names(
+    tmp_path: Path, blocks: str
 ) -> None:
-    # The face order decides which block stands apart. Only the tagged block can stand apart
-    # under a tag that no other pin prints (#228 names this as a possible follow-up).
-    assert clashes(tmp_path, blocks) == expected
+    # Only the tagged block can stand apart under a tag that no other pin prints, so it is
+    # the one set apart in every face order and with separate calls (#231).
+    blocks = blocks.replace("TAGGEDB", "TaggedB()")
+    assert clashes(tmp_path, blocks) == []
+    recorded = ferrule.record(tmp_path / "panel.py")
+    auxa = recorded.device("AUXA")
+    (untagged,) = [rec for rec in recorded.devices if rec.type == "TaggedB"]
+    assert [auxa.pin_text(name) for name in ("x1", "x2")] == ["AUXA:x1", "AUXA:x2"]
+    assert [untagged.pin_text(name) for name in ("x1", "x2")] == ["M1:x1", "M1:x2"]
+
+
+@TAGGED_ORDERS
+def test_a_tagged_block_is_the_label_clash_when_an_untagged_block_prints_its_labels(
+    tmp_path: Path, blocks: str
+) -> None:
+    # LabelsX borrows M1's tag and prints the labels x1 and x2 of AUXA's pins. The finding
+    # names the tagged block in every order, the block that stands apart (#231).
+    blocks = blocks.replace("TAGGEDB", "LabelsX()")
+    assert clashes(tmp_path, blocks) == [
+        ("label-clash", "M1's LabelsX and AUXA both print x1 and x2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    ["TaggedA(), TaggedB()", "TaggedB(), TaggedA()"],
+    ids=["TaggedA first", "TaggedB first"],
+)
+def test_two_untagged_blocks_with_one_set_of_pin_names_still_clash(
+    tmp_path: Path, blocks: str
+) -> None:
+    found = clashes(tmp_path, blocks)
+    assert [code for code, _ in found] == ["pin-clash"]
+    assert found[0][1].endswith("both print the ids M1:x1 and M1:x2")
 
 
 def test_an_untagged_overload_is_a_label_clash_and_no_pin_clash(tmp_path: Path) -> None:

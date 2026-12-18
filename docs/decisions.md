@@ -198,6 +198,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A device that is mounted only with devices that have no tag takes the tag that one of them took. So the suppressor in CR1's socket takes CR1.
   - A device with no mate, with several mates that could lend a tag, or with only mates that have no tag, is `untagged`.
 - Two screws never share one id. Suppose a device borrows its tag, and one of its pins has the name of a pin that the host or another block already shows under that tag. That device is `pin-clash` at its mount, and the hint says to give it a tag of its own. A device with a tag of its own prints its pins under that tag, such as K1:13 (#228). [engine]
+  - A block with a tag of its own is always the one that stands apart from a block that borrows the host's tag, in every face order. So `M1.mount(TaggedA("AUXA"), TaggedB())`, with the same pin names on both blocks, reports nothing in either order. If a block that borrows the tag prints a label of a block with a tag of its own, `label-clash` names the block with the tag of its own (#231).
 - A message names a device that borrows its tag as "CR1's RelaySocket". Code in a hint names a device with no tag of its own by a call of its type, such as `RelaySocket()` (#220). [engine]
 - When a plug and its socket have the same tag, each pin of the plug prints as the socket's screw under it, on the page and in every list: R5-8:5. A plug under its own tag keeps its pin names on the page. A socket under its own tag is in use when its plug is (#220). [engine]
 
