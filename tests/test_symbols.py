@@ -26,8 +26,8 @@ from crossed import HYPOTHESIS, covering
 
 import ferrule
 from ferrule import symbols
-from ferrule.drawing import Drawing
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.drawing import Drawing, finish
+from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
@@ -167,7 +167,7 @@ def whole_units(size: float, unit: float = STYLE.grid) -> bool:
 
 
 def bottom_pins(sym: Symbol) -> list[Pin]:
-    return [p for p in sym.pins if p.side == "bottom"]
+    return [p for p in sym.pins if p.step == WAY["bottom"]]
 
 
 def stub_of(sym: Symbol, pin: Pin) -> Stub | None:
@@ -292,11 +292,11 @@ def test_pin_in_and_pin_out_stand_where_each_line_meets_the_symbol(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
-    side = [p for p in sym.pins if p.side != "bottom"]
-    expected = [symbols.Pin("in", i, 0, i * STYLE.line_gap, "left") for i in range(lines)]
+    side = [p for p in sym.pins if p.step != WAY["bottom"]]
+    expected = [symbols.Pin("in", i, 0, i * STYLE.line_gap, WAY["left"]) for i in range(lines)]
     if name != "motor":
         expected += [
-            symbols.Pin("out", i, sym.width, i * STYLE.line_gap, "right") for i in range(lines)
+            symbols.Pin("out", i, sym.width, i * STYLE.line_gap, WAY["right"]) for i in range(lines)
         ]
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
@@ -309,7 +309,7 @@ def test_a_pin_on_the_bottom_stands_under_the_middle_below_every_line(
     for pin in bottom_pins(sym):
         assert (pin.name, pin.line) in (("earth", 0), ("return", 0)), pin
         assert pin.x == sym.width / 2
-        assert pin.y >= sym.box.y + sym.box.h > (lines - 1) * STYLE.line_gap
+        assert pin.y + 1e-9 >= sym.box.y + sym.box.h > (lines - 1) * STYLE.line_gap
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
@@ -334,7 +334,7 @@ def test_the_ink_of_the_symbol_reaches_every_pin(
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
     for pin in sym.pins:
-        stub = stub_of(sym, pin) if pin.side == "bottom" else None
+        stub = stub_of(sym, pin) if pin.step == WAY["bottom"] else None
         shapes = sym.shapes if stub is None else (stub.lead,)
         assert any(touches(shape, pin.x, pin.y) for shape in shapes), pin
 
@@ -347,7 +347,7 @@ def test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin(
     box = sym.box
     assert 0 <= box.x and box.x + box.w <= sym.width + 1e-9, box
     for pin in bottom_pins(sym):
-        assert box.y + box.h <= pin.y, pin
+        assert box.y + box.h <= pin.y + 1e-9, pin
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(broken=low_motor))
@@ -362,7 +362,7 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         lead = stub.lead
         bottom = sym.box.y + sym.box.h
         assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, bottom, pin.x, pin.y))
-        assert 0 <= pin.y - bottom < style.grid
+        assert -1e-9 <= pin.y - bottom < style.grid
         # The description moves out of the way of the stub. Beside the ink, when an
         # earth mark ends the stub. Under the end of the stub and the return's name, when
         # the name ends it.
@@ -601,11 +601,11 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     inside = sym.names == "inside"
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
-    side = [p for p in sym.pins if p.side != "bottom" and sym.names not in UNNAMED]
+    side = [p for p in sym.pins if p.step != WAY["bottom"] and sym.names not in UNNAMED]
     assert set(named) == {(p.name, p.line) for p in side}
     for pin in side:
         slot = named[pin.name, pin.line]
-        left = pin.side == "left"
+        left = pin.step == WAY["left"]
         if inside:
             assert 0 < slot.x < sym.width
             assert slot.anchor == ("start" if left else "end")
@@ -633,7 +633,7 @@ def test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
-    ys = sorted({pin.y for pin in sym.pins if pin.side != "bottom"})
+    ys = sorted({pin.y for pin in sym.pins if pin.step != WAY["bottom"]})
     for slot in sym.slots:
         if slot.name != "pin":
             continue
@@ -709,7 +709,7 @@ def test_a_symbol_that_spreads_over_rows_one_line_gap_apart_is_its_own_symbol(
 def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
     sym = symbols.symbol("coil")
     moved = symbols.place(sym, 50, 100)
-    assert moved.pin("in", 0) == symbols.Pin("in", 0, 50, 100, "left")
+    assert moved.pin("in", 0) == symbols.Pin("in", 0, 50, 100, WAY["left"])
     assert (moved.box.x, moved.box.y) == (sym.box.x + 50, sym.box.y + 100)
     assert [(s.x, s.y) for s in moved.slots] == [(s.x + 50, s.y + 100) for s in sym.slots]
     circle = next(s for s in moved.shapes if isinstance(s, Circle))
@@ -941,8 +941,7 @@ def test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped(
     assert upright.width == level.width
     box = level.box
     assert same(upright.box, replace(box, x=box.y, y=box.x, w=box.h, h=box.w))
-    sides: dict[str, str] = {"left": "top", "right": "bottom", "bottom": "right"}
-    expected = [replace(p, x=p.y, y=p.x, side=sides[p.side]) for p in level.pins]
+    expected = [replace(p, x=p.y, y=p.x, step=p.step[::-1]) for p in level.pins]
     assert same(list(upright.pins), expected)
     for a, b in zip(level.shapes, upright.shapes, strict=True):
         assert type(a) is type(b) and a.role == b.role
@@ -999,12 +998,14 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     sym = symbols.symbol(name, lines, nc, style, UPRIGHT, style.texts)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
-    ends = [p for p in sym.pins if p.side in ("top", "bottom") and sym.names not in UNNAMED]
+    ends = [
+        p for p in sym.pins if p.step in (WAY["top"], WAY["bottom"]) and sym.names not in UNNAMED
+    ]
     assert set(named) == {(p.name, p.line) for p in ends}
     size = STYLE.types["pin"].size
     for pin in ends:
         slot = named[pin.name, pin.line]
-        top = pin.side == "top"
+        top = pin.step == WAY["top"]
         if sym.names == "inside":
             # Inside the box, by the pin, right of the line with either setting.
             assert slot.anchor == "start" and slot.x > pin.x
@@ -1119,7 +1120,7 @@ def test_upright_the_name_of_a_return_stands_right_of_the_end_of_its_stub(
 ) -> None:
     sym = symbols.symbol("prox", nc=nc, style=styled(symbol_set), flow=UPRIGHT)
     pin = sym.pin("return", 0)
-    assert pin is not None and pin.side == "right" and sym.ret is not None
+    assert pin is not None and pin.step == WAY["right"] and sym.ret is not None
     name = sym.ret.name
     assert name is not None and (name.name, name.anchor) == ("rail", "start")
     assert name.x > pin.x + STYLE.earth_stub
@@ -1276,7 +1277,7 @@ def test_a_stub_has_a_slot_for_the_names_of_its_pins_and_an_earth_stub_one_besid
     assert (motor.earth.pin.name, motor.earth.pin.pin) == ("pin", "earth")
     assert motor.earth.mark.name == "rail"
     reach, half = style.earth_extent
-    dx, dy = (0, 1) if pin.side == "bottom" else (1, 0)
+    dx, dy = (0, 1) if pin.step == WAY["bottom"] else (1, 0)
     end = pin.x + dx * style.earth_stub, pin.y + dy * style.earth_stub
     mark = symbols.ink(symbols.earth_mark(*end, style, dx, dy), style)
     for slot in (motor.earth.pin, motor.earth.mark):
@@ -1411,7 +1412,7 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
     motor = symbols.symbol("motor", 3, flow=flow)
     pin = motor.pin("earth", 0)
     assert pin is not None
-    dx, dy = (0, 1) if pin.side == "bottom" else (1, 0)
+    dx, dy = (0, 1) if pin.step == WAY["bottom"] else (1, 0)
     end = pin.x + dx * STYLE.earth_stub, pin.y + dy * STYLE.earth_stub
     line, *mark = symbols.stub_mark(pin, STYLE)
     assert line == Line(pin.x, pin.y, *end, "line")
@@ -1471,8 +1472,8 @@ def test_an_iec_contact_takes_the_room_of_an_ansi_one(name: str, nc: bool) -> No
         iec = symbols.symbol(name, lines, nc, IEC)
         ansi = symbols.symbol(name, lines, nc)
         assert iec.width == ansi.width
-        assert [p for p in iec.pins if p.side != "bottom"] == [
-            p for p in ansi.pins if p.side != "bottom"
+        assert [p for p in iec.pins if p.step != WAY["bottom"]] == [
+            p for p in ansi.pins if p.step != WAY["bottom"]
         ]
     # The pin "return" of a prox stands where the ANSI one stands.
     assert symbols.symbol("prox", 1, nc, IEC).pin("return", 0) == symbols.symbol("prox", 1, nc).pin(
@@ -1523,7 +1524,7 @@ def test_an_iec_transformer_is_two_rings_that_overlap_and_keep_their_size() -> N
         # As wide as the ANSI transformer, and a lead from each pin ends on a ring.
         assert sym.width == symbols.symbol("transformer", lines).width
         for pin in sym.pins:
-            ring = a if pin.side == "left" else b
+            ring = a if pin.step == WAY["left"] else b
             (end,) = [far_end(shape, (pin.x, pin.y)) for shape in sym.shapes if starts(shape, pin)]
             assert same(math.hypot(end[0] - ring.cx, end[1] - ring.cy), ring.r), pin
 
@@ -1598,11 +1599,11 @@ def test_with_the_look_every_pin_is_on_the_grid_where_its_line_meets_the_symbol(
     assert whole_units(sym.width, unit), sym.width
     for pin in sym.pins:
         assert whole_units(pin.x) and whole_units(pin.y), pin
-    side = [p for p in sym.pins if p.side != "bottom"]
-    expected = [symbols.Pin("in", i, 0, i * style.line_gap, "left") for i in range(lines)]
+    side = [p for p in sym.pins if p.step != WAY["bottom"]]
+    expected = [symbols.Pin("in", i, 0, i * style.line_gap, WAY["left"]) for i in range(lines)]
     if name != "motor":
         expected += [
-            symbols.Pin("out", i, sym.width, i * style.line_gap, "right") for i in range(lines)
+            symbols.Pin("out", i, sym.width, i * style.line_gap, WAY["right"]) for i in range(lines)
         ]
     assert same(sorted(side, key=astuple), sorted(expected, key=astuple))
 
@@ -1613,7 +1614,7 @@ def test_with_the_look_the_ink_reaches_every_pin_and_stays_between_them(
 ) -> None:
     sym = symbols.symbol(name, lines, nc, looked(symbol_set))
     for pin in sym.pins:
-        stub = stub_of(sym, pin) if pin.side == "bottom" else None
+        stub = stub_of(sym, pin) if pin.step == WAY["bottom"] else None
         shapes = sym.shapes if stub is None else (stub.lead,)
         assert any(touches(shape, pin.x, pin.y) for shape in shapes), pin
     assert 0 <= sym.box.x and sym.box.x + sym.box.w <= sym.width + 1e-9, sym.box
@@ -1696,3 +1697,50 @@ def test_with_the_look_a_fuse_is_two_units_long_and_one_module_high(symbol_set: 
         # The IEC fuse is a box with the line through it.
         assert same(level, [(0, sym.width)])
         assert len(lines) == 1
+
+
+# ── The example of docs/symbols.md ─────────────────────────────────────
+
+RULES: list[Callable[[SymbolSet, str, int, bool], None]] = [
+    test_pin_in_and_pin_out_stand_where_each_line_meets_the_symbol,
+    test_a_pin_on_the_bottom_stands_under_the_middle_below_every_line,
+    test_every_pin_is_on_the_grid,
+    test_the_width_is_a_whole_number_of_grid_units,
+    test_the_ink_of_the_symbol_reaches_every_pin,
+    test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin,
+    test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it,
+    test_the_ink_reaches_the_first_and_the_last_line,
+    test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred,
+    test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box,
+    test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped,
+    test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink,
+]
+
+
+@pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
+@pytest.mark.parametrize("lines", LINES)
+def test_the_symbol_that_the_docs_write_follows_the_rules(
+    lines: int, rule: Callable[[SymbolSet, str, int, bool], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the code of "How to write a symbol", and check the heater that it draws as any other symbol."""
+    text = (Path(__file__).parent.parent / "docs" / "symbols.md").read_text(encoding="utf-8")
+    section = text.split("## How to write a symbol\n")[1].split("\n## ")[0]
+    code = "\n".join(part.split("```")[0] for part in section.split("```python\n")[1:])
+    made: dict[str, Any] = {}
+    exec(code, made)
+    sets = {key: {**symbols.SYMBOLS[key], "heater": made["HEATER"]} for key in SETS}
+    monkeypatch.setattr(symbols, "SYMBOLS", sets)
+    for symbol_set in SETS:
+        assert symbols.stubs("heater", lines, styled(symbol_set)) == {"earth"}
+        rule(symbol_set, "heater", lines, False)
+
+
+def test_a_drawing_that_lists_the_pin_of_a_stub_says_how_to_add_the_stub() -> None:
+    pin = Pin("earth", 0, 14.4, 14.4, WAY["bottom"])
+    with pytest.raises(ValueError, match=r"Add its stub with stubbed\(\) instead"):
+        finish([Line(0, 0, 28.8, 0)], 28.8, [pin], STYLE)
+
+
+def test_a_drawing_takes_only_a_text_with_the_anchor_middle() -> None:
+    with pytest.raises(ValueError, match="the text 'M' of a symbol needs the anchor 'middle'"):
+        finish([Text(0, 0, "M", "mark")], 28.8, [], STYLE)

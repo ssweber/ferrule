@@ -17,33 +17,50 @@ Each symbol of a set is a function in `src/ferrule/symbols.py` that draws the sy
 
 This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of each set on one to four lines, in its normally open form and, when it has one, its normally closed form. `make test` draws a fixed sample of these variants, and `make test-hypothesis` draws the rest. The sample draws each symbol of each set, in each of its forms, at least once. It draws each set on each number of lines.
 
-## How a symbol is drawn
+## How to write a symbol
+
+This draws a heater: a plain body over all its lines, with an earth pin under it.
 
 ```python
-def _lamp(lines: int, nc: bool, style: Style) -> Drawing:
-    k = style.sizes
-    ys = _ys(lines, style)
-    w = _snap(k.width, style)
-    shapes, _ = _ring(ys, w, k.coil_radius)
-    return _finish(shapes, w, _pins(lines, w, style), style)
+from ferrule.drawing import Drawing, finish, line_pins, line_ys, snap, stubbed
+from ferrule.scene import Line, Rect
+from ferrule.style import Style
+from ferrule.symbols import Entry
+
+
+def heater(lines: int, nc: bool, style: Style) -> Drawing:
+    unit = style.grid
+    ys = line_ys(lines, style)
+    width = 2 * snap(2 * unit, style)
+    top, bottom = ys[0] - unit, ys[-1] + unit
+    shapes = [Rect(unit, top, width - 2 * unit, bottom - top)]
+    for y in ys:
+        shapes += [Line(0, y, unit, y), Line(width - unit, y, width, y)]
+    drawn = finish(shapes, width, line_pins(ys, width), style)
+    return stubbed(drawn, "earth", bottom, style)
+
+
+HEATER = Entry(heater, per_line=False)
 ```
 
-The function draws the symbol once, with its lines running to the right. It returns a `Drawing` (`src/ferrule/drawing.py`): the shapes, the box of their ink, the width, the pins, the lead of each stub, and `names`. `names` says which texts the symbol prints. The function states no place for a text, and it never asks which way the page runs.
+The test suite runs this code and checks the heater against the rules of this page, on one to four lines and on both pages.
 
-`symbol()` does the rest, in this order:
+1. **Draw the lines to the right.** Pin "in" of line 0 is at (0, 0), and y grows down. `line_ys()` returns the y of each line, one `Style.line_gap` apart. The function never asks which way the page runs, because `symbol()` turns the drawing.
+2. **Put every pin on the grid.** `snap()` rounds a length up to the grid. `line_pins()` returns pin "in" at x = 0 and pin "out" at the width, on each line. Pass `out=False` for a symbol with no pin on its right. Draw ink to every pin.
+3. **Finish the drawing.** `finish()` works out the box of the ink and returns a `Drawing`. Its argument `names` says which texts the symbol prints. You state no place for a text, because `ferrule.labels` places them all (decisions #241). A text that you draw as part of the symbol, such as the "M" of a motor, needs the anchor "middle".
+4. **Add a stub when the symbol needs one.** A stub is the short line that a sheet draws from a symbol to an earth mark, or to the name of the device's return. `stubbed()` adds stub "earth" or "return" under the middle of the body. The pin of the stub stands on the grid, at the end of the lead. So the width must be an even number of grid units.
+5. **Register the symbol.** Add `"heater": HEATER` to both `ANSI` and `IEC` in `src/ferrule/symbols.py`. `per_line` is True for a symbol that repeats one pole on each line. Set `nc=True` when the function draws a normally closed form for its argument `nc`. Set `rated=True` when the symbol prints the rating of its part. `spread` draws the symbol over rows at any distance, as a box does. A part then names the symbol with `symbol="heater"`.
 
-1. `turned()` turns the drawing to the flow of the page. Every shape and every pin goes through `Flow.xy`.
-2. `Labels.slots()` and `Labels.stub()` in `src/ferrule/labels.py` place the texts (decisions #241). They read the ink, the pins and `names`.
-3. `plugged()` adds the chevrons of molded plugs.
+A project can't register a symbol of its own yet (design §12).
 
 | `names` | The symbol prints |
 |---|---|
-| `"outside"` | a tag, a description, references, and each pin's name outside the symbol |
+| `"outside"`, the default | a tag, a description, references, and each pin's name outside the symbol |
 | `"inside"` | a tag, references, and each pin's name inside a box |
 | `"marking"` | references, and a strip and a screw |
 | `"cable"` | a tag, a description, references, and the marking of each core |
 
-A project can't add a symbol of its own yet (design §12).
+`symbol()` and `spread()` turn the `Drawing` to the page with `turned()`, give it its text slots with `ferrule.labels.LABELS`, and add the chevrons of molded plugs. The symbol of a cable reads one place of a text: a spare core is as long as the widest marking over it.
 
 ## See the whole set
 
@@ -52,7 +69,7 @@ make specimen
 make specimen SPECIMEN_ARGS="--ref main"
 ```
 
-The first command writes `dist/specimen/symbols.svg`. The page draws each symbol on one to four lines, in each of its forms, and once more with each stub that it has, with a grid of 0.1 inch behind it. Each row draws these on a level path first, and then on an upright path. A red dot marks each pin. A blue cross marks the anchor of each text slot, and the slot's text names it: `TAG`, `description`, `refs`, `strip`, `screw`, `RAIL`, or a pin and its line, such as `in0`. A slot that stacks under another slot stands under one line of it. Git ignores `dist/`.
+The first command writes `dist/specimen/symbols.svg`. The page draws each symbol on one to four lines, in each of its forms, and once more with each stub that it has, with a grid of 0.1 inch behind it. Each row draws these on a level page first, and then on an upright page. A red dot marks each pin. A blue cross marks the anchor of each text slot, and the slot's text names it: `TAG`, `description`, `refs`, `strip`, `screw`, `RAIL`, or a pin and its line, such as `in0`. A slot that stacks under another slot stands under one line of it. Git ignores `dist/`.
 
 The second command also draws the set with the code of `main`, and it writes `dist/specimen/compare.html`. For each drawing that differs, the page shows three pictures: the drawing at `main`, the drawing in your tree, and both on top of each other. The drawing at `main` is red and yours is green. The overlay draws the grid, the anchor crosses and the caption once, from your tree. You can pass any commit that git knows. The script draws with the code in `src/ferrule` at that commit. If that code lacks a function that the script calls, the script prints the commit's error and writes no compare page.
 
@@ -145,19 +162,19 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 16. Each pin's name stands under its line, just outside its pin. A name on the left ends at its pin, and a name on the right starts at its pin. A box puts each name inside, on the line of its pin. A box also has a slot in the middle of each line, for a line whose two pins have one name. A terminal has no slot for a pin name. A cable's capsule prints the marking of each core over its line, past its slash, and has no slot for the name of a pin "in" or "out". (`test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box`)
 17. A pin's name keeps `Style.line_clear` from every other line of its symbol. (`test_a_pin_name_keeps_line_clear_from_the_other_lines_of_its_symbol`)
 
-**Sets and paths**
+**Sets and pages**
 
 18. Every set lists the same symbols. (`test_every_set_lists_the_same_symbols`)
 19. The style picks the set. `symbol()`, `spread()` and the grid each draw from the set that `Style.symbol_set` names. The tests also list a third set, for the tests only. It draws each symbol that ANSI draws as a box as a coil, and each other symbol as a box. (`test_the_style_picks_the_set_that_draws_each_symbol`, and `test_the_style_picks_the_set_that_says_which_parts_print_as_a_box` in `tests/test_ladder.py`)
 20. The sets can't be changed after import. So a symbol that `symbol()` drew and cached always matches its entry. (`test_the_sets_are_read_only_so_a_drawn_symbol_matches_its_entry`)
-21. A symbol of either set has the same pins and the same slot names on both paths. A symbol has a slot for each text that a sheet prints with it, and for no other, so the grid prints a text only in a slot that the symbol has. A symbol that prints its pin names outside has the slots `tag`, `description`, `refs` and `pin`. A box has `tag`, `refs` and `pin`. A terminal has `refs`, `strip` and `screw`. A cable's capsule has `tag`, `description`, `refs` and `pin`. (`test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths`) The entry of a symbol states two more facts. `Entry.rated` says that the symbol prints the rating of its part, such as `5 A`, in its description slot, above the description. A fuse, a breaker and an overload do. (`test_a_symbol_that_prints_a_rating_has_a_slot_for_it`) `Entry.spread` draws the symbol over the lines of a span. Each line stands as far below the one before as its row is tall (decisions #190). Only a box and a cable's capsule have it. A part joins a span only when it is drawn as a box or is a core of a cable (decisions #229). `spread()` raises `LookupError` for any other symbol. Over lines one line gap apart, it returns the same symbol as `symbol()`. (`test_a_symbol_that_spreads_over_rows_one_line_gap_apart_is_its_own_symbol`, `test_a_symbol_spreads_over_the_rows_of_a_span_only_when_it_draws_as_a_box`, and `test_the_flipped_set_spreads_the_symbols_that_it_draws_as_a_box`) A stub of a symbol that prints no description, such as a box, has no description slot either (`test_a_box_with_an_earth_stub_has_no_description_slot_on_either_path`).
+21. A symbol of either set has the same pins and the same slot names on both pages. A symbol has a slot for each text that a sheet prints with it, and for no other, so the grid prints a text only in a slot that the symbol has. A symbol that prints its pin names outside has the slots `tag`, `description`, `refs` and `pin`. A box has `tag`, `refs` and `pin`. A terminal has `refs`, `strip` and `screw`. A cable's capsule has `tag`, `description`, `refs` and `pin`. (`test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths`) The entry of a symbol states two more facts. `Entry.rated` says that the symbol prints the rating of its part, such as `5 A`, in its description slot, above the description. A fuse, a breaker and an overload do. (`test_a_symbol_that_prints_a_rating_has_a_slot_for_it`) `Entry.spread` draws the symbol over the lines of a span. Each line stands as far below the one before as its row is tall (decisions #190). Only a box and a cable's capsule have it. A part joins a span only when it is drawn as a box or is a core of a cable (decisions #229). `spread()` raises `LookupError` for any other symbol. Over lines one line gap apart, it returns the same symbol as `symbol()`. (`test_a_symbol_that_spreads_over_rows_one_line_gap_apart_is_its_own_symbol`, `test_a_symbol_spreads_over_the_rows_of_a_span_only_when_it_draws_as_a_box`, and `test_the_flipped_set_spreads_the_symbols_that_it_draws_as_a_box`) A stub of a symbol that prints no description, such as a box, has no description slot either (`test_a_box_with_an_earth_stub_has_no_description_slot_on_either_path`).
 22. The upright symbol is the level symbol with x and y swapped. `turned()` turns every symbol, so no symbol is drawn twice by hand. A pin on the left goes to the top, a pin on the right goes to the bottom, and a pin on the bottom goes to the right. (`test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped`)
 23. Upright, the tag, the description and the references stack left of the ink, in that order. A box has no description in its stack, and a terminal has only its references. Each ends `Style.label_gap` left of the ink. A terminal's stack starts under a text that the terminal prints on its left. (`test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink`) When the pin names stand between the stack and the symbol, each slot of the stack names the pin slots in `Slot.clear`. The names of a box stand inside it, and a terminal prints none. So `Slot.clear` is None on the stack of a box and of a terminal. `Symbol.cleared()` takes the boxes of the pin names that a sheet prints, and returns the symbol with the stack ending `Style.label_gap` left of the leftmost of them. (`test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side`)
 24. Upright, each pin's name stands beside its line, by its pin. `Style.texts.upright_pins` sets the side: `"left"`, the default, or `"right"`. A name inside a box stands right of its line with either value. A cable's capsule prints the marking of each core beside its line, by its slash. (`test_upright_each_pin_name_stands_beside_its_line_by_its_pin`)
 25. Upright, a terminal prints its strip and its screw as one text beside it, such as `TB4-1`, on the side of the pin names. (`test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names`) With `Style.texts.terminals` set to `"split"`, the strip stands on the left and the screw on the right. (`test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right`)
 26. Upright, the name of a return stands right of the end of its stub. (`test_upright_the_name_of_a_return_stands_right_of_the_end_of_its_stub`)
 27. A slot that stacks under another slot moves down one line for each line that the slot above prints. (`test_the_references_follow_the_lines_of_the_slots_above_them`)
-28. When every slot prints a text of a usual length, no two texts overlap, on either path. The middle of a line of a box counts in place of the names of its two pins. (`test_no_two_slots_of_a_symbol_overlap_when_each_prints`)
+28. When every slot prints a text of a usual length, no two texts overlap, on either page. The middle of a line of a box counts in place of the names of its two pins. (`test_no_two_slots_of_a_symbol_overlap_when_each_prints`)
 
 ## Stubs and names
 

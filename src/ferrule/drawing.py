@@ -6,6 +6,10 @@ meet them, and which texts the symbol prints (`Names`). A `Drawing` says
 nothing about the way of the page or about where a text stands.
 `turned()` turns the drawing to the `Flow` of the page, and the rules of
 `ferrule.labels` then give each text a `Slot`.
+
+Every symbol is built with `line_ys()`, `snap()`, `line_pins()`,
+`finish()` and `stubbed()`. docs/symbols.md, "How to write a symbol", shows
+them in use.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ferrule import fonts
-from ferrule.flow import WAY, Flow
+from ferrule.flow import Flow, Way
 from ferrule.scene import (
     Anchor,
     Arc,
@@ -28,7 +32,6 @@ from ferrule.scene import (
     Polyline,
     Rect,
     Shape,
-    Side,
     Text,
 )
 from ferrule.style import Style
@@ -65,15 +68,15 @@ FONTS: dict[SlotName, Font] = {
 class Pin:
     """A place where line *line* of a part meets its symbol: a port of the symbol.
 
-    `name` is "in" where the line enters and "out" where it leaves. `side`
-    is the side of the symbol that the pin is on. The wire leaves the pin
-    away from the symbol, on that side. Pin "earth" is on the bottom of a
-    level symbol, on line 0. No row's line meets it. The stub to an earth
+    `name` is "in" where the line enters and "out" where it leaves. `step`
+    is how x and y change on the way out of the symbol. The wire leaves
+    the pin that way. Pin "earth" is on the bottom of a level symbol, on
+    line 0. No row's line meets it. The stub to an earth
     mark leaves it when the device has an earth pin on an earth rail. Pin
     "return" is on the bottom of a sensor too. The stub to the name of the
     device's return leaves it (decisions #175). Pin "spare" is the free
     end of the stub of a spare core, on a line of its own under the cores
-    of a cable (decisions #229). No line meets it. On an upright path, "in" is
+    of a cable (decisions #229). No line meets it. On an upright page, "in" is
     on the top, "out" on the bottom, and "earth" and "return" on the right.
 
     `bare` is True when the symbol draws no ink at the pin, as a name
@@ -88,7 +91,7 @@ class Pin:
     line: int
     x: float
     y: float
-    side: Side
+    step: tuple[Way, Way]
     bare: bool = False
 
 
@@ -167,9 +170,9 @@ class Stub:
     stub take the place of the symbol's own slots of the same names.
 
     `description` and `refs` are the slots that the description and the
-    references move to. On a level path, an earth stub puts the description
+    references move to. On a level page, an earth stub puts the description
     beside the symbol and the references under the description. A return
-    stub puts both under the name of the return. On an upright path, they
+    stub puts both under the name of the return. On an upright page, they
     stay in the stack left of the symbol. `description` is None on a symbol
     that prints no description, such as a box.
 
@@ -215,11 +218,16 @@ class Drawing:
     Pin "in" of line 0 is at (0, 0). `width` is the length of the symbol
     along its lines, and `box` is the box of its ink. `names` says where
     the symbol prints the names of its pins, and so which texts it has.
-    `leads` has the lead of each stub that the symbol can draw, from its
-    body to the pin of the stub.
+
+    `leads` has the lead of each stub that the symbol can draw. A lead runs
+    from the body of the symbol to the pin of the stub, and it is the one
+    place that says where that pin is (`stub_pin()`). So `pins` holds only
+    the pins on the lines, and it is an error to list an "earth" or a
+    "return" there.
 
     The function that draws a symbol draws it with its lines running to
-    the right, and `turned()` returns it on the page.
+    the right, and `turned()` returns it on the page. A text among the
+    shapes, such as the "M" of a motor, has the anchor "middle".
     """
 
     shapes: tuple[Shape, ...]
@@ -228,6 +236,17 @@ class Drawing:
     pins: tuple[Pin, ...]
     names: Names = "outside"
     leads: Mapping[StubName, Line] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for pin in self.pins:
+            if pin.name in ("earth", "return"):
+                raise ValueError(
+                    f"pin {pin.name!r} is in the pins of a drawing. "
+                    f"Add its stub with stubbed() instead, and the pin stands at the end of it"
+                )
+        for shape in self.shapes:
+            if isinstance(shape, Text) and shape.anchor != "middle":
+                raise ValueError(f"the text {shape.text!r} of a symbol needs the anchor 'middle'")
 
 
 def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
@@ -248,7 +267,7 @@ def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
 
     def pin(found: Pin) -> Pin:
         x, y = flow.xy(found.x, found.y)
-        return replace(found, x=x, y=y, side=flow.side(found.side))
+        return replace(found, x=x, y=y, step=flow.xy(*found.step))
 
     def box(found: Box) -> Box:
         return Box(*flow.xy(found.x, found.y), *flow.xy(found.w, found.h))
@@ -270,7 +289,6 @@ def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
                 at = box(Box(found.x, found.y, found.w, found.h))
                 return replace(found, x=at.x, y=at.y, w=at.w, h=at.h)
             case Text():
-                assert found.anchor == "middle", found
                 # The middle of a text is about a third of its size above its baseline.
                 third = style.types[found.role].size / 3
                 x, y = flow.xy(found.x, found.y - third)
@@ -286,9 +304,14 @@ def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
     )
 
 
+def stub_pin(name: StubName, lead: Line, flow: Flow) -> Pin:
+    """Return pin *name*, at the end of the *lead* of its stub. A stub leaves the symbol across the lines of *flow*."""
+    return Pin(name, 0, lead.x2, lead.y2, flow.xy(0, 1))
+
+
 def stub_end(pin: Pin, style: Style) -> tuple[float, float]:
     """Return where the stub that leaves *pin* ends: `Style.earth_stub` from the pin, away from the symbol."""
-    dx, dy = WAY[pin.side]
+    dx, dy = pin.step
     return pin.x + dx * style.earth_stub, pin.y + dy * style.earth_stub
 
 
@@ -343,3 +366,49 @@ def ink(shapes: Sequence[Shape], style: Style) -> Box:
                 xs += [box.x, box.x + box.w]
                 ys += [box.y, box.y + box.h]
     return Box(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+# ── To write a symbol ──────────────────────────────────────────────────
+
+
+def snap(length: float, style: Style) -> float:
+    """Return *length* rounded up to the grid, so that a pin at that distance is on the grid."""
+    return math.ceil(length / style.grid - 1e-9) * style.grid
+
+
+def line_ys(lines: int, style: Style) -> list[float]:
+    """Return the y of each line of a symbol on *lines* lines. Line 0 is at 0."""
+    return [i * style.line_gap for i in range(lines)]
+
+
+def line_pins(ys: Sequence[float], width: float, out: bool = True) -> list[Pin]:
+    """Return pin "in" on the left of the line at each of *ys*, and pin "out" on the right, at x = *width*.
+
+    *out* is False for a symbol with no pin on its right, such as a motor.
+    """
+    pins = [Pin("in", i, 0, y, (-1, 0)) for i, y in enumerate(ys)]
+    if out:
+        pins += [Pin("out", i, width, y, (1, 0)) for i, y in enumerate(ys)]
+    return pins
+
+
+def finish(
+    shapes: Sequence[Shape],
+    width: float,
+    pins: Sequence[Pin],
+    style: Style,
+    names: Names = "outside",
+) -> Drawing:
+    """Return the drawing of *shapes* and *pins*, with the box of its ink worked out."""
+    return Drawing(tuple(shapes), ink(shapes, style), width, tuple(pins), names)
+
+
+def stubbed(drawing: Drawing, name: StubName, low: float, style: Style) -> Drawing:
+    """Return *drawing* with stub *name* under the middle of its body, which ends at y = *low*.
+
+    The pin of the stub is on the grid, at *low* or below it. The lead of
+    the stub runs down to it.
+    """
+    middle = drawing.width / 2
+    lead = Line(middle, low, middle, snap(low, style))
+    return replace(drawing, leads={**drawing.leads, name: lead})

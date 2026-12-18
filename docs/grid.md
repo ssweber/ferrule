@@ -184,41 +184,42 @@ Compose, cut and layers know tracks and columns, and the way of the page changes
 | `flow.xy(along, across)` | the x and the y of a place |
 | `flow.along(x, y)`, `flow.across(x, y)` | how far a place is along the lines, or across them. For a width and a height, the length that way |
 | `flow.spans(box)` | where a box starts and ends along the lines, and then across them |
-| `flow.side_by_side`, `flow.stacked` | `"columns"` or `"tracks"`: the bands that stand side by side, and the bands that stand one under the other |
+| `flow.xy(columns, tracks)` | the bands that stand side by side, and then the bands that stand one under the other |
 | `flow.face(side)` | the side of the page that a side of a cell faces |
-| `flow.angle` | the angle of a line |
+| `flow.turn(angle)` | the angle on the page of an angle that counts from the way of the lines |
 
-A text reads from left to right on both pages, so you can't turn a level page's labels to get an upright page's labels. `LABELS` in `ferrule.labels` is the one table of what differs. It has a `Labels` for each flow (decisions #241). A rule that says the same thing on both pages, counted along the lines and across them, is one method of `Labels`. The entries of the table are what the methods read:
+A `Flow` has no public value that says which way the lines run.
 
-| Entry | Level | Upright |
+A text reads from left to right on both pages, so you can't turn a level page's labels to get an upright page's labels. `LABELS` in `ferrule.labels` is the one table of what differs. It has a `Labels` for each flow (decisions #241). A rule that says the same thing on both pages, counted along the lines and across them, is one method of `Labels`. The fields of `Labels` are what differs:
+
+| Field | Level | Upright |
 | --- | --- | --- |
 | `sides`: a wire number | over its line | on the side that the pin names are not on, turned or level |
 | `sides`: a pin's name outside its symbol | under its line | on the side of `Texts.upright_pins` |
 | `sides`: a pin's name inside a box | on its line | right of its line |
 | `sides`: a terminal's strip and screw as one text | over the line | on the side of the pin names |
-| `stack`: the tag, the description and the references | over the symbol and under it | one stack left of the symbol |
-| `by_stub`: that stack when a stub is drawn | under the return's name, or right of the symbol | stays |
+| `sides`: a text past the end of a line | level with the line | under the end of the line |
+| `stack_before`: the tag, the description and the references | over the symbol and under it. A stub that the sheet draws moves the ones under the symbol | in one stack left of the symbol, with `Style.label_room` for it. A stub moves none of them |
 | `core`: the marking of a cable's core | over the line, past the slash | beside the slash |
-| `stub_clear`: the space between a stub and the names beside it | `Style.line_clear` | `Style.pin_gap` |
-| `past_plugs`: the names at a stub with plugs | move out past the chevrons | rise clear of the chevrons |
-| `room`: the room before a symbol's first line | none | `Style.label_room` |
-| `end`: a text past the end of a line | level with the line | under the end of the line |
+| `stub_gap`: the names beside a stub | `Style.line_clear` from the stub, out past the chevrons of a plug | `Style.pin_gap` from the stub, over the chevrons of a plug |
 
-The function that draws a symbol knows nothing of this. It draws the symbol once, with its lines running to the right, and says which texts the symbol prints ([symbols.md](symbols.md), "How a symbol is drawn").
+`name_slots()` in the same module places the texts of a name, such as the name of a rail at the end of a line. It is not in the table, because a name goes by the sides of the page that its own lines leave on. The rule is the same on both pages.
 
-**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`. A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
+The function that draws a symbol knows nothing of this. It draws the symbol once, with its lines running to the right, and says which texts the symbol prints ([symbols.md](symbols.md), "How to write a symbol").
 
-- `LEVEL` or `UPRIGHT` anywhere but as a default.
-- `.side_by_side` or `.stacked` anywhere but as an argument of a call, such as `found.bands(flow.side_by_side)`.
-- A flow in a comparison or a branch. `LABELS[flow]` is fine.
-- The `.angle` of a flow, or a call of `.face()`, in a comparison, a branch or a subscript.
-- The `.side` of a pin compared with `"left"`, `"right"`, `"top"` or `"bottom"`.
-
-The test can't find every question. Code can still compare `flow.xy(1, 0)` with `(1, 0)`, or a width with a height, and a reviewer looks for those.
+**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y:
 
 - A box such as a PLC's: take its size from the tracks and the columns that it covers, and its corner from `flow.xy()`.
 - A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it. The placement reserves no room for an `AtEnd` entry, so a block there can run over the next track.
-- A label by a line or a symbol: say where it stands along the lines and across them, as a method of `Labels`. `_off()` turns that place into the x, the baseline and the anchor of a text. When only the side of the line differs, add the side to `Sides`. Add a function for each flow only when the rule itself differs.
+- A label by a line or a symbol: say where it stands along the lines and across them, as a method of `Labels`. `_off()` turns that place into the x, the baseline and the anchor of a text. When only the side of the line differs, add the side to `Sides`. Add a field to `Labels` only when the rule itself differs.
+
+A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
+
+- The name `LEVEL` or `UPRIGHT`. You can still use one as the value of a parameter named `flow`, and you can loop over both.
+- The private field `Flow._angle`.
+- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` of a variable or a field, or by a local name that the function gives it.
+
+The test can't find every question. Code can still compare `flow.xy(1, 0)` with `(1, 0)`, or `Pin.step` with `(0, 1)`, or a width with a height. A reviewer looks for those.
 
 A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. On a level page it names the line that a part stands on. An upright page has no such line, so the reference names the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines.
 

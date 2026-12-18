@@ -16,10 +16,10 @@ from typing import Any, cast, get_args
 import pytest
 
 from ferrule import fonts
-from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, turned
-from ferrule.flow import LEVEL, UPRIGHT, Flow
-from ferrule.labels import LABELS, STACK
-from ferrule.scene import Box, Line, Rect, Text
+from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stub_pin, turned
+from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
+from ferrule.labels import LABELS, STACK, name_slots
+from ferrule.scene import Box, Line, Rect, Side, Text
 from ferrule.style import STYLE, Style, Texts
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
@@ -31,12 +31,10 @@ DRAWN = Drawing(
     box=Box(0, -6, 60, 30),
     width=60,
     pins=(
-        Pin("in", 0, 0, 0, "left"),
-        Pin("in", 1, 0, 18, "left"),
-        Pin("out", 0, 60, 0, "right"),
-        Pin("out", 1, 60, 18, "right"),
-        Pin("earth", 0, 30, 28, "bottom"),
-        Pin("return", 0, 30, 28, "bottom"),
+        Pin("in", 0, 0, 0, WAY["left"]),
+        Pin("in", 1, 0, 18, WAY["left"]),
+        Pin("out", 0, 60, 0, WAY["right"]),
+        Pin("out", 1, 60, 18, WAY["right"]),
     ),
     leads={"earth": Line(30, 24, 30, 28), "return": Line(30, 24, 30, 28)},
 )
@@ -91,7 +89,7 @@ def test_only_an_upright_page_needs_room_for_the_labels_before_a_symbol() -> Non
 def test_a_text_past_the_end_of_a_line_stands_clear_of_the_line() -> None:
     """The text is level with a level line, and under the end of an upright one."""
     for flow in (LEVEL, UPRIGHT):
-        x, y = LABELS[flow].end(30, 40, STYLE)
+        x, y = LABELS[flow].end(*flow.xy(30, 40), STYLE)
         box = fonts.box(Text(x, y, "2.4", "note"), STYLE)
         assert box.x > 30
         if flow == LEVEL:
@@ -191,13 +189,40 @@ def test_a_joined_terminal_prints_one_text_on_one_of_those_two_places(
 
 @FLOWS
 def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow) -> None:
-    cable = replace(DRAWN, names="cable", pins=(PINS["in", 0], Pin("spare", 1, 60, 18, "right")))
+    cable = replace(
+        DRAWN, names="cable", pins=(PINS["in", 0], Pin("spare", 1, 60, 18, WAY["right"]))
+    )
     found = LABELS[flow].slots(turned(cable, flow, STYLE), STYLE)
     (slot,) = [s for s in found if s.pin == "spare"]
     start, _, first, last = spans(flow, slot)
     assert start == 60 + STYLE.pin_gap and first < 18 < last
     # Each core has a marking too, the spare one included.
     assert [s.line for s in found if s.name == "pin" and s.pin is None] == [0, 1]
+
+
+@FLOWS
+@SETTINGS
+def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
+    flow: Flow, side: str
+) -> None:
+    style = styled(upright_pins=side)
+    cable = replace(DRAWN, names="cable")
+    found = LABELS[flow].slots(turned(cable, flow, style), style)
+    sizes, slash = style.sizes, core_slash(60, style)
+    cores = [s for s in found if s.name == "pin"]
+    assert len(cores) == 2
+    for slot in cores:
+        line = 18 * slot.line
+        start, end, first, last = spans(flow, slot, "BK")
+        if flow == LEVEL:
+            # Over its line, past the slash.
+            assert last <= line - style.pin_gap
+            assert start == pytest.approx(slash + sizes.core_slash_half + style.pin_gap)
+            continue
+        # Beside the slash, on the side of the pin names.
+        assert start < slash < end
+        gap = sizes.core_slash_rise + style.pin_gap
+        assert (line - last if side == "left" else first - line) == pytest.approx(gap)
 
 
 def test_the_stack_stands_over_and_under_a_level_symbol() -> None:
@@ -220,6 +245,24 @@ def test_the_stack_stands_left_of_an_upright_symbol(side: str) -> None:
         assert slot.clear == ("pin" if side == "left" else None)
 
 
+@pytest.mark.parametrize("side", list(WAY))
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_name_and_its_references_stand_one_gap_from_the_edge_of_the_marks(
+    side: Side, beside: bool
+) -> None:
+    rail, refs = sorted(name_slots(side, (40, 50), STYLE, beside), key=lambda s: s.name)
+    dx, dy = WAY[side]
+    for slot in (rail, refs):
+        start, end, first, last = spans(LEVEL, slot, "15")
+        if dx:
+            assert (start - 40 if dx > 0 else 40 - end) == pytest.approx(STYLE.label_gap)
+        else:
+            assert (first - 50 if dy > 0 else 50 - last) == pytest.approx(STYLE.label_gap)
+    # The name grows away from the lines, so over them it follows the references.
+    assert (rail.after, refs.after) == (("refs", None) if side == "top" else (None, "rail"))
+    assert refs.beside == (beside and dx != 0)
+
+
 # ── Stubs and plugs ────────────────────────────────────────────────────
 
 
@@ -229,7 +272,9 @@ def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> Non
     stub = LABELS[flow].stub(drawing, "return", slots(flow), STYLE)
     assert stub is not None and stub.name is not None and stub.pin is not None
     _, end, first, _ = spans(flow, stub.pin)
-    assert end < 30 and first == pytest.approx(28 + STYLE.pin_gap)
+    # Beside a stub that runs down, and over one that runs to the right.
+    gap = {LEVEL: STYLE.line_clear, UPRIGHT: STYLE.pin_gap}[flow]
+    assert 30 - end == pytest.approx(gap) and first == pytest.approx(28 + STYLE.pin_gap)
     start, end, first, _ = spans(flow, stub.name, "0V")
     assert start < 30 < end
     assert first == pytest.approx(28 + STYLE.earth_stub + STYLE.label_gap)
@@ -265,11 +310,13 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
 @FLOWS
 def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> None:
     drawing = turned(DRAWN, flow, STYLE)
-    moved = {pin.name: LABELS[flow].plugged(pin, 2, 7) for pin in drawing.pins}
+    stubs = [stub_pin(name, lead, flow) for name, lead in drawing.leads.items()]
+    moved = {p.name: LABELS[flow].plugged(p, 2, 7, STYLE) for p in (*drawing.pins, *stubs)}
     assert (moved["in"], moved["out"]) == (flow.xy(-7, 0), flow.xy(7, 0))
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs
     # to the right, they rise clear of the chevrons.
-    assert moved["return"] == moved["earth"] == {LEVEL: (0, 7), UPRIGHT: (0, -2)}[flow]
+    assert moved["return"] == moved["earth"]
+    assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2)}[flow])
 
 
 @FLOWS

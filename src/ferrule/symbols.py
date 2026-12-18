@@ -76,15 +76,20 @@ from ferrule.drawing import (
     Stub,
     StubName,
     core_slash,
+    finish,
     ink,
+    line_pins,
+    line_ys,
     move,
+    snap,
     stub_end,
+    stub_pin,
+    stubbed,
     turned,
 )
 from ferrule.flow import LEVEL, WAY, Flow
-from ferrule.labels import LABELS, past_slash
+from ferrule.labels import LABELS, name_slots, past_slash
 from ferrule.scene import (
-    Anchor,
     Arc,
     Box,
     Circle,
@@ -347,7 +352,8 @@ def _symbol(drawing: Drawing, flow: Flow, plugs: Plugs, style: Style) -> Symbol:
     labels = LABELS[flow]
     slots = labels.slots(drawn, style)
     earth, ret = (labels.stub(drawn, name, slots, style) for name in STUBS)
-    found = Symbol(drawn.shapes, drawn.box, drawn.width, drawn.pins, slots, earth, ret, drawn.names)
+    pins = (*drawn.pins, *(stub_pin(name, lead, flow) for name, lead in drawn.leads.items()))
+    found = Symbol(drawn.shapes, drawn.box, drawn.width, pins, slots, earth, ret, drawn.names)
     return plugged(found, plugs, flow, style) if plugs else found
 
 
@@ -405,7 +411,7 @@ def stub_mark(pin: Pin, style: Style = STYLE) -> list[Shape]:
     The stub of any other pin ends free, at the name of a return, and stops
     short of its end (`Style.free_end`).
     """
-    dx, dy = WAY[pin.side]
+    dx, dy = pin.step
     ex, ey = stub_end(pin, style)
     mark = earth_mark(ex, ey, style, dx, dy) if pin.name == "earth" else []
     return end_stub(Line(pin.x, pin.y, ex, ey, "line"), mark, style)
@@ -570,60 +576,21 @@ def name_mark(
                     "symbol",
                 )
             )
-    rail, xref = style.types["rail"].size, style.types["xref"].size
     cx, cy = (min(xs) + max(xs)) / 2 + slide[0], (min(ys) + max(ys)) / 2 + slide[1]
-    slots: list[Slot]
-    match side:
-        case "top":
-            y = min(ys) - reach - gap
-            slots = [
-                Slot("refs", cx, y, "middle", grow="up"),
-                Slot("rail", cx, y, "middle", grow="up", after="refs"),
-            ]
-        case "bottom":
-            y = max(ys) + reach + gap
-            slots = [
-                Slot("rail", cx, y + rail, "middle"),
-                Slot("refs", cx, y + xref, "middle", after="rail"),
-            ]
-        case "left" | "right":
-            x = (min(xs) - reach - gap) if side == "left" else (max(xs) + reach + gap)
-            anchor: Anchor = "end" if side == "left" else "start"
-            slots = [
-                Slot("rail", x, cy + rail / 3, anchor),
-                Slot("refs", x, cy + rail / 3, anchor, after="rail", beside=beside),
-            ]
-    pins = tuple(Pin("in", i, x, y, _ACROSS[side]) for i, (x, y) in enumerate(offsets))
+    # The middle of the edge of the marks that the text stands beside.
+    edge = (
+        {-1: min(xs), 0: cx, 1: max(xs)}[dx] + dx * reach,
+        {-1: min(ys), 0: cy, 1: max(ys)}[dy] + dy * reach,
+    )
+    back = WAY[_ACROSS[side]]
+    pins = tuple(Pin("in", i, x, y, back) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
-    return Symbol(tuple(shapes), ink(list(drawn), style), 0.0, pins, tuple(slots))
+    return Symbol(
+        tuple(shapes), ink(drawn, style), 0.0, pins, name_slots(side, edge, style, beside)
+    )
 
 
 # ── The kit ────────────────────────────────────────────────────────────
-
-
-def _snap(w: float, style: Style) -> float:
-    """Return *w* rounded up to the grid, so that a pin at x = *w* is on the grid."""
-    return math.ceil(w / style.grid - 1e-9) * style.grid
-
-
-def _ys(lines: int, style: Style) -> list[float]:
-    """Return the y of each line."""
-    return [i * style.line_gap for i in range(lines)]
-
-
-def _pins(
-    lines: int, w: float, style: Style, out: bool = True, ys: Sequence[float] | None = None
-) -> list[Pin]:
-    """Return pin "in" on the left of each line and pin "out" on the right.
-
-    *out* is False for a symbol with no pin on its right, such as a motor.
-    *ys* holds the y of each line, which are one line gap apart without it.
-    """
-    ys = _ys(lines, style) if ys is None else ys
-    pins = [Pin("in", i, 0, y, "left") for i, y in enumerate(ys)]
-    if out:
-        pins += [Pin("out", i, w, y, "right") for i, y in enumerate(ys)]
-    return pins
 
 
 def _leads(y: float, w: float, left: float, right: float) -> list[Shape]:
@@ -741,25 +708,6 @@ def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape],
     return shapes, cy
 
 
-def _finish(
-    shapes: list[Shape], w: float, pins: list[Pin], style: Style, names: Names = "outside"
-) -> Drawing:
-    """Return the drawing of *shapes* and *pins*, with the box of its ink worked out."""
-    return Drawing(tuple(shapes), ink(shapes, style), w, tuple(pins), names)
-
-
-def _stubbed(drawing: Drawing, name: StubName, low: float, style: Style) -> Drawing:
-    """Return *drawing* with pin *name* under the middle of its body, which ends at y = *low*.
-
-    The pin is on the grid at *low* or below it, and the lead of the stub
-    runs down to it.
-    """
-    c = drawing.width / 2
-    pin = Pin(name, 0, c, _snap(low, style), "bottom")
-    lead = Line(c, low, c, pin.y)
-    return replace(drawing, pins=(*drawing.pins, pin), leads={**drawing.leads, name: lead})
-
-
 Pole = Callable[[float, float, Style], list[Shape]]
 """A function that draws one pole on the line at y, from 0 to the width w."""
 
@@ -781,15 +729,15 @@ def _poles(
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
-        w = _snap(width(k), style)
-        ys = _ys(lines, style)
+        w = snap(width(k), style)
+        ys = line_ys(lines, style)
         shapes: list[Shape] = []
         for y in ys:
             shapes += pole(y, w, style)
         if link and lines > 1:
             c = w / 2
             shapes.append(Line(c, ys[0] - k.link_reach, c, ys[-1] + k.link_reach, "link"))
-        return _finish(shapes, w, _pins(lines, w, style), style, names)
+        return finish(shapes, w, line_pins(ys, w), style, names)
 
     return draw
 
@@ -828,15 +776,15 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
-        ys = _ys(lines, style)
+        ys = line_ys(lines, style)
         bends = style.look is not None and not right
         r = smallest(k) if bends else max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
         w = max(k.width, 2 * (r + k.round_pad))
-        w = _snap(w, style) if right else 2 * _snap(w / 2, style)
+        w = snap(w, style) if right else 2 * snap(w / 2, style)
         shapes, cy = _bent(ys, w, r, k.round_pad) if bends else _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
-        found = _finish(shapes, w, _pins(lines, w, style, out=right), style)
-        return found if right else _stubbed(found, "earth", cy + r, style)
+        found = finish(shapes, w, line_pins(ys, w, out=right), style)
+        return found if right else stubbed(found, "earth", cy + r, style)
 
     return draw
 
@@ -857,7 +805,7 @@ def _evenly(spread: Spread) -> Draw:
     """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
-        return spread(_ys(lines, style), style, ())
+        return spread(line_ys(lines, style), style, ())
 
     return draw
 
@@ -870,9 +818,9 @@ def _spread(body: Span, names: Names = "outside") -> Spread:
 
     def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Drawing:
         assert not spares, "only a cable draws spare cores"
-        w = _snap(style.sizes.width, style)
+        w = snap(style.sizes.width, style)
         shapes = body(list(ys), w, style)
-        return _finish(shapes, w, _pins(len(ys), w, style, ys=ys), style, names)
+        return finish(shapes, w, line_pins(ys, w), style, names)
 
     return spread
 
@@ -956,7 +904,7 @@ def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
         found = draw(lines, nc, style)
         if lines != 1:
             return found
-        return _stubbed(found, "return", bottom(style.sizes, nc), style)
+        return stubbed(found, "return", bottom(style.sizes, nc), style)
 
     return draw_returned
 
@@ -1041,7 +989,7 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
     slash stands `slash_offset` past the middle.
     """
     k = style.sizes
-    w = _snap(2 * (k.slash_offset + k.core_slash_half), style)
+    w = snap(2 * (k.slash_offset + k.core_slash_half), style)
     return w, w / 2, core_slash(w, style)
 
 
@@ -1093,16 +1041,16 @@ def _cable(dashed: bool) -> Spread:
         shapes: list[Shape] = []
         for y in ys[:cores]:
             shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
-        pins = _pins(cores, w, style, ys=ys[:cores])
+        pins = line_pins(ys[:cores], w)
         wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)
         start = cx - 2 * k.capsule_half
-        end = _snap(max(sx + k.spare_tail, past_slash(w, style) + wide + style.pin_gap), style)
+        end = snap(max(sx + k.spare_tail, past_slash(w, style) + wide + style.pin_gap), style)
         for line in range(cores, len(ys)):
             y = ys[line]
             shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]
-            pins.append(Pin("spare", line, end, y, "right"))
+            pins.append(Pin("spare", line, end, y, (1, 0)))
         shapes += _capsule(cx, ys[0], ys[-1], dashed, k)
-        return _finish(shapes, w, pins, style, "cable")
+        return finish(shapes, w, pins, style, "cable")
 
     return spread
 
@@ -1125,13 +1073,13 @@ def plugged(sym: Symbol, plugs: Plugs, flow: Flow, style: Style = STYLE) -> Symb
         pin = sym.pin(name, line)
         if pin is None or count < 1:
             continue
-        dx, dy = WAY[pin.side]
+        dx, dy = pin.step
         for i in range(count):
             ax, ay = pin.x + dx * i * k.chevron_pitch, pin.y + dy * i * k.chevron_pitch
             bx, by = ax + dx * h, ay + dy * h
             arms = ((bx - dy * h, by - dx * h), (ax, ay), (bx + dy * h, by + dx * h))
             marks.append(Polyline(arms, "symbol"))
-        mx, my = LABELS[flow].plugged(pin, h, h + (count - 1) * k.chevron_pitch)
+        mx, my = LABELS[flow].plugged(pin, h, h + (count - 1) * k.chevron_pitch, style)
         slots = [
             s.moved(mx, my) if s.name == "pin" and (s.pin, s.line) == (name, line) else s
             for s in slots
@@ -1423,16 +1371,16 @@ def _iec_coil(lines: int, nc: bool, style: Style) -> Drawing:
     many lines.
     """
     k = style.sizes
-    ys = _ys(lines, style)
+    ys = line_ys(lines, style)
     half = max(k.coil_radius, (ys[-1] - ys[0]) / 2 + k.round_margin)
     a = k.coil_half_along
-    w = _snap(max(k.width, 2 * (a + k.round_pad)), style)
+    w = snap(max(k.width, 2 * (a + k.round_pad)), style)
     c, cy = w / 2, (ys[0] + ys[-1]) / 2
     shapes: list[Shape] = []
     for y in ys:
         shapes += _leads(y, w, c - a, c + a)
     shapes.append(Rect(c - a, cy - half, 2 * a, 2 * half))
-    return _finish(shapes, w, _pins(lines, w, style), style)
+    return finish(shapes, w, line_pins(ys, w), style)
 
 
 def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
@@ -1445,10 +1393,10 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
     of the first line of four passes well clear of the pin of the second.
     """
     k = style.sizes
-    ys = _ys(lines, style)
+    ys = line_ys(lines, style)
     r = k.transformer_radius
     d = r - k.transformer_overlap / 2
-    w = _snap(max(k.width, 2 * (d + r + k.round_pad)), style)
+    w = snap(max(k.width, 2 * (d + r + k.round_pad)), style)
     c, cy = w / 2, (ys[0] + ys[-1]) / 2
     reach = (ys[-1] - ys[0]) / 2
     fit = min(1, r * math.sin(math.radians(60)) / reach) if reach else 1
@@ -1466,7 +1414,7 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
             Polyline(((w, y), (w - pad, y), (right, meet)), "symbol"),
         ]
     shapes += [Circle(c - d, cy, r), Circle(c + d, cy, r)]
-    return _finish(shapes, w, _pins(lines, w, style), style)
+    return finish(shapes, w, line_pins(ys, w), style)
 
 
 # ── The table ──────────────────────────────────────────────────────────

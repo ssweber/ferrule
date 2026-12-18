@@ -8,14 +8,17 @@ labels.
 
 Most rules are the same on both pages when you count along the lines and
 across them, such as "a pin's name stands off the end of its line and
-beside it". Each of those is one method of `Labels`. The entries of the
-table are what the methods read: the side of a line that each text stands
-on (`Sides`), and one function for each rule that differs.
+beside it". Each of those is one method of `Labels`. The fields of `Labels`
+are what differs between the pages, and the methods read them.
 
 `Labels.slots()` gives a symbol its text slots, from a `Drawing` that
 `ferrule.drawing.turned()` has turned to the page. It reads the ink, the
 pins and `Drawing.names`. So the function that draws a symbol states no
 place for a text, and it does not know which way the page runs.
+
+`name_slots()` places the texts of a name, such as the name of a rail at the
+end of a line. It needs no entry of the table: the name goes by the sides
+that its own lines leave on, and the rule is the same on both pages.
 """
 
 from __future__ import annotations
@@ -23,7 +26,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Literal
 
 from ferrule import fonts
 from ferrule.drawing import (
@@ -38,16 +40,11 @@ from ferrule.drawing import (
     StubName,
     core_slash,
     stub_end,
+    stub_pin,
 )
-from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
-from ferrule.scene import Anchor, Text
+from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow, Way
+from ferrule.scene import Anchor, Side, Text
 from ferrule.style import Style, Texts
-
-Way = Literal[-1, 0, 1]
-"""A way from a place: -1 is back along the lines, or to the side before a line. 1 is the other way, and 0 is neither.
-
-The side before a line is over a level line, and left of an upright one.
-"""
 
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
     {
@@ -71,17 +68,22 @@ _UP = -90.0
 class Sides:
     """The side of a line that each text by the line stands on.
 
+    -1 is the side before the line: over a level line, and left of an
+    upright one. 1 is the other side, and 0 is on the line itself.
+
     `number` is the side of a wire number, and `number_angle` is the angle
     that the number reads at. `pin` is the side of a pin's name outside
     its symbol, and `inside` the side of one inside a box. `marking` is
     the side of a terminal that its strip and its screw stand on, when
-    they print as one text.
+    they print as one text. `end` is the side of a text past the end of a
+    line.
     """
 
     number: Way
     pin: Way
     inside: Way
     marking: Way
+    end: Way
     number_angle: float = 0.0
 
 
@@ -89,39 +91,45 @@ class Sides:
 class Labels:
     """The places of the texts of one flow.
 
-    The fields are the entries of the table, and the methods are the
-    rules that both flows share.
+    Each field is an entry of the table: a fact or a rule that differs
+    between the pages. Each method is a rule that both pages share.
 
     - `sides(texts)` returns the side of its line that each text stands on.
-    - `stack(drawing, names, style)` returns the slots of the texts of
-      `STACK`. *names* holds the slots of the pin names and the markings,
-      which the stack stands clear of.
-    - `by_stub(drawing, stack, name, style)` returns the slots of *stack*
-      when the sheet draws a stub. *name* is the slot of the name at the
-      end of the stub, or None.
+    - `stack_before` is True when all the texts of `STACK` stand before the
+      first line of the symbol. On a level page it is False, and they
+      stand over the symbol and under it.
     - `core(drawing, across, line, style)` returns the slot of the marking
       of a cable's core. *across* is where the core runs.
-    - `stub_clear(style)` returns the least space between a stub and the
-      pin names beside it.
-    - `past_plugs(half, reach)` returns how far the pin names beside a stub
-      move when molded plugs stand on the stub, along the lines and across
-      them. The chevrons of the plugs reach *half* to each side of the
-      stub and *reach* out from the pin.
-    - `room(style)` returns the least room that a symbol needs before its
-      first line, across the lines, for the labels that stand there.
-    - `end(x, y, style)` returns where the first text past the end of a
-      line starts, for a line that ends at (*x*, *y*).
+    - `stub_gap(half, reach, style)` returns how far the pin names beside a
+      stub stand from its pin, back along the lines and out across them.
+      The chevrons of the molded plugs on the stub reach *half* to each
+      side of the stub and *reach* out from the pin. Both are 0 without a
+      plug.
     """
 
     flow: Flow
     sides: Callable[[Texts], Sides]
-    stack: Callable[[Drawing, Sequence[Slot], Style], tuple[Slot, ...]]
-    by_stub: Callable[[Drawing, Sequence[Slot], Slot | None, Style], tuple[Slot, ...]]
+    stack_before: bool
     core: Callable[[Drawing, float, int, Style], Slot]
-    stub_clear: Callable[[Style], float]
-    past_plugs: Callable[[float, float], tuple[float, float]]
-    room: Callable[[Style], float]
-    end: Callable[[float, float, Style], tuple[float, float]]
+    stub_gap: Callable[[float, float, Style], tuple[float, float]]
+
+    def room(self, style: Style) -> float:
+        """Return the least room that a symbol needs before its first line, across the lines, for its stack.
+
+        A stack over a level symbol needs none here, because each track
+        grows for the texts that it has.
+        """
+        return style.label_room if self.stack_before else 0.0
+
+    def end(self, along: float, across: float, style: Style) -> tuple[float, float]:
+        """Return where the first text past the end of a line starts, for a line that ends at (*along*, *across*).
+
+        It starts `label_gap` right of the end of the line on both pages.
+        """
+        gap = self._at(style.label_gap, 0)
+        way: tuple[Way, Way] = (1, self.sides(style.texts).end)
+        x, y, _ = _off(self.flow, (along, across), way, gap, style.types["note"].size)
+        return x, y
 
     def number(self, middle: float, across: float, text: str, style: Style) -> Text:
         """Return wire number *text* beside its line.
@@ -145,7 +153,8 @@ class Labels:
     def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
         names = self._names(drawing, style)
-        return (*self.stack(drawing, names, style), *names)
+        stack = _stack_before if self.stack_before else _over_and_under
+        return (*stack(drawing, names, self.sides(style.texts), style), *names)
 
     def stub(
         self, drawing: Drawing, name: StubName, slots: Sequence[Slot], style: Style
@@ -160,10 +169,10 @@ class Labels:
         lead = drawing.leads.get(name)
         if lead is None:
             return None
-        pin = next(p for p in drawing.pins if p.name == name)
+        pin = stub_pin(name, lead, self.flow)
         ex, ey = stub_end(pin, style)
-        beside = (self.stub_clear(style), style.pin_gap)
-        pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), beside, style, name)
+        gap = self.stub_gap(0, 0, style)
+        pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), gap, style, name)
         end = mark = None
         if name == "return":
             end = self._slot("rail", self._at(ex, ey), (0, 1), (0, style.label_gap), style)
@@ -174,19 +183,24 @@ class Labels:
             baseline = ey + middle + style.types["rail"].size / 3
             mark = Slot("rail", ex + right + style.label_gap, baseline, "start")
         stack = [slot for slot in slots if slot.name in STACK[drawing.names][1]]
-        found = {slot.name: slot for slot in self.by_stub(drawing, stack, end, style)}
+        if not self.stack_before:
+            # The stub runs across the lines, to where these texts stand with no stub.
+            stack = _past_the_stub(drawing, stack, end, style)
+        found = {slot.name: slot for slot in stack}
         return Stub(lead, found.get("description"), found["refs"], end, pins, mark)
 
-    def plugged(self, pin: Pin, half: float, reach: float) -> tuple[float, float]:
+    def plugged(self, pin: Pin, half: float, reach: float, style: Style) -> tuple[float, float]:
         """Return how far in x and y the names of *pin* move when molded plugs stand at the pin.
 
         The name of a pin on a line moves out along the line, past the
-        chevrons of the plugs. *half* and *reach* are those of
-        `past_plugs`, which says how the names beside a stub move.
+        chevrons of the plugs. The names beside a stub move to the
+        `stub_gap` for those plugs.
         """
         if pin.name in ("earth", "return"):
-            return self.flow.xy(*self.past_plugs(half, reach))
-        dx, dy = WAY[pin.side]
+            back, out = self.stub_gap(0, 0, style)
+            far_back, far_out = self.stub_gap(half, reach, style)
+            return self.flow.xy(back - far_back, far_out - out)
+        dx, dy = pin.step
         return dx * reach, dy * reach
 
     def _names(self, drawing: Drawing, style: Style) -> list[Slot]:
@@ -240,9 +254,10 @@ class Labels:
                 self._slot("pin", self._at(pin.x, pin.y), way, gap, style, pin.name, pin.line)
             )
         if inside:
-            for pin in (p for p in drawing.pins if p.name == "in"):
-                at = (drawing.width / 2, self.flow.across(pin.x, pin.y))
-                slots.append(self._slot("pin", at, (0, side), gap, style, None, pin.line))
+            lines = {pin.line: self.flow.across(pin.x, pin.y) for pin in drawing.pins}
+            for line, across in lines.items():
+                at = (drawing.width / 2, across)
+                slots.append(self._slot("pin", at, (0, side), gap, style, None, line))
         return slots
 
     def _at(self, x: float, y: float) -> tuple[float, float]:
@@ -307,10 +322,12 @@ def _column(
 
 def _level_sides(texts: Texts) -> Sides:
     """Return the sides of a level line: a pin's name stands under it, and the other texts over it."""
-    return Sides(number=-1, pin=1, inside=0, marking=-1)
+    return Sides(number=-1, pin=1, inside=0, marking=-1, end=0)
 
 
-def _over_and_under(drawing: Drawing, names: Sequence[Slot], style: Style) -> tuple[Slot, ...]:
+def _over_and_under(
+    drawing: Drawing, names: Sequence[Slot], sides: Sides, style: Style
+) -> tuple[Slot, ...]:
     """Return the stack of a level symbol: the first group of `STACK` over its ink, and the second under it.
 
     Both are centred on the width of the symbol. The group under the ink
@@ -360,19 +377,6 @@ def _core_over(drawing: Drawing, across: float, line: int, style: Style) -> Slot
     return Slot("pin", past_slash(drawing.width, style), y, "start", None, line)
 
 
-def _no_room(style: Style) -> float:
-    """Return no room. The labels stand over a symbol, and each track grows for the texts that it has."""
-    return 0.0
-
-
-def _end_beside(x: float, y: float, style: Style) -> tuple[float, float]:
-    """Return the start of a text whose middle is level with the line.
-
-    The middle of a text is about a third of its size above its baseline.
-    """
-    return x + style.label_gap, y + style.types["note"].size / 3
-
-
 # ── Upright ────────────────────────────────────────────────────────────
 
 
@@ -385,29 +389,25 @@ def _upright_sides(texts: Texts) -> Sides:
     side: Way = -1 if texts.upright_pins == "left" else 1
     number: Way = 1 if side < 0 else -1
     angle = _UP if texts.upright_numbers == "turned" else 0.0
-    return Sides(number=number, pin=side, inside=1, marking=side, number_angle=angle)
+    return Sides(number=number, pin=side, inside=1, marking=side, end=1, number_angle=angle)
 
 
-def _on_the_left(drawing: Drawing, names: Sequence[Slot], style: Style) -> tuple[Slot, ...]:
+def _stack_before(
+    drawing: Drawing, names: Sequence[Slot], sides: Sides, style: Style
+) -> tuple[Slot, ...]:
     """Return the stack of an upright symbol: every text of `STACK` left of its ink, from its top down.
 
-    The stack stands clear of the pin names left of the lines
-    (`Slot.clear`). It starts under the marking left of a terminal, with
-    the room that a descender takes.
+    The stack stands clear of the pin names that are left of the lines
+    (`Slot.clear`). On a terminal, it starts under the marking that is left
+    of it, with the room that a descender takes.
     """
-    before = [slot for slot in names if slot.anchor == "end"]
-    marked = [slot.y + style.text_gap for slot in before if slot.name != "pin"]
-    clear: SlotName | None = "pin" if any(slot.name == "pin" for slot in before) else None
     above, below = STACK[drawing.names]
-    left, top = drawing.box.x - style.label_gap, max([drawing.box.y, *marked])
-    return _column((*above, *below), left, top, "end", style, clear)
-
-
-def _unmoved(
-    drawing: Drawing, stack: Sequence[Slot], name: Slot | None, style: Style
-) -> tuple[Slot, ...]:
-    """Return *stack* as it stands. A stub of an upright symbol leaves on the right, away from the stack."""
-    return tuple(stack)
+    left, top = drawing.box.x - style.label_gap, drawing.box.y
+    if drawing.names == "marking":
+        marked = [slot.y + style.text_gap for slot in names if slot.anchor == "end"]
+        return _column((*above, *below), left, max([top, *marked]), "end", style)
+    side = sides.inside if drawing.names == "inside" else sides.pin
+    return _column((*above, *below), left, top, "end", style, "pin" if side < 0 else None)
 
 
 def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Slot:
@@ -419,14 +419,36 @@ def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Sl
     return Slot("pin", x, y, anchor, None, line)
 
 
-def _room_beside(style: Style) -> float:
-    """Return the room for the labels that stand left of a symbol."""
-    return style.label_room
+# ── Names ──────────────────────────────────────────────────────────────
 
 
-def _end_under(x: float, y: float, style: Style) -> tuple[float, float]:
-    """Return the start of a text whose top is at the end of the line."""
-    return x + style.label_gap, y + style.types["note"].size
+def name_slots(
+    side: Side, edge: tuple[float, float], style: Style, beside: bool
+) -> tuple[Slot, Slot]:
+    """Return slot "rail" for a name and slot "refs" for its references, on side *side* of the place *edge*.
+
+    Over the lines, the name stands over the references, so that it grows
+    away from the lines. On any other side, the references follow the name.
+    With *beside*, the two stand on one baseline beside the lines.
+
+    The text goes by the sides of the page, and not by the way that the
+    lines run. So the places count in x and y, as on a level page.
+    """
+    gap = (style.label_gap, style.label_gap)
+
+    def slot(name: SlotName, size: SlotName, after: SlotName | None = None) -> Slot:
+        x, y, anchor = _off(LEVEL, edge, WAY[side], gap, style.types[FONTS[size]].size)
+        return Slot(name, x, y, anchor, grow="up" if side == "top" else "down", after=after)
+
+    match side:
+        case "top":
+            return slot("refs", "refs"), slot("rail", "rail", after="refs")
+        case "bottom":
+            return slot("rail", "rail"), slot("refs", "refs", after="rail")
+        case "left" | "right":
+            # The references start on the baseline of the name.
+            refs = slot("refs", "rail", after="rail")
+            return slot("rail", "rail"), replace(refs, beside=beside)
 
 
 LABELS: Mapping[Flow, Labels] = MappingProxyType(
@@ -434,29 +456,19 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
         LEVEL: Labels(
             LEVEL,
             sides=_level_sides,
-            stack=_over_and_under,
-            by_stub=_past_the_stub,
+            stack_before=False,
             core=_core_over,
-            # The stub runs down beside the names.
-            stub_clear=lambda style: style.line_clear,
-            # The names stand left of a stub that runs down. They move down with the plugs.
-            past_plugs=lambda half, reach: (0, reach),
-            room=_no_room,
-            end=_end_beside,
+            # The stub runs down, and the names stand left of it. They move down past the plugs.
+            stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
         ),
         UPRIGHT: Labels(
             UPRIGHT,
             sides=_upright_sides,
-            stack=_on_the_left,
-            by_stub=_unmoved,
+            stack_before=True,
             core=_core_beside,
-            # The stub runs level under the names.
-            stub_clear=lambda style: style.pin_gap,
-            # The names stand over a stub that runs to the right. The name of a return stands
-            # at its end, so they rise over the chevrons and do not move out past them.
-            past_plugs=lambda half, reach: (-half, 0),
-            room=_room_beside,
-            end=_end_under,
+            # The stub runs to the right, and the names stand over it. The name of a return
+            # stands at the end of the stub, so they rise over the plugs and do not move past them.
+            stub_gap=lambda half, reach, style: (style.pin_gap + half, style.pin_gap),
         ),
     }
 )

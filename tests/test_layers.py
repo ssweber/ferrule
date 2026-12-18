@@ -12,9 +12,12 @@ from __future__ import annotations
 import ast
 import sys
 from collections.abc import Iterator
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
+
+from ferrule.flow import Flow
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
 
@@ -393,27 +396,20 @@ def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) 
 FLOW_HOMES = {"flow", "labels"}
 
 
-# The sides of a page. A cell names its own sides "N", "E", "S" and "W".
-PAGE_SIDES = {"left", "right", "top", "bottom"}
-
-
 def asks_the_flow(tree: ast.Module) -> set[str]:
     """Return the name of each function of *tree* that asks which way the lines of a page run.
 
-    Each of these is a question:
+    `Flow` has no public value that says so (decisions #241). So code can
+    ask in only a few ways, and each of these is a question:
 
-    - `LEVEL` or `UPRIGHT`, but for the default of a parameter or of a
-      field.
-    - `.side_by_side` or `.stacked` of any object, but for an argument of
-      a call. A call such as `found.bands(flow.side_by_side)` passes the
-      kind of band on, and compares nothing.
-    - A flow in a comparison or a branch. A flow has the name `flow`,
-      alone or as an attribute.
-    - The `.angle` of a flow, or a call of `.face()`, in a comparison, a
-      branch or a subscript.
-    - A comparison of the `.side` of any object, such as a pin, with a
-      side of the page. The bottom of a symbol is the side across its
-      lines only on a level page.
+    - The name `LEVEL` or `UPRIGHT`. Three uses are no question: the value
+      of a parameter or a field with the name `flow`, as a default or in a
+      call, and a loop over both.
+    - The private field `_angle`.
+    - A comparison of a flow, or of the side that `flow.face()` returns,
+      with anything else. A `match` on one of them is a comparison too. A
+      flow has the name `flow`, alone or as an attribute, or a local name
+      that the function gives it.
 
     Code outside a function is "<module>". The test reads the source, so
     it can't find every question. `flow.xy(1, 0) == (1, 0)` is one that it
@@ -421,56 +417,61 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
     """
     allowed: set[ast.AST | None] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.arguments):
-            allowed |= {*node.defaults, *node.kw_defaults}
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.value, ast.Name):
-            allowed.add(node.value)
-        elif isinstance(node, ast.Call):
-            allowed |= {*node.args, *(keyword.value for keyword in node.keywords)}
-
-    def compared(node: ast.AST) -> list[ast.AST]:
         match node:
-            case ast.Compare() | ast.Subscript():
-                return [node]
-            case ast.If() | ast.IfExp() | ast.While():
-                return [node.test]
-            case ast.BoolOp():
-                return [*node.values]
-            case ast.UnaryOp(op=ast.Not()):
-                return [node.operand]
-            case ast.Match():
-                return [node.subject, *(case.pattern for case in node.cases)]
-            case _:
-                return []
+            case ast.arguments():
+                plain = [*node.posonlyargs, *node.args]
+                pairs = [
+                    *zip(reversed(plain), reversed(node.defaults), strict=False),
+                    *zip(node.kwonlyargs, node.kw_defaults, strict=True),
+                ]
+                allowed |= {value for arg, value in pairs if arg.arg == "flow"}
+            case ast.AnnAssign(target=ast.Name(id="flow")) | ast.keyword(arg="flow"):
+                allowed.add(node.value)
+            case ast.For(iter=ast.Tuple(elts=both)) | ast.comprehension(iter=ast.Tuple(elts=both)):
+                allowed |= set(both)
 
-    def is_flow(node: ast.AST) -> bool:
+    def tells(node: ast.AST, names: set[str]) -> bool:
+        """Say whether *node* is a flow, or the side that one of its cells faces."""
         match node:
-            case ast.Name(id="flow") | ast.Attribute(attr="flow"):
+            case ast.Name(id=name):
+                return name in names
+            case ast.Attribute(attr="flow"):
                 return True
+            case ast.Call(func=ast.Attribute(attr="face", value=value)):
+                return tells(value, names)
             case _:
                 return False
 
-    def asks(node: ast.AST) -> bool:
-        match node:
-            case ast.Name(id="LEVEL" | "UPRIGHT") | ast.Attribute(attr="LEVEL" | "UPRIGHT"):
-                return node not in allowed
-            case ast.Attribute(attr="side_by_side" | "stacked"):
-                return node not in allowed
-        found = compared(node)
-        if any(map(is_flow, found)):
-            return True
-        if isinstance(node, ast.Compare) and any(map(is_flow, [node.left, *node.comparators])):
-            return True
-        inside = [each for part in found for each in ast.walk(part)]
-        for each in inside:
-            match each:
-                case ast.Attribute(attr="angle", value=value) if is_flow(value):
+    def asks(scope: ast.AST) -> bool:
+        names = {"flow"}
+        for node in ast.walk(scope):
+            match node:
+                case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                    pass
+                case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+                    pass
+                case ast.NamedExpr(target=ast.Name(id=name), value=value):
+                    pass
+                case _:
+                    continue
+            if tells(value, names):
+                names.add(name)
+        for node in ast.walk(scope):
+            match node:
+                case ast.Name(id="LEVEL" | "UPRIGHT") | ast.Attribute(attr="LEVEL" | "UPRIGHT"):
+                    if node not in allowed:
+                        return True
+                case ast.Attribute(attr="_angle"):
                     return True
-                case ast.Call(func=ast.Attribute(attr="face")):
+                case ast.Compare():
+                    told = {tells(each, names) for each in (node.left, *node.comparators)}
+                    if told == {True, False}:
+                        return True
+                case ast.Match() if tells(node.subject, names):
                     return True
-        sides = any(isinstance(n, ast.Attribute) and n.attr == "side" for n in inside)
-        named = any(isinstance(n, ast.Constant) and n.value in PAGE_SIDES for n in inside)
-        return sides and named
+                case _:
+                    pass
+        return False
 
     def scopes(body: list[ast.stmt]) -> Iterator[tuple[str, ast.stmt]]:
         for node in body:
@@ -481,7 +482,7 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
             else:
                 yield "<module>", node
 
-    return {name for name, scope in scopes(tree.body) if any(map(asks, ast.walk(scope)))}
+    return {name for name, scope in scopes(tree.body) if asks(scope)}
 
 
 @pytest.mark.parametrize("path", FILES, ids=module_name)
@@ -503,22 +504,18 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "return 1 if put.flow is not UPRIGHT else 2",
         "return {LEVEL: 1, UPRIGHT: 2}[flow]",
         "return flow == flows.UPRIGHT",
-        "return self.flow.angle == 0",
-        "if flow.angle:\n        return 1",
-        "return not placed.flow.angle",
-        "return flow.side_by_side == 'tracks'",
-        "beside = self.flow.side_by_side\n    return 1 if beside == 'columns' else 2",
-        "return {'columns': a, 'tracks': b}[flow.side_by_side]",
-        "beside: BandKind = flow.side_by_side\n    return beside == 'columns'",
-        "self.beside = flow.side_by_side",
-        "return way.side_by_side == 'columns'",
+        "return same(flow, UPRIGHT)",
+        "return same(flow, other=UPRIGHT)",
+        "level = LEVEL\n    return flow == level",
+        "f = self.flow\n    return f == other",
+        "f: Flow = self.flow\n    return f == other",
+        "match put.flow:\n        case Flow():\n            return 1",
+        "return self.flow._angle == 0",
+        "angle = flow._angle\n    return 1 if angle else 2",
         "return flow.face('E') == 'right'",
-        "return flow.angle % 180 == 0",
-        "return (a, b)[flow.angle // 90]",
-        "match flow.stacked:\n        case 'columns':\n            return 1",
-        "return pin.side == 'bottom'",
-        "return pin.side not in ('top', 'bottom')",
-        "match pin.side:\n        case 'top' | 'bottom':\n            return 1",
+        "return self.flow.face('E') in ('left', 'right')",
+        "side = flow.face('E')\n    return side == 'right'",
+        "match flow.face('E'):\n        case 'right':\n            return 1",
     ],
 )
 def test_a_question_about_the_flow_is_found(body: str) -> None:
@@ -530,17 +527,27 @@ def test_a_question_about_the_flow_is_found(body: str) -> None:
     [
         "return flow.xy(1, 2)",
         "return LABELS[flow]",
+        "return cache[flow]",
+        "return a.flow == b.flow",
         "return flow.along(w, h) > flow.along(a, b)",
-        "return flow.angle + 180",
-        "return found.bands(flow.side_by_side)",
+        "return flow.turn(180)",
+        "bands, _ = flow.xy(columns, tracks)\n    return bands[0]",
+        "for flow in (LEVEL, UPRIGHT):\n        draw(page, flow)",
+        "return [draw(page, way) for way in (LEVEL, UPRIGHT)]",
+        "return draw(page, flow=UPRIGHT)",
         "return kind == 'columns'",
-        "return WAY[pin.side]",
-        "return line.side == 'E'",
-        "return a.side == b.side",
+        "return terminal.side == 'left'",
+        "return terminal.face(style) == (x, y)",
     ],
 )
 def test_a_use_of_the_flow_is_no_question(body: str) -> None:
     assert asks_the_flow(ast.parse(f"def f(flow: Flow = LEVEL):\n    {body}")) == set()
+
+
+def test_a_flow_has_no_public_value_that_says_which_way_the_lines_run() -> None:
+    """A module asks a flow for a place, a box or an angle on the page, and never for its way."""
+    assert [each.name for each in fields(Flow)] == ["_angle"]
+    assert not [name for name, value in vars(Flow).items() if isinstance(value, property)]
 
 
 def test_a_question_outside_a_function_is_found() -> None:

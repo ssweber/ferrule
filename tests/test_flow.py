@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import SIDES
 from ferrule.scene import Box
 
@@ -36,22 +36,22 @@ def test_each_side_of_a_cell_faces_a_side_of_the_page() -> None:
 
 
 @FLOWS
-def test_the_angle_of_a_line_is_the_way_that_it_runs(flow: Flow) -> None:
-    assert flow.xy(1, 0) == {0: (1, 0), 90: (0, 1)}[flow.angle]
+def test_an_angle_turns_with_the_way_that_a_line_runs(flow: Flow) -> None:
+    for angle in (0, 180):
+        x, y = flow.xy(math.cos(math.radians(angle)), 0.0)
+        turned = math.radians(flow.turn(angle))
+        assert (math.cos(turned), math.sin(turned)) == pytest.approx((x, y))
 
 
 @FLOWS
-def test_the_bands_that_stand_side_by_side_follow_each_other_in_x(flow: Flow) -> None:
+def test_xy_returns_the_bands_that_stand_side_by_side_and_then_the_stacked_ones(
+    flow: Flow,
+) -> None:
     # The columns follow each other along the lines, and the tracks across them.
+    beside, stacked = flow.xy("columns", "tracks")
     follows = {"columns": flow.xy(1, 0), "tracks": flow.xy(0, 1)}
-    assert follows[flow.side_by_side] == (1, 0)
-    assert follows[flow.stacked] == (0, 1)
-
-
-@FLOWS
-def test_each_side_of_a_level_drawing_turns_to_the_side_that_its_step_points_to(flow: Flow) -> None:
-    for side, step in WAY.items():
-        assert WAY[flow.side(side)] == flow.xy(*step)
+    assert follows[beside] == (1, 0)
+    assert follows[stacked] == (0, 1)
 
 
 @FLOWS
