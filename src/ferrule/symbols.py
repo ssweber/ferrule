@@ -75,13 +75,13 @@ from ferrule.scene import (
     Polyline,
     Rect,
     Shape,
+    Side,
     Stroke,
     Text,
     inked,
 )
 from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes, Texts
 
-Side = Literal["left", "right", "top", "bottom"]
 PinName = Literal["in", "out", "earth", "return", "spare"]
 StubName = Literal["earth", "return"]
 """A stub that a sheet can draw from a pin on the bottom of a symbol, by the name of that pin."""
@@ -275,8 +275,7 @@ class Symbol:
     `earth` is None for a symbol with no pin "earth". For any other, it
     holds what the sheet draws when the device's earth pin is used. `ret`
     is the same for pin "return". The shapes include neither. `names` says
-    where the symbol prints its pins' names. `upright` is True on an
-    upright path.
+    where the symbol prints its pins' names.
 
     Each pin's `bare` is worked out here, from whether a shape or the
     lead of a stub puts ink at the pin, whatever the maker of the symbol
@@ -292,7 +291,6 @@ class Symbol:
     earth: Stub | None = None
     ret: Stub | None = None
     names: Names = "outside"
-    upright: bool = False
 
     def __post_init__(self) -> None:
         leads = [stub.lead for stub in (self.earth, self.ret) if stub is not None]
@@ -843,7 +841,6 @@ def _upright(sym: Symbol, style: Style) -> Symbol:
         slots=tuple(slots),
         earth=stub(sym.earth, named=False),
         ret=stub(sym.ret, named=True),
-        upright=True,
     )
 
 

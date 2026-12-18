@@ -920,9 +920,9 @@ def test_the_stamps_do_not_depend_on_the_order_in_which_compose_sets_the_links(
                     ends.reverse()
                 (t, c), (t2, c2) = ends
                 if t == t2:
-                    again.level(t, c, c2, line.point)
+                    again.along(t, c, c2, line.point)
                 else:
-                    again.upright(c, t, t2, line.point)
+                    again.across(c, t, t2, line.point)
             assert (
                 stamped(built, finish(again, columns).cells, noted_texts[-1], sheet.number) == first
             )
@@ -1173,11 +1173,11 @@ def test_a_wire_around_a_ring_keeps_the_shorter_way_whichever_line_is_drawn_firs
         # The way along track 0 takes 4 links, and the way down to track 1 and back takes 6.
         for k in order:
             if k == 0:
-                pen.level(0, 0, 4, wire.point)
+                pen.along(0, 0, 4, wire.point)
             else:
-                pen.upright(1, 0, 1, wire.point)
-                pen.level(1, 1, 3, wire.point)
-                pen.upright(3, 0, 1, wire.point)
+                pen.across(1, 0, 1, wire.point)
+                pen.along(1, 1, 3, wire.point)
+                pen.across(3, 0, 1, wire.point)
         cells, runs = compose.stamp(tumbler, pen.finish(5).cells, lambda _: "", None)
         on, off = cells[0, 2].east, cells[1, 2].east
         assert runs[wire.id] == 4, order

@@ -1,8 +1,10 @@
 """Collect the lines and the glyph cells of one page, and turn the lines into wire cells.
 
-`ferrule.grid.compose` adds each level line with `Pen.level()`, each
-upright line with `Pen.upright()` and each cell of a glyph with
-`Pen.put()`. `Pen.finish()` then returns the cells of the page.
+`ferrule.grid.compose` adds each line along a track with `Pen.along()`,
+each line across the tracks with `Pen.across()` and each cell of a glyph
+with `Pen.put()`. `Pen.finish()` then returns the cells of the page. The
+text here calls the two kinds of line level and upright, as they stand on
+a level page.
 
 A line runs from the middle of one cell to the middle of another. It sets
 a link on each step between two cells (`Cell.east`, `Cell.south`), and a
@@ -96,8 +98,8 @@ class Pen:
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
 
-    def level(self, track: int, column: Column, column2: Column, point: NodeId | None) -> None:
-        """Add a level line of *point* on *track*, between two columns.
+    def along(self, track: int, column: Column, column2: Column, point: NodeId | None) -> None:
+        """Add a line of *point* along *track*, between two columns.
 
         No line is added when the two columns are one.
         """
@@ -105,8 +107,8 @@ class Pen:
         if a != b:
             self.lines.append(_Line(track, a, track, b, point))
 
-    def upright(self, column: Column, track: int, track2: int, point: NodeId | None) -> None:
-        """Add an upright line of *point* in *column*, between two tracks.
+    def across(self, column: Column, track: int, track2: int, point: NodeId | None) -> None:
+        """Add a line of *point* across the tracks in *column*, between two tracks.
 
         No line is added when the two tracks are one.
         """
@@ -162,7 +164,7 @@ class Pen:
         """
         order = track + 1 if up else -track
         lane = (column, 1, order) if side == "E" else (column, -1, -order)
-        self.level(track, column, lane, point)
+        self.along(track, column, lane, point)
         return lane
 
     def finish(self, columns: int) -> Finished:

@@ -415,7 +415,7 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
     added = 0
     for page, index in held:
         glyph = page.placed.grid.glyphs[index]
-        bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
+        bare = symbol(replace(glyph, plugs=()), style, page.placed.flow)
         more = page.placed.glyphs[index].shapes[len(bare.shapes) :]
         assert all(isinstance(s, Polyline) for s in more)
         added += len(more)

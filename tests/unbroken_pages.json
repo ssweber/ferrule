@@ -2348,6 +2348,2580 @@
    "8e2cc9020f85bef8"
   ]
  },
+ "iec-upright": {
+  "a ZIPLink with rows on three sheets": [
+   "8176e51f2c65332b",
+   "3d16d17c906bf744",
+   "9dc6d6fdcb3977ea"
+  ],
+  "a block from a core of a field cable, a sheet before the cable's rows": [
+   "b82c1d15f277d3d5",
+   "608fff0423dbac78"
+  ],
+  "a block from a name of three lines inside a row of one line, from a review": [
+   "657dc6d40f94e107"
+  ],
+  "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
+   "ae37c91e8bb9d387"
+  ],
+  "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
+   "fe291a0d6488257b"
+  ],
+  "a branch that ends on another point than the join, seed 144": [
+   "3fdf2b15fbc63e51"
+  ],
+  "a column of parts, a nested and and or with a name, first, 1 lines": [
+   "d6848ba32431c93b"
+  ],
+  "a column of parts, a nested and and or with a name, first, 3 lines": [
+   "1432b29d75baf855"
+  ],
+  "a column of parts, a nested and and or with a name, later, 1 lines": [
+   "98f502f2e65f372a"
+  ],
+  "a column of parts, a nested and and or with a name, later, 3 lines": [
+   "e8f5c0c45b4b36cb"
+  ],
+  "a column of parts, a nested and and or with a name, on the block, 1 lines": [
+   "2e89f176121049ee"
+  ],
+  "a column of parts, a nested and and or with a name, on the block, 3 lines": [
+   "15da1d6b64888efe"
+  ],
+  "a column of parts, a nested and and or with a name, only, 1 lines": [
+   "85b68b3941154609"
+  ],
+  "a column of parts, a nested and and or with a name, only, 3 lines": [
+   "9ec3cce9c453276f"
+  ],
+  "a column of parts, a nested and and or, first, 1 lines": [
+   "2c9c97c51e09f687"
+  ],
+  "a column of parts, a nested and and or, first, 3 lines": [
+   "3c1437bdcd76a741"
+  ],
+  "a column of parts, a nested and and or, later, 1 lines": [
+   "a965d4d0f6774c71"
+  ],
+  "a column of parts, a nested and and or, later, 3 lines": [
+   "f360d900472fa7f1"
+  ],
+  "a column of parts, a nested and and or, on the block, 1 lines": [
+   "e5bf21d8e3795cf3"
+  ],
+  "a column of parts, a nested and and or, on the block, 3 lines": [
+   "6377e715b34824de"
+  ],
+  "a column of parts, a nested and and or, only, 1 lines": [
+   "064f3c01f92c8b56"
+  ],
+  "a column of parts, a nested and and or, only, 3 lines": [
+   "e72dc5e1f902164e"
+  ],
+  "a column of parts, a nested block with its own ret=, first, 1 lines": [
+   "cda9b2dfadf7de8a"
+  ],
+  "a column of parts, a nested block with its own ret=, first, 3 lines": [
+   "102e6692fafcebcd"
+  ],
+  "a column of parts, a nested block with its own ret=, later, 1 lines": [
+   "e06a881298331619"
+  ],
+  "a column of parts, a nested block with its own ret=, later, 3 lines": [
+   "7ec35af0644c5426"
+  ],
+  "a column of parts, a nested block with its own ret=, on the block, 1 lines": [
+   "97f9ef813623868b"
+  ],
+  "a column of parts, a nested block with its own ret=, on the block, 3 lines": [
+   "260c31d581f19a88"
+  ],
+  "a column of parts, a nested block with its own ret=, only, 1 lines": [
+   "701ae841cad45d8c"
+  ],
+  "a column of parts, a nested block with its own ret=, only, 3 lines": [
+   "c0a859c0c193dfcf"
+  ],
+  "a column of parts, a nested block, first, 1 lines": [
+   "f9b82010a29fd63b"
+  ],
+  "a column of parts, a nested block, first, 3 lines": [
+   "b9a88ae3e6ce9278"
+  ],
+  "a column of parts, a nested block, later, 1 lines": [
+   "2f00168e96b06f23"
+  ],
+  "a column of parts, a nested block, later, 3 lines": [
+   "d170f0e399ebdd6b"
+  ],
+  "a column of parts, a nested block, on the block, 1 lines": [
+   "b4c8505b953e7d07"
+  ],
+  "a column of parts, a nested block, on the block, 3 lines": [
+   "bcfb0709ff037162"
+  ],
+  "a column of parts, a nested block, only, 1 lines": [
+   "18f061686c2815c4"
+  ],
+  "a column of parts, a nested block, only, 3 lines": [
+   "69c6935af9f05efb"
+  ],
+  "a column of parts, a part, first, 1 lines": [
+   "05b85a1d3a615d8f"
+  ],
+  "a column of parts, a part, first, 3 lines": [
+   "150e465fe188805e"
+  ],
+  "a column of parts, a part, later, 1 lines": [
+   "b0b457a62c12325a"
+  ],
+  "a column of parts, a part, later, 3 lines": [
+   "9e266df473e6c5dd"
+  ],
+  "a column of parts, a part, on the block, 1 lines": [
+   "55ff215fa76f4601"
+  ],
+  "a column of parts, a part, on the block, 3 lines": [
+   "6f7f7313cc997aba"
+  ],
+  "a column of parts, a part, only, 1 lines": [
+   "df3056f75842ff51"
+  ],
+  "a column of parts, a part, only, 3 lines": [
+   "e2daf72b1f80a991"
+  ],
+  "a column of parts, a terminal group, first, 1 lines": [
+   "668505dc1cff1ed5"
+  ],
+  "a column of parts, a terminal group, first, 3 lines": [
+   "8f8b1ec3a25371df"
+  ],
+  "a column of parts, a terminal group, later, 1 lines": [
+   "ad900f48d1db5a10"
+  ],
+  "a column of parts, a terminal group, later, 3 lines": [
+   "fd6f732dad9c0391"
+  ],
+  "a column of parts, a terminal group, on the block, 1 lines": [
+   "1e19d80ed5ffc0ab"
+  ],
+  "a column of parts, a terminal group, on the block, 3 lines": [
+   "3c0dc717ff4143fe"
+  ],
+  "a column of parts, a terminal group, only, 1 lines": [
+   "f1ec259aceb50e27"
+  ],
+  "a column of parts, a terminal group, only, 3 lines": [
+   "bd3d830194726d79"
+  ],
+  "a column of parts, an off-page end after an or, first, 1 lines": [
+   "db52a0c259a6af51"
+  ],
+  "a column of parts, an off-page end after an or, first, 3 lines": [
+   "bb00e1f51ac4a414"
+  ],
+  "a column of parts, an off-page end after an or, later, 1 lines": [
+   "5270051bb7517e83"
+  ],
+  "a column of parts, an off-page end after an or, later, 3 lines": [
+   "f6353ce135211d71"
+  ],
+  "a column of parts, an off-page end after an or, on the block, 1 lines": [
+   "b8f1e8987c45e1b6"
+  ],
+  "a column of parts, an off-page end after an or, on the block, 3 lines": [
+   "e0931e6f8760dc19"
+  ],
+  "a column of parts, an off-page end after an or, only, 1 lines": [
+   "c7502b2291a218d5"
+  ],
+  "a column of parts, an off-page end after an or, only, 3 lines": [
+   "6548c50f0ef6962b"
+  ],
+  "a column of parts, an off-page end, first, 1 lines": [
+   "8d2aab1ed9a481ba"
+  ],
+  "a column of parts, an off-page end, first, 3 lines": [
+   "6bb69d17db73de5f"
+  ],
+  "a column of parts, an off-page end, later, 1 lines": [
+   "4e3811932e8e2aab"
+  ],
+  "a column of parts, an off-page end, later, 3 lines": [
+   "66149aebaac34143"
+  ],
+  "a column of parts, an off-page end, on the block, 1 lines": [
+   "08cfadfc9559ea89"
+  ],
+  "a column of parts, an off-page end, on the block, 3 lines": [
+   "2f4ab344ccfeb4e7"
+  ],
+  "a column of parts, an off-page end, only, 1 lines": [
+   "618b32142f02ee9f"
+  ],
+  "a column of parts, an off-page end, only, 3 lines": [
+   "9ad6f97d16c9f46e"
+  ],
+  "a column of parts, an or of different widths, first, 1 lines": [
+   "b40e2c65f11313ba"
+  ],
+  "a column of parts, an or of different widths, first, 3 lines": [
+   "a36650ff3c97ebff"
+  ],
+  "a column of parts, an or of different widths, later, 1 lines": [
+   "81aa931df1876ee4"
+  ],
+  "a column of parts, an or of different widths, later, 3 lines": [
+   "2773ceb48fd08bcb"
+  ],
+  "a column of parts, an or of different widths, on the block, 1 lines": [
+   "6a61e5e6b5c1f472"
+  ],
+  "a column of parts, an or of different widths, on the block, 3 lines": [
+   "ea532099098216f0"
+  ],
+  "a column of parts, an or of different widths, only, 1 lines": [
+   "0b363a93022ef94a"
+  ],
+  "a column of parts, an or of different widths, only, 3 lines": [
+   "66adf6a6530bbcc1"
+  ],
+  "a column of parts, an or of names, first, 1 lines": [
+   "e403113fd498e664"
+  ],
+  "a column of parts, an or of names, first, 3 lines": [
+   "5606ebfb0f84042a"
+  ],
+  "a column of parts, an or of names, later, 1 lines": [
+   "68efc65997ecd0b7"
+  ],
+  "a column of parts, an or of names, later, 3 lines": [
+   "747065cbcb305d88"
+  ],
+  "a column of parts, an or of names, on the block, 1 lines": [
+   "15ce08a922bf8625"
+  ],
+  "a column of parts, an or of names, on the block, 3 lines": [
+   "2294d525ecea203c"
+  ],
+  "a column of parts, an or of names, only, 1 lines": [
+   "5b6a57066ce74d44"
+  ],
+  "a column of parts, an or of names, only, 3 lines": [
+   "ac030fdd34c91c62"
+  ],
+  "a column of parts, an or with a named branch, first, 1 lines": [
+   "09ed3c340bfab1d3"
+  ],
+  "a column of parts, an or with a named branch, first, 3 lines": [
+   "2a9235433ed401a0"
+  ],
+  "a column of parts, an or with a named branch, later, 1 lines": [
+   "0da02e48332ee198"
+  ],
+  "a column of parts, an or with a named branch, later, 3 lines": [
+   "0073e1a663958fd9"
+  ],
+  "a column of parts, an or with a named branch, on the block, 1 lines": [
+   "5ed30fe3ce7647c6"
+  ],
+  "a column of parts, an or with a named branch, on the block, 3 lines": [
+   "331a23e0d64433ce"
+  ],
+  "a column of parts, an or with a named branch, only, 1 lines": [
+   "e9cc77bfa67f4906"
+  ],
+  "a column of parts, an or with a named branch, only, 3 lines": [
+   "92b83553bed5fb64"
+  ],
+  "a column of parts, an or, first, 1 lines": [
+   "260a22ee5b47930e"
+  ],
+  "a column of parts, an or, first, 3 lines": [
+   "b4debb7a693b2f78"
+  ],
+  "a column of parts, an or, later, 1 lines": [
+   "f071867de972b483"
+  ],
+  "a column of parts, an or, later, 3 lines": [
+   "fa94e9d1a00331aa"
+  ],
+  "a column of parts, an or, on the block, 1 lines": [
+   "df3dc969e773be12"
+  ],
+  "a column of parts, an or, on the block, 3 lines": [
+   "b94c1bce9573ac2b"
+  ],
+  "a column of parts, an or, only, 1 lines": [
+   "aea97e47396afebe"
+  ],
+  "a column of parts, an or, only, 3 lines": [
+   "1ce1a4bc54e60860"
+  ],
+  "a column of parts, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "213823e2d3d6c860",
+   "54293888eb9b2d53"
+  ],
+  "a column of parts, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "213823e2d3d6c860",
+   "bc3f246c393164af"
+  ],
+  "a column of parts, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "322943a4a7ac43af",
+   "ebbf027924639801"
+  ],
+  "a column of parts, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "9b1cbb2bcf87e947"
+  ],
+  "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
+   "58783229458fc1c1"
+  ],
+  "a column of parts, both outputs of a prox on a cordset, later, 1 lines": [
+   "dacd8562b77f6764"
+  ],
+  "a column of parts, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "66b5c710a1de4422"
+  ],
+  "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
+   "593eb11779cf6a0f"
+  ],
+  "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
+   "3ac8553224cf76cf",
+   "17e59cd267d5b212"
+  ],
+  "a cordset to a pinned input, a sheet after the free pins": [
+   "145b419a7161ae88",
+   "f6bdf52282b291df"
+  ],
+  "a down arrow toward a page that sets the rest of its block aside, Hypothesis": [
+   "02f425043cff631b",
+   "a0832be0a6ee53f4",
+   "6a58390cc9d9eb2f",
+   "8076f627f58c2b57"
+  ],
+  "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
+   "76e0a009ece8394c",
+   "ba7406f91e884de2"
+  ],
+  "a field cable to a pinned input, a sheet after the free pins": [
+   "2bee8b571e099091",
+   "1443baa0c8775a28"
+  ],
+  "a lead placed after the drop of its own row's end, from Hypothesis": [
+   "f19b1d63cb2dd83e"
+  ],
+  "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
+   "76e0a009ece8394c",
+   "ff29acfcd0914a20"
+  ],
+  "a load's return on a field cable, a sheet before the cable's rows": [
+   "17ffa897a9334c0f",
+   "e57839f1d9d31c8e"
+  ],
+  "a name inside a header, seed 13": [
+   "0a947a0277799a64",
+   "a7072b295dda95d0",
+   "6e8edb38bda22011",
+   "03c1b0ab77eda7aa",
+   "e2376193abb1725b",
+   "d1f56e2b78a26f99"
+  ],
+  "a name inside a header, seed 61": [
+   "bf4c071532a3a1f3",
+   "0338b3e6996a9ded",
+   "f148aa3a7e9541a8",
+   "97be7ab6b2eef315"
+  ],
+  "a name inside a header, seed 81": [
+   "2627d38a622439ca",
+   "5892c9da015e4eba",
+   "210d2e05ac9198d4",
+   "d38272d757f70fd4",
+   "89b685db9874233e"
+  ],
+  "a name of several points as a nested source": [
+   "9a018c0bfa323014"
+  ],
+  "a name of several points in a header beside terminals in series, which joined the line into TB-1 to a line that shows TB-4, Hypothesis": [
+   "6747e43407e1ad65"
+  ],
+  "a name of several points, a nested and and or with a name, first, 1 lines": [
+   "30c26d9caf11268b"
+  ],
+  "a name of several points, a nested and and or with a name, first, 3 lines": [
+   "549aad048bc5b32b"
+  ],
+  "a name of several points, a nested and and or with a name, later, 1 lines": [
+   "3a01dc4f9cdb86fe"
+  ],
+  "a name of several points, a nested and and or with a name, later, 3 lines": [
+   "8e5b804b1fabb907"
+  ],
+  "a name of several points, a nested and and or with a name, on the block, 1 lines": [
+   "9008a2374073baf0"
+  ],
+  "a name of several points, a nested and and or with a name, on the block, 3 lines": [
+   "3413eacca1433b9b"
+  ],
+  "a name of several points, a nested and and or with a name, only, 1 lines": [
+   "bf4221ccbb17f431"
+  ],
+  "a name of several points, a nested and and or with a name, only, 3 lines": [
+   "7766e91edaaa68a9"
+  ],
+  "a name of several points, a nested and and or, first, 1 lines": [
+   "a887c453156e55f8"
+  ],
+  "a name of several points, a nested and and or, first, 3 lines": [
+   "2b6ecf5d4091a1c0"
+  ],
+  "a name of several points, a nested and and or, later, 1 lines": [
+   "6546923cf6e9e23d"
+  ],
+  "a name of several points, a nested and and or, later, 3 lines": [
+   "a7b5efa32f54a14a"
+  ],
+  "a name of several points, a nested and and or, on the block, 1 lines": [
+   "f386058afd4608fa"
+  ],
+  "a name of several points, a nested and and or, on the block, 3 lines": [
+   "6b6508b39439650f"
+  ],
+  "a name of several points, a nested and and or, only, 1 lines": [
+   "92bb956a148dac77"
+  ],
+  "a name of several points, a nested and and or, only, 3 lines": [
+   "0898aca28b85ee1e"
+  ],
+  "a name of several points, a nested block with its own ret=, first, 1 lines": [
+   "5b1922aa5f7b9c91"
+  ],
+  "a name of several points, a nested block with its own ret=, first, 3 lines": [
+   "cf1cae99760e9989"
+  ],
+  "a name of several points, a nested block with its own ret=, later, 1 lines": [
+   "03ff8c761692fdc2"
+  ],
+  "a name of several points, a nested block with its own ret=, later, 3 lines": [
+   "d6ff12c5bd0a7bad"
+  ],
+  "a name of several points, a nested block with its own ret=, on the block, 1 lines": [
+   "4c0d53358ee944cb"
+  ],
+  "a name of several points, a nested block with its own ret=, on the block, 3 lines": [
+   "415bd01a03fe34c3"
+  ],
+  "a name of several points, a nested block with its own ret=, only, 1 lines": [
+   "4b8e73c167a7171f"
+  ],
+  "a name of several points, a nested block with its own ret=, only, 3 lines": [
+   "5b215d0faf58c51a"
+  ],
+  "a name of several points, a nested block, first, 1 lines": [
+   "556023dba9fc14a4"
+  ],
+  "a name of several points, a nested block, first, 3 lines": [
+   "8cdea68ca09b832a"
+  ],
+  "a name of several points, a nested block, later, 1 lines": [
+   "05ea69a75272480b"
+  ],
+  "a name of several points, a nested block, later, 3 lines": [
+   "9d4d4eaaa2a93ce4"
+  ],
+  "a name of several points, a nested block, on the block, 1 lines": [
+   "efd8ded72e788b25"
+  ],
+  "a name of several points, a nested block, on the block, 3 lines": [
+   "77da23a7c9863ebf"
+  ],
+  "a name of several points, a nested block, only, 1 lines": [
+   "6b32e66b4ee5494f"
+  ],
+  "a name of several points, a nested block, only, 3 lines": [
+   "8e96686a490f400d"
+  ],
+  "a name of several points, a part, first, 1 lines": [
+   "3ec12fce1fd43d17"
+  ],
+  "a name of several points, a part, first, 3 lines": [
+   "bc847676e90b5d7d"
+  ],
+  "a name of several points, a part, later, 1 lines": [
+   "4d320dda66dd1974"
+  ],
+  "a name of several points, a part, later, 3 lines": [
+   "8a58108307a7417e"
+  ],
+  "a name of several points, a part, on the block, 1 lines": [
+   "0e58da570ef51f77"
+  ],
+  "a name of several points, a part, on the block, 3 lines": [
+   "9b475f80a7ff3005"
+  ],
+  "a name of several points, a part, only, 1 lines": [
+   "44b40799c91d1280"
+  ],
+  "a name of several points, a part, only, 3 lines": [
+   "25cf9dfc96139a70"
+  ],
+  "a name of several points, a terminal group, first, 1 lines": [
+   "ba39cc17c488688d"
+  ],
+  "a name of several points, a terminal group, first, 3 lines": [
+   "fa5a826c1449c0c2"
+  ],
+  "a name of several points, a terminal group, later, 1 lines": [
+   "fde1b7750ddcabc2"
+  ],
+  "a name of several points, a terminal group, later, 3 lines": [
+   "7207eaf0ba2ddb31"
+  ],
+  "a name of several points, a terminal group, on the block, 1 lines": [
+   "f2d93748008ad420"
+  ],
+  "a name of several points, a terminal group, on the block, 3 lines": [
+   "23b1fce7e406fbf9"
+  ],
+  "a name of several points, a terminal group, only, 1 lines": [
+   "1532aa62127cf354"
+  ],
+  "a name of several points, a terminal group, only, 3 lines": [
+   "d043d5db81ff2d5d"
+  ],
+  "a name of several points, an off-page end after an or, first, 1 lines": [
+   "18119c1bf20eea47"
+  ],
+  "a name of several points, an off-page end after an or, first, 3 lines": [
+   "6c12a72bffed9626"
+  ],
+  "a name of several points, an off-page end after an or, later, 1 lines": [
+   "ff01c25d05d7bc71"
+  ],
+  "a name of several points, an off-page end after an or, later, 3 lines": [
+   "8064952dc99152c1"
+  ],
+  "a name of several points, an off-page end after an or, on the block, 1 lines": [
+   "a1666db6888463e7"
+  ],
+  "a name of several points, an off-page end after an or, on the block, 3 lines": [
+   "5cd3dcc65f2496f5"
+  ],
+  "a name of several points, an off-page end after an or, only, 1 lines": [
+   "3f3ac4bbcb349bb1"
+  ],
+  "a name of several points, an off-page end after an or, only, 3 lines": [
+   "7c3451538c7bf28b"
+  ],
+  "a name of several points, an off-page end, first, 1 lines": [
+   "e4e9acda223c6beb"
+  ],
+  "a name of several points, an off-page end, first, 3 lines": [
+   "8e7b4d4eabe1c323"
+  ],
+  "a name of several points, an off-page end, later, 1 lines": [
+   "3caab68728882f26"
+  ],
+  "a name of several points, an off-page end, later, 3 lines": [
+   "0fff520b334b217c"
+  ],
+  "a name of several points, an off-page end, on the block, 1 lines": [
+   "30ca459b36640932"
+  ],
+  "a name of several points, an off-page end, on the block, 3 lines": [
+   "a1cb2b9943b021d5"
+  ],
+  "a name of several points, an off-page end, only, 1 lines": [
+   "b78f35dc62a7a996"
+  ],
+  "a name of several points, an off-page end, only, 3 lines": [
+   "6b0734099a034bf8"
+  ],
+  "a name of several points, an or of different widths, first, 1 lines": [
+   "a313bd99b5c21436"
+  ],
+  "a name of several points, an or of different widths, first, 3 lines": [
+   "e0e5a306bdfde3ff"
+  ],
+  "a name of several points, an or of different widths, later, 1 lines": [
+   "aa451e444c95490b"
+  ],
+  "a name of several points, an or of different widths, later, 3 lines": [
+   "2762de10e1a1a5d6"
+  ],
+  "a name of several points, an or of different widths, on the block, 1 lines": [
+   "a27d5b272e1a5196"
+  ],
+  "a name of several points, an or of different widths, on the block, 3 lines": [
+   "d27f698721a224ec"
+  ],
+  "a name of several points, an or of different widths, only, 1 lines": [
+   "fbd0b97211b004c4"
+  ],
+  "a name of several points, an or of different widths, only, 3 lines": [
+   "cf775f3c27168852"
+  ],
+  "a name of several points, an or of names, first, 1 lines": [
+   "f4e28dccb6fe8e33"
+  ],
+  "a name of several points, an or of names, first, 3 lines": [
+   "bee2df9782933a31"
+  ],
+  "a name of several points, an or of names, later, 1 lines": [
+   "29141b382f7764c5"
+  ],
+  "a name of several points, an or of names, later, 3 lines": [
+   "5c7ee8f479ebe615"
+  ],
+  "a name of several points, an or of names, on the block, 1 lines": [
+   "8e7132be6dc9f98e"
+  ],
+  "a name of several points, an or of names, on the block, 3 lines": [
+   "a683bd8a661980fe"
+  ],
+  "a name of several points, an or of names, only, 1 lines": [
+   "49afce861c0c5fe6"
+  ],
+  "a name of several points, an or of names, only, 3 lines": [
+   "475a4a921f246c92"
+  ],
+  "a name of several points, an or with a named branch, first, 1 lines": [
+   "362a0ade69e62e03"
+  ],
+  "a name of several points, an or with a named branch, first, 3 lines": [
+   "32550a0bcdc40b3d"
+  ],
+  "a name of several points, an or with a named branch, later, 1 lines": [
+   "15ed9d0aa1b042bb"
+  ],
+  "a name of several points, an or with a named branch, later, 3 lines": [
+   "944b7259860acb16"
+  ],
+  "a name of several points, an or with a named branch, on the block, 1 lines": [
+   "9abf561f5aa53ec9"
+  ],
+  "a name of several points, an or with a named branch, on the block, 3 lines": [
+   "0e09755329fd99a2"
+  ],
+  "a name of several points, an or with a named branch, only, 1 lines": [
+   "3edc37fa6fe31710"
+  ],
+  "a name of several points, an or with a named branch, only, 3 lines": [
+   "0b25199565ae41c1"
+  ],
+  "a name of several points, an or, first, 1 lines": [
+   "2b53b69d23b9cd99"
+  ],
+  "a name of several points, an or, first, 3 lines": [
+   "a6809eeef8732446"
+  ],
+  "a name of several points, an or, later, 1 lines": [
+   "6ee74cce7da40d39"
+  ],
+  "a name of several points, an or, later, 3 lines": [
+   "6fecb55f855cb711"
+  ],
+  "a name of several points, an or, on the block, 1 lines": [
+   "538608c1e9bcabfd"
+  ],
+  "a name of several points, an or, on the block, 3 lines": [
+   "8bf7c7d765b21282"
+  ],
+  "a name of several points, an or, only, 1 lines": [
+   "bee05f264139f8c2"
+  ],
+  "a name of several points, an or, only, 3 lines": [
+   "e1be6a34654c0cdb"
+  ],
+  "a name of several points, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "45ee926e4d569546",
+   "197bd150b0c694b1"
+  ],
+  "a name of several points, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "45ee926e4d569546",
+   "bb81e7352bf55fc9"
+  ],
+  "a name of several points, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "0113d755e3911aab",
+   "99a1a7cb691e6d7b"
+  ],
+  "a name of several points, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "219e72763fb07504"
+  ],
+  "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
+   "344052e24f3c8c9f"
+  ],
+  "a name of several points, both outputs of a prox on a cordset, later, 1 lines": [
+   "e88b1ddbbe153e0f"
+  ],
+  "a name of several points, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "b664895988c6177a"
+  ],
+  "a name of several points, both outputs of a prox on a cordset, only, 1 lines": [
+   "d6248e08716fd468"
+  ],
+  "a name of three points in a header": [
+   "4668f873fa99b6ad"
+  ],
+  "a nested block whose row has an or with a named branch": [
+   "69cb9f75bc10ff28"
+  ],
+  "a numbered line from an Or below a break that ends in the air, Hypothesis": [
+   "c6bd46e4b50dc02c",
+   "7f5fbe85f89bf5f7",
+   "d77222a8eb18e527",
+   "b1978f17d35fe167",
+   "93fdd945698c205d",
+   "6350b9339769a07c",
+   "472974c31733d467",
+   "80adf6b626d420f9"
+  ],
+  "a part of one line that starts a row of three lines, from Hypothesis": [
+   "3415685ca845fd2f"
+  ],
+  "a rail chains past a page that draws it only under names, Hypothesis": [
+   "7441ff26f74e7932",
+   "dc5b3266c8e5e741",
+   "045863d39e1d5717",
+   "1e1f7cb0ce3a68cd",
+   "7cb8c146eb3ac83d",
+   "76cf1299a729e380",
+   "e1b98b4c7934de65",
+   "af786cb4f50b4d11",
+   "801610aed76e3265",
+   "009bcacc69d65b25"
+  ],
+  "a rail chains past a page that starts it only under a bracket, Hypothesis": [
+   "913ebec7112410e7",
+   "8d26e828a55728ee",
+   "6d59609822fea451"
+  ],
+  "a rail that cites the first arrow of a name of three points, Hypothesis": [
+   "889e608a03d90a34",
+   "48e59430389d780b",
+   "88057cefab133e4f"
+  ],
+  "a rail's name under a pin name of the row above its block, from Hypothesis": [
+   "13a74200f04f4fa2"
+  ],
+  "a ret= rail that only a nested block reaches before a break, Hypothesis": [
+   "026ba8f7839c447c",
+   "dd55095140d72ab9",
+   "aab3b55c733990e4"
+  ],
+  "a ret= rail that the head of its block never reaches, Hypothesis": [
+   "e71bd9aa8bd33a3d",
+   "92626f29b943c17c"
+  ],
+  "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": [
+   "52a7fa9ab79440fd",
+   "e90eafdec0c4178b",
+   "084c971b874686dd"
+  ],
+  "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": [
+   "7364eaf64d5aa928",
+   "394a5027487cd4a1",
+   "728f6c1f52499ebd"
+  ],
+  "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
+   "93ca23e0364c4d2e"
+  ],
+  "a row of an or with a named branch inside a block with ret=": [
+   "5b8411da77475aae"
+  ],
+  "a row of one line in a block of three, then a row of three terminals": [
+   "e7bba0fddb2def70"
+  ],
+  "a row of twelve limit switches into an input on a ZIPLink": [
+   "a9186af391696dbd",
+   "c74d4e00569a8b0a"
+  ],
+  "a row past the frame that moved the end column of a short row, from a review": [
+   "7d176bfa36e1b921",
+   "1a5d03c9984e8ac8",
+   "442a1d90bec40fdc"
+  ],
+  "a row past the frame whose wide wire number put a row that fits out of its group, from a review": [
+   "6b45cfad4b5726de",
+   "34d3d3aad6378979",
+   "ab7ddea8ec4a8415"
+  ],
+  "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": [
+   "81fced7737c7ecc8",
+   "50c68edaabc25a01",
+   "8ab5ca7bca23db59"
+  ],
+  "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": [
+   "ba3d61c2344a0932",
+   "124d43221e467ec3",
+   "b829b1453b78fd17",
+   "ef4166e842cf49ac",
+   "af3a4404de64e3b3",
+   "54787c4a562e7d32",
+   "3f70a5633e4880dd",
+   "167d3b3acb4022bc",
+   "a2fc28d3bb51505c",
+   "da7aaac2b7adb087"
+  ],
+  "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": [
+   "2f47cc17dd5f5caa",
+   "013b75e9cc2b3f9f",
+   "83be873df6bc530a",
+   "b721f9ebbbe265f9"
+  ],
+  "a row that fits the sheet made too long for a wide wire number, from a review": [
+   "d5b80de8973dd758",
+   "960736bf9a5f53e0"
+  ],
+  "a row that only names its point, a sheet after the free pin of a ZIPLink": [
+   "8262998ce56d8786",
+   "059a808426e16286"
+  ],
+  "a row that only names its point, for a free pin of a ZIPLink": [
+   "663a0835deb47cb0"
+  ],
+  "a row that only names its point, for the return of a block": [
+   "7141caf0adca1f8c"
+  ],
+  "a row too long for the sheet, seed 169": [
+   "fdd8f960f1486cca",
+   "af05778f6f338ac9",
+   "397be6695fb571e1",
+   "8b43c0c92a8c39d4",
+   "0875d7eaa97bebc5",
+   "2b603362b8375e54",
+   "dea695012eeee374",
+   "d849e30a88f9d333"
+  ],
+  "a row too long for the sheet, seed 470": [
+   "ece43311420030fe",
+   "692749717402dd31",
+   "b876dd56d348a3df"
+  ],
+  "a row with no body that does not fit below the rows around it, from Hypothesis": [
+   "b0a9576d2fad710c",
+   "8223381536a1cc06",
+   "9431adc126c2cf7c",
+   "539b84b3dd6ca967",
+   "fc64acdbbf8b5bb1",
+   "105aaa6464c50a21",
+   "3ec212db4564894a",
+   "d9cae039db1e1742"
+  ],
+  "a supply and terminals, rows of three lines": [
+   "91e4ee9a629063e6"
+  ],
+  "a supply output and screws, a nested and and or with a name, first, 3 lines": [
+   "0e297f101f2c809e"
+  ],
+  "a supply output and screws, a nested and and or with a name, later, 3 lines": [
+   "da4989b1f0a172a9"
+  ],
+  "a supply output and screws, a nested and and or with a name, on the block, 3 lines": [
+   "e6a138d616af1746"
+  ],
+  "a supply output and screws, a nested and and or with a name, only, 3 lines": [
+   "96c181ff50ba1600"
+  ],
+  "a supply output and screws, a nested and and or, first, 3 lines": [
+   "9442c7c33fea1c31"
+  ],
+  "a supply output and screws, a nested and and or, later, 3 lines": [
+   "d7ce773b3e8e610a"
+  ],
+  "a supply output and screws, a nested and and or, on the block, 3 lines": [
+   "ae33e6dc1f8a14c5"
+  ],
+  "a supply output and screws, a nested and and or, only, 3 lines": [
+   "2a2506e6119ed4d5"
+  ],
+  "a supply output and screws, a nested block with its own ret=, first, 3 lines": [
+   "6c581f3962135f76"
+  ],
+  "a supply output and screws, a nested block with its own ret=, later, 3 lines": [
+   "6feea8813a380a13"
+  ],
+  "a supply output and screws, a nested block with its own ret=, on the block, 3 lines": [
+   "8ef8c6b174840fae"
+  ],
+  "a supply output and screws, a nested block with its own ret=, only, 3 lines": [
+   "e7bd45a6557810fe"
+  ],
+  "a supply output and screws, a nested block, first, 3 lines": [
+   "2b2a7e656ff46b8d"
+  ],
+  "a supply output and screws, a nested block, later, 3 lines": [
+   "567e8fa8836163b2"
+  ],
+  "a supply output and screws, a nested block, on the block, 3 lines": [
+   "9a93def7e023e6e8"
+  ],
+  "a supply output and screws, a nested block, only, 3 lines": [
+   "bf8913c2b0f101b5"
+  ],
+  "a supply output and screws, a part, first, 3 lines": [
+   "cac2b23e460255b4"
+  ],
+  "a supply output and screws, a part, later, 3 lines": [
+   "aa130cdd30f6914d"
+  ],
+  "a supply output and screws, a part, on the block, 3 lines": [
+   "0f4fb10a14fce49d"
+  ],
+  "a supply output and screws, a part, only, 3 lines": [
+   "d726426a17295ff7"
+  ],
+  "a supply output and screws, a terminal group, first, 3 lines": [
+   "7a7511a2a72b506f"
+  ],
+  "a supply output and screws, a terminal group, later, 3 lines": [
+   "af7dead6a9a8d635"
+  ],
+  "a supply output and screws, a terminal group, on the block, 3 lines": [
+   "ce75a91bd8e574d3"
+  ],
+  "a supply output and screws, a terminal group, only, 3 lines": [
+   "6b28ac82d28b4845"
+  ],
+  "a supply output and screws, an off-page end after an or, first, 3 lines": [
+   "be8b49458f66051f"
+  ],
+  "a supply output and screws, an off-page end after an or, later, 3 lines": [
+   "5152ee2ad6bf818b"
+  ],
+  "a supply output and screws, an off-page end after an or, on the block, 3 lines": [
+   "85ad04a2acbe1d94"
+  ],
+  "a supply output and screws, an off-page end after an or, only, 3 lines": [
+   "19eabd4f0007a483"
+  ],
+  "a supply output and screws, an off-page end, first, 3 lines": [
+   "eff5035645a5c13b"
+  ],
+  "a supply output and screws, an off-page end, later, 3 lines": [
+   "c071cd6bbf2498ba"
+  ],
+  "a supply output and screws, an off-page end, on the block, 3 lines": [
+   "d88d1498299945fe"
+  ],
+  "a supply output and screws, an off-page end, only, 3 lines": [
+   "b233bfdb6dfd455d"
+  ],
+  "a supply output and screws, an or of different widths, first, 3 lines": [
+   "c1bbd9a84541dd41"
+  ],
+  "a supply output and screws, an or of different widths, later, 3 lines": [
+   "c66cb28237d88e62"
+  ],
+  "a supply output and screws, an or of different widths, on the block, 3 lines": [
+   "07bd3b083fb0146e"
+  ],
+  "a supply output and screws, an or of different widths, only, 3 lines": [
+   "25ca6a3efa0c1362"
+  ],
+  "a supply output and screws, an or of names, first, 3 lines": [
+   "05f9a8dd1b6dca42"
+  ],
+  "a supply output and screws, an or of names, later, 3 lines": [
+   "a32a289648591d8d"
+  ],
+  "a supply output and screws, an or of names, on the block, 3 lines": [
+   "a78406ddb3baabdf"
+  ],
+  "a supply output and screws, an or of names, only, 3 lines": [
+   "debed488ba58ec4f"
+  ],
+  "a supply output and screws, an or with a named branch, first, 3 lines": [
+   "518a7af1a470d0be"
+  ],
+  "a supply output and screws, an or with a named branch, later, 3 lines": [
+   "0a30d101afc96e86"
+  ],
+  "a supply output and screws, an or with a named branch, on the block, 3 lines": [
+   "884f166d9e89c560"
+  ],
+  "a supply output and screws, an or with a named branch, only, 3 lines": [
+   "11d6da0386e4f63b"
+  ],
+  "a supply output and screws, an or, first, 3 lines": [
+   "26a7bf9c62ff182e"
+  ],
+  "a supply output and screws, an or, later, 3 lines": [
+   "15e3557e7c9eaeb2"
+  ],
+  "a supply output and screws, an or, on the block, 3 lines": [
+   "1222c83be4a8e12a"
+  ],
+  "a supply output and screws, an or, only, 3 lines": [
+   "735996cc58f0c6b2"
+  ],
+  "a supply output, a nested and and or with a name, first, 1 lines": [
+   "cc0b0d4f4fac10f4"
+  ],
+  "a supply output, a nested and and or with a name, first, 3 lines": [
+   "340be2bac97a5a01"
+  ],
+  "a supply output, a nested and and or with a name, later, 1 lines": [
+   "185b8aa95a096815"
+  ],
+  "a supply output, a nested and and or with a name, later, 3 lines": [
+   "dbf2989deb598730"
+  ],
+  "a supply output, a nested and and or with a name, on the block, 1 lines": [
+   "ef7ac611ef7645de"
+  ],
+  "a supply output, a nested and and or with a name, on the block, 3 lines": [
+   "ec1904aa807ed6d4"
+  ],
+  "a supply output, a nested and and or with a name, only, 1 lines": [
+   "abbe53d2dd92aae1"
+  ],
+  "a supply output, a nested and and or with a name, only, 3 lines": [
+   "89b494e09ea57a1e"
+  ],
+  "a supply output, a nested and and or, first, 1 lines": [
+   "840b7f2ca86f6a62"
+  ],
+  "a supply output, a nested and and or, first, 3 lines": [
+   "8540cf7362e0a5e5"
+  ],
+  "a supply output, a nested and and or, later, 1 lines": [
+   "b434dc0f5446570e"
+  ],
+  "a supply output, a nested and and or, later, 3 lines": [
+   "609511a18392a1e6"
+  ],
+  "a supply output, a nested and and or, on the block, 1 lines": [
+   "8c251499436e0cf6"
+  ],
+  "a supply output, a nested and and or, on the block, 3 lines": [
+   "3dd307e3ba624719"
+  ],
+  "a supply output, a nested and and or, only, 1 lines": [
+   "2b94378a66d66bfd"
+  ],
+  "a supply output, a nested and and or, only, 3 lines": [
+   "54e84188bc6385ee"
+  ],
+  "a supply output, a nested block with its own ret=, first, 1 lines": [
+   "0ac1de7caf71d906"
+  ],
+  "a supply output, a nested block with its own ret=, first, 3 lines": [
+   "1352d8bed5c94793"
+  ],
+  "a supply output, a nested block with its own ret=, later, 1 lines": [
+   "924810dbd4015a54"
+  ],
+  "a supply output, a nested block with its own ret=, later, 3 lines": [
+   "09f29eb13f01e0fa"
+  ],
+  "a supply output, a nested block with its own ret=, on the block, 1 lines": [
+   "b94e4e4dcb362efa"
+  ],
+  "a supply output, a nested block with its own ret=, on the block, 3 lines": [
+   "1b283468e4eb6627"
+  ],
+  "a supply output, a nested block with its own ret=, only, 1 lines": [
+   "be249bd4ac81e964"
+  ],
+  "a supply output, a nested block with its own ret=, only, 3 lines": [
+   "b685e47817932b7f"
+  ],
+  "a supply output, a nested block, first, 1 lines": [
+   "f04da46eef851d0a"
+  ],
+  "a supply output, a nested block, first, 3 lines": [
+   "179ca6da0f943d36"
+  ],
+  "a supply output, a nested block, later, 1 lines": [
+   "11b3f2efc58a180a"
+  ],
+  "a supply output, a nested block, later, 3 lines": [
+   "de2d018827dc92dc"
+  ],
+  "a supply output, a nested block, on the block, 1 lines": [
+   "c21482b566379d61"
+  ],
+  "a supply output, a nested block, on the block, 3 lines": [
+   "4a3fc722a2cd105e"
+  ],
+  "a supply output, a nested block, only, 1 lines": [
+   "19ac33fd634ecfcd"
+  ],
+  "a supply output, a nested block, only, 3 lines": [
+   "d50d4fdbcb774f60"
+  ],
+  "a supply output, a part, first, 1 lines": [
+   "c4e846793cc182c3"
+  ],
+  "a supply output, a part, first, 3 lines": [
+   "24aca536fbd54852"
+  ],
+  "a supply output, a part, later, 1 lines": [
+   "d0ca32e52a77be42"
+  ],
+  "a supply output, a part, later, 3 lines": [
+   "ccf989ec12bb9a3a"
+  ],
+  "a supply output, a part, on the block, 1 lines": [
+   "32a175b84582f0c2"
+  ],
+  "a supply output, a part, on the block, 3 lines": [
+   "59e3a05f1e04d338"
+  ],
+  "a supply output, a part, only, 1 lines": [
+   "0817c2b140264e86"
+  ],
+  "a supply output, a part, only, 3 lines": [
+   "7a7f14c3aac1cc99"
+  ],
+  "a supply output, a terminal group, first, 1 lines": [
+   "112d2023bfc77865"
+  ],
+  "a supply output, a terminal group, first, 3 lines": [
+   "732d53f031b236f4"
+  ],
+  "a supply output, a terminal group, later, 1 lines": [
+   "3e94a8c6122f8323"
+  ],
+  "a supply output, a terminal group, later, 3 lines": [
+   "0a5b2ef487af52b1"
+  ],
+  "a supply output, a terminal group, on the block, 1 lines": [
+   "09ff714cfa4cc397"
+  ],
+  "a supply output, a terminal group, on the block, 3 lines": [
+   "0deb5933d066b8a1"
+  ],
+  "a supply output, a terminal group, only, 1 lines": [
+   "20de210caa7e764e"
+  ],
+  "a supply output, a terminal group, only, 3 lines": [
+   "30e340d78e060db4"
+  ],
+  "a supply output, an off-page end after an or, first, 1 lines": [
+   "583539b5ff4d304c"
+  ],
+  "a supply output, an off-page end after an or, first, 3 lines": [
+   "8b4bf0cbd6ee82b3"
+  ],
+  "a supply output, an off-page end after an or, later, 1 lines": [
+   "4179b46472a85b38"
+  ],
+  "a supply output, an off-page end after an or, later, 3 lines": [
+   "2ee43818161c6e16"
+  ],
+  "a supply output, an off-page end after an or, on the block, 1 lines": [
+   "c9a5e7bf99efe925"
+  ],
+  "a supply output, an off-page end after an or, on the block, 3 lines": [
+   "fbae39c08e341263"
+  ],
+  "a supply output, an off-page end after an or, only, 1 lines": [
+   "a487a57b273a4bfc"
+  ],
+  "a supply output, an off-page end after an or, only, 3 lines": [
+   "8723dae2e30c5eb8"
+  ],
+  "a supply output, an off-page end, first, 1 lines": [
+   "f58ca571b24d1964"
+  ],
+  "a supply output, an off-page end, first, 3 lines": [
+   "574f065e5d9c35cb"
+  ],
+  "a supply output, an off-page end, later, 1 lines": [
+   "d91803e0940b6820"
+  ],
+  "a supply output, an off-page end, later, 3 lines": [
+   "b071b728cbdf2592"
+  ],
+  "a supply output, an off-page end, on the block, 1 lines": [
+   "75dbfc86279a2534"
+  ],
+  "a supply output, an off-page end, on the block, 3 lines": [
+   "60543bd8471cd18e"
+  ],
+  "a supply output, an off-page end, only, 1 lines": [
+   "d0317c1ccc08d4ae"
+  ],
+  "a supply output, an off-page end, only, 3 lines": [
+   "48c335e9459f1287"
+  ],
+  "a supply output, an or of different widths, first, 1 lines": [
+   "1f02667cc2c26a9f"
+  ],
+  "a supply output, an or of different widths, first, 3 lines": [
+   "c25a40571dc1d665"
+  ],
+  "a supply output, an or of different widths, later, 1 lines": [
+   "d5551f99da666b7d"
+  ],
+  "a supply output, an or of different widths, later, 3 lines": [
+   "dac97438f2fa5bcb"
+  ],
+  "a supply output, an or of different widths, on the block, 1 lines": [
+   "64b6ce16fba5c67a"
+  ],
+  "a supply output, an or of different widths, on the block, 3 lines": [
+   "a327bbfd78a655d2"
+  ],
+  "a supply output, an or of different widths, only, 1 lines": [
+   "b1a1baae02c0aa99"
+  ],
+  "a supply output, an or of different widths, only, 3 lines": [
+   "6012f170cddf54c5"
+  ],
+  "a supply output, an or of names, first, 1 lines": [
+   "fd69d472a0c81939"
+  ],
+  "a supply output, an or of names, first, 3 lines": [
+   "f78fb6ebd5ff24c8"
+  ],
+  "a supply output, an or of names, later, 1 lines": [
+   "6d37caaf82aa6ba9"
+  ],
+  "a supply output, an or of names, later, 3 lines": [
+   "475df26157679783"
+  ],
+  "a supply output, an or of names, on the block, 1 lines": [
+   "b712c2daeed7b9ce"
+  ],
+  "a supply output, an or of names, on the block, 3 lines": [
+   "3bc03728a6c6f303"
+  ],
+  "a supply output, an or of names, only, 1 lines": [
+   "659f6f3824001eac"
+  ],
+  "a supply output, an or of names, only, 3 lines": [
+   "fb14272291b5fbde"
+  ],
+  "a supply output, an or with a named branch, first, 1 lines": [
+   "e9592a18f0d551ff"
+  ],
+  "a supply output, an or with a named branch, first, 3 lines": [
+   "049a27cd67c692af"
+  ],
+  "a supply output, an or with a named branch, later, 1 lines": [
+   "fa6e1432c1b7667f"
+  ],
+  "a supply output, an or with a named branch, later, 3 lines": [
+   "831f5d0e94f2ef89"
+  ],
+  "a supply output, an or with a named branch, on the block, 1 lines": [
+   "337ae4843f9ee8d4"
+  ],
+  "a supply output, an or with a named branch, on the block, 3 lines": [
+   "f448ae27bc1c01cf"
+  ],
+  "a supply output, an or with a named branch, only, 1 lines": [
+   "6842fe0e7f72cfe9"
+  ],
+  "a supply output, an or with a named branch, only, 3 lines": [
+   "b2fd38fa36067dac"
+  ],
+  "a supply output, an or, first, 1 lines": [
+   "23c37e1c63b9c611"
+  ],
+  "a supply output, an or, first, 3 lines": [
+   "229ffa9f256d34f3"
+  ],
+  "a supply output, an or, later, 1 lines": [
+   "3921f7c8eba91181"
+  ],
+  "a supply output, an or, later, 3 lines": [
+   "9a0edc87b252fb5c"
+  ],
+  "a supply output, an or, on the block, 1 lines": [
+   "9ead4cbb2cc86d22"
+  ],
+  "a supply output, an or, on the block, 3 lines": [
+   "a995c773dfaef32c"
+  ],
+  "a supply output, an or, only, 1 lines": [
+   "98817ce1427114b8"
+  ],
+  "a supply output, an or, only, 3 lines": [
+   "351742d112317ee1"
+  ],
+  "a supply output, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "a22305b47de7c8df",
+   "fe2d4ca2617df8ce"
+  ],
+  "a supply output, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "a22305b47de7c8df",
+   "dc8d117e7dbc2502"
+  ],
+  "a supply output, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "95deea3b4d91da15",
+   "e6d275f7c73eedcc"
+  ],
+  "a supply output, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "a22305b47de7c8df",
+   "c292ac0623717bc1"
+  ],
+  "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
+   "92a5746dccc867e6"
+  ],
+  "a supply output, both outputs of a prox on a cordset, later, 1 lines": [
+   "e71439c098306dd2"
+  ],
+  "a supply output, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "800da90345e61bb0"
+  ],
+  "a supply output, both outputs of a prox on a cordset, only, 1 lines": [
+   "f28fecd412b1f9f5"
+  ],
+  "a terminal group, a nested and and or with a name, first, 1 lines": [
+   "d6848ba32431c93b"
+  ],
+  "a terminal group, a nested and and or with a name, first, 3 lines": [
+   "a4cc25e1165f03a1"
+  ],
+  "a terminal group, a nested and and or with a name, later, 1 lines": [
+   "98f502f2e65f372a"
+  ],
+  "a terminal group, a nested and and or with a name, later, 3 lines": [
+   "5081a65a9a7025bb"
+  ],
+  "a terminal group, a nested and and or with a name, on the block, 1 lines": [
+   "2e89f176121049ee"
+  ],
+  "a terminal group, a nested and and or with a name, on the block, 3 lines": [
+   "5d435899b9d4d806"
+  ],
+  "a terminal group, a nested and and or with a name, only, 1 lines": [
+   "85b68b3941154609"
+  ],
+  "a terminal group, a nested and and or with a name, only, 3 lines": [
+   "e5f0596a8a12b475"
+  ],
+  "a terminal group, a nested and and or, first, 1 lines": [
+   "2c9c97c51e09f687"
+  ],
+  "a terminal group, a nested and and or, first, 3 lines": [
+   "620c08bf6e2fbe93"
+  ],
+  "a terminal group, a nested and and or, later, 1 lines": [
+   "a965d4d0f6774c71"
+  ],
+  "a terminal group, a nested and and or, later, 3 lines": [
+   "4eb6880865ef3001"
+  ],
+  "a terminal group, a nested and and or, on the block, 1 lines": [
+   "e5bf21d8e3795cf3"
+  ],
+  "a terminal group, a nested and and or, on the block, 3 lines": [
+   "80dfe03cfdca0cef"
+  ],
+  "a terminal group, a nested and and or, only, 1 lines": [
+   "064f3c01f92c8b56"
+  ],
+  "a terminal group, a nested and and or, only, 3 lines": [
+   "8bfb8d67731e3394"
+  ],
+  "a terminal group, a nested block with its own ret=, first, 1 lines": [
+   "cda9b2dfadf7de8a"
+  ],
+  "a terminal group, a nested block with its own ret=, first, 3 lines": [
+   "35d521e8a40768a3"
+  ],
+  "a terminal group, a nested block with its own ret=, later, 1 lines": [
+   "e06a881298331619"
+  ],
+  "a terminal group, a nested block with its own ret=, later, 3 lines": [
+   "99dbc5b849524352"
+  ],
+  "a terminal group, a nested block with its own ret=, on the block, 1 lines": [
+   "97f9ef813623868b"
+  ],
+  "a terminal group, a nested block with its own ret=, on the block, 3 lines": [
+   "59b5889fad176182"
+  ],
+  "a terminal group, a nested block with its own ret=, only, 1 lines": [
+   "701ae841cad45d8c"
+  ],
+  "a terminal group, a nested block with its own ret=, only, 3 lines": [
+   "ed6ca80936089b75"
+  ],
+  "a terminal group, a nested block, first, 1 lines": [
+   "f9b82010a29fd63b"
+  ],
+  "a terminal group, a nested block, first, 3 lines": [
+   "4f1fdaa3a17db050"
+  ],
+  "a terminal group, a nested block, later, 1 lines": [
+   "2f00168e96b06f23"
+  ],
+  "a terminal group, a nested block, later, 3 lines": [
+   "47f43aac367c6766"
+  ],
+  "a terminal group, a nested block, on the block, 1 lines": [
+   "b4c8505b953e7d07"
+  ],
+  "a terminal group, a nested block, on the block, 3 lines": [
+   "ae9904f0374b318c"
+  ],
+  "a terminal group, a nested block, only, 1 lines": [
+   "18f061686c2815c4"
+  ],
+  "a terminal group, a nested block, only, 3 lines": [
+   "ad0a6c39845206b3"
+  ],
+  "a terminal group, a part, first, 1 lines": [
+   "05b85a1d3a615d8f"
+  ],
+  "a terminal group, a part, first, 3 lines": [
+   "6d24534196cb500e"
+  ],
+  "a terminal group, a part, later, 1 lines": [
+   "b0b457a62c12325a"
+  ],
+  "a terminal group, a part, later, 3 lines": [
+   "e38f2d430550b491"
+  ],
+  "a terminal group, a part, on the block, 1 lines": [
+   "55ff215fa76f4601"
+  ],
+  "a terminal group, a part, on the block, 3 lines": [
+   "aa41d274e99d8413"
+  ],
+  "a terminal group, a part, only, 1 lines": [
+   "df3056f75842ff51"
+  ],
+  "a terminal group, a part, only, 3 lines": [
+   "3082a6d51f5ee0b9"
+  ],
+  "a terminal group, a terminal group, first, 1 lines": [
+   "668505dc1cff1ed5"
+  ],
+  "a terminal group, a terminal group, first, 3 lines": [
+   "ea2550348e51b957"
+  ],
+  "a terminal group, a terminal group, later, 1 lines": [
+   "ad900f48d1db5a10"
+  ],
+  "a terminal group, a terminal group, later, 3 lines": [
+   "9006d11760760fe8"
+  ],
+  "a terminal group, a terminal group, on the block, 1 lines": [
+   "1e19d80ed5ffc0ab"
+  ],
+  "a terminal group, a terminal group, on the block, 3 lines": [
+   "edde15e344b05a65"
+  ],
+  "a terminal group, a terminal group, only, 1 lines": [
+   "f1ec259aceb50e27"
+  ],
+  "a terminal group, a terminal group, only, 3 lines": [
+   "c5fe32d9b2fbc063"
+  ],
+  "a terminal group, an off-page end after an or, first, 1 lines": [
+   "db52a0c259a6af51"
+  ],
+  "a terminal group, an off-page end after an or, first, 3 lines": [
+   "46b33ea7412ad292"
+  ],
+  "a terminal group, an off-page end after an or, later, 1 lines": [
+   "5270051bb7517e83"
+  ],
+  "a terminal group, an off-page end after an or, later, 3 lines": [
+   "8f1e18f093a54d0f"
+  ],
+  "a terminal group, an off-page end after an or, on the block, 1 lines": [
+   "b8f1e8987c45e1b6"
+  ],
+  "a terminal group, an off-page end after an or, on the block, 3 lines": [
+   "a428acea09326366"
+  ],
+  "a terminal group, an off-page end after an or, only, 1 lines": [
+   "c7502b2291a218d5"
+  ],
+  "a terminal group, an off-page end after an or, only, 3 lines": [
+   "4ae23d3aa977fc52"
+  ],
+  "a terminal group, an off-page end, first, 1 lines": [
+   "8d2aab1ed9a481ba"
+  ],
+  "a terminal group, an off-page end, first, 3 lines": [
+   "cffa96fb077430a4"
+  ],
+  "a terminal group, an off-page end, later, 1 lines": [
+   "4e3811932e8e2aab"
+  ],
+  "a terminal group, an off-page end, later, 3 lines": [
+   "9bb17160d100f2d5"
+  ],
+  "a terminal group, an off-page end, on the block, 1 lines": [
+   "08cfadfc9559ea89"
+  ],
+  "a terminal group, an off-page end, on the block, 3 lines": [
+   "6e0bca2f1d3217bc"
+  ],
+  "a terminal group, an off-page end, only, 1 lines": [
+   "618b32142f02ee9f"
+  ],
+  "a terminal group, an off-page end, only, 3 lines": [
+   "586c98bd620476e2"
+  ],
+  "a terminal group, an or of different widths, first, 1 lines": [
+   "b40e2c65f11313ba"
+  ],
+  "a terminal group, an or of different widths, first, 3 lines": [
+   "5585a1dcfbbb2ace"
+  ],
+  "a terminal group, an or of different widths, later, 1 lines": [
+   "81aa931df1876ee4"
+  ],
+  "a terminal group, an or of different widths, later, 3 lines": [
+   "735fcee365d590c1"
+  ],
+  "a terminal group, an or of different widths, on the block, 1 lines": [
+   "6a61e5e6b5c1f472"
+  ],
+  "a terminal group, an or of different widths, on the block, 3 lines": [
+   "e3ac8b989fcdc84f"
+  ],
+  "a terminal group, an or of different widths, only, 1 lines": [
+   "0b363a93022ef94a"
+  ],
+  "a terminal group, an or of different widths, only, 3 lines": [
+   "e2098ce867199a26"
+  ],
+  "a terminal group, an or of names, first, 1 lines": [
+   "e403113fd498e664"
+  ],
+  "a terminal group, an or of names, first, 3 lines": [
+   "84bb319a38cf9a26"
+  ],
+  "a terminal group, an or of names, later, 1 lines": [
+   "68efc65997ecd0b7"
+  ],
+  "a terminal group, an or of names, later, 3 lines": [
+   "fd1cac8c61a41d30"
+  ],
+  "a terminal group, an or of names, on the block, 1 lines": [
+   "15ce08a922bf8625"
+  ],
+  "a terminal group, an or of names, on the block, 3 lines": [
+   "43ec7a9801a8af12"
+  ],
+  "a terminal group, an or of names, only, 1 lines": [
+   "5b6a57066ce74d44"
+  ],
+  "a terminal group, an or of names, only, 3 lines": [
+   "c5e3f2e596d9c853"
+  ],
+  "a terminal group, an or with a named branch, first, 1 lines": [
+   "09ed3c340bfab1d3"
+  ],
+  "a terminal group, an or with a named branch, first, 3 lines": [
+   "77e6e1e94a4efc38"
+  ],
+  "a terminal group, an or with a named branch, later, 1 lines": [
+   "0da02e48332ee198"
+  ],
+  "a terminal group, an or with a named branch, later, 3 lines": [
+   "58c536546a48ce35"
+  ],
+  "a terminal group, an or with a named branch, on the block, 1 lines": [
+   "5ed30fe3ce7647c6"
+  ],
+  "a terminal group, an or with a named branch, on the block, 3 lines": [
+   "b9cb70570491ead9"
+  ],
+  "a terminal group, an or with a named branch, only, 1 lines": [
+   "e9cc77bfa67f4906"
+  ],
+  "a terminal group, an or with a named branch, only, 3 lines": [
+   "9e1254ec1d2e904b"
+  ],
+  "a terminal group, an or, first, 1 lines": [
+   "260a22ee5b47930e"
+  ],
+  "a terminal group, an or, first, 3 lines": [
+   "64c95549fa1ccece"
+  ],
+  "a terminal group, an or, later, 1 lines": [
+   "f071867de972b483"
+  ],
+  "a terminal group, an or, later, 3 lines": [
+   "97041865c7970c7d"
+  ],
+  "a terminal group, an or, on the block, 1 lines": [
+   "df3dc969e773be12"
+  ],
+  "a terminal group, an or, on the block, 3 lines": [
+   "6bdea0b7fee88a59"
+  ],
+  "a terminal group, an or, only, 1 lines": [
+   "aea97e47396afebe"
+  ],
+  "a terminal group, an or, only, 3 lines": [
+   "2b57f1e14a0ba99d"
+  ],
+  "a terminal group, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "213823e2d3d6c860",
+   "54293888eb9b2d53"
+  ],
+  "a terminal group, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "213823e2d3d6c860",
+   "bc3f246c393164af"
+  ],
+  "a terminal group, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "322943a4a7ac43af",
+   "ebbf027924639801"
+  ],
+  "a terminal group, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "9b1cbb2bcf87e947"
+  ],
+  "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
+   "58783229458fc1c1"
+  ],
+  "a terminal group, both outputs of a prox on a cordset, later, 1 lines": [
+   "dacd8562b77f6764"
+  ],
+  "a terminal group, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "66b5c710a1de4422"
+  ],
+  "a terminal group, both outputs of a prox on a cordset, only, 1 lines": [
+   "593eb11779cf6a0f"
+  ],
+  "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
+   "7271359ba1164b74"
+  ],
+  "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
+   "78c7cd0fe94c7c8a"
+  ],
+  "a wire that the build names at two places, seed 274": [
+   "268736669b9daa9b"
+  ],
+  "a wire that the build names at two places, seed 349": [
+   "33c97350561bc576"
+  ],
+  "a wire that the build names at two places, seed 361": [
+   "ef7daf48a01bed07",
+   "9283bd831c741ff1",
+   "2d9b9e6d43e46c5d",
+   "da2548fe2a221a8e"
+  ],
+  "a wire that the build names at two places, seed 529": [
+   "1d04435b8dcdffe1",
+   "46ed1af954f6eac4",
+   "db6569c2134794cf",
+   "0cf1a481e18b9c2e",
+   "839a1030d5eb33a4",
+   "26f97f26b97dc59e"
+  ],
+  "a wire that the build names at two places, seed 716": [
+   "03729913b9e2fa95"
+  ],
+  "a wire that the build names at two places, seed 865": [
+   "f71102ecdd335c84",
+   "60aa6a423605c0b7"
+  ],
+  "a wire that the build names at two places, seed 905": [
+   "24b971397cdc8a1d",
+   "3426b6935eb8933f",
+   "30a60a5c09b5c077"
+  ],
+  "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": [
+   "c2281c9ddfdce050"
+  ],
+  "an Or that fits a page with no room for the motor below it, from Hypothesis": [
+   "5252e4d0a612dc64",
+   "d234dc8c78d73c54"
+  ],
+  "an Or that lists a name of three points twice": [
+   "65fe599d764e847e"
+  ],
+  "an Or that starts from a name of three points, which the oracle joined to no arrow of the name, Hypothesis": [
+   "58a00c72395f259c",
+   "e1b038c59d738860"
+  ],
+  "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": [
+   "c039e6b8a023c71e"
+  ],
+  "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
+   "f889d2f7224b56b9"
+  ],
+  "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": [
+   "85bfd1393558a162"
+  ],
+  "an or in an and in an or with a name of three points, then a part": [
+   "2a00900e6ca0530e"
+  ],
+  "an or of a name and a three-pole part, on one line": [
+   "a8ce917c68d91d90"
+  ],
+  "an or of a name and a three-pole part, on three lines": [
+   "4565bc8afbdb4147"
+  ],
+  "an or of a name and a three-pole part, on three lines, named": [
+   "328a3fac791d67e5"
+  ],
+  "an or of a name of one point and a three-pole part, from a name of three points": [
+   "1c7c58a09ded13d1"
+  ],
+  "an or of a name of three points and a one-line part": [
+   "cff8b03abe9cb0eb"
+  ],
+  "an or of a name of three points and an and of one-line parts": [
+   "e5d2dd3ea6ff0ea8"
+  ],
+  "an or of a part and a name of three points": [
+   "e96fb4a34d0145c5"
+  ],
+  "an or of a three-pole part and a one-line part, from a name of three points": [
+   "8ba5405ebbde7092"
+  ],
+  "an or of an and of names and a name, after a terminal": [
+   "134986f91027794c"
+  ],
+  "an or of names after a part, seed 180": [
+   "e2c93fbac9f206d7"
+  ],
+  "an or of names after a part, seed 352": [
+   "b7c92b0056a3ca0b"
+  ],
+  "an or of names after a part, seed 640": [
+   "2cd7212f0e22fadc"
+  ],
+  "an or of names after a terminal": [
+   "8f9c9720aa416693"
+  ],
+  "an or of terminal groups in a branch dropped for its line count": [
+   "a01293d8d94b54a0"
+  ],
+  "an or of terminals in a bypassing branch": [
+   "ffeb3479e2879bd1"
+  ],
+  "an or of terminals in an or of terminals in a bypassing branch": [
+   "dc700d543a7c3a0c"
+  ],
+  "an or whose line goes on to no part, before a block from another point": [
+   "30566159224ed967"
+  ],
+  "an output on a ZIPLink and a row from its module terminal": [
+   "e2d3b8fa3f38878e"
+  ],
+  "block from a supply output and terminals": [
+   "538b026565754464"
+  ],
+  "block from terminals and a supply output": [
+   "107ea628b50315e4"
+  ],
+  "deep nesting": [
+   "c9d0949b2038c867"
+  ],
+  "first body item an or with a named branch, and rows": [
+   "dba9a54b45472871"
+  ],
+  "four cores of a field cable on rows that follow each other": [
+   "fb4da66b189513ff"
+  ],
+  "inner or with a named branch": [
+   "2165d64912cc167b"
+  ],
+  "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
+   "e6709165aa25dc51"
+  ],
+  "multi-line or from screws": [
+   "0d6642bd6543c739"
+  ],
+  "multi-line or from terminals": [
+   "0462e40ed9935839"
+  ],
+  "multi-line or in a header with a body of two": [
+   "d571270539eb75d6"
+  ],
+  "multi-line or then rows": [
+   "edd3b59bad4e83d3"
+  ],
+  "names that start an or inside a branch of an or, seed 71": [
+   "df73d61e9a3ca5f1",
+   "6b5f7df0a225249d"
+  ],
+  "nested or in a block with ret, nested ret block with or": [
+   "5a418d29908587d7"
+  ],
+  "nested ret same as outer": [
+   "22d450845a7ad7ab"
+  ],
+  "odd return to a terminal": [
+   "69eb5a997f9409c9"
+  ],
+  "odd return to the right rail": [
+   "abf060b19bc4b712"
+  ],
+  "off-page end inside a nested block": [
+   "8fbe5fece6581430"
+  ],
+  "off-page end inside a nested ret= block": [
+   "383ed4f7c232f05a"
+  ],
+  "one stub at a join, then a name on its point and a part of three lines": [
+   "51379f409295faa8"
+  ],
+  "one wire at two joins of an or of names in an or": [
+   "c012e4469a30509e"
+  ],
+  "one-line or after a three-line part": [
+   "4cb1ac9a1818032b"
+  ],
+  "or after a group of three terminals": [
+   "65ff82d42b28bb70"
+  ],
+  "or after a group of two terminals, relays": [
+   "f2bcb38ba7508815"
+  ],
+  "or after an or": [
+   "c1f668d901559c5a"
+  ],
+  "or after one terminal": [
+   "5fe2d55654d1f332"
+  ],
+  "or of a name of three points and a breaker": [
+   "c650a15c21c4a4ee"
+  ],
+  "or of names in the body": [
+   "b2ec497c72bbf24b"
+  ],
+  "or of names of several points": [
+   "926c450bb175cf5f"
+  ],
+  "or of names, first body item, no sibling": [
+   "b39b90731596c552"
+  ],
+  "or whose first branch is a block-starting row": [
+   "104301e4b4bfd257"
+  ],
+  "or with a named branch and rows": [
+   "78f9436266c7ed11"
+  ],
+  "outputs of a card on a ZIPLink from one V1": [
+   "e141007b247c0f38"
+  ],
+  "prox on a cordset": [
+   "42a54c6e3b0abd90"
+  ],
+  "prox on a cordset into a contact, its output lead with no wire": [
+   "85a902a768f8fc22"
+  ],
+  "prox on an extension in a receptacle": [
+   "f172076fc483afd9"
+  ],
+  "prox under no ret": [
+   "7f658c985ce76147"
+  ],
+  "prox under ret": [
+   "bc32abaee5e5516b"
+  ],
+  "prox with two outputs on a cordset": [
+   "15627bfe093c4272"
+  ],
+  "pump": [
+   "dbde50190714d725",
+   "1dedf6df31db8883",
+   "576e56b0d750bc51"
+  ],
+  "rails, a nested and and or with a name, first, 1 lines": [
+   "496df1c6f82ed9f4"
+  ],
+  "rails, a nested and and or with a name, first, 3 lines": [
+   "a0ad561089f6606f"
+  ],
+  "rails, a nested and and or with a name, later, 1 lines": [
+   "34944b9f5d96c0ee"
+  ],
+  "rails, a nested and and or with a name, later, 3 lines": [
+   "86d2076a5c7c8dbe"
+  ],
+  "rails, a nested and and or with a name, on the block, 1 lines": [
+   "0bbdca11190e1b9c"
+  ],
+  "rails, a nested and and or with a name, on the block, 3 lines": [
+   "7cca0c97e2661f61"
+  ],
+  "rails, a nested and and or with a name, only, 1 lines": [
+   "fc94e6ea860e58e2"
+  ],
+  "rails, a nested and and or with a name, only, 3 lines": [
+   "0480f6860494a618"
+  ],
+  "rails, a nested and and or, first, 1 lines": [
+   "f4a9fc9ec7b04a8e"
+  ],
+  "rails, a nested and and or, first, 3 lines": [
+   "907f94711710fff7"
+  ],
+  "rails, a nested and and or, later, 1 lines": [
+   "52b7fd8d378f12ab"
+  ],
+  "rails, a nested and and or, later, 3 lines": [
+   "67456b50198679e7"
+  ],
+  "rails, a nested and and or, on the block, 1 lines": [
+   "7a64985b072edd63"
+  ],
+  "rails, a nested and and or, on the block, 3 lines": [
+   "ea77fbad407717d2"
+  ],
+  "rails, a nested and and or, only, 1 lines": [
+   "4e90a24aa9b4b848"
+  ],
+  "rails, a nested and and or, only, 3 lines": [
+   "3857f67c5666b847"
+  ],
+  "rails, a nested block with its own ret=, first, 1 lines": [
+   "0375ccf29f5b0d12"
+  ],
+  "rails, a nested block with its own ret=, first, 3 lines": [
+   "b6daad2386fa77ea"
+  ],
+  "rails, a nested block with its own ret=, later, 1 lines": [
+   "38db494e447008f9"
+  ],
+  "rails, a nested block with its own ret=, later, 3 lines": [
+   "f7f4c313dee26fb8"
+  ],
+  "rails, a nested block with its own ret=, on the block, 1 lines": [
+   "18fadb0da77808fa"
+  ],
+  "rails, a nested block with its own ret=, on the block, 3 lines": [
+   "53500cd0d2d21f3d"
+  ],
+  "rails, a nested block with its own ret=, only, 1 lines": [
+   "5852455d881c91fe"
+  ],
+  "rails, a nested block with its own ret=, only, 3 lines": [
+   "49e4fd4b0b680fa7"
+  ],
+  "rails, a nested block, first, 1 lines": [
+   "3a0d8203943eabef"
+  ],
+  "rails, a nested block, first, 3 lines": [
+   "67a218157c00f84d"
+  ],
+  "rails, a nested block, later, 1 lines": [
+   "89f4058d95f0946a"
+  ],
+  "rails, a nested block, later, 3 lines": [
+   "ab0537169321f86f"
+  ],
+  "rails, a nested block, on the block, 1 lines": [
+   "2560ae2b093995f0"
+  ],
+  "rails, a nested block, on the block, 3 lines": [
+   "2cae9e7007051e4f"
+  ],
+  "rails, a nested block, only, 1 lines": [
+   "244ce909bd938b5a"
+  ],
+  "rails, a nested block, only, 3 lines": [
+   "9063ac8f237a6700"
+  ],
+  "rails, a part, first, 1 lines": [
+   "af2487f5469d6961"
+  ],
+  "rails, a part, first, 3 lines": [
+   "6c5ac5474a146ab9"
+  ],
+  "rails, a part, later, 1 lines": [
+   "5a55cb5bb9ac6364"
+  ],
+  "rails, a part, later, 3 lines": [
+   "1f8f35175875a673"
+  ],
+  "rails, a part, on the block, 1 lines": [
+   "565273fc90b2e8e1"
+  ],
+  "rails, a part, on the block, 3 lines": [
+   "564fc953aa5d4be3"
+  ],
+  "rails, a part, only, 1 lines": [
+   "b51e88ba0c919797"
+  ],
+  "rails, a part, only, 3 lines": [
+   "25f67e83b1711d09"
+  ],
+  "rails, a terminal group, first, 1 lines": [
+   "69523f688ea13aa0"
+  ],
+  "rails, a terminal group, first, 3 lines": [
+   "c0c2cf1daaecd10d"
+  ],
+  "rails, a terminal group, later, 1 lines": [
+   "966c49cc1b987d13"
+  ],
+  "rails, a terminal group, later, 3 lines": [
+   "096a1e89225cfd28"
+  ],
+  "rails, a terminal group, on the block, 1 lines": [
+   "17df2f2a0e19c769"
+  ],
+  "rails, a terminal group, on the block, 3 lines": [
+   "d3040744d5011474"
+  ],
+  "rails, a terminal group, only, 1 lines": [
+   "479bb880f0ed75cb"
+  ],
+  "rails, a terminal group, only, 3 lines": [
+   "7dbd00b3eaf38b05"
+  ],
+  "rails, an off-page end after an or, first, 1 lines": [
+   "04d96b952ea2ff94"
+  ],
+  "rails, an off-page end after an or, first, 3 lines": [
+   "6dd8e92c6dbb397e"
+  ],
+  "rails, an off-page end after an or, later, 1 lines": [
+   "e200c458d5878c39"
+  ],
+  "rails, an off-page end after an or, later, 3 lines": [
+   "c353e146ae4561aa"
+  ],
+  "rails, an off-page end after an or, on the block, 1 lines": [
+   "31d1ccc3958ed67d"
+  ],
+  "rails, an off-page end after an or, on the block, 3 lines": [
+   "e96aa0687a073e28"
+  ],
+  "rails, an off-page end after an or, only, 1 lines": [
+   "92d7ff96c50387fb"
+  ],
+  "rails, an off-page end after an or, only, 3 lines": [
+   "d64c1e782e11331f"
+  ],
+  "rails, an off-page end, first, 1 lines": [
+   "dce1f950cf223ef4"
+  ],
+  "rails, an off-page end, first, 3 lines": [
+   "916ccf4cff53a9ca"
+  ],
+  "rails, an off-page end, later, 1 lines": [
+   "42587c3982f6f06a"
+  ],
+  "rails, an off-page end, later, 3 lines": [
+   "9d631ff86d822868"
+  ],
+  "rails, an off-page end, on the block, 1 lines": [
+   "06cebbf0e0016dd6"
+  ],
+  "rails, an off-page end, on the block, 3 lines": [
+   "2d21d1b6e013bd16"
+  ],
+  "rails, an off-page end, only, 1 lines": [
+   "7ba05ec8fe74cbc9"
+  ],
+  "rails, an off-page end, only, 3 lines": [
+   "30aa798116893db1"
+  ],
+  "rails, an or of different widths, first, 1 lines": [
+   "7c5130a88947dccb"
+  ],
+  "rails, an or of different widths, first, 3 lines": [
+   "c8ab41607ddbd571"
+  ],
+  "rails, an or of different widths, later, 1 lines": [
+   "c062cddda7f9d434"
+  ],
+  "rails, an or of different widths, later, 3 lines": [
+   "3c4cd7c27939e012"
+  ],
+  "rails, an or of different widths, on the block, 1 lines": [
+   "eb9ea5ba14907146"
+  ],
+  "rails, an or of different widths, on the block, 3 lines": [
+   "081c60768f2d325f"
+  ],
+  "rails, an or of different widths, only, 1 lines": [
+   "d9c74f6718152b61"
+  ],
+  "rails, an or of different widths, only, 3 lines": [
+   "c3c8e2050f1ec24b"
+  ],
+  "rails, an or of names, first, 1 lines": [
+   "59817dae12cc9cb2"
+  ],
+  "rails, an or of names, first, 3 lines": [
+   "d33e3004abbad4a7"
+  ],
+  "rails, an or of names, later, 1 lines": [
+   "c62598d949563983"
+  ],
+  "rails, an or of names, later, 3 lines": [
+   "f6bf0881c19dd0e3"
+  ],
+  "rails, an or of names, on the block, 1 lines": [
+   "a1f1e5b171c9626c"
+  ],
+  "rails, an or of names, on the block, 3 lines": [
+   "35d005db23564d27"
+  ],
+  "rails, an or of names, only, 1 lines": [
+   "59cd40f4e060deef"
+  ],
+  "rails, an or of names, only, 3 lines": [
+   "d4b3d5b325e15db0"
+  ],
+  "rails, an or with a named branch, first, 1 lines": [
+   "dbb408ff3d1402b9"
+  ],
+  "rails, an or with a named branch, first, 3 lines": [
+   "a3450c9778f960d2"
+  ],
+  "rails, an or with a named branch, later, 1 lines": [
+   "7f0b9bc9390a275b"
+  ],
+  "rails, an or with a named branch, later, 3 lines": [
+   "859b7b217746a835"
+  ],
+  "rails, an or with a named branch, on the block, 1 lines": [
+   "c0eac1c4158cc75e"
+  ],
+  "rails, an or with a named branch, on the block, 3 lines": [
+   "038e427a04687b3f"
+  ],
+  "rails, an or with a named branch, only, 1 lines": [
+   "5073ec3b3d03366e"
+  ],
+  "rails, an or with a named branch, only, 3 lines": [
+   "78adcb81370c672c"
+  ],
+  "rails, an or, first, 1 lines": [
+   "d59c6c6800a8e655"
+  ],
+  "rails, an or, first, 3 lines": [
+   "cf4f96aff2130f20"
+  ],
+  "rails, an or, later, 1 lines": [
+   "831c2c0e2741409a"
+  ],
+  "rails, an or, later, 3 lines": [
+   "6c6c85a2c5ed3933"
+  ],
+  "rails, an or, on the block, 1 lines": [
+   "b473f4d943e59e7f"
+  ],
+  "rails, an or, on the block, 3 lines": [
+   "ef61306a00db44e1"
+  ],
+  "rails, an or, only, 1 lines": [
+   "abb5d897f1ed0a70"
+  ],
+  "rails, an or, only, 3 lines": [
+   "d1bdb4d4442c04cc"
+  ],
+  "rails, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "0ef31b9741afa788"
+  ],
+  "rails, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "5118a323fcf4c968"
+  ],
+  "rails, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "7ff49866e641fc71"
+  ],
+  "rails, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "901092379106bf2a"
+  ],
+  "rails, both outputs of a prox on a cordset, first, 1 lines": [
+   "d4779d3532557b7b"
+  ],
+  "rails, both outputs of a prox on a cordset, later, 1 lines": [
+   "6061f5da151d46ce"
+  ],
+  "rails, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "a2d58f777de5b3d6"
+  ],
+  "rails, both outputs of a prox on a cordset, only, 1 lines": [
+   "99dec4b392f30371"
+  ],
+  "row of a group of three terminals, first body item an or": [
+   "b1c57e9cf35fef73"
+  ],
+  "rows in rows that end at one place, seed 11": [
+   "280fa105b35d8326",
+   "6a666d256bdc650f",
+   "2be5d9e53615344f",
+   "4e128b05b9ed1ddb",
+   "4c2b40febe6ebc00",
+   "a65c47e3b167d556",
+   "05983eb238a9b29f",
+   "6027196bfe71645f"
+  ],
+  "rows in rows that end at one place, seed 112": [
+   "b14433aebc77b241",
+   "8f0d5ea2b55d9afd",
+   "6c28ef9db4ce3a12",
+   "fca7831f17b2760d",
+   "ddc10530b1a304f8",
+   "67bfa75aee763b9f",
+   "a547e43f23c973ea",
+   "f65bf1fa32bfb25c",
+   "96f7d954f754dd25",
+   "afaa2c5852cd57a4",
+   "ba2d13242a1f89f9",
+   "d15602cb78ef0bb5"
+  ],
+  "rows in rows that end at one place, seed 412": [
+   "ba087c802b029d9b",
+   "e951facbcc0ba551",
+   "097223ae3c58836b"
+  ],
+  "screws, a nested and and or with a name, first, 1 lines": [
+   "75144a77477902e5"
+  ],
+  "screws, a nested and and or with a name, first, 3 lines": [
+   "5f285565dbb9d332"
+  ],
+  "screws, a nested and and or with a name, later, 1 lines": [
+   "8db7fb5e5fd1d8b4"
+  ],
+  "screws, a nested and and or with a name, later, 3 lines": [
+   "2a819587fc715b13"
+  ],
+  "screws, a nested and and or with a name, on the block, 1 lines": [
+   "39f580e102c0f174"
+  ],
+  "screws, a nested and and or with a name, on the block, 3 lines": [
+   "8e10345538f84374"
+  ],
+  "screws, a nested and and or with a name, only, 1 lines": [
+   "c17281ce1aa6bd3f"
+  ],
+  "screws, a nested and and or with a name, only, 3 lines": [
+   "cac0e40f03089946"
+  ],
+  "screws, a nested and and or, first, 1 lines": [
+   "3363411858b05d7c"
+  ],
+  "screws, a nested and and or, first, 3 lines": [
+   "5af388eb28ad1056"
+  ],
+  "screws, a nested and and or, later, 1 lines": [
+   "7f1f5a1d1c5e09f6"
+  ],
+  "screws, a nested and and or, later, 3 lines": [
+   "2338f6652efeedfe"
+  ],
+  "screws, a nested and and or, on the block, 1 lines": [
+   "ead99c628a878dcb"
+  ],
+  "screws, a nested and and or, on the block, 3 lines": [
+   "d2cf7e8e217a02ca"
+  ],
+  "screws, a nested and and or, only, 1 lines": [
+   "cfb75ad135182377"
+  ],
+  "screws, a nested and and or, only, 3 lines": [
+   "ec41031ba14bc490"
+  ],
+  "screws, a nested block with its own ret=, first, 1 lines": [
+   "2cea80a027cbd254"
+  ],
+  "screws, a nested block with its own ret=, first, 3 lines": [
+   "ee01e1f4989bd098"
+  ],
+  "screws, a nested block with its own ret=, later, 1 lines": [
+   "d57b329d3e568853"
+  ],
+  "screws, a nested block with its own ret=, later, 3 lines": [
+   "79c3cd5c7d7e3434"
+  ],
+  "screws, a nested block with its own ret=, on the block, 1 lines": [
+   "92c20fe034bc02b0"
+  ],
+  "screws, a nested block with its own ret=, on the block, 3 lines": [
+   "c6d1bdec9502ce14"
+  ],
+  "screws, a nested block with its own ret=, only, 1 lines": [
+   "74c82511c689c1a5"
+  ],
+  "screws, a nested block with its own ret=, only, 3 lines": [
+   "625ab79905fdb1b1"
+  ],
+  "screws, a nested block, first, 1 lines": [
+   "e6c3827ccb7ae8fa"
+  ],
+  "screws, a nested block, first, 3 lines": [
+   "b62af6a5f0bddbff"
+  ],
+  "screws, a nested block, later, 1 lines": [
+   "6565c3c2dbceb170"
+  ],
+  "screws, a nested block, later, 3 lines": [
+   "3bd5a318050ac21e"
+  ],
+  "screws, a nested block, on the block, 1 lines": [
+   "937d662518da3f57"
+  ],
+  "screws, a nested block, on the block, 3 lines": [
+   "fbe18037ac097ea9"
+  ],
+  "screws, a nested block, only, 1 lines": [
+   "8f6626f75d7502e7"
+  ],
+  "screws, a nested block, only, 3 lines": [
+   "5897108990919a7c"
+  ],
+  "screws, a part, first, 1 lines": [
+   "c677bb6928d892d1"
+  ],
+  "screws, a part, first, 3 lines": [
+   "fcf1b9f0f63c1fc8"
+  ],
+  "screws, a part, later, 1 lines": [
+   "c1a04e0c9de14366"
+  ],
+  "screws, a part, later, 3 lines": [
+   "ebb80b47ec9da80b"
+  ],
+  "screws, a part, on the block, 1 lines": [
+   "13c4b1a0ed238972"
+  ],
+  "screws, a part, on the block, 3 lines": [
+   "42fe959b0ad7dd34"
+  ],
+  "screws, a part, only, 1 lines": [
+   "a9131486596ebc1a"
+  ],
+  "screws, a part, only, 3 lines": [
+   "3c46d3f0cc1fd1f0"
+  ],
+  "screws, a terminal group, first, 1 lines": [
+   "79ced49617b9b488"
+  ],
+  "screws, a terminal group, first, 3 lines": [
+   "bf414742e2bd3cea"
+  ],
+  "screws, a terminal group, later, 1 lines": [
+   "91582a196acd3ca2"
+  ],
+  "screws, a terminal group, later, 3 lines": [
+   "1053a0c47f91c30d"
+  ],
+  "screws, a terminal group, on the block, 1 lines": [
+   "35906a0b9f11fb75"
+  ],
+  "screws, a terminal group, on the block, 3 lines": [
+   "c8bfc0c10a8d1be4"
+  ],
+  "screws, a terminal group, only, 1 lines": [
+   "44f32f7189331b2c"
+  ],
+  "screws, a terminal group, only, 3 lines": [
+   "2c049bff33b893fe"
+  ],
+  "screws, an off-page end after an or, first, 1 lines": [
+   "aee645d462df0634"
+  ],
+  "screws, an off-page end after an or, first, 3 lines": [
+   "8def5a71aa5a23c3"
+  ],
+  "screws, an off-page end after an or, later, 1 lines": [
+   "c96d931c763cf235"
+  ],
+  "screws, an off-page end after an or, later, 3 lines": [
+   "dddbc5152c699e05"
+  ],
+  "screws, an off-page end after an or, on the block, 1 lines": [
+   "90c5bfea9559d4de"
+  ],
+  "screws, an off-page end after an or, on the block, 3 lines": [
+   "97bd2b5c3de5bf52"
+  ],
+  "screws, an off-page end after an or, only, 1 lines": [
+   "b8f3ec4285537d9e"
+  ],
+  "screws, an off-page end after an or, only, 3 lines": [
+   "7a7c343776fd9eb8"
+  ],
+  "screws, an off-page end, first, 1 lines": [
+   "4903efcd4a0d578e"
+  ],
+  "screws, an off-page end, first, 3 lines": [
+   "7cc547ac798ff672"
+  ],
+  "screws, an off-page end, later, 1 lines": [
+   "3d0788814b9e867a"
+  ],
+  "screws, an off-page end, later, 3 lines": [
+   "f7dc0a90488fd393"
+  ],
+  "screws, an off-page end, on the block, 1 lines": [
+   "7563f0a2bd737dd5"
+  ],
+  "screws, an off-page end, on the block, 3 lines": [
+   "bcce84b738a90c28"
+  ],
+  "screws, an off-page end, only, 1 lines": [
+   "d190565bd5ea7964"
+  ],
+  "screws, an off-page end, only, 3 lines": [
+   "10533bb78f421a06"
+  ],
+  "screws, an or of different widths, first, 1 lines": [
+   "df0ab034c30fe09e"
+  ],
+  "screws, an or of different widths, first, 3 lines": [
+   "2b9710a4a61518d0"
+  ],
+  "screws, an or of different widths, later, 1 lines": [
+   "d298dea56f6acbbd"
+  ],
+  "screws, an or of different widths, later, 3 lines": [
+   "ac0e687c74bec316"
+  ],
+  "screws, an or of different widths, on the block, 1 lines": [
+   "d963bb7c3c3718a2"
+  ],
+  "screws, an or of different widths, on the block, 3 lines": [
+   "98f609b9bb9c2368"
+  ],
+  "screws, an or of different widths, only, 1 lines": [
+   "c54835db1700e746"
+  ],
+  "screws, an or of different widths, only, 3 lines": [
+   "e10c35fc52ae0420"
+  ],
+  "screws, an or of names, first, 1 lines": [
+   "b6057f19b1d194d0"
+  ],
+  "screws, an or of names, first, 3 lines": [
+   "44fc853f8d96e491"
+  ],
+  "screws, an or of names, later, 1 lines": [
+   "eae03c3f273c0e21"
+  ],
+  "screws, an or of names, later, 3 lines": [
+   "90084df0ce4e94ff"
+  ],
+  "screws, an or of names, on the block, 1 lines": [
+   "031cf7f78a3c77ad"
+  ],
+  "screws, an or of names, on the block, 3 lines": [
+   "0f17b5e61a3868bf"
+  ],
+  "screws, an or of names, only, 1 lines": [
+   "5d374fdee75acea5"
+  ],
+  "screws, an or of names, only, 3 lines": [
+   "2d96dba5c5f1cf1d"
+  ],
+  "screws, an or with a named branch, first, 1 lines": [
+   "07ad4fde25730229"
+  ],
+  "screws, an or with a named branch, first, 3 lines": [
+   "d3a657e836d548d2"
+  ],
+  "screws, an or with a named branch, later, 1 lines": [
+   "5d6afbd77b047ef4"
+  ],
+  "screws, an or with a named branch, later, 3 lines": [
+   "4ae46fa274723cbd"
+  ],
+  "screws, an or with a named branch, on the block, 1 lines": [
+   "364fa3cbd170df0a"
+  ],
+  "screws, an or with a named branch, on the block, 3 lines": [
+   "8e56e62137b023fe"
+  ],
+  "screws, an or with a named branch, only, 1 lines": [
+   "07fd41bff7286325"
+  ],
+  "screws, an or with a named branch, only, 3 lines": [
+   "7d53d2ef0a8fa1f1"
+  ],
+  "screws, an or, first, 1 lines": [
+   "a0ea35333e51cad3"
+  ],
+  "screws, an or, first, 3 lines": [
+   "a8cec20047d58626"
+  ],
+  "screws, an or, later, 1 lines": [
+   "a0aa4f95f352db1c"
+  ],
+  "screws, an or, later, 3 lines": [
+   "bac9df88ee3acc55"
+  ],
+  "screws, an or, on the block, 1 lines": [
+   "9eb5427e42d81feb"
+  ],
+  "screws, an or, on the block, 3 lines": [
+   "ecaa7f60bf6c970b"
+  ],
+  "screws, an or, only, 1 lines": [
+   "bfa10a6b741d927b"
+  ],
+  "screws, an or, only, 3 lines": [
+   "04ced338b488384c"
+  ],
+  "screws, an output of a CPU on a ZIPLink, first, 1 lines": [
+   "9f98cb6ff6111b90",
+   "228aa4b0d452388e"
+  ],
+  "screws, an output of a CPU on a ZIPLink, later, 1 lines": [
+   "9f98cb6ff6111b90",
+   "80bd36f0f47c4d2f"
+  ],
+  "screws, an output of a CPU on a ZIPLink, on the block, 1 lines": [
+   "388814f125c05adc",
+   "f4477b3001e24b11"
+  ],
+  "screws, an output of a CPU on a ZIPLink, only, 1 lines": [
+   "c8b9538ff62979b1"
+  ],
+  "screws, both outputs of a prox on a cordset, first, 1 lines": [
+   "109c9ec3652f2ef9"
+  ],
+  "screws, both outputs of a prox on a cordset, later, 1 lines": [
+   "be0f86c059b5f983"
+  ],
+  "screws, both outputs of a prox on a cordset, on the block, 1 lines": [
+   "594c13b14828f080"
+  ],
+  "screws, both outputs of a prox on a cordset, only, 1 lines": [
+   "30f9f4cca7258dde"
+  ],
+  "terminal column, first body item a nested block": [
+   "2259962f824491b3"
+  ],
+  "terminal column, nested block from a row": [
+   "79d0df3ec3c57cb2"
+  ],
+  "terminals and a supply, rows of three lines": [
+   "196b687314cbf41d"
+  ],
+  "three nested rets": [
+   "3560f4bb59a2e989"
+  ],
+  "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": [
+   "5552379531e48397",
+   "8ec96c7b326bbcf7"
+  ],
+  "tumbler": [
+   "d9605f201e9ab122",
+   "9bbe546376f30c7b",
+   "08d0f925c4f8dd10",
+   "beafd502a0e05ca7",
+   "1b0d11073821365e",
+   "72729928ab7b332b",
+   "67fe09ab058530a9",
+   "be086a60f7d8fbcc"
+  ],
+  "two outputs of a prox on a cordset into inputs on a ZIPLink": [
+   "e0d7b974efd29a96"
+  ],
+  "two rows of an or, each with a ret= block": [
+   "392feba2b5219596"
+  ],
+  "wide part then narrow part then or": [
+   "443b0326dffab94e"
+  ],
+  "wire numbers of the lines into one join at two xs, from a review": [
+   "0bc73b48cab9ae90"
+  ]
+ },
  "us": {
   "a ZIPLink with rows on three sheets": [
    "9e22b0b98ae464b3",
@@ -4695,6 +7269,23 @@
   ],
   "wire numbers of the lines into one join at two xs, from a review": [
    "4c0f24a1f947f233"
+  ]
+ },
+ "us-upright": {
+  "pump": [
+   "c20f8c14e1178a57",
+   "265d8080387724f4",
+   "feafdae06eddd4df"
+  ],
+  "tumbler": [
+   "1f0a764954372d81",
+   "9288574f9f3eaeda",
+   "b8c2b001c2909483",
+   "ca0991e442b156fd",
+   "6246e1f0bb358ac6",
+   "701362a03064f841",
+   "85eafc7a8f6f561d",
+   "3a58f03a32ff377b"
   ]
  }
 }

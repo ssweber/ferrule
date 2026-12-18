@@ -23,6 +23,7 @@ from ferrule.board import Short
 from ferrule.built import BuiltProject
 from ferrule.device import Device
 from ferrule.figures import FigurePlace, TerminalPlace, board, spot
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.refs import PART_KINDS, references, room
@@ -642,10 +643,10 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     assert a_three.text == a_two.text and a_two.text.startswith("(2-")
 
 
-@pytest.mark.parametrize("upright", [False, True], ids=["level", "upright"])
-def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, upright: bool) -> None:
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
+def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, flow: Flow) -> None:
     built = build_text(tmp_path, card(18), "panel.py")[1]
-    found = package(built, ZONES, upright)
+    found = package(built, ZONES, flow)
     check(built, found)
     # Sheet 2 runs onto page 2.1, and the rows of both pages draw the group outs.
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {

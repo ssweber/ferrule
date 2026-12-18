@@ -22,6 +22,7 @@ from test_grid import PUMP, TUMBLER
 import ferrule
 from ferrule import fonts, principles, symbols
 from ferrule.built import BuiltProject
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
@@ -52,8 +53,8 @@ def built(example: str) -> BuiltProject:
 
 
 @cache
-def pages(example: str, name: str, upright: bool) -> Package:
-    return package(built(example), PRESETS[name], upright)
+def pages(example: str, name: str, flow: Flow) -> Package:
+    return package(built(example), PRESETS[name], flow)
 
 
 def gap_of(style: Style) -> float:
@@ -193,7 +194,7 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the
     ]
     # On the pages of Tumbler, every line but those of the border draws in one pen or less.
     found = built("tumbler")
-    for page in pages("tumbler", name, False).pages:
+    for page in pages("tumbler", name, LEVEL).pages:
         for kind, shape in leaves(draw(found, page, style).items):
             if kind != "border" and not isinstance(shape, Text):
                 assert pens[shape.role].width <= pens.line.width, (kind, shape)
@@ -299,7 +300,7 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
     style = PRESETS[name]
     found = []
     for example in ("tumbler", "pump"):
-        for page in pages(example, name, False).pages:
+        for page in pages(example, name, LEVEL).pages:
             put = page.placed
             # A wire number hangs on its symbol's lead, as an `AtLead`, and is not in here.
             owned = [
@@ -333,17 +334,17 @@ def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by
 
 
 @pytest.mark.parametrize(
-    ("name", "upright"), covering([(n, u) for n in PRESET_NAMES for u in (False, True)])
+    ("name", "flow"), covering([(n, u) for n in PRESET_NAMES for u in (LEVEL, UPRIGHT)])
 )
 def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it(
-    name: str, upright: bool
+    name: str, flow: Flow
 ) -> None:
     # A motor's references stand beside it and not under its earth mark. An arrow's references
     # stand beside its name, and any other name's references under it.
     found = [
         f"{example}: {each}"
         for example in ("tumbler", "pump")
-        for page in pages(example, name, upright).pages
+        for page in pages(example, name, flow).pages
         for each in astray(page.placed)
     ]
     assert found == []
@@ -391,15 +392,15 @@ def crosses(box: Box, a: tuple[float, float], b: tuple[float, float]) -> bool:
 
 
 @pytest.mark.parametrize(
-    ("name", "upright"), covering([(n, u) for n in PRESET_NAMES for u in (False, True)])
+    ("name", "flow"), covering([(n, u) for n in PRESET_NAMES for u in (LEVEL, UPRIGHT)])
 )
 def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_on_it(
-    name: str, upright: bool
+    name: str, flow: Flow
 ) -> None:
     style = PRESETS[name]
     for example in ("tumbler", "pump"):
         found = built(example)
-        drawn = pages(example, name, upright)
+        drawn = pages(example, name, flow)
         for sheet in found.sheets:
             sheet_pages = [p.placed.grid for p in drawn.pages if p.number == sheet.number]
             assert check_pages(sheet_pages, found, sheet) == []
@@ -484,7 +485,7 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
 @pytest.mark.parametrize("name", PRESET_NAMES)
 def test_a_grid_preset_breaks_no_principle_and_the_pages_warn_of_none(name: str) -> None:
     assert principles.broken(PRESETS[name]) == []
-    codes = {f.code for f in pages("pump", name, False).findings}
+    codes = {f.code for f in pages("pump", name, LEVEL).findings}
     assert "look-principle" not in codes
 
 

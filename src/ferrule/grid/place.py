@@ -1,26 +1,31 @@
 """Give each column, each track and each layer entry of a grid a place on the page.
 
-`place(grid, entries, upright)` returns a `Placed`. It changes no cell. A
-column is a band along the rows, and a track is a band across them. On a
-level page, a row runs to the right and the tracks stand one under the
-other. On an upright page, a row runs down and the tracks stand side by
-side. The sizes of the bands count along the rows and across them, and
-`Placed.xy()` turns such a place into a place on the page. A text reads
-from left to right on both pages, so the code that puts a text beside a
-line asks which page it is on.
+`place(grid, entries, flow)` returns a `Placed`. It changes no cell. The
+code measures the bands along the lines and across them. A column is a
+band along the lines, and a track is a band across them. The `Flow` of the
+page says which way the lines run (`ferrule.flow`). It turns a place along
+and across into x and y. The code here asks the flow for x and y, and it
+never asks which way the page runs.
 
-On a level page the columns are the bands that a line of text runs
-along, and on an upright page the tracks are. Placement runs in this
-order:
+A text reads from left to right on every page. So two things about texts
+depend on the flow, and the code here looks both of them up:
 
-1. Size the bands that text runs along. A band gets room for its widest
+- Where a label stands beside its line. `ferrule.labels.LABELS` has the
+  rules.
+- Which bands a line of text gets its width from. Those are the bands that
+  stand side by side on the page (`Flow.side_by_side`).
+
+Placement runs in this order:
+
+1. Size the bands that stand side by side. A band gets room for its widest
    symbol, for the wire number on each run of line, and for the longest
    word of each text. A text that may not wrap counts as one word.
 2. Wrap each text that may wrap to the room that its glyph has in those
    bands. So a band grows only for a single long word.
-3. Size the other bands from the wrapped texts. On a level page that is
-   the room under each row. On an upright page the lines of a text run
-   down beside the symbol, so they lengthen its column.
+3. Size the stacked bands from the wrapped texts (`Flow.stacked`). On a
+   level page that is the room under each row. On an upright page the
+   lines of a text run down beside the symbol, so they lengthen its
+   column.
 4. Find the place of every anchor: move each symbol to its cell, and each
    text to its slot.
 
@@ -42,7 +47,7 @@ phase finished:
   by the most that any run into it lacks.
 - The tracks. A glyph reads no size there.
 - The free room. It reads the page that the first three phases gave, and
-  it changes no size of a band that a line of text runs along.
+  it changes no size of a band that stands side by side with others.
 
 A column has a lead before its body and a lead after it. The body is as
 wide as the widest symbol of the column. An upright line runs through the
@@ -100,6 +105,7 @@ from itertools import combinations
 from typing import assert_never
 
 from ferrule import fonts, symbols
+from ferrule.flow import LEVEL, BandKind, Flow
 from ferrule.frame import Frame
 from ferrule.grid.cells import (
     NAME_KINDS,
@@ -115,15 +121,10 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.grid.symbol import name_mark, spread, symbol
+from ferrule.labels import LABELS
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
-
-# The side of the page that each side of a cell faces, on a level page and on an upright one.
-_LEVEL: dict[str, symbols.Side] = {"N": "top", "E": "right", "S": "bottom", "W": "left"}
-_UPRIGHT: dict[str, symbols.Side] = {"N": "left", "E": "bottom", "S": "right", "W": "top"}
-# The angle of a text that reads from the bottom up.
-_UP = -90.0
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,7 @@ class Placed:
 
     grid: Grid
     entries: tuple[Entry, ...]
-    upright: bool
+    flow: Flow
     style: Style
     columns: tuple[Band, ...]
     tracks: tuple[Band, ...]
@@ -197,7 +198,11 @@ class Placed:
 
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the place on the page of a place counted along the rows and across them."""
-        return (across, along) if self.upright else (along, across)
+        return self.flow.xy(along, across)
+
+    def bands(self, kind: BandKind) -> tuple[Band, ...]:
+        """Return the columns or the tracks."""
+        return self.columns if kind == "columns" else self.tracks
 
     def middle(self, track: int, column: int) -> tuple[float, float]:
         """Return the middle of a cell: where its track's line meets the middle of its column's body."""
@@ -290,18 +295,18 @@ class Overlap:
 
 
 def place(
-    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+    grid: Grid, entries: tuple[Entry, ...] = (), flow: Flow = LEVEL, style: Style = STYLE
 ) -> Placed:
     """Return *grid* and *entries* with a place for each column, each track, each glyph and each entry.
 
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _Placer(grid, tuple(entries), upright, style).run()
+    return _Placer(grid, tuple(entries), flow, style).run()
 
 
 def pitched(
-    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+    grid: Grid, entries: tuple[Entry, ...] = (), flow: Flow = LEVEL, style: Style = STYLE
 ) -> Grid:
     """Return *grid* with the pitch of each free pin that stands close under another (`Track.pitch`).
 
@@ -312,7 +317,7 @@ def pitched(
     """
     if not any(close_tracks(grid)):
         return grid
-    placer = _Placer(grid, tuple(entries), upright, style)
+    placer = _Placer(grid, tuple(entries), flow, style)
     placer.sized()
     tracks = (
         replace(track, pitch=pitch) for track, pitch in zip(grid.tracks, placer.pitch, strict=True)
@@ -323,7 +328,7 @@ def pitched(
 def size(
     grid: Grid,
     entries: tuple[Entry, ...] = (),
-    upright: bool = False,
+    flow: Flow = LEVEL,
     style: Style = STYLE,
     limit: tuple[float, float] | None = None,
 ) -> tuple[float, float]:
@@ -349,7 +354,7 @@ def size(
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    placer = _Placer(grid, tuple(entries), upright, style)
+    placer = _Placer(grid, tuple(entries), flow, style)
     try:
         found = placer.sized(limit)
     except _Past:
@@ -561,6 +566,11 @@ def _tracks_of(glyph: Glyph) -> range:
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
 
 
+def _bands_of(glyph: Glyph, kind: BandKind) -> range:
+    """Return the columns, or the tracks, that *glyph* stands on."""
+    return _columns_of(glyph) if kind == "columns" else _tracks_of(glyph)
+
+
 def _slot(
     grid: Grid, sym: symbols.Symbol, stub: symbols.StubName | None, at: AtSlot
 ) -> symbols.Slot:
@@ -619,11 +629,11 @@ def _runs(close: list[bool]) -> list[range]:
 
 
 class _Placer:
-    def __init__(self, grid: Grid, entries: tuple[Entry, ...], upright: bool, style: Style) -> None:
-        self.grid, self.entries, self.upright, self.st = grid, entries, upright, style
+    def __init__(self, grid: Grid, entries: tuple[Entry, ...], flow: Flow, style: Style) -> None:
+        self.grid, self.entries, self.flow, self.st = grid, entries, flow, style
+        self.labels = LABELS[flow]
         st = style
         self.problems: list[Problem] = []
-        self.faces = _UPRIGHT if upright else _LEVEL
         # The stub that each glyph draws, by the glyph's index.
         self.stubs: dict[int, symbols.StubName] = {}
         # The entries of each glyph that hang on a slot, a port or a lead of the glyph.
@@ -723,18 +733,16 @@ class _Placer:
             assert glyph.symbol is not None
             if glyph.symbol not in symbols.SYMBOLS[st.symbol_set]:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
-            return symbol(glyph, st, self.upright)
+            return symbol(glyph, st, self.flow)
         if offsets is None:
             offsets = tuple(
                 (i * st.lane, 0.0) if glyph.across else (0.0, i * st.line_gap)
                 for i in range(glyph.lines)
             )
         sides = frozenset(
-            self.faces[side] for at in cells_of(glyph) for side in self.grid.cells[at].sides
+            self.flow.face(side) for at in cells_of(glyph) for side in self.grid.cells[at].sides
         )
-        ends = tuple(
-            (across, along) if self.upright else (along, across) for along, across in offsets
-        )
+        ends = tuple(self.flow.xy(along, across) for along, across in offsets)
         return name_mark(glyph, sides, ends, st)
 
     def _stub(self, at: AtPort) -> None:
@@ -767,12 +775,6 @@ class _Placer:
 
     # ── Along and across ───────────────────────────────────────────────
 
-    def _aa(self, box: Box) -> tuple[float, float, float, float]:
-        """Return where *box* starts and ends along the rows, and then across them."""
-        if self.upright:
-            return box.y, box.y + box.h, box.x, box.x + box.w
-        return box.x, box.x + box.w, box.y, box.y + box.h
-
     def _full(self, column: int) -> float:
         return self.before[column] + self.body[column] + self.after[column]
 
@@ -790,6 +792,10 @@ class _Placer:
         rows = _tracks_of(self.grid.glyphs[index])
         full = sum(self.above[t] + self.below[t] for t in rows)
         return self.above[rows[0]], full - self.above[rows[0]]
+
+    def _extent(self, index: int, kind: BandKind) -> tuple[float, float]:
+        """Return how far glyph *index* may print before its first pin and after it, in its columns or its tracks."""
+        return self._reach(index) if kind == "columns" else self._span(index)
 
     def _run(self, index: int, line: int) -> float:
         """Return the length of the straight run of line into line *line* of glyph *index*.
@@ -941,7 +947,7 @@ class _Placer:
         The text keeps half of `Style.label_gap` from each end of the
         room of its glyph, so that two texts stay one gap apart.
         """
-        before, after = self._span(index) if self.upright else self._reach(index)
+        before, after = self._extent(index, self.flow.side_by_side)
         pad = self.st.label_gap / 2
         left, right = slot.x + before - pad, after - slot.x - pad
         return {"start": right, "end": left, "middle": 2 * min(left, right)}[slot.anchor]
@@ -950,10 +956,8 @@ class _Placer:
         """Return wire number *text* of the line into line *line* of glyph *index*, at its place.
 
         The place counts from pin "in" of line 0. The number stands at
-        the middle of its run. On a level page it stands over the line.
-        On an upright page it stands beside the line, on the side that
-        the pin names are not on. It reads up the line, or from left to
-        right when `Style.texts.upright_numbers` is "level".
+        the middle of its run, beside the line as the labels of the flow
+        say (`ferrule.labels.Labels.number`).
         """
         st = self.st
         glyph = self.grid.glyphs[index]
@@ -965,25 +969,11 @@ class _Placer:
             sym = self.syms[index]
             pin = sym.pin("in", line) or sym.pin("spare", line)
             assert pin is not None
-            across = pin.x if self.upright else pin.y
+            across = self.flow.across(pin.x, pin.y)
         if glyph.across:
             middle += sum(self._full(c) for c in range(glyph.column, glyph.column + line))
             across = 0.0
-        if not self.upright:
-            return Text(middle, across - st.label_gap, text, "number", "middle")
-        right = st.texts.upright_pins == "left"
-        if st.texts.upright_numbers == "level":
-            # The middle of a text is about a third of its size above its baseline.
-            y = middle + st.types["number"].size / 3
-            if right:
-                return Text(across + st.label_gap, y, text, "number", "start")
-            return Text(across - st.label_gap, y, text, "number", "end")
-        # A turned text reaches from its ascent left of its baseline to its descent right of it.
-        tall = fonts.text_box(0, 0, "", "number", "middle", st, _UP)
-        if right:
-            return Text(across + st.label_gap - tall.x, middle, text, "number", "middle", _UP)
-        x = across - st.label_gap - (tall.x + tall.w)
-        return Text(x, middle, text, "number", "middle", _UP)
+        return self.labels.number(middle, across, text, st)
 
     def _stub_shapes(self, index: int, at: AtPort) -> list[Shape]:
         """Return the stub from pin *at*: the symbol's lead to the pin, the stub, and an earth mark."""
@@ -1008,15 +998,21 @@ class _Placer:
         for found in laid.get(index, ()):
             if numbers or not isinstance(self.entries[found.entry].at, AtLead):
                 boxes += found.boxes
-        return [self._aa(box) for box in boxes]
+        return [self.flow.spans(box) for box in boxes]
 
-    def _fit(self, along: bool, laid: dict[int, list[_Laid]]) -> None:
-        """Grow the columns, or the tracks, until each glyph's symbol, texts and wire numbers fit."""
-        if along:
+    def _fit(self, kind: BandKind, laid: dict[int, list[_Laid]]) -> None:
+        """Grow the columns, or the tracks, until everything that stands in them fits.
+
+        The columns then also get a longer last run, so that the rows end
+        halfway along the page or further (`_stretch()`).
+        """
+        if kind == "columns":
             self._fit_columns(laid)
             self._fit_numbers(laid)
+            self._stretch()
         else:
             self._fit_tracks(laid)
+            self._fit_rooms()
 
     def _fit_columns(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the columns until the symbol and the texts of each glyph fit in the columns of the glyph.
@@ -1057,7 +1053,7 @@ class _Placer:
                 at = self.entries[found.entry].at
                 if not isinstance(at, AtLead):
                     continue
-                a0, a1, c0, c1 = self._aa(found.boxes[0])
+                a0, a1, c0, c1 = self.flow.spans(found.boxes[0])
                 # A text of the glyph that reaches before its pin, beside the number.
                 over = max([0.0, *(-b0 for b0, _, d0, d1 in spans if d0 < c1 and c0 < d1)])
                 column = glyph.column + (at.line if glyph.across else 0)
@@ -1146,7 +1142,7 @@ class _Placer:
             boxes: list[tuple[Box, int, int]] = []
             for shape in self.syms[index].shapes:
                 box = symbols.ink([shape], self.st)
-                _, _, c0, c1 = self._aa(box)
+                _, _, c0, c1 = self.flow.spans(box)
                 lines = [i for i in range(end + 1) if c0 <= i * gap <= c1]
                 boxes.append((box, min(lines, default=0), max(lines, default=end)))
             for each in laid.get(index, ()):
@@ -1155,20 +1151,17 @@ class _Placer:
                 ends = (at.line, at.line) if lined and not glyph.across else (0, end)
                 boxes += [(box, *ends) for box in each.boxes]
             for box, first, last in boxes:
-                a0, a1, c0, c1 = self._aa(box)
+                a0, a1, c0, c1 = self.flow.spans(box)
                 a0, a1 = a0 + self.off[index], a1 + self.off[index]
                 up, down = first * gap - c0, c1 - last * gap
                 found.setdefault(rows[first], []).append((glyph.column, a0, a1, up, 0.0))
                 found.setdefault(rows[last], []).append((glyph.column, a0, a1, 0.0, down))
         return found
 
-    def _starts(self, sizes: list[float], along: bool) -> list[float]:
-        """Return where each band of *sizes* starts, from the corner of the room for the rows (`Frame.rows`).
-
-        *along* says that the bands are the columns.
-        """
-        rows = Frame(self.st).rows
-        at = rows.y if along == self.upright else rows.x
+    def _starts(self, sizes: list[float], kind: BandKind) -> list[float]:
+        """Return where each column, or each track, of *sizes* starts, from the corner of `Frame.rows`."""
+        along, _, across, _ = self.flow.spans(Frame(self.st).rows)
+        at = along if kind == "columns" else across
         found = []
         for size in sizes:
             found.append(at)
@@ -1185,26 +1178,23 @@ class _Placer:
         if not any(g.column == end and not g.across for g in self.grid.glyphs):
             return
         sizes = [self._full(c) for c in range(self.grid.columns)]
-        half = (st.page_height if self.upright else st.page_width) / 2
-        short = half - (self._starts(sizes, True)[end] + sizes[end])
+        half = self.flow.along(st.page_width, st.page_height) / 2
+        short = half - (self._starts(sizes, "columns")[end] + sizes[end])
         if short > 0:
             self.before[end] += self._snap(short)
 
-    def _rooms(self) -> None:
-        """Give each track the room that the entries of its `AtRoom` anchor need, after its own."""
+    def _fit_rooms(self) -> None:
+        """Give each track the room that the notes of its `AtRoom` anchor need, after its own.
+
+        The notes stand one under the other, as `_put()` prints them.
+        """
         st = self.st
-        need: dict[int, float] = {}
-        for entry in self.entries:
-            if not isinstance(entry.at, AtRoom):
-                continue
-            size = st.types["note"].size
-            if self.upright:
-                wide = fonts.text_width(entry.text, "note", st) + st.label_gap
-                need[entry.at.track] = max(need.get(entry.at.track, 0.0), wide)
-            else:
-                need[entry.at.track] = need.get(entry.at.track, 0.0) + size + st.text_gap
-        for track, room in need.items():
-            self.below[self._ends(track)[1]] += self._snap(room)
+        step = st.types["note"].size + st.text_gap
+        for at in dict.fromkeys(e.at for e in self.entries if isinstance(e.at, AtRoom)):
+            notes = [entry.text for entry in self.entries if entry.at == at]
+            wide = max(fonts.text_width(text, "note", st) for text in notes) + st.label_gap
+            room = self.flow.across(wide, len(notes) * step)
+            self.below[self._ends(at.track)[1]] += self._snap(room)
 
     # ── The page ───────────────────────────────────────────────────────
 
@@ -1238,19 +1228,14 @@ class _Placer:
             # above it would slant the line into the pin.
             if t > 0 and track.kind in ("head", "block") and not self.fixed[t]:
                 self.above[t] += st.block_gap
-        if self.upright:
-            # A symbol on an upright path has its labels beside it.
-            for glyph in grid.glyphs:
-                t = glyph.track
-                if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
-                    self.above[t] = max(self.above[t], st.label_room)
+        for glyph in grid.glyphs:
+            # The labels that stand before the first line of a symbol.
+            t = glyph.track
+            if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
+                self.above[t] = max(self.above[t], self.labels.room(st))
         self._past(limit)
-        # The bands that a line of text runs along come first, and each text wraps to them.
-        self._fit(not self.upright, self._lay(wrapped=False))
-        if self.upright:
-            self._rooms()
-        else:
-            self._stretch()
+        # Each text wraps to the bands that stand side by side, so their sizes come first.
+        self._fit(self.flow.side_by_side, self._lay(wrapped=False))
         self._past(limit)
         sized = [list(a) for a in (self.before, self.body, self.after, self.above, self.below)]
         found = self._rest()
@@ -1283,12 +1268,8 @@ class _Placer:
         return 0, 0
 
     def _rest(self) -> Placed:
-        """Wrap each text, size the bands that no text runs along, and return the page."""
-        self._fit(self.upright, self._lay(wrapped=True))
-        if self.upright:
-            self._stretch()
-        else:
-            self._rooms()
+        """Wrap each text, size the stacked bands from the lines of text, and return the page."""
+        self._fit(self.flow.stacked, self._lay(wrapped=True))
         return self._page()
 
     def _bands(self) -> tuple[tuple[Band, ...], tuple[Band, ...]]:
@@ -1297,13 +1278,15 @@ class _Placer:
         columns = tuple(
             self._band(start, b, w, a)
             for start, b, w, a in zip(
-                self._starts(sizes, True), self.before, self.body, self.after, strict=True
+                self._starts(sizes, "columns"), self.before, self.body, self.after, strict=True
             )
         )
         sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
         tracks = tuple(
             self._band(start, a, 0.0, b)
-            for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
+            for start, a, b in zip(
+                self._starts(sizes, "tracks"), self.above, self.below, strict=True
+            )
         )
         return columns, tracks
 
@@ -1318,7 +1301,7 @@ class _Placer:
         """Return where the last column and the last track end, on the page."""
         along = columns[-1].end if columns else 0.0
         across = tracks[-1].end if tracks else 0.0
-        return (across, along) if self.upright else (along, across)
+        return self.flow.xy(along, across)
 
     def least(self) -> tuple[float, float]:
         """Return the width and the height of the page for the sizes that the bands have, with no text past them."""
@@ -1349,11 +1332,11 @@ class _Placer:
             elif glyph.parts:
                 first = tracks[glyph.track].at
                 ys = tuple(tracks[t].at - first for t in _tracks_of(glyph))
-                self.syms[index] = spread(glyph, ys, st, self.upright)
+                self.syms[index] = spread(glyph, ys, st, self.flow)
                 if index in self.of:
                     self.syms[index] = self._cleared(index)
         laid = self._lay(wrapped=True)
-        found = Placed(grid, self.entries, self.upright, st, columns, tracks, (), (), 0.0, 0.0)
+        found = Placed(grid, self.entries, self.flow, st, columns, tracks, (), (), 0.0, 0.0)
         placed: list[symbols.Symbol] = []
         puts: dict[int, Put] = {}
         leads: dict[tuple[int, int], tuple[float, float]] = {}
@@ -1402,15 +1385,14 @@ class _Placer:
                     return Put(index, (), (Line(x, y, *found.at(entry.to), "link"),))
                 return Put(index, (Text(x, y, entry.text, "note", "middle"),))
             case AtRoom():
-                if self.upright:
-                    x -= st.label_gap / 2 + fonts.text_width(entry.text, "note", st)
-                    return Put(index, (Text(x, y + size + nth * step, entry.text, "note"),))
-                rooms = sum(1 for other in self.entries if other.at == at)
-                y -= (rooms - 1 - nth) * step + st.text_gap
-                return Put(index, (Text(x, y, entry.text, "note"),))
+                # The notes end where the room ends, across the lines.
+                notes = sum(1 for other in self.entries if other.at == at)
+                wide = fonts.text_width(entry.text, "note", st) + st.label_gap / 2
+                dx, dy = self.flow.xy(0.0, self.flow.across(wide, notes * step))
+                return Put(index, (Text(x - dx, y - dy + size + nth * step, entry.text, "note"),))
             case AtEnd():
-                y += (size if self.upright else size / 3) + nth * step
-                return Put(index, (Text(x + st.label_gap, y, entry.text, "note"),))
+                x, y = self.labels.end(x, y, st)
+                return Put(index, (Text(x, y + nth * step, entry.text, "note"),))
             case AtSlot() | AtPort() | AtLead():
                 raise LookupError(f"{at}: no entry of layer {entry.layer!r} can hang there")
             case _:
@@ -1437,12 +1419,13 @@ class _Placer:
         ]
         if not wrapped:
             return {}
-        bands = found.tracks if self.upright else found.columns
+        beside = self.flow.side_by_side
+        bands = found.bands(beside)
 
         def own(index: int) -> tuple[float, float]:
             """Return where the bands of glyph *index* start and end, along a line of text."""
             glyph = grid.glyphs[index]
-            held = _tracks_of(glyph) if self.upright else _columns_of(glyph)
+            held = _bands_of(glyph, beside)
             return bands[held[0]].start, bands[held[-1]].end
 
         # Each thing that a text must stay clear of: its box, and the entry that prints it.

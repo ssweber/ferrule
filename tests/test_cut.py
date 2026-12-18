@@ -58,6 +58,7 @@ from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.cut import Cut, Measure, Over, _feet, cut, kept, splice, split
@@ -713,7 +714,7 @@ def cut_clean(
     built: BuiltProject,
     sheet: BuiltSheet,
     style: Style = STYLE,
-    upright: bool = False,
+    flow: Flow = LEVEL,
     over: Measure | None = None,
 ) -> Cut:
     """Cut *sheet*, and assert that the pages check clean, give back the sheet and are full.
@@ -724,7 +725,7 @@ def cut_clean(
     back the sheet. The spans of the sheet are where decisions #190 puts
     them, and the cut splits a span only where a page ends.
     """
-    over = kept(over or measure(built, upright, style))
+    over = kept(over or measure(built, flow, style))
     whole = composed(built, sheet, style)
     found = cut(whole, built, over)
     assert check_pages(found.pages, built, sheet) == []
@@ -807,33 +808,31 @@ def sweep(names: Iterable[str], usual: Collection[str]) -> list[ParameterSet]:
 
 
 @WAYS
-def test_each_sheet_of_tumbler_fits_on_one_page(tumbler, upright: bool) -> None:
+def test_each_sheet_of_tumbler_fits_on_one_page(tumbler, flow: Flow) -> None:
     for sheet in ladders(tumbler):
-        assert len(cut_clean(tumbler, sheet, STYLE, upright).pages) == 1
+        assert len(cut_clean(tumbler, sheet, STYLE, flow).pages) == 1
 
 
 @WAYS
 def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean(
-    tumbler, upright: bool
+    tumbler, flow: Flow
 ) -> None:
-    counts = [len(cut_clean(tumbler, sheet, SMALL, upright).pages) for sheet in ladders(tumbler)]
+    counts = [len(cut_clean(tumbler, sheet, SMALL, flow).pages) for sheet in ladders(tumbler)]
     assert max(counts) > 1
     pump = ferrule.build(ferrule.record(PUMP))
-    counts = [len(cut_clean(pump, sheet, LOW, upright).pages) for sheet in ladders(pump)]
+    counts = [len(cut_clean(pump, sheet, LOW, flow).pages) for sheet in ladders(pump)]
     assert max(counts) > 1
 
 
 @WAYS
-def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(
-    tumbler, upright: bool
-) -> None:
+def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, flow: Flow) -> None:
     # The low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages:
     # the outputs are one Group, too tall for the page, so the cut breaks them between rows
     # (decisions #195). Each page draws its outputs as one box, or as a part when one is
     # left. One wire runs into V1, so the first box draws V1 and the box on the next page
     # draws no V1 (decisions #190).
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
-    found = cut_clean(tumbler, sheet, SMALL if upright else LOW, upright)
+    found = cut_clean(tumbler, sheet, SMALL if flow == UPRIGHT else LOW, flow)
     outputs = [
         [
             (g.parts or (g.part or "",), g.pins)
@@ -1028,7 +1027,7 @@ BANKS = {
             "with wire(Or(And(LS37, LS38), LS39, LS40)): load(R31)\n"
         ),
         SHORT_US,
-        True,
+        UPRIGHT,
     ),
     "a bank cut between two columns of a small page": (
         bank(
@@ -1082,26 +1081,26 @@ BANKS = {
             "load(R26)\n"
         ),
         SMALL,
-        False,
+        LEVEL,
     ),
 }
 
 
 @pytest.mark.parametrize("name", BANKS)
 def test_the_pages_of_a_block_from_a_bank_draw_its_shared_pin_once(name: str) -> None:
-    text, style, upright = BANKS[name]
+    text, style, flow = BANKS[name]
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
-    found = cut_clean(built, sheet, style, upright)
+    found = cut_clean(built, sheet, style, flow)
     assert len(found.pages) > 1
-    pages = [page.placed.grid for page in package(built, style, upright).pages]
+    pages = [page.placed.grid for page in package(built, style, flow).pages]
     assert shared_faults(pages, built, sheet) == []
     assert drawn_twice(pages, built) == []
     assert undrawn(pages, built, sheet) == []
 
 
 @WAYS
-def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: bool) -> None:
+def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(flow: Flow) -> None:
     # V1 of PLC1 takes two wires: one from the bank to Y1's row, and one from TB2-1 to Y2's
     # row. Both are conductors, so the pages draw both lines into V1. The small upright page
     # puts the two rows on two pages, and every other page holds both.
@@ -1111,7 +1110,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: b
     into = sorted(w.id for w in built.wires if w.end == PinId("PLC1", "V1"))
     assert printed(into) == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
     for style in (STYLE, SMALL):
-        found = cut_clean(built, sheet, style, upright)
+        found = cut_clean(built, sheet, style, flow)
         drawn = {
             (glyph.part, str(cell.w.pin))
             for page in found.pages
@@ -1121,7 +1120,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(upright: b
             if glyph.device == "PLC1"
         }
         assert drawn == {("y[1]", "PLC1:V1"), ("y[2]", "PLC1:V1")}
-        assert len(found.pages) == (2 if style is SMALL and upright else 1)
+        assert len(found.pages) == (2 if style is SMALL and flow == UPRIGHT else 1)
 
 
 # Blocks where several outputs of PLC1 take a line in at V1. Some rows bring in the wire from
@@ -1206,9 +1205,9 @@ def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean(
     @given(bank_blocks())
     def run(text: str) -> None:
         built = ferrule.build(shapes._record(text))
-        for style, upright in ((SMALL, False), (SMALL, True), (SHORT_US, True)):
+        for style, flow in ((SMALL, LEVEL), (SMALL, UPRIGHT), (SHORT_US, UPRIGHT)):
             for sheet in ladders(built):
-                cut_clean(built, sheet, style, upright)
+                cut_clean(built, sheet, style, flow)
 
     run()
 
@@ -1428,18 +1427,16 @@ def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other
     name: str,
 ) -> None:
     built, sheet = _text(SHAPES.get(name, DEEP))
-    for style, upright in ((SHORT, True), (SMALL, False)):
-        found = cut(composed(built, sheet), built, measure(built, upright, style))
+    for style, flow in ((SHORT, UPRIGHT), (SMALL, LEVEL)):
+        found = cut(composed(built, sheet), built, measure(built, flow, style))
         assert check_pages(found.pages, built, sheet) == []
         for page in found.pages:
-            put = place(page, layers(page, built, style), upright, style)
+            put = place(page, layers(page, built, style), flow, style)
             # The rules of a placed page hold, and the page is the same in another
             # order of its glyphs.
             sound(put)
             other = permuted(page, 1)
-            assert picture(place(other, layers(other, built, style), upright, style)) == (
-                picture(put)
-            )
+            assert picture(place(other, layers(other, built, style), flow, style)) == (picture(put))
             texts = {text.text for each in put.puts for text in each.texts}
             assert {g.page for g in page.glyphs if g.kind in CUT_KINDS} <= texts
 
@@ -1587,7 +1584,7 @@ def test_the_cut_ends_and_its_cuts_rise_at_any_size_of_page(name: str, tumbler) 
         # The first page has no room above its title band, and the last is a strip.
         for wide, tall in [(1224, 54), (300, 250), (90, 792)]:
             style = replace(STYLE, page_width=wide, page_height=tall)
-            ways += [measure(built, upright, style) for upright in (False, True)]
+            ways += [measure(built, flow, style) for flow in (LEVEL, UPRIGHT)]
         for way in ways:
             over = kept(way)
             found = cut(whole, built, over)
@@ -1959,7 +1956,7 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
     # two rows, in one warning.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SMALL)
-    found = cut_clean(tumbler, sheet, SMALL, upright=True)
+    found = cut_clean(tumbler, sheet, SMALL, flow=UPRIGHT)
     (warning,) = found.findings
     (block,) = _blocks(whole, 0)
     assert warning.where is not None
@@ -2033,17 +2030,17 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "6 tracks": (STYLE, lambda _: counted(6, 999)),
     "11 tracks": (STYLE, lambda _: counted(11, 999)),
     "17 tracks": (STYLE, lambda _: counted(17, 12)),
-    "short": (SHORT, lambda built: measure(built, False, SHORT)),
-    "low": (LOW, lambda built: measure(built, False, LOW)),
-    "small upright": (SMALL, lambda built: measure(built, True, SMALL)),
+    "short": (SHORT, lambda built: measure(built, LEVEL, SHORT)),
+    "low": (LOW, lambda built: measure(built, LEVEL, LOW)),
+    "small upright": (SMALL, lambda built: measure(built, UPRIGHT, SMALL)),
 }
 # The level small pages, on which FOOT and TAIL end a page after an orphan when the cut tries
 # no later end. Only the drawings of RULED are cut on them.
 _RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
-    "small": (SMALL, lambda built: measure(built, False, SMALL)),
+    "small": (SMALL, lambda built: measure(built, LEVEL, SMALL)),
     "small 400": (
         replace(SMALL, page_height=400),
-        lambda built: measure(built, False, replace(SMALL, page_height=400)),
+        lambda built: measure(built, LEVEL, replace(SMALL, page_height=400)),
     ),
 }
 
@@ -2210,7 +2207,7 @@ def _said(found: Cut) -> tuple[object, ...]:
 def test_the_cut_is_the_same_in_another_order_of_the_glyphs(name: str) -> None:
     built, sheet = _shape(name)
     whole = composed(built, sheet)
-    upright = kept(measure(built, upright=True, style=SMALL))
+    upright = kept(measure(built, flow=UPRIGHT, style=SMALL))
     for over in (kept(measure(built)), upright, COUNTED):
         assert _said(cut(permuted(whole, 1), built, over)) == _said(cut(whole, built, over))
 

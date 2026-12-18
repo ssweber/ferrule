@@ -22,6 +22,9 @@ from typing import Literal, TypeAlias
 
 Anchor: TypeAlias = Literal["start", "middle", "end"]
 
+Side: TypeAlias = Literal["left", "right", "top", "bottom"]
+"""A side of the page, or of a box on it."""
+
 Stroke: TypeAlias = Literal["line", "symbol", "link", "outline", "grid"]
 """The role of a drawn line.
 
